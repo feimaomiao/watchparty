@@ -72,8 +72,24 @@
         inp.value = '';
       }
     });
+    // Swallow key events inside the panel so Jellyfin's global player shortcuts
+    // (m=mute, f=fullscreen, space=play/pause, arrows=seek) don't fire while typing.
+    // Bubble-phase stopPropagation: the input still receives the key (target phase),
+    // but it never reaches Jellyfin's document-level keydown handler.
+    ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
+      p.addEventListener(evt, function (e) { e.stopPropagation(); });
+    });
     state.panel = p;
     return p;
+  }
+
+  // Deterministic per-user color: same username always maps to the same hue,
+  // tuned for readability on the dark panel.
+  function colorForUser(name) {
+    var h = 0;
+    name = String(name || '');
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return 'hsl(' + h + ', 70%, 66%)';
   }
 
   function addMessage(m) {
@@ -84,6 +100,7 @@
     var who = document.createElement('span');
     who.className = 'wp-user';
     who.textContent = m.user;                 // textContent — XSS-safe
+    who.style.color = colorForUser(m.user);   // per-user color
     var txt = document.createElement('span');
     txt.className = 'wp-text';
     txt.textContent = m.text;                 // textContent — XSS-safe
