@@ -1,6 +1,6 @@
 # Jellyfin Watch Party Chat
 
-Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python WebSocket server holds ephemeral per-group rooms (in-memory, last 50 messages, no database). A JS/CSS overlay injected into the Jellyfin web client detects the current SyncPlay group, shows a chat button next to the SyncPlay button, and renders a right-docked chat panel.
+Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python WebSocket server holds ephemeral per-group rooms (in-memory, last 50 messages, no database). A JS/CSS overlay injected into the Jellyfin web client detects the current SyncPlay group, shows a **self-owned floating chat button** (fixed to the right edge, shown only while you're in a group), and renders a right-docked chat panel. When the panel is open, the Jellyfin **video, its controls, and page content shrink to sit beside the chat** (side-by-side — nothing is covered and the player controls stay clickable). Each username renders in its own color, and typing in the chat does not trigger Jellyfin's player keyboard shortcuts.
 
 ## Architecture
 
@@ -14,25 +14,34 @@ Browser (Jellyfin web client)
 
 Messages are attributed to the Jellyfin username supplied at join time. No Jellyfin API token ever reaches the chat server. Group membership is soft / client-driven (the server trusts the join frame).
 
-## Known maintenance point: SyncPlay button selector
+## UI behavior notes
 
-`chat-overlay.js` → `syncPlayButton()` places the chat button next to the Jellyfin SyncPlay button using:
+- **Floating button (no Jellyfin-DOM coupling):** the chat launcher is a self-owned `button.wp-btn` appended to `document.body` and styled `position: fixed` (right edge, vertically centered). It does **not** attach to any Jellyfin element, so Jellyfin web-client updates can't break it. It is created by `ensureButton()` when you're in a SyncPlay group and removed when you leave.
+- **Keystroke isolation:** the panel calls `stopPropagation()` on `keydown`/`keyup`/`keypress`, so typing in the chat box never triggers Jellyfin's player shortcuts (m/f/space/arrows). See `buildPanel()`.
+- **Per-user colors:** `colorForUser()` maps each username to a stable HSL hue (deterministic, readable on the dark panel). Only the username is colored; message text stays white.
+- **Fullscreen limit:** Jellyfin's *true*-fullscreen button puts the player in browser fullscreen, which (by the Fullscreen API) hides any overlay outside the fullscreened element — so the chat is unavailable in true-fullscreen. Windowed playback (normal SyncPlay) shows the side-by-side chat.
 
-```js
-document.querySelector(
-  '.btnSyncPlay, button[is="paper-icon-button-light"].btnSyncPlay, .videoOsdBottom .btnSyncPlay'
-)
+## Known maintenance point: side-by-side layout selectors
+
+Unlike the button, the side-by-side layout **is** coupled to Jellyfin's DOM. `chat-overlay.css` constrains these Jellyfin layers to `calc(100vw - 330px)` while `body.wp-open`, so the video/controls/content shrink beside the 330px panel:
+
+```css
+body.wp-open .videoPlayerContainer,
+body.wp-open video.htmlvideoplayer,
+body.wp-open .videoOsdBottom,
+body.wp-open .mainAnimatedPages,
+body.wp-open .skinHeader { width: calc(100vw - 330px) !important; left: 0 !important; right: auto !important; }
 ```
 
-A Jellyfin web-client version bump could rename this class. If the chat button stops appearing next to the SyncPlay button, open DevTools console during playback and run:
+If a Jellyfin web-client update renames these, the symptom is the chat **overlapping** the video/controls again instead of sitting beside them. Re-probe in the DevTools console during playback:
 
 ```js
-[...document.querySelectorAll('button')]
-  .filter(b => /sync\s*play/i.test(b.title + ' ' + b.className + ' ' + (b.getAttribute('aria-label')||'')))
-  .map(b => b.className)
+// video container:
+(function(){var c=[];for(var e=document.querySelector('video');e&&e!==document.body;e=e.parentElement)c.push(e.tagName+'.'+(e.className||''));console.log(c.join('\n'));})()
+// control bar: walk up from the fullscreen button; main content: .mainAnimatedPages / .skinBody; header: .skinHeader
 ```
 
-Update the selector list in `syncPlayButton()` to match, then redeploy the overlay.
+Update the selector list in `chat-overlay.css` to match, then redeploy the overlay. (To change the panel width, update both `330px` in `.wp-panel` and the `calc(100vw - 330px)` values.)
 
 ## Group detection API
 
