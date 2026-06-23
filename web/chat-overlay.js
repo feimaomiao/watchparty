@@ -161,7 +161,7 @@
         (m.history || []).forEach(addMessage);
         state.unread = 0; renderBadge();
       } else if (m.type === 'msg') { addMessage(m); }
-      else if (m.type === 'present') { setStatus(m.users.length + ' here'); }
+      else if (m.type === 'present') { setStatus((Array.isArray(m.users) ? m.users.length : 0) + ' here'); }
     };
     ws.onclose = function () {
       state.ws = null; setStatus('reconnecting…');
@@ -172,7 +172,13 @@
 
   function disconnect() {
     state.groupId = null;
-    if (state.ws) { try { state.ws.close(); } catch (x) {} state.ws = null; }
+    if (state.ws) {
+      try {
+        state.ws.onopen = state.ws.onmessage = state.ws.onerror = state.ws.onclose = null;
+        state.ws.close();
+      } catch (x) {}
+      state.ws = null;
+    }
   }
 
   // ---- main poll loop ----
