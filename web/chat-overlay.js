@@ -116,10 +116,9 @@
 
   // ---- button injection next to the SyncPlay button ----
   function syncPlayButton() {
-    // candidates — confirm/adjust against the live web client (Task 6 Step 1)
-    return document.querySelector(
-      '.btnSyncPlay, button[is="paper-icon-button-light"].btnSyncPlay, .videoOsdBottom .btnSyncPlay'
-    );
+    // Jellyfin 10.11 web: SyncPlay is the header button (.headerSyncButton / .syncButton).
+    // Keep .btnSyncPlay as a fallback for other versions and the render-test stub.
+    return document.querySelector('.headerSyncButton, .syncButton, .btnSyncPlay');
   }
 
   function ensureButton() {
@@ -128,7 +127,7 @@
     if (!sp || !sp.parentNode) { state.btn = null; return; }
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = sp.className + ' wp-btn';
+    b.className = 'paper-icon-button-light headerButton headerButtonRight wp-btn';
     b.title = 'Watch Party chat';
     b.innerHTML = '<span class="material-icons">chat</span><span class="wp-badge" style="display:none"></span>';
     b.addEventListener('click', toggle);
