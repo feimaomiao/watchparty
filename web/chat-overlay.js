@@ -1,0 +1,207 @@
+/* Jellyfin Watch Party Chat overlay. Injected into the web client. */
+(function () {
+  'use strict';
+
+  var WS_URL = 'wss://server.example.ts.net/watchparty';
+  var POLL_MS = 4000;
+
+  // ---- pure helpers (exported for node tests) ----
+  function pickGroupId(groups, username) {
+    if (!Array.isArray(groups) || !username) return null;
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var p = (g && g.Participants) || [];
+      if (Array.isArray(p) && p.indexOf(username) !== -1) return g.GroupId;
+    }
+    return null;
+  }
+  function wsUrl() { return WS_URL; }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl };
+  }
+  if (typeof window === 'undefined') return; // node import stops here
+
+  // ---- browser state ----
+  var state = { groupId: null, ws: null, user: null, open: false, unread: 0,
+                backoff: 1000, panel: null, btn: null };
+
+  function api() { return window.ApiClient; }
+
+  function currentUser() {
+    try {
+      var a = api();
+      if (a && a._currentUser && a._currentUser.Name) return Promise.resolve(a._currentUser.Name);
+      if (a && a.getCurrentUser) return a.getCurrentUser().then(function (u) { return u && u.Name; });
+    } catch (e) {}
+    try {
+      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+      var srv = (creds.Servers || [])[0] || {};
+      return Promise.resolve(srv.UserId ? (srv.UserName || null) : null);
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  function fetchGroups() {
+    var a = api();
+    if (!a) return Promise.resolve([]);
+    try {
+      return a.getJSON(a.getUrl('SyncPlay/List')).catch(function () { return []; });
+    } catch (e) { return Promise.resolve([]); }
+  }
+
+  // ---- UI ----
+  function buildPanel() {
+    if (state.panel) return state.panel;
+    var p = document.createElement('div');
+    p.className = 'wp-panel';
+    p.innerHTML =
+      '<div class="wp-head"><span class="wp-title">Watch Party</span>' +
+      '<span class="wp-status" data-wp="status"></span>' +
+      '<button class="wp-close" data-wp="close">×</button></div>' +
+      '<div class="wp-msgs" data-wp="msgs"></div>' +
+      '<form class="wp-form" data-wp="form"><input class="wp-input" data-wp="input" ' +
+      'autocomplete="off" placeholder="Message…" maxlength="2000"/></form>';
+    document.body.appendChild(p);
+    p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
+    p.querySelector('[data-wp="form"]').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var inp = p.querySelector('[data-wp="input"]');
+      var text = inp.value.trim();
+      if (text && state.ws && state.ws.readyState === 1) {
+        state.ws.send(JSON.stringify({ type: 'msg', text: text }));
+        inp.value = '';
+      }
+    });
+    state.panel = p;
+    return p;
+  }
+
+  function addMessage(m) {
+    var box = state.panel.querySelector('[data-wp="msgs"]');
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    var row = document.createElement('div');
+    row.className = 'wp-msg';
+    var who = document.createElement('span');
+    who.className = 'wp-user';
+    who.textContent = m.user;                 // textContent — XSS-safe
+    var txt = document.createElement('span');
+    txt.className = 'wp-text';
+    txt.textContent = m.text;                 // textContent — XSS-safe
+    if (m.ts) row.title = new Date(m.ts * 1000).toLocaleTimeString();
+    row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
+    box.appendChild(row);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+    if (!state.open) { state.unread++; renderBadge(); }
+  }
+
+  function setStatus(s) {
+    if (state.panel) state.panel.querySelector('[data-wp="status"]').textContent = s;
+  }
+
+  function renderBadge() {
+    if (!state.btn) return;
+    var b = state.btn.querySelector('.wp-badge');
+    if (state.unread > 0) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
+    else { b.style.display = 'none'; }
+  }
+
+  function toggle() {
+    state.open = !state.open;
+    document.body.classList.toggle('wp-open', state.open);
+    if (state.open) { state.unread = 0; renderBadge();
+      var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
+      if (inp) inp.focus();
+    }
+  }
+
+  // ---- button injection next to the SyncPlay button ----
+  function syncPlayButton() {
+    // candidates — confirm/adjust against the live web client (Task 6 Step 1)
+    return document.querySelector(
+      '.btnSyncPlay, button[is="paper-icon-button-light"].btnSyncPlay, .videoOsdBottom .btnSyncPlay'
+    );
+  }
+
+  function ensureButton() {
+    if (state.btn && document.body.contains(state.btn)) return;
+    var sp = syncPlayButton();
+    if (!sp || !sp.parentNode) { state.btn = null; return; }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = sp.className + ' wp-btn';
+    b.title = 'Watch Party chat';
+    b.innerHTML = '<span class="material-icons">chat</span><span class="wp-badge" style="display:none"></span>';
+    b.addEventListener('click', toggle);
+    sp.parentNode.insertBefore(b, sp.nextSibling);
+    state.btn = b;
+    renderBadge();
+  }
+
+  function removeButton() {
+    if (state.btn && state.btn.parentNode) state.btn.parentNode.removeChild(state.btn);
+    state.btn = null;
+  }
+
+  // ---- WS lifecycle ----
+  function connect() {
+    if (state.ws || !state.groupId) return;
+    setStatus('connecting…');
+    var ws = new WebSocket(WS_URL);
+    state.ws = ws;
+    ws.onopen = function () {
+      state.backoff = 1000;
+      ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest' }));
+    };
+    ws.onmessage = function (e) {
+      var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.type === 'joined') {
+        setStatus('connected');
+        var box = state.panel.querySelector('[data-wp="msgs"]');
+        box.innerHTML = '';
+        (m.history || []).forEach(addMessage);
+        state.unread = 0; renderBadge();
+      } else if (m.type === 'msg') { addMessage(m); }
+      else if (m.type === 'present') { setStatus(m.users.length + ' here'); }
+    };
+    ws.onclose = function () {
+      state.ws = null; setStatus('reconnecting…');
+      if (state.groupId) setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
+    };
+    ws.onerror = function () { try { ws.close(); } catch (x) {} };
+  }
+
+  function disconnect() {
+    state.groupId = null;
+    if (state.ws) { try { state.ws.close(); } catch (x) {} state.ws = null; }
+  }
+
+  // ---- main poll loop ----
+  function tick() {
+    currentUser().then(function (name) {
+      state.user = name;
+      return fetchGroups().then(function (groups) {
+        var gid = pickGroupId(groups, name);
+        if (gid) {
+          buildPanel();
+          ensureButton();
+          if (gid !== state.groupId) {
+            disconnect();
+            state.groupId = gid;
+            connect();
+          }
+        } else {
+          removeButton();
+          if (state.open) toggle();
+          disconnect();
+        }
+      });
+    }).catch(function () {});
+  }
+
+  function start() {
+    setInterval(tick, POLL_MS);
+    tick();
+  }
+  window.addEventListener('DOMContentLoaded', start);
+  if (document.readyState !== 'loading') start();
+})();
