@@ -28,3 +28,16 @@ body.wp-open .wp-panel { transform: translateX(0); }
 .wp-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px;
   padding: 0 3px; border-radius: 8px; background: #e0245e; color: #fff; font-size: 10px;
   line-height: 16px; text-align: center; }
+
+/* Side-by-side layout: when chat is open, shrink Jellyfin's full-width layers
+   so the video, its controls, and page content sit BESIDE the 330px chat panel
+   instead of under it. */
+body.wp-open .videoPlayerContainer,
+body.wp-open video.htmlvideoplayer,
+body.wp-open .videoOsdBottom,
+body.wp-open .mainAnimatedPages,
+body.wp-open .skinHeader {
+  width: calc(100vw - 330px) !important;
+  left: 0 !important;
+  right: auto !important;
+}
