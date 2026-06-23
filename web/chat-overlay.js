@@ -212,7 +212,13 @@
     }).catch(function () {});
   }
 
+  // Idempotent: with `defer`, the script runs at readyState "interactive", so the
+  // immediate call below AND the DOMContentLoaded listener would both fire — guard
+  // against starting two poll loops.
+  var started = false;
   function start() {
+    if (started) return;
+    started = true;
     setInterval(tick, POLL_MS);
     tick();
   }
