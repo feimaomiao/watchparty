@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import asyncio, base64, hmac, json, logging, os, time
+import base64, hmac, json, logging, os, time
 from collections import deque
 
 from aiohttp import web, WSMsgType
@@ -243,6 +243,14 @@ def make_app():
     cfg = cfgmod.load_config(CONFIG_PATH)
     if not os.path.exists(CONFIG_PATH):
         cfgmod.save_config(CONFIG_PATH, cfg)
+    else:
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                _, err = cfgmod.validate_config(json.load(f))
+            if err:
+                log.warning("config.json rejected (%s); running with defaults until fixed/saved", err)
+        except Exception:
+            log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
     return create_app(cfg, CONFIG_PATH, ADMIN_PW)
 
 
