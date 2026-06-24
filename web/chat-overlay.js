@@ -50,6 +50,19 @@
   }
 
   // ---- UI ----
+  function autoGrow(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; // cap ~5 lines, then scroll
+  }
+  function sendCurrent(p) {
+    var inp = p.querySelector('[data-wp="input"]');
+    var text = inp.value.trim();
+    if (text && state.ws && state.ws.readyState === 1) {
+      state.ws.send(JSON.stringify({ type: 'msg', text: text }));
+      inp.value = '';
+      autoGrow(inp);
+    }
+  }
   function buildPanel() {
     if (state.panel) return state.panel;
     var p = document.createElement('div');
@@ -59,18 +72,16 @@
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close">×</button></div>' +
       '<div class="wp-msgs" data-wp="msgs"></div>' +
-      '<form class="wp-form" data-wp="form"><input class="wp-input" data-wp="input" ' +
-      'autocomplete="off" placeholder="Message…" maxlength="2000"/></form>';
+      '<form class="wp-form" data-wp="form"><textarea class="wp-input" data-wp="input" ' +
+      'autocomplete="off" rows="1" placeholder="Message…" maxlength="2000"></textarea></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
-    p.querySelector('[data-wp="form"]').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var inp = p.querySelector('[data-wp="input"]');
-      var text = inp.value.trim();
-      if (text && state.ws && state.ws.readyState === 1) {
-        state.ws.send(JSON.stringify({ type: 'msg', text: text }));
-        inp.value = '';
-      }
+    var form = p.querySelector('[data-wp="form"]');
+    var input = p.querySelector('[data-wp="input"]');
+    form.addEventListener('submit', function (e) { e.preventDefault(); sendCurrent(p); });
+    input.addEventListener('input', function () { autoGrow(input); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(p); }
     });
     // Swallow key events inside the panel so Jellyfin's global player shortcuts
     // (m=mute, f=fullscreen, space=play/pause, arrows=seek) don't fire while typing.
