@@ -51,11 +51,12 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
 .wp-react-picker button { border: 0; background: #2a2a32; border-radius: 6px; cursor: pointer;
   font-size: 15px; line-height: 24px; width: 28px; }
 
-/* Keep plugin-injected fixed buttons (Intro Skipper Skip-Intro / Next-Up) beside
+/* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
    the panel instead of behind it. transform avoids fighting the plugin's own right/positioning.
-   Selectors confirmed via the DevTools probe on this Jellyfin build. */
-body.wp-open #skip-intro,
-body.wp-open .skip-button,
+   Selectors confirmed via DevTools probe (2026-06-24): the skip button is
+   BUTTON.skip-button inside DIV.skip-button-container — shift the CONTAINER so the whole
+   group moves once (shifting the inner .skip-button too would double-shift it). */
+body.wp-open .skip-button-container,
 body.wp-open .upNextContainer {
   transform: translateX(-330px) !important;
 }
