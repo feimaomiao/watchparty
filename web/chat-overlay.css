@@ -15,7 +15,24 @@ body.wp-open .wp-panel { transform: translateX(0); }
 .wp-msg { padding: 3px 0; line-height: 1.35; word-wrap: break-word; position: relative; }
 .wp-user { font-weight: 600; color: #8ab4ff; }
 .wp-emote { height: 1.6em; vertical-align: middle; }
-.wp-form { border-top: 1px solid rgba(255,255,255,.12); padding: 8px; }
+.wp-form { border-top: 1px solid rgba(255,255,255,.12); padding: 8px; position: relative; }
+.wp-input-row { display: flex; align-items: flex-end; gap: 6px; }
+.wp-input-row .wp-input { flex: 1 1 auto; min-width: 0; }
+.wp-emote-btn { flex: 0 0 auto; border: 0; background: #1f1f24; color: #fff; cursor: pointer;
+  border-radius: 6px; font-size: 18px; line-height: 1; padding: 6px 8px; }
+.wp-emote-btn:hover { background: #2a2a32; }
+.wp-emote-picker { position: absolute; bottom: 100%; left: 8px; right: 8px; margin-bottom: 6px;
+  background: #16161a; border: 1px solid rgba(255,255,255,.15); border-radius: 8px;
+  box-shadow: 0 -4px 14px rgba(0,0,0,.5); padding: 8px; max-height: 260px;
+  display: flex; flex-direction: column; }
+.wp-emote-search { box-sizing: border-box; width: 100%; padding: 6px; margin-bottom: 6px;
+  border-radius: 6px; border: 1px solid rgba(255,255,255,.2); background: #111; color: #eee; font: inherit; }
+.wp-emote-grid { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, 36px);
+  gap: 4px; align-content: start; }
+.wp-emote-pick { border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 4px;
+  display: flex; align-items: center; justify-content: center; }
+.wp-emote-pick:hover { background: rgba(255,255,255,.12); }
+.wp-emote-pick .wp-emote { height: 28px; }
 .wp-input { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,.2); background: #111; color: #eee;
   font: inherit; resize: none; overflow-y: auto; max-height: 120px;

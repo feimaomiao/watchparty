@@ -37,11 +37,21 @@
     }
     return out.length ? out : [{ type: 'text', value: '' }];
   }
+  function filterEmotes(map, query) {
+    var q = String(query == null ? '' : query).toLowerCase();
+    var out = [];
+    var names = map ? Object.keys(map) : [];
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      if (!q || name.toLowerCase().indexOf(q) !== -1) out.push({ name: name, url: map[name] });
+    }
+    return out;
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
-                       tokenizeEmotes: tokenizeEmotes };
+                       tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -87,6 +97,49 @@
       autoGrow(inp);
     }
   }
+  function insertAtCursor(ta, text) {
+    var start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+    var end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
+    ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+    var pos = start + text.length;
+    ta.selectionStart = ta.selectionEnd = pos;
+  }
+  function renderEmoteGrid(panel, query) {
+    var grid = panel.querySelector('[data-wp="emotegrid"]');
+    if (!grid) return;
+    grid.innerHTML = '';
+    var ta = panel.querySelector('[data-wp="input"]');
+    filterEmotes(state.emoteMap, query).forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wp-emote-pick'; b.title = e.name;
+      var img = document.createElement('img');
+      img.className = 'wp-emote'; img.src = e.url; img.alt = e.name;
+      b.appendChild(img);
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        insertAtCursor(ta, e.name + ' ');
+        ta.focus(); autoGrow(ta);
+      });
+      grid.appendChild(b);
+    });
+  }
+  function togglePicker(panel) {
+    var picker = panel.querySelector('[data-wp="emotepicker"]');
+    if (!picker) return;
+    var show = picker.style.display === 'none';
+    picker.style.display = show ? '' : 'none';
+    if (show) {
+      var search = panel.querySelector('[data-wp="emotesearch"]');
+      if (search) search.value = '';
+      renderEmoteGrid(panel, '');
+      if (search) search.focus();
+    }
+  }
+  function updateEmoteBtn(panel) {
+    var btn = panel && panel.querySelector('[data-wp="emotebtn"]');
+    if (!btn) return;
+    btn.style.display = Object.keys(state.emoteMap || {}).length ? '' : 'none';
+  }
   function buildPanel() {
     if (state.panel) return state.panel;
     var p = document.createElement('div');
@@ -97,8 +150,15 @@
       '<button class="wp-close" data-wp="close">×</button></div>' +
       '<div class="wp-msgs" data-wp="msgs"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
-      '<form class="wp-form" data-wp="form"><textarea class="wp-input" data-wp="input" ' +
-      'autocomplete="off" rows="1" placeholder="Message…" maxlength="2000"></textarea></form>';
+      '<form class="wp-form" data-wp="form">' +
+      '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
+      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" placeholder="Search emotes…"/>' +
+      '<div class="wp-emote-grid" data-wp="emotegrid"></div></div>' +
+      '<div class="wp-input-row">' +
+      '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
+      'placeholder="Message…" maxlength="2000"></textarea>' +
+      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" style="display:none">😀</button>' +
+      '</div></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
     var form = p.querySelector('[data-wp="form"]');
@@ -120,6 +180,13 @@
     newbar.addEventListener('click', function () { jumpToLatest(p); });
     msgsBox.addEventListener('scroll', function () {
       if (msgsBox.scrollHeight - msgsBox.scrollTop - msgsBox.clientHeight < 40) clearNewbar(p);
+    });
+    var emotebtn = p.querySelector('[data-wp="emotebtn"]');
+    emotebtn.addEventListener('click', function (e) { e.stopPropagation(); togglePicker(p); });
+    var emotesearch = p.querySelector('[data-wp="emotesearch"]');
+    emotesearch.addEventListener('input', function () { renderEmoteGrid(p, emotesearch.value); });
+    emotesearch.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { togglePicker(p); var ta = p.querySelector('[data-wp="input"]'); if (ta) ta.focus(); }
     });
     state.panel = p;
     return p;
@@ -343,6 +410,7 @@
         if (gid) {
           buildPanel();
           ensureButton();
+          updateEmoteBtn(state.panel);
           if (gid !== state.groupId) {
             disconnect();
             state.groupId = gid;

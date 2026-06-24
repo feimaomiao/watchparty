@@ -32,4 +32,9 @@ assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
 ]);
 assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
 assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
+const { filterEmotes } = require('./chat-overlay.js');
+const _em = { RainTime: 'u1', KEKW: 'u2', kek: 'u3' };
+assert.deepStrictEqual(filterEmotes(_em, 'kek'), [{ name: 'KEKW', url: 'u2' }, { name: 'kek', url: 'u3' }]);
+assert.strictEqual(filterEmotes(_em, '').length, 3);
+assert.deepStrictEqual(filterEmotes(null, 'x'), []);
 console.log('overlay logic OK');
