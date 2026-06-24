@@ -357,13 +357,17 @@
   }
 
   function loadEmotes() {
+    var stale = null;
     try {
       var c = JSON.parse(localStorage.getItem('wp_emotes') || 'null');
-      if (c && c.exp > Date.now() && c.map) { state.emoteMap = c.map; return; }
+      if (c && c.map) {
+        if (c.exp > Date.now()) { state.emoteMap = c.map; return; }
+        stale = c.map; // expired but usable if the refetch fails
+      }
     } catch (e) {}
-    if (typeof fetch !== 'function') return;
+    if (typeof fetch !== 'function') { if (stale) state.emoteMap = stale; return; }
     fetch('https://7tv.io/v3/emote-sets/' + EMOTE_SET_ID)
-      .then(function (r) { return r.json(); })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (d) {
         var map = {};
         (d && d.emotes || []).forEach(function (e) {
@@ -372,7 +376,7 @@
         state.emoteMap = map;
         try { localStorage.setItem('wp_emotes', JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
       })
-      .catch(function () {}); // graceful: stay text-only
+      .catch(function () { if (stale) state.emoteMap = stale; }); // graceful: stale map, else text-only
   }
 
   // Idempotent: with `defer`, the script runs at readyState "interactive", so the
