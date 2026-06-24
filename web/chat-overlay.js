@@ -2,9 +2,6 @@
 (function () {
   'use strict';
 
-  var WS_URL = 'wss://server.example.ts.net/watchparty';
-  var ASSET_BASE = 'https://server.example.ts.net/wp';
-  var EMOTE_SET_ID = 'global'; // verified 7TV global set
   var POLL_MS = 4000;
 
   // ---- pure helpers (exported for node tests) ----
@@ -47,13 +44,36 @@
     }
     return out;
   }
+  function deriveWsUrl(base) {
+    var b = String(base || '').replace(/\/+$/, '');
+    return b.replace(/^http/, 'ws') + '/ws';
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
-                       tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes };
+                       tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
+                       deriveWsUrl: deriveWsUrl };
   }
   if (typeof window === 'undefined') return; // node import stops here
+
+  function ownScriptBase() {
+    try {
+      var s = document.currentScript;
+      var src = (s && s.src) || '';
+      if (!src) {
+        var all = document.querySelectorAll('script[src]');
+        for (var i = 0; i < all.length; i++) {
+          if (/chat-overlay\.js(\?|$)/.test(all[i].src)) { src = all[i].src; break; }
+        }
+      }
+      return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
+    } catch (e) { return ''; }
+  }
+  var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
+  var WS_URL = deriveWsUrl(BASE);
+  var ASSET_BASE = BASE;
+  var EMOTE_SET_ID = 'global';   // overridden by /config.json (sevenTv.setId)
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
@@ -433,27 +453,33 @@
   }
 
   function loadEmotes() {
-    var stale = null;
-    try {
-      var c = JSON.parse(localStorage.getItem('wp_emotes') || 'null');
-      if (c && c.map) {
-        if (c.exp > Date.now()) { state.emoteMap = c.map; return; }
-        stale = c.map; // expired but usable if the refetch fails
+    if (typeof fetch !== 'function') return;
+    fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
+      if (cfg && cfg.instanceName) {
+        var t = state.panel && state.panel.querySelector('.wp-title');
+        if (t) t.textContent = cfg.instanceName;
       }
+      var stv = (cfg && cfg.sevenTv) || {};
+      if (stv.enabled === false) { state.emoteMap = {}; return; }
+      fetchEmoteSet(stv.setId || EMOTE_SET_ID);
+    }).catch(function () { fetchEmoteSet(EMOTE_SET_ID); });
+  }
+  function fetchEmoteSet(setId) {
+    try {
+      var c = JSON.parse(localStorage.getItem('wp_emotes_' + setId) || 'null');
+      if (c && c.exp > Date.now() && c.map) { state.emoteMap = c.map; updateEmoteBtn(state.panel); return; }
     } catch (e) {}
-    if (typeof fetch !== 'function') { if (stale) state.emoteMap = stale; return; }
-    fetch('https://7tv.io/v3/emote-sets/' + EMOTE_SET_ID)
+    fetch('https://7tv.io/v3/emote-sets/' + setId)
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (d) {
         var map = {};
         (d && d.emotes || []).forEach(function (e) {
           if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
         });
-        state.emoteMap = map;
-        updateEmoteBtn(state.panel);
-        try { localStorage.setItem('wp_emotes', JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+        state.emoteMap = map; updateEmoteBtn(state.panel);
+        try { localStorage.setItem('wp_emotes_' + setId, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
       })
-      .catch(function () { if (stale) state.emoteMap = stale; }); // graceful: stale map, else text-only
+      .catch(function () {});
   }
 
   function ensureStyles() {
