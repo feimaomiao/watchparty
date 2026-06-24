@@ -123,12 +123,14 @@
     bar.style.display = '';
   }
   function jumpToLatest(p) {
-    var box = p.querySelector('[data-wp="msgs"]');
+    var box = p && p.querySelector('[data-wp="msgs"]');
+    if (!box) return;
     box.scrollTop = box.scrollHeight;
     clearNewbar(p);
   }
 
   function addMessage(m) {
+    if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     var row = document.createElement('div');
@@ -171,6 +173,8 @@
     if (state.open) { state.unread = 0; renderBadge();
       var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
       if (inp) inp.focus();
+    } else {
+      clearNewbar(state.panel);
     }
   }
 
