@@ -17,15 +17,20 @@
   }
   function wsUrl() { return WS_URL; }
   function newMsgLabel(n) { return n + ' new message' + (n === 1 ? '' : 's') + ' ↓'; }
+  function reactionView(users, me) {
+    var list = Array.isArray(users) ? users : [];
+    return { count: list.length, mine: list.indexOf(me) !== -1 };
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl, newMsgLabel: newMsgLabel };
+    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
+                       newMsgLabel: newMsgLabel, reactionView: reactionView };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
-                backoff: 1000, panel: null, btn: null };
+                reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null };
 
   function api() { return window.ApiClient; }
 
@@ -129,6 +134,48 @@
     clearNewbar(p);
   }
 
+  function sendReact(id, emoji) {
+    if (id != null && state.ws && state.ws.readyState === 1) {
+      state.ws.send(JSON.stringify({ type: 'react', id: String(id), emoji: emoji }));
+    }
+  }
+  function renderReacts(row) {
+    var box = row.querySelector('[data-wp="reacts"]');
+    if (!box) return;
+    box.innerHTML = '';
+    var reactions = row._wpReactions || {};
+    Object.keys(reactions).forEach(function (emoji) {
+      var v = reactionView(reactions[emoji], state.user);
+      if (v.count <= 0) return;
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'wp-chip' + (v.mine ? ' wp-chip--mine' : '');
+      chip.textContent = emoji + ' ' + v.count;
+      chip.addEventListener('click', function (e) {
+        e.stopPropagation(); sendReact(row.dataset.wpId, emoji);
+      });
+      box.appendChild(chip);
+    });
+  }
+  function openPicker(row) {
+    var existing = row.querySelector('[data-wp="picker"]');
+    if (existing) { existing.parentNode.removeChild(existing); return; } // toggle
+    var picker = document.createElement('div');
+    picker.className = 'wp-react-picker';
+    picker.setAttribute('data-wp', 'picker');
+    state.reactionSet.forEach(function (emoji) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = emoji;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation(); sendReact(row.dataset.wpId, emoji);
+        if (picker.parentNode) picker.parentNode.removeChild(picker);
+      });
+      picker.appendChild(b);
+    });
+    row.appendChild(picker);
+  }
+
   function addMessage(m) {
     if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
@@ -145,6 +192,18 @@
     if (m.ts) row.title = new Date(m.ts * 1000).toLocaleTimeString();
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
+    if (m.id != null) { row.dataset.wpId = String(m.id); state.rowsById[String(m.id)] = row; }
+    row._wpReactions = m.reactions || {};
+    var reacts = document.createElement('div');
+    reacts.className = 'wp-reacts';
+    reacts.setAttribute('data-wp', 'reacts');
+    row.appendChild(reacts);
+    var add = document.createElement('button');
+    add.type = 'button'; add.className = 'wp-react-add'; add.textContent = '+';
+    add.title = 'React';
+    add.addEventListener('click', function (e) { e.stopPropagation(); openPicker(row); });
+    row.appendChild(add);
+    renderReacts(row);
     if (atBottom) {
       box.scrollTop = box.scrollHeight;
     } else if (state.open) {
@@ -211,6 +270,8 @@
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'joined') {
         setStatus('connected');
+        state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
+        state.rowsById = {};
         var box = state.panel.querySelector('[data-wp="msgs"]');
         box.innerHTML = '';
         (m.history || []).forEach(addMessage);
@@ -218,6 +279,15 @@
         clearNewbar(state.panel);
       } else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setStatus((Array.isArray(m.users) ? m.users.length : 0) + ' here'); }
+      else if (m.type === 'react') {
+        var rrow = state.rowsById[String(m.id)];
+        if (rrow) {
+          rrow._wpReactions = rrow._wpReactions || {};
+          if (m.users && m.users.length) rrow._wpReactions[m.emoji] = m.users;
+          else delete rrow._wpReactions[m.emoji];
+          renderReacts(rrow);
+        }
+      }
     };
     ws.onclose = function () {
       state.ws = null; setStatus('reconnecting…');
