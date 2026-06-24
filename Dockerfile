@@ -7,6 +7,9 @@ COPY web ./web
 ENV WATCHPARTY_HOST=0.0.0.0 \
     WATCHPARTY_PORT=8770 \
     WATCHPARTY_CONFIG=/config/config.json
+RUN adduser --system --no-create-home --uid 1000 watchparty \
+    && mkdir -p /config && chown watchparty /config
 EXPOSE 8770
 VOLUME ["/config"]
+USER watchparty
 CMD ["python", "watchparty_server.py"]
