@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Watch Party chat WS server: ephemeral per-SyncPlay-group rooms, soft scoping."""
 import asyncio, json, os, time, logging
+import threading, functools
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from collections import defaultdict, deque
 
 import websockets
@@ -126,7 +128,23 @@ class Hub:
                     self.rooms.pop(group, None)
 
 
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+STATIC_PORT = int(os.environ.get("WATCHPARTY_STATIC_PORT", "8771"))
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *a):  # don't spam watchparty.log with one line per asset GET
+        pass
+
+
+def serve_static():
+    handler = functools.partial(_QuietHandler, directory=WEB_DIR)
+    ThreadingHTTPServer(("127.0.0.1", STATIC_PORT), handler).serve_forever()
+
+
 async def main():
+    threading.Thread(target=serve_static, daemon=True).start()
+    log.info("static assets on 127.0.0.1:%d (%s)", STATIC_PORT, WEB_DIR)
     hub = Hub()
     log.info("watchparty server on %s:%d", HOST, PORT)
     async with websockets.serve(hub.handler, HOST, PORT, ping_interval=20):
