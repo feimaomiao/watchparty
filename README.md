@@ -17,6 +17,28 @@ The overlay JS and CSS are served from `https://server.example.ts.net/wp/`. `wat
 
 Messages are attributed to the Jellyfin username supplied at join time. No Jellyfin API token ever reaches the chat server. Group membership is soft / client-driven (the server trusts the join frame).
 
+## Delivery: getting the overlay loaded
+
+The overlay is pulled in by a one-line loader. **Its form depends on the mechanism**: an HTML `<script>` tag when injected into `index.html` (manual / WatchPath), or a **JavaScript** loader when delivered by the JavaScript-Injector plugin (which runs its entries *as JavaScript*).
+
+### Primary: JavaScript-Injector + File Transformation plugins (intended)
+
+The Jellyfin **JavaScript-Injector** + **File Transformation** plugins inject the loader at run time, surviving Jellyfin app updates with no manual reinstall. These are the intended long-term mechanism.
+
+⚠️ **JavaScript-Injector runs each entry as JavaScript** — it bundles `RequiresAuthentication=false` entries into `/JavaScriptInjector/public.js`, served via `<script src>`. So the entry must be a **JS loader, NOT an HTML `<script>` tag**. Pasting `<script src=…>` there is a JavaScript syntax error that silently breaks the entire `public.js` bundle (nothing loads, no obvious error in `index.html`). Use this as the entry's script, with `RequiresAuthentication = false`:
+
+```js
+(function(){
+  if (window.__wpChatLoaded) return; window.__wpChatLoaded = true;
+  var s = document.createElement('script');
+  s.src = 'https://server.example.ts.net/wp/chat-overlay.js';
+  s.async = true;
+  document.head.appendChild(s);
+})();
+```
+
+After saving, `public.js` regenerates immediately (no Jellyfin restart); unregister the browser service worker once to pick it up.
+
 ## UI behavior notes
 
 - **Floating button (no Jellyfin-DOM coupling):** the chat launcher is a self-owned `button.wp-btn` appended to `document.body` and styled `position: fixed` (right edge, vertically centered). It does **not** attach to any Jellyfin element, so Jellyfin web-client updates can't break it. It is created by `ensureButton()` when you're in a SyncPlay group and removed when you leave.
