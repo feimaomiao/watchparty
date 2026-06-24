@@ -94,7 +94,7 @@ class Hub:
                 mtype = msg.get("type")
                 if mtype == "react":
                     emoji = msg.get("emoji")
-                    mid = str(msg.get("id", ""))
+                    mid = str(msg.get("id") or "")
                     if emoji not in REACTIONS:
                         continue
                     entry = next((e for e in room.history if e["id"] == mid), None)
