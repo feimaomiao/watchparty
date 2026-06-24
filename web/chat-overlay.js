@@ -216,6 +216,10 @@
       picker.style.display = 'none';
     });
     state.panel = p;
+    if (state.instanceName) {
+      var wpTitle = p.querySelector('.wp-title');
+      if (wpTitle) wpTitle.textContent = state.instanceName;
+    }
     return p;
   }
 
@@ -456,6 +460,7 @@
     if (typeof fetch !== 'function') return;
     fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg && cfg.instanceName) {
+        state.instanceName = cfg.instanceName;
         var t = state.panel && state.panel.querySelector('.wp-title');
         if (t) t.textContent = cfg.instanceName;
       }
