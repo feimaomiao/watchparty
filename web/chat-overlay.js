@@ -3,6 +3,7 @@
   'use strict';
 
   var WS_URL = 'wss://server.example.ts.net/watchparty';
+  var ASSET_BASE = 'https://server.example.ts.net/wp';
   var EMOTE_SET_ID = 'global'; // verified 7TV global set
   var POLL_MS = 4000;
 
@@ -379,6 +380,15 @@
       .catch(function () { if (stale) state.emoteMap = stale; }); // graceful: stale map, else text-only
   }
 
+  function ensureStyles() {
+    if (document.querySelector('link[data-wp-style]')) return;
+    var l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.setAttribute('data-wp-style', '1');
+    l.href = ASSET_BASE + '/chat-overlay.css';
+    (document.head || document.documentElement).appendChild(l);
+  }
+
   // Idempotent: with `defer`, the script runs at readyState "interactive", so the
   // immediate call below AND the DOMContentLoaded listener would both fire — guard
   // against starting two poll loops.
@@ -386,6 +396,7 @@
   function start() {
     if (started) return;
     started = true;
+    ensureStyles();
     loadEmotes();
     setInterval(tick, POLL_MS);
     tick();
