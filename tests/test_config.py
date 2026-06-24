@@ -48,3 +48,13 @@ def test_load_invalid_file_falls_back_to_defaults():
         p = os.path.join(d, "config.json")
         open(p, "w").write('{"historySize": 0}')   # invalid
         assert c.load_config(p)["historySize"] == 50
+
+def test_reject_blank_reaction_item():
+    assert c.validate_config({"reactionSet": ["👍", "   "]})[1]
+
+def test_reject_duplicate_reactions():
+    assert c.validate_config({"reactionSet": ["👍", "👍"]})[1]
+
+def test_reject_blank_or_oversized_setid():
+    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "   "}})[1]
+    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "x" * 65}})[1]

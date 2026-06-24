@@ -32,15 +32,18 @@ def validate_config(data):
         return None, "instanceName must be a string of 1-64 chars"
     rs = cfg["reactionSet"]
     if (not isinstance(rs, list) or not (1 <= len(rs) <= 24)
-            or not all(isinstance(x, str) and 0 < len(x) <= 16 for x in rs)):
-        return None, "reactionSet must be 1-24 short strings"
+            or not all(isinstance(x, str) and 0 < len(x.strip()) <= 16 for x in rs)):
+        return None, "reactionSet must be 1-24 short non-blank strings"
+    if len(rs) != len(set(rs)):
+        return None, "reactionSet must not contain duplicates"
     hs = cfg["historySize"]
     if isinstance(hs, bool) or not isinstance(hs, int) or not (1 <= hs <= 500):
         return None, "historySize must be an integer 1-500"
     stv = cfg["sevenTv"]
     if (not isinstance(stv, dict) or not isinstance(stv.get("enabled"), bool)
-            or not isinstance(stv.get("setId"), str) or not stv["setId"]):
-        return None, "sevenTv must be {enabled: bool, setId: non-empty string}"
+            or not isinstance(stv.get("setId"), str) or not stv["setId"].strip()
+            or len(stv["setId"]) > 64):
+        return None, "sevenTv must be {enabled: bool, setId: non-blank string <=64 chars}"
     return cfg, None
 
 
