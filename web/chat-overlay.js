@@ -389,9 +389,9 @@
     (document.head || document.documentElement).appendChild(l);
   }
 
-  // Idempotent: with `defer`, the script runs at readyState "interactive", so the
-  // immediate call below AND the DOMContentLoaded listener would both fire — guard
-  // against starting two poll loops.
+  // The injected loader script may run before OR after DOMContentLoaded depending on
+  // injection method (plugin in-flight vs. on-disk loader). The `started` guard ensures
+  // we set up exactly one poll loop regardless of how many times start() is reached.
   var started = false;
   function start() {
     if (started) return;
