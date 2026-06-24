@@ -12,11 +12,37 @@ HISTORY = int(os.environ.get("WATCHPARTY_HISTORY", "50"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
 
+REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"]  # server-authoritative; sent to clients
+
+
+def toggle_reaction(reactions, emoji, user):
+    """Toggle `user` in reactions[emoji] (dict[str, set]); empty sets are removed. Returns reactions."""
+    users = reactions.setdefault(emoji, set())
+    if user in users:
+        users.discard(user)
+        if not users:
+            reactions.pop(emoji, None)
+    else:
+        users.add(user)
+    return reactions
+
+
+def hist_wire(entry):
+    """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
+    return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
+            "ts": entry["ts"],
+            "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
+
 
 class Room:
     def __init__(self, history=HISTORY):
         self.clients = {}              # ws -> username
         self.history = deque(maxlen=history)
+        self._seq = 0
+
+    def next_id(self):
+        self._seq += 1
+        return str(self._seq)
 
 
 class Hub:
@@ -54,7 +80,9 @@ class Hub:
             room.clients[ws] = user
             await ws.send(json.dumps({
                 "type": "joined", "room": group, "you": user,
-                "history": list(room.history), "present": self._present(room),
+                "history": [hist_wire(e) for e in room.history],
+                "present": self._present(room),
+                "reactionSet": REACTIONS,
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -63,14 +91,30 @@ class Hub:
                     msg = json.loads(raw)
                 except Exception:
                     continue
-                if msg.get("type") != "msg":
+                mtype = msg.get("type")
+                if mtype == "react":
+                    emoji = msg.get("emoji")
+                    mid = str(msg.get("id", ""))
+                    if emoji not in REACTIONS:
+                        continue
+                    entry = next((e for e in room.history if e["id"] == mid), None)
+                    if entry is None:
+                        continue
+                    toggle_reaction(entry["reactions"], emoji, user)
+                    await self._broadcast(room, {
+                        "type": "react", "id": mid, "emoji": emoji,
+                        "users": sorted(entry["reactions"].get(emoji, set())),
+                    })
+                    continue
+                if mtype != "msg":
                     continue
                 text = str(msg.get("text", "")).strip()[:2000]
                 if not text:
                     continue
-                evt = {"type": "msg", "user": user, "text": text, "ts": int(time.time())}
-                room.history.append({"user": user, "text": text, "ts": evt["ts"]})
-                await self._broadcast(room, evt)
+                entry = {"id": room.next_id(), "user": user, "text": text,
+                         "ts": int(time.time()), "reactions": {}}
+                room.history.append(entry)
+                await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
         except Exception as e:
             log.info("conn closed/err: %s", e)
         finally:
