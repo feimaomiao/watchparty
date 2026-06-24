@@ -6,13 +6,14 @@ Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python
 
 ```
 Browser (Jellyfin web client)
-  └─ chat-overlay.js  ─── wss://server.example.ts.net/watchparty ──► watchparty_server.py :8770
+  ├─ chat-overlay.js  ─── wss://server.example.ts.net/watchparty ──► watchparty_server.py  :8770 (WebSocket)
+  └─ loads JS+CSS  ────── https://server.example.ts.net/wp/ ───────► watchparty_server.py  :8771 (static thread)
                                      │
-                            tailscale serve path  (/watchparty → 127.0.0.1:8770)
+                            tailscale serve proxies  (/watchparty → :8770, /wp → :8771)
                             reuses the server node TLS cert — does NOT touch svc:example
 ```
 
-The overlay JS and CSS are served statically from `https://server.example.ts.net/wp/` (a `tailscale serve` static path pointing at `~/watchparty/web`). A single `<script src=".../wp/chat-overlay.js">` loader is injected into the Jellyfin web bundle; the script self-loads its stylesheet by injecting a `<link>` pointing at the same origin.
+The overlay JS and CSS are served from `https://server.example.ts.net/wp/`. `watchparty_server.py` runs a small stdlib static-file server (`SimpleHTTPRequestHandler`) on `127.0.0.1:8771` serving `~/watchparty/web`, and `tailscale serve` **proxies** `/wp` → `127.0.0.1:8771`. (The macOS App Store Tailscale build can't serve a filesystem path directly — "Path serving is not supported on macOS due to sandbox restrictions" — so we proxy to a local port instead, the same pattern as `/watchparty`.) A single `<script src=".../wp/chat-overlay.js">` loader is injected into the Jellyfin web bundle; the script self-loads its stylesheet by injecting a `<link>` pointing at the same origin.
 
 Messages are attributed to the Jellyfin username supplied at join time. No Jellyfin API token ever reaches the chat server. Group membership is soft / client-driven (the server trusts the join frame).
 
