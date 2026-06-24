@@ -299,7 +299,11 @@ def create_app(cfg, config_path, admin_pw):
 def make_app():
     cfg = cfgmod.load_config(CONFIG_PATH)
     if not os.path.exists(CONFIG_PATH):
-        cfgmod.save_config(CONFIG_PATH, cfg)
+        try:
+            cfgmod.save_config(CONFIG_PATH, cfg)
+        except OSError as e:
+            log.warning("cannot write %s (%s); running with in-memory defaults. "
+                        "If you bind-mount a host dir, make it writable by uid 1000.", CONFIG_PATH, e)
     else:
         try:
             with open(CONFIG_PATH, encoding="utf-8") as f:

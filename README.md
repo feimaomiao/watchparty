@@ -22,13 +22,15 @@ The overlay is injected into the Jellyfin web client via the JavaScript-Injector
 WATCHPARTY_ADMIN_PASSWORD=yourpassword docker compose up -d
 ```
 
-The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tailnet — do not expose it directly to the internet. The container runs as uid 1000; if you bind-mount a `./config` directory, create it first and set ownership:
-
-```bash
-mkdir config && chown 1000:1000 config
-```
+The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tailnet — do not expose it directly to the internet. Config persists in the `watchparty-config` Docker named volume — no manual `chown` needed.
 
 Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
+
+> **Prefer a host directory?** Change the volume in `docker-compose.yml` to `./config:/config`, create the directory, and set ownership before starting:
+> ```bash
+> mkdir config && chown 1000:1000 config
+> ```
+> (The container runs as uid 1000.)
 
 ## Wire it into Jellyfin
 
