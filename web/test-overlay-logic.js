@@ -13,4 +13,28 @@ assert.strictEqual(pickGroupId(groups, 'Zoe'), null);
 // empty / malformed input → null (never throws)
 assert.strictEqual(pickGroupId([], 'Alice'), null);
 assert.strictEqual(pickGroupId(null, 'Alice'), null);
+const { newMsgLabel } = require('./chat-overlay.js');
+assert.strictEqual(newMsgLabel(1), '1 new message ↓');
+assert.strictEqual(newMsgLabel(3), '3 new messages ↓');
+const { reactionView } = require('./chat-overlay.js');
+assert.deepStrictEqual(reactionView(['Alice', 'Bob'], 'Alice'), { count: 2, mine: true });
+assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false });
+assert.deepStrictEqual(reactionView([], 'Alice'), { count: 0, mine: false });
+assert.deepStrictEqual(reactionView(null, 'Alice'), { count: 0, mine: false });
+const { tokenizeEmotes } = require('./chat-overlay.js');
+const emap = { 'KEKW': 'https://cdn.7tv.app/emote/x/1x.webp' };
+assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
+  { type: 'text', value: 'lol' },
+  { type: 'text', value: ' ' },
+  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp' },
+  { type: 'text', value: ' ' },
+  { type: 'text', value: 'yes' },
+]);
+assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
+assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
+const { filterEmotes } = require('./chat-overlay.js');
+const _em = { RainTime: 'u1', KEKW: 'u2', kek: 'u3' };
+assert.deepStrictEqual(filterEmotes(_em, 'kek'), [{ name: 'KEKW', url: 'u2' }, { name: 'kek', url: 'u3' }]);
+assert.strictEqual(filterEmotes(_em, '').length, 3);
+assert.deepStrictEqual(filterEmotes(null, 'x'), []);
 console.log('overlay logic OK');

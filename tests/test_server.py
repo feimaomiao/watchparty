@@ -88,3 +88,91 @@ def test_user_is_pinned_not_client_claimed():
             assert got["user"] == "Alice"
         server.close(); await server.wait_closed()
     asyncio.run(scenario())
+
+from watchparty_server import toggle_reaction, REACTIONS
+
+def test_toggle_reaction_add_remove_cleanup():
+    r = {}
+    toggle_reaction(r, "👍", "Alice")
+    assert r == {"👍": {"Alice"}}
+    toggle_reaction(r, "👍", "Bob")
+    assert r["👍"] == {"Alice", "Bob"}
+    toggle_reaction(r, "👍", "Alice")
+    assert r["👍"] == {"Bob"}
+    toggle_reaction(r, "👍", "Bob")
+    assert "👍" not in r  # empty set is cleaned up
+
+async def _msg_id(ws):
+    m = await _recv_type(ws, "msg")
+    return m["id"], m
+
+def test_message_has_id_and_empty_reactions():
+    async def scenario():
+        hub = Hub()
+        server, url = await _start(hub)
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "hi"}))
+            mid, m = await _msg_id(a)
+            assert mid and m["reactions"] == {}
+        server.close(); await server.wait_closed()
+    asyncio.run(scenario())
+
+def test_joined_advertises_reaction_set():
+    async def scenario():
+        hub = Hub()
+        server, url = await _start(hub)
+        async with websockets.connect(url) as a:
+            joined = await _join(a, "G1", "Alice")
+            assert joined["reactionSet"] == REACTIONS
+        server.close(); await server.wait_closed()
+    asyncio.run(scenario())
+
+def test_reaction_broadcasts_and_toggles():
+    async def scenario():
+        hub = Hub()
+        server, url = await _start(hub)
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "hi"}))
+            mid, _ = await _msg_id(a); await _recv_type(b, "msg")
+            await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
+            r = await _recv_type(a, "react")
+            assert r["id"] == mid and r["emoji"] == "👍" and r["users"] == ["Bob"]
+            await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
+            r2 = await _recv_type(a, "react")
+            assert r2["users"] == []  # toggled off
+        server.close(); await server.wait_closed()
+    asyncio.run(scenario())
+
+def test_unknown_emoji_ignored():
+    async def scenario():
+        hub = Hub()
+        server, url = await _start(hub)
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "hi"}))
+            mid, _ = await _msg_id(a)
+            await a.send(json.dumps({"type": "react", "id": mid, "emoji": "💩"}))
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(_recv_type(a, "react"), timeout=0.5)
+        server.close(); await server.wait_closed()
+    asyncio.run(scenario())
+
+def test_reactions_replayed_to_late_joiner():
+    async def scenario():
+        hub = Hub()
+        server, url = await _start(hub)
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "hi"}))
+            mid, _ = await _msg_id(a)
+            await a.send(json.dumps({"type": "react", "id": mid, "emoji": "🔥"}))
+            await _recv_type(a, "react")
+            async with websockets.connect(url) as b:
+                joined = await _join(b, "G1", "Bob")
+                entry = [e for e in joined["history"] if e["id"] == mid][0]
+                assert entry["reactions"] == {"🔥": ["Alice"]}
+        server.close(); await server.wait_closed()
+    asyncio.run(scenario())
