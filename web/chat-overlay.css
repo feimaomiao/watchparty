@@ -27,9 +27,19 @@ body.wp-open .wp-panel { transform: translateX(0); }
   box-shadow: 0 2px 10px rgba(0,0,0,.55);
 }
 .wp-btn:hover { background: #2a2a32; }
+body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
 .wp-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px;
   padding: 0 3px; border-radius: 8px; background: #e0245e; color: #fff; font-size: 10px;
   line-height: 16px; text-align: center; }
+
+/* Keep plugin-injected fixed buttons (Intro Skipper Skip-Intro / Next-Up) beside
+   the panel instead of behind it. transform avoids fighting the plugin's own right/positioning.
+   Selectors confirmed via the DevTools probe on this Jellyfin build. */
+body.wp-open #skip-intro,
+body.wp-open .skip-button,
+body.wp-open .upNextContainer {
+  transform: translateX(-330px) !important;
+}
 
 /* Side-by-side layout: when chat is open, shrink Jellyfin's full-width layers
    so the video, its controls, and page content sit BESIDE the 330px chat panel
