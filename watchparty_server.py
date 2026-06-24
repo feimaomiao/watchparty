@@ -260,7 +260,7 @@ def render_admin(cfg):
  $('reactionSet').addEventListener('input',renderPreview); renderPreview();
  var base=location.origin+location.pathname.replace(/\\/admin$/,'');
  $('snippet').textContent="(function(){{if(window.__wpChatLoaded)return;window.__wpChatLoaded=true;"+
-   "window.__WATCHPARTY_BASE='"+base+"';var s=document.createElement('script');"+
+   "window.__WATCHPARTY_BASE="+JSON.stringify(base)+";var s=document.createElement('script');"+
    "s.src=window.__WATCHPARTY_BASE+'/chat-overlay.js';s.async=true;document.head.appendChild(s);}})();";
  $('save').addEventListener('click',function(){{
    var payload={{instanceName:$('instanceName').value,

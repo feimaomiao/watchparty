@@ -40,7 +40,7 @@ def test_admin_disabled_without_password():
     async def scenario():
         _, runner = _serve(admin_pw="")
         base = await _start(runner)
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         code = (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0]
         assert code == 503
         await runner.cleanup()
@@ -50,7 +50,7 @@ def test_admin_requires_correct_password():
     async def scenario():
         _, runner = _serve(admin_pw="s3cret")
         base = await _start(runner)
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0] == 401
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wrong")))[0] == 401
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "s3cret"))
@@ -64,12 +64,13 @@ def test_admin_post_validates_and_persists():
             p = os.path.join(d, "config.json")
             app, runner = _serve(admin_pw="pw", cfgpath=p)
             base = await _start(runner)
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bad = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"historySize": 0}, "pw"))
             assert bad[0] == 400
             good = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"instanceName": "Friday", "historySize": 25}, "pw"))
             assert good[0] == 200
-            assert json.load(open(p))["instanceName"] == "Friday"
+            with open(p) as _f:
+                assert json.load(_f)["instanceName"] == "Friday"
             assert app["config"]["historySize"] == 25     # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
