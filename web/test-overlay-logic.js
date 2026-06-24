@@ -21,4 +21,15 @@ assert.deepStrictEqual(reactionView(['Alice', 'Bob'], 'Alice'), { count: 2, mine
 assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false });
 assert.deepStrictEqual(reactionView([], 'Alice'), { count: 0, mine: false });
 assert.deepStrictEqual(reactionView(null, 'Alice'), { count: 0, mine: false });
+const { tokenizeEmotes } = require('./chat-overlay.js');
+const emap = { 'KEKW': 'https://cdn.7tv.app/emote/x/1x.webp' };
+assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
+  { type: 'text', value: 'lol' },
+  { type: 'text', value: ' ' },
+  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp' },
+  { type: 'text', value: ' ' },
+  { type: 'text', value: 'yes' },
+]);
+assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
+assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
 console.log('overlay logic OK');

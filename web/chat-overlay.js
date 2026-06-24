@@ -3,6 +3,7 @@
   'use strict';
 
   var WS_URL = 'wss://server.example.ts.net/watchparty';
+  var EMOTE_SET_ID = 'global'; // verified 7TV global set
   var POLL_MS = 4000;
 
   // ---- pure helpers (exported for node tests) ----
@@ -21,16 +22,32 @@
     var list = Array.isArray(users) ? users : [];
     return { count: list.length, mine: list.indexOf(me) !== -1 };
   }
+  function tokenizeEmotes(text, map) {
+    var s = String(text == null ? '' : text);
+    var parts = s.split(/(\s+)/); // keep whitespace runs as their own tokens
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var w = parts[i];
+      if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
+        out.push({ type: 'emote', name: w, url: map[w] });
+      } else if (w !== '') {
+        out.push({ type: 'text', value: w });
+      }
+    }
+    return out.length ? out : [{ type: 'text', value: '' }];
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
-                       newMsgLabel: newMsgLabel, reactionView: reactionView };
+                       newMsgLabel: newMsgLabel, reactionView: reactionView,
+                       tokenizeEmotes: tokenizeEmotes };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
-                reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null };
+                reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
+                emoteMap: {} };
 
   function api() { return window.ApiClient; }
 
@@ -188,7 +205,16 @@
     who.style.color = colorForUser(m.user);   // per-user color
     var txt = document.createElement('span');
     txt.className = 'wp-text';
-    txt.textContent = m.text;                 // textContent — XSS-safe
+    tokenizeEmotes(m.text, state.emoteMap).forEach(function (tk) {
+      if (tk.type === 'emote') {
+        var img = document.createElement('img');
+        img.className = 'wp-emote';
+        img.src = tk.url; img.alt = ':' + tk.name + ':'; img.title = tk.name;
+        txt.appendChild(img);
+      } else {
+        txt.appendChild(document.createTextNode(tk.value));
+      }
+    });
     if (m.ts) row.title = new Date(m.ts * 1000).toLocaleTimeString();
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
@@ -330,6 +356,25 @@
     }).catch(function () {});
   }
 
+  function loadEmotes() {
+    try {
+      var c = JSON.parse(localStorage.getItem('wp_emotes') || 'null');
+      if (c && c.exp > Date.now() && c.map) { state.emoteMap = c.map; return; }
+    } catch (e) {}
+    if (typeof fetch !== 'function') return;
+    fetch('https://7tv.io/v3/emote-sets/' + EMOTE_SET_ID)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var map = {};
+        (d && d.emotes || []).forEach(function (e) {
+          if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
+        });
+        state.emoteMap = map;
+        try { localStorage.setItem('wp_emotes', JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+      })
+      .catch(function () {}); // graceful: stay text-only
+  }
+
   // Idempotent: with `defer`, the script runs at readyState "interactive", so the
   // immediate call below AND the DOMContentLoaded listener would both fire — guard
   // against starting two poll loops.
@@ -337,6 +382,7 @@
   function start() {
     if (started) return;
     started = true;
+    loadEmotes();
     setInterval(tick, POLL_MS);
     tick();
   }
