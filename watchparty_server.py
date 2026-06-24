@@ -216,9 +216,66 @@ async def admin_post(request):
     return web.json_response({"ok": True})
 
 
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
 def render_admin(cfg):
-    # NOTE: the admin form HTML is added in Task 3. Placeholder kept minimal here so Task 2 routes import cleanly.
-    return "<!doctype html><title>admin</title><p>admin form added in Task 3</p>"
+    return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ body{{background:#16161a;color:#eee;font:14px/1.4 system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}}
+ label{{display:block;margin:14px 0 4px;font-weight:600}}
+ input[type=text],input[type=number],textarea{{width:100%;box-sizing:border-box;padding:8px;border-radius:6px;
+   border:1px solid #444;background:#111;color:#eee;font:inherit}}
+ textarea{{resize:vertical}} .row{{display:flex;gap:8px;align-items:center}} .row input[type=checkbox]{{width:auto}}
+ button{{margin-top:18px;padding:9px 16px;border:0;border-radius:6px;background:#3b82f6;color:#fff;cursor:pointer;font:inherit}}
+ #preview span{{font-size:22px;margin-right:4px}} #msg{{margin-top:12px}}
+ .snip{{background:#111;border:1px solid #333;border-radius:6px;padding:8px;display:block;white-space:pre-wrap;word-break:break-all}}
+</style></head><body>
+<h1>Watch Party — Admin</h1>
+<form id="adminForm">
+<label>Instance name</label><input id="instanceName" type="text" value="{name}">
+<label>Reaction emoji (space-separated)</label><input id="reactionSet" type="text" value="{reactions}">
+<div id="preview"></div>
+<label>7TV emotes</label>
+<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span>
+  <input id="sevenSetId" type="text" value="{seven_set}" style="flex:1" placeholder="emote-set id (e.g. global)"></div>
+<label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
+<button id="save" type="button">Save</button>
+</form>
+<div id="msg"></div>
+<h2>Loader snippet</h2>
+<p>Paste this into the <b>JavaScript-Injector</b> plugin (it runs entries as JavaScript — this is a JS loader, not an HTML &lt;script&gt; tag):</p>
+<div class="snip" id="snippet"></div>
+<script>
+ var $=function(id){{return document.getElementById(id)}};
+ function renderPreview(){{
+   $('preview').innerHTML='';
+   $('reactionSet').value.trim().split(/\\s+/).forEach(function(e){{
+     if(!e)return; var s=document.createElement('span'); s.textContent=e; $('preview').appendChild(s);
+   }});
+ }}
+ $('reactionSet').addEventListener('input',renderPreview); renderPreview();
+ var base=location.origin+location.pathname.replace(/\\/admin$/,'');
+ $('snippet').textContent="(function(){{if(window.__wpChatLoaded)return;window.__wpChatLoaded=true;"+
+   "window.__WATCHPARTY_BASE='"+base+"';var s=document.createElement('script');"+
+   "s.src=window.__WATCHPARTY_BASE+'/chat-overlay.js';s.async=true;document.head.appendChild(s);}})();";
+ $('save').addEventListener('click',function(){{
+   var payload={{instanceName:$('instanceName').value,
+     reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
+     sevenTv:{{enabled:$('sevenEnabled').checked,setId:$('sevenSetId').value}},
+     historySize:parseInt($('historySize').value,10)}};
+   fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
+     .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
+     .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
+       $('msg').style.color=res.ok?'#4ade80':'#f87171'; }});
+ }});
+</script></body></html>""".format(
+        name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
+        seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
+        seven_set=_esc(cfg["sevenTv"]["setId"]), history=int(cfg["historySize"]))
 
 
 def create_app(cfg, config_path, admin_pw):
