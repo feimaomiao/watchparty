@@ -1,16 +1,18 @@
 # Jellyfin Watch Party Chat
 
-Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python WebSocket server holds ephemeral per-group rooms (in-memory, last 50 messages, no database). A JS/CSS overlay injected into the Jellyfin web client detects the current SyncPlay group, shows a **self-owned floating chat button** (fixed to the right edge, shown only while you're in a group), and renders a right-docked chat panel. When the panel is open, the Jellyfin **video, its controls, and page content shrink to sit beside the chat** (side-by-side — nothing is covered and the player controls stay clickable). Each username renders in its own color, and typing in the chat does not trigger Jellyfin's player keyboard shortcuts.
+Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python WebSocket server holds ephemeral per-group rooms (in-memory, last 50 messages, no database). A JS/CSS overlay **served from our own origin** detects the current SyncPlay group, shows a **self-owned floating chat button** (fixed to the right edge, shown only while you're in a group), and renders a right-docked chat panel. When the panel is open, the Jellyfin **video, its controls, and page content shrink to sit beside the chat** (side-by-side — nothing is covered and the player controls stay clickable). Each username renders in its own color, and typing in the chat does not trigger Jellyfin's player keyboard shortcuts.
 
 ## Architecture
 
 ```
 Browser (Jellyfin web client)
   └─ chat-overlay.js  ─── wss://server.example.ts.net/watchparty ──► watchparty_server.py :8770
-                                       │
-                              tailscale serve path  (/watchparty → 127.0.0.1:8770)
-                              reuses the server node TLS cert — does NOT touch svc:example
+                                     │
+                            tailscale serve path  (/watchparty → 127.0.0.1:8770)
+                            reuses the server node TLS cert — does NOT touch svc:example
 ```
+
+The overlay JS and CSS are served statically from `https://server.example.ts.net/wp/` (a `tailscale serve` static path pointing at `~/watchparty/web`). A single `<script src=".../wp/chat-overlay.js">` loader is injected into the Jellyfin web bundle; the script self-loads its stylesheet by injecting a `<link>` pointing at the same origin.
 
 Messages are attributed to the Jellyfin username supplied at join time. No Jellyfin API token ever reaches the chat server. Group membership is soft / client-driven (the server trusts the join frame).
 
@@ -51,11 +53,13 @@ The overlay polls `ApiClient.getJSON(ApiClient.getUrl('SyncPlay/List'))` every 4
 
 ```
 watchparty/
-  watchparty_server.py          # WS server, rooms in memory
-  com.user.watchparty-chat.plist  # LaunchAgent plist (deploy to ~/Library/LaunchAgents/)
-  install-overlay.sh            # idempotent overlay injector — re-run after Jellyfin updates
+  watchparty_server.py                  # WS server, rooms in memory
+  com.user.watchparty-chat.plist        # LaunchAgent plist (deploy to ~/Library/LaunchAgents/)
+  com.user.watchparty-reinject.plist    # LaunchAgent: auto-reinject loader on Jellyfin update
+  install-overlay.sh                    # idempotent loader injector (manual fallback)
+  reinject-loader.sh                    # thin wrapper called by the WatchPath agent
   web/
-    chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
-    chat-overlay.css            # panel + button styles
-  tests/                        # node + pytest unit tests
+    chat-overlay.js                     # browser overlay (group detection, WS client, chat UI)
+    chat-overlay.css                    # panel + button styles
+  tests/                                # node + pytest unit tests
 ```
