@@ -186,7 +186,14 @@
     var emotesearch = p.querySelector('[data-wp="emotesearch"]');
     emotesearch.addEventListener('input', function () { renderEmoteGrid(p, emotesearch.value); });
     emotesearch.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); return; }
       if (e.key === 'Escape') { togglePicker(p); var ta = p.querySelector('[data-wp="input"]'); if (ta) ta.focus(); }
+    });
+    document.addEventListener('mousedown', function (e) {
+      var picker = p.querySelector('[data-wp="emotepicker"]');
+      if (!picker || picker.style.display === 'none') return;
+      if (picker.contains(e.target) || emotebtn.contains(e.target)) return;
+      picker.style.display = 'none';
     });
     state.panel = p;
     return p;
@@ -443,6 +450,7 @@
           if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
         });
         state.emoteMap = map;
+        updateEmoteBtn(state.panel);
         try { localStorage.setItem('wp_emotes', JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
       })
       .catch(function () { if (stale) state.emoteMap = stale; }); // graceful: stale map, else text-only
