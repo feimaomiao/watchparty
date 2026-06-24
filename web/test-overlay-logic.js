@@ -13,4 +13,7 @@ assert.strictEqual(pickGroupId(groups, 'Zoe'), null);
 // empty / malformed input → null (never throws)
 assert.strictEqual(pickGroupId([], 'Alice'), null);
 assert.strictEqual(pickGroupId(null, 'Alice'), null);
+const { newMsgLabel } = require('./chat-overlay.js');
+assert.strictEqual(newMsgLabel(1), '1 new message ↓');
+assert.strictEqual(newMsgLabel(3), '3 new messages ↓');
 console.log('overlay logic OK');

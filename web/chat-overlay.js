@@ -16,14 +16,15 @@
     return null;
   }
   function wsUrl() { return WS_URL; }
+  function newMsgLabel(n) { return n + ' new message' + (n === 1 ? '' : 's') + ' ↓'; }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl };
+    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl, newMsgLabel: newMsgLabel };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
   // ---- browser state ----
-  var state = { groupId: null, ws: null, user: null, open: false, unread: 0,
+  var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
                 backoff: 1000, panel: null, btn: null };
 
   function api() { return window.ApiClient; }
@@ -72,6 +73,7 @@
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close">×</button></div>' +
       '<div class="wp-msgs" data-wp="msgs"></div>' +
+      '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form"><textarea class="wp-input" data-wp="input" ' +
       'autocomplete="off" rows="1" placeholder="Message…" maxlength="2000"></textarea></form>';
     document.body.appendChild(p);
@@ -90,6 +92,12 @@
     ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
       p.addEventListener(evt, function (e) { e.stopPropagation(); });
     });
+    var msgsBox = p.querySelector('[data-wp="msgs"]');
+    var newbar = p.querySelector('[data-wp="newbar"]');
+    newbar.addEventListener('click', function () { jumpToLatest(p); });
+    msgsBox.addEventListener('scroll', function () {
+      if (msgsBox.scrollHeight - msgsBox.scrollTop - msgsBox.clientHeight < 40) clearNewbar(p);
+    });
     state.panel = p;
     return p;
   }
@@ -101,6 +109,23 @@
     name = String(name || '');
     for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
     return 'hsl(' + h + ', 70%, 66%)';
+  }
+
+  function clearNewbar(p) {
+    state.newInPanel = 0;
+    var bar = p && p.querySelector('[data-wp="newbar"]');
+    if (bar) bar.style.display = 'none';
+  }
+  function showNewbar(p) {
+    var bar = p && p.querySelector('[data-wp="newbar"]');
+    if (!bar) return;
+    bar.textContent = newMsgLabel(state.newInPanel);
+    bar.style.display = '';
+  }
+  function jumpToLatest(p) {
+    var box = p.querySelector('[data-wp="msgs"]');
+    box.scrollTop = box.scrollHeight;
+    clearNewbar(p);
   }
 
   function addMessage(m) {
@@ -118,7 +143,12 @@
     if (m.ts) row.title = new Date(m.ts * 1000).toLocaleTimeString();
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
-    if (atBottom) box.scrollTop = box.scrollHeight;
+    if (atBottom) {
+      box.scrollTop = box.scrollHeight;
+    } else if (state.open) {
+      state.newInPanel++;
+      showNewbar(state.panel);
+    }
     if (!state.open) { state.unread++; renderBadge(); }
   }
 
@@ -129,7 +159,9 @@
   function renderBadge() {
     if (!state.btn) return;
     var b = state.btn.querySelector('.wp-badge');
-    if (state.unread > 0) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
+    var on = state.unread > 0 && !state.open;
+    state.btn.classList.toggle('wp-btn--alert', on);
+    if (on) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
     else { b.style.display = 'none'; }
   }
 
@@ -179,6 +211,7 @@
         box.innerHTML = '';
         (m.history || []).forEach(addMessage);
         state.unread = 0; renderBadge();
+        clearNewbar(state.panel);
       } else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setStatus((Array.isArray(m.users) ? m.users.length : 0) + ' here'); }
     };
