@@ -14,7 +14,7 @@ Browser (Jellyfin web client)
     └─ WSS  https://your-server/<base>/ws               ← ephemeral chat, per SyncPlay group
 ```
 
-The overlay is injected into the Jellyfin web client via the JavaScript-Injector plugin (or, on macOS, by patching the Jellyfin bundle directly). The loader snippet comes from `/admin`. Everything — WebSocket, assets, config, admin — is served from one origin on one port.
+The overlay is injected into the Jellyfin web client via the JavaScript-Injector plugin (or, on macOS, by patching the Jellyfin bundle directly). The loader snippet comes from `/admin`. Everything — WebSocket, assets, config, admin — is served from one origin on one port. `<base>` is auto-detected from the URL the overlay was loaded from (the origin, plus any sub-path you reverse-proxy under), so the overlay works whether you deploy at the root or under a sub-path like `/watchparty` without any extra configuration.
 
 ## Quickstart (Docker)
 
@@ -28,7 +28,7 @@ The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tail
 mkdir config && chown 1000:1000 config
 ```
 
-Admin is disabled (the `/admin` route returns 403) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
+Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
 
 ## Wire it into Jellyfin
 
@@ -71,7 +71,7 @@ python3 -m venv .venv
 .venv/bin/pip install aiohttp pytest websockets
 ```
 
-Run the Python tests (33 tests covering server logic, config, wire protocol):
+Run the Python tests (the pytest suite under `tests/` covers server logic, config, wire protocol):
 
 ```bash
 .venv/bin/python -m pytest tests/ -q
