@@ -56,8 +56,7 @@ watchparty/
   watchparty_server.py                  # WS server, rooms in memory
   com.user.watchparty-chat.plist        # LaunchAgent plist (deploy to ~/Library/LaunchAgents/)
   com.user.watchparty-reinject.plist    # LaunchAgent: auto-reinject loader on Jellyfin update
-  install-overlay.sh                    # idempotent loader injector (manual fallback)
-  reinject-loader.sh                    # thin wrapper called by the WatchPath agent
+  install-overlay.sh                    # idempotent loader injector; also called directly by the WatchPath agent
   web/
     chat-overlay.js                     # browser overlay (group detection, WS client, chat UI)
     chat-overlay.css                    # panel + button styles
