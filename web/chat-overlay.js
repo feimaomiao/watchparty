@@ -479,7 +479,7 @@
       Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
         state.emoteMap = mergeEmoteMaps(maps);
         updateEmoteBtn(state.panel);
-      });
+      }).catch(function () {});
     }).catch(function () {
       fetchEmoteSet('global', 0).then(function (m) { state.emoteMap = m; updateEmoteBtn(state.panel); });
     });
