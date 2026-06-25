@@ -176,6 +176,7 @@
     var show = picker.style.display === 'none';
     picker.style.display = show ? '' : 'none';
     if (show) {
+      hideAc(panel);
       var search = panel.querySelector('[data-wp="emotesearch"]');
       if (search) search.value = '';
       renderEmoteGrid(panel, '');
@@ -210,6 +211,7 @@
     if (cw.word.length < 2) { hideAc(p); return; }
     var items = emoteSuggestions(state.emoteMap, cw.word, 8);
     if (!items.length) { hideAc(p); return; }
+    var pk = p.querySelector('[data-wp="emotepicker"]'); if (pk) pk.style.display = 'none';
     state.acItems = items; state.acIndex = 0; renderAc(p);
   }
   function moveAc(p, d) {
