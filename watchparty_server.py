@@ -292,7 +292,7 @@ def render_admin(cfg):
        $('msg').style.color=res.ok?'#4ade80':'#f87171'; }});
  }});
  $('refreshEmotes').addEventListener('click',function(){{
-   fetch(location.pathname.replace(/\/$/,'')+'/refresh-emotes',{{method:'POST'}}).then(function(r){{return r.json();}}).then(function(j){{
+   fetch(location.pathname.replace(/\\/$/,'')+'/refresh-emotes',{{method:'POST'}}).then(function(r){{return r.json();}}).then(function(j){{
      $('refreshMsg').textContent=j.ok?('Refreshed — viewers get the updated set on their next reload (rev '+j.emoteRev+').'):'Refresh failed';
      $('refreshMsg').style.color=j.ok?'#4ade80':'#f87171';
    }}).catch(function(){{ $('refreshMsg').textContent='Refresh failed'; $('refreshMsg').style.color='#f87171'; }});
