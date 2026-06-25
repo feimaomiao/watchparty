@@ -226,7 +226,7 @@ async def admin_refresh_emotes(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    rev = int(request.app["config"].get("emoteRev", 0)) + 1
+    rev = min(int(request.app["config"].get("emoteRev", 0)) + 1, 1_000_000_000)
     request.app["config"]["emoteRev"] = rev
     cfgmod.save_config(request.app["config_path"], request.app["config"])
     return web.json_response({"ok": True, "emoteRev": rev})
