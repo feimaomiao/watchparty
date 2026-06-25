@@ -189,7 +189,7 @@ def test_config_json_public_subset():
         raw = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/config.json").read())
         body = json.loads(raw)
         assert body["instanceName"] == "Movie Night"
-        assert body["sevenTv"] == {"enabled": True, "setId": "global"}
+        assert body["sevenTv"] == {"enabled": True, "setId": "global", "includeGlobal": True}
         assert "reactionSet" not in body
         await runner.cleanup()
     asyncio.run(scenario())
