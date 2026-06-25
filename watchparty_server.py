@@ -158,12 +158,17 @@ async def healthz(request):
     return web.Response(text="ok")
 
 
+# no-cache: the browser keeps a copy but revalidates each load (304 when unchanged),
+# so overlay updates propagate without a hard reload / SW-unregister.
+_OVERLAY_HEADERS = {"Cache-Control": "no-cache"}
+
+
 async def overlay_js(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.js"))
+    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.js"), headers=_OVERLAY_HEADERS)
 
 
 async def overlay_css(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.css"))
+    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.css"), headers=_OVERLAY_HEADERS)
 
 
 def _admin_state(request):
