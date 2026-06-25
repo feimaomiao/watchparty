@@ -215,10 +215,21 @@ async def admin_post(request):
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
+    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
     cfgmod.save_config(request.app["config_path"], cfg)
     request.app["config"].clear()
     request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
     return web.json_response({"ok": True})
+
+
+async def admin_refresh_emotes(request):
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    rev = int(request.app["config"].get("emoteRev", 0)) + 1
+    request.app["config"]["emoteRev"] = rev
+    cfgmod.save_config(request.app["config_path"], request.app["config"])
+    return web.json_response({"ok": True, "emoteRev": rev})
 
 
 def _esc(s):
@@ -295,6 +306,7 @@ def create_app(cfg, config_path, admin_pw):
         web.get("/ws", ws_handler),
         web.get("/admin", admin_get),
         web.post("/admin", admin_post),
+        web.post("/admin/refresh-emotes", admin_refresh_emotes),
         web.get("/chat-overlay.js", overlay_js),
         web.get("/chat-overlay.css", overlay_css),
     ])

@@ -76,3 +76,52 @@ def test_admin_post_validates_and_persists():
             assert pub["instanceName"] == "Friday"
             await runner.cleanup()
     asyncio.run(scenario())
+
+def test_refresh_emotes_bumps_rev_and_persists():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            r1 = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
+            assert r1[0] == 200 and json.loads(r1[1])["emoteRev"] == 1
+            r2 = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
+            assert json.loads(r2[1])["emoteRev"] == 2
+            assert app["config"]["emoteRev"] == 2
+            assert json.load(open(p))["emoteRev"] == 2
+            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
+            assert pub["emoteRev"] == 2
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_refresh_emotes_gated():
+    async def disabled():
+        _, runner = _serve(admin_pw="")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 503
+        await runner.cleanup()
+    asyncio.run(disabled())
+    async def noauth():
+        _, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 401
+        await runner.cleanup()
+    asyncio.run(noauth())
+
+def test_config_save_preserves_emoterev_and_applies_includeglobal():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
+            await loop.run_in_executor(None, lambda: _post(base + "/admin",
+                {"instanceName": "X", "sevenTv": {"enabled": True, "setId": "global", "includeGlobal": False}}, "pw"))
+            assert app["config"]["emoteRev"] == 1                       # preserved, not reset
+            assert app["config"]["sevenTv"]["includeGlobal"] is False   # form applied
+            await runner.cleanup()
+    asyncio.run(scenario())
