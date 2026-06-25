@@ -41,8 +41,10 @@ def validate_config(data):
     if isinstance(hs, bool) or not isinstance(hs, int) or not (1 <= hs <= 500):
         return None, "historySize must be an integer 1-500"
     stv = cfg["sevenTv"]
+    if isinstance(stv, dict) and isinstance(stv.get("setId"), str):
+        stv["setId"] = stv["setId"].strip()   # normalize pasted whitespace (a space breaks the 7TV lookup)
     if (not isinstance(stv, dict) or not isinstance(stv.get("enabled"), bool)
-            or not isinstance(stv.get("setId"), str) or not stv["setId"].strip()
+            or not isinstance(stv.get("setId"), str) or not stv["setId"]
             or len(stv["setId"]) > 64 or not isinstance(stv.get("includeGlobal"), bool)):
         return None, "sevenTv must be {enabled: bool, setId: non-blank string <=64 chars, includeGlobal: bool}"
     er = cfg["emoteRev"]

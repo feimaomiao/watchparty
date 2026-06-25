@@ -79,3 +79,7 @@ def test_reject_bad_emoterev():
 def test_emoterev_preserved_through_validate():
     cfg, err = c.validate_config({"emoteRev": 7})
     assert err is None and cfg["emoteRev"] == 7
+
+def test_seventv_setid_is_trimmed():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "  01ABC  ", "includeGlobal": True}})
+    assert err is None and cfg["sevenTv"]["setId"] == "01ABC"
