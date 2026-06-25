@@ -111,6 +111,17 @@ def test_refresh_emotes_gated():
         await runner.cleanup()
     asyncio.run(noauth())
 
+def test_admin_form_has_includeglobal_and_refresh():
+    async def scenario():
+        _, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
+        assert code == 200
+        assert 'id="sevenIncludeGlobal"' in body and 'id="refreshEmotes"' in body
+        await runner.cleanup()
+    asyncio.run(scenario())
+
 def test_config_save_preserves_emoterev_and_applies_includeglobal():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
