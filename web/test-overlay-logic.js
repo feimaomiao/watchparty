@@ -41,4 +41,8 @@ const { deriveWsUrl } = require('./chat-overlay.js');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
 assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
+const { mergeEmoteMaps } = require('./chat-overlay.js');
+assert.deepStrictEqual(mergeEmoteMaps([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'X',c:'3'}); // later map wins
+assert.deepStrictEqual(mergeEmoteMaps([]), {});
+assert.deepStrictEqual(mergeEmoteMaps([null,{a:'1'}]), {a:'1'});
 console.log('overlay logic OK');

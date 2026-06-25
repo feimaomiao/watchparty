@@ -48,12 +48,17 @@
     var b = String(base || '').replace(/\/+$/, '');
     return b.replace(/^http/, 'ws') + '/ws';
   }
+  function mergeEmoteMaps(maps) {
+    var out = {};
+    (maps || []).forEach(function (m) { if (m) Object.keys(m).forEach(function (n) { out[n] = m[n]; }); });
+    return out;
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl };
+                       deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -465,26 +470,37 @@
         if (t) t.textContent = cfg.instanceName;
       }
       var stv = (cfg && cfg.sevenTv) || {};
-      if (stv.enabled === false) { state.emoteMap = {}; return; }
-      fetchEmoteSet(stv.setId || EMOTE_SET_ID);
-    }).catch(function () { fetchEmoteSet(EMOTE_SET_ID); });
+      if (stv.enabled === false) { state.emoteMap = {}; updateEmoteBtn(state.panel); return; }
+      var rev = (cfg && cfg.emoteRev) || 0;
+      var setId = stv.setId || EMOTE_SET_ID;
+      var ids = [];
+      if (stv.includeGlobal && setId !== 'global') ids.push('global');  // global first -> custom overrides
+      ids.push(setId);
+      Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
+        state.emoteMap = mergeEmoteMaps(maps);
+        updateEmoteBtn(state.panel);
+      });
+    }).catch(function () {
+      fetchEmoteSet('global', 0).then(function (m) { state.emoteMap = m; updateEmoteBtn(state.panel); });
+    });
   }
-  function fetchEmoteSet(setId) {
+  function fetchEmoteSet(setId, rev) {
+    var key = 'wp_emotes_' + setId + '_' + rev;
     try {
-      var c = JSON.parse(localStorage.getItem('wp_emotes_' + setId) || 'null');
-      if (c && c.exp > Date.now() && c.map) { state.emoteMap = c.map; updateEmoteBtn(state.panel); return; }
+      var c = JSON.parse(localStorage.getItem(key) || 'null');
+      if (c && c.exp > Date.now() && c.map) return Promise.resolve(c.map);
     } catch (e) {}
-    fetch('https://7tv.io/v3/emote-sets/' + setId)
+    return fetch('https://7tv.io/v3/emote-sets/' + setId)
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (d) {
         var map = {};
         (d && d.emotes || []).forEach(function (e) {
           if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
         });
-        state.emoteMap = map; updateEmoteBtn(state.panel);
-        try { localStorage.setItem('wp_emotes_' + setId, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+        try { localStorage.setItem(key, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+        return map;
       })
-      .catch(function () {});
+      .catch(function () { return {}; });
   }
 
   function ensureStyles() {
