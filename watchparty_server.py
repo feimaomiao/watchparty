@@ -151,7 +151,10 @@ async def ws_handler(request):
 
 
 async def config_json(request):
-    return web.json_response(cfgmod.public_subset(request.app["config"]))
+    # no-cache: the overlay must always read the CURRENT config (set id, emoteRev, etc.),
+    # never a browser-cached copy — same reasoning as the overlay asset responses.
+    return web.json_response(cfgmod.public_subset(request.app["config"]),
+                             headers={"Cache-Control": "no-cache"})
 
 
 async def healthz(request):

@@ -273,6 +273,14 @@
     ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
       p.addEventListener(evt, function (e) { e.stopPropagation(); });
     });
+    // Contain the mouse wheel inside the chat: it scrolls the chat's own scrollable lists
+    // (messages, autocomplete, emote grid) but never reaches Jellyfin's player handlers and
+    // never scrolls the page/video behind the panel.
+    p.addEventListener('wheel', function (e) {
+      e.stopPropagation();
+      var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],[data-wp="emotegrid"]');
+      if (!sc) e.preventDefault();
+    }, { passive: false });
     var msgsBox = p.querySelector('[data-wp="msgs"]');
     var newbar = p.querySelector('[data-wp="newbar"]');
     newbar.addEventListener('click', function () { jumpToLatest(p); });
