@@ -68,6 +68,14 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
 .wp-react-picker button { border: 0; background: #2a2a32; border-radius: 6px; cursor: pointer;
   font-size: 15px; line-height: 24px; width: 28px; }
 
+.wp-ac { position: absolute; bottom: 100%; left: 8px; right: 8px; margin-bottom: 6px;
+  background: #16161a; border: 1px solid rgba(255,255,255,.15); border-radius: 8px;
+  box-shadow: 0 -4px 14px rgba(0,0,0,.5); max-height: 220px; overflow-y: auto; z-index: 6; }
+.wp-ac-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; }
+.wp-ac-item span { font-size: 13px; }
+.wp-ac-item--active { background: rgba(255,255,255,.12); }
+.wp-ac-item .wp-emote { height: 24px; }
+
 /* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
    the panel instead of behind it. transform avoids fighting the plugin's own right/positioning.
    Selectors confirmed via DevTools probe (2026-06-24): the skip button is
