@@ -73,6 +73,8 @@ def test_reject_bad_includeglobal():
 def test_reject_bad_emoterev():
     assert c.validate_config({"emoteRev": -1})[1]
     assert c.validate_config({"emoteRev": True})[1]   # bool is not a valid int here
+    assert c.validate_config({"emoteRev": 1_000_000_001})[1]   # over the cap
+    assert c.validate_config({"emoteRev": 1.5})[1]             # float not accepted
 
 def test_emoterev_preserved_through_validate():
     cfg, err = c.validate_config({"emoteRev": 7})
