@@ -41,4 +41,18 @@ const { deriveWsUrl } = require('./chat-overlay.js');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
 assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
+const { mergeEmoteMaps } = require('./chat-overlay.js');
+assert.deepStrictEqual(mergeEmoteMaps([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'X',c:'3'}); // later map wins
+assert.deepStrictEqual(mergeEmoteMaps([]), {});
+assert.deepStrictEqual(mergeEmoteMaps([null,{a:'1'}]), {a:'1'});
+const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
+assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
+assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space
+assert.deepStrictEqual(currentWord('meow', 2), { word: 'me', start: 0, end: 2 }); // caret mid-word
+const _ac = { meow: 'u1', meowww: 'u2', creamy: 'u3' };
+assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 8).map(function (s) { return s.name; }), ['meow', 'meowww']); // prefix first
+assert.deepStrictEqual(emoteSuggestions(_ac, 'eam', 8).map(function (s) { return s.name; }), ['creamy']);        // substring
+assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 1).map(function (s) { return s.name; }), ['meow']);           // limit
+assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
+assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
 console.log('overlay logic OK');

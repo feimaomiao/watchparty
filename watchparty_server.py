@@ -215,10 +215,21 @@ async def admin_post(request):
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
+    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
     cfgmod.save_config(request.app["config_path"], cfg)
     request.app["config"].clear()
     request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
     return web.json_response({"ok": True})
+
+
+async def admin_refresh_emotes(request):
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    rev = min(int(request.app["config"].get("emoteRev", 0)) + 1, 1_000_000_000)
+    request.app["config"]["emoteRev"] = rev
+    cfgmod.save_config(request.app["config_path"], request.app["config"])
+    return web.json_response({"ok": True, "emoteRev": rev})
 
 
 def _esc(s):
@@ -247,6 +258,9 @@ def render_admin(cfg):
 <label>7TV emotes</label>
 <div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span>
   <input id="sevenSetId" type="text" value="{seven_set}" style="flex:1" placeholder="emote-set id (e.g. global)"></div>
+<div class="row"><input id="sevenIncludeGlobal" type="checkbox" {global_checked}><span>Enable default (global) set</span></div>
+<button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
+<div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
 <button id="save" type="button">Save</button>
 </form>
@@ -270,16 +284,23 @@ def render_admin(cfg):
  $('save').addEventListener('click',function(){{
    var payload={{instanceName:$('instanceName').value,
      reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
-     sevenTv:{{enabled:$('sevenEnabled').checked,setId:$('sevenSetId').value}},
+     sevenTv:{{enabled:$('sevenEnabled').checked,setId:$('sevenSetId').value,includeGlobal:$('sevenIncludeGlobal').checked}},
      historySize:parseInt($('historySize').value,10)}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
      .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
        $('msg').style.color=res.ok?'#4ade80':'#f87171'; }});
  }});
+ $('refreshEmotes').addEventListener('click',function(){{
+   fetch(location.pathname.replace(/\\/$/,'')+'/refresh-emotes',{{method:'POST'}}).then(function(r){{return r.json();}}).then(function(j){{
+     $('refreshMsg').textContent=j.ok?('Refreshed — viewers get the updated set on their next reload (rev '+j.emoteRev+').'):'Refresh failed';
+     $('refreshMsg').style.color=j.ok?'#4ade80':'#f87171';
+   }}).catch(function(){{ $('refreshMsg').textContent='Refresh failed'; $('refreshMsg').style.color='#f87171'; }});
+ }});
 </script></body></html>""".format(
         name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
+        global_checked=("checked" if cfg["sevenTv"]["includeGlobal"] else ""),
         seven_set=_esc(cfg["sevenTv"]["setId"]), history=int(cfg["historySize"]))
 
 
@@ -295,6 +316,7 @@ def create_app(cfg, config_path, admin_pw):
         web.get("/ws", ws_handler),
         web.get("/admin", admin_get),
         web.post("/admin", admin_post),
+        web.post("/admin/refresh-emotes", admin_refresh_emotes),
         web.get("/chat-overlay.js", overlay_js),
         web.get("/chat-overlay.css", overlay_css),
     ])

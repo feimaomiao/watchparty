@@ -48,12 +48,39 @@
     var b = String(base || '').replace(/\/+$/, '');
     return b.replace(/^http/, 'ws') + '/ws';
   }
+  function mergeEmoteMaps(maps) {
+    var out = {};
+    (maps || []).forEach(function (m) { if (m) Object.keys(m).forEach(function (n) { out[n] = m[n]; }); });
+    return out;
+  }
+  function currentWord(text, caret) {
+    var s = String(text == null ? '' : text);
+    var c = caret == null ? s.length : caret;
+    if (c < 0) c = 0;
+    if (c > s.length) c = s.length;
+    var start = c;
+    while (start > 0 && !/\s/.test(s.charAt(start - 1))) start--;
+    return { word: s.slice(start, c), start: start, end: c };
+  }
+  function emoteSuggestions(map, query, limit) {
+    var q = String(query == null ? '' : query).toLowerCase();
+    var lim = limit || 8;
+    if (!map || !q) return [];
+    var pre = [], sub = [];
+    Object.keys(map).forEach(function (name) {
+      var i = name.toLowerCase().indexOf(q);
+      if (i === 0) pre.push(name);
+      else if (i > 0) sub.push(name);
+    });
+    return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n] }; });
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl };
+                       deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps,
+                       currentWord: currentWord, emoteSuggestions: emoteSuggestions };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -78,7 +105,7 @@
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
-                emoteMap: {} };
+                emoteMap: {}, acItems: [], acIndex: -1 };
 
   function api() { return window.ApiClient; }
 
@@ -149,6 +176,7 @@
     var show = picker.style.display === 'none';
     picker.style.display = show ? '' : 'none';
     if (show) {
+      hideAc(panel);
       var search = panel.querySelector('[data-wp="emotesearch"]');
       if (search) search.value = '';
       renderEmoteGrid(panel, '');
@@ -159,6 +187,48 @@
     var btn = panel && panel.querySelector('[data-wp="emotebtn"]');
     if (!btn) return;
     btn.style.display = Object.keys(state.emoteMap || {}).length ? '' : 'none';
+  }
+  function acEl(p) { return p.querySelector('[data-wp="ac"]'); }
+  function acOpen(p) { var el = acEl(p); return !!(el && el.style.display !== 'none' && state.acItems.length); }
+  function hideAc(p) { var el = acEl(p); if (el) el.style.display = 'none'; state.acItems = []; state.acIndex = -1; }
+  function renderAc(p) {
+    var el = acEl(p); if (!el) return;
+    el.innerHTML = '';
+    state.acItems.forEach(function (it, i) {
+      var row = document.createElement('div');
+      row.className = 'wp-ac-item' + (i === state.acIndex ? ' wp-ac-item--active' : '');
+      var img = document.createElement('img'); img.className = 'wp-emote'; img.src = it.url; img.alt = it.name;
+      var nm = document.createElement('span'); nm.textContent = it.name;
+      row.appendChild(img); row.appendChild(nm);
+      row.addEventListener('mousedown', function (e) { e.preventDefault(); state.acIndex = i; acceptAc(p); });
+      el.appendChild(row);
+    });
+    el.style.display = '';
+  }
+  function updateAc(p) {
+    var ta = p.querySelector('[data-wp="input"]');
+    var cw = currentWord(ta.value, ta.selectionStart);
+    if (cw.word.length < 2) { hideAc(p); return; }
+    var items = emoteSuggestions(state.emoteMap, cw.word, 8);
+    if (!items.length) { hideAc(p); return; }
+    var pk = p.querySelector('[data-wp="emotepicker"]'); if (pk) pk.style.display = 'none';
+    state.acItems = items; state.acIndex = 0; renderAc(p);
+  }
+  function moveAc(p, d) {
+    if (!state.acItems.length) return;
+    state.acIndex = (state.acIndex + d + state.acItems.length) % state.acItems.length;
+    renderAc(p);
+  }
+  function acceptAc(p) {
+    var ta = p.querySelector('[data-wp="input"]');
+    var it = state.acItems[state.acIndex];
+    if (!it) { hideAc(p); return; }
+    var cw = currentWord(ta.value, ta.selectionStart);
+    var insert = it.name + ' ';
+    ta.value = ta.value.slice(0, cw.start) + insert + ta.value.slice(cw.end);
+    var pos = cw.start + insert.length;
+    ta.selectionStart = ta.selectionEnd = pos;
+    hideAc(p); ta.focus(); autoGrow(ta);
   }
   function buildPanel() {
     if (state.panel) return state.panel;
@@ -174,6 +244,7 @@
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
       '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" placeholder="Search emotes…"/>' +
       '<div class="wp-emote-grid" data-wp="emotegrid"></div></div>' +
+      '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
       'placeholder="Message…" maxlength="2000"></textarea>' +
@@ -184,8 +255,15 @@
     var form = p.querySelector('[data-wp="form"]');
     var input = p.querySelector('[data-wp="input"]');
     form.addEventListener('submit', function (e) { e.preventDefault(); sendCurrent(p); });
-    input.addEventListener('input', function () { autoGrow(input); });
+    input.addEventListener('input', function () { autoGrow(input); updateAc(p); });
+    input.addEventListener('blur', function () { hideAc(p); });
     input.addEventListener('keydown', function (e) {
+      if (acOpen(p)) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); moveAc(p, 1); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); moveAc(p, -1); return; }
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptAc(p); return; }
+        if (e.key === 'Escape') { e.preventDefault(); hideAc(p); return; }
+      }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(p); }
     });
     // Swallow key events inside the panel so Jellyfin's global player shortcuts
@@ -465,26 +543,37 @@
         if (t) t.textContent = cfg.instanceName;
       }
       var stv = (cfg && cfg.sevenTv) || {};
-      if (stv.enabled === false) { state.emoteMap = {}; return; }
-      fetchEmoteSet(stv.setId || EMOTE_SET_ID);
-    }).catch(function () { fetchEmoteSet(EMOTE_SET_ID); });
+      if (stv.enabled === false) { state.emoteMap = {}; updateEmoteBtn(state.panel); return; }
+      var rev = (cfg && cfg.emoteRev) || 0;
+      var setId = stv.setId || EMOTE_SET_ID;
+      var ids = [];
+      if (stv.includeGlobal && setId !== 'global') ids.push('global');  // global first -> custom overrides
+      ids.push(setId);
+      Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
+        state.emoteMap = mergeEmoteMaps(maps);
+        updateEmoteBtn(state.panel);
+      }).catch(function () {});
+    }).catch(function () {
+      fetchEmoteSet('global', 0).then(function (m) { state.emoteMap = m; updateEmoteBtn(state.panel); });
+    });
   }
-  function fetchEmoteSet(setId) {
+  function fetchEmoteSet(setId, rev) {
+    var key = 'wp_emotes_' + setId + '_' + rev;
     try {
-      var c = JSON.parse(localStorage.getItem('wp_emotes_' + setId) || 'null');
-      if (c && c.exp > Date.now() && c.map) { state.emoteMap = c.map; updateEmoteBtn(state.panel); return; }
+      var c = JSON.parse(localStorage.getItem(key) || 'null');
+      if (c && c.exp > Date.now() && c.map) return Promise.resolve(c.map);
     } catch (e) {}
-    fetch('https://7tv.io/v3/emote-sets/' + setId)
+    return fetch('https://7tv.io/v3/emote-sets/' + setId)
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (d) {
         var map = {};
         (d && d.emotes || []).forEach(function (e) {
           if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
         });
-        state.emoteMap = map; updateEmoteBtn(state.panel);
-        try { localStorage.setItem('wp_emotes_' + setId, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+        try { localStorage.setItem(key, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
+        return map;
       })
-      .catch(function () {});
+      .catch(function () { return {}; });
   }
 
   function ensureStyles() {

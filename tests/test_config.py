@@ -5,7 +5,7 @@ def test_defaults_complete():
     cfg, err = c.validate_config({})
     assert err is None
     assert cfg["instanceName"] and isinstance(cfg["reactionSet"], list) and cfg["reactionSet"]
-    assert cfg["sevenTv"] == {"enabled": True, "setId": "global"}
+    assert cfg["sevenTv"] == {"enabled": True, "setId": "global", "includeGlobal": True}
     assert cfg["historySize"] == 50
 
 def test_merge_forward_keeps_unknown_out_and_fills_missing():
@@ -30,7 +30,9 @@ def test_reject_bad_seventv():
 def test_public_subset():
     cfg, _ = c.validate_config({"instanceName": "X"})
     pub = c.public_subset(cfg)
-    assert pub == {"instanceName": "X", "sevenTv": {"enabled": True, "setId": "global"}}
+    assert pub == {"instanceName": "X",
+                   "sevenTv": {"enabled": True, "setId": "global", "includeGlobal": True},
+                   "emoteRev": 0}
     assert "reactionSet" not in pub  # reactions arrive via the joined frame
 
 def test_load_missing_returns_defaults_and_save_roundtrip():
@@ -58,3 +60,22 @@ def test_reject_duplicate_reactions():
 def test_reject_blank_or_oversized_setid():
     assert c.validate_config({"sevenTv": {"enabled": True, "setId": "   "}})[1]
     assert c.validate_config({"sevenTv": {"enabled": True, "setId": "x" * 65}})[1]
+
+def test_seventv_includeglobal_and_emoterev_defaults():
+    cfg, err = c.validate_config({})
+    assert err is None
+    assert cfg["sevenTv"]["includeGlobal"] is True
+    assert cfg["emoteRev"] == 0
+
+def test_reject_bad_includeglobal():
+    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "global", "includeGlobal": "yes"}})[1]
+
+def test_reject_bad_emoterev():
+    assert c.validate_config({"emoteRev": -1})[1]
+    assert c.validate_config({"emoteRev": True})[1]   # bool is not a valid int here
+    assert c.validate_config({"emoteRev": 1_000_000_001})[1]   # over the cap
+    assert c.validate_config({"emoteRev": 1.5})[1]             # float not accepted
+
+def test_emoterev_preserved_through_validate():
+    cfg, err = c.validate_config({"emoteRev": 7})
+    assert err is None and cfg["emoteRev"] == 7
