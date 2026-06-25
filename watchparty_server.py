@@ -151,10 +151,12 @@ async def ws_handler(request):
 
 
 async def config_json(request):
-    # no-cache: the overlay must always read the CURRENT config (set id, emoteRev, etc.),
-    # never a browser-cached copy — same reasoning as the overlay asset responses.
+    # no-cache: the overlay must always read the CURRENT config (set id, emoteRev, etc.).
+    # CORS: the overlay runs on the Jellyfin origin and fetch()es this cross-origin — unlike
+    # <script>/<img>/WebSocket, fetch() requires Access-Control-Allow-Origin. The endpoint is
+    # public + cookie-less, so "*" is safe.
     return web.json_response(cfgmod.public_subset(request.app["config"]),
-                             headers={"Cache-Control": "no-cache"})
+                             headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
 
 
 async def healthz(request):

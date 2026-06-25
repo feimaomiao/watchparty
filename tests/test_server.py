@@ -186,8 +186,11 @@ def test_config_json_public_subset():
         import urllib.request
         base = wsurl.replace("ws://", "http://").rsplit("/ws", 1)[0]
         loop = asyncio.get_running_loop()
-        raw = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/config.json").read())
-        body = json.loads(raw)
+        resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/config.json"))
+        body = json.loads(resp.read())
+        # the overlay fetch()es this cross-origin from the Jellyfin page -> needs permissive CORS + no-cache
+        assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+        assert resp.headers.get("Cache-Control") == "no-cache"
         assert body["instanceName"] == "Movie Night"
         assert body["sevenTv"] == {"enabled": True, "setId": "global", "includeGlobal": True}
         assert "reactionSet" not in body
