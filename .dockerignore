@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+tests
+docs
+.superpowers
+__pycache__
+*.pyc
+config.json
+deploy
+*.md
+*.plist

@@ -8,7 +8,7 @@ Usage:
 import asyncio, json, sys
 import websockets
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "wss://server.example.ts.net/watchparty"
+URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8770/ws"
 
 
 async def main():

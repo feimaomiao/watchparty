@@ -37,4 +37,8 @@ const _em = { RainTime: 'u1', KEKW: 'u2', kek: 'u3' };
 assert.deepStrictEqual(filterEmotes(_em, 'kek'), [{ name: 'KEKW', url: 'u2' }, { name: 'kek', url: 'u3' }]);
 assert.strictEqual(filterEmotes(_em, '').length, 3);
 assert.deepStrictEqual(filterEmotes(null, 'x'), []);
+const { deriveWsUrl } = require('./chat-overlay.js');
+assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
+assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
+assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
 console.log('overlay logic OK');

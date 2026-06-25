@@ -1,87 +1,109 @@
-# Jellyfin Watch Party Chat
+# watchparty
 
-Twitch-style text chat scoped to a Jellyfin SyncPlay group. A lightweight Python WebSocket server holds ephemeral per-group rooms (in-memory, last 50 messages, no database). A JS/CSS overlay **served from our own origin** detects the current SyncPlay group, shows a **self-owned floating chat button** (fixed to the right edge, shown only while you're in a group), and renders a right-docked chat panel. When the panel is open, the Jellyfin **video, its controls, and page content shrink to sit beside the chat** (side-by-side — nothing is covered and the player controls stay clickable). Each username renders in its own color, and typing in the chat does not trigger Jellyfin's player keyboard shortcuts.
+A self-hostable, Twitch-style live text-chat overlay for Jellyfin SyncPlay. One small Python (aiohttp) server handles WebSocket connections, serves the overlay JS/CSS, exposes a `/config.json` endpoint, and provides a password-gated `/admin` page — all on one port. Chat rooms are per-SyncPlay-group, ephemeral (held in memory, last N messages), and have no database dependency. Includes 7TV emote rendering and a picker, emoji reactions on messages, and unread-count cues on the chat button.
 
-## Architecture
+## How it works
 
 ```
 Browser (Jellyfin web client)
-  ├─ chat-overlay.js  ─── wss://server.example.ts.net/watchparty ──► watchparty_server.py  :8770 (WebSocket)
-  └─ loads JS+CSS  ────── https://server.example.ts.net/wp/ ───────► watchparty_server.py  :8771 (static thread)
-                                     │
-                            tailscale serve proxies  (/watchparty → :8770, /wp → :8771)
-                            reuses the server node TLS cert — does NOT touch svc:example
+  chat-overlay.js
+    │
+    ├─ GET  https://your-server/<base>/chat-overlay.js  ← loader drops this script tag
+    ├─ GET  https://your-server/<base>/chat-overlay.css
+    ├─ GET  https://your-server/<base>/config.json      ← instance config (name, emotes, …)
+    └─ WSS  https://your-server/<base>/ws               ← ephemeral chat, per SyncPlay group
 ```
 
-The overlay JS and CSS are served from `https://server.example.ts.net/wp/`. `watchparty_server.py` runs a small stdlib static-file server (`SimpleHTTPRequestHandler`) on `127.0.0.1:8771` serving `~/watchparty/web`, and `tailscale serve` **proxies** `/wp` → `127.0.0.1:8771`. (The macOS App Store Tailscale build can't serve a filesystem path directly — "Path serving is not supported on macOS due to sandbox restrictions" — so we proxy to a local port instead, the same pattern as `/watchparty`.) A single `<script src=".../wp/chat-overlay.js">` loader is injected into the Jellyfin web bundle; the script self-loads its stylesheet by injecting a `<link>` pointing at the same origin.
+The overlay is injected into the Jellyfin web client via the JavaScript-Injector plugin (or, on macOS, by patching the Jellyfin bundle directly). The loader snippet comes from `/admin`. Everything — WebSocket, assets, config, admin — is served from one origin on one port. `<base>` is auto-detected from the URL the overlay was loaded from (the origin, plus any sub-path you reverse-proxy under), so the overlay works whether you deploy at the root or under a sub-path like `/watchparty` without any extra configuration.
 
-Messages are attributed to the Jellyfin username supplied at join time. No Jellyfin API token ever reaches the chat server. Group membership is soft / client-driven (the server trusts the join frame).
+## Quickstart (Docker)
 
-## Delivery: getting the overlay loaded
-
-The overlay is pulled in by a one-line loader. **Its form depends on the mechanism**: an HTML `<script>` tag when injected into `index.html` (manual / WatchPath), or a **JavaScript** loader when delivered by the JavaScript-Injector plugin (which runs its entries *as JavaScript*).
-
-### Primary: JavaScript-Injector + File Transformation plugins (intended)
-
-The Jellyfin **JavaScript-Injector** + **File Transformation** plugins inject the loader at run time, surviving Jellyfin app updates with no manual reinstall. These are the intended long-term mechanism.
-
-⚠️ **JavaScript-Injector runs each entry as JavaScript** — it bundles `RequiresAuthentication=false` entries into `/JavaScriptInjector/public.js`, served via `<script src>`. So the entry must be a **JS loader, NOT an HTML `<script>` tag**. Pasting `<script src=…>` there is a JavaScript syntax error that silently breaks the entire `public.js` bundle (nothing loads, no obvious error in `index.html`). Use this as the entry's script, with `RequiresAuthentication = false`:
-
-```js
-(function(){
-  if (window.__wpChatLoaded) return; window.__wpChatLoaded = true;
-  var s = document.createElement('script');
-  s.src = 'https://server.example.ts.net/wp/chat-overlay.js';
-  s.async = true;
-  document.head.appendChild(s);
-})();
+```bash
+WATCHPARTY_ADMIN_PASSWORD=yourpassword docker compose up -d
 ```
 
-After saving, `public.js` regenerates immediately (no Jellyfin restart); unregister the browser service worker once to pick it up.
+The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tailnet — do not expose it directly to the internet. Config persists in the `watchparty-config` Docker named volume — no manual `chown` needed.
 
-## UI behavior notes
+Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
 
-- **Floating button (no Jellyfin-DOM coupling):** the chat launcher is a self-owned `button.wp-btn` appended to `document.body` and styled `position: fixed` (right edge, vertically centered). It does **not** attach to any Jellyfin element, so Jellyfin web-client updates can't break it. It is created by `ensureButton()` when you're in a SyncPlay group and removed when you leave.
-- **Keystroke isolation:** the panel calls `stopPropagation()` on `keydown`/`keyup`/`keypress`, so typing in the chat box never triggers Jellyfin's player shortcuts (m/f/space/arrows). See `buildPanel()`.
-- **Per-user colors:** `colorForUser()` maps each username to a stable HSL hue (deterministic, readable on the dark panel). Only the username is colored; message text stays white.
-- **Fullscreen limit:** Jellyfin's *true*-fullscreen button puts the player in browser fullscreen, which (by the Fullscreen API) hides any overlay outside the fullscreened element — so the chat is unavailable in true-fullscreen. Windowed playback (normal SyncPlay) shows the side-by-side chat.
+> **Prefer a host directory?** Change the volume in `docker-compose.yml` to `./config:/config`, create the directory, and set ownership before starting:
+> ```bash
+> mkdir config && chown 1000:1000 config
+> ```
+> (The container runs as uid 1000.)
 
-## Known maintenance point: side-by-side layout selectors
+## Wire it into Jellyfin
 
-Unlike the button, the side-by-side layout **is** coupled to Jellyfin's DOM. `chat-overlay.css` constrains these Jellyfin layers to `calc(100vw - 330px)` while `body.wp-open`, so the video/controls/content shrink beside the 330px panel:
+Requires Jellyfin 10.10+ or 10.11 with the **JavaScript-Injector** and **File Transformation** plugins installed (available in the official Jellyfin plugin catalogue).
 
-```css
-body.wp-open .videoPlayerContainer,
-body.wp-open video.htmlvideoplayer,
-body.wp-open .videoOsdBottom,
-body.wp-open .mainAnimatedPages,
-body.wp-open .skinHeader { width: calc(100vw - 330px) !important; left: 0 !important; right: auto !important; }
+1. Open `https://your-server/admin` (you will be prompted for the admin password).
+2. Copy the generated **loader snippet** from the admin page.
+3. In Jellyfin → Dashboard → JavaScript Injector, add a new entry, paste the loader snippet, set `RequiresAuthentication = false`, and save.
+4. In your browser, open DevTools → Application → Service Workers → **Unregister** the Jellyfin service worker, then reload the Jellyfin page. (Only needed once after installing; the service worker will re-register normally.)
+
+**Gotcha:** JavaScript-Injector runs each entry *as JavaScript* — it injects them as a `<script src>` bundle, not as HTML. The entry from `/admin` is already the correct JS loader. Do **not** paste an HTML `<script src="…">` tag — that is a JavaScript syntax error and silently breaks the entire injector bundle (nothing loads, no visible error).
+
+## Configure
+
+The `/admin` page (password-gated) lets you change:
+
+- **Instance name** — shown in the chat panel header
+- **Reaction emoji** — the set of emoji available for one-click reactions
+- **7TV emote set** — paste a 7TV emote set ID and toggle it on or off
+- **History size** — how many messages to buffer per room
+
+Changes apply live; no server restart needed.
+
+## Usage
+
+The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes. Unread messages are counted on the button badge when the panel is closed.
+
+Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
+
+## Security
+
+The server trusts the username supplied at join time; no Jellyfin token reaches it. This is a soft / client-driven access model — there is no server-side authentication of chat participants.
+
+**Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD`.
+
+## Development
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install aiohttp pytest websockets
 ```
 
-If a Jellyfin web-client update renames these, the symptom is the chat **overlapping** the video/controls again instead of sitting beside them. Re-probe in the DevTools console during playback:
+Run the Python tests (the pytest suite under `tests/` covers server logic, config, wire protocol):
 
-```js
-// video container:
-(function(){var c=[];for(var e=document.querySelector('video');e&&e!==document.body;e=e.parentElement)c.push(e.tagName+'.'+(e.className||''));console.log(c.join('\n'));})()
-// control bar: walk up from the fullscreen button; main content: .mainAnimatedPages / .skinBody; header: .skinHeader
+```bash
+.venv/bin/python -m pytest tests/ -q
 ```
 
-Update the selector list in `chat-overlay.css` to match, then redeploy the overlay. (To change the panel width, update both `330px` in `.wp-panel` and the `calc(100vw - 330px)` values.)
+Run the overlay unit tests (pure JS helpers, no browser):
 
-## Group detection API
+```bash
+node web/test-overlay-logic.js
+```
 
-The overlay polls `ApiClient.getJSON(ApiClient.getUrl('SyncPlay/List'))` every 4 s to detect the current group. The response is an array of objects with `GroupId` and `Participants` (array of usernames). If a Jellyfin update changes this shape, adjust `fetchGroups()` / `pickGroupId()` in `chat-overlay.js`.
+The wire protocol is JSON over WebSocket. The overlay's pure helper functions (color assignment, emote parsing, reaction toggling, etc.) have Node.js tests so they can be verified without a browser.
 
 ## File layout
 
 ```
 watchparty/
-  watchparty_server.py                  # WS server, rooms in memory
-  com.user.watchparty-chat.plist        # LaunchAgent plist (deploy to ~/Library/LaunchAgents/)
-  com.user.watchparty-reinject.plist    # LaunchAgent: auto-reinject loader on Jellyfin update
-  install-overlay.sh                    # idempotent loader injector; also called directly by the WatchPath agent
+  watchparty_server.py          # aiohttp server: WS + static + config + admin
+  config.py                     # config load/save helpers
+  requirements.txt
+  Dockerfile
+  docker-compose.yml
   web/
-    chat-overlay.js                     # browser overlay (group detection, WS client, chat UI)
-    chat-overlay.css                    # panel + button styles
-  tests/                                # node + pytest unit tests
+    chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
+    chat-overlay.css            # panel + button styles
+    test-overlay-logic.js       # Node unit tests for pure overlay helpers
+  tests/                        # pytest tests
+  deploy/
+    macos/
+      com.user.watchparty-chat.plist      # LaunchAgent: server
+      com.user.watchparty-reinject.plist  # LaunchAgent: auto-reinject on Jellyfin update
+      install-overlay.sh                  # idempotent Jellyfin bundle patcher
 ```
