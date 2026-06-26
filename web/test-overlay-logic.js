@@ -66,4 +66,21 @@ assert.strictEqual(formatPlaybackPos(undefined), null);
 assert.strictEqual(formatPlaybackPos(-5), null);
 assert.strictEqual(formatPlaybackPos(NaN), null);
 assert.strictEqual(formatPlaybackPos(Infinity), null);
+const { parseCommand, displayName } = require('./chat-overlay.js');
+assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' });
+assert.deepStrictEqual(parseCommand('/nick Bar Baz'), { cmd: 'nick', arg: 'Bar Baz' }); // arg keeps inner spaces
+assert.deepStrictEqual(parseCommand('/NICK x'), { cmd: 'nick', arg: 'x' });             // case-insensitive
+assert.deepStrictEqual(parseCommand('/nickname'), { cmd: 'nick', arg: '' });            // bare -> reset
+assert.deepStrictEqual(parseCommand('/nick   '), { cmd: 'nick', arg: '' });             // trailing ws trimmed
+assert.strictEqual(parseCommand('/nicknameabc'), null);   // must be a whole token
+assert.strictEqual(parseCommand('hello /nick'), null);    // not at start
+assert.strictEqual(parseCommand('/me waves'), null);      // unknown command
+assert.strictEqual(parseCommand('just text'), null);
+assert.strictEqual(parseCommand(''), null);
+assert.strictEqual(parseCommand(null), null);
+assert.strictEqual(displayName('Bob', 'alice'), 'Bob');
+assert.strictEqual(displayName('', 'alice'), 'alice');
+assert.strictEqual(displayName('   ', 'alice'), 'alice');  // whitespace nick -> fall back
+assert.strictEqual(displayName(null, 'alice'), 'alice');
+assert.strictEqual(displayName('Bob', ''), 'Bob');
 console.log('overlay logic OK');

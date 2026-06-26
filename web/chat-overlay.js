@@ -85,13 +85,25 @@
     return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
   }
 
+  function parseCommand(text) {
+    var s = String(text == null ? '' : text);
+    var m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
+    if (!m) return null;
+    return { cmd: 'nick', arg: (m[2] || '').trim() };
+  }
+  function displayName(nick, user) {
+    var n = (nick == null ? '' : String(nick)).trim();
+    return n || (user == null ? '' : String(user));
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
-                       formatPlaybackPos: formatPlaybackPos };
+                       formatPlaybackPos: formatPlaybackPos,
+                       parseCommand: parseCommand, displayName: displayName };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
