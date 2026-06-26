@@ -173,7 +173,7 @@
   }
   function applyNick(p, arg) {
     // strip control chars (mirrors the server's _CTRL_CHARS); the server re-sanitizes too
-    var n = String(arg || '').replace(/[ -]/g, '').trim().slice(0, 64);
+    var n = String(arg || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
     state.nick = n;
     try {
       if (n) localStorage.setItem('wp_nick', n);
