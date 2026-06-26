@@ -196,3 +196,65 @@ def test_config_json_public_subset():
         assert "reactionSet" not in body
         await runner.cleanup()
     asyncio.run(scenario())
+
+def test_nick_is_display_only_and_user_pinned():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            # client tries to forge user="Eve" and sets a display nick
+            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Ally", "user": "Eve"}))
+            got = await _recv_type(b, "msg")
+            assert got["user"] == "Alice"   # identity pinned, not spoofable
+            assert got["nick"] == "Ally"    # display nick accepted
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_pos_and_item_roundtrip():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "x", "pos": 755, "item": "S01E02"}))
+            got = await _recv_type(b, "msg")
+            assert got["pos"] == 755 and got["item"] == "S01E02"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_fields_default_when_absent():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "x"}))
+            got = await _recv_type(a, "msg")
+            assert got["nick"] == "" and got["pos"] is None and got["item"] == ""
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_pos_out_of_range_dropped():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "x", "pos": -3}))
+            assert (await _recv_type(a, "msg"))["pos"] is None
+            await a.send(json.dumps({"type": "msg", "text": "y", "pos": 999999}))
+            assert (await _recv_type(a, "msg"))["pos"] is None
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+from watchparty_server import _coerce_pos
+
+def test_coerce_pos():
+    assert _coerce_pos(755) == 755
+    assert _coerce_pos("755") == 755
+    assert _coerce_pos(12.7) == 12
+    assert _coerce_pos(0) == 0
+    assert _coerce_pos(360000) == 360000
+    assert _coerce_pos(None) is None
+    assert _coerce_pos(-1) is None
+    assert _coerce_pos(360001) is None
+    assert _coerce_pos("abc") is None

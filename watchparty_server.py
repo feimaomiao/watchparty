@@ -21,6 +21,19 @@ log = logging.getLogger("watchparty")
 _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
+def _coerce_pos(value):
+    """Client playback position (seconds) -> clamped int in [0, 360000], or None if absent/invalid."""
+    if value is None:
+        return None
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError):
+        return None
+    if n < 0 or n > 360000:
+        return None
+    return n
+
+
 def toggle_reaction(reactions, emoji, user):
     """Toggle `user` in reactions[emoji] (dict[str, set]); empty sets are removed. Returns reactions."""
     users = reactions.setdefault(emoji, set())
@@ -36,6 +49,8 @@ def toggle_reaction(reactions, emoji, user):
 def hist_wire(entry):
     """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
     return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
+            "nick": entry.get("nick", ""), "pos": entry.get("pos"),
+            "item": entry.get("item", ""),
             "ts": entry["ts"],
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
@@ -130,7 +145,12 @@ class Hub:
                 text = str(m.get("text", "")).strip()[:2000]
                 if not text:
                     continue
+                # nick/item are display-only and sanitized like user; pos is clamped.
+                # user is NEVER read from the payload here — identity stays pinned.
+                nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                item = _CTRL_CHARS.sub("", str(m.get("item") or "")).strip()[:120]
                 entry = {"id": room.next_id(), "user": user, "text": text,
+                         "nick": nick, "pos": _coerce_pos(m.get("pos")), "item": item,
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
