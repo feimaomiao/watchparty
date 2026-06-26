@@ -98,3 +98,6 @@ body.wp-open .skinHeader {
   left: 0 !important;
   right: auto !important;
 }
+.wp-time { color: rgba(255,255,255,.42); font-size: 11px; margin-right: 6px;
+  font-variant-numeric: tabular-nums; }
+.wp-sys { padding: 3px 0; font-size: 12px; font-style: italic; opacity: .6; text-align: center; }
