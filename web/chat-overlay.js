@@ -75,12 +75,23 @@
     return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n] }; });
   }
 
+  function formatPlaybackPos(seconds) {
+    if (seconds == null) return null;
+    var n = Number(seconds);
+    if (!isFinite(n) || n < 0) return null;
+    n = Math.floor(n);
+    var s = n % 60, m = Math.floor(n / 60) % 60, h = Math.floor(n / 3600);
+    function pad(x) { return (x < 10 ? '0' : '') + x; }
+    return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps,
-                       currentWord: currentWord, emoteSuggestions: emoteSuggestions };
+                       currentWord: currentWord, emoteSuggestions: emoteSuggestions,
+                       formatPlaybackPos: formatPlaybackPos };
   }
   if (typeof window === 'undefined') return; // node import stops here
 

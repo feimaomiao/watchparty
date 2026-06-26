@@ -55,4 +55,15 @@ assert.deepStrictEqual(emoteSuggestions(_ac, 'eam', 8).map(function (s) { return
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 1).map(function (s) { return s.name; }), ['meow']);           // limit
 assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
 assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
+const { formatPlaybackPos } = require('./chat-overlay.js');
+assert.strictEqual(formatPlaybackPos(755), '12:35');     // under an hour -> M:SS
+assert.strictEqual(formatPlaybackPos(3755), '1:02:35');  // over an hour -> H:MM:SS
+assert.strictEqual(formatPlaybackPos(5), '0:05');
+assert.strictEqual(formatPlaybackPos(0), '0:00');
+assert.strictEqual(formatPlaybackPos(12.7), '0:12');     // floors fractional seconds
+assert.strictEqual(formatPlaybackPos(null), null);
+assert.strictEqual(formatPlaybackPos(undefined), null);
+assert.strictEqual(formatPlaybackPos(-5), null);
+assert.strictEqual(formatPlaybackPos(NaN), null);
+assert.strictEqual(formatPlaybackPos(Infinity), null);
 console.log('overlay logic OK');
