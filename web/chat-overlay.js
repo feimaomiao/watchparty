@@ -284,7 +284,7 @@
       if (acOpen(p)) {
         if (e.key === 'ArrowDown') { e.preventDefault(); moveAc(p, 1); return; }
         if (e.key === 'ArrowUp') { e.preventDefault(); moveAc(p, -1); return; }
-        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptAc(p); return; }
+        if (e.key === 'Tab') { e.preventDefault(); acceptAc(p); return; }
         if (e.key === 'Escape') { e.preventDefault(); hideAc(p); return; }
       }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(p); }
