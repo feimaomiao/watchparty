@@ -126,7 +126,7 @@
   var EMOTE_SET_ID = 'global';   // overridden by /config.json (sevenTv.setId)
 
   // ---- browser state ----
-  var state = { groupId: null, ws: null, user: null, open: false, unread: 0, newInPanel: 0,
+  var state = { groupId: null, ws: null, user: null, nick: '', open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1 };
 
@@ -158,13 +158,56 @@
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; // cap ~5 lines, then scroll
   }
+  function currentVideoPos() {
+    try {
+      var v = document.querySelector('video');
+      if (v && isFinite(v.currentTime)) return Math.floor(v.currentTime);
+    } catch (e) {}
+    return null;
+  }
+  function currentMediaTitle() {
+    try {
+      var md = navigator.mediaSession && navigator.mediaSession.metadata;
+      return (md && md.title) ? String(md.title) : '';
+    } catch (e) { return ''; }
+  }
+  function applyNick(p, arg) {
+    // strip control chars (mirrors the server's _CTRL_CHARS); the server re-sanitizes too
+    var n = String(arg || '').replace(/[ -]/g, '').trim().slice(0, 64);
+    state.nick = n;
+    try {
+      if (n) localStorage.setItem('wp_nick', n);
+      else localStorage.removeItem('wp_nick');
+    } catch (e) {}
+    addSystemLine(p, n ? "— you're now " + n + ' —' : '— nickname reset —');
+  }
+  function addSystemLine(p, text) {
+    var box = p && p.querySelector('[data-wp="msgs"]');
+    if (!box) return;
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    var row = document.createElement('div');
+    row.className = 'wp-sys';
+    row.textContent = text;            // textContent — XSS-safe
+    box.appendChild(row);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
   function sendCurrent(p) {
     var inp = p.querySelector('[data-wp="input"]');
     var text = inp.value.trim();
-    if (text && state.ws && state.ws.readyState === 1) {
-      state.ws.send(JSON.stringify({ type: 'msg', text: text }));
+    if (!text) return;
+    var cmd = parseCommand(text);
+    if (cmd && cmd.cmd === 'nick') {           // /nickname is local-only, never broadcast
+      applyNick(p, cmd.arg);
+      inp.value = ''; autoGrow(inp); hideAc(p);
+      return;
+    }
+    if (state.ws && state.ws.readyState === 1) {
+      state.ws.send(JSON.stringify({
+        type: 'msg', text: text, nick: state.nick || '',
+        pos: currentVideoPos(), item: currentMediaTitle()
+      }));
       inp.value = '';
-      autoGrow(inp);
+      autoGrow(inp); hideAc(p);
     }
   }
   function insertAtCursor(ta, text) {
@@ -407,10 +450,11 @@
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     var row = document.createElement('div');
     row.className = 'wp-msg';
+    var dn = displayName(m.nick, m.user);
     var who = document.createElement('span');
     who.className = 'wp-user';
-    who.textContent = m.user;                 // textContent — XSS-safe
-    who.style.color = colorForUser(m.user);   // per-user color
+    who.textContent = dn;                      // textContent — XSS-safe
+    who.style.color = colorForUser(dn);        // color keyed on the shown name
     var txt = document.createElement('span');
     txt.className = 'wp-text';
     tokenizeEmotes(m.text, state.emoteMap).forEach(function (tk) {
@@ -423,7 +467,14 @@
         txt.appendChild(document.createTextNode(tk.value));
       }
     });
-    if (m.ts) row.title = new Date(m.ts * 1000).toLocaleTimeString();
+    var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
+    var posStr = formatPlaybackPos(m.pos);     // playback position, else wall-clock fallback
+    var time = document.createElement('span');
+    time.className = 'wp-time';
+    time.textContent = posStr || wall;
+    var tip = posStr ? ((m.item ? m.item + ' · ' : '') + wall) : wall;
+    if (tip) time.title = tip;                 // hover: episode title · wall-clock
+    if (time.textContent) row.appendChild(time);
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
     if (m.id != null) { row.dataset.wpId = String(m.id); state.rowsById[String(m.id)] = row; }
@@ -625,6 +676,7 @@
   function start() {
     if (started) return;
     started = true;
+    try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     ensureStyles();
     loadEmotes();
     setInterval(tick, POLL_MS);
