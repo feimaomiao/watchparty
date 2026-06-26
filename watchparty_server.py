@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import base64, hmac, json, logging, os, time
+import base64, hmac, json, logging, os, re, time
 from collections import deque
 
 from aiohttp import web, WSMsgType
@@ -16,6 +16,9 @@ ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
+
+# Control chars (incl. newlines) in a client-supplied username would let it forge log lines.
+_CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def toggle_reaction(reactions, emoji, user):
@@ -89,7 +92,7 @@ class Hub:
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
             group = str(hello["groupId"])
-            user = (str(hello.get("user") or "guest")).strip()[:64] or "guest"
+            user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
             room = self.room(group)
             room.clients[ws] = user
             await ws.send_str(json.dumps({
@@ -213,6 +216,9 @@ async def admin_post(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
+    # CSRF posture: /admin is Basic-auth + config-only. Don't rely on a JSON preflight —
+    # aiohttp's request.json() ignores Content-Type. Cross-site writes stay low-risk because
+    # browsers don't re-attach cached Basic creds cross-site and no CORS headers are returned.
     try:
         data = await request.json()
     except Exception:

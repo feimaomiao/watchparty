@@ -237,18 +237,18 @@
     p.innerHTML =
       '<div class="wp-head"><span class="wp-title">Watch Party</span>' +
       '<span class="wp-status" data-wp="status"></span>' +
-      '<button class="wp-close" data-wp="close">×</button></div>' +
-      '<div class="wp-msgs" data-wp="msgs"></div>' +
+      '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
+      '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
-      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" placeholder="Search emotes…"/>' +
+      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
       '<div class="wp-emote-grid" data-wp="emotegrid"></div></div>' +
       '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
-      'placeholder="Message…" maxlength="2000"></textarea>' +
-      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" style="display:none">😀</button>' +
+      'placeholder="Message…" maxlength="2000" aria-label="Message"></textarea>' +
+      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes" style="display:none">😀</button>' +
       '</div></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
@@ -412,6 +412,7 @@
     var add = document.createElement('button');
     add.type = 'button'; add.className = 'wp-react-add'; add.textContent = '+';
     add.title = 'React';
+    add.setAttribute('aria-label', 'Add reaction');
     add.addEventListener('click', function (e) { e.stopPropagation(); openPicker(row); });
     row.appendChild(add);
     renderReacts(row);
@@ -455,7 +456,8 @@
     b.type = 'button';
     b.className = 'wp-btn';
     b.title = 'Watch Party chat';
-    b.innerHTML = '<span class="material-icons">chat</span><span class="wp-badge" style="display:none"></span>';
+    b.setAttribute('aria-label', 'Watch Party chat');
+    b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
     b.addEventListener('click', toggle);
     document.body.appendChild(b);
     state.btn = b;
