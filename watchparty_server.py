@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import base64, hmac, json, logging, os, time
+import base64, hmac, json, logging, os, re, time
 from collections import deque
 
 from aiohttp import web, WSMsgType
@@ -16,6 +16,22 @@ ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
+
+# Control chars (incl. newlines) in a client-supplied username would let it forge log lines.
+_CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _coerce_pos(value):
+    """Client playback position (seconds) -> clamped int in [0, 360000], or None if absent/invalid."""
+    if value is None:
+        return None
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError):
+        return None
+    if n < 0 or n > 360000:
+        return None
+    return n
 
 
 def toggle_reaction(reactions, emoji, user):
@@ -33,6 +49,8 @@ def toggle_reaction(reactions, emoji, user):
 def hist_wire(entry):
     """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
     return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
+            "nick": entry.get("nick", ""), "pos": entry.get("pos"),
+            "item": entry.get("item", ""),
             "ts": entry["ts"],
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
@@ -89,7 +107,7 @@ class Hub:
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
             group = str(hello["groupId"])
-            user = (str(hello.get("user") or "guest")).strip()[:64] or "guest"
+            user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
             room = self.room(group)
             room.clients[ws] = user
             await ws.send_str(json.dumps({
@@ -127,7 +145,12 @@ class Hub:
                 text = str(m.get("text", "")).strip()[:2000]
                 if not text:
                     continue
+                # nick/item are display-only and sanitized like user; pos is clamped.
+                # user is NEVER read from the payload here — identity stays pinned.
+                nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                item = _CTRL_CHARS.sub("", str(m.get("item") or "")).strip()[:120]
                 entry = {"id": room.next_id(), "user": user, "text": text,
+                         "nick": nick, "pos": _coerce_pos(m.get("pos")), "item": item,
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
@@ -213,6 +236,9 @@ async def admin_post(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
+    # CSRF posture: /admin is Basic-auth + config-only. Don't rely on a JSON preflight —
+    # aiohttp's request.json() ignores Content-Type. Cross-site writes stay low-risk because
+    # browsers don't re-attach cached Basic creds cross-site and no CORS headers are returned.
     try:
         data = await request.json()
     except Exception:

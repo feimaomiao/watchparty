@@ -3,7 +3,9 @@ services:
     build: .
     image: watchparty-chat
     ports:
-      - "8770:8770"
+      # Loopback only: reach it via your reverse-proxy / tailscale serve on the host.
+      # Use "8770:8770" only if another host must connect to the container directly.
+      - "127.0.0.1:8770:8770"
     volumes:
       - watchparty-config:/config
     environment:

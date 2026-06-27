@@ -55,4 +55,32 @@ assert.deepStrictEqual(emoteSuggestions(_ac, 'eam', 8).map(function (s) { return
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 1).map(function (s) { return s.name; }), ['meow']);           // limit
 assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
 assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
+const { formatPlaybackPos } = require('./chat-overlay.js');
+assert.strictEqual(formatPlaybackPos(755), '12:35');     // under an hour -> M:SS
+assert.strictEqual(formatPlaybackPos(3755), '1:02:35');  // over an hour -> H:MM:SS
+assert.strictEqual(formatPlaybackPos(5), '0:05');
+assert.strictEqual(formatPlaybackPos(0), '0:00');
+assert.strictEqual(formatPlaybackPos(12.7), '0:12');     // floors fractional seconds
+assert.strictEqual(formatPlaybackPos(null), null);
+assert.strictEqual(formatPlaybackPos(undefined), null);
+assert.strictEqual(formatPlaybackPos(-5), null);
+assert.strictEqual(formatPlaybackPos(NaN), null);
+assert.strictEqual(formatPlaybackPos(Infinity), null);
+const { parseCommand, displayName } = require('./chat-overlay.js');
+assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' });
+assert.deepStrictEqual(parseCommand('/nick Bar Baz'), { cmd: 'nick', arg: 'Bar Baz' }); // arg keeps inner spaces
+assert.deepStrictEqual(parseCommand('/NICK x'), { cmd: 'nick', arg: 'x' });             // case-insensitive
+assert.deepStrictEqual(parseCommand('/nickname'), { cmd: 'nick', arg: '' });            // bare -> reset
+assert.deepStrictEqual(parseCommand('/nick   '), { cmd: 'nick', arg: '' });             // trailing ws trimmed
+assert.strictEqual(parseCommand('/nicknameabc'), null);   // must be a whole token
+assert.strictEqual(parseCommand('hello /nick'), null);    // not at start
+assert.strictEqual(parseCommand('/me waves'), null);      // unknown command
+assert.strictEqual(parseCommand('just text'), null);
+assert.strictEqual(parseCommand(''), null);
+assert.strictEqual(parseCommand(null), null);
+assert.strictEqual(displayName('Bob', 'alice'), 'Bob');
+assert.strictEqual(displayName('', 'alice'), 'alice');
+assert.strictEqual(displayName('   ', 'alice'), 'alice');  // whitespace nick -> fall back
+assert.strictEqual(displayName(null, 'alice'), 'alice');
+assert.strictEqual(displayName('Bob', ''), 'Bob');
 console.log('overlay logic OK');
