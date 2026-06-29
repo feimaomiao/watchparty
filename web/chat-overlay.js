@@ -88,12 +88,57 @@
   function parseCommand(text) {
     var s = String(text == null ? '' : text);
     var m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
-    if (!m) return null;
-    return { cmd: 'nick', arg: (m[2] || '').trim() };
+    if (m) return { cmd: 'nick', arg: (m[2] || '').trim() };
+    m = s.match(/^\/(colou?r)(?:\s+([\s\S]*))?$/i);
+    if (m) return { cmd: 'color', arg: (m[2] || '').trim() };
+    return null;
   }
   function displayName(nick, user) {
     var n = (nick == null ? '' : String(nick)).trim();
     return n || (user == null ? '' : String(user));
+  }
+
+  // Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
+  // crosses the wire. Keep in sync with nothing — the server validates hex independently.
+  var COLOR_NAMES = {
+    red: '#ff4d4d', orange: '#ff9f40', yellow: '#ffd93d', green: '#4caf50',
+    teal: '#1abc9c', cyan: '#33d6e0', blue: '#5b9cff', purple: '#b07cff',
+    magenta: '#ff5cc8', pink: '#ff8fc7', brown: '#c08457', white: '#ffffff',
+    gray: '#b0b4ba', grey: '#b0b4ba', lime: '#9ccc65', gold: '#ffca28'
+  };
+  function parseColor(input) {
+    var s = String(input == null ? '' : input).trim().toLowerCase();
+    if (!s) return null;
+    if (Object.prototype.hasOwnProperty.call(COLOR_NAMES, s)) return COLOR_NAMES[s];
+    var hex = s.charAt(0) === '#' ? s.slice(1) : s;
+    if (/^[0-9a-f]{3}$/.test(hex)) {
+      return '#' + hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) +
+             hex.charAt(2) + hex.charAt(2);
+    }
+    if (/^[0-9a-f]{6}$/.test(hex)) return '#' + hex;
+    return null;
+  }
+  function validColor(s) {
+    return /^#[0-9a-f]{6}$/i.test(String(s == null ? '' : s)) ? String(s) : '';
+  }
+  function formatEpisode(np) {
+    if (!np) return '';
+    function pad2(n) { n = Math.floor(Number(n)); return (n < 10 ? '0' : '') + n; }
+    var hasS = np.season != null && isFinite(Number(np.season));
+    var hasE = np.episode != null && isFinite(Number(np.episode));
+    var title = (np.title == null ? '' : String(np.title)).trim();
+    if (hasS && hasE) {
+      var label = 'S' + pad2(np.season) + 'E' + pad2(np.episode);
+      return title ? label + ' · ' + title : label;
+    }
+    return title;
+  }
+  function typingLabel(names) {
+    var list = (Array.isArray(names) ? names : []).filter(function (n) { return n; });
+    if (list.length === 0) return '';
+    if (list.length === 1) return list[0] + ' is typing…';
+    if (list.length === 2) return list[0] + ' and ' + list[1] + ' are typing…';
+    return 'Several people are typing…';
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -103,7 +148,9 @@
                        deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos,
-                       parseCommand: parseCommand, displayName: displayName };
+                       parseCommand: parseCommand, displayName: displayName,
+                       parseColor: parseColor, validColor: validColor,
+                       formatEpisode: formatEpisode, typingLabel: typingLabel };
   }
   if (typeof window === 'undefined') return; // node import stops here
 

@@ -83,4 +83,47 @@ assert.strictEqual(displayName('', 'alice'), 'alice');
 assert.strictEqual(displayName('   ', 'alice'), 'alice');  // whitespace nick -> fall back
 assert.strictEqual(displayName(null, 'alice'), 'alice');
 assert.strictEqual(displayName('Bob', ''), 'Bob');
+// ---- /color command + color helpers ----
+const { parseColor, validColor } = require('./chat-overlay.js');
+assert.deepStrictEqual(parseCommand('/color #f0a'), { cmd: 'color', arg: '#f0a' });
+assert.deepStrictEqual(parseCommand('/colour red'), { cmd: 'color', arg: 'red' }); // British spelling
+assert.deepStrictEqual(parseCommand('/color'), { cmd: 'color', arg: '' });          // bare -> reset
+assert.deepStrictEqual(parseCommand('/COLOR Blue'), { cmd: 'color', arg: 'Blue' }); // case-insensitive cmd
+assert.strictEqual(parseCommand('/colorblind'), null);   // must be a whole token
+assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' }); // nick still works
+assert.strictEqual(parseColor('#f0a'), '#ff00aa');       // 3-digit expands
+assert.strictEqual(parseColor('#FF00AA'), '#ff00aa');    // case-normalized
+assert.strictEqual(parseColor('ff00aa'), '#ff00aa');     // bare hex (no #)
+assert.strictEqual(parseColor('red'), '#ff4d4d');        // named -> hex
+assert.strictEqual(parseColor('  Teal '), '#1abc9c');    // trimmed + case-insensitive name
+assert.strictEqual(parseColor(''), null);
+assert.strictEqual(parseColor('notacolor'), null);
+assert.strictEqual(parseColor('#12'), null);             // wrong length
+assert.strictEqual(parseColor(null), null);
+assert.strictEqual(validColor('#ff00aa'), '#ff00aa');
+assert.strictEqual(validColor('#FF00AA'), '#FF00AA');    // passes (case-insensitive match), returned as-is
+assert.strictEqual(validColor('#fff'), '');              // 3-digit not allowed at render time
+assert.strictEqual(validColor('red'), '');
+assert.strictEqual(validColor(''), '');
+assert.strictEqual(validColor(null), '');
+
+// ---- formatEpisode ----
+const { formatEpisode } = require('./chat-overlay.js');
+assert.strictEqual(formatEpisode({ season: 1, episode: 5, title: 'The Reveal' }), 'S01E05 · The Reveal');
+assert.strictEqual(formatEpisode({ season: 1, episode: 5 }), 'S01E05');
+assert.strictEqual(formatEpisode({ season: 12, episode: 134, title: 'X' }), 'S12E134 · X');
+assert.strictEqual(formatEpisode({ title: 'A Movie' }), 'A Movie');   // no S/E -> title only
+assert.strictEqual(formatEpisode({ season: 1, episode: 5, title: '' }), 'S01E05');
+assert.strictEqual(formatEpisode({}), '');
+assert.strictEqual(formatEpisode(null), '');
+assert.strictEqual(formatEpisode({ season: null, episode: 5, title: 'T' }), 'T'); // partial S/E -> title only
+
+// ---- typingLabel ----
+const { typingLabel } = require('./chat-overlay.js');
+assert.strictEqual(typingLabel([]), '');
+assert.strictEqual(typingLabel(['Ann']), 'Ann is typing…');
+assert.strictEqual(typingLabel(['Ann', 'Bo']), 'Ann and Bo are typing…');
+assert.strictEqual(typingLabel(['Ann', 'Bo', 'Cy']), 'Several people are typing…');
+assert.strictEqual(typingLabel(['Ann', '', 'Cy']), 'Ann and Cy are typing…'); // blanks filtered
+assert.strictEqual(typingLabel(null), '');
 console.log('overlay logic OK');
