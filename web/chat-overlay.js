@@ -403,7 +403,11 @@
         sendTyping(false);
       }
     });
-    input.addEventListener('blur', function () { hideAc(p); sendTyping(false); });
+    input.addEventListener('blur', function () {
+      hideAc(p);
+      if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
+      sendTyping(false);
+    });
     input.addEventListener('keydown', function (e) {
       if (acOpen(p)) {
         if (e.key === 'ArrowDown') { e.preventDefault(); moveAc(p, 1); return; }
@@ -692,6 +696,8 @@
     };
     ws.onclose = function () {
       state.ws = null; setStatus('reconnecting…');
+      state.typingActive = false;
+      if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       renderTyping([]);
       if (state.groupId) setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
     };
@@ -699,6 +705,8 @@
   }
 
   function disconnect() {
+    state.typingActive = false;
+    if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
     state.groupId = null;
     if (state.ws) {
       try {
