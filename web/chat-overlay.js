@@ -205,18 +205,20 @@
     if (!a || !a.getSessions || !a.deviceId) return Promise.resolve(null);
     var dev;
     try { dev = a.deviceId(); } catch (e) { dev = null; }
-    return a.getSessions({ DeviceId: dev }).then(function (sessions) {
-      var list = Array.isArray(sessions) ? sessions : [];
-      var s = null, i;
-      for (i = 0; i < list.length; i++) {
-        if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) { s = list[i]; break; }
-      }
-      if (!s) for (i = 0; i < list.length; i++) { if (list[i] && list[i].NowPlayingItem) { s = list[i]; break; } }
-      if (!s || !s.NowPlayingItem) return null;
-      var it = s.NowPlayingItem;
-      return { series: it.SeriesName || '', season: it.ParentIndexNumber,
-               episode: it.IndexNumber, title: it.Name || '' };
-    }).catch(function () { return null; });
+    try {
+      return a.getSessions({ DeviceId: dev }).then(function (sessions) {
+        var list = Array.isArray(sessions) ? sessions : [];
+        var s = null, i;
+        for (i = 0; i < list.length; i++) {
+          if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) { s = list[i]; break; }
+        }
+        if (!s) for (i = 0; i < list.length; i++) { if (list[i] && list[i].NowPlayingItem) { s = list[i]; break; } }
+        if (!s || !s.NowPlayingItem) return null;
+        var it = s.NowPlayingItem;
+        return { season: it.ParentIndexNumber,
+                 episode: it.IndexNumber, title: it.Name || '' };
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
   }
 
   // ---- UI ----
@@ -745,6 +747,7 @@
           buildPanel();
           ensureButton();
           updateEmoteBtn(state.panel);
+          // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
             disconnect();
