@@ -58,7 +58,16 @@ Changes apply live; no server restart needed.
 
 The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes. Unread messages are counted on the button badge when the panel is closed.
 
-Each message is stamped with the playback position into the current video at the moment it was sent (hover to see the episode title and wall-clock time). Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); the nickname is stored per-browser and is display-only. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
+Each message is stamped with the playback position into the current video at the moment it was sent (hover to see the season/episode and title, e.g. `S01E05 · The Reveal`). Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); the nickname is stored per-browser and is display-only. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
+
+- **Room roster** — hover the "N here" indicator at the top of the chat to see who's in the room
+  (by nickname, falling back to Jellyfin username).
+- **`/color <name|hex>`** — set your own message color, e.g. `/color teal` or `/color #ff7799`.
+  Colors stick to you across nickname changes; very dark colors are automatically lightened so
+  they stay readable. Type `/color` with no argument to reset to the default.
+- **Episode timestamps** — each message is stamped with the playback position; hover the
+  timestamp to see the season/episode (e.g. `S01E05 · The Reveal`).
+- **Typing indicator** — a line above the input shows when others are composing a message.
 
 Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
 
