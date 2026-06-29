@@ -34,6 +34,23 @@ def _coerce_pos(value):
     return n
 
 
+def _normalize_color(value):
+    """Validate a client-supplied #rrggbb color and lift dark colors toward white so they
+    stay legible on the dark panel. Returns a #rrggbb hex, or '' if absent/invalid.
+    Legibility math lives here (authoritative); the named-color table lives on the client."""
+    s = str(value or "").strip().lower()
+    if not re.match(r"^#[0-9a-f]{6}$", s):
+        return ""
+    r, g, b = int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16)
+    lum = 0.299 * r + 0.587 * g + 0.114 * b   # perceived luminance, 0..255
+    floor = 115                                # ~0.45 of 255
+    if lum < floor:
+        # blend toward white by t so luminance reaches the floor: lum + t*(255-lum) = floor
+        t = (floor - lum) / (255 - lum) if lum < 255 else 0
+        r = round(r + t * (255 - r)); g = round(g + t * (255 - g)); b = round(b + t * (255 - b))
+    return "#%02x%02x%02x" % (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+
+
 def toggle_reaction(reactions, emoji, user):
     """Toggle `user` in reactions[emoji] (dict[str, set]); empty sets are removed. Returns reactions."""
     users = reactions.setdefault(emoji, set())
@@ -50,7 +67,7 @@ def hist_wire(entry):
     """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
     return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
             "nick": entry.get("nick", ""), "pos": entry.get("pos"),
-            "item": entry.get("item", ""),
+            "item": entry.get("item", ""), "color": entry.get("color", ""),
             "ts": entry["ts"],
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
@@ -149,8 +166,10 @@ class Hub:
                 # user is NEVER read from the payload here — identity stays pinned.
                 nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
                 item = _CTRL_CHARS.sub("", str(m.get("item") or "")).strip()[:120]
+                color = _normalize_color(m.get("color"))
                 entry = {"id": room.next_id(), "user": user, "text": text,
                          "nick": nick, "pos": _coerce_pos(m.get("pos")), "item": item,
+                         "color": color,
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})

@@ -231,6 +231,7 @@ def test_fields_default_when_absent():
             await a.send(json.dumps({"type": "msg", "text": "x"}))
             got = await _recv_type(a, "msg")
             assert got["nick"] == "" and got["pos"] is None and got["item"] == ""
+            assert got["color"] == ""
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -258,3 +259,39 @@ def test_coerce_pos():
     assert _coerce_pos(-1) is None
     assert _coerce_pos(360001) is None
     assert _coerce_pos("abc") is None
+
+from watchparty_server import _normalize_color
+
+def test_normalize_color():
+    assert _normalize_color("#ff4d4d") == "#ff4d4d"   # bright -> unchanged
+    assert _normalize_color("#222222") == "#737373"   # dark gray -> lifted to floor
+    assert _normalize_color("#000000") == "#737373"   # black -> lifted to floor
+    assert _normalize_color("red") == ""              # names are client-side only
+    assert _normalize_color("#abc") == ""             # only #rrggbb accepted
+    assert _normalize_color("") == ""
+    assert _normalize_color(None) == ""
+
+def test_color_roundtrip_and_floor():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "x", "color": "#ff4d4d"}))
+            assert (await _recv_type(b, "msg"))["color"] == "#ff4d4d"
+            await a.send(json.dumps({"type": "msg", "text": "y", "color": "#222222"}))
+            assert (await _recv_type(b, "msg"))["color"] == "#737373"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_color_absent_or_invalid_is_blank():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "msg", "text": "x"}))           # absent
+            assert (await _recv_type(a, "msg"))["color"] == ""
+            await a.send(json.dumps({"type": "msg", "text": "y", "color": "potato"}))  # invalid
+            assert (await _recv_type(a, "msg"))["color"] == ""
+        await runner.cleanup()
+    asyncio.run(scenario())
