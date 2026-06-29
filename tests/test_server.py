@@ -335,3 +335,46 @@ def test_color_absent_or_invalid_is_blank():
             assert (await _recv_type(a, "msg"))["color"] == ""
         await runner.cleanup()
     asyncio.run(scenario())
+
+def test_typing_names_the_sender():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "typing", "state": True}))
+            t = await _recv_type(b, "typing")
+            assert t["users"] == [{"user": "Alice", "name": "Alice"}]
+            await a.send(json.dumps({"type": "typing", "state": False}))
+            assert (await _recv_type(b, "typing"))["users"] == []
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_typing_name_not_client_claimed():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            # client tries to forge identity/name in the typing frame
+            await a.send(json.dumps({"type": "typing", "state": True, "user": "Eve", "name": "Eve"}))
+            t = await _recv_type(b, "typing")
+            assert t["users"] == [{"user": "Alice", "name": "Alice"}]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_typing_cleared_on_disconnect():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as b:
+            await _join(b, "G1", "Bob")
+            a = await websockets.connect(url)
+            await _join(a, "G1", "Alice")
+            await _recv_type(b, "present")   # Alice joined
+            await a.send(json.dumps({"type": "typing", "state": True}))
+            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            await a.close()
+            # disconnect re-broadcasts presence AND clears typing
+            assert (await _recv_type(b, "typing"))["users"] == []
+        await runner.cleanup()
+    asyncio.run(scenario())

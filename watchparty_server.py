@@ -81,6 +81,7 @@ class Room:
     def __init__(self, history):
         self.clients = {}              # ws -> {"user": str, "nick": str}
         self.history = deque(maxlen=int(history))
+        self.typing = set()            # ws currently composing
         self._seq = 0
 
     def next_id(self):
@@ -109,6 +110,14 @@ class Hub:
             seen.add(u)
             out.append(_display_name(rec))
         return out
+
+    def _typing_payload(self, room):
+        users = []
+        for ws in room.typing:
+            rec = room.clients.get(ws)
+            if rec is not None:
+                users.append({"user": rec["user"], "name": _display_name(rec)})
+        return {"type": "typing", "users": users}
 
     async def _broadcast(self, room, obj, exclude=None):
         data = json.dumps(obj)
@@ -172,6 +181,13 @@ class Hub:
                         rec["nick"] = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
                         await self._broadcast(room, {"type": "present", "users": self._present(room)})
                     continue
+                if mtype == "typing":
+                    if m.get("state"):
+                        room.typing.add(ws)
+                    else:
+                        room.typing.discard(ws)
+                    await self._broadcast(room, self._typing_payload(room))
+                    continue
                 if mtype != "msg":
                     continue
                 text = str(m.get("text", "")).strip()[:2000]
@@ -193,7 +209,9 @@ class Hub:
         finally:
             if room is not None and ws in room.clients:
                 room.clients.pop(ws, None)
+                room.typing.discard(ws)
                 await self._broadcast(room, {"type": "present", "users": self._present(room)})
+                await self._broadcast(room, self._typing_payload(room))
                 log.info("leave group=%s user=%s clients=%d", group, user, len(room.clients))
                 if not room.clients:
                     self.rooms.pop(group, None)
