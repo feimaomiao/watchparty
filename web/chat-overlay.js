@@ -175,7 +175,8 @@
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
-                emoteMap: {}, acItems: [], acIndex: -1 };
+                emoteMap: {}, acItems: [], acIndex: -1,
+                typingActive: false, lastTypingSent: 0, typingTimer: null };
 
   function api() { return window.ApiClient; }
 
@@ -275,6 +276,8 @@
       }));
       inp.value = '';
       autoGrow(inp); hideAc(p);
+      if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
+      sendTyping(false);
     }
   }
   function insertAtCursor(ta, text) {
@@ -378,6 +381,7 @@
       '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
       '<div class="wp-emote-grid" data-wp="emotegrid"></div></div>' +
       '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
+      '<div class="wp-typing" data-wp="typing"></div>' +
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
       'placeholder="Message…" maxlength="2000" aria-label="Message"></textarea>' +
@@ -388,8 +392,18 @@
     var form = p.querySelector('[data-wp="form"]');
     var input = p.querySelector('[data-wp="input"]');
     form.addEventListener('submit', function (e) { e.preventDefault(); sendCurrent(p); });
-    input.addEventListener('input', function () { autoGrow(input); updateAc(p); });
-    input.addEventListener('blur', function () { hideAc(p); });
+    input.addEventListener('input', function () {
+      autoGrow(input); updateAc(p);
+      if (input.value.trim()) {
+        sendTyping(true);
+        if (state.typingTimer) clearTimeout(state.typingTimer);
+        state.typingTimer = setTimeout(function () { sendTyping(false); }, 3000);
+      } else {
+        if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
+        sendTyping(false);
+      }
+    });
+    input.addEventListener('blur', function () { hideAc(p); sendTyping(false); });
     input.addEventListener('keydown', function (e) {
       if (acOpen(p)) {
         if (e.key === 'ArrowDown') { e.preventDefault(); moveAc(p, 1); return; }
@@ -471,6 +485,27 @@
 
   function sendControl(obj) {
     if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj));
+  }
+  function sendTyping(active) {
+    if (active) {
+      var t = Date.now();
+      if (state.typingActive && t - state.lastTypingSent < 2000) return;  // throttle refreshes
+      state.typingActive = true;
+      state.lastTypingSent = t;
+      sendControl({ type: 'typing', state: true });
+    } else {
+      if (!state.typingActive) return;
+      state.typingActive = false;
+      sendControl({ type: 'typing', state: false });
+    }
+  }
+  function renderTyping(users) {
+    var el = state.panel && state.panel.querySelector('[data-wp="typing"]');
+    if (!el) return;
+    var names = (Array.isArray(users) ? users : [])
+      .filter(function (u) { return u && u.user !== state.user; })
+      .map(function (u) { return u.name; });
+    el.textContent = typingLabel(names);
   }
   function sendReact(id, emoji) {
     if (id != null && state.ws && state.ws.readyState === 1) {
@@ -644,6 +679,7 @@
         clearNewbar(state.panel);
       } else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setPresence(m.users || []); }
+      else if (m.type === 'typing') { renderTyping(m.users || []); }
       else if (m.type === 'react') {
         var rrow = state.rowsById[String(m.id)];
         if (rrow) {
@@ -656,6 +692,7 @@
     };
     ws.onclose = function () {
       state.ws = null; setStatus('reconnecting…');
+      renderTyping([]);
       if (state.groupId) setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
     };
     ws.onerror = function () { try { ws.close(); } catch (x) {} };
