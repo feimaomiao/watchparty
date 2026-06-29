@@ -72,9 +72,14 @@ def hist_wire(entry):
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
 
+def _display_name(rec):
+    """Per-client record -> shown name (nickname if set, else pinned username)."""
+    return (rec.get("nick") or "").strip() or rec.get("user")
+
+
 class Room:
     def __init__(self, history):
-        self.clients = {}              # ws -> username
+        self.clients = {}              # ws -> {"user": str, "nick": str}
         self.history = deque(maxlen=int(history))
         self._seq = 0
 
@@ -96,10 +101,13 @@ class Hub:
         return r
 
     def _present(self, room):
-        out = []
-        for u in room.clients.values():
-            if u not in out:
-                out.append(u)
+        out, seen = [], set()
+        for rec in room.clients.values():
+            u = rec["user"]
+            if u in seen:
+                continue
+            seen.add(u)
+            out.append(_display_name(rec))
         return out
 
     async def _broadcast(self, room, obj, exclude=None):
@@ -125,8 +133,9 @@ class Hub:
                 return
             group = str(hello["groupId"])
             user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
+            nick = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
             room = self.room(group)
-            room.clients[ws] = user
+            room.clients[ws] = {"user": user, "nick": nick}
             await ws.send_str(json.dumps({
                 "type": "joined", "room": group, "you": user,
                 "history": [hist_wire(e) for e in room.history],
@@ -156,6 +165,12 @@ class Hub:
                         "type": "react", "id": mid, "emoji": emoji,
                         "users": sorted(entry["reactions"].get(emoji, set())),
                     })
+                    continue
+                if mtype == "nick":
+                    rec = room.clients.get(ws)
+                    if rec is not None:
+                        rec["nick"] = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                        await self._broadcast(room, {"type": "present", "users": self._present(room)})
                     continue
                 if mtype != "msg":
                     continue

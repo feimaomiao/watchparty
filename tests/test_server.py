@@ -260,6 +260,46 @@ def test_coerce_pos():
     assert _coerce_pos(360001) is None
     assert _coerce_pos("abc") is None
 
+def test_present_uses_display_names():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            # join with a nick in the hello frame
+            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Ally"}))
+            await _recv_type(a, "joined")
+            async with websockets.connect(url) as b:
+                joined = await _join(b, "G1", "Bob")   # Bob has no nick
+                assert set(joined["present"]) == {"Ally", "Bob"}  # nick shown, username fallback
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_nick_control_updates_present_live():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "alice")
+            await _join(b, "G1", "Bob")
+            await _recv_type(a, "present")   # drain the present caused by Bob joining
+            await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
+            p = await _recv_type(b, "present")
+            assert "Ally" in p["users"] and "alice" not in p["users"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_nick_control_cannot_change_other_users():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "alice")
+            await _join(b, "G1", "Bob")
+            await _recv_type(a, "present")
+            # a tries to forge identity in the nick frame; it only renames itself
+            await a.send(json.dumps({"type": "nick", "nick": "Ally", "user": "Bob"}))
+            p = await _recv_type(b, "present")
+            assert set(p["users"]) == {"Ally", "Bob"}  # Bob unchanged, alice -> Ally
+        await runner.cleanup()
+    asyncio.run(scenario())
+
 from watchparty_server import _normalize_color
 
 def test_normalize_color():
