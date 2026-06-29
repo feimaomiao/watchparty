@@ -173,7 +173,7 @@
   var EMOTE_SET_ID = 'global';   // overridden by /config.json (sevenTv.setId)
 
   // ---- browser state ----
-  var state = { groupId: null, ws: null, user: null, nick: '', open: false, unread: 0, newInPanel: 0,
+  var state = { groupId: null, ws: null, user: null, nick: '', color: '', open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1 };
 
@@ -228,6 +228,20 @@
     } catch (e) {}
     addSystemLine(p, n ? "— you're now " + n + ' —' : '— nickname reset —');
   }
+  function applyColor(p, arg) {
+    var raw = String(arg || '').trim();
+    if (!raw) {                                  // /color with no arg -> reset to default hue
+      state.color = '';
+      try { localStorage.removeItem('wp_color'); } catch (e) {}
+      addSystemLine(p, '— color reset —');
+      return;
+    }
+    var hex = parseColor(raw);
+    if (!hex) { addSystemLine(p, '— unknown color —'); return; }
+    state.color = hex;
+    try { localStorage.setItem('wp_color', hex); } catch (e) {}
+    addSystemLine(p, '— color set —');
+  }
   function addSystemLine(p, text) {
     var box = p && p.querySelector('[data-wp="msgs"]');
     if (!box) return;
@@ -243,14 +257,19 @@
     var text = inp.value.trim();
     if (!text) return;
     var cmd = parseCommand(text);
-    if (cmd && cmd.cmd === 'nick') {           // /nickname is local-only, never broadcast
+    if (cmd && cmd.cmd === 'nick') {            // /nickname handled locally + nick control frame
       applyNick(p, cmd.arg);
+      inp.value = ''; autoGrow(inp); hideAc(p);
+      return;
+    }
+    if (cmd && cmd.cmd === 'color') {           // /color is local-only, never broadcast
+      applyColor(p, cmd.arg);
       inp.value = ''; autoGrow(inp); hideAc(p);
       return;
     }
     if (state.ws && state.ws.readyState === 1) {
       state.ws.send(JSON.stringify({
-        type: 'msg', text: text, nick: state.nick || '',
+        type: 'msg', text: text, nick: state.nick || '', color: state.color || '',
         pos: currentVideoPos(), item: currentMediaTitle()
       }));
       inp.value = '';
@@ -501,7 +520,7 @@
     var who = document.createElement('span');
     who.className = 'wp-user';
     who.textContent = dn;                      // textContent — XSS-safe
-    who.style.color = colorForUser(dn);        // color keyed on the shown name
+    who.style.color = validColor(m.color) || colorForUser(m.user);  // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
     tokenizeEmotes(m.text, state.emoteMap).forEach(function (tk) {
@@ -724,6 +743,7 @@
     if (started) return;
     started = true;
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
+    try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     ensureStyles();
     loadEmotes();
     setInterval(tick, POLL_MS);
