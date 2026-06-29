@@ -176,7 +176,7 @@
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1,
-                typingActive: false, lastTypingSent: 0, typingTimer: null };
+                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
 
   function api() { return window.ApiClient; }
 
@@ -199,6 +199,24 @@
     try {
       return a.getJSON(a.getUrl('SyncPlay/List')).catch(function () { return []; });
     } catch (e) { return Promise.resolve([]); }
+  }
+  function fetchNowPlaying() {
+    var a = api();
+    if (!a || !a.getSessions || !a.deviceId) return Promise.resolve(null);
+    var dev;
+    try { dev = a.deviceId(); } catch (e) { dev = null; }
+    return a.getSessions({ DeviceId: dev }).then(function (sessions) {
+      var list = Array.isArray(sessions) ? sessions : [];
+      var s = null, i;
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) { s = list[i]; break; }
+      }
+      if (!s) for (i = 0; i < list.length; i++) { if (list[i] && list[i].NowPlayingItem) { s = list[i]; break; } }
+      if (!s || !s.NowPlayingItem) return null;
+      var it = s.NowPlayingItem;
+      return { series: it.SeriesName || '', season: it.ParentIndexNumber,
+               episode: it.IndexNumber, title: it.Name || '' };
+    }).catch(function () { return null; });
   }
 
   // ---- UI ----
@@ -272,7 +290,7 @@
     if (state.ws && state.ws.readyState === 1) {
       state.ws.send(JSON.stringify({
         type: 'msg', text: text, nick: state.nick || '', color: state.color || '',
-        pos: currentVideoPos(), item: currentMediaTitle()
+        pos: currentVideoPos(), item: formatEpisode(state.nowPlaying) || currentMediaTitle()
       }));
       inp.value = '';
       autoGrow(inp); hideAc(p);
@@ -581,8 +599,8 @@
     var time = document.createElement('span');
     time.className = 'wp-time';
     time.textContent = posStr || wall;
-    var tip = posStr ? ((m.item ? m.item + ' · ' : '') + wall) : wall;
-    if (tip) time.title = tip;                 // hover: episode title · wall-clock
+    var tip = m.item || wall;                  // hover: SxxExx · title -> episode title -> wall-clock
+    if (tip) time.title = tip;
     if (time.textContent) row.appendChild(time);
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
@@ -727,6 +745,7 @@
           buildPanel();
           ensureButton();
           updateEmoteBtn(state.panel);
+          fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
             disconnect();
             state.groupId = gid;
