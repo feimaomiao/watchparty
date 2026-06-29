@@ -58,7 +58,7 @@ Changes apply live; no server restart needed.
 
 The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes. Unread messages are counted on the button badge when the panel is closed.
 
-Each message is stamped with the playback position into the current video at the moment it was sent (hover to see the season/episode and title, e.g. `S01E05 · The Reveal`). Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); the nickname is stored per-browser and is display-only. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
+Each message is stamped with the playback position into the current video at the moment it was sent. Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); the nickname is stored per-browser and is display-only. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
 
 - **Room roster** — hover the "N here" indicator at the top of the chat to see who's in the room
   (by nickname, falling back to Jellyfin username).
