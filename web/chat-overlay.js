@@ -570,7 +570,8 @@
   }
 
   function setStatus(s) {
-    if (state.panel) state.panel.querySelector('[data-wp="status"]').textContent = s;
+    var el = state.panel && state.panel.querySelector('[data-wp="status"]');
+    if (el) { el.textContent = s; el.title = ''; }
   }
 
   function setPresence(users) {
