@@ -173,7 +173,7 @@
   var EMOTE_SET_ID = 'global';   // overridden by /config.json (sevenTv.setId)
 
   // ---- browser state ----
-  var state = { groupId: null, ws: null, user: null, nick: '', color: '', open: false, unread: 0, newInPanel: 0,
+  var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1 };
 
@@ -227,6 +227,7 @@
       else localStorage.removeItem('wp_nick');
     } catch (e) {}
     addSystemLine(p, n ? "— you're now " + n + ' —' : '— nickname reset —');
+    sendControl({ type: 'nick', nick: state.nick || '' });
   }
   function applyColor(p, arg) {
     var raw = String(arg || '').trim();
@@ -468,6 +469,9 @@
     clearNewbar(p);
   }
 
+  function sendControl(obj) {
+    if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj));
+  }
   function sendReact(id, emoji) {
     if (id != null && state.ws && state.ws.readyState === 1) {
       state.ws.send(JSON.stringify({ type: 'react', id: String(id), emoji: emoji }));
@@ -569,6 +573,13 @@
     if (state.panel) state.panel.querySelector('[data-wp="status"]').textContent = s;
   }
 
+  function setPresence(users) {
+    state.present = Array.isArray(users) ? users : [];
+    setStatus(state.present.length + ' here');
+    var el = state.panel && state.panel.querySelector('[data-wp="status"]');
+    if (el) el.title = state.present.length ? state.present.join('\n') : '';
+  }
+
   function renderBadge() {
     if (!state.btn) return;
     var b = state.btn.querySelector('.wp-badge');
@@ -617,12 +628,12 @@
     state.ws = ws;
     ws.onopen = function () {
       state.backoff = 1000;
-      ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest' }));
+      ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest', nick: state.nick || '' }));
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'joined') {
-        setStatus('connected');
+        setPresence(m.present || []);
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
         state.rowsById = {};
         var box = state.panel.querySelector('[data-wp="msgs"]');
@@ -631,7 +642,7 @@
         state.unread = 0; renderBadge();
         clearNewbar(state.panel);
       } else if (m.type === 'msg') { addMessage(m); }
-      else if (m.type === 'present') { setStatus((Array.isArray(m.users) ? m.users.length : 0) + ' here'); }
+      else if (m.type === 'present') { setPresence(m.users || []); }
       else if (m.type === 'react') {
         var rrow = state.rowsById[String(m.id)];
         if (rrow) {

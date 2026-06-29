@@ -9,7 +9,7 @@ body.wp-open .wp-panel { transform: translateX(0); }
 .wp-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   border-bottom: 1px solid rgba(255,255,255,.12); }
 .wp-title { font-weight: 600; }
-.wp-status { margin-left: auto; font-size: 12px; opacity: .7; }
+.wp-status { margin-left: auto; font-size: 12px; opacity: .7; cursor: help; }
 .wp-close { background: none; border: 0; color: #eee; font-size: 20px; cursor: pointer; }
 .wp-msgs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; }
 .wp-msg { padding: 3px 0; line-height: 1.35; word-wrap: break-word; position: relative; }
