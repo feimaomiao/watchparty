@@ -94,6 +94,7 @@ class Hub:
     def __init__(self, config):
         self.config = config
         self.rooms = {}
+        self.nicks = {}   # user identity -> last-known nickname (process-lifetime memory)
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -142,11 +143,17 @@ class Hub:
                 return
             group = str(hello["groupId"])
             user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
-            nick = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
+            supplied = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
+            if supplied:
+                self.nicks[user] = supplied        # client asserted a nick -> remember it
+                nick = supplied
+            else:
+                nick = self.nicks.get(user, "")    # restore last-known nick for this identity
             room = self.room(group)
             room.clients[ws] = {"user": user, "nick": nick}
             await ws.send_str(json.dumps({
                 "type": "joined", "room": group, "you": user,
+                "nick": nick,
                 "history": [hist_wire(e) for e in room.history],
                 "present": self._present(room),
                 "reactionSet": list(self.config.get("reactionSet", [])),
@@ -178,7 +185,12 @@ class Hub:
                 if mtype == "nick":
                     rec = room.clients.get(ws)
                     if rec is not None:
-                        rec["nick"] = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                        new_nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                        rec["nick"] = new_nick
+                        if new_nick:
+                            self.nicks[user] = new_nick
+                        else:
+                            self.nicks.pop(user, None)    # explicit reset clears remembered nick
                         await self._broadcast(room, {"type": "present", "users": self._present(room)})
                     continue
                 if mtype == "typing":

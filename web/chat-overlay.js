@@ -694,6 +694,10 @@
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'joined') {
         setPresence(m.present || []);
+        if (typeof m.nick === 'string') {
+          state.nick = m.nick;
+          try { if (m.nick) localStorage.setItem('wp_nick', m.nick); else localStorage.removeItem('wp_nick'); } catch (e) {}
+        }
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
         state.rowsById = {};
         var box = state.panel.querySelector('[data-wp="msgs"]');

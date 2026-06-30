@@ -378,3 +378,35 @@ def test_typing_cleared_on_disconnect():
             assert (await _recv_type(b, "typing"))["users"] == []
         await runner.cleanup()
     asyncio.run(scenario())
+
+def test_nick_remembered_across_rejoin_by_identity():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Bob"}))
+            j1 = await _recv_type(a, "joined")
+            assert j1["nick"] == "Bob"
+        # rejoin from a fresh browser: empty nick in hello -> server restores Bob
+        async with websockets.connect(url) as a2:
+            await a2.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": ""}))
+            j2 = await _recv_type(a2, "joined")
+            assert j2["nick"] == "Bob"
+            assert "Bob" in j2["present"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_nick_reset_clears_remembered():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Bob"}))
+            await _recv_type(a, "joined")
+            await a.send(json.dumps({"type": "nick", "nick": ""}))   # explicit reset
+            await _recv_type(a, "present")
+        async with websockets.connect(url) as a2:
+            await a2.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": ""}))
+            j = await _recv_type(a2, "joined")
+            assert j["nick"] == ""
+            assert "alice" in j["present"]   # falls back to username
+        await runner.cleanup()
+    asyncio.run(scenario())
