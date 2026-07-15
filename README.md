@@ -49,7 +49,9 @@ The `/admin` page (password-gated) lets you change:
 
 - **Instance name** — shown in the chat panel header
 - **Reaction emoji** — the set of emoji available for one-click reactions
-- **7TV emote set** — paste a 7TV emote set ID and toggle it on or off
+- **7TV emote sets** — an ordered list of 7TV emote-set IDs (one per line in the admin page);
+  on a name conflict the set higher in the list wins. Use `global` for the built-in 7TV set.
+  The whole feature can be toggled on or off.
 - **History size** — how many messages to buffer per room
 
 Changes apply live; no server restart needed.

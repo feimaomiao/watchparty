@@ -351,9 +351,9 @@ def render_admin(cfg):
 <label>Reaction emoji (space-separated)</label><input id="reactionSet" type="text" value="{reactions}">
 <div id="preview"></div>
 <label>7TV emotes</label>
-<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span>
-  <input id="sevenSetId" type="text" value="{seven_set}" style="flex:1" placeholder="emote-set id (e.g. global)"></div>
-<div class="row"><input id="sevenIncludeGlobal" type="checkbox" {global_checked}><span>Enable default (global) set</span></div>
+<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span></div>
+<label>Emote-set IDs (one per line — top line wins on name conflicts; use <code>global</code> for the built-in set)</label>
+<textarea id="sevenSetIds" rows="4" placeholder="global">{seven_setids}</textarea>
 <button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
 <div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
@@ -379,7 +379,7 @@ def render_admin(cfg):
  $('save').addEventListener('click',function(){{
    var payload={{instanceName:$('instanceName').value,
      reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
-     sevenTv:{{enabled:$('sevenEnabled').checked,setId:$('sevenSetId').value,includeGlobal:$('sevenIncludeGlobal').checked}},
+     sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
      historySize:parseInt($('historySize').value,10)}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
@@ -395,8 +395,8 @@ def render_admin(cfg):
 </script></body></html>""".format(
         name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
-        global_checked=("checked" if cfg["sevenTv"]["includeGlobal"] else ""),
-        seven_set=_esc(cfg["sevenTv"]["setId"]), history=int(cfg["historySize"]))
+        seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
+        history=int(cfg["historySize"]))
 
 
 def create_app(cfg, config_path, admin_pw):

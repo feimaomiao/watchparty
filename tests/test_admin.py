@@ -111,18 +111,19 @@ def test_refresh_emotes_gated():
         await runner.cleanup()
     asyncio.run(noauth())
 
-def test_admin_form_has_includeglobal_and_refresh():
+def test_admin_form_has_setids_and_refresh():
     async def scenario():
         _, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
         assert code == 200
-        assert 'id="sevenIncludeGlobal"' in body and 'id="refreshEmotes"' in body
+        assert 'id="sevenSetIds"' in body and 'id="refreshEmotes"' in body
+        assert 'id="sevenIncludeGlobal"' not in body   # legacy control removed
         await runner.cleanup()
     asyncio.run(scenario())
 
-def test_config_save_preserves_emoterev_and_applies_includeglobal():
+def test_config_save_preserves_emoterev_and_applies_setids():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
@@ -131,8 +132,21 @@ def test_config_save_preserves_emoterev_and_applies_includeglobal():
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
             await loop.run_in_executor(None, lambda: _post(base + "/admin",
-                {"instanceName": "X", "sevenTv": {"enabled": True, "setId": "global", "includeGlobal": False}}, "pw"))
-            assert app["config"]["emoteRev"] == 1                       # preserved, not reset
-            assert app["config"]["sevenTv"]["includeGlobal"] is False   # form applied
+                {"instanceName": "X", "sevenTv": {"enabled": True, "setIds": ["setA", "global"]}}, "pw"))
+            assert app["config"]["emoteRev"] == 1                          # preserved, not reset
+            assert app["config"]["sevenTv"]["setIds"] == ["setA", "global"]  # form applied
+            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
+            assert pub["sevenTv"]["setIds"] == ["setA", "global"]
             await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_admin_form_renders_current_setids():
+    async def scenario():
+        cfg = cfgmod.validate_config({"sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]}})[0]
+        _, runner = _serve(admin_pw="pw", cfg=cfg)
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        _, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
+        assert "aaa\nbbb" in body   # newline-joined inside the textarea
+        await runner.cleanup()
     asyncio.run(scenario())

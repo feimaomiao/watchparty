@@ -192,7 +192,7 @@ def test_config_json_public_subset():
         assert resp.headers.get("Access-Control-Allow-Origin") == "*"
         assert resp.headers.get("Cache-Control") == "no-cache"
         assert body["instanceName"] == "Movie Night"
-        assert body["sevenTv"] == {"enabled": True, "setId": "global", "includeGlobal": True}
+        assert body["sevenTv"] == {"enabled": True, "setIds": ["global"]}
         assert "reactionSet" not in body
         await runner.cleanup()
     asyncio.run(scenario())
