@@ -16,8 +16,8 @@ def _migrate_seventv(src):
     if not isinstance(src, dict):
         return src
     out = {"enabled": src.get("enabled", DEFAULTS["sevenTv"]["enabled"])}
-    if isinstance(src.get("setIds"), list):
-        out["setIds"] = src["setIds"]                       # new shape wins if both present
+    if "setIds" in src:
+        out["setIds"] = src["setIds"]          # pass through; validate_config type-checks the value
     elif "setId" in src:
         sid = src["setId"]
         out["setIds"] = [sid] + (["global"] if src.get("includeGlobal") and sid != "global" else [])
@@ -69,6 +69,7 @@ def validate_config(data):
             return None, "sevenTv.setIds entries must be non-blank strings <=64 chars"
         if s not in seen:
             seen.add(s); clean.append(s)                    # first-wins de-dup preserves order
+    # cap on the raw submitted count (pre-dedup): 21 entries is rejected even if <=20 are unique
     if not (1 <= len(ids) <= 20):
         return None, "sevenTv.setIds must have 1-20 entries"
     stv["setIds"] = clean

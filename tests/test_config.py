@@ -100,3 +100,7 @@ def test_reject_bad_emoterev():
 def test_emoterev_preserved_through_validate():
     cfg, err = c.validate_config({"emoteRev": 7})
     assert err is None and cfg["emoteRev"] == 7
+
+def test_reject_non_list_setids():
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": "nope"}})[1]
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": {"a": 1}}})[1]
