@@ -4,10 +4,26 @@ import copy, json, os
 DEFAULTS = {
     "instanceName": "Watch Party",
     "reactionSet": ["👍", "❤️", "😂", "😮", "😢", "🔥"],
-    "sevenTv": {"enabled": True, "setId": "global", "includeGlobal": True},
+    "sevenTv": {"enabled": True, "setIds": ["global"]},
     "historySize": 50,
     "emoteRev": 0,
 }
+
+
+def _migrate_seventv(src):
+    """Normalize a sevenTv config to {enabled, setIds}. Accepts the new {setIds} shape and the
+    legacy {setId, includeGlobal} shape. Non-dict input is passed through so validate rejects it."""
+    if not isinstance(src, dict):
+        return src
+    out = {"enabled": src.get("enabled", DEFAULTS["sevenTv"]["enabled"])}
+    if isinstance(src.get("setIds"), list):
+        out["setIds"] = src["setIds"]                       # new shape wins if both present
+    elif "setId" in src:
+        sid = src["setId"]
+        out["setIds"] = [sid] + (["global"] if src.get("includeGlobal") and sid != "global" else [])
+    else:
+        out["setIds"] = list(DEFAULTS["sevenTv"]["setIds"])
+    return out
 
 
 def _merge_defaults(data):
@@ -16,10 +32,8 @@ def _merge_defaults(data):
         for k in out:
             if k not in data:
                 continue
-            if k == "sevenTv" and isinstance(data[k], dict):
-                for kk in ("enabled", "setId", "includeGlobal"):
-                    if kk in data[k]:
-                        out[k][kk] = data[k][kk]
+            if k == "sevenTv":
+                out[k] = _migrate_seventv(data[k])
             else:
                 out[k] = data[k]
     return out
@@ -41,12 +55,23 @@ def validate_config(data):
     if isinstance(hs, bool) or not isinstance(hs, int) or not (1 <= hs <= 500):
         return None, "historySize must be an integer 1-500"
     stv = cfg["sevenTv"]
-    if isinstance(stv, dict) and isinstance(stv.get("setId"), str):
-        stv["setId"] = stv["setId"].strip()   # normalize pasted whitespace (a space breaks the 7TV lookup)
-    if (not isinstance(stv, dict) or not isinstance(stv.get("enabled"), bool)
-            or not isinstance(stv.get("setId"), str) or not stv["setId"]
-            or len(stv["setId"]) > 64 or not isinstance(stv.get("includeGlobal"), bool)):
-        return None, "sevenTv must be {enabled: bool, setId: non-blank string <=64 chars, includeGlobal: bool}"
+    if not isinstance(stv, dict) or not isinstance(stv.get("enabled"), bool):
+        return None, "sevenTv must be {enabled: bool, setIds: [1-20 non-blank ids]}"
+    ids = stv.get("setIds")
+    if not isinstance(ids, list):
+        return None, "sevenTv.setIds must be a list of emote-set ids"
+    clean, seen = [], set()
+    for x in ids:
+        if not isinstance(x, str):
+            return None, "sevenTv.setIds entries must be strings"
+        s = x.strip()                                       # normalize pasted whitespace
+        if not s or len(s) > 64:
+            return None, "sevenTv.setIds entries must be non-blank strings <=64 chars"
+        if s not in seen:
+            seen.add(s); clean.append(s)                    # first-wins de-dup preserves order
+    if not (1 <= len(ids) <= 20):
+        return None, "sevenTv.setIds must have 1-20 entries"
+    stv["setIds"] = clean
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"
@@ -56,8 +81,8 @@ def validate_config(data):
 def public_subset(cfg):
     """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
     return {"instanceName": cfg["instanceName"],
-            "sevenTv": {"enabled": cfg["sevenTv"]["enabled"], "setId": cfg["sevenTv"]["setId"],
-                        "includeGlobal": cfg["sevenTv"]["includeGlobal"]},
+            "sevenTv": {"enabled": cfg["sevenTv"]["enabled"],
+                        "setIds": list(cfg["sevenTv"]["setIds"])},
             "emoteRev": cfg["emoteRev"]}
 
 

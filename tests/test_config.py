@@ -5,7 +5,7 @@ def test_defaults_complete():
     cfg, err = c.validate_config({})
     assert err is None
     assert cfg["instanceName"] and isinstance(cfg["reactionSet"], list) and cfg["reactionSet"]
-    assert cfg["sevenTv"] == {"enabled": True, "setId": "global", "includeGlobal": True}
+    assert cfg["sevenTv"] == {"enabled": True, "setIds": ["global"]}
     assert cfg["historySize"] == 50
 
 def test_merge_forward_keeps_unknown_out_and_fills_missing():
@@ -31,7 +31,7 @@ def test_public_subset():
     cfg, _ = c.validate_config({"instanceName": "X"})
     pub = c.public_subset(cfg)
     assert pub == {"instanceName": "X",
-                   "sevenTv": {"enabled": True, "setId": "global", "includeGlobal": True},
+                   "sevenTv": {"enabled": True, "setIds": ["global"]},
                    "emoteRev": 0}
     assert "reactionSet" not in pub  # reactions arrive via the joined frame
 
@@ -57,18 +57,39 @@ def test_reject_blank_reaction_item():
 def test_reject_duplicate_reactions():
     assert c.validate_config({"reactionSet": ["👍", "👍"]})[1]
 
-def test_reject_blank_or_oversized_setid():
-    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "   "}})[1]
-    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "x" * 65}})[1]
-
-def test_seventv_includeglobal_and_emoterev_defaults():
+def test_seventv_setids_default_and_emoterev_default():
     cfg, err = c.validate_config({})
     assert err is None
-    assert cfg["sevenTv"]["includeGlobal"] is True
+    assert cfg["sevenTv"]["setIds"] == ["global"]
     assert cfg["emoteRev"] == 0
 
-def test_reject_bad_includeglobal():
-    assert c.validate_config({"sevenTv": {"enabled": True, "setId": "global", "includeGlobal": "yes"}})[1]
+def test_seventv_setids_validation():
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": []}})[1]          # empty
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["   "]}})[1]      # blank entry
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["x" * 65]}})[1]   # oversized
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": [123]}})[1]        # non-string
+    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["a"] * 21}})[1]   # over cap
+    assert c.validate_config({"sevenTv": {"enabled": "yes", "setIds": ["a"]}})[1]       # bad enabled
+
+def test_seventv_setids_trimmed_and_deduped():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setIds": ["  A ", "B", "A"]}})
+    assert err is None and cfg["sevenTv"]["setIds"] == ["A", "B"]   # trimmed + first-wins dedup
+
+def test_migrate_legacy_setid_with_includeglobal():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "01ABC", "includeGlobal": True}})
+    assert err is None and cfg["sevenTv"] == {"enabled": True, "setIds": ["01ABC", "global"]}
+
+def test_migrate_legacy_setid_without_includeglobal():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": False, "setId": "01ABC", "includeGlobal": False}})
+    assert err is None and cfg["sevenTv"] == {"enabled": False, "setIds": ["01ABC"]}
+
+def test_migrate_legacy_global_setid_dedupes():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "global", "includeGlobal": True}})
+    assert err is None and cfg["sevenTv"]["setIds"] == ["global"]
+
+def test_setids_preferred_when_both_present():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setIds": ["new"], "setId": "old", "includeGlobal": True}})
+    assert err is None and cfg["sevenTv"]["setIds"] == ["new"]
 
 def test_reject_bad_emoterev():
     assert c.validate_config({"emoteRev": -1})[1]
@@ -79,7 +100,3 @@ def test_reject_bad_emoterev():
 def test_emoterev_preserved_through_validate():
     cfg, err = c.validate_config({"emoteRev": 7})
     assert err is None and cfg["emoteRev"] == 7
-
-def test_seventv_setid_is_trimmed():
-    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "  01ABC  ", "includeGlobal": True}})
-    assert err is None and cfg["sevenTv"]["setId"] == "01ABC"
