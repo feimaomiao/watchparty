@@ -41,10 +41,11 @@ const { deriveWsUrl } = require('./chat-overlay.js');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
 assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
-const { mergeEmoteMaps } = require('./chat-overlay.js');
-assert.deepStrictEqual(mergeEmoteMaps([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'X',c:'3'}); // later map wins
-assert.deepStrictEqual(mergeEmoteMaps([]), {});
-assert.deepStrictEqual(mergeEmoteMaps([null,{a:'1'}]), {a:'1'});
+const { mergeEmoteSets } = require('./chat-overlay.js');
+// maps in priority order (index 0 highest): first set to define a name wins on conflict
+assert.deepStrictEqual(mergeEmoteSets([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'2',c:'3'}); // first map wins :b:
+assert.deepStrictEqual(mergeEmoteSets([]), {});
+assert.deepStrictEqual(mergeEmoteSets([null,{a:'1'}]), {a:'1'});
 const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space

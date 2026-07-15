@@ -48,9 +48,12 @@
     var b = String(base || '').replace(/\/+$/, '');
     return b.replace(/^http/, 'ws') + '/ws';
   }
-  function mergeEmoteMaps(maps) {
+  function mergeEmoteSets(maps) {
+    // maps are in priority order (index 0 = highest); the first set to define a name wins.
     var out = {};
-    (maps || []).forEach(function (m) { if (m) Object.keys(m).forEach(function (n) { out[n] = m[n]; }); });
+    (maps || []).forEach(function (m) {
+      if (m) Object.keys(m).forEach(function (n) { if (!(n in out)) out[n] = m[n]; });
+    });
     return out;
   }
   function currentWord(text, caret) {
@@ -145,7 +148,7 @@
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl, mergeEmoteMaps: mergeEmoteMaps,
+                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos,
                        parseCommand: parseCommand, displayName: displayName,
@@ -778,12 +781,10 @@
       var stv = (cfg && cfg.sevenTv) || {};
       if (stv.enabled === false) { state.emoteMap = {}; updateEmoteBtn(state.panel); return; }
       var rev = (cfg && cfg.emoteRev) || 0;
-      var setId = stv.setId || EMOTE_SET_ID;
-      var ids = [];
-      if (stv.includeGlobal && setId !== 'global') ids.push('global');  // global first -> custom overrides
-      ids.push(setId);
+      var ids = (stv.setIds && stv.setIds.length) ? stv.setIds
+                : (stv.setId ? [stv.setId] : [EMOTE_SET_ID]);   // legacy/default fallback
       Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
-        state.emoteMap = mergeEmoteMaps(maps);
+        state.emoteMap = mergeEmoteSets(maps);   // maps in setIds order; index 0 wins
         updateEmoteBtn(state.panel);
       }).catch(function () {});
     }).catch(function () {
