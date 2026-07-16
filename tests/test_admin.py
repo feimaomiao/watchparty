@@ -137,6 +137,7 @@ def test_config_save_preserves_emoterev_and_applies_setids():
             assert app["config"]["sevenTv"]["setIds"] == ["setA", "global"]  # form applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["sevenTv"]["setIds"] == ["setA", "global"]
+            assert json.load(open(p))["sevenTv"]["setIds"] == ["setA", "global"]
             await runner.cleanup()
     asyncio.run(scenario())
 

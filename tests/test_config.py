@@ -51,6 +51,16 @@ def test_load_invalid_file_falls_back_to_defaults():
         open(p, "w").write('{"historySize": 0}')   # invalid
         assert c.load_config(p)["historySize"] == 50
 
+def test_load_config_migrates_legacy_setid_file():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "config.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"instanceName": "Movie Night",
+                       "sevenTv": {"enabled": True, "setId": "01ABC", "includeGlobal": True}}, f)
+        cfg = c.load_config(p)
+        assert cfg["sevenTv"] == {"enabled": True, "setIds": ["01ABC", "global"]}  # migrated, not defaults
+        assert cfg["instanceName"] == "Movie Night"                                 # NOT a defaults-fallback
+
 def test_reject_blank_reaction_item():
     assert c.validate_config({"reactionSet": ["👍", "   "]})[1]
 

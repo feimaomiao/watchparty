@@ -352,7 +352,7 @@ def render_admin(cfg):
 <div id="preview"></div>
 <label>7TV emotes</label>
 <div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span></div>
-<label>Emote-set IDs (one per line — top line wins on name conflicts; use <code>global</code> for the built-in set)</label>
+<label>Emote-set IDs (one per line, up to 20 — top line wins on name conflicts; use <code>global</code> for the built-in 7TV set)</label>
 <textarea id="sevenSetIds" rows="4" placeholder="global">{seven_setids}</textarea>
 <button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
 <div id="refreshMsg" style="margin-top:8px"></div>
