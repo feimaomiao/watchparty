@@ -600,11 +600,10 @@
       }
     });
     var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
-    var posStr = formatPlaybackPos(m.pos);     // playback position, else wall-clock fallback
     var time = document.createElement('span');
     time.className = 'wp-time';
-    time.textContent = posStr || wall;
-    var tip = m.item || wall;                  // hover: SxxExx · title -> episode title -> wall-clock
+    time.textContent = wall;                   // local wall-clock time
+    var tip = m.item || wall;                  // hover: SxxExx · title -> local time
     if (tip) time.title = tip;
     if (time.textContent) row.appendChild(time);
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
