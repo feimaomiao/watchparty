@@ -52,7 +52,7 @@
     // maps are in priority order (index 0 = highest); the first set to define a name wins.
     var out = {};
     (maps || []).forEach(function (m) {
-      if (m) Object.keys(m).forEach(function (n) { if (!(n in out)) out[n] = m[n]; });
+      if (m) Object.keys(m).forEach(function (n) { if (!Object.prototype.hasOwnProperty.call(out, n)) out[n] = m[n]; });
     });
     return out;
   }

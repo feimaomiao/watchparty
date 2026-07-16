@@ -46,6 +46,7 @@ const { mergeEmoteSets } = require('./chat-overlay.js');
 assert.deepStrictEqual(mergeEmoteSets([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'2',c:'3'}); // first map wins :b:
 assert.deepStrictEqual(mergeEmoteSets([]), {});
 assert.deepStrictEqual(mergeEmoteSets([null,{a:'1'}]), {a:'1'});
+assert.deepStrictEqual(mergeEmoteSets([{toString:'u1'},{toString:'u2'}]), {toString:'u1'}); // prototype-named emote stored, first wins
 const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space
