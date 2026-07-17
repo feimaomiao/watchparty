@@ -14,7 +14,6 @@
     }
     return null;
   }
-  function wsUrl() { return WS_URL; }
   function newMsgLabel(n) { return n + ' new message' + (n === 1 ? '' : 's') + ' ↓'; }
   function reactionView(users, me) {
     var list = Array.isArray(users) ? users : [];
@@ -27,7 +26,7 @@
     for (var i = 0; i < parts.length; i++) {
       var w = parts[i];
       if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
-        out.push({ type: 'emote', name: w, url: map[w].url, zw: !!map[w].zw });
+        out.push({ type: 'emote', name: w, url: map[w].url, srcset: map[w].srcset, zw: !!map[w].zw });
       } else if (w !== '') {
         out.push({ type: 'text', value: w });
       }
@@ -40,7 +39,7 @@
     var names = map ? Object.keys(map) : [];
     for (var i = 0; i < names.length; i++) {
       var name = names[i];
-      if (!q || name.toLowerCase().indexOf(q) !== -1) out.push({ name: name, url: map[name].url });
+      if (!q || name.toLowerCase().indexOf(q) !== -1) out.push({ name: name, url: map[name].url, srcset: map[name].srcset });
     }
     return out;
   }
@@ -61,10 +60,14 @@
     (Array.isArray(emotes) ? emotes : []).forEach(function (e) {
       if (e && e.name && e.id) {
         var zw = !!((e.flags & 1) || ((e.data && e.data.flags) & 256));
-        map[e.name] = { url: 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp', zw: zw };
+        var base = 'https://cdn.7tv.app/emote/' + e.id + '/';
+        map[e.name] = { url: base + '1x.webp', srcset: base + '1x.webp 1x, ' + base + '2x.webp 2x', zw: zw };
       }
     });
     return map;
+  }
+  function emoteCacheKey(setId, rev) {
+    return 'wp_emotes_v3_' + setId + '_' + rev;
   }
   function groupEmoteStacks(tokens) {
     var groups = [];
@@ -74,9 +77,9 @@
       var t = list[i];
       if (t && t.type === 'emote') {
         if (t.zw && cur) {
-          cur.overlays.push({ name: t.name, url: t.url });
+          cur.overlays.push({ name: t.name, url: t.url, srcset: t.srcset });
         } else {
-          cur = { type: 'stack', base: { name: t.name, url: t.url }, overlays: [] };
+          cur = { type: 'stack', base: { name: t.name, url: t.url, srcset: t.srcset }, overlays: [] };
           groups.push(cur);
         }
       } else {
@@ -110,7 +113,7 @@
       if (i === 0) pre.push(name);
       else if (i > 0) sub.push(name);
     });
-    return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n].url }; });
+    return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n].url, srcset: map[n].srcset }; });
   }
 
   function formatPlaybackPos(seconds) {
@@ -123,12 +126,32 @@
     return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
   }
 
+  // Decides whether a local playback-sync system line should be printed, and what it says.
+  // lastState: { hookedAt, lastAnnounceKind, lastAnnounceAt } — mutated by the caller, read-only here.
+  function playbackEventLine(kind, pos, nowMs, lastState) {
+    var ls = lastState || {};
+    if (ls.hookedAt != null && nowMs - ls.hookedAt < 1500) return null;      // autoplay/setup churn
+    if (kind === 'seeked' && ls.lastAnnounceAt != null &&
+        (ls.lastAnnounceKind === 'pause' || ls.lastAnnounceKind === 'play') &&
+        nowMs - ls.lastAnnounceAt < 300) {
+      return null;                                                          // pause/play + sync-seek combo
+    }
+    var posStr = formatPlaybackPos(pos);
+    if (posStr == null) return null;
+    if (kind === 'pause') return '— paused at ' + posStr + ' —';
+    if (kind === 'play') return '— resumed at ' + posStr + ' —';
+    if (kind === 'seeked') return '— jumped to ' + posStr + ' —';
+    return null;
+  }
+
   function parseCommand(text) {
     var s = String(text == null ? '' : text);
     var m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
     if (m) return { cmd: 'nick', arg: (m[2] || '').trim() };
     m = s.match(/^\/(colou?r)(?:\s+([\s\S]*))?$/i);
     if (m) return { cmd: 'color', arg: (m[2] || '').trim() };
+    m = s.match(/^\/help(?:\s+([\s\S]*))?$/i);
+    if (m) return { cmd: 'help', arg: '' };
     return null;
   }
   function displayName(nick, user) {
@@ -180,13 +203,14 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
+    module.exports = { pickGroupId: pickGroupId,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, buildEmoteMap: buildEmoteMap,
+                       emoteCacheKey: emoteCacheKey,
                        groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
-                       formatPlaybackPos: formatPlaybackPos,
+                       formatPlaybackPos: formatPlaybackPos, playbackEventLine: playbackEventLine,
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
                        formatEpisode: formatEpisode, typingLabel: typingLabel };
@@ -209,13 +233,14 @@
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
   var WS_URL = deriveWsUrl(BASE);
   var ASSET_BASE = BASE;
-  var EMOTE_SET_ID = 'global';   // overridden by /config.json (sevenTv.setId)
+  var EMOTE_SET_ID = 'global';   // last-resort fallback if /config.json has no sevenTv.setIds
+  var MAX_MSG_ROWS = 400;        // cap on .wp-msg rows kept in the DOM/rowsById
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
-                reactionSet: [], rowsById: {}, backoff: 1000, panel: null, btn: null,
+                reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1,
-                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
+                typingActive: false, lastTypingSent: 0, typingTimer: null, seekedTimer: null, nowPlaying: null };
 
   function api() { return window.ApiClient; }
 
@@ -278,6 +303,43 @@
       return (md && md.title) ? String(md.title) : '';
     } catch (e) { return ''; }
   }
+
+  // Local, unattributed system lines that log playback state changes for the room — never
+  // sent over the WebSocket. Hooked once per <video> element (it can outlive group membership).
+  function hookVideo() {
+    if (!state.groupId || !state.panel) return;
+    var v = document.querySelector('video');
+    if (!v || v.dataset.wpHooked) return;
+    v.dataset.wpHooked = '1';
+    var pbState = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null };
+    function announce(kind, pos) {
+      if (!state.groupId || !state.panel) return;
+      var now = Date.now();
+      var line = playbackEventLine(kind, pos, now, pbState);
+      if (line) {
+        addSystemLine(state.panel, line);
+        pbState.lastAnnounceKind = kind;
+        pbState.lastAnnounceAt = now;
+      }
+    }
+    v.addEventListener('pause', function () {
+      if (!state.groupId || !state.panel) return;
+      announce('pause', v.currentTime);
+    });
+    v.addEventListener('play', function () {
+      if (!state.groupId || !state.panel) return;
+      announce('play', v.currentTime);
+    });
+    v.addEventListener('seeked', function () {
+      if (!state.groupId || !state.panel) return;
+      if (state.seekedTimer) clearTimeout(state.seekedTimer);
+      var pos = v.currentTime;
+      state.seekedTimer = setTimeout(function () {
+        state.seekedTimer = null;
+        announce('seeked', pos);
+      }, 500);
+    });
+  }
   function applyNick(p, arg) {
     // strip control chars (mirrors the server's _CTRL_CHARS); the server re-sanitizes too
     var n = String(arg || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
@@ -311,7 +373,20 @@
     row.className = 'wp-sys';
     row.textContent = text;            // textContent — XSS-safe
     box.appendChild(row);
+    state.msgRowCount++;
+    trimMsgRows(box);
     if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+  // Keep the message box bounded: system lines count too (playback events add up over a long
+  // session). rowsById entries for evicted chat rows are dropped alongside the DOM node.
+  function trimMsgRows(box) {
+    while (state.msgRowCount > MAX_MSG_ROWS) {
+      var oldest = box.querySelector('.wp-msg, .wp-sys');
+      if (!oldest) break;
+      if (oldest.dataset && oldest.dataset.wpId) delete state.rowsById[oldest.dataset.wpId];
+      if (oldest.parentNode) oldest.parentNode.removeChild(oldest);
+      state.msgRowCount--;
+    }
   }
   function sendCurrent(p) {
     var inp = p.querySelector('[data-wp="input"]');
@@ -328,6 +403,11 @@
       inp.value = ''; autoGrow(inp); hideAc(p);
       return;
     }
+    if (cmd && cmd.cmd === 'help') {            // /help is local-only, never broadcast
+      addSystemLine(p, '/nickname <name> (reset with no arg) · /color <name|#hex> (reset with no arg) · /help');
+      inp.value = ''; autoGrow(inp); hideAc(p);
+      return;
+    }
     if (state.ws && state.ws.readyState === 1) {
       state.ws.send(JSON.stringify({
         type: 'msg', text: text, nick: state.nick || '', color: state.color || '',
@@ -337,6 +417,8 @@
       autoGrow(inp); hideAc(p);
       if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       sendTyping(false);
+    } else {
+      addSystemLine(p, '— not connected; message not sent —');   // keep the text so the user can retry
     }
   }
   function insertAtCursor(ta, text) {
@@ -356,6 +438,7 @@
       b.type = 'button'; b.className = 'wp-emote-pick'; b.title = e.name;
       var img = document.createElement('img');
       img.className = 'wp-emote'; img.src = e.url; img.alt = e.name;
+      if (e.srcset) img.srcset = e.srcset;
       b.appendChild(img);
       b.addEventListener('click', function (ev) {
         ev.stopPropagation();
@@ -393,6 +476,7 @@
       var row = document.createElement('div');
       row.className = 'wp-ac-item' + (i === state.acIndex ? ' wp-ac-item--active' : '');
       var img = document.createElement('img'); img.className = 'wp-emote'; img.src = it.url; img.alt = it.name;
+      if (it.srcset) img.srcset = it.srcset;
       var nm = document.createElement('span'); nm.textContent = it.name;
       row.appendChild(img); row.appendChild(nm);
       row.addEventListener('mousedown', function (e) { e.preventDefault(); state.acIndex = i; acceptAc(p); });
@@ -502,7 +586,17 @@
     var emotesearch = p.querySelector('[data-wp="emotesearch"]');
     emotesearch.addEventListener('input', function () { renderEmoteGrid(p, emotesearch.value); });
     emotesearch.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); return; }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var first = filterEmotes(state.emoteMap, emotesearch.value)[0];
+        if (first) {
+          var ta2 = p.querySelector('[data-wp="input"]');
+          insertAtCursor(ta2, first.name + ' ');
+          ta2.focus(); autoGrow(ta2);
+          togglePicker(p);
+        }
+        return;
+      }
       if (e.key === 'Escape') { togglePicker(p); var ta = p.querySelector('[data-wp="input"]'); if (ta) ta.focus(); }
     });
     document.addEventListener('mousedown', function (e) {
@@ -616,6 +710,7 @@
     var img = document.createElement('img');
     img.className = 'wp-emote';
     img.src = e.url; img.alt = ':' + e.name + ':'; img.title = e.name;
+    if (e.srcset) img.srcset = e.srcset;
     return img;
   }
   function appendEmoteRun(parent, text, map) {
@@ -659,7 +754,9 @@
     if (time.textContent) row.appendChild(time);
     row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
     box.appendChild(row);
+    state.msgRowCount++;
     if (m.id != null) { row.dataset.wpId = String(m.id); state.rowsById[String(m.id)] = row; }
+    trimMsgRows(box);
     row._wpReactions = m.reactions || {};
     var reacts = document.createElement('div');
     reacts.className = 'wp-reacts';
@@ -753,6 +850,7 @@
         }
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
         state.rowsById = {};
+        state.msgRowCount = 0;
         var box = state.panel.querySelector('[data-wp="msgs"]');
         box.innerHTML = '';
         (m.history || []).forEach(addMessage);
@@ -804,6 +902,7 @@
           buildPanel();
           ensureButton();
           updateEmoteBtn(state.panel);
+          hookVideo();
           // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
@@ -831,8 +930,8 @@
       var stv = (cfg && cfg.sevenTv) || {};
       if (stv.enabled === false) { state.emoteMap = {}; updateEmoteBtn(state.panel); return; }
       var rev = (cfg && cfg.emoteRev) || 0;
-      var ids = (stv.setIds && stv.setIds.length) ? stv.setIds
-                : (stv.setId ? [stv.setId] : [EMOTE_SET_ID]);   // legacy/default fallback
+      var ids = (stv.setIds && stv.setIds.length) ? stv.setIds : [EMOTE_SET_ID];   // fallback: malformed/missing config
+      sweepEmoteCache(ids, rev);
       Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
         state.emoteMap = mergeEmoteSets(maps);   // maps in setIds order; index 0 wins
         updateEmoteBtn(state.panel);
@@ -841,8 +940,24 @@
       fetchEmoteSet('global', 0).then(function (m) { state.emoteMap = m; updateEmoteBtn(state.panel); });
     });
   }
+  // Removes cached emote-set entries that the current config no longer references, so
+  // localStorage doesn't grow without bound across rev bumps / set-id changes / cache-format
+  // bumps (matching on the bare "wp_emotes_" prefix also sweeps up retired v1/v2-format keys).
+  function sweepEmoteCache(ids, rev) {
+    try {
+      var live = {};
+      (ids || []).forEach(function (id) { live[emoteCacheKey(id, rev)] = true; });
+      var keys = Object.keys(localStorage);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k.indexOf('wp_emotes_') === 0 && !live[k]) {
+          try { localStorage.removeItem(k); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+  }
   function fetchEmoteSet(setId, rev) {
-    var key = 'wp_emotes_v2_' + setId + '_' + rev;
+    var key = emoteCacheKey(setId, rev);
     try {
       var c = JSON.parse(localStorage.getItem(key) || 'null');
       if (c && c.exp > Date.now() && c.map) return Promise.resolve(c.map);

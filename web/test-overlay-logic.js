@@ -22,19 +22,25 @@ assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false }
 assert.deepStrictEqual(reactionView([], 'Alice'), { count: 0, mine: false });
 assert.deepStrictEqual(reactionView(null, 'Alice'), { count: 0, mine: false });
 const { tokenizeEmotes } = require('./chat-overlay.js');
-const emap = { 'KEKW': { url: 'https://cdn.7tv.app/emote/x/1x.webp', zw: false } };
+const emap = { 'KEKW': { url: 'https://cdn.7tv.app/emote/x/1x.webp', srcset: 'https://cdn.7tv.app/emote/x/1x.webp 1x, https://cdn.7tv.app/emote/x/2x.webp 2x', zw: false } };
 assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
   { type: 'text', value: 'lol' },
   { type: 'text', value: ' ' },
-  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp', zw: false },
+  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp',
+    srcset: 'https://cdn.7tv.app/emote/x/1x.webp 1x, https://cdn.7tv.app/emote/x/2x.webp 2x', zw: false },
   { type: 'text', value: ' ' },
   { type: 'text', value: 'yes' },
 ]);
 assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
 assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
 const { filterEmotes } = require('./chat-overlay.js');
-const _em = { RainTime: { url: 'u1', zw: true }, KEKW: { url: 'u2', zw: false }, kek: { url: 'u3', zw: false } };
-assert.deepStrictEqual(filterEmotes(_em, 'kek'), [{ name: 'KEKW', url: 'u2' }, { name: 'kek', url: 'u3' }]);
+const _em = { RainTime: { url: 'u1', srcset: 'u1 1x, u1@2x 2x', zw: true },
+              KEKW: { url: 'u2', srcset: 'u2 1x, u2@2x 2x', zw: false },
+              kek: { url: 'u3', srcset: 'u3 1x, u3@2x 2x', zw: false } };
+assert.deepStrictEqual(filterEmotes(_em, 'kek'), [
+  { name: 'KEKW', url: 'u2', srcset: 'u2 1x, u2@2x 2x' },
+  { name: 'kek', url: 'u3', srcset: 'u3 1x, u3@2x 2x' },
+]);
 assert.strictEqual(filterEmotes(_em, '').length, 3);
 assert.deepStrictEqual(filterEmotes(null, 'x'), []);
 const { deriveWsUrl } = require('./chat-overlay.js');
@@ -51,12 +57,13 @@ const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space
 assert.deepStrictEqual(currentWord('meow', 2), { word: 'me', start: 0, end: 2 }); // caret mid-word
-const _ac = { meow: { url: 'u1', zw: false }, meowww: { url: 'u2', zw: false }, creamy: { url: 'u3', zw: false } };
+const _ac = { meow: { url: 'u1', srcset: 'u1 1x', zw: false }, meowww: { url: 'u2', srcset: 'u2 1x', zw: false }, creamy: { url: 'u3', srcset: 'u3 1x', zw: false } };
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 8).map(function (s) { return s.name; }), ['meow', 'meowww']); // prefix first
 assert.deepStrictEqual(emoteSuggestions(_ac, 'eam', 8).map(function (s) { return s.name; }), ['creamy']);        // substring
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 1).map(function (s) { return s.name; }), ['meow']);           // limit
 assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
 assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
+assert.deepStrictEqual(emoteSuggestions(_ac, 'meow', 8)[0], { name: 'meow', url: 'u1', srcset: 'u1 1x' }); // carries srcset through
 const { formatPlaybackPos } = require('./chat-overlay.js');
 assert.strictEqual(formatPlaybackPos(755), '12:35');     // under an hour -> M:SS
 assert.strictEqual(formatPlaybackPos(3755), '1:02:35');  // over an hour -> H:MM:SS
@@ -80,6 +87,12 @@ assert.strictEqual(parseCommand('/me waves'), null);      // unknown command
 assert.strictEqual(parseCommand('just text'), null);
 assert.strictEqual(parseCommand(''), null);
 assert.strictEqual(parseCommand(null), null);
+// ---- /help command ----
+assert.deepStrictEqual(parseCommand('/help'), { cmd: 'help', arg: '' });
+assert.deepStrictEqual(parseCommand('/HELP'), { cmd: 'help', arg: '' });
+assert.deepStrictEqual(parseCommand('/help please'), { cmd: 'help', arg: '' }); // any trailing text ignored
+assert.strictEqual(parseCommand('/helping'), null);        // must be a whole token
+assert.strictEqual(parseCommand('/shrug'), null);           // unknown slash command still passes through as null
 assert.strictEqual(displayName('Bob', 'alice'), 'Bob');
 assert.strictEqual(displayName('', 'alice'), 'alice');
 assert.strictEqual(displayName('   ', 'alice'), 'alice');  // whitespace nick -> fall back
@@ -128,51 +141,63 @@ assert.strictEqual(typingLabel(['Ann', 'Bo']), 'Ann and Bo are typing…');
 assert.strictEqual(typingLabel(['Ann', 'Bo', 'Cy']), 'Several people are typing…');
 assert.strictEqual(typingLabel(['Ann', '', 'Cy']), 'Ann and Cy are typing…'); // blanks filtered
 assert.strictEqual(typingLabel(null), '');
-// ---- buildEmoteMap (name -> {url, zw}) ----
+// ---- buildEmoteMap (name -> {url, srcset, zw}) ----
 const { buildEmoteMap } = require('./chat-overlay.js');
 assert.deepStrictEqual(
   buildEmoteMap([{ name: 'KEKW', id: 'abc', flags: 0, data: { flags: 0 } }]),
-  { KEKW: { url: 'https://cdn.7tv.app/emote/abc/1x.webp', zw: false } });
+  { KEKW: { url: 'https://cdn.7tv.app/emote/abc/1x.webp',
+            srcset: 'https://cdn.7tv.app/emote/abc/1x.webp 1x, https://cdn.7tv.app/emote/abc/2x.webp 2x',
+            zw: false } });
 assert.strictEqual(buildEmoteMap([{ name: 'RainTime', id: 'r', flags: 1 }]).RainTime.zw, true);            // ActiveEmote bit
 assert.strictEqual(buildEmoteMap([{ name: 'PETPET', id: 'p', flags: 0, data: { flags: 256 } }]).PETPET.zw, true); // Emote-data bit
 assert.strictEqual(buildEmoteMap([{ name: 'KEKW', id: 'k', flags: 0, data: { flags: 0 } }]).KEKW.zw, false);
 assert.deepStrictEqual(buildEmoteMap([{ name: 'x' }, { id: 'y' }, null]), {});   // skip missing name/id + null
 assert.deepStrictEqual(buildEmoteMap(null), {});                                 // non-array input
 assert.deepStrictEqual(buildEmoteMap([{ name: 'X', id: 'y' }]),
-  { X: { url: 'https://cdn.7tv.app/emote/y/1x.webp', zw: false } }); // no flags/data -> zw:false
+  { X: { url: 'https://cdn.7tv.app/emote/y/1x.webp',
+         srcset: 'https://cdn.7tv.app/emote/y/1x.webp 1x, https://cdn.7tv.app/emote/y/2x.webp 2x',
+         zw: false } }); // no flags/data -> zw:false
+
+// ---- emoteCacheKey ----
+const { emoteCacheKey } = require('./chat-overlay.js');
+assert.strictEqual(emoteCacheKey('global', 3), 'wp_emotes_v3_global_3');
+assert.strictEqual(emoteCacheKey('abc123', 0), 'wp_emotes_v3_abc123_0');
+
 // ---- groupEmoteStacks ----
 const { groupEmoteStacks } = require('./chat-overlay.js');
-function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', zw: !!zw }; }
+function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', srcset: name + 'S', zw: !!zw }; }
 function W() { return { type: 'text', value: ' ' }; }
 function T(v) { return { type: 'text', value: v }; }
 // base + one zero-width overlay (space between is absorbed)
 assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true)]), [
-  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [{ name: 'RainTime', url: 'RainTimeU' }] },
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU', srcset: 'DanceS' },
+    overlays: [{ name: 'RainTime', url: 'RainTimeU', srcset: 'RainTimeS' }] },
 ]);
 // base + two stacked overlays
 assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true), W(), E('SteerR', true)]), [
-  { type: 'stack', base: { name: 'Dance', url: 'DanceU' },
-    overlays: [{ name: 'RainTime', url: 'RainTimeU' }, { name: 'SteerR', url: 'SteerRU' }] },
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU', srcset: 'DanceS' },
+    overlays: [{ name: 'RainTime', url: 'RainTimeU', srcset: 'RainTimeS' }, { name: 'SteerR', url: 'SteerRU', srcset: 'SteerRS' }] },
 ]);
 // orphan zero-width (leading) -> becomes its own inline base
 assert.deepStrictEqual(groupEmoteStacks([E('RainTime', true)]), [
-  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU' }, overlays: [] },
+  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU', srcset: 'RainTimeS' }, overlays: [] },
 ]);
 // zero-width after text -> text does not stack; zw becomes its own base
 assert.deepStrictEqual(groupEmoteStacks([T('hi'), W(), E('RainTime', true)]), [
   { type: 'text', value: 'hi' },
   { type: 'text', value: ' ' },
-  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU' }, overlays: [] },
+  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU', srcset: 'RainTimeS' }, overlays: [] },
 ]);
 // two non-zero-width emotes -> NOT stacked; whitespace preserved
 assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('Wow')]), [
-  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [] },
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU', srcset: 'DanceS' }, overlays: [] },
   { type: 'text', value: ' ' },
-  { type: 'stack', base: { name: 'Wow', url: 'WowU' }, overlays: [] },
+  { type: 'stack', base: { name: 'Wow', url: 'WowU', srcset: 'WowS' }, overlays: [] },
 ]);
 // trailing text after a stack closes it
 assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true), W(), T('cool')]), [
-  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [{ name: 'RainTime', url: 'RainTimeU' }] },
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU', srcset: 'DanceS' },
+    overlays: [{ name: 'RainTime', url: 'RainTimeU', srcset: 'RainTimeS' }] },
   { type: 'text', value: ' ' },
   { type: 'text', value: 'cool' },
 ]);
@@ -182,4 +207,30 @@ assert.deepStrictEqual(groupEmoteStacks([]), []);
 assert.deepStrictEqual(groupEmoteStacks(null), []);        // non-array input -> []
 assert.deepStrictEqual(groupEmoteStacks(undefined), []);
 assert.deepStrictEqual(groupEmoteStacks('x'), []);
+
+// ---- playbackEventLine ----
+const { playbackEventLine } = require('./chat-overlay.js');
+assert.strictEqual(playbackEventLine('pause', 65, 2000, { hookedAt: 0 }), '— paused at 1:05 —');
+assert.strictEqual(playbackEventLine('play', 10, 5000, { hookedAt: 0 }), '— resumed at 0:10 —');
+assert.strictEqual(playbackEventLine('seeked', 65, 2000, { hookedAt: 0 }), '— jumped to 1:05 —');
+// suppressed: within 1500ms of hooking (autoplay/setup churn)
+assert.strictEqual(playbackEventLine('pause', 65, 1000, { hookedAt: 0 }), null);
+assert.strictEqual(playbackEventLine('play', 65, 1499, { hookedAt: 0 }), null);
+assert.strictEqual(playbackEventLine('pause', 65, 1500, { hookedAt: 0 }), '— paused at 1:05 —'); // exactly at boundary is allowed
+// suppressed: a seek landing within 300ms after a pause/play line (sync correction)
+assert.strictEqual(
+  playbackEventLine('seeked', 65, 2000, { hookedAt: 0, lastAnnounceKind: 'pause', lastAnnounceAt: 1900 }), null);
+assert.strictEqual(
+  playbackEventLine('seeked', 65, 2199, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }), null);
+assert.strictEqual(
+  playbackEventLine('seeked', 65, 2200, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }), '— jumped to 1:05 —');
+// a pause/play line itself is never suppressed by the seek-combo rule
+assert.strictEqual(
+  playbackEventLine('pause', 65, 1950, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }), '— paused at 1:05 —');
+// missing/invalid position -> no line
+assert.strictEqual(playbackEventLine('pause', null, 5000, { hookedAt: 0 }), null);
+assert.strictEqual(playbackEventLine('pause', NaN, 5000, { hookedAt: 0 }), null);
+// no lastState (defensive) -> treated as never-hooked, still works
+assert.strictEqual(playbackEventLine('play', 5, 5000, null), '— resumed at 0:05 —');
+
 console.log('overlay logic OK');
