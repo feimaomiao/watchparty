@@ -612,6 +612,30 @@
     row.appendChild(picker);
   }
 
+  function mkEmoteImg(e) {
+    var img = document.createElement('img');
+    img.className = 'wp-emote';
+    img.src = e.url; img.alt = ':' + e.name + ':'; img.title = e.name;
+    return img;
+  }
+  function appendEmoteRun(parent, text, map) {
+    groupEmoteStacks(tokenizeEmotes(text, map)).forEach(function (g) {
+      if (g.type === 'text') { parent.appendChild(document.createTextNode(g.value)); return; }
+      if (!g.overlays.length) { parent.appendChild(mkEmoteImg(g.base)); return; }
+      var wrap = document.createElement('span');
+      wrap.className = 'wp-emote-stack';
+      wrap.appendChild(mkEmoteImg(g.base));
+      g.overlays.forEach(function (ov) {
+        var oi = mkEmoteImg(ov);
+        oi.className = 'wp-emote wp-emote-zw';
+        wrap.appendChild(oi);
+      });
+      parent.appendChild(wrap);
+    });
+  }
+  window.__WATCHPARTY_TEST__ = window.__WATCHPARTY_TEST__ || {};
+  window.__WATCHPARTY_TEST__.appendEmoteRun = appendEmoteRun;
+
   function addMessage(m) {
     if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
@@ -625,16 +649,7 @@
     who.style.color = validColor(m.color) || colorForUser(m.user);  // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
-    tokenizeEmotes(m.text, state.emoteMap).forEach(function (tk) {
-      if (tk.type === 'emote') {
-        var img = document.createElement('img');
-        img.className = 'wp-emote';
-        img.src = tk.url; img.alt = ':' + tk.name + ':'; img.title = tk.name;
-        txt.appendChild(img);
-      } else {
-        txt.appendChild(document.createTextNode(tk.value));
-      }
-    });
+    appendEmoteRun(txt, m.text, state.emoteMap);
     var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
     var time = document.createElement('span');
     time.className = 'wp-time';
