@@ -25,9 +25,9 @@ def _get(url, pw=None):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
 
-def _post(url, payload, pw=None):
+def _post(url, payload, pw=None, content_type="application/json"):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST")
-    req.add_header("Content-Type", "application/json")
+    req.add_header("Content-Type", content_type)
     if pw is not None:
         req.add_header("Authorization", "Basic " + base64.b64encode(("admin:" + pw).encode()).decode())
     try:
@@ -74,6 +74,20 @@ def test_admin_post_validates_and_persists():
             assert app["config"]["historySize"] == 25     # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+def test_admin_post_rejects_non_json_content_type():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            code, body = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin", {"instanceName": "Friday"}, "pw", content_type="text/plain"))
+            assert code == 415
+            assert not os.path.exists(p)   # config untouched
             await runner.cleanup()
     asyncio.run(scenario())
 

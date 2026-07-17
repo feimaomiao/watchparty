@@ -94,7 +94,7 @@ class Hub:
     def __init__(self, config):
         self.config = config
         self.rooms = {}
-        self.nicks = {}   # user identity -> last-known nickname (process-lifetime memory)
+        self.nicks = {}   # user identity -> last-known nickname (process-lifetime memory, unbounded by design — small scale)
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -300,9 +300,13 @@ async def admin_post(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    # CSRF posture: /admin is Basic-auth + config-only. Don't rely on a JSON preflight —
-    # aiohttp's request.json() ignores Content-Type. Cross-site writes stay low-risk because
-    # browsers don't re-attach cached Basic creds cross-site and no CORS headers are returned.
+    # CSRF posture: aiohttp's request.json() ignores Content-Type, so without this check a
+    # cross-site HTML form (which can only send text/plain, application/x-www-form-urlencoded,
+    # or multipart/form-data without triggering a CORS preflight) could reach this handler.
+    # Requiring application/json forces a preflight, and /admin returns no CORS headers, so
+    # the browser blocks the cross-site request before it ever lands here.
+    if request.content_type != "application/json":
+        return web.json_response({"error": "Content-Type must be application/json"}, status=415)
     try:
         data = await request.json()
     except Exception:
