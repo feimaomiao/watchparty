@@ -22,18 +22,18 @@ assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false }
 assert.deepStrictEqual(reactionView([], 'Alice'), { count: 0, mine: false });
 assert.deepStrictEqual(reactionView(null, 'Alice'), { count: 0, mine: false });
 const { tokenizeEmotes } = require('./chat-overlay.js');
-const emap = { 'KEKW': 'https://cdn.7tv.app/emote/x/1x.webp' };
+const emap = { 'KEKW': { url: 'https://cdn.7tv.app/emote/x/1x.webp', zw: false } };
 assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
   { type: 'text', value: 'lol' },
   { type: 'text', value: ' ' },
-  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp' },
+  { type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp', zw: false },
   { type: 'text', value: ' ' },
   { type: 'text', value: 'yes' },
 ]);
 assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
 assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
 const { filterEmotes } = require('./chat-overlay.js');
-const _em = { RainTime: 'u1', KEKW: 'u2', kek: 'u3' };
+const _em = { RainTime: { url: 'u1', zw: true }, KEKW: { url: 'u2', zw: false }, kek: { url: 'u3', zw: false } };
 assert.deepStrictEqual(filterEmotes(_em, 'kek'), [{ name: 'KEKW', url: 'u2' }, { name: 'kek', url: 'u3' }]);
 assert.strictEqual(filterEmotes(_em, '').length, 3);
 assert.deepStrictEqual(filterEmotes(null, 'x'), []);
@@ -51,7 +51,7 @@ const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space
 assert.deepStrictEqual(currentWord('meow', 2), { word: 'me', start: 0, end: 2 }); // caret mid-word
-const _ac = { meow: 'u1', meowww: 'u2', creamy: 'u3' };
+const _ac = { meow: { url: 'u1', zw: false }, meowww: { url: 'u2', zw: false }, creamy: { url: 'u3', zw: false } };
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 8).map(function (s) { return s.name; }), ['meow', 'meowww']); // prefix first
 assert.deepStrictEqual(emoteSuggestions(_ac, 'eam', 8).map(function (s) { return s.name; }), ['creamy']);        // substring
 assert.deepStrictEqual(emoteSuggestions(_ac, 'me', 1).map(function (s) { return s.name; }), ['meow']);           // limit

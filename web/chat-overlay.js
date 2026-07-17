@@ -27,7 +27,7 @@
     for (var i = 0; i < parts.length; i++) {
       var w = parts[i];
       if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
-        out.push({ type: 'emote', name: w, url: map[w] });
+        out.push({ type: 'emote', name: w, url: map[w].url, zw: !!map[w].zw });
       } else if (w !== '') {
         out.push({ type: 'text', value: w });
       }
@@ -40,7 +40,7 @@
     var names = map ? Object.keys(map) : [];
     for (var i = 0; i < names.length; i++) {
       var name = names[i];
-      if (!q || name.toLowerCase().indexOf(q) !== -1) out.push({ name: name, url: map[name] });
+      if (!q || name.toLowerCase().indexOf(q) !== -1) out.push({ name: name, url: map[name].url });
     }
     return out;
   }
@@ -85,7 +85,7 @@
       if (i === 0) pre.push(name);
       else if (i > 0) sub.push(name);
     });
-    return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n] }; });
+    return pre.concat(sub).slice(0, lim).map(function (n) { return { name: n, url: map[n].url }; });
   }
 
   function formatPlaybackPos(seconds) {
