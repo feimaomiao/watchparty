@@ -32,6 +32,15 @@ Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASS
 > ```
 > (The container runs as uid 1000.)
 
+## Environment
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `WATCHPARTY_PORT` | `8770` | |
+| `WATCHPARTY_HOST` | `127.0.0.1` | The Docker image sets `0.0.0.0`. |
+| `WATCHPARTY_CONFIG` | `./config.json` next to the server script | The Docker image sets `/config/config.json`. |
+| `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
+
 ## Wire it into Jellyfin
 
 Requires Jellyfin 10.10+ or 10.11 with the **JavaScript-Injector** and **File Transformation** plugins installed (available in the official Jellyfin plugin catalogue).
@@ -52,10 +61,16 @@ The `/admin` page (password-gated) lets you change:
 - **7TV emote sets** — an ordered list of 7TV emote-set IDs (one per line in the admin page);
   on a name conflict the set higher in the list wins. Use `global` for the built-in 7TV set.
   The whole feature can be toggled on or off. Zero-width (overlay) 7TV emotes now render
-  stacked on the preceding emote.
+  stacked on the preceding emote. Emotes render at retina resolution on 2x displays (each
+  image ships a `srcset` with 1x and 2x variants).
 - **History size** — how many messages to buffer per room
 
-Changes apply live; no server restart needed.
+Changes apply live; no server restart needed. Reaction-set changes reach clients the next time
+they join a room. Emote-set changes are different: browsers cache the resolved emote map in
+localStorage for 6 hours, so a changed emote-set ID or list order won't show up for existing
+viewers until that cache expires. The admin page has a **Refresh emotes** button that bumps an
+internal `emoteRev` counter; this busts every viewer's cached emote map, so a page reload (not
+just a re-join) picks up the new set immediately.
 
 ## Usage
 
@@ -71,6 +86,13 @@ Each message is stamped with your local time at the moment it was sent; hover th
 - **Local-time timestamps** — each message shows your local clock time; hover the timestamp to
   see the season/episode (e.g. `S01E05 · The Reveal`).
 - **Typing indicator** — a line above the input shows when others are composing a message.
+- **`/help`** — lists the available chat commands.
+- **Playback event lines** — local system lines ("— paused at 12:35 —", "— resumed at …",
+  "— jumped to … —") appear in your chat when the video pauses, resumes, or seeks. These are
+  generated client-side from your own `<video>` element and are never sent to other viewers.
+- If the chat is disconnected when you press Enter, a "— not connected; message not sent —"
+  system line appears and your typed text is left in the input so you can retry.
+- In the emote picker, pressing **Enter** inserts the first matching emote and closes the picker.
 
 Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
 
@@ -78,7 +100,9 @@ Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/a
 
 The server trusts the username supplied at join time; no Jellyfin token reaches it. This is a soft / client-driven access model — there is no server-side authentication of chat participants.
 
-**Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD`.
+**Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
+
+There is deliberately no moderation surface — no message deletion, muting, or room clearing. The trust model is a private group of people behind a private network, not an open or adversarial one.
 
 ## Development
 
@@ -110,11 +134,16 @@ watchparty/
   requirements.txt
   Dockerfile
   docker-compose.yml
+  LICENSE
   web/
     chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
     chat-overlay.css            # panel + button styles
     test-overlay-logic.js       # Node unit tests for pure overlay helpers
+    render-test.html            # browser harness: emote rendering
+    render-test-stack.html      # browser harness: emote stack (zero-width overlay) rendering
   tests/                        # pytest tests
+    wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)
+  docs/                         # design notes and plans
   deploy/
     macos/
       com.user.watchparty-chat.plist      # LaunchAgent: server
