@@ -56,6 +56,16 @@
     });
     return out;
   }
+  function buildEmoteMap(emotes) {
+    var map = {};
+    (Array.isArray(emotes) ? emotes : []).forEach(function (e) {
+      if (e && e.name && e.id) {
+        var zw = !!((e.flags & 1) || ((e.data && e.data.flags) & 256));
+        map[e.name] = { url: 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp', zw: zw };
+      }
+    });
+    return map;
+  }
   function currentWord(text, caret) {
     var s = String(text == null ? '' : text);
     var c = caret == null ? s.length : caret;
@@ -148,7 +158,7 @@
     module.exports = { pickGroupId: pickGroupId, wsUrl: wsUrl,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets,
+                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, buildEmoteMap: buildEmoteMap,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos,
                        parseCommand: parseCommand, displayName: displayName,

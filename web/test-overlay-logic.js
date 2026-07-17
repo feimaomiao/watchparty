@@ -128,4 +128,14 @@ assert.strictEqual(typingLabel(['Ann', 'Bo']), 'Ann and Bo are typing…');
 assert.strictEqual(typingLabel(['Ann', 'Bo', 'Cy']), 'Several people are typing…');
 assert.strictEqual(typingLabel(['Ann', '', 'Cy']), 'Ann and Cy are typing…'); // blanks filtered
 assert.strictEqual(typingLabel(null), '');
+// ---- buildEmoteMap (name -> {url, zw}) ----
+const { buildEmoteMap } = require('./chat-overlay.js');
+assert.deepStrictEqual(
+  buildEmoteMap([{ name: 'KEKW', id: 'abc', flags: 0, data: { flags: 0 } }]),
+  { KEKW: { url: 'https://cdn.7tv.app/emote/abc/1x.webp', zw: false } });
+assert.strictEqual(buildEmoteMap([{ name: 'RainTime', id: 'r', flags: 1 }]).RainTime.zw, true);            // ActiveEmote bit
+assert.strictEqual(buildEmoteMap([{ name: 'PETPET', id: 'p', flags: 0, data: { flags: 256 } }]).PETPET.zw, true); // Emote-data bit
+assert.strictEqual(buildEmoteMap([{ name: 'KEKW', id: 'k', flags: 0, data: { flags: 0 } }]).KEKW.zw, false);
+assert.deepStrictEqual(buildEmoteMap([{ name: 'x' }, { id: 'y' }, null]), {});   // skip missing name/id + null
+assert.deepStrictEqual(buildEmoteMap(null), {});                                 // non-array input
 console.log('overlay logic OK');
