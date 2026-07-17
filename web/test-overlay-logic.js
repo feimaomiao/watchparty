@@ -138,4 +138,43 @@ assert.strictEqual(buildEmoteMap([{ name: 'PETPET', id: 'p', flags: 0, data: { f
 assert.strictEqual(buildEmoteMap([{ name: 'KEKW', id: 'k', flags: 0, data: { flags: 0 } }]).KEKW.zw, false);
 assert.deepStrictEqual(buildEmoteMap([{ name: 'x' }, { id: 'y' }, null]), {});   // skip missing name/id + null
 assert.deepStrictEqual(buildEmoteMap(null), {});                                 // non-array input
+// ---- groupEmoteStacks ----
+const { groupEmoteStacks } = require('./chat-overlay.js');
+function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', zw: !!zw }; }
+function W() { return { type: 'text', value: ' ' }; }
+function T(v) { return { type: 'text', value: v }; }
+// base + one zero-width overlay (space between is absorbed)
+assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true)]), [
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [{ name: 'RainTime', url: 'RainTimeU' }] },
+]);
+// base + two stacked overlays
+assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true), W(), E('SteerR', true)]), [
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU' },
+    overlays: [{ name: 'RainTime', url: 'RainTimeU' }, { name: 'SteerR', url: 'SteerRU' }] },
+]);
+// orphan zero-width (leading) -> becomes its own inline base
+assert.deepStrictEqual(groupEmoteStacks([E('RainTime', true)]), [
+  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU' }, overlays: [] },
+]);
+// zero-width after text -> text does not stack; zw becomes its own base
+assert.deepStrictEqual(groupEmoteStacks([T('hi'), W(), E('RainTime', true)]), [
+  { type: 'text', value: 'hi' },
+  { type: 'text', value: ' ' },
+  { type: 'stack', base: { name: 'RainTime', url: 'RainTimeU' }, overlays: [] },
+]);
+// two non-zero-width emotes -> NOT stacked; whitespace preserved
+assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('Wow')]), [
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [] },
+  { type: 'text', value: ' ' },
+  { type: 'stack', base: { name: 'Wow', url: 'WowU' }, overlays: [] },
+]);
+// trailing text after a stack closes it
+assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true), W(), T('cool')]), [
+  { type: 'stack', base: { name: 'Dance', url: 'DanceU' }, overlays: [{ name: 'RainTime', url: 'RainTimeU' }] },
+  { type: 'text', value: ' ' },
+  { type: 'text', value: 'cool' },
+]);
+// empty / whitespace-only input
+assert.deepStrictEqual(groupEmoteStacks([{ type: 'text', value: '' }]), [{ type: 'text', value: '' }]);
+assert.deepStrictEqual(groupEmoteStacks([]), []);
 console.log('overlay logic OK');

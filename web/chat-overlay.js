@@ -66,6 +66,31 @@
     });
     return map;
   }
+  function groupEmoteStacks(tokens) {
+    var groups = [];
+    var cur = null; // currently-open stack group, or null
+    var list = Array.isArray(tokens) ? tokens : [];
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (t && t.type === 'emote') {
+        if (t.zw && cur) {
+          cur.overlays.push({ name: t.name, url: t.url });
+        } else {
+          cur = { type: 'stack', base: { name: t.name, url: t.url }, overlays: [] };
+          groups.push(cur);
+        }
+      } else {
+        var isWs = !!(t && t.type === 'text' && /^\s+$/.test(t.value));
+        var next = list[i + 1];
+        if (isWs && cur && next && next.type === 'emote' && next.zw) {
+          continue; // absorb the gap before a stacking overlay
+        }
+        groups.push({ type: 'text', value: (t && t.value) || '' });
+        cur = null;
+      }
+    }
+    return groups;
+  }
   function currentWord(text, caret) {
     var s = String(text == null ? '' : text);
     var c = caret == null ? s.length : caret;
@@ -159,6 +184,7 @@
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, buildEmoteMap: buildEmoteMap,
+                       groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos,
                        parseCommand: parseCommand, displayName: displayName,
