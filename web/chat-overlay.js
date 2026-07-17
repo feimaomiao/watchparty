@@ -827,7 +827,7 @@
     });
   }
   function fetchEmoteSet(setId, rev) {
-    var key = 'wp_emotes_' + setId + '_' + rev;
+    var key = 'wp_emotes_v2_' + setId + '_' + rev;
     try {
       var c = JSON.parse(localStorage.getItem(key) || 'null');
       if (c && c.exp > Date.now() && c.map) return Promise.resolve(c.map);
@@ -835,10 +835,7 @@
     return fetch('https://7tv.io/v3/emote-sets/' + setId)
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (d) {
-        var map = {};
-        (d && d.emotes || []).forEach(function (e) {
-          if (e && e.name && e.id) map[e.name] = 'https://cdn.7tv.app/emote/' + e.id + '/1x.webp';
-        });
+        var map = buildEmoteMap(d && d.emotes);
         try { localStorage.setItem(key, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
         return map;
       })
