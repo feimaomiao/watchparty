@@ -20,9 +20,9 @@
   setTimeout(function () {
     var T = window.__WATCHPARTY_TEST__ || {};
     var out = document.getElementById('out');
-    var map = { Dance: { url: 'data:,', zw: false },
-                RainTime: { url: 'data:,', zw: true },
-                SteerR: { url: 'data:,', zw: true } };
+    var map = { Dance: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: false },
+                RainTime: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: true },
+                SteerR: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: true } };
     var a = document.createElement('span'); out.appendChild(a);
     T.appendEmoteRun(a, 'Dance RainTime SteerR', map);           // base + 2 overlays
     var stack = a.querySelector('.wp-emote-stack');

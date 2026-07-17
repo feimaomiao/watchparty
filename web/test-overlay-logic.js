@@ -138,6 +138,8 @@ assert.strictEqual(buildEmoteMap([{ name: 'PETPET', id: 'p', flags: 0, data: { f
 assert.strictEqual(buildEmoteMap([{ name: 'KEKW', id: 'k', flags: 0, data: { flags: 0 } }]).KEKW.zw, false);
 assert.deepStrictEqual(buildEmoteMap([{ name: 'x' }, { id: 'y' }, null]), {});   // skip missing name/id + null
 assert.deepStrictEqual(buildEmoteMap(null), {});                                 // non-array input
+assert.deepStrictEqual(buildEmoteMap([{ name: 'X', id: 'y' }]),
+  { X: { url: 'https://cdn.7tv.app/emote/y/1x.webp', zw: false } }); // no flags/data -> zw:false
 // ---- groupEmoteStacks ----
 const { groupEmoteStacks } = require('./chat-overlay.js');
 function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', zw: !!zw }; }
@@ -177,4 +179,7 @@ assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true), W
 // empty / whitespace-only input
 assert.deepStrictEqual(groupEmoteStacks([{ type: 'text', value: '' }]), [{ type: 'text', value: '' }]);
 assert.deepStrictEqual(groupEmoteStacks([]), []);
+assert.deepStrictEqual(groupEmoteStacks(null), []);        // non-array input -> []
+assert.deepStrictEqual(groupEmoteStacks(undefined), []);
+assert.deepStrictEqual(groupEmoteStacks('x'), []);
 console.log('overlay logic OK');
