@@ -61,3 +61,75 @@ def map_hash(emote_map):
     so it must be deterministic across restarts — a restart is not a change."""
     blob = json.dumps(emote_map or {}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+class EmoteCache:
+    """Holds the merged emote map served to clients.
+
+    Keeps a per-set last-known-good so a transient 7TV failure can never blank emotes
+    for every live viewer at once — a set that fails to fetch contributes whatever it
+    contributed last time, not {}.
+    """
+
+    def __init__(self, rev=0):
+        self.merged = {}
+        self.hash = map_hash({})
+        self.rev = int(rev)
+        self.per_set = {}          # set_id -> last successfully resolved map
+        self.last_ok = None        # epoch seconds of last fully-successful refresh
+        self.last_error = None
+
+    def snapshot(self):
+        """The /emotes.json body."""
+        return {"rev": self.rev, "emotes": self.merged}
+
+    async def refresh(self, fetcher, set_ids, enabled=True):
+        """Resolve `set_ids` through `fetcher`; returns True if the merged map changed.
+
+        `rev` is bumped ONLY on a real change — otherwise every poll would rewrite
+        config.json and push a pointless invalidation to every connected client.
+        """
+        ids = [i for i in (set_ids or [])]
+        if enabled:
+            results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
+            maps, errors = [], []
+            for sid, res in zip(ids, results):
+                if isinstance(res, BaseException):
+                    errors.append("%s: %s" % (sid, res))
+                    maps.append(self.per_set.get(sid, {}))     # last-known-good
+                else:
+                    built = build_emote_map(res)
+                    self.per_set[sid] = built
+                    maps.append(built)
+            self.per_set = dict((k, v) for k, v in self.per_set.items() if k in ids)
+            if errors:
+                self.last_error = "; ".join(errors)[:300]
+                log.warning("emote refresh partial failure: %s", self.last_error)
+            else:
+                self.last_error = None
+                self.last_ok = time.time()
+        else:
+            # Clear the error too: leaving a stale one would make the admin status line read
+            # "0 emotes loaded · last error: ..." when nothing is actually wrong.
+            maps = []
+            self.last_error = None
+
+        merged = merge_emote_sets(maps)
+        h = map_hash(merged)
+        if h == self.hash:
+            return False
+        self.merged, self.hash = merged, h
+        self.rev = min(self.rev + 1, 1_000_000_000)   # matches config.py's emoteRev range
+        return True
+
+
+def http_fetcher(session):
+    """Bind a real 7TV fetcher to an aiohttp ClientSession (see EmoteCache.refresh)."""
+    async def fetch(set_id):
+        url = SEVENTV_SET_URL.format(set_id)
+        timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT)
+        async with session.get(url, timeout=timeout) as r:
+            r.raise_for_status()
+            data = await r.json()
+        return (data or {}).get("emotes")
+    return fetch

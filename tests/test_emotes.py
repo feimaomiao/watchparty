@@ -1,3 +1,5 @@
+import asyncio
+
 import emotes
 
 
@@ -76,3 +78,118 @@ def test_hash_changes_when_a_value_changes():
 def test_hash_empty_map_is_defined():
     assert isinstance(emotes.map_hash({}), str) and len(emotes.map_hash({})) == 16
     assert emotes.map_hash(None) == emotes.map_hash({})
+
+
+# ---- EmoteCache ----
+
+def _fetcher(mapping):
+    """mapping: set_id -> emote list, or an Exception instance to raise."""
+    async def fetch(set_id):
+        val = mapping[set_id]
+        if isinstance(val, Exception):
+            raise val
+        return val
+    return fetch
+
+
+def test_refresh_populates_and_bumps_rev():
+    c = emotes.EmoteCache()
+    changed = asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
+    assert changed is True
+    assert c.rev == 1
+    assert list(c.merged) == ["KEKW"]
+    assert c.last_ok is not None and c.last_error is None
+
+
+def test_refresh_does_not_bump_rev_when_unchanged():
+    c = emotes.EmoteCache()
+    f = _fetcher({"s1": [_emote("KEKW", "k")]})
+    asyncio.run(c.refresh(f, ["s1"]))
+    assert asyncio.run(c.refresh(f, ["s1"])) is False
+    assert c.rev == 1
+
+
+def test_refresh_seeded_rev_keeps_counting_from_there():
+    c = emotes.EmoteCache(rev=7)
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    assert c.rev == 8
+
+
+def test_refresh_falls_back_to_last_good_on_failure():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
+    changed = asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("7tv down")}), ["s1"]))
+    assert changed is False                 # map identical -> no bump
+    assert list(c.merged) == ["KEKW"]       # NOT blanked
+    assert c.rev == 1
+    assert "7tv down" in c.last_error
+
+
+def test_refresh_partial_failure_keeps_healthy_set_and_falls_back_on_broken_one():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")], "s2": [_emote("B", "b")]}),
+                          ["s1", "s2"]))
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a"), _emote("C", "c")],
+                                    "s2": RuntimeError("boom")}), ["s1", "s2"]))
+    assert sorted(c.merged) == ["A", "B", "C"]   # s2's B survives from last-known-good
+    assert c.last_error is not None
+
+
+def test_refresh_never_updates_last_ok_on_failure():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    first_ok = c.last_ok
+    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("x")}), ["s1"]))
+    assert c.last_ok == first_ok
+
+
+def test_refresh_first_call_all_failing_yields_empty_not_crash():
+    c = emotes.EmoteCache()
+    assert asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("x")}), ["s1"])) is False
+    assert c.merged == {} and c.rev == 0
+
+
+def test_refresh_priority_order_first_set_wins():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"hi": [_emote("DUP", "win")], "lo": [_emote("DUP", "lose")]}),
+                          ["hi", "lo"]))
+    assert c.merged["DUP"]["url"].endswith("/win/1x.webp")
+
+
+def test_refresh_disabled_empties_map_without_fetching():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+
+    async def explode(set_id):
+        raise AssertionError("must not fetch when disabled")
+
+    assert asyncio.run(c.refresh(explode, ["s1"], enabled=False)) is True
+    assert c.merged == {}
+
+
+def test_refresh_disabled_clears_a_stale_error():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("boom")}), ["s1"]))
+    assert c.last_error is not None
+
+    async def explode(set_id):
+        raise AssertionError("must not fetch when disabled")
+
+    asyncio.run(c.refresh(explode, ["s1"], enabled=False))
+    assert c.last_error is None      # admin status must not show a stale error when off
+
+
+def test_refresh_prunes_dropped_set_ids():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")], "s2": [_emote("B", "b")]}),
+                          ["s1", "s2"]))
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    assert list(c.per_set) == ["s1"]
+    assert list(c.merged) == ["A"]
+
+
+def test_snapshot_shape():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    snap = c.snapshot()
+    assert snap["rev"] == 1 and "A" in snap["emotes"]
