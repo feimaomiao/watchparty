@@ -55,6 +55,31 @@
     });
     return out;
   }
+  // Old vs new emote map -> up to two system lines naming what changed. Pure: the caller
+  // decides whether to print (it stays silent on first load) and handles the unread badge.
+  function emoteChangeLines(oldMap, newMap, cap) {
+    var o = oldMap || {}, n = newMap || {};
+    var lim = (typeof cap === 'number' && cap > 0) ? cap : 6;
+    function missingFrom(a, b) {          // names present in b, absent from a
+      var out = [];
+      Object.keys(b).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(a, k)) out.push(k);
+      });
+      return out.sort();
+    }
+    function line(verb, names) {
+      if (!names.length) return null;
+      var extra = names.length - lim;
+      return '— emotes ' + verb + ': ' + names.slice(0, lim).join(', ')
+             + (extra > 0 ? ' (+' + extra + ' more)' : '') + ' —';
+    }
+    var out = [];
+    var added = line('added', missingFrom(o, n));
+    var removed = line('removed', missingFrom(n, o));
+    if (added) out.push(added);
+    if (removed) out.push(removed);
+    return out;
+  }
   function buildEmoteMap(emotes) {
     var map = {};
     (Array.isArray(emotes) ? emotes : []).forEach(function (e) {
@@ -206,7 +231,7 @@
     module.exports = { pickGroupId: pickGroupId,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, buildEmoteMap: buildEmoteMap,
+                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, emoteChangeLines: emoteChangeLines, buildEmoteMap: buildEmoteMap,
                        emoteCacheKey: emoteCacheKey,
                        groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,

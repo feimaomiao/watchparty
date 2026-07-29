@@ -233,4 +233,38 @@ assert.strictEqual(playbackEventLine('pause', NaN, 5000, { hookedAt: 0 }), null)
 // no lastState (defensive) -> treated as never-hooked, still works
 assert.strictEqual(playbackEventLine('play', 5, 5000, null), '— resumed at 0:05 —');
 
+// ---- emoteChangeLines ----
+const { emoteChangeLines } = require('./chat-overlay.js');
+const _m = function (names) {
+  const o = {};
+  names.forEach(function (n) { o[n] = { url: 'u', srcset: 'u 1x', zw: false }; });
+  return o;
+};
+assert.deepStrictEqual(emoteChangeLines(_m(['A']), _m(['A'])), []);                 // no change
+assert.deepStrictEqual(emoteChangeLines(_m(['A']), _m(['A', 'B'])),
+  ['— emotes added: B —']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A'])),
+  ['— emotes removed: B —']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A', 'C'])),
+  ['— emotes added: C —', '— emotes removed: B —']);                                // added first
+assert.deepStrictEqual(emoteChangeLines({}, _m(['B', 'A'])),
+  ['— emotes added: A, B —']);                                                      // sorted
+assert.deepStrictEqual(emoteChangeLines(_m(['A']), {}),
+  ['— emotes removed: A —']);
+// cap: 6 shown, remainder counted, each side capped independently
+assert.deepStrictEqual(
+  emoteChangeLines({}, _m(['a1','a2','a3','a4','a5','a6','a7','a8'])),
+  ['— emotes added: a1, a2, a3, a4, a5, a6 (+2 more) —']);
+assert.deepStrictEqual(
+  emoteChangeLines(_m(['b1','b2','b3','b4','b5','b6','b7']), {}),
+  ['— emotes removed: b1, b2, b3, b4, b5, b6 (+1 more) —']);
+assert.deepStrictEqual(emoteChangeLines({}, _m(['x1','x2','x3']), 2),
+  ['— emotes added: x1, x2 (+1 more) —']);                                          // explicit cap
+// prototype-named emotes must not produce phantom diffs
+assert.deepStrictEqual(emoteChangeLines(_m(['toString']), _m(['toString'])), []);
+assert.deepStrictEqual(emoteChangeLines({}, _m(['toString'])), ['— emotes added: toString —']);
+// null-safety
+assert.deepStrictEqual(emoteChangeLines(null, null), []);
+assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['— emotes added: A —']);
+
 console.log('overlay logic OK');
