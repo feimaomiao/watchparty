@@ -47,14 +47,6 @@
     var b = String(base || '').replace(/\/+$/, '');
     return b.replace(/^http/, 'ws') + '/ws';
   }
-  function mergeEmoteSets(maps) {
-    // maps are in priority order (index 0 = highest); the first set to define a name wins.
-    var out = {};
-    (maps || []).forEach(function (m) {
-      if (m) Object.keys(m).forEach(function (n) { if (!Object.prototype.hasOwnProperty.call(out, n)) out[n] = m[n]; });
-    });
-    return out;
-  }
   // Old vs new emote map -> up to two system lines naming what changed. Pure: the caller
   // decides whether to print (it stays silent on first load) and handles the unread badge.
   function emoteChangeLines(oldMap, newMap, cap) {
@@ -79,20 +71,6 @@
     if (added) out.push(added);
     if (removed) out.push(removed);
     return out;
-  }
-  function buildEmoteMap(emotes) {
-    var map = {};
-    (Array.isArray(emotes) ? emotes : []).forEach(function (e) {
-      if (e && e.name && e.id) {
-        var zw = !!((e.flags & 1) || ((e.data && e.data.flags) & 256));
-        var base = 'https://cdn.7tv.app/emote/' + e.id + '/';
-        map[e.name] = { url: base + '1x.webp', srcset: base + '1x.webp 1x, ' + base + '2x.webp 2x', zw: zw };
-      }
-    });
-    return map;
-  }
-  function emoteCacheKey(setId, rev) {
-    return 'wp_emotes_v3_' + setId + '_' + rev;
   }
   function groupEmoteStacks(tokens) {
     var groups = [];
@@ -231,8 +209,7 @@
     module.exports = { pickGroupId: pickGroupId,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
-                       deriveWsUrl: deriveWsUrl, mergeEmoteSets: mergeEmoteSets, emoteChangeLines: emoteChangeLines, buildEmoteMap: buildEmoteMap,
-                       emoteCacheKey: emoteCacheKey,
+                       deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
                        groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos, playbackEventLine: playbackEventLine,
@@ -255,14 +232,24 @@
       return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
     } catch (e) { return ''; }
   }
+  // One-shot: emote maps used to be cached in localStorage for 6 hours, and that cache was
+  // exactly the staleness the server-side refresh removes. Purge whatever older versions
+  // of the overlay left behind so it doesn't sit in browsers forever.
+  function purgeLegacyEmoteCache() {
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf('wp_emotes_') === 0) localStorage.removeItem(k);
+      });
+    } catch (e) {}
+  }
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
   var WS_URL = deriveWsUrl(BASE);
   var ASSET_BASE = BASE;
-  var EMOTE_SET_ID = 'global';   // last-resort fallback if /config.json has no sevenTv.setIds
   var MAX_MSG_ROWS = 400;        // cap on .wp-msg rows kept in the DOM/rowsById
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
+                emoteRev: 0, emoteMapLoaded: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, seekedTimer: null, nowPlaying: null };
@@ -881,9 +868,11 @@
         (m.history || []).forEach(addMessage);
         state.unread = 0; renderBadge();
         clearNewbar(state.panel);
+        if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
       } else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setPresence(m.users || []); }
       else if (m.type === 'typing') { renderTyping(m.users || []); }
+      else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
       else if (m.type === 'react') {
         var rrow = state.rowsById[String(m.id)];
         if (rrow) {
@@ -944,6 +933,8 @@
     }).catch(function () {});
   }
 
+  // The server resolves 7TV sets now; the client just consumes the merged map. Config and
+  // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
     if (typeof fetch !== 'function') return;
     fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
@@ -952,49 +943,27 @@
         var t = state.panel && state.panel.querySelector('.wp-title');
         if (t) t.textContent = cfg.instanceName;
       }
-      var stv = (cfg && cfg.sevenTv) || {};
-      if (stv.enabled === false) { state.emoteMap = {}; updateEmoteBtn(state.panel); return; }
-      var rev = (cfg && cfg.emoteRev) || 0;
-      var ids = (stv.setIds && stv.setIds.length) ? stv.setIds : [EMOTE_SET_ID];   // fallback: malformed/missing config
-      sweepEmoteCache(ids, rev);
-      Promise.all(ids.map(function (id) { return fetchEmoteSet(id, rev); })).then(function (maps) {
-        state.emoteMap = mergeEmoteSets(maps);   // maps in setIds order; index 0 wins
-        updateEmoteBtn(state.panel);
-      }).catch(function () {});
-    }).catch(function () {
-      fetchEmoteSet('global', 0).then(function (m) { state.emoteMap = m; updateEmoteBtn(state.panel); });
-    });
-  }
-  // Removes cached emote-set entries that the current config no longer references, so
-  // localStorage doesn't grow without bound across rev bumps / set-id changes / cache-format
-  // bumps (matching on the bare "wp_emotes_" prefix also sweeps up retired v1/v2-format keys).
-  function sweepEmoteCache(ids, rev) {
-    try {
-      var live = {};
-      (ids || []).forEach(function (id) { live[emoteCacheKey(id, rev)] = true; });
-      var keys = Object.keys(localStorage);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        if (k.indexOf('wp_emotes_') === 0 && !live[k]) {
-          try { localStorage.removeItem(k); } catch (e) {}
+    }).catch(function () {});
+    fetch(BASE + '/emotes.json').then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      var next = (d && d.emotes) || {};
+      state.emoteRev = (d && d.rev) || 0;
+      // Silent on first load — otherwise every viewer is told "1500 emotes added".
+      if (state.emoteMapLoaded && state.panel) {
+        var lines = emoteChangeLines(state.emoteMap, next, 6);
+        if (lines.length) {
+          lines.forEach(function (t) { addSystemLine(state.panel, t); });
+          // addSystemLine deliberately doesn't touch the badge (only addMessage does), so
+          // opt in here — once per change event, not once per line.
+          if (!state.open) { state.unread++; renderBadge(); }
         }
       }
-    } catch (e) {}
-  }
-  function fetchEmoteSet(setId, rev) {
-    var key = emoteCacheKey(setId, rev);
-    try {
-      var c = JSON.parse(localStorage.getItem(key) || 'null');
-      if (c && c.exp > Date.now() && c.map) return Promise.resolve(c.map);
-    } catch (e) {}
-    return fetch('https://7tv.io/v3/emote-sets/' + setId)
-      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function (d) {
-        var map = buildEmoteMap(d && d.emotes);
-        try { localStorage.setItem(key, JSON.stringify({ map: map, exp: Date.now() + 6 * 3600 * 1000 })); } catch (e) {}
-        return map;
-      })
-      .catch(function () { return {}; });
+      state.emoteMap = next;
+      state.emoteMapLoaded = true;
+      updateEmoteBtn(state.panel);
+    }).catch(function () {});   // keep whatever map we already have
   }
 
   function ensureStyles() {
@@ -1016,6 +985,7 @@
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     ensureStyles();
+    purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
     tick();

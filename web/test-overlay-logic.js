@@ -47,12 +47,6 @@ const { deriveWsUrl } = require('./chat-overlay.js');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
 assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
 assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
-const { mergeEmoteSets } = require('./chat-overlay.js');
-// maps in priority order (index 0 highest): first set to define a name wins on conflict
-assert.deepStrictEqual(mergeEmoteSets([{a:'1',b:'2'},{b:'X',c:'3'}]), {a:'1',b:'2',c:'3'}); // first map wins :b:
-assert.deepStrictEqual(mergeEmoteSets([]), {});
-assert.deepStrictEqual(mergeEmoteSets([null,{a:'1'}]), {a:'1'});
-assert.deepStrictEqual(mergeEmoteSets([{toString:'u1'},{toString:'u2'}]), {toString:'u1'}); // prototype-named emote stored, first wins
 const { currentWord, emoteSuggestions } = require('./chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 });   // after a space
@@ -141,28 +135,6 @@ assert.strictEqual(typingLabel(['Ann', 'Bo']), 'Ann and Bo are typing…');
 assert.strictEqual(typingLabel(['Ann', 'Bo', 'Cy']), 'Several people are typing…');
 assert.strictEqual(typingLabel(['Ann', '', 'Cy']), 'Ann and Cy are typing…'); // blanks filtered
 assert.strictEqual(typingLabel(null), '');
-// ---- buildEmoteMap (name -> {url, srcset, zw}) ----
-const { buildEmoteMap } = require('./chat-overlay.js');
-assert.deepStrictEqual(
-  buildEmoteMap([{ name: 'KEKW', id: 'abc', flags: 0, data: { flags: 0 } }]),
-  { KEKW: { url: 'https://cdn.7tv.app/emote/abc/1x.webp',
-            srcset: 'https://cdn.7tv.app/emote/abc/1x.webp 1x, https://cdn.7tv.app/emote/abc/2x.webp 2x',
-            zw: false } });
-assert.strictEqual(buildEmoteMap([{ name: 'RainTime', id: 'r', flags: 1 }]).RainTime.zw, true);            // ActiveEmote bit
-assert.strictEqual(buildEmoteMap([{ name: 'PETPET', id: 'p', flags: 0, data: { flags: 256 } }]).PETPET.zw, true); // Emote-data bit
-assert.strictEqual(buildEmoteMap([{ name: 'KEKW', id: 'k', flags: 0, data: { flags: 0 } }]).KEKW.zw, false);
-assert.deepStrictEqual(buildEmoteMap([{ name: 'x' }, { id: 'y' }, null]), {});   // skip missing name/id + null
-assert.deepStrictEqual(buildEmoteMap(null), {});                                 // non-array input
-assert.deepStrictEqual(buildEmoteMap([{ name: 'X', id: 'y' }]),
-  { X: { url: 'https://cdn.7tv.app/emote/y/1x.webp',
-         srcset: 'https://cdn.7tv.app/emote/y/1x.webp 1x, https://cdn.7tv.app/emote/y/2x.webp 2x',
-         zw: false } }); // no flags/data -> zw:false
-
-// ---- emoteCacheKey ----
-const { emoteCacheKey } = require('./chat-overlay.js');
-assert.strictEqual(emoteCacheKey('global', 3), 'wp_emotes_v3_global_3');
-assert.strictEqual(emoteCacheKey('abc123', 0), 'wp_emotes_v3_abc123_0');
-
 // ---- groupEmoteStacks ----
 const { groupEmoteStacks } = require('./chat-overlay.js');
 function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', srcset: name + 'S', zw: !!zw }; }
