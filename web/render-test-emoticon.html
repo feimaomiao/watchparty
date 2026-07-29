@@ -105,6 +105,20 @@
     c.pickerUnsized = unsized;
     if (btn) btn.click();                       // close the picker before touching the input
 
+    // 6b. the configuration that justifies showing the button unconditionally: NO emotes at
+    //     all (sevenTv disabled, or 7TV unreachable). The picker must still be useful, and
+    //     must not claim "No emotes loaded" above a full emoticon grid.
+    var savedMap = T.state.emoteMap;
+    T.state.emoteMap = {};
+    if (btn) btn.click();
+    var emptyHeads = Array.prototype.map.call(document.querySelectorAll('.wp-emote-head'),
+      function (h) { return h.textContent; });
+    c.emptyMapHeads = emptyHeads;                                        // want ['Emoticons']
+    c.emptyMapCells = document.querySelectorAll('.wp-emote-pick .wp-emoji').length;  // want 28
+    c.emptyMapEmptyMsg = document.querySelectorAll('.wp-emote-empty').length;        // want 0
+    if (btn) btn.click();
+    T.state.emoteMap = savedMap;
+
     // 7. autocomplete: a bare `:` completes into emoticons; `D` (prose) must not
     var ta = document.querySelector('[data-wp="input"]');
     function type(v) {
@@ -146,6 +160,8 @@
       JSON.stringify(c.overrideGlyphs) === JSON.stringify(['❤️']) && c.overrideImgs === 1 &&
       c.btnVisible === true && c.pickerHeads.indexOf('Emoticons') !== -1 &&
       c.pickerCells >= 20 && c.pickerSpill === 0 && c.pickerUnsized === 0 &&
+      JSON.stringify(c.emptyMapHeads) === JSON.stringify(['Emoticons']) &&
+      c.emptyMapCells === c.pickerCells && c.emptyMapEmptyMsg === 0 &&
       c.acOpen === true && c.acRows === 8 && c.acGlyph === '🙂' &&
       c.acGlyphW > 8 && c.acGlyphW < c.acRowW / 2 &&
       c.acAfterProse === 0 && c.acAfterExact === 0 && c.acEmotesStillWork === 1;

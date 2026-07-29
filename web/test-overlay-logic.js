@@ -416,7 +416,10 @@ assert.deepStrictEqual(emoticonAcItems(':-', 8).map(function (e) { return e.name
   [':-)', ':-(', ':-D', ':-P']);
 assert.deepStrictEqual(emoticonAcItems('<', 8).map(function (e) { return e.name; }), ['<3', '</3']);
 assert.deepStrictEqual(emoticonAcItems(';', 8).map(function (e) { return e.name; }), [';)', ';-)', ';P']);
-assert.strictEqual(emoticonAcItems(':', 8).length, 8);                       // capped
+// capped at 8 in TABLE order, so the common faces lead and `:O :/ :| :'(` fall off the
+// dropdown (they still render, and the picker still lists them) — curation, not an accident
+assert.deepStrictEqual(emoticonAcItems(':', 8).map(function (e) { return e.name; }),
+  [':)', ':-)', ':(', ':-(', ':D', ':-D', ':P', ':-P']);
 assert.strictEqual(emoticonAcItems(':', 3).length, 3);
 assert.deepStrictEqual(emoticonAcItems(':)', 8), []);                        // exact -> nothing to complete
 assert.deepStrictEqual(emoticonAcItems('<3', 8), []);                        // `</3` is not prefixed by `<3`
