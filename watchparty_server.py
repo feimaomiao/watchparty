@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import base64, hmac, json, logging, os, re, time
+import asyncio, base64, hmac, json, logging, os, re, time
 from collections import deque
 
+import aiohttp
 from aiohttp import web, WSMsgType
 
 import config as cfgmod
+import emotes as emotesmod
 
 PORT = int(os.environ.get("WATCHPARTY_PORT", "8770"))
 HOST = os.environ.get("WATCHPARTY_HOST", "127.0.0.1")   # Docker sets 0.0.0.0
@@ -13,6 +15,7 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CONFIG_PATH = os.environ.get(
     "WATCHPARTY_CONFIG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"))
 ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
+EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
@@ -130,6 +133,12 @@ class Hub:
             except Exception:
                 room.clients.pop(ws, None)
 
+    async def broadcast_all(self, obj):
+        """Send to every client in every room. Used for emote-map invalidation, which is
+        room-independent — unlike chat, which is always scoped to one room."""
+        for room in list(self.rooms.values()):
+            await self._broadcast(room, obj)
+
     async def handle(self, ws):
         group = user = None
         room = None
@@ -157,6 +166,7 @@ class Hub:
                 "history": [hist_wire(e) for e in room.history],
                 "present": self._present(room),
                 "reactionSet": list(self.config.get("reactionSet", [])),
+                "emoteRev": self.config.get("emoteRev", 0),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -244,6 +254,24 @@ async def config_json(request):
     # public + cookie-less, so "*" is safe.
     return web.json_response(cfgmod.public_subset(request.app["config"]),
                              headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
+
+
+async def emotes_json(request):
+    """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
+    cheap 304 — the global set is ~1500 emotes. CORS "*" for the same reason as
+    /config.json: the overlay fetch()es this from the Jellyfin origin."""
+    cache = request.app.get("emotes")
+    if cache is None:                      # app built by hand (older tests) — nothing to serve
+        return web.json_response({"rev": 0, "emotes": {}},
+                                 headers={"Cache-Control": "no-cache",
+                                          "Access-Control-Allow-Origin": "*"})
+    etag = '"%s"' % cache.hash
+    headers = {"ETag": etag, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
+    if request.headers.get("If-None-Match") == etag:
+        return web.Response(status=304, headers=headers)
+    resp = web.json_response(cache.snapshot(), headers=headers)
+    resp.enable_compression()
+    return resp
 
 
 async def healthz(request):
@@ -403,15 +431,74 @@ def render_admin(cfg):
         history=int(cfg["historySize"]))
 
 
-def create_app(cfg, config_path, admin_pw):
+async def refresh_emotes(app):
+    """One refresh cycle. Persists the new rev and tells every connected client, but only
+    when the resolved map actually changed."""
+    fetcher = app.get("emote_fetch")
+    if fetcher is None:
+        return False
+    cfg, cache = app["config"], app["emotes"]
+    stv = cfg.get("sevenTv", {})
+    changed = await cache.refresh(fetcher, stv.get("setIds", []), stv.get("enabled", True))
+    if not changed:
+        return False
+    cfg["emoteRev"] = cache.rev
+    try:
+        cfgmod.save_config(app["config_path"], cfg)
+    except OSError as e:
+        log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
+    await app["hub"].broadcast_all({"type": "emotes", "rev": cache.rev})
+    log.info("emotes updated rev=%d count=%d", cache.rev, len(cache.merged))
+    return True
+
+
+async def _emote_poll_loop(app):
+    """Refresh once immediately (so the first viewer gets a warm map), then on an interval."""
+    while True:
+        try:
+            await refresh_emotes(app)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("emote poll failed: %s", e)
+        await asyncio.sleep(EMOTE_POLL_SEC)
+
+
+async def _emote_ctx(app):
+    """Owns the 7TV ClientSession + poll task for the app's lifetime."""
+    session = None
+    if app["emote_fetch"] is None and app["emote_poll"]:
+        session = aiohttp.ClientSession()
+        app["emote_fetch"] = emotesmod.http_fetcher(session)
+    task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
+    yield
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    if session is not None:
+        await session.close()
+
+
+def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
     app["hub"] = Hub(cfg)
+    # rev is seeded from config so it stays monotonic across restarts. The first refresh
+    # after a restart always looks like a change and bumps it once — accepted, since a
+    # restart already drops every WS client.
+    app["emotes"] = emotesmod.EmoteCache(rev=cfg.get("emoteRev", 0))
+    app["emote_fetch"] = emote_fetcher
+    app["emote_poll"] = emote_poll
+    app.cleanup_ctx.append(_emote_ctx)
     app.add_routes([
         web.get("/healthz", healthz),
         web.get("/config.json", config_json),
+        web.get("/emotes.json", emotes_json),
         web.get("/ws", ws_handler),
         web.get("/admin", admin_get),
         web.post("/admin", admin_post),
@@ -438,7 +525,7 @@ def make_app():
                 log.warning("config.json rejected (%s); running with defaults until fixed/saved", err)
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
-    return create_app(cfg, CONFIG_PATH, ADMIN_PW)
+    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True)
 
 
 def main():

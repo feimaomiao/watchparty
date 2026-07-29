@@ -410,3 +410,121 @@ def test_nick_reset_clears_remembered():
             assert "alice" in j["present"]   # falls back to username
         await runner.cleanup()
     asyncio.run(scenario())
+
+import urllib.request, urllib.error
+from watchparty_server import create_app, refresh_emotes
+
+
+def _stub_fetcher(mapping):
+    async def fetch(set_id):
+        return mapping.get(set_id, [])
+    return fetch
+
+
+def _emote_entry(name, eid):
+    return {"name": name, "id": eid, "flags": 0, "data": {"flags": 0}}
+
+
+async def _start_app(app):
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    return runner, "http://127.0.0.1:%d" % port, "ws://127.0.0.1:%d/ws" % port
+
+
+def _http(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        r = urllib.request.urlopen(req)
+        return r.status, r.headers, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode()
+
+
+def test_emotes_json_serves_map_and_rev():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
+                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        runner, http, _ = await _start_app(app)
+        await refresh_emotes(app)
+        loop = asyncio.get_running_loop()
+        # urlopen() blocks; run off-loop so this same-thread aiohttp server can service it
+        status, headers, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
+        payload = json.loads(body)
+        assert status == 200
+        assert payload["rev"] == 1
+        assert payload["emotes"]["KEKW"]["url"].endswith("/k/1x.webp")
+        assert headers["Access-Control-Allow-Origin"] == "*"
+        assert headers["ETag"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_emotes_json_returns_304_for_matching_etag():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
+                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        runner, http, _ = await _start_app(app)
+        await refresh_emotes(app)
+        loop = asyncio.get_running_loop()
+        _, headers, _ = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
+        status, _, _ = await loop.run_in_executor(
+            None, lambda: _http(http + "/emotes.json", {"If-None-Match": headers["ETag"]}))
+        assert status == 304
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_joined_frame_carries_emote_rev():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
+                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        runner, _, ws_url = await _start_app(app)
+        await refresh_emotes(app)
+        async with websockets.connect(ws_url) as a:
+            joined = await _join(a, "G1", "Alice")
+            assert joined["emoteRev"] == 1
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_emote_change_broadcasts_frame_to_connected_clients():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        fetched = {"global": [_emote_entry("KEKW", "k")]}
+
+        async def fetch(set_id):
+            return fetched.get(set_id, [])
+
+        app = create_app(cfg, "/tmp/wp-emotes-test.json", "", emote_fetcher=fetch)
+        runner, _, ws_url = await _start_app(app)
+        await refresh_emotes(app)
+        async with websockets.connect(ws_url) as a:
+            await _join(a, "G1", "Alice")
+            fetched["global"] = [_emote_entry("KEKW", "k"), _emote_entry("PogU", "p")]
+            assert await refresh_emotes(app) is True
+            frame = await _recv_type(a, "emotes")
+            assert frame["rev"] == 2
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_unchanged_refresh_broadcasts_nothing():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
+                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        runner, _, ws_url = await _start_app(app)
+        await refresh_emotes(app)
+        async with websockets.connect(ws_url) as a:
+            await _join(a, "G1", "Alice")
+            assert await refresh_emotes(app) is False
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(a.recv(), timeout=0.3)
+        await runner.cleanup()
+    asyncio.run(scenario())
