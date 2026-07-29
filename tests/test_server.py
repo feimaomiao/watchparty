@@ -1,4 +1,4 @@
-import asyncio, json
+import asyncio, json, os, tempfile
 import pytest
 import websockets
 from aiohttp import web
@@ -527,4 +527,155 @@ def test_unchanged_refresh_broadcasts_nothing():
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(a.recv(), timeout=0.3)
         await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_joined_rev_matches_emotes_json_rev_within_same_app():
+    # test_joined_frame_carries_emote_rev and test_emotes_json_serves_map_and_rev each
+    # assert "1" in SEPARATE apps -- nothing pins that joined.emoteRev and /emotes.json's
+    # rev actually agree WITHIN one app, which is the entire hinge of the live-update path.
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "",
+                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+            runner, http, ws_url = await _start_app(app)
+            await refresh_emotes(app)
+            loop = asyncio.get_running_loop()
+            _, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
+            emotes_rev = json.loads(body)["rev"]
+            async with websockets.connect(ws_url) as a:
+                joined = await _join(a, "G1", "Alice")
+            assert joined["emoteRev"] == emotes_rev == 1
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map():
+    # Before any refresh has run, /emotes.json must reflect the config-seeded rev (see
+    # create_app: EmoteCache(rev=cfg.get("emoteRev", 0))), not a bare 0 -- a client that
+    # already has an older-but-nonzero rev needs the real seeded value to compare against.
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({"emoteRev": 7})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "",
+                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+            runner, http, ws_url = await _start_app(app)
+            loop = asyncio.get_running_loop()
+            status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
+            payload = json.loads(body)
+            assert status == 200 and payload["rev"] == 7 and payload["emotes"] == {}
+            async with websockets.connect(ws_url) as a:
+                joined = await _join(a, "G1", "Alice")
+                assert joined["emoteRev"] == 7
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_invalid_disk_config_not_overwritten_by_refresh():
+    # make_app leaves a rejected config.json on disk ON PURPOSE so the operator can repair
+    # it (see the "config.json rejected" log in make_app). The poll loop's first refresh
+    # always looks like a change ({} -> populated), so refresh_emotes must not silently
+    # overwrite that file with defaults -- while still advancing the in-memory rev and
+    # serving/broadcasting the new map normally.
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            invalid_raw = '{"historySize": 9999}'   # what make_app would have rejected
+            with open(p, "w") as f:
+                f.write(invalid_raw)
+            cfg = cfgmod.validate_config({})[0]   # server is running with in-memory defaults
+            app = create_app(cfg, p, "",
+                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}),
+                             config_on_disk_ok=False)
+            runner, http, _ = await _start_app(app)
+            changed = await refresh_emotes(app)
+            assert changed is True
+            assert app["config"]["emoteRev"] == app["emotes"].rev == 1   # in-memory rev advances
+            with open(p) as f:
+                assert f.read() == invalid_raw   # NOT overwritten
+            loop = asyncio.get_running_loop()
+            status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
+            payload = json.loads(body)
+            assert status == 200 and payload["rev"] == 1 and "KEKW" in payload["emotes"]  # still served
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_make_app_flags_invalid_disk_config_as_not_ok():
+    # Wiring check: make_app must actually set config_on_disk_ok=False when it rejects the
+    # on-disk file, or the guard exercised above is dead code in production. Building the
+    # app (without starting a runner) never runs cleanup_ctx, so this can't open a real
+    # aiohttp.ClientSession or start the poll loop against the network.
+    import watchparty_server as wp
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "config.json")
+        with open(p, "w") as f:
+            f.write('{"historySize": 9999}')   # fails validate_config
+        orig_path = wp.CONFIG_PATH
+        wp.CONFIG_PATH = p
+        try:
+            app = wp.make_app()
+            assert app["config_state"]["on_disk_ok"] is False
+        finally:
+            wp.CONFIG_PATH = orig_path
+
+
+def test_failed_refresh_computes_short_retry_delay():
+    # A refresh cycle where every 7TV fetch fails must be retried after EMOTE_RETRY_SEC, not
+    # the full EMOTE_POLL_SEC -- one transient failure at startup would otherwise leave the
+    # whole fleet without emotes for up to 20 minutes. Assert on the computed delay via the
+    # helper rather than actually sleeping.
+    async def scenario():
+        from watchparty_server import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
+
+        async def fail(set_id):
+            raise RuntimeError("network down")
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
+            runner, _, _ = await _start_app(app)
+            await refresh_emotes(app)
+            assert app["emotes"].last_error is not None
+            assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
+            assert _next_poll_delay(app) == EMOTE_RETRY_SEC
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_successful_refresh_computes_long_poll_delay():
+    async def scenario():
+        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "",
+                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+            runner, _, _ = await _start_app(app)
+            await refresh_emotes(app)
+            assert app["emotes"].last_error is None
+            assert _next_poll_delay(app) == EMOTE_POLL_SEC
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_disabled_seven_tv_computes_long_poll_delay_not_short():
+    # EmoteCache.refresh's disabled branch clears last_error but never sets last_ok -- so the
+    # delay must key on last_error, not last_ok, or turning 7TV off in the admin page would
+    # poll uselessly every EMOTE_RETRY_SEC for the rest of the process's life.
+    async def scenario():
+        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+
+        async def fail(set_id):
+            raise AssertionError("must not fetch while sevenTv.enabled is False")
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({"sevenTv": {"enabled": False, "setIds": ["global"]}})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
+            runner, _, _ = await _start_app(app)
+            await refresh_emotes(app)
+            assert app["emotes"].last_ok is None      # never set while disabled
+            assert app["emotes"].last_error is None    # cleared by the disabled branch
+            assert _next_poll_delay(app) == EMOTE_POLL_SEC
+            await runner.cleanup()
     asyncio.run(scenario())

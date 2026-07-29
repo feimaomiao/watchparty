@@ -1,7 +1,7 @@
 import asyncio, base64, json, os, tempfile, urllib.request, urllib.error
 from aiohttp import web
 import config as cfgmod
-from watchparty_server import create_app
+from watchparty_server import create_app, refresh_emotes
 
 def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
     cfg = cfg if cfg is not None else cfgmod.validate_config({})[0]
@@ -288,6 +288,37 @@ def test_saving_unrelated_field_does_not_refetch():
                 "instanceName": "Renamed", "reactionSet": ["👍"], "historySize": 50,
                 "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
             assert calls == []
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_admin_save_clears_config_on_disk_ok_flag():
+    # A rejected config.json on disk (config_on_disk_ok=False -- see make_app /
+    # refresh_emotes in watchparty_server.py) must be treated as valid again after a
+    # successful admin Save: the save just wrote a fresh, valid file, so the guard that
+    # stops refresh_emotes from clobbering a BAD file no longer applies, and skipping
+    # persistence from here on would be a needless (and confusing) regression.
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+
+            async def fetch(set_id):
+                return [_emote_entry("A", "a")]
+
+            app = create_app(cfgmod.validate_config({})[0], p, "pw", emote_fetcher=fetch,
+                             config_on_disk_ok=False)
+            runner = web.AppRunner(app)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            assert app["config_state"]["on_disk_ok"] is False
+            status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
+                "instanceName": "WP", "reactionSet": ["👍"], "historySize": 50,
+                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+            assert status == 200
+            assert app["config_state"]["on_disk_ok"] is True
+            # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
+            await refresh_emotes(app)
+            assert json.load(open(p))["emoteRev"] == app["emotes"].rev
             await runner.cleanup()
     asyncio.run(scenario())
 

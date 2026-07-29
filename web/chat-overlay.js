@@ -959,8 +959,11 @@
     }).then(function (d) {
       var next = (d && d.emotes) || {};
       state.emoteRev = (d && d.rev) || 0;
-      // Silent on first load — otherwise every viewer is told "1500 emotes added".
-      if (state.emoteMapLoaded && state.panel) {
+      // Silent on first load — otherwise every viewer is told "1500 emotes added". This also
+      // covers the empty -> full transition after a cold start or a 7TV outage: as long as
+      // state.emoteMap was empty, that's indistinguishable from a genuine first load, so it
+      // stays silent too (the || {} guards state.emoteMap before its first assignment below).
+      if (state.emoteMapLoaded && state.panel && Object.keys(state.emoteMap || {}).length) {
         var lines = emoteChangeLines(state.emoteMap, next, 6);
         if (lines.length) {
           lines.forEach(function (t) { addSystemLine(state.panel, t); });

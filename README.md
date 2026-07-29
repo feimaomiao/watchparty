@@ -74,7 +74,10 @@ background poll refreshes every 20 minutes (`WATCHPARTY_EMOTE_POLL_SEC`), and wh
 resolved map actually changes the server bumps `emoteRev` and pushes a small
 `{"type":"emotes","rev":N}` frame to every connected client, which re-fetches the map.
 **New emotes therefore appear without a page reload**, and viewers see a system line naming
-what was added or removed (up to 6 names per side, then `(+N more)`).
+what was added or removed (up to 6 names per side, then `(+N more)`). That notice stays
+silent until the client already has a non-empty map, so it never fires on a client's own
+first load, nor when the map goes from empty to populated after a cold start or a 7TV
+outage — only on a genuine change to an established map.
 
 The admin page's **Refresh emotes** button polls immediately instead of waiting for the
 timer, and reports whether anything changed. Saving any change to the 7TV set list — adding,

@@ -16,6 +16,10 @@ CONFIG_PATH = os.environ.get(
     "WATCHPARTY_CONFIG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"))
 ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
+EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
+                       # 7TV outage at startup would otherwise leave every viewer without
+                       # emotes for up to EMOTE_POLL_SEC, a regression from the old
+                       # per-browser fetch (which retried on every page load)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
@@ -346,6 +350,14 @@ async def admin_post(request):
     cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
     before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
     cfgmod.save_config(request.app["config_path"], cfg)
+    # A successful save means the on-disk file is valid again by construction -- clear the
+    # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
+    # the possible refresh_emotes() call below, or that refresh would still see the stale
+    # flag and skip its own (now-safe) save.
+    state = request.app.get("config_state")
+    if state is not None:
+        state["on_disk_ok"] = True
+        state["warned_unpersisted"] = False
     request.app["config"].clear()
     request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
     # Editing set IDs should take effect now, not at the next poll.
@@ -464,7 +476,16 @@ def render_admin(cfg, cache=None):
 
 async def refresh_emotes(app):
     """One refresh cycle. Persists the new rev and tells every connected client, but only
-    when the resolved map actually changed."""
+    when the resolved map actually changed.
+
+    If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see
+    make_app), skip the save: make_app's log promises the operator their bad file is left
+    untouched to fix, and the poll loop's first refresh always looks like a change ({} ->
+    populated), so without this guard that promise breaks within seconds of every restart.
+    The in-memory rev still advances and the map is still broadcast/served either way --
+    losing rev persistence in that degraded state is harmless, since clients compare rev
+    with !==, not >, so a rev that resets on restart still triggers a refetch.
+    """
     fetcher = app.get("emote_fetch")
     if fetcher is None:
         return False
@@ -474,13 +495,39 @@ async def refresh_emotes(app):
     if not changed:
         return False
     cfg["emoteRev"] = cache.rev
-    try:
-        cfgmod.save_config(app["config_path"], cfg)
-    except OSError as e:
-        log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
+    state = app.get("config_state") or {"on_disk_ok": True, "warned_unpersisted": False}
+    if state.get("on_disk_ok", True):
+        try:
+            cfgmod.save_config(app["config_path"], cfg)
+        except OSError as e:
+            log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
+    elif not state.get("warned_unpersisted"):
+        log.warning("not persisting emoteRev: config.json on disk is invalid and was left "
+                    "untouched for the operator to fix; serving the new map from memory only")
+        state["warned_unpersisted"] = True
     await app["hub"].broadcast_all({"type": "emotes", "rev": cache.rev})
     log.info("emotes updated rev=%d count=%d", cache.rev, len(cache.merged))
     return True
+
+
+def _next_poll_delay(app):
+    """Seconds to wait before the next refresh attempt.
+
+    Short (EMOTE_RETRY_SEC) after a cycle that failed outright or partially --
+    EmoteCache.last_error stays set until a fully-clean cycle clears it. Long
+    (EMOTE_POLL_SEC) after a clean success OR while 7TV is administratively disabled.
+    Keyed on last_error rather than last_ok: the disabled branch of EmoteCache.refresh
+    clears last_error but never sets last_ok, so keying on last_ok would poll every
+    EMOTE_RETRY_SEC forever whenever an operator turns 7TV off.
+
+    min() with EMOTE_POLL_SEC: WATCHPARTY_EMOTE_POLL_SEC is an operator-tunable env var
+    (see README), so nothing stops it being set below EMOTE_RETRY_SEC -- without the min()
+    a failed cycle would then wait LONGER than a healthy one, which is backwards.
+    """
+    cache = app.get("emotes")
+    if cache is not None and cache.last_error:
+        return min(EMOTE_RETRY_SEC, EMOTE_POLL_SEC)
+    return EMOTE_POLL_SEC
 
 
 async def _emote_poll_loop(app):
@@ -492,7 +539,7 @@ async def _emote_poll_loop(app):
             raise
         except Exception as e:
             log.warning("emote poll failed: %s", e)
-        await asyncio.sleep(EMOTE_POLL_SEC)
+        await asyncio.sleep(_next_poll_delay(app))
 
 
 async def _emote_ctx(app):
@@ -513,12 +560,20 @@ async def _emote_ctx(app):
         await session.close()
 
 
-def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False):
+def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
+               config_on_disk_ok=True):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
     app["hub"] = Hub(cfg)
+    # A dict, not a bare key, because aiohttp freezes the Application mapping once the
+    # runner starts -- app[...] = ... would raise after that point. Mutating this dict's
+    # values (from refresh_emotes / admin_post) stays legal for the app's whole lifetime.
+    # config_on_disk_ok=False means make_app found an invalid config.json on disk and
+    # deliberately left it alone for the operator to fix (see make_app); refresh_emotes
+    # must not clobber it with defaults just because the poll loop ran.
+    app["config_state"] = {"on_disk_ok": config_on_disk_ok, "warned_unpersisted": False}
     # rev is seeded from config so it stays monotonic across restarts. The first refresh
     # after a restart always looks like a change and bumps it once — accepted, since a
     # restart already drops every WS client.
@@ -542,6 +597,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False)
 
 def make_app():
     cfg = cfgmod.load_config(CONFIG_PATH)
+    config_on_disk_ok = True
     if not os.path.exists(CONFIG_PATH):
         try:
             cfgmod.save_config(CONFIG_PATH, cfg)
@@ -554,9 +610,11 @@ def make_app():
                 _, err = cfgmod.validate_config(json.load(f))
             if err:
                 log.warning("config.json rejected (%s); running with defaults until fixed/saved", err)
+                config_on_disk_ok = False
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
-    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True)
+            config_on_disk_ok = False
+    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True, config_on_disk_ok=config_on_disk_ok)
 
 
 def main():
