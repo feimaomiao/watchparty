@@ -321,7 +321,8 @@ async def admin_get(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    return web.Response(text=render_admin(request.app["config"]), content_type="text/html")
+    return web.Response(text=render_admin(request.app["config"], request.app.get("emotes")),
+                        content_type="text/html")
 
 
 async def admin_post(request):
@@ -343,20 +344,27 @@ async def admin_post(request):
     if err:
         return web.json_response({"error": err}, status=400)
     cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
+    before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
     cfgmod.save_config(request.app["config_path"], cfg)
     request.app["config"].clear()
     request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
+    # Editing set IDs should take effect now, not at the next poll.
+    if json.dumps(cfg["sevenTv"], sort_keys=True) != before:
+        await refresh_emotes(request.app)
     return web.json_response({"ok": True})
 
 
 async def admin_refresh_emotes(request):
+    """Poll 7TV now. Live viewers get the new map over the WebSocket if it changed --
+    this is the manual escape hatch for "I just added an emote and don't want to wait
+    for the poll"."""
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    rev = min(int(request.app["config"].get("emoteRev", 0)) + 1, 1_000_000_000)
-    request.app["config"]["emoteRev"] = rev
-    cfgmod.save_config(request.app["config_path"], request.app["config"])
-    return web.json_response({"ok": True, "emoteRev": rev})
+    changed = await refresh_emotes(request.app)
+    cache = request.app["emotes"]
+    return web.json_response({"ok": True, "emoteRev": cache.rev, "changed": changed,
+                              "count": len(cache.merged), "error": cache.last_error})
 
 
 def _esc(s):
@@ -364,7 +372,29 @@ def _esc(s):
             .replace('"', "&quot;"))
 
 
-def render_admin(cfg):
+def _ago(seconds):
+    s = int(max(0, seconds))
+    if s < 90:
+        return "%ds" % s
+    if s < 5400:
+        return "%dm" % (s // 60)
+    return "%dh" % (s // 3600)
+
+
+def _emote_status(cache):
+    """One-line health summary for the admin page. This is also how we confirm after a
+    deploy that the launchd agent can actually reach 7tv.io."""
+    if cache is None:
+        return "emotes: not initialized"
+    parts = ["%d emotes loaded (rev %d)" % (len(cache.merged), cache.rev)]
+    parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok)
+                 if cache.last_ok else "never refreshed")
+    if cache.last_error:
+        parts.append("last error: " + cache.last_error)
+    return " · ".join(parts)
+
+
+def render_admin(cfg, cache=None):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -387,6 +417,7 @@ def render_admin(cfg):
 <label>Emote-set IDs (one per line, up to 20 — top line wins on name conflicts; use <code>global</code> for the built-in 7TV set)</label>
 <textarea id="sevenSetIds" rows="4" placeholder="global">{seven_setids}</textarea>
 <button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
+<div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>
 <div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
 <button id="save" type="button">Save</button>
@@ -420,7 +451,7 @@ def render_admin(cfg):
  }});
  $('refreshEmotes').addEventListener('click',function(){{
    fetch(location.pathname.replace(/\\/$/,'')+'/refresh-emotes',{{method:'POST'}}).then(function(r){{return r.json();}}).then(function(j){{
-     $('refreshMsg').textContent=j.ok?('Refreshed — viewers get the updated set on their next reload (rev '+j.emoteRev+').'):'Refresh failed';
+     $('refreshMsg').textContent=j.ok?(j.changed?('Updated to rev '+j.emoteRev+' — '+j.count+' emotes; live viewers already have it.'):(j.count+' emotes, unchanged.')):'Refresh failed';
      $('refreshMsg').style.color=j.ok?'#4ade80':'#f87171';
    }}).catch(function(){{ $('refreshMsg').textContent='Refresh failed'; $('refreshMsg').style.color='#f87171'; }});
  }});
@@ -428,7 +459,7 @@ def render_admin(cfg):
         name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
-        history=int(cfg["historySize"]))
+        history=int(cfg["historySize"]), status=_esc(_emote_status(cache)))
 
 
 async def refresh_emotes(app):

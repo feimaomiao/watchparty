@@ -3,9 +3,9 @@ from aiohttp import web
 import config as cfgmod
 from watchparty_server import create_app
 
-def _serve(admin_pw, cfg=None, cfgpath=None):
+def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
     cfg = cfg if cfg is not None else cfgmod.validate_config({})[0]
-    app = create_app(cfg, cfgpath or "/tmp/wp-admin-test.json", admin_pw)
+    app = create_app(cfg, cfgpath or "/tmp/wp-admin-test.json", admin_pw, emote_fetcher=emote_fetcher)
     runner = web.AppRunner(app)
     return app, runner
 
@@ -92,10 +92,21 @@ def test_admin_post_rejects_non_json_content_type():
     asyncio.run(scenario())
 
 def test_refresh_emotes_bumps_rev_and_persists():
+    # NOTE: rewritten for the real (Task 4) refresh-emotes -- it used to be a blind counter
+    # bump with no fetcher involved at all. A fetcher that returns a different emote name each
+    # call gives two genuine map changes in a row, so rev advances the same way (1, then 2)
+    # but now for a real reason, and we keep checking disk + /config.json persistence.
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            calls = {"n": 0}
+
+            async def fetch(set_id):
+                calls["n"] += 1
+                return [{"name": "E%d" % calls["n"], "id": "e%d" % calls["n"],
+                        "flags": 0, "data": {"flags": 0}}]
+
+            app, runner = _serve(admin_pw="pw", cfgpath=p, emote_fetcher=fetch)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             r1 = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
@@ -138,10 +149,18 @@ def test_admin_form_has_setids_and_refresh():
     asyncio.run(scenario())
 
 def test_config_save_preserves_emoterev_and_applies_setids():
+    # NOTE: rewritten for the real (Task 4) refresh-emotes. Saving new setIds now triggers an
+    # immediate refetch (see test_saving_changed_set_ids_triggers_a_refresh), so this fetcher
+    # returns the SAME map regardless of set_id -- the refetch is real but yields no change,
+    # which is what actually exercises "preserved, not reset" instead of masking it.
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
+
+            async def fetch(set_id):
+                return [{"name": "A", "id": "a", "flags": 0, "data": {"flags": 0}}]
+
+            app, runner = _serve(admin_pw="pw", cfgpath=p, emote_fetcher=fetch)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
@@ -164,4 +183,130 @@ def test_admin_form_renders_current_setids():
         _, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
         assert "aaa\nbbb" in body   # newline-joined inside the textarea
         await runner.cleanup()
+    asyncio.run(scenario())
+
+
+import emotes as emotesmod
+
+
+def _emote_entry(name, eid):
+    return {"name": name, "id": eid, "flags": 0, "data": {"flags": 0}}
+
+
+def test_refresh_emotes_actually_fetches_and_reports_change():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        fetched = {"global": [_emote_entry("KEKW", "k")]}
+
+        async def fetch(set_id):
+            return fetched.get(set_id, [])
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
+            runner = web.AppRunner(app)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+
+            status, body = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            first = json.loads(body)
+            assert status == 200 and first["changed"] is True
+            assert first["count"] == 1 and first["emoteRev"] == 1
+
+            status, body = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            again = json.loads(body)
+            assert again["changed"] is False and again["emoteRev"] == 1
+
+            fetched["global"] = [_emote_entry("KEKW", "k"), _emote_entry("PogU", "p")]
+            status, body = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            third = json.loads(body)
+            assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_refresh_emotes_requires_auth():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+
+        async def fetch(set_id):        # must be async even though auth rejects first
+            raise AssertionError("must not fetch on an unauthorized request")
+
+        app = create_app(cfg, "/tmp/wp-admin-emotes.json", "pw", emote_fetcher=fetch)
+        runner = web.AppRunner(app)
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}))
+        assert status == 401
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_saving_changed_set_ids_triggers_a_refresh():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        calls = []
+
+        async def fetch(set_id):
+            calls.append(set_id)
+            return [_emote_entry("A", "a")]
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
+            runner = web.AppRunner(app)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
+                "instanceName": "WP", "reactionSet": ["👍"], "historySize": 50,
+                "sevenTv": {"enabled": True, "setIds": ["newset"]}}, pw="pw"))
+            assert status == 200
+            assert "newset" in calls
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_saving_unrelated_field_does_not_refetch():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+        calls = []
+
+        async def fetch(set_id):
+            calls.append(set_id)
+            return [_emote_entry("A", "a")]
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
+            runner = web.AppRunner(app)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, lambda: _post(base + "/admin", {
+                "instanceName": "Renamed", "reactionSet": ["👍"], "historySize": 50,
+                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+            assert calls == []
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_admin_page_shows_emote_status():
+    async def scenario():
+        cfg = cfgmod.validate_config({})[0]
+
+        async def fetch(set_id):
+            return [_emote_entry("A", "a")]
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
+            runner = web.AppRunner(app)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            status, html = await loop.run_in_executor(None, lambda: _get(base + "/admin", pw="pw"))
+            assert status == 200 and "1 emotes loaded" in html
+            await runner.cleanup()
     asyncio.run(scenario())
