@@ -239,4 +239,104 @@ assert.deepStrictEqual(emoteChangeLines({}, _m(['toString'])), ['— emotes adde
 assert.deepStrictEqual(emoteChangeLines(null, null), []);
 assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['— emotes added: A —']);
 
+// ---- planPlaybackLine (clutter coalescing) ----
+const { planPlaybackLine } = require('./chat-overlay.js');
+// nothing printed yet -> append
+assert.deepStrictEqual(planPlaybackLine('seeked', 1000, null), { op: 'append' });
+assert.deepStrictEqual(planPlaybackLine('seeked', 1000, { kind: null, at: null }), { op: 'append' });
+// same kind, inside the window -> fold into the row that's already there
+assert.deepStrictEqual(planPlaybackLine('seeked', 5000, { kind: 'seeked', at: 1000 }), { op: 'replace' });
+// same kind but stale -> a genuinely separate event, new row
+assert.deepStrictEqual(planPlaybackLine('seeked', 14000, { kind: 'seeked', at: 1000 }), { op: 'append' });
+assert.deepStrictEqual(planPlaybackLine('seeked', 13000, { kind: 'seeked', at: 1000 }), { op: 'append' }); // boundary
+assert.deepStrictEqual(planPlaybackLine('seeked', 12999, { kind: 'seeked', at: 1000 }), { op: 'replace' });
+// different kind -> never overwrites
+assert.deepStrictEqual(planPlaybackLine('pause', 1500, { kind: 'seeked', at: 1000 }), { op: 'append' });
+assert.deepStrictEqual(planPlaybackLine('play', 1500, { kind: 'pause', at: 1000 }), { op: 'append' });
+// explicit window
+assert.deepStrictEqual(planPlaybackLine('pause', 3000, { kind: 'pause', at: 1000 }, 1000), { op: 'append' });
+assert.deepStrictEqual(planPlaybackLine('pause', 1500, { kind: 'pause', at: 1000 }, 1000), { op: 'replace' });
+
+// ---- mentionsMe / mentionToken ----
+const { mentionsMe, mentionToken } = require('./chat-overlay.js');
+assert.strictEqual(mentionsMe('hey Alice look', ['Alice']), true);
+assert.strictEqual(mentionsMe('hey @alice look', ['Alice']), true);      // case-insensitive + @
+assert.strictEqual(mentionsMe('Alice: hi', ['Alice']), true);
+assert.strictEqual(mentionsMe('Alice', ['Alice']), true);                 // whole message
+assert.strictEqual(mentionsMe('malice in wonderland', ['Alice']), false); // substring, not a word
+assert.strictEqual(mentionsMe('Alicerules', ['Alice']), false);
+assert.strictEqual(mentionsMe('hi bob', ['Alice', 'Bob']), true);         // any of my names
+assert.strictEqual(mentionsMe('nobody home', ['Alice']), false);
+assert.strictEqual(mentionsMe('hi Big Bob', ['Big Bob']), true);          // multi-word nickname
+assert.strictEqual(mentionsMe('anything', []), false);
+assert.strictEqual(mentionsMe('anything', null), false);
+assert.strictEqual(mentionsMe(null, ['Alice']), false);
+assert.strictEqual(mentionsMe('a.b matched?', ['a.b']), true);            // regex metachars are literal
+assert.strictEqual(mentionsMe('axb', ['a.b']), false);                    // ...and never a wildcard
+assert.strictEqual(mentionToken('@Alice', ['Alice']), true);
+assert.strictEqual(mentionToken('Alice:', ['Alice']), true);
+assert.strictEqual(mentionToken('alice', ['Alice']), true);
+assert.strictEqual(mentionToken('malice', ['Alice']), false);
+assert.strictEqual(mentionToken('@', ['Alice']), false);
+assert.strictEqual(mentionToken('', ['Alice']), false);
+assert.strictEqual(mentionToken('Alice', []), false);
+
+// ---- shouldGroupMessage ----
+const { shouldGroupMessage } = require('./chat-overlay.js');
+const _p = { user: 'alice', name: 'Alice', ts: 1000 };
+assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 1010 }, 300), true);
+assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 1300 }, 300), true);  // boundary
+assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 1301 }, 300), false); // too far apart
+assert.strictEqual(shouldGroupMessage(_p, { user: 'bob', name: 'Bob', ts: 1010 }, 300), false);     // other author
+assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Ally', ts: 1010 }, 300), false);  // renamed mid-run
+assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 900 }, 300), false);  // out of order
+assert.strictEqual(shouldGroupMessage(null, { user: 'alice', name: 'Alice', ts: 1010 }, 300), false);
+assert.strictEqual(shouldGroupMessage(_p, null, 300), false);
+assert.strictEqual(shouldGroupMessage({ user: '', name: '', ts: 1000 }, { user: '', name: '', ts: 1010 }, 300), false);
+
+// ---- splitLink ----
+const { splitLink } = require('./chat-overlay.js');
+assert.deepStrictEqual(splitLink('https://ex.com/a'), { pre: '', url: 'https://ex.com/a', post: '' });
+assert.deepStrictEqual(splitLink('http://ex.com'), { pre: '', url: 'http://ex.com', post: '' });
+assert.deepStrictEqual(splitLink('https://ex.com/a.'), { pre: '', url: 'https://ex.com/a', post: '.' });
+assert.deepStrictEqual(splitLink('https://ex.com/a),'), { pre: '', url: 'https://ex.com/a', post: '),' });
+assert.deepStrictEqual(splitLink('(https://ex.com/a)'), { pre: '(', url: 'https://ex.com/a', post: ')' });
+// a balanced paren belongs to the URL (wiki-style links)
+assert.deepStrictEqual(splitLink('https://ex.com/Foo_(bar)'),
+  { pre: '', url: 'https://ex.com/Foo_(bar)', post: '' });
+// non-links, and anything that isn't http(s), never produce an href
+assert.strictEqual(splitLink('javascript:alert(1)'), null);
+assert.strictEqual(splitLink('data:text/html,<script>'), null);
+assert.strictEqual(splitLink('ftp://ex.com/a'), null);
+assert.strictEqual(splitLink('ex.com'), null);
+assert.strictEqual(splitLink('http://'), null);
+assert.strictEqual(splitLink('hello'), null);
+assert.strictEqual(splitLink(''), null);
+assert.strictEqual(splitLink(null), null);
+// an embedded javascript: string stays inside the text half, never the href
+assert.deepStrictEqual(splitLink('javascript:https://ex.com'),
+  { pre: 'javascript:', url: 'https://ex.com', post: '' });
+
+// ---- pushRecent ----
+const { pushRecent } = require('./chat-overlay.js');
+assert.deepStrictEqual(pushRecent([], 'A', 3), ['A']);
+assert.deepStrictEqual(pushRecent(['A', 'B'], 'C', 3), ['C', 'A', 'B']);
+assert.deepStrictEqual(pushRecent(['A', 'B'], 'B', 3), ['B', 'A']);        // re-pick moves to front
+assert.deepStrictEqual(pushRecent(['A', 'B', 'C'], 'D', 3), ['D', 'A', 'B']); // capped
+assert.deepStrictEqual(pushRecent(null, 'A', 3), ['A']);
+assert.deepStrictEqual(pushRecent(['A', 1, null, 'B'], 'C', 5), ['C', 'A', 'B']); // junk filtered
+assert.deepStrictEqual(pushRecent(['A'], '', 3), ['A']);                   // empty name is a no-op
+
+// ---- isEmoteOnly ----
+const { isEmoteOnly } = require('./chat-overlay.js');
+assert.strictEqual(isEmoteOnly([E('Dance')]), true);
+assert.strictEqual(isEmoteOnly([E('Dance'), W(), E('Wow')]), true);
+assert.strictEqual(isEmoteOnly([E('Dance'), W(), T('nice')]), false);
+assert.strictEqual(isEmoteOnly([T('hi')]), false);
+assert.strictEqual(isEmoteOnly([]), false);                                // no emotes -> not jumbo
+assert.strictEqual(isEmoteOnly([T(' ')]), false);
+assert.strictEqual(isEmoteOnly([E('a'), E('b'), E('c')], 2), false);       // over the cap
+assert.strictEqual(isEmoteOnly([E('a'), E('b')], 2), true);
+assert.strictEqual(isEmoteOnly(null), false);
+
 console.log('overlay logic OK');

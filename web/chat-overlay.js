@@ -205,6 +205,109 @@
     return 'Several people are typing…';
   }
 
+  // Where a playback line should land: a new row, or folded into the one already there.
+  // Scrubbing the timeline settles repeatedly, and appending a row per settle was the
+  // clutter — consecutive lines of the SAME kind inside the window replace instead. The
+  // caller must confirm the previous row is still the last thing in the log before replacing.
+  function planPlaybackLine(kind, nowMs, last, windowMs) {
+    var w = (typeof windowMs === 'number' && windowMs > 0) ? windowMs : 12000;
+    if (last && last.kind && last.kind === kind &&
+        typeof last.at === 'number' && nowMs - last.at < w) {
+      return { op: 'replace' };
+    }
+    return { op: 'append' };
+  }
+
+  function isWordChar(ch) { return ch !== '' && /[0-9A-Za-z_]/.test(ch); }
+  // Does this message address me? Substring scan with word-boundary checks rather than a
+  // built regex, so a username containing regex metacharacters can't blow up or over-match.
+  function mentionsMe(text, names) {
+    var s = String(text == null ? '' : text).toLowerCase();
+    var list = Array.isArray(names) ? names : [];
+    for (var i = 0; i < list.length; i++) {
+      var n = String(list[i] == null ? '' : list[i]).trim().toLowerCase();
+      if (!n) continue;
+      var from = 0, idx;
+      while ((idx = s.indexOf(n, from)) !== -1) {
+        var before = idx > 0 ? s.charAt(idx - 1) : '';
+        var after = idx + n.length < s.length ? s.charAt(idx + n.length) : '';
+        if (!isWordChar(before) && !isWordChar(after)) return true;
+        from = idx + 1;
+      }
+    }
+    return false;
+  }
+  // One whitespace-delimited token that names me — "@Alice", "Alice:", "alice". Used to tint
+  // the word itself; multi-word nicknames still light the row up via mentionsMe.
+  function mentionToken(word, names) {
+    var core = String(word == null ? '' : word)
+      .replace(/^[@]+/, '').replace(/[^0-9A-Za-z_]+$/, '').toLowerCase();
+    if (!core) return false;
+    var list = Array.isArray(names) ? names : [];
+    for (var i = 0; i < list.length; i++) {
+      if (core === String(list[i] == null ? '' : list[i]).trim().toLowerCase()) return true;
+    }
+    return false;
+  }
+
+  // Consecutive messages from one author inside the gap render as a single block (the
+  // follow-ups drop the name). A changed display name breaks the run, so a mid-burst
+  // /nickname is still visible.
+  function shouldGroupMessage(prev, cur, gapSec) {
+    if (!prev || !cur) return false;
+    if (!prev.user || prev.user !== cur.user) return false;
+    if (prev.name !== cur.name) return false;
+    var g = (typeof gapSec === 'number' && gapSec > 0) ? gapSec : 300;
+    var a = Number(prev.ts), b = Number(cur.ts);
+    if (!isFinite(a) || !isFinite(b) || b < a) return false;   // out-of-order → don't group
+    return (b - a) <= g;
+  }
+
+  // Split a token into leading text, an http(s) URL, and trailing punctuation; null when
+  // there is no link. Only ever http/https — the caller assigns the result to an <a>.href,
+  // so a javascript:/data: token must never survive this function.
+  function splitLink(word) {
+    var w = String(word == null ? '' : word);
+    var m = /https?:\/\/[^\s]+/i.exec(w);
+    if (!m) return null;
+    var pre = w.slice(0, m.index), url = m[0], post = '';
+    var trail = /[.,!?;:'"“”‘’]+$/.exec(url);
+    if (trail) { post = trail[0]; url = url.slice(0, url.length - trail[0].length); }
+    while (url.charAt(url.length - 1) === ')' &&
+           url.split(')').length > url.split('(').length) {   // unbalanced ")" → punctuation
+      post = ')' + post;
+      url = url.slice(0, -1);
+    }
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
+    return { pre: pre, url: url, post: post };
+  }
+
+  // Most-recent-first, de-duplicated, capped. Persisted per-browser for the picker.
+  function pushRecent(list, name, cap) {
+    var n = String(name == null ? '' : name);
+    var c = (typeof cap === 'number' && cap > 0) ? cap : 16;
+    var out = (Array.isArray(list) ? list : []).filter(function (x) {
+      return typeof x === 'string' && x && x !== n;
+    });
+    if (n) out.unshift(n);
+    return out.slice(0, c);
+  }
+
+  // A message that is nothing but emotes renders them large. Capped: a wall of emotes
+  // stays small so it can't take over the panel.
+  function isEmoteOnly(tokens, cap) {
+    var list = Array.isArray(tokens) ? tokens : [];
+    var lim = (typeof cap === 'number' && cap > 0) ? cap : 6;
+    var emotes = 0;
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (t && t.type === 'emote') { emotes++; continue; }
+      if (t && t.type === 'text' && /^\s*$/.test(String(t.value))) continue;
+      return false;
+    }
+    return emotes > 0 && emotes <= lim;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
@@ -213,6 +316,10 @@
                        groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
                        formatPlaybackPos: formatPlaybackPos, playbackEventLine: playbackEventLine,
+                       planPlaybackLine: planPlaybackLine,
+                       mentionsMe: mentionsMe, mentionToken: mentionToken,
+                       shouldGroupMessage: shouldGroupMessage, splitLink: splitLink,
+                       pushRecent: pushRecent, isEmoteOnly: isEmoteOnly,
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
                        formatEpisode: formatEpisode, typingLabel: typingLabel };
@@ -246,13 +353,19 @@
   var WS_URL = deriveWsUrl(BASE);
   var ASSET_BASE = BASE;
   var MAX_MSG_ROWS = 400;        // cap on .wp-msg rows kept in the DOM/rowsById
+  var GROUP_GAP_SEC = 300;       // same author inside 5 min renders as one block
+  var RECENT_CAP = 16;           // emotes remembered for the picker's "Recent" row
+  var PAUSE_HOLD_MS = 1200;      // a pause undone this fast is churn, not an event
+  var SEEK_SETTLE_MS = 800;      // scrub debounce before a jump is announced
+  var COALESCE_MS = 12000;       // same-kind playback lines inside this window fold into one
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
-                emoteMap: {}, acItems: [], acIndex: -1,
-                typingActive: false, lastTypingSent: 0, typingTimer: null, seekedTimer: null, nowPlaying: null };
+                emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
+                lastMsgMeta: null, dividerShown: false,
+                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
 
   function api() { return window.ApiClient; }
 
@@ -318,38 +431,67 @@
 
   // Local, unattributed system lines that log playback state changes for the room — never
   // sent over the WebSocket. Hooked once per <video> element (it can outlive group membership).
+  //
+  // Everything here exists to keep a burst of raw <video> events from becoming a wall of
+  // system lines. Three defences, in order of how much they matter:
+  //   1. same-kind lines inside COALESCE_MS overwrite the previous row instead of stacking
+  //      (scrubbing the timeline shows ONE "— jumped to … —" that keeps updating);
+  //   2. a pause is held for PAUSE_HOLD_MS and cancelled outright if playback resumes inside
+  //      it — SyncPlay corrections and buffering pause→seek→play, and none of that is an
+  //      event a viewer wants narrated;
+  //   3. seeks debounce for SEEK_SETTLE_MS so one drag is one announcement.
   function hookVideo() {
     if (!state.groupId || !state.panel) return;
     var v = document.querySelector('video');
     if (!v || v.dataset.wpHooked) return;
     v.dataset.wpHooked = '1';
-    var pbState = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null };
+    var pb = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null,
+               row: null, pauseTimer: null, seekTimer: null };
     function announce(kind, pos) {
       if (!state.groupId || !state.panel) return;
       var now = Date.now();
-      var line = playbackEventLine(kind, pos, now, pbState);
-      if (line) {
-        addSystemLine(state.panel, line);
-        pbState.lastAnnounceKind = kind;
-        pbState.lastAnnounceAt = now;
+      var line = playbackEventLine(kind, pos, now, pb);
+      if (!line) return;
+      var box = state.panel.querySelector('[data-wp="msgs"]');
+      var plan = planPlaybackLine(kind, now,
+        { kind: pb.lastAnnounceKind, at: pb.lastAnnounceAt }, COALESCE_MS);
+      // Fold into the previous row only while it is still the last thing in the log: a chat
+      // message may have landed in between, and overwriting someone's message would be a bug.
+      if (plan.op === 'replace' && box && pb.row && pb.row === box.lastElementChild) {
+        var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        var t = pb.row.querySelector('.wp-sys-t');
+        if (t) t.textContent = sysDisplayText(line); // textContent — XSS-safe
+        if (atBottom) box.scrollTop = box.scrollHeight;
+      } else {
+        pb.row = addSystemLine(state.panel, line);
       }
+      pb.lastAnnounceKind = kind;
+      pb.lastAnnounceAt = now;
     }
     v.addEventListener('pause', function () {
       if (!state.groupId || !state.panel) return;
-      announce('pause', v.currentTime);
+      if (pb.pauseTimer) clearTimeout(pb.pauseTimer);
+      pb.pauseTimer = setTimeout(function () {
+        pb.pauseTimer = null;
+        announce('pause', v.currentTime);            // read the position once it settles
+      }, PAUSE_HOLD_MS);
     });
     v.addEventListener('play', function () {
       if (!state.groupId || !state.panel) return;
+      if (pb.pauseTimer) {                           // pause/play churn — say nothing at all
+        clearTimeout(pb.pauseTimer);
+        pb.pauseTimer = null;
+        return;
+      }
       announce('play', v.currentTime);
     });
     v.addEventListener('seeked', function () {
       if (!state.groupId || !state.panel) return;
-      if (state.seekedTimer) clearTimeout(state.seekedTimer);
-      var pos = v.currentTime;
-      state.seekedTimer = setTimeout(function () {
-        state.seekedTimer = null;
-        announce('seeked', pos);
-      }, 500);
+      if (pb.seekTimer) clearTimeout(pb.seekTimer);
+      pb.seekTimer = setTimeout(function () {
+        pb.seekTimer = null;
+        announce('seeked', v.currentTime);
+      }, SEEK_SETTLE_MS);
     });
   }
   function applyNick(p, arg) {
@@ -377,17 +519,48 @@
     try { localStorage.setItem('wp_color', hex); } catch (e) {}
     addSystemLine(p, '— color set —');
   }
+  // The panel now draws its own hairline rules on either side of a system line, so the
+  // literal em-dashes the line builders wrap their text in would double up. Strip them at
+  // render time and leave the (heavily tested) pure builders alone.
+  function sysDisplayText(text) {
+    return String(text == null ? '' : text).replace(/^—\s*/, '').replace(/\s*—$/, '');
+  }
   function addSystemLine(p, text) {
     var box = p && p.querySelector('[data-wp="msgs"]');
-    if (!box) return;
+    if (!box) return null;
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     var row = document.createElement('div');
     row.className = 'wp-sys';
-    row.textContent = text;            // textContent — XSS-safe
+    var t = document.createElement('span');
+    t.className = 'wp-sys-t';          // the flanking hairlines are ::before/::after on the row
+    t.textContent = sysDisplayText(text);   // textContent — XSS-safe
+    row.appendChild(t);
     box.appendChild(row);
     state.msgRowCount++;
+    state.lastMsgMeta = null;          // a system line breaks an author's message block
     trimMsgRows(box);
     if (atBottom) box.scrollTop = box.scrollHeight;
+    return row;
+  }
+  // "New messages" rule marking where you left off. Placed above the first message that
+  // arrives while the panel is closed, and cleared once you've engaged again (closed the
+  // panel, sent something, or rejoined) so the next batch gets a fresh one.
+  function addDivider(box) {
+    var row = document.createElement('div');
+    row.className = 'wp-divider';
+    row.textContent = 'New messages';  // textContent — XSS-safe
+    box.appendChild(row);
+    state.dividerShown = true;
+  }
+  function clearDivider() {
+    var box = state.panel && state.panel.querySelector('[data-wp="msgs"]');
+    if (box) {
+      var olds = box.querySelectorAll('.wp-divider');
+      for (var i = 0; i < olds.length; i++) {
+        if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
+      }
+    }
+    state.dividerShown = false;
   }
   // Keep the message box bounded: system lines count too (playback events add up over a long
   // session). rowsById entries for evicted chat rows are dropped alongside the DOM node.
@@ -427,6 +600,7 @@
       }));
       inp.value = '';
       autoGrow(inp); hideAc(p);
+      clearDivider();                                          // you're back in the conversation
       if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       sendTyping(false);
     } else {
@@ -440,25 +614,76 @@
     var pos = start + text.length;
     ta.selectionStart = ta.selectionEnd = pos;
   }
-  function renderEmoteGrid(panel, query) {
-    var grid = panel.querySelector('[data-wp="emotegrid"]');
-    if (!grid) return;
-    grid.innerHTML = '';
-    var ta = panel.querySelector('[data-wp="input"]');
-    filterEmotes(state.emoteMap, query).forEach(function (e) {
+  // ---- recently-used emotes (per browser) ----
+  function loadRecent() {
+    try {
+      var v = JSON.parse(localStorage.getItem('wp_recent_emotes') || '[]');
+      if (!Array.isArray(v)) return [];
+      return v.filter(function (x) { return typeof x === 'string' && x; }).slice(0, RECENT_CAP);
+    } catch (e) { return []; }
+  }
+  function noteRecent(name) {
+    state.recentEmotes = pushRecent(state.recentEmotes, name, RECENT_CAP);
+    try { localStorage.setItem('wp_recent_emotes', JSON.stringify(state.recentEmotes)); } catch (e) {}
+  }
+  function insertEmote(ta, name) {
+    noteRecent(name);
+    insertAtCursor(ta, name + ' ');
+    ta.focus(); autoGrow(ta);
+  }
+  function mkEmoteHead(label) {
+    var h = document.createElement('div');
+    h.className = 'wp-emote-head';
+    h.textContent = label;
+    return h;
+  }
+  function mkEmoteSection(items, ta) {
+    var grid = document.createElement('div');
+    grid.className = 'wp-emote-grid';
+    items.forEach(function (e) {
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'wp-emote-pick'; b.title = e.name;
       var img = document.createElement('img');
       img.className = 'wp-emote'; img.src = e.url; img.alt = e.name;
+      img.loading = 'lazy';            // a large 7TV set is hundreds of requests otherwise
       if (e.srcset) img.srcset = e.srcset;
       b.appendChild(img);
       b.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        insertAtCursor(ta, e.name + ' ');
-        ta.focus(); autoGrow(ta);
+        insertEmote(ta, e.name);       // no re-render: the grid must not reshuffle under the cursor
       });
       grid.appendChild(b);
     });
+    return grid;
+  }
+  function renderEmoteGrid(panel, query) {
+    var scroll = panel.querySelector('[data-wp="emotescroll"]');
+    if (!scroll) return;
+    scroll.innerHTML = '';
+    var ta = panel.querySelector('[data-wp="input"]');
+    var q = String(query == null ? '' : query);
+    var all = filterEmotes(state.emoteMap, q);
+    if (!q) {                          // "Recent" only on the unfiltered view
+      var recent = [];
+      state.recentEmotes.forEach(function (n) {
+        if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, n)) {
+          recent.push({ name: n, url: state.emoteMap[n].url, srcset: state.emoteMap[n].srcset });
+        }
+      });
+      if (recent.length) {
+        scroll.appendChild(mkEmoteHead('Recent'));
+        scroll.appendChild(mkEmoteSection(recent, ta));
+        scroll.appendChild(mkEmoteHead('All emotes'));
+      }
+    }
+    if (!all.length) {
+      var empty = document.createElement('div');
+      empty.className = 'wp-emote-empty';
+      empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
+      scroll.appendChild(empty);
+      return;
+    }
+    scroll.appendChild(mkEmoteSection(all, ta));
   }
   function togglePicker(panel) {
     var picker = panel.querySelector('[data-wp="emotepicker"]');
@@ -519,6 +744,7 @@
     ta.value = ta.value.slice(0, cw.start) + insert + ta.value.slice(cw.end);
     var pos = cw.start + insert.length;
     ta.selectionStart = ta.selectionEnd = pos;
+    noteRecent(it.name);
     hideAc(p); ta.focus(); autoGrow(ta);
   }
   function buildPanel() {
@@ -534,7 +760,7 @@
       '<form class="wp-form" data-wp="form">' +
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
       '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
-      '<div class="wp-emote-grid" data-wp="emotegrid"></div></div>' +
+      '<div class="wp-emote-scroll" data-wp="emotescroll"></div></div>' +
       '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
       '<div class="wp-typing" data-wp="typing"></div>' +
       '<div class="wp-input-row">' +
@@ -584,7 +810,7 @@
     // never scrolls the page/video behind the panel.
     p.addEventListener('wheel', function (e) {
       e.stopPropagation();
-      var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],[data-wp="emotegrid"]');
+      var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],[data-wp="emotescroll"]');
       if (!sc) e.preventDefault();
     }, { passive: false });
     var msgsBox = p.querySelector('[data-wp="msgs"]');
@@ -602,9 +828,7 @@
         e.preventDefault();
         var first = filterEmotes(state.emoteMap, emotesearch.value)[0];
         if (first) {
-          var ta2 = p.querySelector('[data-wp="input"]');
-          insertAtCursor(ta2, first.name + ' ');
-          ta2.focus(); autoGrow(ta2);
+          insertEmote(p.querySelector('[data-wp="input"]'), first.name);
           togglePicker(p);
         }
         return;
@@ -725,9 +949,35 @@
     if (e.srcset) img.srcset = e.srcset;
     return img;
   }
-  function appendEmoteRun(parent, text, map) {
-    groupEmoteStacks(tokenizeEmotes(text, map)).forEach(function (g) {
-      if (g.type === 'text') { parent.appendChild(document.createTextNode(g.value)); return; }
+  // Renders one text token: a link, a mention of me, or plain text. Everything here is built
+  // with createElement + textContent and an href that splitLink has already restricted to
+  // http(s) — no innerHTML on message content, ever.
+  function appendTextValue(parent, value, names) {
+    var link = splitLink(value);
+    if (link) {
+      if (link.pre) parent.appendChild(document.createTextNode(link.pre));
+      var a = document.createElement('a');
+      a.className = 'wp-link';
+      a.href = link.url;
+      a.textContent = link.url;        // textContent — XSS-safe
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      parent.appendChild(a);
+      if (link.post) parent.appendChild(document.createTextNode(link.post));
+      return;
+    }
+    if (names && names.length && mentionToken(value, names)) {
+      var sp = document.createElement('span');
+      sp.className = 'wp-mention';
+      sp.textContent = value;          // textContent — XSS-safe
+      parent.appendChild(sp);
+      return;
+    }
+    parent.appendChild(document.createTextNode(value));
+  }
+  function appendTokens(parent, tokens, names) {
+    groupEmoteStacks(tokens).forEach(function (g) {
+      if (g.type === 'text') { appendTextValue(parent, g.value, names); return; }
       if (!g.overlays.length) { parent.appendChild(mkEmoteImg(g.base)); return; }
       var wrap = document.createElement('span');
       wrap.className = 'wp-emote-stack';
@@ -740,23 +990,52 @@
       parent.appendChild(wrap);
     });
   }
+  function appendEmoteRun(parent, text, map, names) {
+    appendTokens(parent, tokenizeEmotes(text, map), names);
+  }
+  // The names that count as "me" for mention highlighting: Jellyfin account + local nickname.
+  function myNames() {
+    var out = [];
+    if (state.user) out.push(String(state.user));
+    if (state.nick && String(state.nick) !== String(state.user)) out.push(String(state.nick));
+    return out;
+  }
+  // Debug/test hook: lets the render harnesses drive the panel without a server or a
+  // WebSocket. Function declarations hoist, so the assignments below are safe here.
   window.__WATCHPARTY_TEST__ = window.__WATCHPARTY_TEST__ || {};
   window.__WATCHPARTY_TEST__.appendEmoteRun = appendEmoteRun;
+  window.__WATCHPARTY_TEST__.addMessage = addMessage;
+  window.__WATCHPARTY_TEST__.addSystemLine = function (t) { return addSystemLine(state.panel, t); };
+  window.__WATCHPARTY_TEST__.state = state;
 
-  function addMessage(m) {
+  function addMessage(m, replay) {
     if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    var row = document.createElement('div');
-    row.className = 'wp-msg';
     var dn = displayName(m.nick, m.user);
+    var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0 };
+    var grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
+    var names = myNames();
+    var mine = !!(m.user && state.user && m.user === state.user);
+    var mention = !mine && mentionsMe(m.text, names);
+    var tokens = tokenizeEmotes(m.text, state.emoteMap);
+    // First unread while the panel is closed gets a "New messages" rule above it. Never
+    // during history replay — that would put the marker at the top of the whole backlog.
+    if (!replay && !state.open && !state.dividerShown) {
+      addDivider(box);
+      grouped = false;   // the first unread names its author, even mid-burst
+    }
+    var row = document.createElement('div');
+    row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') +
+                    (mention ? ' wp-msg--mention' : '') +
+                    (isEmoteOnly(tokens) ? ' wp-msg--jumbo' : '');
     var who = document.createElement('span');
     who.className = 'wp-user';
     who.textContent = dn;                      // textContent — XSS-safe
     who.style.color = validColor(m.color) || colorForUser(m.user);  // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
-    appendEmoteRun(txt, m.text, state.emoteMap);
+    appendTokens(txt, tokens, names);
     var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
     var time = document.createElement('span');
     time.className = 'wp-time';
@@ -764,9 +1043,16 @@
     var tip = m.item || wall;                  // hover: SxxExx · title -> local time
     if (tip) time.title = tip;
     if (time.textContent) row.appendChild(time);
-    row.appendChild(who); row.appendChild(document.createTextNode(': ')); row.appendChild(txt);
+    if (!grouped) {                            // follow-ups in a block drop the name
+      var sep = document.createElement('span');
+      sep.className = 'wp-sep';
+      sep.textContent = ': ';
+      row.appendChild(who); row.appendChild(sep);
+    }
+    row.appendChild(txt);
     box.appendChild(row);
     state.msgRowCount++;
+    state.lastMsgMeta = meta;
     if (m.id != null) { row.dataset.wpId = String(m.id); state.rowsById[String(m.id)] = row; }
     trimMsgRows(box);
     row._wpReactions = m.reactions || {};
@@ -790,14 +1076,18 @@
     if (!state.open) { state.unread++; renderBadge(); }
   }
 
-  function setStatus(s) {
+  // live=false dims the status dot, so "reconnecting…" doesn't sit behind a green light.
+  function setStatus(s, live) {
     var el = state.panel && state.panel.querySelector('[data-wp="status"]');
-    if (el) { el.textContent = s; el.title = ''; }
+    if (el) {
+      el.textContent = s; el.title = '';
+      el.classList.toggle('wp-status--off', !live);
+    }
   }
 
   function setPresence(users) {
     state.present = Array.isArray(users) ? users : [];
-    setStatus(state.present.length + ' here');
+    setStatus(state.present.length + ' here', true);
     var el = state.panel && state.panel.querySelector('[data-wp="status"]');
     if (el) el.title = state.present.length ? state.present.join('\n') : '';
   }
@@ -819,6 +1109,7 @@
       if (inp) inp.focus();
     } else {
       clearNewbar(state.panel);
+      clearDivider();          // you've seen them; the next batch away gets a fresh marker
     }
   }
 
@@ -863,9 +1154,13 @@
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
         state.rowsById = {};
         state.msgRowCount = 0;
+        state.lastMsgMeta = null;
+        state.dividerShown = false;
         var box = state.panel.querySelector('[data-wp="msgs"]');
         box.innerHTML = '';
-        (m.history || []).forEach(addMessage);
+        // forEach passes the index as the 2nd argument — wrap it, or every history message
+        // but the first would be treated as a live arrival.
+        (m.history || []).forEach(function (hm) { addMessage(hm, true); });
         state.unread = 0; renderBadge();
         clearNewbar(state.panel);
         if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
@@ -916,7 +1211,6 @@
           buildPanel();
           ensureButton();
           updateEmoteBtn(state.panel);
-          hookVideo();
           // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
@@ -924,6 +1218,8 @@
             state.groupId = gid;
             connect();
           }
+          hookVideo();   // after groupId is set: it bails without one, and on the first tick
+                         // that left the video unhooked until the next poll 4s later
         } else {
           removeButton();
           if (state.open) toggle();
@@ -1001,6 +1297,7 @@
     started = true;
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
+    state.recentEmotes = loadRecent();
     ensureStyles();
     purgeLegacyEmoteCache();
     loadEmotes();

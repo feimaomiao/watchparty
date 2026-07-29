@@ -1,80 +1,310 @@
+/* Jellyfin Watch Party overlay.
+   Design: "screening room" — near-black layered panel, hairline rules, one warm accent
+   (projector amber) against Jellyfin's cool chrome, tabular numerals, restrained motion.
+   No webfonts: the overlay is injected into Jellyfin's page over live video, so it uses
+   the platform faces only (a serif title for character, system sans for everything else). */
+
+:root {
+  --wp-w: 330px;
+  --wp-bg: #101014;
+  --wp-bg-2: #16161c;
+  --wp-elev: #1c1c24;
+  --wp-line: rgba(255, 255, 255, .085);
+  --wp-line-soft: rgba(255, 255, 255, .05);
+  --wp-text: #e9e9ef;
+  --wp-dim: rgba(233, 233, 239, .55);
+  --wp-faint: rgba(233, 233, 239, .38);
+  --wp-accent: #ffb454;
+  --wp-accent-soft: rgba(255, 180, 84, .14);
+  --wp-alert: #ff4d6d;
+  --wp-live: #6ee7a8;
+  --wp-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --wp-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+}
+
 .wp-panel {
-  position: fixed; top: 0; right: 0; height: 100vh; width: 330px;
-  transform: translateX(100%); transition: transform .18s ease;
-  background: rgba(20,20,24,.96); color: #eee; z-index: 2147483000;
-  display: flex; flex-direction: column; font-size: 14px;
-  box-shadow: -2px 0 12px rgba(0,0,0,.5);
+  position: fixed; top: 0; right: 0; height: 100vh; width: var(--wp-w);
+  transform: translateX(100%); transition: transform .22s cubic-bezier(.22, .61, .36, 1);
+  background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
+  border-left: 1px solid var(--wp-line);
+  color: var(--wp-text); z-index: 2147483000;
+  display: flex; flex-direction: column;
+  font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
+  box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
 }
 body.wp-open .wp-panel { transform: translateX(0); }
-.wp-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.12); }
-.wp-title { font-weight: 600; }
-.wp-status { margin-left: auto; font-size: 12px; opacity: .7; cursor: help; }
-.wp-close { background: none; border: 0; color: #eee; font-size: 20px; cursor: pointer; }
-.wp-msgs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; }
-.wp-msg { padding: 3px 0; line-height: 1.35; word-wrap: break-word; position: relative; }
-.wp-user { font-weight: 600; color: #8ab4ff; }
-.wp-emote { height: 1.6em; vertical-align: middle; }
-.wp-form { border-top: 1px solid rgba(255,255,255,.12); padding: 8px; position: relative; }
+
+/* ---- header ---- */
+.wp-head {
+  display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--wp-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .028), transparent);
+}
+.wp-title {
+  font-family: var(--wp-serif); font-size: 15px; font-weight: 600;
+  letter-spacing: .015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.wp-status {
+  margin-left: auto; flex: 0 0 auto; cursor: help;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--wp-dim); padding: 3px 8px 3px 7px;
+  border: 1px solid var(--wp-line); border-radius: 999px;
+  background: rgba(255, 255, 255, .022);
+}
+.wp-status::before {
+  content: ""; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--wp-live); box-shadow: 0 0 0 2px rgba(110, 231, 168, .16);
+}
+.wp-status--off::before { background: var(--wp-faint); box-shadow: none; }
+.wp-status:empty { display: none; }
+.wp-close {
+  background: none; border: 0; color: var(--wp-faint); font-size: 19px; line-height: 1;
+  cursor: pointer; padding: 2px 4px; border-radius: 6px; transition: color .12s, background .12s;
+}
+.wp-close:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+
+/* ---- message log ---- */
+.wp-msgs {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 6px;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent;
+}
+.wp-msgs::-webkit-scrollbar, .wp-emote-grid::-webkit-scrollbar, .wp-ac::-webkit-scrollbar { width: 8px; }
+.wp-msgs::-webkit-scrollbar-thumb, .wp-emote-grid::-webkit-scrollbar-thumb, .wp-ac::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .14); border-radius: 4px; border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.wp-msgs::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .26); background-clip: padding-box; }
+
+.wp-msg {
+  padding: 3px 22px 3px 8px; margin: 0 -8px; border-radius: 6px;
+  line-height: 1.5; word-wrap: break-word; overflow-wrap: anywhere; position: relative;
+  animation: wp-in .16s ease-out both;
+}
+.wp-msg:hover { background: rgba(255, 255, 255, .035); }
+@keyframes wp-in { from { opacity: 0; transform: translateY(3px); } }
+
+.wp-user { font-weight: 650; letter-spacing: .005em; }
+.wp-sep { color: var(--wp-faint); }
+.wp-text { color: var(--wp-text); }
+.wp-time {
+  color: var(--wp-faint); font-size: 10.5px; margin-right: 6px;
+  font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
+}
+
+/* Grouped follow-up: same author, close in time. Drop the name, park the timestamp in the
+   left gutter and only reveal it on hover, so a burst of messages reads as one block. */
+.wp-msg--cont { padding-top: 1px; }
+/* opacity, not display/position: the hidden timestamp still reserves its width, so a
+   follow-up hangs under the author's name instead of jumping back to the margin. */
+.wp-msg--cont .wp-time { opacity: 0; transition: opacity .12s; }
+.wp-msg--cont:hover .wp-time { opacity: 1; }
+
+/* Mention: your name appeared. Warm bar + tint, loud enough to catch mid-episode. */
+.wp-msg--mention {
+  background: var(--wp-accent-soft);
+  box-shadow: inset 2px 0 0 var(--wp-accent);
+}
+.wp-msg--mention:hover { background: rgba(255, 180, 84, .2); }
+.wp-mention {
+  color: var(--wp-accent); font-weight: 650;
+  background: rgba(255, 180, 84, .13); border-radius: 3px; padding: 0 2px;
+}
+
+/* Emote-only message: nothing but emotes, so show them big. */
+.wp-msg--jumbo .wp-emote { height: 3em; }
+
+.wp-link { color: var(--wp-accent); text-decoration: none; border-bottom: 1px solid rgba(255, 180, 84, .35); }
+.wp-link:hover { border-bottom-color: var(--wp-accent); }
+
+.wp-emote { height: 1.6em; width: auto; max-width: 100%; vertical-align: middle; object-fit: contain; }
+
+/* ---- system lines ---- */
+.wp-sys {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 0; margin: 1px 0;
+  font-size: 11px; letter-spacing: .035em; color: var(--wp-faint);
+  animation: wp-in .16s ease-out both;
+}
+.wp-sys::before, .wp-sys::after {
+  content: ""; flex: 1 1 auto; height: 1px; background: var(--wp-line-soft);
+}
+.wp-sys-t { flex: 0 1 auto; text-align: center; }
+
+/* Unread divider: where you left off while the panel was closed. */
+.wp-divider {
+  display: flex; align-items: center; gap: 8px; margin: 6px 0 2px;
+  font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--wp-alert);
+}
+.wp-divider::before, .wp-divider::after {
+  content: ""; flex: 1 1 auto; height: 1px; background: rgba(255, 77, 109, .4);
+}
+
+/* ---- composer ---- */
+.wp-form {
+  border-top: 1px solid var(--wp-line); padding: 8px 10px 10px; position: relative;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .22));
+}
 .wp-input-row { display: flex; align-items: flex-end; gap: 6px; }
 .wp-input-row .wp-input { flex: 1 1 auto; min-width: 0; }
-.wp-emote-btn { flex: 0 0 auto; border: 0; background: #1f1f24; color: #fff; cursor: pointer;
-  border-radius: 6px; font-size: 18px; line-height: 1; padding: 6px 8px; }
-.wp-emote-btn:hover { background: #2a2a32; }
-.wp-emote-picker { position: absolute; bottom: 100%; left: 8px; right: 8px; margin-bottom: 6px;
-  background: #16161a; border: 1px solid rgba(255,255,255,.15); border-radius: 8px;
-  box-shadow: 0 -4px 14px rgba(0,0,0,.5); padding: 8px; max-height: 260px;
-  display: flex; flex-direction: column; }
-.wp-emote-search { box-sizing: border-box; width: 100%; padding: 6px; margin-bottom: 6px;
-  border-radius: 6px; border: 1px solid rgba(255,255,255,.2); background: #111; color: #eee; font: inherit; }
-.wp-emote-grid { overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, 36px);
-  gap: 4px; align-content: start; }
-.wp-emote-pick { border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 4px;
-  display: flex; align-items: center; justify-content: center; }
-.wp-emote-pick:hover { background: rgba(255,255,255,.12); }
-.wp-emote-pick .wp-emote { height: 28px; }
-.wp-input { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px;
-  border: 1px solid rgba(255,255,255,.2); background: #111; color: #eee;
-  font: inherit; resize: none; overflow-y: auto; max-height: 120px;
-  line-height: 1.35; white-space: pre-wrap; word-wrap: break-word; }
-.wp-btn {
-  position: fixed; right: 16px; top: 50%; transform: translateY(-50%);
-  z-index: 2147482000; width: 50px; height: 50px; border-radius: 50%;
-  border: none; cursor: pointer; background: #1f1f24; color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 10px rgba(0,0,0,.55);
+.wp-input {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--wp-line); background: rgba(0, 0, 0, .35); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 13.5px; resize: none; overflow-y: auto; max-height: 120px;
+  line-height: 1.4; white-space: pre-wrap; word-wrap: break-word;
+  transition: border-color .14s, background .14s;
 }
-.wp-btn:hover { background: #2a2a32; }
-body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
-.wp-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px;
-  padding: 0 3px; border-radius: 8px; background: #e0245e; color: #fff; font-size: 10px;
-  line-height: 16px; text-align: center; }
-.wp-btn--alert { background: #e0245e !important; animation: wp-pulse 1.2s ease-in-out infinite; }
-@keyframes wp-pulse {
-  0%,100% { box-shadow: 0 2px 10px rgba(0,0,0,.55), 0 0 0 0 rgba(224,36,94,.6); }
-  50%     { box-shadow: 0 2px 10px rgba(0,0,0,.55), 0 0 0 8px rgba(224,36,94,0); }
+.wp-input::placeholder { color: var(--wp-faint); }
+.wp-input:focus {
+  outline: none; border-color: rgba(255, 180, 84, .55); background: rgba(0, 0, 0, .5);
 }
-.wp-newbar { border: 0; cursor: pointer; width: 100%; padding: 6px 8px;
-  background: #e0245e; color: #fff; font: inherit; font-size: 12px; text-align: center; }
-.wp-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.wp-chip { border: 1px solid rgba(255,255,255,.2); background: #1a1a20; color: #eee;
-  border-radius: 10px; padding: 0 6px; font-size: 12px; line-height: 18px; cursor: pointer; }
-.wp-chip--mine { border-color: #8ab4ff; background: #24304a; }
-.wp-react-add { position: absolute; top: 0; right: 0; display: none; border: 0;
-  background: rgba(255,255,255,.1); color: #eee; border-radius: 4px; cursor: pointer;
-  font-size: 12px; line-height: 16px; padding: 0 5px; }
-.wp-msg:hover .wp-react-add { display: block; }
-.wp-react-picker { display: flex; gap: 4px; margin-top: 3px; }
-.wp-react-picker button { border: 0; background: #2a2a32; border-radius: 6px; cursor: pointer;
-  font-size: 15px; line-height: 24px; width: 28px; }
+.wp-emote-btn {
+  flex: 0 0 auto; border: 1px solid var(--wp-line); background: var(--wp-elev); color: #fff;
+  cursor: pointer; border-radius: 8px; font-size: 16px; line-height: 1; padding: 8px 9px;
+  transition: background .12s, border-color .12s;
+}
+.wp-emote-btn:hover { background: #24242e; border-color: rgba(255, 255, 255, .16); }
+.wp-typing {
+  min-height: 15px; padding: 0 2px 3px; font-size: 11px; font-style: italic;
+  color: var(--wp-faint); line-height: 15px;
+}
 
-.wp-ac { position: absolute; bottom: 100%; left: 8px; right: 8px; margin-bottom: 6px;
-  background: #16161a; border: 1px solid rgba(255,255,255,.15); border-radius: 8px;
-  box-shadow: 0 -4px 14px rgba(0,0,0,.5); max-height: 220px; overflow-y: auto; overscroll-behavior: contain; z-index: 6; }
-.wp-ac-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; }
-.wp-ac-item span { font-size: 13px; }
-.wp-ac-item--active { background: rgba(255,255,255,.12); }
-.wp-ac-item .wp-emote { height: 24px; }
+/* ---- emote picker ---- */
+.wp-emote-picker {
+  position: absolute; bottom: 100%; left: 10px; right: 10px; margin-bottom: 8px;
+  background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, .6); padding: 8px; max-height: 280px;
+  display: flex; flex-direction: column; z-index: 7;
+}
+.wp-emote-search {
+  box-sizing: border-box; width: 100%; padding: 7px 9px; margin-bottom: 8px;
+  border-radius: 7px; border: 1px solid var(--wp-line); background: rgba(0, 0, 0, .4);
+  color: var(--wp-text); font-family: var(--wp-sans); font-size: 13px;
+}
+.wp-emote-search:focus { outline: none; border-color: rgba(255, 180, 84, .55); }
+.wp-emote-scroll {
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent;
+}
+.wp-emote-head {
+  font-size: 9.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--wp-faint);
+  padding: 2px 2px 5px;
+}
+.wp-emote-head + .wp-emote-grid { margin-bottom: 8px; }
+.wp-emote-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, 40px);
+  gap: 4px; align-content: start; justify-content: space-between;
+}
+/* Fixed 40px cells with a hard-capped image box: 7TV emotes vary wildly in aspect ratio
+   (some are 4:1), and an unbounded width made wide ones spill across their neighbours. */
+.wp-emote-pick {
+  border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 6px;
+  width: 40px; height: 40px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .1s;
+}
+.wp-emote-pick:hover { background: rgba(255, 255, 255, .1); }
+.wp-emote-pick .wp-emote {
+  height: auto; width: auto; max-height: 30px; max-width: 100%;
+}
+.wp-emote-empty { color: var(--wp-faint); font-size: 12px; padding: 8px 2px; }
+
+/* ---- autocomplete ---- */
+.wp-ac {
+  position: absolute; bottom: 100%; left: 10px; right: 10px; margin-bottom: 8px;
+  background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, .6); max-height: 220px; overflow-y: auto;
+  overscroll-behavior: contain; z-index: 6; padding: 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent;
+}
+.wp-ac-item {
+  display: flex; align-items: center; gap: 9px; padding: 5px 7px; cursor: pointer;
+  border-radius: 6px;
+}
+.wp-ac-item span {
+  font-size: 12.5px; flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wp-ac-item--active { background: rgba(255, 255, 255, .1); }
+.wp-ac-item .wp-emote { flex: 0 0 auto; height: auto; width: auto; max-height: 24px; max-width: 68px; }
+
+/* ---- floating button ---- */
+.wp-btn {
+  position: fixed; right: 18px; top: 50%; transform: translateY(-50%);
+  z-index: 2147482000; width: 48px; height: 48px; border-radius: 50%;
+  border: 1px solid var(--wp-line); cursor: pointer;
+  background: linear-gradient(180deg, #23232c, #16161c); color: var(--wp-text);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .55);
+  transition: transform .14s cubic-bezier(.34, 1.56, .64, 1), background .14s;
+}
+.wp-btn:hover { background: linear-gradient(180deg, #2b2b36, #1c1c24); transform: translateY(-50%) scale(1.06); }
+body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
+.wp-badge {
+  position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px;
+  padding: 0 4px; border-radius: 9px; background: var(--wp-alert); color: #fff;
+  font-family: var(--wp-sans); font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums;
+  line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--wp-bg);
+}
+.wp-btn--alert { border-color: rgba(255, 77, 109, .5); animation: wp-pulse 1.6s ease-in-out infinite; }
+@keyframes wp-pulse {
+  0%, 100% { box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 0 0 rgba(255, 77, 109, .5); }
+  50%      { box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 0 9px rgba(255, 77, 109, 0); }
+}
+
+.wp-newbar {
+  border: 0; cursor: pointer; width: calc(100% - 20px); margin: 0 10px 6px; padding: 6px 10px;
+  border-radius: 999px; background: var(--wp-alert); color: #fff;
+  font-family: var(--wp-sans); font-size: 11.5px; font-weight: 600; letter-spacing: .02em;
+  box-shadow: 0 4px 14px rgba(255, 77, 109, .3);
+}
+.wp-newbar:hover { filter: brightness(1.08); }
+
+/* ---- reactions ---- */
+.wp-reacts { display: flex; flex-wrap: wrap; gap: 4px; }
+.wp-reacts:not(:empty) { margin-top: 3px; }
+.wp-chip {
+  border: 1px solid var(--wp-line); background: rgba(255, 255, 255, .05); color: var(--wp-text);
+  border-radius: 999px; padding: 0 7px; font-family: var(--wp-sans); font-size: 11.5px;
+  line-height: 19px; cursor: pointer; font-variant-numeric: tabular-nums;
+  transition: background .1s, border-color .1s;
+}
+.wp-chip:hover { background: rgba(255, 255, 255, .1); }
+.wp-chip--mine { border-color: rgba(255, 180, 84, .55); background: var(--wp-accent-soft); color: #ffd7a1; }
+.wp-react-add {
+  position: absolute; top: 1px; right: 2px; display: none; border: 1px solid var(--wp-line);
+  background: var(--wp-elev); color: var(--wp-dim); border-radius: 5px; cursor: pointer;
+  font-size: 12px; line-height: 16px; padding: 0 5px;
+}
+.wp-msg:hover .wp-react-add { display: block; }
+.wp-react-add:hover { color: var(--wp-text); background: #24242e; }
+.wp-react-picker { display: flex; gap: 4px; margin-top: 4px; }
+.wp-react-picker button {
+  border: 1px solid var(--wp-line); background: var(--wp-elev); border-radius: 7px; cursor: pointer;
+  font-size: 15px; line-height: 26px; width: 30px; transition: background .1s;
+}
+.wp-react-picker button:hover { background: #26262f; }
+
+/* ---- emote stacks (zero-width overlays) ---- */
+.wp-emote-stack { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
+.wp-emote-stack .wp-emote { vertical-align: middle; }
+.wp-emote-zw { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+/* ---- focus visibility (keyboard) ---- */
+.wp-panel :focus-visible, .wp-btn:focus-visible {
+  outline: 2px solid var(--wp-accent); outline-offset: 2px; border-radius: 6px;
+}
+/* the two text fields already show focus through their own border — a ring on top of that
+   is just noise, and the search field is focused programmatically every time it opens */
+.wp-input:focus-visible, .wp-emote-search:focus-visible { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wp-panel { transition: none; }
+  .wp-msg, .wp-sys { animation: none; }
+  .wp-btn--alert { animation: none; }
+  .wp-btn:hover { transform: translateY(-50%); }
+}
 
 /* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
    the panel instead of behind it. transform avoids fighting the plugin's own right/positioning.
@@ -83,7 +313,7 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
    group moves once (shifting the inner .skip-button too would double-shift it). */
 body.wp-open .skip-button-container,
 body.wp-open .upNextContainer {
-  transform: translateX(-330px) !important;
+  transform: translateX(calc(-1 * var(--wp-w))) !important;
 }
 
 /* Side-by-side layout: when chat is open, shrink Jellyfin's full-width layers
@@ -94,15 +324,7 @@ body.wp-open video.htmlvideoplayer,
 body.wp-open .videoOsdBottom,
 body.wp-open .mainAnimatedPages,
 body.wp-open .skinHeader {
-  width: calc(100vw - 330px) !important;
+  width: calc(100vw - var(--wp-w)) !important;
   left: 0 !important;
   right: auto !important;
 }
-.wp-time { color: rgba(255,255,255,.42); font-size: 11px; margin-right: 6px;
-  font-variant-numeric: tabular-nums; }
-.wp-sys { padding: 3px 0; font-size: 12px; font-style: italic; opacity: .6; text-align: center; }
-.wp-typing { min-height: 16px; padding: 0 2px 2px; font-size: 11px; font-style: italic;
-  opacity: .55; line-height: 16px; }
-.wp-emote-stack { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
-.wp-emote-stack .wp-emote { vertical-align: middle; }
-.wp-emote-zw { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }

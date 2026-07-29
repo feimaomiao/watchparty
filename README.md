@@ -102,9 +102,25 @@ Each message is stamped with your local time at the moment it was sent; hover th
   see the season/episode (e.g. `S01E05 · The Reveal`).
 - **Typing indicator** — a line above the input shows when others are composing a message.
 - **`/help`** — lists the available chat commands.
-- **Playback event lines** — local system lines ("— paused at 12:35 —", "— resumed at …",
-  "— jumped to … —") appear in your chat when the video pauses, resumes, or seeks. These are
+- **Playback event lines** — local system lines ("paused at 12:35", "resumed at …",
+  "jumped to …") appear in your chat when the video pauses, resumes, or seeks. These are
   generated client-side from your own `<video>` element and are never sent to other viewers.
+  They are deliberately hard to spam: repeated events of the same kind fold into the line
+  already on screen (scrubbing the timeline shows **one** "jumped to …" that keeps updating
+  rather than a line per settle), and a pause that is undone within ~1.2s is treated as
+  churn and never announced at all — SyncPlay corrections and buffering pause and resume
+  constantly, and none of that is worth narrating.
+- **Mentions** — a message containing your Jellyfin username or your `/nickname` highlights
+  the row and tints the word. Matching is word-boundary aware, so "malice" does not ping Alice.
+- **Message grouping** — consecutive messages from one person within 5 minutes drop the
+  repeated name; hover a follow-up to see its timestamp. A changed nickname breaks the block.
+- **New-messages divider** — a rule marks where you left off when the panel was closed. It
+  clears once you close the panel again or send something.
+- **Clickable links** — `http(s)` URLs become links (new tab, `noopener`). Only `http`/`https`
+  is ever linkified, and links are built as DOM nodes, never as HTML.
+- **Recently-used emotes** — the picker keeps a "Recent" row of your last 16 picks, stored
+  per-browser.
+- **Jumbo emotes** — a message that is nothing but emotes (up to 6) renders them at ~2x.
 - If the chat is disconnected when you press Enter, a "— not connected; message not sent —"
   system line appears and your typed text is left in the input so you can retry.
 - In the emote picker, pressing **Enter** inserts the first matching emote and closes the picker.
@@ -140,6 +156,22 @@ node web/test-overlay-logic.js
 
 The wire protocol is JSON over WebSocket. The overlay's pure helper functions (color assignment, emote parsing, reaction toggling, etc.) have Node.js tests so they can be verified without a browser.
 
+Some overlay behaviour is not reachable from Node — CSS layout, and DOM writes driven by
+timers. Those have browser harnesses under `web/`, each of which sets `document.title` to
+`*_OK` or `*_FAIL`. Run them headlessly:
+
+```bash
+for t in render-test render-test-stack render-test-picker render-test-playback render-preview; do
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
+    --no-sandbox --virtual-time-budget=15000 --dump-dom "web/$t.html" | grep -oE "<title>[A-Z_]+</title>"
+done
+```
+
+`--virtual-time-budget` is required, not cosmetic: `render-test-playback.html` replays a
+~10-second sequence of `<video>` events and virtual time compresses it. `render-preview.html`
+also renders a populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to
+open the emote picker.
+
 ## File layout
 
 ```
@@ -157,6 +189,9 @@ watchparty/
     test-overlay-logic.js       # Node unit tests for pure overlay helpers
     render-test.html            # browser harness: emote rendering
     render-test-stack.html      # browser harness: emote stack (zero-width overlay) rendering
+    render-test-picker.html     # browser harness: emote picker cell containment / aspect ratio
+    render-test-playback.html   # browser harness: playback system-line coalescing
+    render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)
   docs/                         # design notes and plans
