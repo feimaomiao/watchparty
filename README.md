@@ -40,6 +40,7 @@ Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASS
 | `WATCHPARTY_HOST` | `127.0.0.1` | The Docker image sets `0.0.0.0`. |
 | `WATCHPARTY_CONFIG` | `./config.json` next to the server script | The Docker image sets `/config/config.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
+| `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
 
 ## Wire it into Jellyfin
 
@@ -66,11 +67,20 @@ The `/admin` page (password-gated) lets you change:
 - **History size** — how many messages to buffer per room
 
 Changes apply live; no server restart needed. Reaction-set changes reach clients the next time
-they join a room. Emote-set changes are different: browsers cache the resolved emote map in
-localStorage for 6 hours, so a changed emote-set ID or list order won't show up for existing
-viewers until that cache expires. The admin page has a **Refresh emotes** button that bumps an
-internal `emoteRev` counter; this busts every viewer's cached emote map, so a page reload (not
-just a re-join) picks up the new set immediately.
+they join a room. Emote sets are resolved **on the server**: it fetches each configured 7TV set, merges them
+in order (first set wins on a name conflict), and serves the result at `/emotes.json`. A
+background poll refreshes every 20 minutes (`WATCHPARTY_EMOTE_POLL_SEC`), and when the
+resolved map actually changes the server bumps `emoteRev` and pushes a small
+`{"type":"emotes","rev":N}` frame to every connected client, which re-fetches the map.
+**New emotes therefore appear without a page reload**, and viewers see a system line naming
+what was added or removed (up to 6 names per side, then `(+N more)`).
+
+The admin page's **Refresh emotes** button polls immediately instead of waiting for the
+timer, and reports whether anything changed. Saving new set IDs also refetches at once. The
+admin page shows an emote status line (count, age, last error) — useful for confirming the
+server can reach 7tv.io. Browsers no longer contact 7TV or cache emote maps themselves; if
+one set fails to fetch, the server keeps serving that set's last known-good contents rather
+than blanking it.
 
 ## Usage
 
@@ -131,6 +141,7 @@ The wire protocol is JSON over WebSocket. The overlay's pure helper functions (c
 watchparty/
   watchparty_server.py          # aiohttp server: WS + static + config + admin
   config.py                     # config load/save helpers
+  emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
   requirements.txt
   Dockerfile
   docker-compose.yml
