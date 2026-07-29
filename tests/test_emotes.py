@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 import emotes
 
 
@@ -193,3 +195,92 @@ def test_snapshot_shape():
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
     snap = c.snapshot()
     assert snap["rev"] == 1 and "A" in snap["emotes"]
+
+
+# ---- http_fetcher (review fix: must raise, never silently return None/non-list) ----
+
+class _FakeResp:
+    """Stands in for the object aiohttp's `session.get(...)` yields as an async
+    context manager — enough of the surface for http_fetcher: raise_for_status() and
+    an awaitable .json()."""
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    async def json(self):
+        return self._payload
+
+
+class _FakeSession:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def get(self, url, timeout=None):
+        return _FakeResp(self._payload)
+
+
+def test_http_fetcher_raises_when_emotes_key_missing():
+    fetch = emotes.http_fetcher(_FakeSession({"other": 1}))
+    with pytest.raises(ValueError):
+        asyncio.run(fetch("s1"))
+
+
+def test_http_fetcher_raises_when_emotes_is_not_a_list():
+    fetch = emotes.http_fetcher(_FakeSession({"emotes": "nope"}))
+    with pytest.raises(ValueError):
+        asyncio.run(fetch("s1"))
+
+
+def test_http_fetcher_returns_empty_list_for_legitimately_empty_set():
+    fetch = emotes.http_fetcher(_FakeSession({"emotes": []}))
+    assert asyncio.run(fetch("s1")) == []
+
+
+# ---- refresh() serialization (review fix: overlapping calls must not interleave) ----
+
+def test_refresh_serializes_overlapping_calls():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+
+    call1_started = asyncio.Event()
+    release_call1 = asyncio.Event()
+    order = []
+
+    async def held_fetch(set_id):
+        order.append("call1-fetch-start")
+        call1_started.set()
+        await release_call1.wait()
+        order.append("call1-fetch-end")
+        return [_emote("A", "a"), _emote("B", "b")]
+
+    async def call2_fetch(set_id):
+        order.append("call2-fetch")
+        return [_emote("C", "c")]
+
+    async def scenario():
+        t1 = asyncio.create_task(c.refresh(held_fetch, ["s1"]))
+        await call1_started.wait()          # call 1 holds the lock, blocked mid-fetch
+
+        t2 = asyncio.create_task(c.refresh(call2_fetch, ["s1"]))
+        await asyncio.sleep(0)               # give t2 a turn: it must block on the lock,
+        order.append("checked-blocked")      # not race ahead and call its own fetcher
+        assert list(c.merged) == ["A"]       # call 1's write hasn't landed; no torn state
+
+        release_call1.set()
+        return await asyncio.gather(t1, t2)
+
+    r1, r2 = asyncio.run(scenario())
+    # call2's fetcher only runs after call1 fully finished -> no interleaving.
+    assert order == ["call1-fetch-start", "checked-blocked", "call1-fetch-end", "call2-fetch"]
+    assert (r1, r2) == (True, True)
+    assert list(c.merged) == ["C"]           # call2 ran strictly after call1, so it wins
+    assert c.rev == 3                        # seed(1) -> call1(2) -> call2(3), never skipped

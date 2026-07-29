@@ -78,6 +78,7 @@ class EmoteCache:
         self.per_set = {}          # set_id -> last successfully resolved map
         self.last_ok = None        # epoch seconds of last fully-successful refresh
         self.last_error = None
+        self._lock = None          # asyncio.Lock, created lazily (see refresh)
 
     def snapshot(self):
         """The /emotes.json body."""
@@ -88,39 +89,49 @@ class EmoteCache:
 
         `rev` is bumped ONLY on a real change — otherwise every poll would rewrite
         config.json and push a pointless invalidation to every connected client.
-        """
-        ids = [i for i in (set_ids or [])]
-        if enabled:
-            results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
-            maps, errors = [], []
-            for sid, res in zip(ids, results):
-                if isinstance(res, BaseException):
-                    errors.append("%s: %s" % (sid, res))
-                    maps.append(self.per_set.get(sid, {}))     # last-known-good
-                else:
-                    built = build_emote_map(res)
-                    self.per_set[sid] = built
-                    maps.append(built)
-            self.per_set = dict((k, v) for k, v in self.per_set.items() if k in ids)
-            if errors:
-                self.last_error = "; ".join(errors)[:300]
-                log.warning("emote refresh partial failure: %s", self.last_error)
-            else:
-                self.last_error = None
-                self.last_ok = time.time()
-        else:
-            # Clear the error too: leaving a stale one would make the admin status line read
-            # "0 emotes loaded · last error: ..." when nothing is actually wrong.
-            maps = []
-            self.last_error = None
 
-        merged = merge_emote_sets(maps)
-        h = map_hash(merged)
-        if h == self.hash:
-            return False
-        self.merged, self.hash = merged, h
-        self.rev = min(self.rev + 1, 1_000_000_000)   # matches config.py's emoteRev range
-        return True
+        Serialized by a lock: a background poll (Task 3) and an admin-triggered refresh
+        (Task 4) can overlap in time, and interleaving their mutations of `per_set` /
+        `merged` / `hash` / `rev` would let one call's write torn-read/clobber the other's.
+        The lock is created lazily on first use rather than in __init__, since EmoteCache()
+        may be constructed at app-build time before any event loop is running — lazy
+        creation sidesteps needing to prove that's safe on every Python version this runs on.
+        """
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            ids = [i for i in (set_ids or [])]
+            if enabled:
+                results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
+                maps, errors = [], []
+                for sid, res in zip(ids, results):
+                    if isinstance(res, BaseException):
+                        errors.append("%s: %s" % (sid, res))
+                        maps.append(self.per_set.get(sid, {}))     # last-known-good
+                    else:
+                        built = build_emote_map(res)
+                        self.per_set[sid] = built
+                        maps.append(built)
+                self.per_set = dict((k, v) for k, v in self.per_set.items() if k in ids)
+                if errors:
+                    self.last_error = "; ".join(errors)[:300]
+                    log.warning("emote refresh partial failure: %s", self.last_error)
+                else:
+                    self.last_error = None
+                    self.last_ok = time.time()
+            else:
+                # Clear the error too: leaving a stale one would make the admin status line
+                # read "0 emotes loaded · last error: ..." when nothing is actually wrong.
+                maps = []
+                self.last_error = None
+
+            merged = merge_emote_sets(maps)
+            h = map_hash(merged)
+            if h == self.hash:
+                return False
+            self.merged, self.hash = merged, h
+            self.rev = min(self.rev + 1, 1_000_000_000)   # matches config.py's emoteRev range
+            return True
 
 
 def http_fetcher(session):
@@ -131,5 +142,8 @@ def http_fetcher(session):
         async with session.get(url, timeout=timeout) as r:
             r.raise_for_status()
             data = await r.json()
-        return (data or {}).get("emotes")
+        emotes_list = (data or {}).get("emotes")
+        if not isinstance(emotes_list, list):
+            raise ValueError("7TV set %s: no emotes list in response" % set_id)
+        return emotes_list
     return fetch
