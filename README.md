@@ -10,7 +10,8 @@ Browser (Jellyfin web client)
     │
     ├─ GET  https://your-server/<base>/chat-overlay.js  ← loader drops this script tag
     ├─ GET  https://your-server/<base>/chat-overlay.css
-    ├─ GET  https://your-server/<base>/config.json      ← instance config (name, emotes, …)
+    ├─ GET  https://your-server/<base>/config.json      ← instance config (name, …)
+    ├─ GET  https://your-server/<base>/emotes.json      ← resolved 7TV emote map
     └─ WSS  https://your-server/<base>/ws               ← ephemeral chat, per SyncPlay group
 ```
 
@@ -76,7 +77,8 @@ resolved map actually changes the server bumps `emoteRev` and pushes a small
 what was added or removed (up to 6 names per side, then `(+N more)`).
 
 The admin page's **Refresh emotes** button polls immediately instead of waiting for the
-timer, and reports whether anything changed. Saving new set IDs also refetches at once. The
+timer, and reports whether anything changed. Saving any change to the 7TV set list — adding,
+reordering, removing a set, or toggling the feature on/off — also refetches at once. The
 admin page shows an emote status line (count, age, last error) — useful for confirming the
 server can reach 7tv.io. Browsers no longer contact 7TV or cache emote maps themselves; if
 one set fails to fetch, the server keeps serving that set's last known-good contents rather
