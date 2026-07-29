@@ -249,7 +249,7 @@
 
   // ---- browser state ----
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
-                emoteRev: 0, emoteMapLoaded: false,
+                emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, seekedTimer: null, nowPlaying: null };
@@ -944,6 +944,15 @@
         if (t) t.textContent = cfg.instanceName;
       }
     }).catch(function () {});
+    // Serialize emote fetches: overlapping requests (e.g. a reconnect's `joined` rev check
+    // racing an `emotes` WS frame at nearly the same moment) can resolve out of order and
+    // apply the OLDER response last, regressing state.emoteMap/emoteRev and misreporting a
+    // real addition as "removed". A call that lands while one is already in flight just flags
+    // emotePending and returns — no second concurrent fetch — and the settle handler below
+    // re-runs loadEmotes() once (after clearing the in-flight flag) so the coalesced update
+    // isn't lost.
+    if (state.emoteFetching) { state.emotePending = true; return; }
+    state.emoteFetching = true;
     fetch(BASE + '/emotes.json').then(function (r) {
       if (!r.ok) throw new Error('http ' + r.status);
       return r.json();
@@ -963,7 +972,12 @@
       state.emoteMap = next;
       state.emoteMapLoaded = true;
       updateEmoteBtn(state.panel);
-    }).catch(function () {});   // keep whatever map we already have
+    }).catch(function () {}).then(function () {
+      // keep whatever map we already have on failure; clear the guard BEFORE the re-entrant
+      // call below, or it immediately bounces off its own just-set flag and the update is lost
+      state.emoteFetching = false;
+      if (state.emotePending) { state.emotePending = false; loadEmotes(); }
+    });
   }
 
   function ensureStyles() {
