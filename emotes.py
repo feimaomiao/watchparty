@@ -78,6 +78,7 @@ class EmoteCache:
         self.per_set = {}          # set_id -> last successfully resolved map
         self.last_ok = None        # epoch seconds of last fully-successful refresh
         self.last_error = None
+        self.fail_streak = 0       # consecutive cycles with any failure; drives poll backoff
         self._lock = None          # asyncio.Lock, created lazily (see refresh)
 
     def snapshot(self):
@@ -115,15 +116,22 @@ class EmoteCache:
                 self.per_set = dict((k, v) for k, v in self.per_set.items() if k in ids)
                 if errors:
                     self.last_error = "; ".join(errors)[:300]
-                    log.warning("emote refresh partial failure: %s", self.last_error)
+                    # Counts CYCLES, not failed sets: one bad id among good ones still means
+                    # this cycle wasn't clean, and a permanently bad id must not hold the
+                    # poll loop at its retry interval forever (see _next_poll_delay).
+                    self.fail_streak += 1
+                    log.warning("emote refresh partial failure (streak %d): %s",
+                                self.fail_streak, self.last_error)
                 else:
                     self.last_error = None
+                    self.fail_streak = 0
                     self.last_ok = time.time()
             else:
                 # Clear the error too: leaving a stale one would make the admin status line
                 # read "0 emotes loaded · last error: ..." when nothing is actually wrong.
                 maps = []
                 self.last_error = None
+                self.fail_streak = 0
 
             merged = merge_emote_sets(maps)
             h = map_hash(merged)

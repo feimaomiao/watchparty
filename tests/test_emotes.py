@@ -284,3 +284,49 @@ def test_refresh_serializes_overlapping_calls():
     assert (r1, r2) == (True, True)
     assert list(c.merged) == ["C"]           # call2 ran strictly after call1, so it wins
     assert c.rev == 3                        # seed(1) -> call1(2) -> call2(3), never skipped
+
+
+# ---- fail_streak: drives the poll-loop backoff (see watchparty_server._next_poll_delay) ----
+
+def test_fail_streak_zero_after_clean_refresh():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    assert c.fail_streak == 0
+
+
+def test_fail_streak_increments_per_failing_cycle():
+    c = emotes.EmoteCache()
+    f = _fetcher({"s1": RuntimeError("down")})
+    asyncio.run(c.refresh(f, ["s1"]))
+    assert c.fail_streak == 1
+    asyncio.run(c.refresh(f, ["s1"]))
+    assert c.fail_streak == 2
+
+
+def test_fail_streak_increments_on_partial_failure_too():
+    # one bad id among good ones is the case that pinned the poll at the retry interval
+    c = emotes.EmoteCache()
+    f = _fetcher({"good": [_emote("A", "a")], "typo": RuntimeError("404")})
+    asyncio.run(c.refresh(f, ["good", "typo"]))
+    asyncio.run(c.refresh(f, ["good", "typo"]))
+    assert c.fail_streak == 2
+    assert "A" in c.merged            # the healthy set still resolves
+
+
+def test_fail_streak_resets_after_a_clean_cycle():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("blip")}), ["s1"]))
+    assert c.fail_streak == 1
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
+    assert c.fail_streak == 0
+
+
+def test_fail_streak_resets_when_disabled():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("x")}), ["s1"]))
+
+    async def explode(set_id):
+        raise AssertionError("must not fetch when disabled")
+
+    asyncio.run(c.refresh(explode, ["s1"], enabled=False))
+    assert c.fail_streak == 0

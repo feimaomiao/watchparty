@@ -679,3 +679,59 @@ def test_disabled_seven_tv_computes_long_poll_delay_not_short():
             assert _next_poll_delay(app) == EMOTE_POLL_SEC
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
+    # A PERMANENTLY bad set id (a typo pasted into /admin, or a set deleted upstream) keeps
+    # last_error set forever. Without backoff that pinned the loop at EMOTE_RETRY_SEC
+    # indefinitely -- ~1440 requests/day to 7tv.io instead of 72 -- while emotes still
+    # worked, so nothing looked wrong. Repeated failures must decay to the normal cadence.
+    async def scenario():
+        from watchparty_server import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
+
+        async def fail(set_id):
+            raise RuntimeError("no such emote set")
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
+            runner, _, _ = await _start_app(app)
+            cache = app["emotes"]
+
+            await refresh_emotes(app)                       # streak 1
+            assert _next_poll_delay(app) == EMOTE_RETRY_SEC
+            await refresh_emotes(app)                       # streak 2
+            assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 2
+            await refresh_emotes(app)                       # streak 3
+            assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 4
+
+            cache.fail_streak = 500                         # a set broken for a long time
+            assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_recovered_refresh_returns_to_the_long_poll_delay():
+    # Backoff must not be sticky: once a cycle is clean again the loop returns to EMOTE_POLL_SEC.
+    async def scenario():
+        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+        broken = {"on": True}
+
+        async def flaky(set_id):
+            if broken["on"]:
+                raise RuntimeError("down")
+            return [{"name": "KEKW", "id": "k", "flags": 0, "data": {"flags": 0}}]
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = cfgmod.validate_config({})[0]
+            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=flaky)
+            runner, _, _ = await _start_app(app)
+            await refresh_emotes(app)
+            await refresh_emotes(app)
+            assert app["emotes"].fail_streak == 2
+            broken["on"] = False
+            await refresh_emotes(app)
+            assert app["emotes"].fail_streak == 0
+            assert _next_poll_delay(app) == EMOTE_POLL_SEC
+            await runner.cleanup()
+    asyncio.run(scenario())
