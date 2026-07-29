@@ -140,6 +140,7 @@ const { groupEmoteStacks } = require('./chat-overlay.js');
 function E(name, zw) { return { type: 'emote', name: name, url: name + 'U', srcset: name + 'S', zw: !!zw }; }
 function W() { return { type: 'text', value: ' ' }; }
 function T(v) { return { type: 'text', value: v }; }
+function EM(name, ch, label) { return { type: 'emoji', name: name, char: ch, label: label }; }
 // base + one zero-width overlay (space between is absorbed)
 assert.deepStrictEqual(groupEmoteStacks([E('Dance'), W(), E('RainTime', true)]), [
   { type: 'stack', base: { name: 'Dance', url: 'DanceU', srcset: 'DanceS' },
@@ -338,5 +339,93 @@ assert.strictEqual(isEmoteOnly([T(' ')]), false);
 assert.strictEqual(isEmoteOnly([E('a'), E('b'), E('c')], 2), false);       // over the cap
 assert.strictEqual(isEmoteOnly([E('a'), E('b')], 2), true);
 assert.strictEqual(isEmoteOnly(null), false);
+
+// ---- emoticons ----
+const { emoticonToken, emoticonList, emoticonAcItems } = require('./chat-overlay.js');
+assert.deepStrictEqual(emoticonToken(':)'), { type: 'emoji', name: ':)', char: '\u{1F642}', label: 'smile' });
+assert.deepStrictEqual(emoticonToken('<3'), { type: 'emoji', name: '<3', char: '❤️', label: 'heart' });
+assert.strictEqual(emoticonToken(':D').char, '\u{1F604}');
+assert.strictEqual(emoticonToken(':P').char, emoticonToken(':p').char);   // both cases mapped
+assert.strictEqual(emoticonToken('nope'), null);
+assert.strictEqual(emoticonToken(''), null);
+assert.strictEqual(emoticonToken(null), null);
+assert.strictEqual(emoticonToken(undefined), null);
+// case-sensitive: lowercasing would collide with the real `xdd` emote
+assert.strictEqual(emoticonToken('xD').char, '\u{1F606}');
+assert.strictEqual(emoticonToken('xd'), null);
+// inherited Object keys are not emoticons
+assert.strictEqual(emoticonToken('constructor'), null);
+assert.strictEqual(emoticonToken('__proto__'), null);
+assert.strictEqual(emoticonToken('toString'), null);
+
+// tokenizeEmotes: the emote map WINS over the table — that is how a set can override `:)`
+const _ovr = { ':)': { url: 'ovr', srcset: 'ovr 1x', zw: false } };
+assert.deepStrictEqual(tokenizeEmotes(':)', _ovr),
+  [{ type: 'emote', name: ':)', url: 'ovr', srcset: 'ovr 1x', zw: false }]);
+// …and the fallback fires when the map has no such name
+assert.deepStrictEqual(tokenizeEmotes(':)', {}), [EM(':)', '\u{1F642}', 'smile')]);
+assert.deepStrictEqual(tokenizeEmotes('hi <3', {}),
+  [T('hi'), W(), EM('<3', '❤️', 'heart')]);
+assert.deepStrictEqual(tokenizeEmotes('hi <3', null),
+  [T('hi'), W(), EM('<3', '❤️', 'heart')]);          // null map must not throw
+// whole-word only: no substring matching, so arithmetic and URLs survive intact
+assert.deepStrictEqual(tokenizeEmotes('2<3', {}), [T('2<3')]);
+assert.deepStrictEqual(tokenizeEmotes('x:)y', {}), [T('x:)y')]);
+assert.deepStrictEqual(tokenizeEmotes('http://a.b/c:D', {}), [T('http://a.b/c:D')]);
+// a real emote and an emoticon in one line
+assert.deepStrictEqual(tokenizeEmotes('KEKW :D', emap),
+  [{ type: 'emote', name: 'KEKW', url: 'https://cdn.7tv.app/emote/x/1x.webp',
+     srcset: 'https://cdn.7tv.app/emote/x/1x.webp 1x, https://cdn.7tv.app/emote/x/2x.webp 2x', zw: false },
+   W(), EM(':D', '\u{1F604}', 'grin')]);
+
+// groupEmoteStacks: an emoji is its own group and never becomes a stack base
+assert.deepStrictEqual(groupEmoteStacks([EM(':)', 'a', 'smile')]),
+  [{ type: 'emoji', name: ':)', char: 'a', label: 'smile' }]);
+// it must NOT fall through to the text branch (which reads `.value` and would emit '')
+assert.notStrictEqual(groupEmoteStacks([EM(':)', 'a', 'smile')])[0].type, 'text');
+// a zero-width emote after an emoji starts a fresh stack rather than overlaying the emoji
+const _gz = groupEmoteStacks([EM('<3', 'h', 'heart'), W(), E('RainTime', true)]);
+assert.deepStrictEqual(_gz.map(function (g) { return g.type; }), ['emoji', 'text', 'stack']);
+assert.deepStrictEqual(_gz[2].overlays, []);
+// an emoji closes an open stack: the emote before it keeps its own overlays, not the emoji
+const _gz2 = groupEmoteStacks([E('base'), E('ov', true), EM(':)', 'a', 'smile')]);
+assert.strictEqual(_gz2.length, 2);
+assert.strictEqual(_gz2[0].overlays.length, 1);
+assert.strictEqual(_gz2[1].type, 'emoji');
+
+// isEmoteOnly: emoticons count toward jumbo
+assert.strictEqual(isEmoteOnly([EM(':)', 'a', 'smile')]), true);
+assert.strictEqual(isEmoteOnly([EM(':)', 'a', 'smile'), W(), E('Dance')]), true);
+assert.strictEqual(isEmoteOnly([EM(':)', 'a', 'smile'), W(), T('nice')]), false);
+assert.strictEqual(isEmoteOnly([EM('a'), EM('b'), EM('c')], 2), false);      // same cap applies
+
+// emoticonList — picker: matches the text as typed, or the label case-insensitively
+assert.deepStrictEqual(emoticonList('<3', 0).map(function (e) { return e.name; }), ['<3']); // `</3` doesn't contain `<3`
+assert.deepStrictEqual(emoticonList('heart', 0).map(function (e) { return e.name; }), ['<3', '</3']);
+assert.deepStrictEqual(emoticonList('HEART', 0).map(function (e) { return e.name; }), ['<3', '</3']);
+assert.deepStrictEqual(emoticonList(':P', 0).map(function (e) { return e.name; }), [':P']);   // not :p — case-sensitive
+assert.deepStrictEqual(emoticonList('tongue', 0).map(function (e) { return e.name; }), [':P', ':-P', ':p', ';P']);
+assert.strictEqual(emoticonList('', 0).length > 20, true);                   // empty query = all
+assert.strictEqual(emoticonList('', 3).length, 3);                           // limit honoured
+assert.deepStrictEqual(emoticonList('zzz', 0), []);
+assert.deepStrictEqual(emoticonList(null, 0), emoticonList('', 0));
+assert.deepStrictEqual(emoticonList('<3', 0)[0], { name: '<3', char: '❤️', label: 'heart' });
+
+// emoticonAcItems — autocomplete: punctuation-led prefixes only, exact match excluded
+assert.deepStrictEqual(emoticonAcItems(':-', 8).map(function (e) { return e.name; }),
+  [':-)', ':-(', ':-D', ':-P']);
+assert.deepStrictEqual(emoticonAcItems('<', 8).map(function (e) { return e.name; }), ['<3', '</3']);
+assert.deepStrictEqual(emoticonAcItems(';', 8).map(function (e) { return e.name; }), [';)', ';-)', ';P']);
+assert.strictEqual(emoticonAcItems(':', 8).length, 8);                       // capped
+assert.strictEqual(emoticonAcItems(':', 3).length, 3);
+assert.deepStrictEqual(emoticonAcItems(':)', 8), []);                        // exact -> nothing to complete
+assert.deepStrictEqual(emoticonAcItems('<3', 8), []);                        // `</3` is not prefixed by `<3`
+assert.deepStrictEqual(emoticonAcItems('D', 8), []);                         // alnum-led: never fires on prose
+assert.deepStrictEqual(emoticonAcItems('x', 8), []);
+assert.deepStrictEqual(emoticonAcItems('B', 8), []);
+assert.deepStrictEqual(emoticonAcItems('', 8), []);
+assert.deepStrictEqual(emoticonAcItems(null, 8), []);
+assert.deepStrictEqual(emoticonAcItems(':zz', 8), []);
+assert.strictEqual(emoticonAcItems('<', 8)[0].char, '❤️');         // carries the glyph through
 
 console.log('overlay logic OK');

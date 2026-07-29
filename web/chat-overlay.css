@@ -113,11 +113,18 @@ body.wp-open .wp-panel { transform: translateX(0); }
 
 /* Emote-only message: nothing but emotes, so show them big. */
 .wp-msg--jumbo .wp-emote { height: 3em; }
+.wp-msg--jumbo .wp-emoji { font-size: 2.4em; }
 
 .wp-link { color: var(--wp-accent); text-decoration: none; border-bottom: 1px solid rgba(255, 180, 84, .35); }
 .wp-link:hover { border-bottom-color: var(--wp-accent); }
 
 .wp-emote { height: 1.6em; width: auto; max-width: 100%; vertical-align: middle; object-fit: contain; }
+/* Emoticons (:) <3 :D) render as a glyph, not an image. Pinned to the emoji font so the
+   panel's serif/UI stack can't substitute a mono-outline glyph for a color one. */
+.wp-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 1.25em; line-height: 1; vertical-align: middle; font-style: normal;
+}
 
 /* ---- system lines ---- */
 .wp-sys {
@@ -208,6 +215,7 @@ body.wp-open .wp-panel { transform: translateX(0); }
 .wp-emote-pick .wp-emote {
   height: auto; width: auto; max-height: 30px; max-width: 100%;
 }
+.wp-emote-pick .wp-emoji { font-size: 22px; }
 .wp-emote-empty { color: var(--wp-faint); font-size: 12px; padding: 8px 2px; }
 
 /* ---- autocomplete ---- */
@@ -228,6 +236,9 @@ body.wp-open .wp-panel { transform: translateX(0); }
 }
 .wp-ac-item--active { background: rgba(255, 255, 255, .1); }
 .wp-ac-item .wp-emote { flex: 0 0 auto; height: auto; width: auto; max-height: 24px; max-width: 68px; }
+/* Two classes, so it outranks `.wp-ac-item span` — which would otherwise stretch the glyph
+   cell with flex: 1 1 auto and shrink it to the 12.5px name size. */
+.wp-ac-item .wp-emoji { flex: 0 0 auto; font-size: 19px; width: 24px; text-align: center; }
 
 /* ---- floating button ---- */
 .wp-btn {

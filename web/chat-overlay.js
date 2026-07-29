@@ -19,14 +19,80 @@
     var list = Array.isArray(users) ? users : [];
     return { count: list.length, mine: list.indexOf(me) !== -1 };
   }
+  // ---- emoticons ----
+  // Classic text emoticons render as emoji. Deliberately NOT merged into the emote map:
+  // entries there carry url/srcset, and a url-less one would break mkEmoteImg and the
+  // picker grid. The emote map is looked up FIRST (see tokenizeEmotes), so a set that
+  // defines an emote literally named ':)' overrides this table — that is the extension
+  // mechanism, and it is why the set's own `:3` / `>:3` emotes keep their 7TV images.
+  // Case-sensitive on purpose: ':P' and ':p' are separate keys, and lowercasing would
+  // collide with real emote names (the set has `xdd`).
+  var EMOTICONS = [
+    [':)', '🙂', 'smile'],      [':-)', '🙂', 'smile'],     ['=)', '🙂', 'smile'],
+    [':(', '🙁', 'frown'],      [':-(', '🙁', 'frown'],
+    [':D', '😄', 'grin'],       [':-D', '😄', 'grin'],      ['=D', '😄', 'grin'],
+    ['xD', '😆', 'laugh'],      ['XD', '😆', 'laugh'],
+    [';)', '😉', 'wink'],       [';-)', '😉', 'wink'],
+    [':P', '😛', 'tongue'],     [':-P', '😛', 'tongue'],    [':p', '😛', 'tongue'],
+    [';P', '😜', 'wink tongue'],
+    [':O', '😮', 'surprise'],   [':o', '😮', 'surprise'],
+    [':/', '😕', 'unsure'],     [':|', '😐', 'neutral'],
+    [":'(", '😢', 'cry'],       ['D:', '😧', 'anguish'],    ['>:(', '😠', 'angry'],
+    ['B)', '😎', 'cool'],       ['o_O', '😳', 'confused'],  ['O_o', '😳', 'confused'],
+    ['<3', '❤️', 'heart'],      ['</3', '💔', 'broken heart']
+  ];
+  var EMOTICON_INDEX = (function () {
+    var o = {};
+    for (var i = 0; i < EMOTICONS.length; i++) o[EMOTICONS[i][0]] = EMOTICONS[i];
+    return o;
+  })();
+  function emoticonToken(word) {
+    var w = String(word == null ? '' : word);
+    if (!w || !Object.prototype.hasOwnProperty.call(EMOTICON_INDEX, w)) return null;
+    var e = EMOTICON_INDEX[w];
+    return { type: 'emoji', name: e[0], char: e[1], label: e[2] };
+  }
+  // Picker list: matches the emoticon as typed (case-sensitive, so `:P` and `:p` stay
+  // distinct) or its label (case-insensitive, so "heart" finds `<3`). limit 0 = all.
+  function emoticonList(query, limit) {
+    var q = String(query == null ? '' : query);
+    var ql = q.toLowerCase();
+    var out = [];
+    for (var i = 0; i < EMOTICONS.length; i++) {
+      var e = EMOTICONS[i];
+      if (!q || e[0].indexOf(q) !== -1 || e[2].indexOf(ql) !== -1) {
+        out.push({ name: e[0], char: e[1], label: e[2] });
+      }
+      if (limit > 0 && out.length >= limit) break;
+    }
+    return out;
+  }
+  // Autocomplete list. Only fires on a word that STARTS with emoticon punctuation, so a
+  // plain "D" (Don't) or "x" can never open the dropdown — `D:` and `xD` are two keystrokes
+  // and need no completion. An exact match is excluded: once `:)` is fully typed there is
+  // nothing left to complete, and an open dropdown would just cover the messages.
+  function emoticonAcItems(query, limit) {
+    var q = String(query == null ? '' : query);
+    var lim = limit || 8;
+    if (!q || ':;<>='.indexOf(q.charAt(0)) === -1) return [];
+    var out = [];
+    for (var i = 0; i < EMOTICONS.length && out.length < lim; i++) {
+      var e = EMOTICONS[i];
+      if (e[0] !== q && e[0].indexOf(q) === 0) out.push({ name: e[0], char: e[1], label: e[2] });
+    }
+    return out;
+  }
+
   function tokenizeEmotes(text, map) {
     var s = String(text == null ? '' : text);
     var parts = s.split(/(\s+)/); // keep whitespace runs as their own tokens
     var out = [];
     for (var i = 0; i < parts.length; i++) {
-      var w = parts[i];
+      var w = parts[i], tok;
       if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
         out.push({ type: 'emote', name: w, url: map[w].url, srcset: map[w].srcset, zw: !!map[w].zw });
+      } else if ((tok = emoticonToken(w))) {
+        out.push(tok);                          // emote map wins; this is the fallback
       } else if (w !== '') {
         out.push({ type: 'text', value: w });
       }
@@ -85,6 +151,11 @@
           cur = { type: 'stack', base: { name: t.name, url: t.url, srcset: t.srcset }, overlays: [] };
           groups.push(cur);
         }
+      } else if (t && t.type === 'emoji') {
+        // Its own group, and it closes any open stack: an emoji is never a stack base, and
+        // falling through to the text branch below would emit an empty group (no `.value`).
+        groups.push({ type: 'emoji', name: t.name, char: t.char, label: t.label });
+        cur = null;
       } else {
         var isWs = !!(t && t.type === 'text' && /^\s+$/.test(t.value));
         var next = list[i + 1];
@@ -294,14 +365,15 @@
   }
 
   // A message that is nothing but emotes renders them large. Capped: a wall of emotes
-  // stays small so it can't take over the panel.
+  // stays small so it can't take over the panel. Emoticons count — a bare `<3` gets the
+  // same jumbo treatment a bare emote does.
   function isEmoteOnly(tokens, cap) {
     var list = Array.isArray(tokens) ? tokens : [];
     var lim = (typeof cap === 'number' && cap > 0) ? cap : 6;
     var emotes = 0;
     for (var i = 0; i < list.length; i++) {
       var t = list[i];
-      if (t && t.type === 'emote') { emotes++; continue; }
+      if (t && (t.type === 'emote' || t.type === 'emoji')) { emotes++; continue; }
       if (t && t.type === 'text' && /^\s*$/.test(String(t.value))) continue;
       return false;
     }
@@ -315,6 +387,8 @@
                        deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
                        groupEmoteStacks: groupEmoteStacks,
                        currentWord: currentWord, emoteSuggestions: emoteSuggestions,
+                       emoticonToken: emoticonToken, emoticonList: emoticonList,
+                       emoticonAcItems: emoticonAcItems,
                        formatPlaybackPos: formatPlaybackPos, playbackEventLine: playbackEventLine,
                        planPlaybackLine: planPlaybackLine,
                        mentionsMe: mentionsMe, mentionToken: mentionToken,
@@ -656,6 +730,28 @@
     });
     return grid;
   }
+  // Emoticons are text, not images, so they get their own section builder — and they must
+  // NOT go through insertEmote(), whose noteRecent() feeds a "Recent" row that only knows
+  // how to look names up in the emote map.
+  function mkEmoticonSection(items, ta) {
+    var grid = document.createElement('div');
+    grid.className = 'wp-emote-grid';
+    items.forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wp-emote-pick'; b.title = e.name + ' · ' + e.label;
+      var sp = document.createElement('span');
+      sp.className = 'wp-emoji';
+      sp.textContent = e.char;         // textContent — XSS-safe
+      b.appendChild(sp);
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        insertAtCursor(ta, e.name + ' ');
+        ta.focus(); autoGrow(ta);
+      });
+      grid.appendChild(b);
+    });
+    return grid;
+  }
   function renderEmoteGrid(panel, query) {
     var scroll = panel.querySelector('[data-wp="emotescroll"]');
     if (!scroll) return;
@@ -663,6 +759,8 @@
     var ta = panel.querySelector('[data-wp="input"]');
     var q = String(query == null ? '' : query);
     var all = filterEmotes(state.emoteMap, q);
+    var ticons = emoticonList(q, 0);
+    var headed = false;                // any section printed above "All emotes"
     if (!q) {                          // "Recent" only on the unfiltered view
       var recent = [];
       state.recentEmotes.forEach(function (n) {
@@ -673,16 +771,26 @@
       if (recent.length) {
         scroll.appendChild(mkEmoteHead('Recent'));
         scroll.appendChild(mkEmoteSection(recent, ta));
-        scroll.appendChild(mkEmoteHead('All emotes'));
+        headed = true;
       }
     }
+    if (ticons.length) {
+      scroll.appendChild(mkEmoteHead('Emoticons'));
+      scroll.appendChild(mkEmoticonSection(ticons, ta));
+      headed = true;
+    }
     if (!all.length) {
-      var empty = document.createElement('div');
-      empty.className = 'wp-emote-empty';
-      empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
-      scroll.appendChild(empty);
+      // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
+      // under a full emoticon grid reads as a contradiction.
+      if (!ticons.length) {
+        var empty = document.createElement('div');
+        empty.className = 'wp-emote-empty';
+        empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
+        scroll.appendChild(empty);
+      }
       return;
     }
+    if (headed) scroll.appendChild(mkEmoteHead('All emotes'));
     scroll.appendChild(mkEmoteSection(all, ta));
   }
   function togglePicker(panel) {
@@ -698,11 +806,6 @@
       if (search) search.focus();
     }
   }
-  function updateEmoteBtn(panel) {
-    var btn = panel && panel.querySelector('[data-wp="emotebtn"]');
-    if (!btn) return;
-    btn.style.display = Object.keys(state.emoteMap || {}).length ? '' : 'none';
-  }
   function acEl(p) { return p.querySelector('[data-wp="ac"]'); }
   function acOpen(p) { var el = acEl(p); return !!(el && el.style.display !== 'none' && state.acItems.length); }
   function hideAc(p) { var el = acEl(p); if (el) el.style.display = 'none'; state.acItems = []; state.acIndex = -1; }
@@ -712,10 +815,18 @@
     state.acItems.forEach(function (it, i) {
       var row = document.createElement('div');
       row.className = 'wp-ac-item' + (i === state.acIndex ? ' wp-ac-item--active' : '');
-      var img = document.createElement('img'); img.className = 'wp-emote'; img.src = it.url; img.alt = it.name;
-      if (it.srcset) img.srcset = it.srcset;
+      if (it.char) {                   // emoticon: a glyph, not an image
+        var sp = document.createElement('span');
+        sp.className = 'wp-emoji';
+        sp.textContent = it.char;      // textContent — XSS-safe
+        row.appendChild(sp);
+      } else {
+        var img = document.createElement('img'); img.className = 'wp-emote'; img.src = it.url; img.alt = it.name;
+        if (it.srcset) img.srcset = it.srcset;
+        row.appendChild(img);
+      }
       var nm = document.createElement('span'); nm.textContent = it.name;
-      row.appendChild(img); row.appendChild(nm);
+      row.appendChild(nm);
       row.addEventListener('mousedown', function (e) { e.preventDefault(); state.acIndex = i; acceptAc(p); });
       el.appendChild(row);
     });
@@ -724,8 +835,12 @@
   function updateAc(p) {
     var ta = p.querySelector('[data-wp="input"]');
     var cw = currentWord(ta.value, ta.selectionStart);
-    if (cw.word.length < 2) { hideAc(p); return; }
-    var items = emoteSuggestions(state.emoteMap, cw.word, 8);
+    // Emoticons complete from ONE character (`:` offers `:)`, `:D`, …) — emoticonAcItems
+    // only accepts a punctuation-led word, so this can't fire on ordinary prose.
+    var items = emoticonAcItems(cw.word, 8);
+    if (cw.word.length >= 2) {
+      items = items.concat(emoteSuggestions(state.emoteMap, cw.word, 8 - items.length));
+    }
     if (!items.length) { hideAc(p); return; }
     var pk = p.querySelector('[data-wp="emotepicker"]'); if (pk) pk.style.display = 'none';
     state.acItems = items; state.acIndex = 0; renderAc(p);
@@ -744,7 +859,7 @@
     ta.value = ta.value.slice(0, cw.start) + insert + ta.value.slice(cw.end);
     var pos = cw.start + insert.length;
     ta.selectionStart = ta.selectionEnd = pos;
-    noteRecent(it.name);
+    if (!it.char) noteRecent(it.name);   // "Recent" resolves names against the emote map
     hideAc(p); ta.focus(); autoGrow(ta);
   }
   function buildPanel() {
@@ -766,7 +881,7 @@
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
       'placeholder="Message…" maxlength="2000" aria-label="Message"></textarea>' +
-      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes" style="display:none">😀</button>' +
+      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes">😀</button>' +
       '</div></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
@@ -826,9 +941,14 @@
     emotesearch.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
-        var first = filterEmotes(state.emoteMap, emotesearch.value)[0];
+        // Follows the grid's own order (Emoticons render above All emotes), so Enter always
+        // inserts the item the user can see first.
+        var ta2 = p.querySelector('[data-wp="input"]');
+        var tic = emoticonList(emotesearch.value, 1)[0];
+        var first = tic || filterEmotes(state.emoteMap, emotesearch.value)[0];
         if (first) {
-          insertEmote(p.querySelector('[data-wp="input"]'), first.name);
+          if (tic) { insertAtCursor(ta2, tic.name + ' '); ta2.focus(); autoGrow(ta2); }
+          else insertEmote(ta2, first.name);
           togglePicker(p);
         }
         return;
@@ -975,9 +1095,19 @@
     }
     parent.appendChild(document.createTextNode(value));
   }
+  function mkEmojiEl(g) {
+    var sp = document.createElement('span');
+    sp.className = 'wp-emoji';
+    sp.textContent = g.char;           // textContent — XSS-safe
+    sp.title = g.name;                 // hover shows the emoticon that produced it
+    sp.setAttribute('role', 'img');
+    sp.setAttribute('aria-label', g.label);
+    return sp;
+  }
   function appendTokens(parent, tokens, names) {
     groupEmoteStacks(tokens).forEach(function (g) {
       if (g.type === 'text') { appendTextValue(parent, g.value, names); return; }
+      if (g.type === 'emoji') { parent.appendChild(mkEmojiEl(g)); return; }
       if (!g.overlays.length) { parent.appendChild(mkEmoteImg(g.base)); return; }
       var wrap = document.createElement('span');
       wrap.className = 'wp-emote-stack';
@@ -1210,7 +1340,6 @@
         if (gid) {
           buildPanel();
           ensureButton();
-          updateEmoteBtn(state.panel);
           // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
@@ -1270,7 +1399,6 @@
       }
       state.emoteMap = next;
       state.emoteMapLoaded = true;
-      updateEmoteBtn(state.panel);
     }).catch(function () {}).then(function () {
       // keep whatever map we already have on failure; clear the guard BEFORE the re-entrant
       // call below, or it immediately bounces off its own just-set flag and the update is lost
