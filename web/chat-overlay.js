@@ -568,30 +568,42 @@
       }, SEEK_SETTLE_MS);
     });
   }
+  // /nickname and /color no longer decide anything: they ask the server, and the answer
+  // arrives as a `profile` frame (which also carries the server's legibility-corrected
+  // color, so what you see is what everyone else sees).
   function applyNick(p, arg) {
-    // strip control chars (mirrors the server's _CTRL_CHARS); the server re-sanitizes too
     var n = String(arg || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
-    state.nick = n;
-    try {
-      if (n) localStorage.setItem('wp_nick', n);
-      else localStorage.removeItem('wp_nick');
-    } catch (e) {}
-    addSystemLine(p, n ? "— you're now " + n + ' —' : '— nickname reset —');
-    sendControl({ type: 'nick', nick: state.nick || '' });
+    if (!sendControl({ type: 'nick', nick: n })) {
+      addSystemLine(p, '— not connected; nickname not changed —');
+    }
   }
   function applyColor(p, arg) {
     var raw = String(arg || '').trim();
-    if (!raw) {                                  // /color with no arg -> reset to default hue
-      state.color = '';
-      try { localStorage.removeItem('wp_color'); } catch (e) {}
-      addSystemLine(p, '— color reset —');
-      return;
+    var hex = raw ? parseColor(raw) : '';
+    if (raw && !hex) { addSystemLine(p, '— unknown color —'); return; }
+    if (!sendControl({ type: 'color', color: hex })) {
+      addSystemLine(p, '— not connected; color not changed —');
     }
-    var hex = parseColor(raw);
-    if (!hex) { addSystemLine(p, '— unknown color —'); return; }
-    state.color = hex;
-    try { localStorage.setItem('wp_color', hex); } catch (e) {}
-    addSystemLine(p, '— color set —');
+  }
+  // The server is the only writer of nick/color. localStorage keeps a copy purely as the
+  // hello-time seed, for a browser whose identity the server has not learned yet.
+  function applyProfile(m, announce) {
+    var prevNick = state.nick, prevColor = state.color;
+    if (typeof m.nick === 'string') state.nick = m.nick;
+    if (typeof m.color === 'string') state.color = m.color;
+    try {
+      if (state.nick) localStorage.setItem('wp_nick', state.nick);
+      else localStorage.removeItem('wp_nick');
+      if (state.color) localStorage.setItem('wp_color', state.color);
+      else localStorage.removeItem('wp_color');
+    } catch (e) {}
+    if (!announce || !state.panel) return;
+    if (state.nick !== prevNick) {
+      addSystemLine(state.panel, state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
+    }
+    if (state.color !== prevColor) {
+      addSystemLine(state.panel, state.color ? '— color set —' : '— color reset —');
+    }
   }
   // The panel now draws its own hairline rules on either side of a system line, so the
   // literal em-dashes the line builders wrap their text in would double up. Strip them at
@@ -652,12 +664,12 @@
     var text = inp.value.trim();
     if (!text) return;
     var cmd = parseCommand(text);
-    if (cmd && cmd.cmd === 'nick') {            // /nickname handled locally + nick control frame
+    if (cmd && cmd.cmd === 'nick') {            // /nickname asks the server; a profile frame answers
       applyNick(p, cmd.arg);
       inp.value = ''; autoGrow(inp); hideAc(p);
       return;
     }
-    if (cmd && cmd.cmd === 'color') {           // /color is local-only, never broadcast
+    if (cmd && cmd.cmd === 'color') {           // /color asks the server; a profile frame answers
       applyColor(p, cmd.arg);
       inp.value = ''; autoGrow(inp); hideAc(p);
       return;
@@ -669,7 +681,7 @@
     }
     if (state.ws && state.ws.readyState === 1) {
       state.ws.send(JSON.stringify({
-        type: 'msg', text: text, nick: state.nick || '', color: state.color || '',
+        type: 'msg', text: text,
         pos: currentVideoPos(), item: formatEpisode(state.nowPlaying) || currentMediaTitle()
       }));
       inp.value = '';
@@ -996,8 +1008,12 @@
     clearNewbar(p);
   }
 
+  // Returns false when the socket is down. Callers that owe the user a confirmation must
+  // check it: reconnect backoff climbs to 15s, and a command that silently does nothing
+  // for that long reads as a broken feature.
   function sendControl(obj) {
-    if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj));
+    if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
+    return false;
   }
   function sendTyping(active) {
     if (active) {
@@ -1271,16 +1287,14 @@
     state.ws = ws;
     ws.onopen = function () {
       state.backoff = 1000;
-      ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest', nick: state.nick || '' }));
+      ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest',
+                               nick: state.nick || '', color: state.color || '' }));
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'joined') {
         setPresence(m.present || []);
-        if (typeof m.nick === 'string') {
-          state.nick = m.nick;
-          try { if (m.nick) localStorage.setItem('wp_nick', m.nick); else localStorage.removeItem('wp_nick'); } catch (e) {}
-        }
+        applyProfile(m, false);
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
         state.rowsById = {};
         state.msgRowCount = 0;
@@ -1298,6 +1312,7 @@
       else if (m.type === 'present') { setPresence(m.users || []); }
       else if (m.type === 'typing') { renderTyping(m.users || []); }
       else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
+      else if (m.type === 'profile') { applyProfile(m, true); }
       else if (m.type === 'react') {
         var rrow = state.rowsById[String(m.id)];
         if (rrow) {
