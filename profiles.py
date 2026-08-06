@@ -13,17 +13,29 @@ _EMPTY = {"nick": "", "color": ""}
 
 
 def _clean(rec):
-    """One raw record -> {nick, color, seen}, or None when unusable."""
+    """One raw record -> {[nick], [color], seen}, or None when unusable.
+
+    `nick`/`color` are kept ONLY when the raw record actually contains that key --
+    absence must survive cleaning, not get manufactured into "". `seen` is always
+    present: a record can only exist because `_rec()` stamped it, or because it
+    round-tripped through `save()`, which always writes it."""
     if not isinstance(rec, dict):
         return None
-    nick, color, seen = rec.get("nick", ""), rec.get("color", ""), rec.get("seen", 0)
-    if not isinstance(nick, str) or len(nick) > NICK_MAX:
-        return None
-    if not isinstance(color, str) or (color and not _HEX.match(color)):
-        return None
+    seen = rec.get("seen", 0)
     if isinstance(seen, bool) or not isinstance(seen, (int, float)):
         return None
-    return {"nick": nick, "color": color, "seen": int(seen)}
+    out = {"seen": int(seen)}
+    if "nick" in rec:
+        nick = rec["nick"]
+        if not isinstance(nick, str) or len(nick) > NICK_MAX:
+            return None
+        out["nick"] = nick
+    if "color" in rec:
+        color = rec["color"]
+        if not isinstance(color, str) or (color and not _HEX.match(color)):
+            return None
+        out["color"] = color
+    return out
 
 
 class ProfileStore:
@@ -80,14 +92,28 @@ class ProfileStore:
     # ---- read ----
     def get(self, user):
         rec = self.profiles.get(user)
-        return {"nick": rec["nick"], "color": rec["color"]} if rec else dict(_EMPTY)
+        if not rec:
+            return dict(_EMPTY)
+        return {"nick": rec.get("nick", ""), "color": rec.get("color", "")}
+
+    def has(self, user, field):
+        """True only when `user` has a record AND that record explicitly sets `field`.
+
+        `get()` collapses "never set" and "set to empty" into the same `""` -- fine for
+        display, but it can't drive the hello seed-adoption decision. A nickname reset to
+        "" is a choice that must stick; a field a record has simply never touched (e.g. a
+        record created only by `touch()`, or one that only ever had the *other* field set)
+        is fair game for a one-time localStorage seed. `has()` is how the caller tells
+        those apart without `get()` lying about which one happened."""
+        rec = self.profiles.get(user)
+        return rec is not None and field in rec
 
     # ---- mutate ----
     def _rec(self, user):
         rec = self.profiles.get(user)
         if rec is None:
             self._evict(room_for=1)
-            rec = self.profiles[user] = {"nick": "", "color": "", "seen": int(time.time())}
+            rec = self.profiles[user] = {"seen": int(time.time())}
         return rec
 
     def set_nick(self, user, nick):

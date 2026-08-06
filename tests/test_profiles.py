@@ -93,6 +93,48 @@ def test_memory_only_store_never_writes():
     assert s.get("alice")["nick"] == "Ali"              # works in RAM, writes nowhere
 
 
+def test_has_is_false_for_unknown_user_and_for_a_touch_only_record():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        assert s.has("alice", "nick") is False
+        assert s.has("alice", "color") is False
+        s.touch("alice")           # creates a record, but sets neither field
+        assert s.has("alice", "nick") is False
+        assert s.has("alice", "color") is False
+
+
+def test_has_is_true_after_set_nick_even_when_reset_to_empty():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        assert s.has("alice", "nick") is True
+        s.set_nick("alice", "")    # a deliberate reset is still a known field, not "unset"
+        assert s.has("alice", "nick") is True
+
+
+def test_reset_to_empty_survives_a_reload():
+    with tempfile.TemporaryDirectory() as d:
+        p.ProfileStore(_path(d)).load().set_nick("alice", "")
+        again = p.ProfileStore(_path(d)).load()
+        assert again.has("alice", "nick") is True
+        assert again.get("alice")["nick"] == ""
+
+
+def test_a_field_never_written_stays_absent_across_a_reload():
+    # A record whose stored nick is present but whose color was never set round-trips
+    # with color still absent -- not manufactured into an empty string that a naive
+    # emptiness check would mistake for "this user's color was reset".
+    with tempfile.TemporaryDirectory() as d:
+        with open(_path(d), "w") as f:
+            json.dump({"version": 1, "profiles": {
+                "alice": {"nick": "Ali", "seen": 10},   # no "color" key at all
+            }}, f)
+        s = p.ProfileStore(_path(d)).load()
+        assert s.has("alice", "nick") is True
+        assert s.has("alice", "color") is False
+        assert s.get("alice") == {"nick": "Ali", "color": ""}
+
+
 def test_unwritable_path_records_an_error_instead_of_raising():
     with tempfile.TemporaryDirectory() as d:
         bad = os.path.join(d, "nope")

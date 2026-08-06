@@ -185,11 +185,14 @@ class Hub:
             seed_nick = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
             seed_color = _normalize_color(hello.get("color"))
             # One-time migration: a browser that still holds the old localStorage identity
-            # hands it over the first time the server has nothing for this user.
-            if not nick and seed_nick:
+            # hands it over the first time the server has nothing for this user. Decided
+            # per FIELD via has(), not on whether nick/color is currently empty -- a
+            # deliberate reset to "" must not look like "never set" and get re-adopted from
+            # a stale seed (see profiles.has docstring).
+            if not self.profiles.has(user, "nick") and seed_nick:
                 nick = seed_nick
                 self.profiles.set_nick(user, nick)
-            if not color and seed_color:
+            if not self.profiles.has(user, "color") and seed_color:
                 color = seed_color
                 self.profiles.set_color(user, color)
             self.profiles.touch(user)
