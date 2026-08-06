@@ -1,0 +1,102 @@
+import json, os, tempfile
+import profiles as p
+
+
+def _path(d):
+    return os.path.join(d, "profiles.json")
+
+
+def test_round_trip_nick_and_color():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        assert s.get("alice") == {"nick": "", "color": ""}
+        s.set_nick("alice", "Ali")
+        s.set_color("alice", "#7fd1c0")
+        again = p.ProfileStore(_path(d)).load()
+        assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0"}
+
+
+def test_empty_values_clear_the_entry():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        s.set_nick("alice", "")
+        assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == ""
+
+
+def test_missing_file_is_not_an_error():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        assert s.profiles == {} and s.recovered == "" and s.last_error == ""
+
+
+def test_unparseable_file_is_quarantined_and_store_starts_empty():
+    # profiles.json is machine-owned: refusing to write would disable persistence forever,
+    # so a corrupt file is moved aside (forensics kept) rather than left in place.
+    with tempfile.TemporaryDirectory() as d:
+        with open(_path(d), "w") as f:
+            f.write("{not json")
+        s = p.ProfileStore(_path(d)).load()
+        assert s.profiles == {}
+        assert s.recovered.endswith("profiles.json.bad")
+        assert os.path.exists(_path(d) + ".bad")
+        s.set_nick("alice", "Ali")                      # persistence still works afterwards
+        assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == "Ali"
+
+
+def test_malformed_entries_are_dropped_and_good_ones_survive():
+    with tempfile.TemporaryDirectory() as d:
+        with open(_path(d), "w") as f:
+            json.dump({"version": 1, "profiles": {
+                "alice": {"nick": "Ali", "color": "#7fd1c0", "seen": 10},
+                "bob": {"nick": 5, "color": "", "seen": 10},          # nick not a string
+                "carol": {"nick": "C", "color": "red", "seen": 10},   # color not #rrggbb
+                "dave": "nope",                                       # not a dict
+                "": {"nick": "X", "color": "", "seen": 10},           # empty username
+            }}, f)
+        s = p.ProfileStore(_path(d)).load()
+        assert list(s.profiles) == ["alice"]
+        assert s.dropped == 4
+
+
+def test_eviction_drops_the_least_recently_seen():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        for i in range(p.LIMIT):
+            s.set_nick("u%d" % i, "n%d" % i)
+            s.profiles["u%d" % i]["seen"] = i          # u0 is the oldest
+        s.set_nick("newcomer", "New")
+        assert len(s.profiles) == p.LIMIT
+        assert "u0" not in s.profiles and "newcomer" in s.profiles
+
+
+def test_touch_does_not_write_but_flush_does():
+    # A reconnect storm calls touch() repeatedly; none of those may become a disk write.
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        s.touch("alice")
+        s.touch("alice")
+        assert not os.path.exists(_path(d))
+        s.flush()
+        assert json.load(open(_path(d)))["profiles"]["alice"]["seen"] > 0
+
+
+def test_save_leaves_no_tmp_file_behind():
+    with tempfile.TemporaryDirectory() as d:
+        p.ProfileStore(_path(d)).load().set_nick("alice", "Ali")
+        assert sorted(os.listdir(d)) == ["profiles.json"]
+
+
+def test_memory_only_store_never_writes():
+    s = p.ProfileStore(None).load()
+    s.set_nick("alice", "Ali")
+    assert s.get("alice")["nick"] == "Ali"              # works in RAM, writes nowhere
+
+
+def test_unwritable_path_records_an_error_instead_of_raising():
+    with tempfile.TemporaryDirectory() as d:
+        bad = os.path.join(d, "nope")
+        open(bad, "w").close()                          # a FILE where a DIRECTORY is needed
+        s = p.ProfileStore(os.path.join(bad, "profiles.json")).load()
+        s.set_nick("alice", "Ali")                      # must not raise
+        assert s.last_error and s.get("alice")["nick"] == "Ali"
