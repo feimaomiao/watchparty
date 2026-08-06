@@ -146,6 +146,23 @@ class Hub:
         # deploy kickstarts the agent, and losing everyone's identity on every ship was the
         # whole reason this exists.
         self.profiles = profiles if profiles is not None else profilesmod.ProfileStore(None)
+        self._profile_warned_unpersisted = False  # mirrors config_state.warned_unpersisted below
+
+    def _note_profile_persist(self, user):
+        """Warn once on the transition into a failing profiles.json -- not on every nick/color
+        write, or an unwritable path floods the log. Mirrors refresh_emotes' use of
+        config_state["warned_unpersisted"]. This failure is otherwise silent: each browser
+        re-seeds nick/color from localStorage on every hello, so a single-device session looks
+        and survives restarts fine either way -- the only real symptom is that cross-device
+        sync, the entire point of profiles.json, never happens."""
+        if self.profiles.last_error:
+            if not self._profile_warned_unpersisted:
+                log.warning("cannot persist profile for user=%s (%s); nickname/color changes "
+                            "will not survive a restart or sync to their other devices",
+                            user, self.profiles.last_error)
+                self._profile_warned_unpersisted = True
+        else:
+            self._profile_warned_unpersisted = False
 
     async def _send_profile(self, room, user):
         """Push the authoritative profile to every connection of `user` in this room, and
@@ -227,9 +244,11 @@ class Hub:
             if not self.profiles.has(user, "nick") and seed_nick:
                 nick = seed_nick
                 self.profiles.set_nick(user, nick)
+                self._note_profile_persist(user)
             if not self.profiles.has(user, "color") and seed_color:
                 color = seed_color
                 self.profiles.set_color(user, color)
+                self._note_profile_persist(user)
             self.profiles.touch(user)
             room = self.room(group)
             room.clients[ws] = {"user": user, "nick": nick, "color": color}
@@ -271,6 +290,7 @@ class Hub:
                     if rec is not None:
                         new_nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
                         self.profiles.set_nick(user, new_nick)
+                        self._note_profile_persist(user)
                         await self._send_profile(room, user)
                         await self._broadcast(room, {"type": "present", "users": self._present(room)})
                     continue
@@ -278,6 +298,7 @@ class Hub:
                     rec = room.clients.get(ws)
                     if rec is not None:
                         self.profiles.set_color(user, _normalize_color(m.get("color")))
+                        self._note_profile_persist(user)
                         await self._send_profile(room, user)
                     continue
                 if mtype == "typing":

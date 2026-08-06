@@ -1408,6 +1408,11 @@
         state.msgRowCount = 0;
         state.lastMsgMeta = null;
         state.dividerShown = false;
+        // A fresh Room's next_id() restarts at 1 (see reply_wire's docstring server-side),
+        // so a chip held across a reconnect points at an id that now belongs to some other
+        // message, or none at all. The chip lives in the form, not in [data-wp="msgs"], so
+        // it survives this reset on its own and must be cleared alongside it.
+        cancelReply();
         var box = state.panel.querySelector('[data-wp="msgs"]');
         box.innerHTML = '';
         // forEach passes the index as the 2nd argument — wrap it, or every history message

@@ -152,9 +152,12 @@ The server trusts the username supplied at join time; no Jellyfin token reaches 
 
 Nicknames and colors are stored per username in `profiles.json`. Since that username is
 client-asserted and unauthenticated, anyone who joins under someone else's name inherits
-their nickname and color. This has always been true of nicknames (the server has always
-remembered them per identity); persistence only makes it durable. It is display state, never
-a permission.
+their nickname and color — and can overwrite them too: a `/nickname` or `/color` sent under
+that name is pushed live into every session the real user already has open, via the same
+`profile` frame that answers the command — their displayed name/color changes, a system line
+prints in their chat, and their browser's localStorage copy is rewritten to match. This has
+always been true of nicknames (the server has always remembered them per identity);
+persistence only makes it durable. It is display state, never a permission.
 
 **Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
 
@@ -187,7 +190,7 @@ timers. Those have browser harnesses under `web/`, each of which sets `document.
 
 ```bash
 for t in render-test render-test-stack render-test-picker render-test-playback \
-         render-test-emoticon render-test-reply render-preview; do
+         render-test-emoticon render-test-reply render-test-wire render-preview; do
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
     --no-sandbox --virtual-time-budget=15000 --dump-dom "web/$t.html" | grep -oE "<title>[A-Z_]+</title>"
 done
@@ -220,6 +223,7 @@ watchparty/
     render-test-playback.html   # browser harness: playback system-line coalescing
     render-test-emoticon.html   # browser harness: emoticon glyphs (render, picker, autocomplete)
     render-test-reply.html      # browser harness: reply quote block, grouping break, ping, quote-click flash
+    render-test-wire.html       # browser harness: WS wire boundary (hello seeds, profile frame, reply-id send, joined resets the chip)
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)

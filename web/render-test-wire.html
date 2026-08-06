@@ -1,0 +1,134 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<script>
+  // Regression harness for the socket boundary itself. Every OTHER harness stubs WebSocket
+  // with a dead readyState=0 object, so nothing anywhere exercises what actually crosses the
+  // wire (the hello payload, an incoming `profile` frame, a reply id riding a `msg` send) or
+  // what a `joined` frame does to state that isn't inside [data-wp="msgs"] (the reply chip).
+  // That gap is exactly what let a pending reply survive a reconnect undetected across eight
+  // reviews -- see the `joined` handler's cancelReply() call and its comment.
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function (url) {
+    if (/emotes\.json/.test(String(url))) {
+      return Promise.resolve({ ok: true, json: function () {
+        return Promise.resolve({ rev: 1, emotes: {} }); } });
+    }
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
+  };
+  // Seeds start() reads out of localStorage before the overlay script ever runs.
+  var SEED_NICK = 'Zeb';
+  var SEED_COLOR = '#a1b2c3';
+  try {
+    localStorage.setItem('wp_nick', SEED_NICK);
+    localStorage.setItem('wp_color', SEED_COLOR);
+  } catch (e) {}
+
+  // Scriptable stub: readyState flips to OPEN on the next tick (mirroring a real socket's
+  // async connect), every send() is captured verbatim, and the test drives the overlay's
+  // onmessage directly instead of a real server ever existing.
+  window.__wpSocket = null;
+  function FakeWebSocket(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.sent = [];
+    window.__wpSocket = this;
+    var self = this;
+    setTimeout(function () {
+      self.readyState = 1;
+      if (self.onopen) self.onopen({});
+    }, 0);
+  }
+  FakeWebSocket.prototype.send = function (data) { this.sent.push(data); };
+  FakeWebSocket.prototype.close = function () {
+    this.readyState = 3;
+    if (this.onclose) this.onclose({});
+  };
+  window.WebSocket = FakeWebSocket;
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+  var T0 = 1770000000;
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__;
+    var res = {};
+    var ok;
+    try {
+      T.state.user = 'Alice';
+      T.state.open = true;
+      var sock = window.__wpSocket;
+
+      // 1. The hello frame carries both localStorage-seeded values.
+      res.sentCount = sock.sent.length;
+      var hello = sock.sent[0] ? JSON.parse(sock.sent[0]) : null;
+      res.helloType = hello && hello.type;
+      res.helloNick = hello && hello.nick;
+      res.helloColor = hello && hello.color;
+
+      // 2. A `profile` frame updates identity from the server's values, not the seed.
+      sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Ali', color: '#7fd1c0' }) });
+      res.profileNick = T.state.nick;
+      res.profileColor = T.state.color;
+
+      // 3. A connected send attaches the reply id, and the chip clears afterward.
+      T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
+                     color: '#7fd1c0', reactions: {} }, true);
+      document.querySelectorAll('.wp-reply-add')[0].click();
+      res.repliedM1 = !!T.state.replyTo && T.state.replyTo.id === 'm1';
+      var inp = document.querySelector('[data-wp="input"]');
+      inp.value = 'replying to bob';
+      var beforeSend = sock.sent.length;
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      var sentFrames = sock.sent.slice(beforeSend).map(function (s) { return JSON.parse(s); });
+      var msgFrame = sentFrames.filter(function (f) { return f.type === 'msg'; })[0];
+      res.sendCarriedReplyTo = !!msgFrame && msgFrame.replyTo === 'm1';
+      res.sendText = msgFrame && msgFrame.text;
+      var chip = document.querySelector('[data-wp="replychip"]');
+      res.chipClearedAfterSend = chip.style.display === 'none' && T.state.replyTo === null;
+
+      // 4. Fix A's regression guard: a reply held open across a `joined` frame (the shape a
+      // deploy/reconnect produces -- ids restart at 1 in the fresh Room) must not survive it.
+      T.addMessage({ id: 'm2', user: 'carol', nick: 'Carol', text: 'second message', ts: T0 + 5,
+                     color: '#ff8fc7', reactions: {} }, true);
+      document.querySelectorAll('.wp-reply-add')[1].click();
+      res.repliedM2 = !!T.state.replyTo && T.state.replyTo.id === 'm2';
+      sock.onmessage({ data: JSON.stringify({
+        type: 'joined', room: 'g1', you: 'Alice', nick: T.state.nick, color: T.state.color,
+        history: [], present: ['Alice'], reactionSet: [], emoteRev: T.state.emoteRev }) });
+      res.joinedClearsReply = T.state.replyTo === null;
+      res.joinedClearsChip = document.querySelector('[data-wp="replychip"]').style.display === 'none';
+
+      // 5. A `msg` frame with no replyTo still renders as an ordinary message (the `joined`
+      // dispatch above wiped the box, so this is the only row).
+      sock.onmessage({ data: JSON.stringify({ type: 'msg', id: 'm3', user: 'dave', nick: 'Dave',
+        text: 'no reply here', ts: T0 + 10, reactions: {} }) });
+      var plainRows = document.querySelectorAll('.wp-msg');
+      res.plainRowCount = plainRows.length;
+      res.plainRowNoQuote = plainRows[0] && plainRows[0].querySelector('.wp-quote') === null;
+      res.plainRowText = plainRows[0] ? plainRows[0].textContent : '';
+
+      ok = res.sentCount >= 1 && res.helloType === 'hello' &&
+           res.helloNick === SEED_NICK && res.helloColor === SEED_COLOR &&
+           res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
+           res.repliedM1 === true && res.sendCarriedReplyTo === true &&
+           res.sendText === 'replying to bob' && res.chipClearedAfterSend === true &&
+           res.repliedM2 === true &&
+           res.joinedClearsReply === true && res.joinedClearsChip === true &&
+           res.plainRowCount === 1 && res.plainRowNoQuote === true &&
+           /no reply here/.test(res.plainRowText);
+    } catch (e) {
+      res.err = String(e);
+    }
+    document.title = ok ? 'WIRE_OK' : 'WIRE_FAIL';
+    var out = document.createElement('pre');
+    out.id = 'result';
+    out.textContent = JSON.stringify(res);
+    document.body.appendChild(out);
+    console.log(document.title, JSON.stringify(res));
+  }, 500);
+</script>
+</body></html>

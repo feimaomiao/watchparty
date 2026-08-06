@@ -1,4 +1,4 @@
-import asyncio, json, os, tempfile
+import asyncio, json, logging, os, tempfile
 import pytest
 import websockets
 from aiohttp import web
@@ -979,4 +979,32 @@ def test_quote_survives_eviction_of_its_parent():
                 quoted = [h for h in j["history"] if h["replyTo"]]
                 assert quoted[0]["replyTo"]["text"] == "parent line"  # quote still intact
         await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_profile_save_failure_warns_once_per_transition(caplog):
+    # A broken profiles.json path must not go silent (nick/color still "work" -- each
+    # browser reseeds them from localStorage on every hello -- so cross-device sync is the
+    # only symptom) NOR flood the log on every keystroke-driven /nickname or /color.
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            bad = os.path.join(d, "nope")
+            open(bad, "w").close()          # a FILE where profiles.json needs a DIRECTORY
+            store = profmod.ProfileStore(os.path.join(bad, "profiles.json")).load()
+            runner, url = await _start(profiles=store)
+            with caplog.at_level(logging.WARNING, logger="watchparty"):
+                async with websockets.connect(url) as a:
+                    await _join(a, "G1", "Alice")
+                    await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
+                    await _recv_type(a, "profile")
+                    # Second failing write -- must not add a second warning.
+                    await a.send(json.dumps({"type": "nick", "nick": "Alice2"}))
+                    await _recv_type(a, "profile")
+            await runner.cleanup()
+        assert store.last_error   # the save really did fail both times, not a test no-op
+        warnings = [r for r in caplog.records
+                    if r.name == "watchparty" and r.levelno == logging.WARNING
+                    and "cannot persist profile" in r.getMessage()]
+        assert len(warnings) == 1
     asyncio.run(scenario())
