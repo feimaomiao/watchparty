@@ -321,11 +321,25 @@
     return false;
   }
 
+  var REPLY_EXCERPT_MAX = 120;   // code points, ellipsis included — mirrors the server
+  // Mirror of the server's reply_excerpt(). The match() splits the string into code
+  // POINTS (a surrogate pair counts as one), so the cap lands exactly where Python's
+  // len()/slice puts it and an emoji is never cut into a replacement glyph. ES5 on
+  // purpose: this file has no ES6 syntax or APIs, so Array.from is off the table.
+  function replyExcerpt(text) {
+    var s = String(text == null ? '' : text)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    var cp = s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    if (cp.length <= REPLY_EXCERPT_MAX) return s;
+    return cp.slice(0, REPLY_EXCERPT_MAX - 1).join('').replace(/ $/, '') + '…';
+  }
+
   // Consecutive messages from one author inside the gap render as a single block (the
   // follow-ups drop the name). A changed display name breaks the run, so a mid-burst
   // /nickname is still visible.
   function shouldGroupMessage(prev, cur, gapSec) {
     if (!prev || !cur) return false;
+    if (cur.reply) return false;                 // a reply must show its author above the quote
     if (!prev.user || prev.user !== cur.user) return false;
     if (prev.name !== cur.name) return false;
     var g = (typeof gapSec === 'number' && gapSec > 0) ? gapSec : 300;
@@ -396,6 +410,7 @@
                        pushRecent: pushRecent, isEmoteOnly: isEmoteOnly,
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
+                       replyExcerpt: replyExcerpt,
                        formatEpisode: formatEpisode, typingLabel: typingLabel };
   }
   if (typeof window === 'undefined') return; // node import stops here

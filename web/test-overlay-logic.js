@@ -431,4 +431,34 @@ assert.deepStrictEqual(emoticonAcItems(null, 8), []);
 assert.deepStrictEqual(emoticonAcItems(':zz', 8), []);
 assert.strictEqual(emoticonAcItems('<', 8)[0].char, '❤️');         // carries the glyph through
 
+// replyExcerpt — mirrors the server's reply_excerpt(). These vectors are duplicated in
+// tests/test_server.py::test_reply_excerpt_collapses_caps_and_keeps_emoji_whole; the two
+// implementations must agree, or the compose chip previews a quote that isn't what lands.
+const { replyExcerpt } = require('./chat-overlay.js');
+assert.strictEqual(replyExcerpt('  hello\n\nworld  '), 'hello world');
+assert.strictEqual(replyExcerpt('a\x01b'), 'a b');
+const _long = replyExcerpt('a'.repeat(200));
+assert.strictEqual(_long.length, 120);
+assert.ok(_long.endsWith('…'));
+// 130 emoji = 130 code points but 260 UTF-16 units: a naive slice would cap in the wrong
+// place AND split a surrogate pair into a replacement glyph.
+const _emoji = replyExcerpt('😀'.repeat(130));
+assert.strictEqual(Array.from(_emoji).length, 120);
+assert.ok(_emoji.endsWith('…') && !/[\uD800-\uDBFF]$/.test(_emoji.slice(0, -1)));
+assert.strictEqual(replyExcerpt(null), '');
+assert.strictEqual(replyExcerpt(12), '12');
+// Truncation boundary landing on whitespace: the pre-ellipsis rstrip() can eat a space,
+// so the result comes out SHORTER than REPLY_EXCERPT_MAX once truncated (must match
+// tests/test_server.py's identical vector byte-for-byte).
+const _wsBoundary = replyExcerpt('a'.repeat(118) + ' ' + 'b'.repeat(10));
+assert.strictEqual(_wsBoundary, 'a'.repeat(118) + '…');
+assert.strictEqual(_wsBoundary.length, 119);
+
+// shouldGroupMessage — a reply always names its author, so the quote is never orphaned
+// above a nameless follow-up (same rule as a changed nickname).
+const _prev = { user: 'bob', name: 'Bob', ts: 100 };
+assert.strictEqual(shouldGroupMessage(_prev, { user: 'bob', name: 'Bob', ts: 120 }, 300), true);
+assert.strictEqual(
+  shouldGroupMessage(_prev, { user: 'bob', name: 'Bob', ts: 120, reply: true }, 300), false);
+
 console.log('overlay logic OK');
