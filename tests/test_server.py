@@ -900,3 +900,77 @@ def test_profiles_survive_a_restart():
                 assert (await _join(a, "G1", "Alice"))["nick"] == "Ali"
             await runner2.cleanup()
     asyncio.run(scenario())
+
+
+def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole():
+    from watchparty_server import reply_excerpt, REPLY_EXCERPT_MAX
+    assert reply_excerpt("  hello\n\nworld  ") == "hello world"
+    assert reply_excerpt("a\x01b") == "a b"
+    long = reply_excerpt("a" * 200)
+    assert len(long) == REPLY_EXCERPT_MAX and long.endswith("…")
+    emoji = reply_excerpt("😀" * 130)
+    assert len(emoji) == REPLY_EXCERPT_MAX and emoji.endswith("…")
+    assert reply_excerpt(None) == "" and reply_excerpt(12) == "12"
+
+
+def test_reply_denormalizes_the_parent_quote():
+    async def scenario():
+        import profiles as profmod
+        store = profmod.ProfileStore(None).load()
+        store.set_nick("Alice", "Ali")
+        store.set_color("Alice", "#7fd1c0")
+        runner, url = await _start(profiles=store)
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "the twist is coming"}))
+            await _recv_type(a, "msg")   # drain Alice's own echo: msg broadcasts include the sender
+            parent = await _recv_type(b, "msg")
+            await b.send(json.dumps({"type": "msg", "text": "called it", "replyTo": parent["id"]}))
+            child = await _recv_type(a, "msg")
+            assert child["replyTo"] == {"id": parent["id"], "user": "Alice", "nick": "Ali",
+                                        "color": "#7fd1c0", "text": "the twist is coming"}
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_unknown_reply_id_still_delivers_the_message():
+    # Matches how `react` no-ops against a missing entry: never drop a person's words.
+    async def scenario():
+        import profiles as profmod
+        runner, url = await _start(profiles=profmod.ProfileStore(None).load())
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            for bad in ["9999", "", {"id": "1"}, ["1"], None, "x" * 500]:
+                await a.send(json.dumps({"type": "msg", "text": "still here", "replyTo": bad}))
+                got = await _recv_type(b, "msg")
+                assert got["text"] == "still here" and got["replyTo"] is None
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_quote_survives_eviction_of_its_parent():
+    # The whole reason the quote is denormalized: history is a 2-entry deque here, so the
+    # parent is gone by the time the late joiner replays.
+    async def scenario():
+        import profiles as profmod
+        cfg = cfgmod.validate_config({"historySize": 2})[0]
+        runner, url = await _start(cfg=cfg, profiles=profmod.ProfileStore(None).load())
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "parent line"}))
+            parent = await _recv_type(b, "msg")
+            await b.send(json.dumps({"type": "msg", "text": "reply line", "replyTo": parent["id"]}))
+            await _recv_type(a, "msg")
+            await a.send(json.dumps({"type": "msg", "text": "pushes the parent out"}))
+            await _recv_type(b, "msg")
+            async with websockets.connect(url) as c:
+                j = await _join(c, "G1", "Carol")
+                ids = [h["id"] for h in j["history"]]
+                assert parent["id"] not in ids                       # parent evicted
+                quoted = [h for h in j["history"] if h["replyTo"]]
+                assert quoted[0]["replyTo"]["text"] == "parent line"  # quote still intact
+        await runner.cleanup()
+    asyncio.run(scenario())

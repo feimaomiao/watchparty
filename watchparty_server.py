@@ -64,6 +64,40 @@ def _normalize_color(value):
     return "#%02x%02x%02x" % (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
 
 
+REPLY_EXCERPT_MAX = 120     # characters (code points), ellipsis included
+_WS_RUN = re.compile(r"\s+")
+
+
+def reply_excerpt(text):
+    """Message text -> the one-line quote a reply carries. Control chars (newlines
+    included) become spaces and runs collapse, so a quote can never be more than one line
+    tall no matter what was typed. The JS mirror is replyExcerpt() in chat-overlay.js;
+    both count code points so an emoji is never cut in half."""
+    s = _WS_RUN.sub(" ", _CTRL_CHARS.sub(" ", str(text if text is not None else ""))).strip()
+    if len(s) <= REPLY_EXCERPT_MAX:
+        return s
+    return s[:REPLY_EXCERPT_MAX - 1].rstrip() + "…"
+
+
+def reply_wire(room, mid):
+    """Parent id -> the frozen quote stamped onto the replying message, or None when the
+    id is unusable or its message has already aged out of the room buffer.
+
+    The quote is denormalized on purpose: history is a bounded deque, clients trim rows at
+    400, and Room.next_id() restarts at 1 once a room empties -- so an id reference would
+    dangle in normal use and could even resolve to the WRONG message in a later sitting."""
+    if not isinstance(mid, str):
+        return None
+    mid = mid.strip()[:64]
+    if not mid:
+        return None
+    entry = next((e for e in room.history if e["id"] == mid), None)
+    if entry is None:
+        return None
+    return {"id": entry["id"], "user": entry["user"], "nick": entry.get("nick", ""),
+            "color": entry.get("color", ""), "text": reply_excerpt(entry["text"])}
+
+
 def toggle_reaction(reactions, emoji, user):
     """Toggle `user` in reactions[emoji] (dict[str, set]); empty sets are removed. Returns reactions."""
     users = reactions.setdefault(emoji, set())
@@ -81,6 +115,7 @@ def hist_wire(entry):
     return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
             "nick": entry.get("nick", ""), "pos": entry.get("pos"),
             "item": entry.get("item", ""), "color": entry.get("color", ""),
+            "replyTo": entry.get("replyTo"),
             "ts": entry["ts"],
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
@@ -264,6 +299,7 @@ class Hub:
                 entry = {"id": room.next_id(), "user": user, "text": text,
                          "nick": rec.get("nick", ""), "pos": _coerce_pos(m.get("pos")),
                          "item": item, "color": rec.get("color", ""),
+                         "replyTo": reply_wire(room, m.get("replyTo")),
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
