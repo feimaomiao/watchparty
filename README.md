@@ -40,6 +40,7 @@ Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASS
 | `WATCHPARTY_PORT` | `8770` | |
 | `WATCHPARTY_HOST` | `127.0.0.1` | The Docker image sets `0.0.0.0`. |
 | `WATCHPARTY_CONFIG` | `./config.json` next to the server script | The Docker image sets `/config/config.json`. |
+| `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
 
@@ -91,13 +92,20 @@ than blanking it.
 
 The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes and the built-in emoticons. Unread messages are counted on the button badge when the panel is closed.
 
-Each message is stamped with your local time at the moment it was sent; hover the timestamp to see the season/episode (e.g. `S01E05 · The Reveal`) when playing a series. Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); the nickname is stored per-browser and is display-only. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
+Each message is stamped with your local time at the moment it was sent; hover the timestamp to see the season/episode (e.g. `S01E05 · The Reveal`) when playing a series. Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); it is display-only and, like `/color` below, stored on the server rather than per-browser. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
 
 - **Room roster** — hover the "N here" indicator at the top of the chat to see who's in the room
   (by nickname, falling back to Jellyfin username).
 - **`/color <name|hex>`** — set your own message color, e.g. `/color teal` or `/color #ff7799`.
-  Colors stick to you across nickname changes; very dark colors are automatically lightened so
-  they stay readable. Type `/color` with no argument to reset to the default.
+  Nicknames and colors are stored **on the server**, keyed on your Jellyfin account, so they
+  follow you to another browser or device and survive a server restart. Very dark colors are
+  automatically lightened so they stay readable — the chat confirms the color the server
+  actually stored. Type `/color` with no argument to reset to the default.
+- **Replies** — hover a message and press `↩` to reply to it. The message you are answering
+  appears as a chip above the input (`×` or Escape cancels), and your reply renders with a
+  one-line quote of it; click the quote to jump to the original. The quote is captured when
+  you send, so it still reads correctly long after the original has scrolled out of the
+  room's history. Replying to someone pings them the way naming them does.
 - **Local-time timestamps** — each message shows your local clock time; hover the timestamp to
   see the season/episode (e.g. `S01E05 · The Reveal`).
 - **Typing indicator** — a line above the input shows when others are composing a message.
@@ -113,7 +121,8 @@ Each message is stamped with your local time at the moment it was sent; hover th
 - **Mentions** — a message containing your Jellyfin username or your `/nickname` highlights
   the row and tints the word. Matching is word-boundary aware, so "malice" does not ping Alice.
 - **Message grouping** — consecutive messages from one person within 5 minutes drop the
-  repeated name; hover a follow-up to see its timestamp. A changed nickname breaks the block.
+  repeated name; hover a follow-up to see its timestamp. A changed nickname breaks the block,
+  and so does a reply, which always shows its author above its quote.
 - **New-messages divider** — a rule marks where you left off when the panel was closed. It
   clears once you close the panel again or send something.
 - **Clickable links** — `http(s)` URLs become links (new tab, `noopener`). Only `http`/`https`
@@ -140,6 +149,12 @@ Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/a
 ## Security
 
 The server trusts the username supplied at join time; no Jellyfin token reaches it. This is a soft / client-driven access model — there is no server-side authentication of chat participants.
+
+Nicknames and colors are stored per username in `profiles.json`. Since that username is
+client-asserted and unauthenticated, anyone who joins under someone else's name inherits
+their nickname and color. This has always been true of nicknames (the server has always
+remembered them per identity); persistence only makes it durable. It is display state, never
+a permission.
 
 **Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
 
@@ -172,7 +187,7 @@ timers. Those have browser harnesses under `web/`, each of which sets `document.
 
 ```bash
 for t in render-test render-test-stack render-test-picker render-test-playback \
-         render-test-emoticon render-preview; do
+         render-test-emoticon render-test-reply render-preview; do
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
     --no-sandbox --virtual-time-budget=15000 --dump-dom "web/$t.html" | grep -oE "<title>[A-Z_]+</title>"
 done
@@ -190,6 +205,7 @@ watchparty/
   watchparty_server.py          # aiohttp server: WS + static + config + admin
   config.py                     # config load/save helpers
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
+  profiles.py                   # per-user nickname/color store, persisted beside config.json
   requirements.txt
   Dockerfile
   docker-compose.yml
@@ -203,6 +219,7 @@ watchparty/
     render-test-picker.html     # browser harness: emote picker cell containment / aspect ratio
     render-test-playback.html   # browser harness: playback system-line coalescing
     render-test-emoticon.html   # browser harness: emoticon glyphs (render, picker, autocomplete)
+    render-test-reply.html      # browser harness: reply quote block, grouping break, ping, quote-click flash
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)
