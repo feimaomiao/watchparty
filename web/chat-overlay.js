@@ -331,9 +331,11 @@
   // JS's \s is the reverse, and .trim() strips BOM where Python's .strip() does not — so
   // the two disagree on strings containing NEL or BOM. Left open on purpose: this copy only
   // previews text in the compose chip before you send; the server's copy is what stamps the
-  // quote everyone else actually sees. Closing it needs three bespoke regexes (the
-  // whitespace collapse, the trim, and the control-char class all diverge) for a mismatch
-  // that's cosmetic and needs BOM or NEL in a chat message to even surface.
+  // quote everyone else actually sees. Two steps diverge — the \s collapse above and the
+  // trim after it (the control-char class does NOT: /[\u0000-\u001f\u007f]/ and Python's
+  // r"[\x00-\x1f\x7f]" are the same range, and neither covers NEL or BOM). Closing it means
+  // hand-rolling both, for a mismatch that's cosmetic and needs BOM or NEL in a chat message
+  // to even surface.
   function replyExcerpt(text) {
     var s = String(text == null ? '' : text)
       .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
