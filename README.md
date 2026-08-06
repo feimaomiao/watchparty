@@ -227,6 +227,7 @@ watchparty/
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)
+    deploy_smoke.py              # manual post-deploy check against a LIVE server (not run by pytest)
   docs/                         # design notes and plans
   deploy/
     macos/
