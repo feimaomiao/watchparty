@@ -8,12 +8,18 @@ from aiohttp import web, WSMsgType
 
 import config as cfgmod
 import emotes as emotesmod
+import profiles as profilesmod
 
 PORT = int(os.environ.get("WATCHPARTY_PORT", "8770"))
 HOST = os.environ.get("WATCHPARTY_HOST", "127.0.0.1")   # Docker sets 0.0.0.0
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CONFIG_PATH = os.environ.get(
     "WATCHPARTY_CONFIG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"))
+# Derived from CONFIG_PATH, not from __file__: an operator who moves config.json with
+# WATCHPARTY_CONFIG expects its sibling state to follow.
+PROFILES_PATH = os.environ.get(
+    "WATCHPARTY_PROFILES",
+    os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "profiles.json"))
 ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
@@ -98,10 +104,28 @@ class Room:
 
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
-    def __init__(self, config):
+    def __init__(self, config, profiles=None):
         self.config = config
         self.rooms = {}
-        self.nicks = {}   # user identity -> last-known nickname (process-lifetime memory, unbounded by design — small scale)
+        # Nickname + color, persisted. Replaces the old process-lifetime `nicks` dict: a
+        # deploy kickstarts the agent, and losing everyone's identity on every ship was the
+        # whole reason this exists.
+        self.profiles = profiles if profiles is not None else profilesmod.ProfileStore(None)
+
+    async def _send_profile(self, room, user):
+        """Push the authoritative profile to every connection of `user` in this room, and
+        re-sync their per-connection records so the roster and later messages agree."""
+        prof = self.profiles.get(user)
+        data = json.dumps({"type": "profile", "nick": prof["nick"], "color": prof["color"]})
+        for ws, rec in list(room.clients.items()):
+            if rec["user"] != user:
+                continue
+            rec["nick"] = prof["nick"]
+            rec["color"] = prof["color"]
+            try:
+                await ws.send_str(data)
+            except Exception:
+                room.clients.pop(ws, None)
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -156,17 +180,25 @@ class Hub:
                 return
             group = str(hello["groupId"])
             user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
-            supplied = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
-            if supplied:
-                self.nicks[user] = supplied        # client asserted a nick -> remember it
-                nick = supplied
-            else:
-                nick = self.nicks.get(user, "")    # restore last-known nick for this identity
+            prof = self.profiles.get(user)
+            nick, color = prof["nick"], prof["color"]
+            seed_nick = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
+            seed_color = _normalize_color(hello.get("color"))
+            # One-time migration: a browser that still holds the old localStorage identity
+            # hands it over the first time the server has nothing for this user.
+            if not nick and seed_nick:
+                nick = seed_nick
+                self.profiles.set_nick(user, nick)
+            if not color and seed_color:
+                color = seed_color
+                self.profiles.set_color(user, color)
+            self.profiles.touch(user)
             room = self.room(group)
-            room.clients[ws] = {"user": user, "nick": nick}
+            room.clients[ws] = {"user": user, "nick": nick, "color": color}
             await ws.send_str(json.dumps({
                 "type": "joined", "room": group, "you": user,
                 "nick": nick,
+                "color": color,
                 "history": [hist_wire(e) for e in room.history],
                 "present": self._present(room),
                 "reactionSet": list(self.config.get("reactionSet", [])),
@@ -200,12 +232,15 @@ class Hub:
                     rec = room.clients.get(ws)
                     if rec is not None:
                         new_nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
-                        rec["nick"] = new_nick
-                        if new_nick:
-                            self.nicks[user] = new_nick
-                        else:
-                            self.nicks.pop(user, None)    # explicit reset clears remembered nick
+                        self.profiles.set_nick(user, new_nick)
+                        await self._send_profile(room, user)
                         await self._broadcast(room, {"type": "present", "users": self._present(room)})
+                    continue
+                if mtype == "color":
+                    rec = room.clients.get(ws)
+                    if rec is not None:
+                        self.profiles.set_color(user, _normalize_color(m.get("color")))
+                        await self._send_profile(room, user)
                     continue
                 if mtype == "typing":
                     if m.get("state"):
@@ -219,14 +254,13 @@ class Hub:
                 text = str(m.get("text", "")).strip()[:2000]
                 if not text:
                     continue
-                # nick/item are display-only and sanitized like user; pos is clamped.
-                # user is NEVER read from the payload here — identity stays pinned.
-                nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
+                # item is display-only and sanitized; pos is clamped. user, nick and color
+                # are NEVER read from the payload -- identity stays pinned to the profile.
                 item = _CTRL_CHARS.sub("", str(m.get("item") or "")).strip()[:120]
-                color = _normalize_color(m.get("color"))
+                rec = room.clients.get(ws) or {}
                 entry = {"id": room.next_id(), "user": user, "text": text,
-                         "nick": nick, "pos": _coerce_pos(m.get("pos")), "item": item,
-                         "color": color,
+                         "nick": rec.get("nick", ""), "pos": _coerce_pos(m.get("pos")),
+                         "item": item, "color": rec.get("color", ""),
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
@@ -570,13 +604,25 @@ async def _emote_ctx(app):
         await session.close()
 
 
+async def _profiles_ctx(app):
+    """Persist `seen` bumps that touch() left in memory."""
+    yield
+    app["profiles"].flush()
+
+
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
-               config_on_disk_ok=True):
+               config_on_disk_ok=True, profiles_path=None):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
-    app["hub"] = Hub(cfg)
+    store = profilesmod.ProfileStore(profiles_path).load()
+    if store.recovered:
+        log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
+    if store.dropped:
+        log.warning("dropped %d malformed profile entries", store.dropped)
+    app["profiles"] = store
+    app["hub"] = Hub(cfg, profiles=store)
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... would raise after that point. Mutating this dict's
     # values (from refresh_emotes / admin_post) stays legal for the app's whole lifetime.
@@ -591,6 +637,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["emote_fetch"] = emote_fetcher
     app["emote_poll"] = emote_poll
     app.cleanup_ctx.append(_emote_ctx)
+    app.cleanup_ctx.append(_profiles_ctx)
     app.add_routes([
         web.get("/healthz", healthz),
         web.get("/config.json", config_json),
@@ -624,12 +671,13 @@ def make_app():
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
-    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True, config_on_disk_ok=config_on_disk_ok)
+    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True,
+                      config_on_disk_ok=config_on_disk_ok, profiles_path=PROFILES_PATH)
 
 
 def main():
-    log.info("watchparty server on %s:%d (config=%s, admin=%s)",
-             HOST, PORT, CONFIG_PATH, "on" if ADMIN_PW else "DISABLED")
+    log.info("watchparty server on %s:%d (config=%s, profiles=%s, admin=%s)",
+             HOST, PORT, CONFIG_PATH, PROFILES_PATH, "on" if ADMIN_PW else "DISABLED")
     web.run_app(make_app(), host=HOST, port=PORT, print=None)
 
 

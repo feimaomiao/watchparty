@@ -5,11 +5,11 @@ from aiohttp import web
 import config as cfgmod
 from watchparty_server import Hub, config_json, ws_handler, healthz
 
-async def _start(cfg=None):
+async def _start(cfg=None, profiles=None):
     cfg = cfg if cfg is not None else cfgmod.validate_config({})[0]
     app = web.Application()
     app["config"] = cfg
-    app["hub"] = Hub(cfg)
+    app["hub"] = Hub(cfg, profiles=profiles)
     app.add_routes([web.get("/ws", ws_handler), web.get("/config.json", config_json),
                     web.get("/healthz", healthz)])
     runner = web.AppRunner(app)
@@ -201,13 +201,15 @@ def test_nick_is_display_only_and_user_pinned():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
+                                     "nick": "Ally"}))
+            await _recv_type(a, "joined")
             await _join(b, "G1", "Bob")
-            # client tries to forge user="Eve" and sets a display nick
-            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Ally", "user": "Eve"}))
+            # client tries to forge user="Eve" and a louder display nick on the message itself
+            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Admin", "user": "Eve"}))
             got = await _recv_type(b, "msg")
             assert got["user"] == "Alice"   # identity pinned, not spoofable
-            assert got["nick"] == "Ally"    # display nick accepted
+            assert got["nick"] == "Ally"    # display nick comes from the profile, not the payload
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -312,15 +314,20 @@ def test_normalize_color():
     assert _normalize_color(None) == ""
 
 def test_color_roundtrip_and_floor():
+    # Color now arrives on its own control frame instead of riding every message.
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G1", "Alice")
             await _join(b, "G1", "Bob")
-            await a.send(json.dumps({"type": "msg", "text": "x", "color": "#ff4d4d"}))
+            await a.send(json.dumps({"type": "color", "color": "#ff4d4d"}))
+            await _recv_type(a, "profile")
+            await a.send(json.dumps({"type": "msg", "text": "x"}))
             assert (await _recv_type(b, "msg"))["color"] == "#ff4d4d"
-            await a.send(json.dumps({"type": "msg", "text": "y", "color": "#222222"}))
-            assert (await _recv_type(b, "msg"))["color"] == "#737373"
+            await a.send(json.dumps({"type": "color", "color": "#222222"}))
+            await _recv_type(a, "profile")
+            await a.send(json.dumps({"type": "msg", "text": "y"}))
+            assert (await _recv_type(b, "msg"))["color"] == "#737373"   # lifted to the floor
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -329,9 +336,14 @@ def test_color_absent_or_invalid_is_blank():
         runner, url = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "G1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "x"}))           # absent
+            await a.send(json.dumps({"type": "msg", "text": "x"}))              # never set
             assert (await _recv_type(a, "msg"))["color"] == ""
-            await a.send(json.dumps({"type": "msg", "text": "y", "color": "potato"}))  # invalid
+            await a.send(json.dumps({"type": "color", "color": "potato"}))      # invalid -> cleared
+            await _recv_type(a, "profile")
+            await a.send(json.dumps({"type": "msg", "text": "y"}))
+            assert (await _recv_type(a, "msg"))["color"] == ""
+            # and a per-message color is now ignored outright
+            await a.send(json.dumps({"type": "msg", "text": "z", "color": "#ff4d4d"}))
             assert (await _recv_type(a, "msg"))["color"] == ""
         await runner.cleanup()
     asyncio.run(scenario())
@@ -734,4 +746,110 @@ def test_recovered_refresh_returns_to_the_long_poll_delay():
             assert app["emotes"].fail_streak == 0
             assert _next_poll_delay(app) == EMOTE_POLL_SEC
             await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_stored_profile_beats_the_hello_seed():
+    # localStorage is only a seed. Once the server knows a user, the server wins.
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
+            store.set_nick("Alice", "Server")
+            runner, url = await _start(profiles=store)
+            async with websockets.connect(url) as a:
+                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
+                                         "nick": "Browser"}))
+                j = await _recv_type(a, "joined")
+                assert j["nick"] == "Server"
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_empty_store_adopts_the_hello_seed():
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
+            runner, url = await _start(profiles=store)
+            async with websockets.connect(url) as a:
+                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
+                                         "nick": "Ali", "color": "#7fd1c0"}))
+                j = await _recv_type(a, "joined")
+                assert j["nick"] == "Ali" and j["color"] == "#7fd1c0"
+            assert store.get("Alice") == {"nick": "Ali", "color": "#7fd1c0"}
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_color_frame_is_normalized_stored_and_echoed():
+    # #000010 is below the legibility floor, so the server lightens it -- and the client
+    # must learn the lightened value, not the one it typed.
+    async def scenario():
+        import profiles as profmod
+        store = profmod.ProfileStore(None).load()
+        runner, url = await _start(profiles=store)
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send(json.dumps({"type": "color", "color": "#000010"}))
+            prof = await _recv_type(a, "profile")
+            assert prof["color"] != "#000010" and prof["color"].startswith("#")
+            assert store.get("Alice")["color"] == prof["color"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_profile_frame_reaches_every_tab_of_the_same_user():
+    async def scenario():
+        import profiles as profmod
+        runner, url = await _start(profiles=profmod.ProfileStore(None).load())
+        async with websockets.connect(url) as a, websockets.connect(url) as b, \
+                   websockets.connect(url) as c:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Alice")        # Alice's second tab
+            await _join(c, "G1", "Bob")
+            await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
+            assert (await _recv_type(b, "profile"))["nick"] == "Ali"
+            with pytest.raises(asyncio.TimeoutError):    # Bob gets `present`, not `profile`
+                await asyncio.wait_for(_recv_type(c, "profile"), timeout=0.5)
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_message_nick_and_color_come_from_the_server_not_the_payload():
+    # Spoof guard: identity is pinned, so a client cannot dress one message up as someone
+    # else's name or color.
+    async def scenario():
+        import profiles as profmod
+        store = profmod.ProfileStore(None).load()
+        store.set_nick("Alice", "Ali")
+        store.set_color("Alice", "#7fd1c0")
+        runner, url = await _start(profiles=store)
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G1", "Alice")
+            await _join(b, "G1", "Bob")
+            await a.send(json.dumps({"type": "msg", "text": "hi",
+                                     "nick": "Admin", "color": "#ff0000"}))
+            got = await _recv_type(b, "msg")
+            assert got["nick"] == "Ali" and got["color"] == "#7fd1c0"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_profiles_survive_a_restart():
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "profiles.json")
+            runner, url = await _start(profiles=profmod.ProfileStore(path).load())
+            async with websockets.connect(url) as a:
+                await _join(a, "G1", "Alice")
+                await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
+                await _recv_type(a, "profile")
+            await runner.cleanup()
+
+            runner2, url2 = await _start(profiles=profmod.ProfileStore(path).load())
+            async with websockets.connect(url2) as a:
+                assert (await _join(a, "G1", "Alice"))["nick"] == "Ali"
+            await runner2.cleanup()
     asyncio.run(scenario())
