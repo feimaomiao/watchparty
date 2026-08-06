@@ -1137,10 +1137,16 @@
     var row = state.rowsById[String(id)];
     if (!row) return;         // parent trimmed from the DOM (or never in this session) — no-op
     row.scrollIntoView({ block: 'center' });
+    // Own the timer: a re-click within the previous flash's window must cancel that timer,
+    // or it fires later and cuts the new flash short instead of letting it run its course.
+    if (row._wpFlashTimer) { clearTimeout(row._wpFlashTimer); row._wpFlashTimer = null; }
     row.classList.remove('wp-flash');
     void row.offsetWidth;     // reflow: restarts the animation when the row is re-clicked
     row.classList.add('wp-flash');
-    setTimeout(function () { row.classList.remove('wp-flash'); }, 1200);
+    row._wpFlashTimer = setTimeout(function () {
+      row.classList.remove('wp-flash');
+      row._wpFlashTimer = null;
+    }, 1200);
   }
 
   function openPicker(row) {
