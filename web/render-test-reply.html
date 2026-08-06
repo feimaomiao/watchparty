@@ -1,0 +1,87 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<script>
+  // Regression harness for replies. Covers what Node cannot: the quote block's DOM shape
+  // and one-line clamp, that a reply breaks an author block, that a reply to you pings,
+  // and that clicking a quote flashes its parent (or no-ops when the parent is gone).
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function (url) {
+    if (/emotes\.json/.test(String(url))) {
+      return Promise.resolve({ ok: true, json: function () {
+        return Promise.resolve({ rev: 1, emotes: {} }); } });
+    }
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
+  };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+  var T0 = 1770000000;
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__;
+    var res = {};
+    T.state.user = 'Alice';
+    T.state.open = true;
+
+    T.addMessage({ id: '1', user: 'bob', nick: 'Bob', text: 'the twist is coming up',
+                   ts: T0, color: '#7fd1c0', reactions: {} }, true);
+    // Same author, 10s later — would normally group. The reply must still name Bob.
+    T.addMessage({ id: '2', user: 'bob', nick: 'Bob', text: 'called it', ts: T0 + 10,
+                   reactions: {},
+                   replyTo: { id: '1', user: 'bob', nick: 'Bob', color: '#7fd1c0',
+                              text: 'the twist is coming up' } }, true);
+    // A reply to Alice pings her the way a mention does.
+    T.addMessage({ id: '3', user: 'carol', nick: 'Carol', text: 'agreed', ts: T0 + 20,
+                   reactions: {},
+                   replyTo: { id: '9', user: 'Alice', nick: '', color: '',
+                              text: 'I called it first' } }, true);
+
+    var quotes = document.querySelectorAll('.wp-quote');
+    var rows = document.querySelectorAll('.wp-msg');
+    res.quotes = quotes.length;                                        // want 2
+    res.replyNotGrouped = rows[1] &&
+      rows[1].className.indexOf('wp-msg--cont') === -1;                // want true
+    res.pinged = rows[2] &&
+      rows[2].className.indexOf('wp-msg--mention') !== -1;             // want true
+    res.notPingedOnOthers = rows[1] &&
+      rows[1].className.indexOf('wp-msg--mention') === -1;             // want true
+    // One line, always: the excerpt is pre-collapsed server-side and CSS clamps it.
+    res.oneLine = quotes[0] && quotes[0].getClientRects().length === 1;
+    res.quoteText = quotes[0] ? quotes[0].textContent : '';
+    res.replyButtons = document.querySelectorAll('.wp-reply-add').length;   // want 3
+
+    // Clicking a quote flashes the parent row it points at...
+    quotes[0].click();
+    res.flashed = rows[0].className.indexOf('wp-flash') !== -1;        // want true
+    // ...and clicking one whose parent is gone (id 9 was never rendered) is a no-op.
+    try { quotes[1].click(); res.threw = false; } catch (e) { res.threw = true; }
+
+    // Composing: the reply button opens a chip, and × clears it.
+    document.querySelectorAll('.wp-reply-add')[0].click();
+    var chip = document.querySelector('[data-wp="replychip"]');
+    res.chipShown = !!chip && chip.style.display !== 'none' && /Bob/.test(chip.textContent);
+    res.pending = !!T.state.replyTo && T.state.replyTo.id === '1';
+    chip.querySelector('.wp-reply-x').click();
+    res.chipCleared = chip.style.display === 'none' && T.state.replyTo === null;
+
+    var ok = res.quotes === 2 && res.replyNotGrouped === true && res.pinged === true &&
+             res.notPingedOnOthers === true && res.oneLine === true &&
+             /the twist is coming up/.test(res.quoteText) &&
+             res.replyButtons === 3 && res.flashed === true && res.threw === false &&
+             res.chipShown === true && res.pending === true && res.chipCleared === true;
+    document.title = ok ? 'REPLY_OK' : 'REPLY_FAIL';
+    var out = document.createElement('pre');
+    out.id = 'result';
+    out.textContent = JSON.stringify(res);
+    document.body.appendChild(out);
+    console.log(document.title, JSON.stringify(res));
+  }, 500);
+</script>
+</body></html>

@@ -453,7 +453,7 @@
                 emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
-                lastMsgMeta: null, dividerShown: false,
+                lastMsgMeta: null, dividerShown: false, replyTo: null,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
 
   function api() { return window.ApiClient; }
@@ -695,10 +695,11 @@
       return;
     }
     if (state.ws && state.ws.readyState === 1) {
-      state.ws.send(JSON.stringify({
-        type: 'msg', text: text,
-        pos: currentVideoPos(), item: formatEpisode(state.nowPlaying) || currentMediaTitle()
-      }));
+      var payload = { type: 'msg', text: text,
+        pos: currentVideoPos(), item: formatEpisode(state.nowPlaying) || currentMediaTitle() };
+      if (state.replyTo) payload.replyTo = state.replyTo.id;
+      state.ws.send(JSON.stringify(payload));
+      cancelReply();
       inp.value = '';
       autoGrow(inp); hideAc(p);
       clearDivider();                                          // you're back in the conversation
@@ -904,6 +905,7 @@
       '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
       '<div class="wp-emote-scroll" data-wp="emotescroll"></div></div>' +
       '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
+      '<div class="wp-replychip" data-wp="replychip" style="display:none"></div>' +
       '<div class="wp-typing" data-wp="typing"></div>' +
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
@@ -938,6 +940,7 @@
         if (e.key === 'Tab') { e.preventDefault(); acceptAc(p); return; }
         if (e.key === 'Escape') { e.preventDefault(); hideAc(p); return; }
       }
+      if (e.key === 'Escape' && state.replyTo) { e.preventDefault(); cancelReply(); return; }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent(p); }
     });
     // Swallow key events inside the panel so Jellyfin's global player shortcuts
@@ -1074,6 +1077,72 @@
       box.appendChild(chip);
     });
   }
+  // ---- replies ----
+  function startReply(m, name) {
+    state.replyTo = { id: String(m.id), user: m.user, nick: m.nick || '',
+                      color: m.color || '', text: m.text || '', name: name };
+    renderReplyChip();
+    var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
+    if (inp) inp.focus();
+  }
+  function cancelReply() {
+    state.replyTo = null;
+    renderReplyChip();
+  }
+  function renderReplyChip() {
+    var el = state.panel && state.panel.querySelector('[data-wp="replychip"]');
+    if (!el) return;
+    el.innerHTML = '';                       // static markup only; content is built as nodes
+    var rt = state.replyTo;
+    if (!rt) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    var lab = document.createElement('span');
+    lab.className = 'wp-quote-user';
+    lab.textContent = 'Replying to ' + rt.name;      // textContent — XSS-safe
+    lab.style.color = validColor(rt.color) || colorForUser(rt.user);
+    var body = document.createElement('span');
+    body.className = 'wp-quote-text';
+    body.textContent = replyExcerpt(rt.text);        // textContent — XSS-safe
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'wp-reply-x'; x.textContent = '×';
+    x.title = 'Cancel reply';
+    x.setAttribute('aria-label', 'Cancel reply');
+    x.addEventListener('click', function (e) { e.stopPropagation(); cancelReply(); });
+    el.appendChild(lab); el.appendChild(body); el.appendChild(x);
+  }
+  function mkQuote(rt) {
+    var q = document.createElement('div');
+    q.className = 'wp-quote';
+    q.setAttribute('role', 'button');
+    q.tabIndex = 0;
+    q.title = 'Jump to message';
+    var name = document.createElement('span');
+    name.className = 'wp-quote-user';
+    name.textContent = displayName(rt.nick, rt.user);        // textContent — XSS-safe
+    name.style.color = validColor(rt.color) || colorForUser(rt.user);
+    var body = document.createElement('span');
+    body.className = 'wp-quote-text';
+    // Emotes render inside a quote; mention names deliberately do NOT — a pill inside
+    // someone else's quoted words is noise, and the row itself already carries the ping.
+    appendEmoteRun(body, String(rt.text == null ? '' : rt.text), state.emoteMap, []);
+    q.appendChild(name); q.appendChild(body);
+    function go(e) { e.stopPropagation(); jumpToMessage(rt.id); }
+    q.addEventListener('click', go);
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); }
+    });
+    return q;
+  }
+  function jumpToMessage(id) {
+    var row = state.rowsById[String(id)];
+    if (!row) return;         // parent trimmed from the DOM (or never in this session) — no-op
+    row.scrollIntoView({ block: 'center' });
+    row.classList.remove('wp-flash');
+    void row.offsetWidth;     // reflow: restarts the animation when the row is re-clicked
+    row.classList.add('wp-flash');
+    setTimeout(function () { row.classList.remove('wp-flash'); }, 1200);
+  }
+
   function openPicker(row) {
     var existing = row.querySelector('[data-wp="picker"]');
     if (existing) { existing.parentNode.removeChild(existing); return; } // toggle
@@ -1174,11 +1243,12 @@
     var box = state.panel.querySelector('[data-wp="msgs"]');
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     var dn = displayName(m.nick, m.user);
-    var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0 };
+    var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0, reply: !!m.replyTo };
     var grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
     var names = myNames();
     var mine = !!(m.user && state.user && m.user === state.user);
-    var mention = !mine && mentionsMe(m.text, names);
+    var repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
+    var mention = !mine && (repliedToMe || mentionsMe(m.text, names));
     var tokens = tokenizeEmotes(m.text, state.emoteMap);
     // First unread while the panel is closed gets a "New messages" rule above it. Never
     // during history replay — that would put the marker at the top of the whole backlog.
@@ -1190,6 +1260,7 @@
     row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') +
                     (mention ? ' wp-msg--mention' : '') +
                     (isEmoteOnly(tokens) ? ' wp-msg--jumbo' : '');
+    if (m.replyTo) row.appendChild(mkQuote(m.replyTo));   // first child: its own line, above
     var who = document.createElement('span');
     who.className = 'wp-user';
     who.textContent = dn;                      // textContent — XSS-safe
@@ -1227,6 +1298,12 @@
     add.setAttribute('aria-label', 'Add reaction');
     add.addEventListener('click', function (e) { e.stopPropagation(); openPicker(row); });
     row.appendChild(add);
+    var rep = document.createElement('button');
+    rep.type = 'button'; rep.className = 'wp-reply-add'; rep.textContent = '↩';
+    rep.title = 'Reply';
+    rep.setAttribute('aria-label', 'Reply');
+    rep.addEventListener('click', function (e) { e.stopPropagation(); startReply(m, dn); });
+    row.appendChild(rep);
     renderReacts(row);
     if (atBottom) {
       box.scrollTop = box.scrollHeight;
