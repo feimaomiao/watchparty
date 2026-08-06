@@ -78,7 +78,9 @@
     T.addSystemLine('— paused at 24:31 —');
     T.addMessage(msg('dave', 'Dave', 'wait Alice did you see the trailer? https://example.com/watch?v=abc123', 96,
       { color: '#7fd1b9' }), true);
-    T.addMessage(msg('carol', 'Carol', 'WIDEBANNER that emote is enormous', 120), true);
+    T.addMessage(msg('carol', 'Carol', 'WIDEBANNER that emote is enormous', 120, {
+      replyTo: { id: '1', user: 'bob', nick: 'Bob', color: '',
+                 text: 'ok this scene is unreal and the lighting alone is doing more work than the entire third season put together honestly' } }), true);
     T.addSystemLine('— jumped to 26:02 —');
     T.addMessage(msg('alice', '', 'yeah I saw it, looks great catJAM', 140), true);
     T.addMessage(msg('bob', 'Bob', 'catJAM RainTime', 165), true);
@@ -91,6 +93,7 @@
     checks.mentions = document.querySelectorAll('.wp-msg--mention').length;    // want 1 (Dave's)
     checks.links = document.querySelectorAll('a.wp-link').length;              // want 1
     checks.jumbo = document.querySelectorAll('.wp-msg--jumbo').length;         // want > 0
+    checks.quotes = document.querySelectorAll('.wp-quote').length;             // want 1
 
     // Phase 2 — live arrivals while still closed: exactly ONE divider, above the first of them.
     T.addMessage(msg('carol', 'Carol', 'the twist is coming up', 190));
@@ -126,7 +129,7 @@
     var ok = over.length === 0 &&
              checks.replayDividers === 0 && checks.replayGrouped > 0 &&
              checks.firstRowNamed === true && checks.mentions === 1 &&
-             checks.links === 1 && checks.jumbo > 0 &&
+             checks.links === 1 && checks.jumbo > 0 && checks.quotes === 1 &&
              checks.liveDividers === 1 && checks.firstUnreadNamed === true;
     document.title = ok ? 'PREVIEW_OK' : 'PREVIEW_FAIL';
     var out = document.createElement('pre');
