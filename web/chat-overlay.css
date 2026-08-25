@@ -327,8 +327,12 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
   font-size: 11.5px; color: var(--wp-dim); overflow: hidden;
 }
 /* A long nickname must not wrap and grow the chip vertically — stay on one line, shrink
-   nothing else, and give way past 45% of the chip's width. */
-.wp-replychip .wp-quote-user { white-space: nowrap; flex: 0 0 auto; max-width: 45%; }
+   nothing else, and give way past 45% of the chip's width; the spill past 45% must be
+   clipped, or the name's tail paints over the excerpt beside it. */
+.wp-replychip .wp-quote-user {
+  white-space: nowrap; flex: 0 0 auto; max-width: 45%;
+  overflow: hidden; text-overflow: ellipsis;
+}
 .wp-replychip .wp-quote-text {
   flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }

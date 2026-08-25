@@ -56,6 +56,10 @@
                      reactions: {},
                      replyTo: { id: '1', user: 'bob', nick: 'Bob', color: '#ff00ff',
                                 text: LONG_REPLY_TEXT } }, true);
+      // A long-nicked author: replying to them must not let the chip's name label paint
+      // past its 45% box into the excerpt (the meow-meow overlap bug).
+      T.addMessage({ id: '5', user: 'meow', nick: 'meow meow meow meow meow', ts: T0 + 40,
+                     text: 'its good', reactions: {} }, true);
 
       var quotes = document.querySelectorAll('.wp-quote');
       var rows = document.querySelectorAll('.wp-msg');
@@ -69,7 +73,7 @@
       // One line, always: the excerpt is pre-collapsed server-side and CSS clamps it.
       res.oneLine = quotes[0] && quotes[0].getClientRects().length === 1;
       res.quoteText = quotes[0] ? quotes[0].textContent : '';
-      res.replyButtons = document.querySelectorAll('.wp-reply-add').length;   // want 4
+      res.replyButtons = document.querySelectorAll('.wp-reply-add').length;   // want 5
 
       // The quote renders as the row's FIRST child (its own line, above name/time/text) —
       // a regression that appends it last would still pass every other assertion here.
@@ -124,16 +128,28 @@
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       res.escapeClearsReply = T.state.replyTo === null;
 
+      // Replying to a long-nicked author: the chip's name label must be genuinely wider
+      // than its clamped box (so the clamp is doing real work) AND clip that spill — an
+      // unclipped label paints its tail over the excerpt.
+      document.querySelectorAll('.wp-reply-add')[4].click();
+      var chipLab = chip.querySelector('.wp-quote-user');
+      res.chipLabelClamped = !!chipLab && chipLab.scrollWidth > chipLab.clientWidth;
+      var labCS = chipLab && getComputedStyle(chipLab);
+      res.chipLabelClipped = !!labCS && labCS.overflowX === 'hidden' &&
+        labCS.textOverflow === 'ellipsis';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
       ok = res.quotes === 3 && res.replyNotGrouped === true && res.pinged === true &&
            res.notPingedOnOthers === true && res.oneLine === true &&
            /the twist is coming up/.test(res.quoteText) &&
-           res.replyButtons === 4 && res.quoteIsFirstChild === true &&
+           res.replyButtons === 5 && res.quoteIsFirstChild === true &&
            res.longOneLine === true && res.longOverflowing === true &&
            res.quoteFrozenColor === true && res.noMentionInQuote === true &&
            res.flashed === true && res.threw === false &&
            res.chipShown === true && res.pending === true && res.chipCleared === true &&
            res.pending2 === true && res.replyKeptOnFailedSend === true &&
-           res.inputKeptOnFailedSend === true && res.escapeClearsReply === true;
+           res.inputKeptOnFailedSend === true && res.escapeClearsReply === true &&
+           res.chipLabelClamped === true && res.chipLabelClipped === true;
     } catch (e) {
       res.err = String(e);
     }
