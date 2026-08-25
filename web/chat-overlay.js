@@ -1544,6 +1544,17 @@
     (document.head || document.documentElement).appendChild(l);
   }
 
+  // Stall telemetry rides the same injection: it hooks ANY <video> (not just SyncPlay),
+  // so it lives in its own script with its own lifecycle — see stall-telemetry.js.
+  function ensureTelemetry() {
+    if (window.__wpTelLoaded) return;
+    window.__wpTelLoaded = true;
+    var s = document.createElement('script');
+    s.src = ASSET_BASE + '/stall-telemetry.js';
+    s.async = true;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   // The injected loader script may run before OR after DOMContentLoaded depending on
   // injection method (plugin in-flight vs. on-disk loader). The `started` guard ensures
   // we set up exactly one poll loop regardless of how many times start() is reached.

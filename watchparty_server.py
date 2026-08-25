@@ -21,6 +21,13 @@ PROFILES_PATH = os.environ.get(
     "WATCHPARTY_PROFILES",
     os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "profiles.json"))
 ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
+# Stall telemetry sink — runtime state beside config.json (like profiles.json), NOT deployed.
+TELEMETRY_PATH = os.environ.get(
+    "WATCHPARTY_TELEMETRY",
+    os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "telemetry.jsonl"))
+TELEMETRY_MAX_BYTES = 5 * 1024 * 1024   # single rotation to .1 at this size
+TELEMETRY_BODY_MAX = 8192
+TELEMETRY_RATE_PER_MIN = 120            # global, all clients; excess -> 429
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -96,6 +103,61 @@ def reply_wire(room, mid):
         return None
     return {"id": entry["id"], "user": entry["user"], "nick": entry.get("nick", ""),
             "color": entry.get("color", ""), "text": reply_excerpt(entry["text"])}
+
+
+# Telemetry field contract. Anything not listed here is dropped; every string is
+# ctrl-stripped and truncated; every number is clamped. The client is untrusted by
+# construction (the endpoint is as soft-access as the chat WS).
+_TEL_TYPES = {"stall", "error"}
+_TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
+            "hint": 24, "effectiveType": 8}
+_TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
+            "downlink", "rtt", "errorCode"}
+
+
+def sanitize_telemetry(data):
+    """Client telemetry payload -> (clean record, None) or (None, error string)."""
+    if not isinstance(data, dict):
+        return None, "not an object"
+    if data.get("type") not in _TEL_TYPES:
+        return None, "bad type"
+    rec = {"type": data["type"]}
+    for key, cap in _TEL_STR.items():
+        val = data.get(key)
+        if val is None:
+            continue
+        s = _CTRL_CHARS.sub("", str(val))[:cap]
+        # Defence in depth: the client strips query strings (stream URLs carry api_key)
+        # before sending; a src that still has one is either a bug or not our client.
+        if key == "src" and "?" in s:
+            return None, "src carries a query string"
+        rec[key] = s
+    for key in _TEL_NUM:
+        val = data.get(key)
+        if val is None:
+            continue
+        try:
+            n = float(val)
+        except (TypeError, ValueError):
+            continue
+        if n != n or n < -1e7 or n > 1e7:   # NaN or absurd
+            continue
+        rec[key] = int(n) if n == int(n) else round(n, 2)
+    if "recovered" in data:
+        rec["recovered"] = bool(data["recovered"])
+    return rec, None
+
+
+def append_telemetry(path, rec):
+    """Append one JSONL row, rotating path -> path.1 once at TELEMETRY_MAX_BYTES.
+    Raises OSError on an unwritable path (caller logs, warn-once)."""
+    try:
+        if os.path.getsize(path) > TELEMETRY_MAX_BYTES:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass   # no file yet, or stat raced -- the append below settles it
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, separators=(",", ":")) + "\n")
 
 
 def toggle_reaction(reactions, emoji, user):
@@ -389,6 +451,67 @@ async def overlay_css(request):
     return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.css"), headers=_OVERLAY_HEADERS)
 
 
+async def telemetry_js(request):
+    return web.FileResponse(os.path.join(WEB_DIR, "stall-telemetry.js"), headers=_OVERLAY_HEADERS)
+
+
+_TEL_CORS = {"Access-Control-Allow-Origin": "*",
+             "Access-Control-Allow-Methods": "POST",
+             "Access-Control-Allow-Headers": "Content-Type"}
+
+
+async def telemetry_options(request):
+    # For the client's fetch() fallback; sendBeacon (the normal path) never preflights.
+    return web.Response(status=204, headers=_TEL_CORS)
+
+
+async def telemetry_post(request):
+    """Stall/error telemetry sink. Body is read as raw bytes and parsed as JSON whatever
+    the Content-Type says -- navigator.sendBeacon sends text/plain, and that is the point
+    (a text/plain POST is a "simple request", so beacons need no preflight). The CSRF
+    posture that /admin needs does not apply here: this endpoint grants nothing and stores
+    only what sanitize_telemetry lets through."""
+    state = request.app["telemetry_state"]
+    now = time.time()
+    times = state["times"]
+    while times and now - times[0] > 60:
+        times.popleft()
+    if len(times) >= TELEMETRY_RATE_PER_MIN:
+        return web.Response(status=429, headers=_TEL_CORS)
+    if request.content_length is not None and request.content_length > TELEMETRY_BODY_MAX:
+        return web.Response(status=413, headers=_TEL_CORS)
+    body = await request.read()
+    if len(body) > TELEMETRY_BODY_MAX:
+        return web.Response(status=413, headers=_TEL_CORS)
+    try:
+        data = json.loads(body)
+    except Exception:
+        return web.Response(status=400, headers=_TEL_CORS)
+    rec, err = sanitize_telemetry(data)
+    if rec is None:
+        return web.Response(status=400, text=err or "invalid", headers=_TEL_CORS)
+    times.append(now)
+    rec["sv_ts"] = int(now)
+    # Behind tailscale serve every peer is 127.0.0.1; the proxy forwards the client's
+    # tailnet IP in X-Forwarded-For (same trust as Jellyfin's KnownProxies setup).
+    rec["ip"] = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For")
+                                        or request.remote or ""))[:64]
+    try:
+        append_telemetry(request.app["telemetry_path"], rec)
+        state["warned"] = False
+    except OSError as e:
+        if not state["warned"]:   # warn on the transition, not per event (profiles pattern)
+            log.warning("cannot write telemetry to %s (%s); events are being dropped",
+                        request.app["telemetry_path"], e)
+            state["warned"] = True
+    if rec["type"] == "stall":
+        log.info("telemetry stall user=%s item=%s pos=%s ahead=%s rate=%s dur=%sms hint=%s",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("pos"),
+                 rec.get("aheadAtStall"), rec.get("ingestRate"),
+                 rec.get("durationMs"), rec.get("hint"))
+    return web.Response(status=204, headers=_TEL_CORS)
+
+
 def _admin_state(request):
     pw = request.app["admin_pw"]
     if not pw:
@@ -671,11 +794,14 @@ async def _profiles_ctx(app):
 
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
-               config_on_disk_ok=True, profiles_path=None):
+               config_on_disk_ok=True, profiles_path=None, telemetry_path=None):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
+    app["telemetry_path"] = telemetry_path or TELEMETRY_PATH
+    # A dict for the same frozen-Application reason as config_state below.
+    app["telemetry_state"] = {"times": deque(), "warned": False}
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
@@ -708,6 +834,9 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.post("/admin/refresh-emotes", admin_refresh_emotes),
         web.get("/chat-overlay.js", overlay_js),
         web.get("/chat-overlay.css", overlay_css),
+        web.get("/stall-telemetry.js", telemetry_js),
+        web.post("/telemetry", telemetry_post),
+        web.options("/telemetry", telemetry_options),
     ])
     return app
 

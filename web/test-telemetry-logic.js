@@ -1,0 +1,57 @@
+// Pure-helper tests for stall-telemetry.js. Run: node web/test-telemetry-logic.js
+'use strict';
+const t = require('./stall-telemetry.js');
+let failures = 0;
+function eq(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else console.log(`ok  ${name}`);
+}
+function ranges(pairs) {
+  return { length: pairs.length,
+           start: (i) => pairs[i][0], end: (i) => pairs[i][1] };
+}
+
+// bufferAhead
+eq('ahead: inside range', t.bufferAhead(ranges([[0, 30]]), 10), 20);
+eq('ahead: at range end', t.bufferAhead(ranges([[0, 30]]), 30), 0);
+eq('ahead: no ranges', t.bufferAhead(ranges([]), 10), 0);
+eq('ahead: in a gap between ranges', t.bufferAhead(ranges([[0, 10], [20, 40]]), 15), 0);
+eq('ahead: second range wins', t.bufferAhead(ranges([[0, 10], [20, 40]]), 25), 15);
+eq('ahead: start-slack tolerance', t.bufferAhead(ranges([[10.2, 40]]), 10), 30);
+eq('ahead: throwing buffered -> 0',
+  t.bufferAhead({ length: 1, start: () => { throw new Error('x'); }, end: () => 0 }, 5), 0);
+
+// ingestRate — pos+ahead is the buffered frontier, so playback advancing alone is rate 1.0
+eq('rate: keeping up exactly', t.ingestRate([
+  { t: 0, pos: 0, ahead: 20 }, { t: 10000, pos: 10, ahead: 20 }]), 1);
+eq('rate: draining (half speed)', t.ingestRate([
+  { t: 0, pos: 0, ahead: 20 }, { t: 10000, pos: 10, ahead: 15 }]), 0.5);
+eq('rate: banking ahead', t.ingestRate([
+  { t: 0, pos: 0, ahead: 5 }, { t: 10000, pos: 10, ahead: 25 }]), 3);
+eq('rate: one sample -> null', t.ingestRate([{ t: 0, pos: 0, ahead: 5 }]), null);
+eq('rate: empty -> null', t.ingestRate([]), null);
+eq('rate: zero wall time -> null', t.ingestRate([
+  { t: 5, pos: 0, ahead: 5 }, { t: 5, pos: 0, ahead: 5 }]), null);
+
+// classifyStall
+eq('classify: dry buffer + starved link', t.classifyStall(0.1, 0.4), 'network-starved');
+eq('classify: data in hand -> not the network', t.classifyStall(5, 0.4), 'not-network');
+eq('classify: dry but link was keeping up', t.classifyStall(0.1, 1.1), 'transient');
+eq('classify: no rate context', t.classifyStall(0.1, null), 'unknown');
+eq('classify: boundary ahead=2 is not-network', t.classifyStall(2, 0.1), 'not-network');
+
+// stripQuery — stream URLs carry api_key; the query must never leave the page
+eq('strip: removes query', t.stripQuery('http://x/v/stream.mp4?api_key=SECRET'), 'http://x/v/stream.mp4');
+eq('strip: no query unchanged', t.stripQuery('blob:http://x/abc'), 'blob:http://x/abc');
+eq('strip: null -> empty', t.stripQuery(null), '');
+eq('strip: caps length', t.stripQuery('a'.repeat(300)).length, 200);
+
+// srcKind
+eq('kind: blob is MSE/hls.js', t.srcKind('blob:http://x/abc'), 'mse-hls');
+eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
+eq('kind: plain url is progressive', t.srcKind('http://x/v/stream.mp4'), 'progressive');
+eq('kind: empty is none', t.srcKind(''), 'none');
+
+if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
+console.log('all telemetry logic tests passed');
