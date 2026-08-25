@@ -1566,6 +1566,7 @@
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     state.recentEmotes = loadRecent();
     ensureStyles();
+    ensureTelemetry();
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
