@@ -167,3 +167,96 @@ def test_asset_and_options_routes():
                 assert o.headers["Access-Control-Allow-Origin"] == "*"
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- sample records (continuous delivery telemetry) ----
+
+SAMPLE = {"type": "sample", "ts": "2026-08-26T20:22:00Z", "user": "bob",
+          "item": "The Crimson Ticket", "src": "blob:https://j/x", "srcKind": "mse-hls",
+          "pos": 1200.4, "ahead": 52.6, "rate": 20.83, "sinceLastMs": 20011,
+          "paused": False, "seeked": True, "readyState": 4, "playbackRate": 1,
+          "droppedFrames": 3, "totalFrames": 28000, "downlink": 10, "rtt": 100,
+          "effectiveType": "4g"}
+
+
+def test_sanitize_accepts_sample_type_with_delivery_fields():
+    rec, err = sanitize_telemetry(dict(SAMPLE))
+    assert err is None
+    assert rec["type"] == "sample"
+    assert rec["ahead"] == 52.6 and rec["rate"] == 20.83 and rec["sinceLastMs"] == 20011
+    assert rec["paused"] is False and rec["seeked"] is True
+    assert rec["readyState"] == 4 and rec["droppedFrames"] == 3 and rec["totalFrames"] == 28000
+
+
+def test_sanitize_rejects_server_only_net_type_from_clients():
+    rec, err = sanitize_telemetry({"type": "net", "peer": "desktop", "txB": 1})
+    assert rec is None and err == "bad type"
+
+
+# ---- net sampler (server-side wire truth) pure parts ----
+
+TS_STATUS = json.dumps({"Peer": {
+    "k1": {"HostName": "desktop", "TxBytes": 1000000, "RxBytes": 5000},
+    "k2": {"HostName": "laptop", "TxBytes": 200, "RxBytes": 100},
+    "k3": {"HostName": "idle", "TxBytes": 0, "RxBytes": 0},
+}})
+
+
+def test_parse_ts_status_maps_hostname_to_counters():
+    got = srv.parse_ts_status(TS_STATUS)
+    assert got["desktop"] == (1000000, 5000)
+    assert got["laptop"] == (200, 100)
+    assert got["idle"] == (0, 0)
+
+
+def test_parse_ts_status_tolerates_empty_and_missing_fields():
+    assert srv.parse_ts_status(json.dumps({})) == {}
+    got = srv.parse_ts_status(json.dumps({"Peer": {"k": {"HostName": "x"}}}))
+    assert got["x"] == (0, 0)
+
+
+def test_net_deltas_rates_floor_reset_and_baseline():
+    prev = {"desktop": (1000, 100), "laptop": (5000, 0), "reset": (9000, 0)}
+    cur = {"desktop": (2049000, 4196), "laptop": (5100, 50), "reset": (500, 0),
+           "newpeer": (777777, 0)}
+    recs = srv.net_deltas(prev, cur, 20.0, floor_bytes=65536)
+    # laptop under floor; reset went backwards (tailscaled restart); newpeer no baseline
+    assert [r["peer"] for r in recs] == ["desktop"]
+    r = recs[0]
+    assert r["type"] == "net"
+    assert r["txB"] == 2048000 and r["rxB"] == 4096
+    assert r["txBps"] == 102400 and r["rxBps"] == 204.8 and r["dtS"] == 20
+
+
+def test_net_deltas_zero_dt_emits_nothing():
+    assert srv.net_deltas({"a": (0, 0)}, {"a": (10**7, 0)}, 0) == []
+
+
+def test_net_sample_once_baselines_then_emits_with_sv_ts():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            outs = [json.dumps({"Peer": {"k": {"HostName": "desktop",
+                                               "TxBytes": 0, "RxBytes": 0}}}),
+                    json.dumps({"Peer": {"k": {"HostName": "desktop",
+                                               "TxBytes": 2097152, "RxBytes": 0}}}),
+                    json.dumps({"Peer": {"k": {"HostName": "desktop",
+                                               "TxBytes": 4194304, "RxBytes": 0}}})]
+            calls = {"n": 0}
+            async def fake_status():
+                out = outs[calls["n"]]
+                calls["n"] += 1
+                return out
+            state = {"prev": None, "prev_t": 0.0}
+            n1 = await srv.net_sample_once(state, fake_status, path, now=1000.0)
+            n2 = await srv.net_sample_once(state, fake_status, path, now=1020.0)
+            # a stale baseline (idle gap since prev) must re-baseline, not emit a giant delta
+            n3 = await srv.net_sample_once(state, fake_status, path,
+                                           now=1020.0 + srv.NET_BASELINE_MAX_S + 1)
+            assert (n1, n2, n3) == (0, 1, 0)
+            with open(path) as f:
+                rows = [json.loads(line) for line in f]
+            assert len(rows) == 1
+            assert rows[0]["peer"] == "desktop" and rows[0]["txB"] == 2097152
+            assert rows[0]["txBps"] == 104857.6 and isinstance(rows[0]["sv_ts"], int)
+    asyncio.run(scenario())

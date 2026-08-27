@@ -1,9 +1,11 @@
 /* Stall telemetry — answers WHY a playback stall happened, which the server's SyncPlay
  * log structurally cannot (its Buffer request is fired on the HTML5 `waiting` event and
  * carries position only). Captures buffer depth + ingest rate at each stall and posts one
- * JSONL-bound record per stall to the watchparty server's /telemetry endpoint.
- * Loaded by chat-overlay.js ensureTelemetry(); runs on ALL playback, not just SyncPlay.
- * ES5 only — same constraint as chat-overlay.js. */
+ * JSONL-bound record per stall to the watchparty server's /telemetry endpoint. Also posts
+ * a continuous "sample" record every 20s (buffer depth, frontier delta-rate, dropped
+ * frames) so delivery is visible BETWEEN stalls — the 08-26 party forensics had to infer
+ * whole phases from stall snapshots alone. Loaded by chat-overlay.js ensureTelemetry();
+ * runs on ALL playback, not just SyncPlay. ES5 only — same constraint as chat-overlay.js. */
 (function () {
   'use strict';
 
@@ -35,6 +37,16 @@
     return Math.round(((b.pos + b.ahead) - (a.pos + a.ahead)) / wall * 100) / 100;
   }
 
+  // Frontier gain per wall second between two emitted samples (NOT the 1s ring): keeps
+  // measuring through pauses and stalls, where catch-up is exactly the signal. Negative
+  // means the frontier regressed — a seek flushed buffered media.
+  function deltaRate(prevT, prevFrontier, nowT, nowFrontier) {
+    if (prevT == null || nowT == null) return null;
+    var wall = (nowT - prevT) / 1000;
+    if (wall <= 0) return null;
+    return Math.round((nowFrontier - prevFrontier) / wall * 100) / 100;
+  }
+
   // The convenience verdict; raw numbers ride along so a reader can overrule it.
   function classifyStall(ahead, rate) {
     if (ahead >= 2) return 'not-network';        // stalled WITH data in hand: decode/seek/render
@@ -56,7 +68,7 @@
     return 'none';
   }
 
-  var helpers = { bufferAhead: bufferAhead, ingestRate: ingestRate,
+  var helpers = { bufferAhead: bufferAhead, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -67,9 +79,11 @@
 
   var SAMPLE_MS = 1000;
   var RING_MAX = 30;           // ~30 s of pre-stall context
-  var MAX_EVENTS = 40;         // per page load
+  var MAX_EVENTS = 40;         // stall/error records per page load
   var MIN_GAP_MS = 1500;
   var SEEK_WINDOW_MS = 5000;   // a stall this soon after seeking gets sinceSeekMs stamped
+  var SAMPLE_EVERY_MS = 20000; // continuous delivery samples; own budget below
+  var MAX_SAMPLES = 720;       // ~4h of samples per page load
 
   function ownScriptBase() {
     try {
@@ -88,16 +102,24 @@
   if (!BASE) return;   // nowhere to send — do nothing rather than guess an origin
   var URL_ = BASE + '/telemetry';
 
-  var sent = 0, lastSentAt = 0;
-  function post(rec) {
-    var now = Date.now();
-    if (sent >= MAX_EVENTS || now - lastSentAt < MIN_GAP_MS) return;
-    sent++; lastSentAt = now;
+  var sent = 0, lastSentAt = 0, samplesSent = 0;
+  function send(rec) {
     var body = JSON.stringify(rec);
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(URL_, body)) return;
     } catch (e) {}
     try { fetch(URL_, { method: 'POST', body: body, keepalive: true }); } catch (e2) {}
+  }
+  function post(rec) {                          // stall/error events: capped + spaced
+    var now = Date.now();
+    if (sent >= MAX_EVENTS || now - lastSentAt < MIN_GAP_MS) return;
+    sent++; lastSentAt = now;
+    send(rec);
+  }
+  function postSample(rec) {                    // periodic samples: own budget, self-paced
+    if (samplesSent >= MAX_SAMPLES) return;
+    samplesSent++;
+    send(rec);
   }
 
   function userName() {
@@ -141,7 +163,8 @@
   // ---- per-video tracking ----
   // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
-  var cur = { v: null, samples: [], stall: null, lastSeekAt: 0 };
+  var cur = { v: null, samples: [], stall: null, lastSeekAt: 0,
+              lastSample: null, seekSinceSample: false };
 
   function finishStall(recovered) {
     var st = cur.stall;
@@ -170,7 +193,7 @@
       if (cur.v === v) finishStall(true);
     });
     v.addEventListener('seeking', function () {
-      if (cur.v === v) cur.lastSeekAt = Date.now();
+      if (cur.v === v) { cur.lastSeekAt = Date.now(); cur.seekSinceSample = true; }
     });
     v.addEventListener('error', function () {
       if (cur.v !== v) return;
@@ -181,14 +204,47 @@
     });
   }
 
+  // Continuous delivery sample: one "sample" record every SAMPLE_EVERY_MS while a media
+  // element exists — including paused (group waits) and mid-stall, where frontier growth
+  // is exactly the recovery signal the stall records can't see. Fully idle screens
+  // (paused, frontier parked, no seek) refresh the baseline but emit nothing.
+  function maybeSample(v) {
+    if (!v) return;
+    var now = Date.now();
+    var ls = cur.lastSample;
+    if (ls && now - ls.t < SAMPLE_EVERY_MS) return;
+    var ahead = bufferAhead(v.buffered, v.currentTime);
+    var frontier = v.currentTime + ahead;
+    var seeked = cur.seekSinceSample;
+    cur.lastSample = { t: now, frontier: frontier };
+    cur.seekSinceSample = false;
+    if (srcKind(v.currentSrc) === 'none') return;
+    if (v.paused && ls && !seeked && Math.abs(frontier - ls.frontier) < 0.5) return;
+    var rec = baseRecord('sample', v);
+    rec.ahead = Math.round(ahead * 100) / 100;
+    rec.rate = ls ? deltaRate(ls.t, ls.frontier, now, frontier) : null;
+    rec.sinceLastMs = ls ? now - ls.t : null;
+    rec.paused = !!v.paused;
+    rec.seeked = !!seeked;
+    rec.readyState = v.readyState;
+    rec.playbackRate = Math.round((v.playbackRate || 0) * 100) / 100;
+    try {
+      var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality();
+      if (q) { rec.droppedFrames = q.droppedVideoFrames; rec.totalFrames = q.totalVideoFrames; }
+    } catch (e) {}
+    postSample(rec);
+  }
+
   function tick() {
     var v = document.querySelector('video');
     if (v !== cur.v) {
       finishStall(false);                        // old element died mid-stall
       cur.v = v; cur.samples = []; cur.lastSeekAt = 0;
+      cur.lastSample = null; cur.seekSinceSample = false;
       if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
     }
-    if (!v || v.paused || cur.stall) return;      // sample only while playing normally —
+    maybeSample(v);
+    if (!v || v.paused || cur.stall) return;      // ring samples only while playing normally —
                                                   // a stall must not pollute its own context
     cur.samples.push({ t: Date.now(), pos: v.currentTime,
                        ahead: bufferAhead(v.buffered, v.currentTime) });

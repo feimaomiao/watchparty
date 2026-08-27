@@ -28,6 +28,16 @@ TELEMETRY_PATH = os.environ.get(
 TELEMETRY_MAX_BYTES = 5 * 1024 * 1024   # single rotation to .1 at this size
 TELEMETRY_BODY_MAX = 8192
 TELEMETRY_RATE_PER_MIN = 120            # global, all clients; excess -> 429
+
+# Wire-truth delivery sampler: while any chat client is connected, snapshot tailscale's
+# per-peer byte counters and append "net" records beside the client telemetry. Client
+# "sample" rows say what the player ingested; these say what the wire actually carried —
+# the two disagreeing localizes a stall to the client vs the path.
+TAILSCALE_BIN = os.environ.get("WATCHPARTY_TAILSCALE_BIN",
+                               "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+NET_SAMPLE_S = 20
+NET_FLOOR_BYTES = 65536                 # <64KB moved in a window = keepalive noise, skip
+NET_BASELINE_MAX_S = NET_SAMPLE_S * 3   # older baseline (idle gap) -> re-baseline, no emit
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -108,11 +118,14 @@ def reply_wire(room, mid):
 # Telemetry field contract. Anything not listed here is dropped; every string is
 # ctrl-stripped and truncated; every number is clamped. The client is untrusted by
 # construction (the endpoint is as soft-access as the chat WS).
-_TEL_TYPES = {"stall", "error"}
+_TEL_TYPES = {"stall", "error", "sample"}   # "net" is server-generated, never accepted here
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
-            "downlink", "rtt", "errorCode"}
+            "downlink", "rtt", "errorCode",
+            "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
+            "droppedFrames", "totalFrames"}
+_TEL_BOOL = ("recovered", "paused", "seeked")
 
 
 def sanitize_telemetry(data):
@@ -143,8 +156,9 @@ def sanitize_telemetry(data):
         if n != n or n < -1e7 or n > 1e7:   # NaN or absurd
             continue
         rec[key] = int(n) if n == int(n) else round(n, 2)
-    if "recovered" in data:
-        rec["recovered"] = bool(data["recovered"])
+    for key in _TEL_BOOL:
+        if key in data:
+            rec[key] = bool(data[key])
     return rec, None
 
 
@@ -158,6 +172,53 @@ def append_telemetry(path, rec):
         pass   # no file yet, or stat raced -- the append below settles it
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+
+def parse_ts_status(text):
+    """`tailscale status --json` -> {hostname: (tx_bytes, rx_bytes)}. TxBytes is bytes
+    sent TO the peer from this node — for a media server, that IS delivery."""
+    peers = json.loads(text).get("Peer") or {}
+    out = {}
+    for p in peers.values():
+        name = str(p.get("HostName") or "?")
+        out[name] = (int(p.get("TxBytes") or 0), int(p.get("RxBytes") or 0))
+    return out
+
+
+def net_deltas(prev, cur, dt_s, floor_bytes=NET_FLOOR_BYTES):
+    """Per-peer byte deltas between two counter snapshots -> "net" records. Skips peers
+    with no baseline, below-floor movement, or a negative delta (tailscaled restart)."""
+    recs = []
+    if dt_s <= 0:
+        return recs
+    for name, (tx, rx) in sorted(cur.items()):
+        if name not in prev:
+            continue
+        dtx, drx = tx - prev[name][0], rx - prev[name][1]
+        if dtx < 0 or drx < 0:
+            continue
+        if dtx < floor_bytes and drx < floor_bytes:
+            continue
+        recs.append({"type": "net", "peer": name[:64], "txB": dtx, "rxB": drx,
+                     "txBps": round(dtx / dt_s, 1), "rxBps": round(drx / dt_s, 1),
+                     "dtS": round(dt_s, 1)})
+    return recs
+
+
+async def net_sample_once(state, run_status, path, now=None):
+    """One sampler pass: snapshot counters via run_status (injected for tests), emit
+    deltas against the baseline in `state`, roll the baseline. Returns rows written."""
+    now = time.time() if now is None else now
+    cur = parse_ts_status(await run_status())
+    prev, prev_t = state.get("prev"), state.get("prev_t", 0.0)
+    written = 0
+    if prev is not None and now - prev_t <= NET_BASELINE_MAX_S:
+        for rec in net_deltas(prev, cur, now - prev_t):
+            rec["sv_ts"] = int(now)
+            append_telemetry(path, rec)
+            written += 1
+    state["prev"], state["prev_t"] = cur, now
+    return written
 
 
 def toggle_reaction(reactions, emoji, user):
@@ -793,6 +854,50 @@ async def _profiles_ctx(app):
     app["profiles"].flush()
 
 
+async def _run_tailscale_status():
+    proc = await asyncio.create_subprocess_exec(
+        TAILSCALE_BIN, "status", "--json",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
+    return out.decode("utf-8", "replace")
+
+
+async def _net_poll_loop(app):
+    state = {"prev": None, "prev_t": 0.0}
+    warned = False
+    while True:
+        await asyncio.sleep(NET_SAMPLE_S)
+        # Idle rooms: skip the subprocess entirely. The baseline goes stale while idle
+        # and net_sample_once re-baselines on resume instead of emitting a giant delta.
+        if not any(r.clients for r in app["hub"].rooms.values()):
+            continue
+        try:
+            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
+            warned = False
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if not warned:
+                log.warning("net sampler pass failed (%s); retrying quietly", e)
+                warned = True
+
+
+async def _net_ctx(app):
+    """Owns the wire-truth sampler task; absent tailscale binary disables it cleanly."""
+    task = None
+    if os.path.exists(TAILSCALE_BIN):
+        task = asyncio.create_task(_net_poll_loop(app))
+    else:
+        log.info("net sampler disabled: %s not present", TAILSCALE_BIN)
+    yield
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                config_on_disk_ok=True, profiles_path=None, telemetry_path=None):
     app = web.Application()
@@ -824,6 +929,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["emote_poll"] = emote_poll
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
+    app.cleanup_ctx.append(_net_ctx)
     app.add_routes([
         web.get("/healthz", healthz),
         web.get("/config.json", config_json),

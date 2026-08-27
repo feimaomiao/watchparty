@@ -47,6 +47,13 @@ eq('strip: no query unchanged', t.stripQuery('blob:http://x/abc'), 'blob:http://
 eq('strip: null -> empty', t.stripQuery(null), '');
 eq('strip: caps length', t.stripQuery('a'.repeat(300)).length, 200);
 
+// deltaRate — frontier gain between two emitted samples; measures through pauses/stalls
+eq('drate: keeping up exactly', t.deltaRate(0, 20, 20000, 40), 1);
+eq('drate: banking hard', t.deltaRate(0, 0, 10000, 300), 30);
+eq('drate: frontier regressed (seek flush)', t.deltaRate(0, 100, 20000, 90), -0.5);
+eq('drate: no prev sample -> null', t.deltaRate(null, null, 10000, 5), null);
+eq('drate: zero wall time -> null', t.deltaRate(5000, 1, 5000, 2), null);
+
 // srcKind
 eq('kind: blob is MSE/hls.js', t.srcKind('blob:http://x/abc'), 'mse-hls');
 eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
