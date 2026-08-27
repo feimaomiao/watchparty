@@ -260,3 +260,11 @@ def test_net_sample_once_baselines_then_emits_with_sv_ts():
             assert rows[0]["peer"] == "desktop" and rows[0]["txB"] == 2097152
             assert rows[0]["txBps"] == 104857.6 and isinstance(rows[0]["sv_ts"], int)
     asyncio.run(scenario())
+
+
+def test_parse_proof_name_extracts_port_and_token():
+    assert srv.parse_proof_name("sameuserproof-60764-b39bb189982ed1730538") == \
+        (60764, "b39bb189982ed1730538")
+    assert srv.parse_proof_name("sameuserproof-abc-x") is None
+    assert srv.parse_proof_name("sameuserproof-60764-") is None
+    assert srv.parse_proof_name("otherfile-60764-tok") is None

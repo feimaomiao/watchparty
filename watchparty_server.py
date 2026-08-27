@@ -35,6 +35,12 @@ TELEMETRY_RATE_PER_MIN = 120            # global, all clients; excess -> 429
 # the two disagreeing localizes a stall to the client vs the path.
 TAILSCALE_BIN = os.environ.get("WATCHPARTY_TAILSCALE_BIN",
                                "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+# macOS GUI variant: the CLI is useless from launchd (it insists on finding/launching the
+# GUI and prints "The Tailscale GUI failed to start" to STDOUT). The GUI publishes its
+# LocalAPI as 127.0.0.1:<port> + basic-auth token in this "sameuserproof" file instead —
+# re-globbed every pass because the GUI rewrites it (new port+token) on restart.
+TS_PROOF_GLOB = os.path.expanduser(
+    "~/Library/Group Containers/*.io.tailscale.ipn.macos/sameuserproof-*")
 NET_SAMPLE_S = 20
 NET_FLOOR_BYTES = 65536                 # <64KB moved in a window = keepalive noise, skip
 NET_BASELINE_MAX_S = NET_SAMPLE_S * 3   # older baseline (idle gap) -> re-baseline, no emit
@@ -172,6 +178,31 @@ def append_telemetry(path, rec):
         pass   # no file yet, or stat raced -- the append below settles it
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+
+def parse_proof_name(name):
+    """sameuserproof-<port>-<token> basename -> (port, token) or None."""
+    parts = str(name).split("-", 2)
+    if len(parts) == 3 and parts[0] == "sameuserproof" and parts[1].isdigit() and parts[2]:
+        return int(parts[1]), parts[2]
+    return None
+
+
+async def _zsh_proof_path():
+    """First sameuserproof path or None — listed via zsh, NOT a python glob: on a Mac
+    zsh (not python) holds the Full Disk Access grant, and a launchd agent
+    globbing ~/Library/Group Containers directly wedges on a TCC prompt. That took the
+    whole server down on 08-26 (startup blocked before serving).
+    Absent zsh (Linux/Docker) or on timeout this returns None and the CLI fallback runs."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "/bin/zsh", "-c", "print -l " + TS_PROOF_GLOB.replace(" ", "\\ ") + "(N)",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
+    except (OSError, asyncio.TimeoutError):
+        return None
+    lines = out.decode("utf-8", "replace").splitlines()
+    return lines[0].strip() if lines and lines[0].strip() else None
 
 
 def parse_ts_status(text):
@@ -855,11 +886,34 @@ async def _profiles_ctx(app):
 
 
 async def _run_tailscale_status():
-    proc = await asyncio.create_subprocess_exec(
-        TAILSCALE_BIN, "status", "--json",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-    out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
-    return out.decode("utf-8", "replace")
+    # CLI first: it works on plain-tailscaled hosts (Linux/Docker) and — on macOS — from
+    # a launchd agent whose job root is /bin/zsh (TCC `responsible=` inherits zsh's FDA;
+    # such an agent wraps python in zsh). It
+    # reports errors on STDOUT, so gate on the payload looking like JSON.
+    cli_err = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            TAILSCALE_BIN, "status", "--json",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=10)
+        if out.lstrip().startswith(b"{"):
+            return out.decode("utf-8", "replace")
+        cli_err = "rc=%s out=%r err=%r" % (proc.returncode, out[:120], err[:120])
+    except (OSError, asyncio.TimeoutError) as e:
+        cli_err = repr(e)
+    # Fallback: the GUI's LocalAPI via the sameuserproof port+token.
+    proof = await _zsh_proof_path()
+    target = parse_proof_name(os.path.basename(proof)) if proof else None
+    if not target:
+        raise RuntimeError("tailscale CLI failed (%s) and no LocalAPI proof" % cli_err)
+    port, token = target
+    timeout = aiohttp.ClientTimeout(total=10)
+    async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with s.get("http://127.0.0.1:%d/localapi/v0/status" % port,
+                         auth=aiohttp.BasicAuth("", token)) as r:
+            if r.status != 200:
+                raise RuntimeError("localapi status HTTP %s" % r.status)
+            return await r.text()
 
 
 async def _net_poll_loop(app):
@@ -883,19 +937,15 @@ async def _net_poll_loop(app):
 
 
 async def _net_ctx(app):
-    """Owns the wire-truth sampler task; absent tailscale binary disables it cleanly."""
-    task = None
-    if os.path.exists(TAILSCALE_BIN):
-        task = asyncio.create_task(_net_poll_loop(app))
-    else:
-        log.info("net sampler disabled: %s not present", TAILSCALE_BIN)
+    """Owns the wire-truth sampler task. Every environment probe happens inside the
+    task's passes — nothing TCC-touchable may run at startup (see _zsh_proof_path)."""
+    task = asyncio.create_task(_net_poll_loop(app))
     yield
-    if task is not None:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
 
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
