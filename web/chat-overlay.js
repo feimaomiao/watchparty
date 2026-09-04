@@ -421,7 +421,8 @@
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
                        replyExcerpt: replyExcerpt,
-                       formatEpisode: formatEpisode, typingLabel: typingLabel };
+                       formatEpisode: formatEpisode, typingLabel: typingLabel,
+                       isDashboardRoute: isDashboardRoute };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -1461,6 +1462,7 @@
 
   // ---- main poll loop ----
   function tick() {
+    ensureDashLive();   // no-op off the dashboard route or once loaded
     currentUser().then(function (name) {
       state.user = name;
       return fetchGroups().then(function (groups) {
@@ -1555,6 +1557,23 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
+  // telemetry the players post). Fetched only once the SPA is on the dashboard route —
+  // every other page, every non-admin viewer, never loads it. Own lifecycle in
+  // dash-live.js (it mounts, polls and unmounts itself as the route changes).
+  function isDashboardRoute(hash) {
+    var h = (hash == null) ? String(location.hash || '') : String(hash);
+    return /^#\/dashboard\/?($|[?#])/.test(h);
+  }
+  function ensureDashLive() {
+    if (window.__wpDashLoaded || !isDashboardRoute()) return;
+    window.__wpDashLoaded = true;
+    var s = document.createElement('script');
+    s.src = ASSET_BASE + '/dash-live.js';
+    s.async = true;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   // The injected loader script may run before OR after DOMContentLoaded depending on
   // injection method (plugin in-flight vs. on-disk loader). The `started` guard ensures
   // we set up exactly one poll loop regardless of how many times start() is reached.
@@ -1570,6 +1589,7 @@
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
+    window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     tick();
   }
   window.addEventListener('DOMContentLoaded', start);

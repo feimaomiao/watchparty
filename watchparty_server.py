@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import asyncio, base64, hmac, json, logging, os, re, time
+import asyncio, base64, hashlib, hmac, json, logging, os, re, time
 from collections import deque
 
 import aiohttp
@@ -44,6 +44,18 @@ TS_PROOF_GLOB = os.path.expanduser(
 NET_SAMPLE_S = 20
 NET_FLOOR_BYTES = 65536                 # <64KB moved in a window = keepalive noise, skip
 NET_BASELINE_MAX_S = NET_SAMPLE_S * 3   # older baseline (idle gap) -> re-baseline, no emit
+# /live.json — the Jellyfin admin dashboard decoration (web/dash-live.js) reads a per-viewer
+# live view folded from the same telemetry. Gated by the caller's OWN Jellyfin access
+# token: the page sends it, we ask Jellyfin /Users/Me and require IsAdministrator, so
+# there is no shared secret to deploy and nobody below admin can read viewer IPs.
+JELLYFIN_URL = os.environ.get("WATCHPARTY_JELLYFIN_URL", "http://127.0.0.1:8096").rstrip("/")
+LIVE_CLIENT_TTL_S = 600      # a client with no telemetry for this long drops out of the view
+LIVE_STALL_WINDOW_S = 600    # stalls are counted over this window
+LIVE_ACTIVE_S = 60           # telemetry this fresh keeps the wire sampler running (solo viewers
+                             # never open a chat WebSocket, the sampler's original trigger)
+ADMIN_CACHE_OK_S = 60        # verified-admin verdicts are cached this long per token
+ADMIN_CACHE_BAD_S = 15
+ADMIN_CACHE_MAX = 64
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -126,11 +138,15 @@ def reply_wire(room, mid):
 # construction (the endpoint is as soft-access as the chat WS).
 _TEL_TYPES = {"stall", "error", "sample"}   # "net" is server-generated, never accepted here
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
-            "hint": 24, "effectiveType": 8}
+            "hint": 24, "effectiveType": 8,
+            # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
+            # between a telemetry row and a dashboard session card.
+            "deviceId": 256}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
-            "droppedFrames", "totalFrames"}
+            "droppedFrames", "totalFrames",
+            "probeMs"}   # client-measured HTTP round trip to this server (min of last 3)
 _TEL_BOOL = ("recovered", "paused", "seeked")
 
 
@@ -178,6 +194,90 @@ def append_telemetry(path, rec):
         pass   # no file yet, or stat raced -- the append below settles it
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+
+# ---- live view (what /live.json serves) ----
+# app["live"] = {"clients": {key: {"last": sample, "lastStall": stall, "stalls": deque,
+#                                   "seen": t}}, "peers": {tailnet_ip: {...}}}
+# Folded from the telemetry stream as it arrives; nothing here is read back from the
+# JSONL file, so a full or unwritable sink never blanks the dashboard.
+
+def live_key(rec):
+    """Row identity: the Jellyfin DeviceId when the client sent one (new telemetry
+    clients), else user|ip — older cached clients keep posting without a deviceId and
+    still deserve a row (dash-live.js joins those by user + RemoteEndPoint)."""
+    dev = rec.get("deviceId")
+    if dev:
+        return "d:" + dev
+    return "u:%s|%s" % (rec.get("user", ""), rec.get("ip", ""))
+
+
+def live_note(live, rec, now=None):
+    """Fold one accepted telemetry record into the live view."""
+    now = time.time() if now is None else now
+    if rec.get("type") not in ("sample", "stall", "error"):
+        return
+    key = live_key(rec)
+    ent = live["clients"].get(key)
+    if ent is None:
+        ent = {"last": None, "lastStall": None, "stalls": deque(), "seen": now}
+        live["clients"][key] = ent
+    ent["seen"] = now
+    if rec["type"] == "sample":
+        ent["last"] = rec
+    elif rec["type"] == "stall":
+        ent["stalls"].append(now)
+        ent["lastStall"] = rec
+
+
+def live_active(live, now=None, within=LIVE_ACTIVE_S):
+    """True while any player posted telemetry within `within` s."""
+    now = time.time() if now is None else now
+    return any(now - e["seen"] <= within for e in live["clients"].values())
+
+
+_LIVE_SAMPLE_FIELDS = ("ahead", "rate", "pos", "paused", "seeked", "srcKind", "probeMs",
+                       "readyState", "playbackRate", "droppedFrames", "totalFrames",
+                       "rtt", "downlink", "effectiveType", "sinceLastMs")
+
+
+def live_snapshot(live, now=None, ttl=LIVE_CLIENT_TTL_S, window=LIVE_STALL_WINDOW_S):
+    """The /live.json body. Expires idle clients and old stalls as a side effect."""
+    now = time.time() if now is None else now
+    clients = []
+    for key, ent in list(live["clients"].items()):
+        if now - ent["seen"] > ttl:
+            del live["clients"][key]
+            continue
+        st = ent["stalls"]
+        while st and now - st[0] > window:
+            st.popleft()
+        last = ent["last"] or {}
+        ls = ent["lastStall"] or {}
+        row = {"key": key,
+               "user": last.get("user") or ls.get("user", ""),
+               "deviceId": last.get("deviceId") or ls.get("deviceId", ""),
+               "ip": last.get("ip") or ls.get("ip", ""),
+               "item": last.get("item") or ls.get("item", ""),
+               "ageS": round(now - last["sv_ts"], 1) if last.get("sv_ts") is not None else None,
+               "stalls": len(st)}
+        for k in _LIVE_SAMPLE_FIELDS:
+            if k in last:
+                row[k] = last[k]
+        if ls:
+            row["lastStall"] = {"ageS": round(now - ls.get("sv_ts", now), 1),
+                                "hint": ls.get("hint"), "aheadAtStall": ls.get("aheadAtStall"),
+                                "ingestRate": ls.get("ingestRate"),
+                                "durationMs": ls.get("durationMs"),
+                                "recovered": ls.get("recovered")}
+        clients.append(row)
+    clients.sort(key=lambda r: (r["user"], r["key"]))
+    peers = {}
+    for ip, p in live.get("peers", {}).items():
+        q = dict(p)
+        q["ageS"] = round(now - q.pop("ts", now), 1)
+        peers[ip] = q
+    return {"now": int(now), "clients": clients, "peers": peers}
 
 
 def parse_proof_name(name):
@@ -236,11 +336,55 @@ def net_deltas(prev, cur, dt_s, floor_bytes=NET_FLOOR_BYTES):
     return recs
 
 
-async def net_sample_once(state, run_status, path, now=None):
+def parse_ts_peers(text):
+    """`tailscale status --json` -> {hostname: {ips, tx, rx, direct, curAddr, relay,
+    online, active}}. CurAddr non-empty = a direct WireGuard path is in use; empty while
+    Active = traffic is riding the DERP relay named in Relay."""
+    peers = json.loads(text).get("Peer") or {}
+    out = {}
+    for p in peers.values():
+        name = str(p.get("HostName") or "?")
+        cur = str(p.get("CurAddr") or "")
+        out[name] = {"ips": [str(x) for x in (p.get("TailscaleIPs") or [])],
+                     "tx": int(p.get("TxBytes") or 0), "rx": int(p.get("RxBytes") or 0),
+                     "direct": bool(cur), "curAddr": cur,
+                     "relay": str(p.get("Relay") or ""),
+                     "online": bool(p.get("Online")), "active": bool(p.get("Active"))}
+    return out
+
+
+def peer_rates(prev, cur, dt_s, now):
+    """Per-tailnet-IP delivery view for /live.json: {ip: {host, txBps, rxBps, direct,
+    curAddr, relay, online, active, ts}}. Unlike net_deltas there is no byte floor —
+    every peer with a baseline is listed, zero rates included, because the dashboard
+    wants the PATH (direct vs relay) even while nothing is flowing. A counter that went
+    backwards (tailscaled restart) skips this pass."""
+    out = {}
+    if dt_s <= 0:
+        return out
+    for name, p in cur.items():
+        q = prev.get(name)
+        if q is None:
+            continue
+        dtx, drx = p["tx"] - q["tx"], p["rx"] - q["rx"]
+        if dtx < 0 or drx < 0:
+            continue
+        row = {"host": name[:64], "txBps": round(dtx / dt_s, 1), "rxBps": round(drx / dt_s, 1),
+               "direct": p["direct"], "curAddr": p["curAddr"], "relay": p["relay"],
+               "online": p["online"], "active": p["active"], "ts": now}
+        for ip in p["ips"]:
+            out[ip] = row
+    return out
+
+
+async def net_sample_once(state, run_status, path, now=None, live=None):
     """One sampler pass: snapshot counters via run_status (injected for tests), emit
-    deltas against the baseline in `state`, roll the baseline. Returns rows written."""
+    deltas against the baseline in `state`, roll the baseline. Returns rows written.
+    Given `live` (the /live.json state) it also refreshes live["peers"] — per-tailnet-IP
+    rates + path for the dashboard decoration."""
     now = time.time() if now is None else now
-    cur = parse_ts_status(await run_status())
+    text = await run_status()
+    cur = parse_ts_status(text)
     prev, prev_t = state.get("prev"), state.get("prev_t", 0.0)
     written = 0
     if prev is not None and now - prev_t <= NET_BASELINE_MAX_S:
@@ -248,6 +392,12 @@ async def net_sample_once(state, run_status, path, now=None):
             rec["sv_ts"] = int(now)
             append_telemetry(path, rec)
             written += 1
+    if live is not None:
+        peers = parse_ts_peers(text)
+        prev_peers = state.get("prev_peers")
+        if prev_peers is not None and now - prev_t <= NET_BASELINE_MAX_S:
+            live["peers"] = peer_rates(prev_peers, peers, now - prev_t, now)
+        state["prev_peers"] = peers
     state["prev"], state["prev_t"] = cur, now
     return written
 
@@ -588,6 +738,8 @@ async def telemetry_post(request):
     # tailnet IP in X-Forwarded-For (same trust as Jellyfin's KnownProxies setup).
     rec["ip"] = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For")
                                         or request.remote or ""))[:64]
+    live_note(request.app["live"], rec, now)   # before the file write: the view must not
+                                               # depend on the sink being writable
     try:
         append_telemetry(request.app["telemetry_path"], rec)
         state["warned"] = False
@@ -602,6 +754,77 @@ async def telemetry_post(request):
                  rec.get("aheadAtStall"), rec.get("ingestRate"),
                  rec.get("durationMs"), rec.get("hint"))
     return web.Response(status=204, headers=_TEL_CORS)
+
+
+# ---- /live.json: the dashboard decoration's data ----
+
+async def dash_live_js(request):
+    return web.FileResponse(os.path.join(WEB_DIR, "dash-live.js"), headers=_OVERLAY_HEADERS)
+
+
+_LIVE_CORS = {"Access-Control-Allow-Origin": "*",
+              "Access-Control-Allow-Methods": "GET",
+              # The custom header is what makes the browser preflight; allow exactly it.
+              "Access-Control-Allow-Headers": "X-Emby-Token",
+              "Cache-Control": "no-store"}
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")
+
+
+async def jellyfin_is_admin(token):
+    """Ask Jellyfin who `token` is. True/False, or None when Jellyfin was unreachable
+    (the caller answers 503 rather than caching a verdict it does not have)."""
+    timeout = aiohttp.ClientTimeout(total=5)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.get(JELLYFIN_URL + "/Users/Me",
+                             headers={"X-Emby-Token": token}) as r:
+                if r.status != 200:      # 401 bad token, 400 API key (no user) -> not admin
+                    return False
+                data = await r.json(content_type=None)
+    except Exception:
+        return None
+    policy = (data or {}).get("Policy") or {}
+    return bool(policy.get("IsAdministrator"))
+
+
+async def check_admin_token(app, token, now=None):
+    """Cached admin verdict for a Jellyfin token (keyed by its hash, never the token)."""
+    now = time.time() if now is None else now
+    cache = app["admin_cache"]
+    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    hit = cache.get(key)
+    if hit and hit[1] > now:
+        return hit[0]
+    ok = await app["admin_check"](token)
+    if ok is not None:
+        if len(cache) >= ADMIN_CACHE_MAX:
+            cache.clear()
+        cache[key] = (ok, now + (ADMIN_CACHE_OK_S if ok else ADMIN_CACHE_BAD_S))
+    return ok
+
+
+async def live_options(request):
+    return web.Response(status=204, headers=_LIVE_CORS)
+
+
+async def live_json(request):
+    """Per-viewer delivery state for the Jellyfin dashboard decoration (dash-live.js).
+    Gated by the caller's OWN Jellyfin access token — the page sends it and we ask
+    Jellyfin /Users/Me for IsAdministrator. What this exposes (usernames, tailnet IPs,
+    buffer state) is what the dashboard already shows an admin plus what the players
+    volunteered; nobody below admin gets it."""
+    token = (request.headers.get("X-Emby-Token") or "").strip()
+    if not token or not _TOKEN_RE.match(token):
+        return web.Response(status=401, text="Jellyfin access token required",
+                            headers=_LIVE_CORS)
+    ok = await check_admin_token(request.app, token)
+    if ok is None:
+        return web.Response(status=503, text="cannot reach Jellyfin to verify the token",
+                            headers=_LIVE_CORS)
+    if not ok:
+        return web.Response(status=403, text="Jellyfin administrator required",
+                            headers=_LIVE_CORS)
+    return web.json_response(live_snapshot(request.app["live"]), headers=_LIVE_CORS)
 
 
 def _admin_state(request):
@@ -921,12 +1144,16 @@ async def _net_poll_loop(app):
     warned = False
     while True:
         await asyncio.sleep(NET_SAMPLE_S)
-        # Idle rooms: skip the subprocess entirely. The baseline goes stale while idle
-        # and net_sample_once re-baselines on resume instead of emitting a giant delta.
-        if not any(r.clients for r in app["hub"].rooms.values()):
+        # Idle: skip the subprocess entirely. The baseline goes stale while idle and
+        # net_sample_once re-baselines on resume instead of emitting a giant delta.
+        # "Busy" = a chat client connected (parties) OR fresh player telemetry (solo
+        # viewers — the dashboard wants their wire numbers too).
+        if (not any(r.clients for r in app["hub"].rooms.values())
+                and not live_active(app["live"])):
             continue
         try:
-            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
+            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"],
+                                  live=app["live"])
             warned = False
         except asyncio.CancelledError:
             raise
@@ -949,7 +1176,8 @@ async def _net_ctx(app):
 
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
-               config_on_disk_ok=True, profiles_path=None, telemetry_path=None):
+               config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
+               admin_check=None):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
@@ -957,6 +1185,11 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["telemetry_path"] = telemetry_path or TELEMETRY_PATH
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
+    # /live.json state (dicts, same reason) + the Jellyfin admin-token verifier, injectable
+    # for tests (default asks the real Jellyfin at JELLYFIN_URL).
+    app["live"] = {"clients": {}, "peers": {}}
+    app["admin_cache"] = {}
+    app["admin_check"] = admin_check or jellyfin_is_admin
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
@@ -993,6 +1226,9 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.get("/stall-telemetry.js", telemetry_js),
         web.post("/telemetry", telemetry_post),
         web.options("/telemetry", telemetry_options),
+        web.get("/dash-live.js", dash_live_js),
+        web.get("/live.json", live_json),
+        web.options("/live.json", live_options),
     ])
     return app
 

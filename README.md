@@ -43,6 +43,9 @@ Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASS
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
+| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net rows). |
+| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` | Where the server verifies Jellyfin tokens for `/live.json` (the dashboard widget). |
+| `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
 
 ## Wire it into Jellyfin
 
@@ -145,6 +148,26 @@ Each message is stamped with your local time at the moment it was sent; hover th
   following the grid's own order, so a matching emoticon (shown above "All emotes") wins.
 
 Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
+
+## Playback telemetry and the admin dashboard widget
+
+The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
+SyncPlay). It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
+the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
+`sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
+in-page HTTP round-trip probe to this server, the Jellyfin DeviceId). While anyone is
+watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
+wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+
+On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
+`dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
+buffered-ahead, ingest rate (× realtime and Mbps), wire throughput from server to viewer,
+round-trip latency, path (direct / relay / LAN), stalls in the last 10 minutes and dropped
+frames. It reads `GET /live.json`, which is gated by the **caller's own Jellyfin access
+token** (`X-Emby-Token`): the server asks Jellyfin `/Users/Me` (at
+`WATCHPARTY_JELLYFIN_URL`) and requires `IsAdministrator`. No extra secret to configure;
+non-admins get 403. Jellyfin itself never sees any of this — its progress reports carry
+position only.
 
 ## Security
 

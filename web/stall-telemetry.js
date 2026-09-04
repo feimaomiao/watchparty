@@ -68,8 +68,22 @@
     return 'none';
   }
 
+  // "Series S01E02 Title" for episodes, plain Name otherwise — from a Sessions DTO item.
+  function pad2(n) { n = Number(n); return (n < 10 ? '0' : '') + n; }
+  function itemLabel(it) {
+    if (!it) return '';
+    var name = String(it.Name || '');
+    if (it.SeriesName) {
+      var se = (it.ParentIndexNumber != null && it.IndexNumber != null)
+        ? 'S' + pad2(it.ParentIndexNumber) + 'E' + pad2(it.IndexNumber) + ' ' : '';
+      return (String(it.SeriesName) + ' ' + se + name).replace(/\s+/g, ' ').trim();
+    }
+    return name;
+  }
+
   var helpers = { bufferAhead: bufferAhead, ingestRate: ingestRate, deltaRate: deltaRate,
-                  classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind };
+                  classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
+                  itemLabel: itemLabel };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_TELEMETRY_TEST__ = helpers;
@@ -134,12 +148,70 @@
     } catch (e2) { return ''; }
   }
 
+  function deviceId() {
+    try {
+      var a = window.ApiClient;
+      if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256);
+    } catch (e) {}
+    return '';
+  }
+
+  // Item name: mediaSession metadata when the client set it, else what Jellyfin's own
+  // Sessions API says this device is playing, refreshed at most once a minute. (Every
+  // sample row 08-26..09-03 carried item:"" — Chrome never had mediaSession metadata.)
+  var itemCache = { name: '', at: 0, pending: false };
+  function refreshItem() {
+    var now = Date.now();
+    if (itemCache.pending || now - itemCache.at < 60000) return;
+    var a = window.ApiClient;
+    if (!a || typeof a.getSessions !== 'function' || typeof a.deviceId !== 'function') return;
+    itemCache.pending = true;
+    function settle(name) { itemCache.pending = false; itemCache.at = Date.now(); itemCache.name = name; }
+    try {
+      var dev = a.deviceId();
+      a.getSessions({ DeviceId: dev }).then(function (list) {
+        list = Array.isArray(list) ? list : [];
+        var s = null, i;
+        for (i = 0; i < list.length; i++) {
+          if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) { s = list[i]; break; }
+        }
+        if (!s) for (i = 0; i < list.length; i++) { if (list[i] && list[i].NowPlayingItem) { s = list[i]; break; } }
+        settle(s ? itemLabel(s.NowPlayingItem) : '');
+      }, function () { settle(itemCache.name); });
+    } catch (e) { settle(itemCache.name); }
+  }
   function itemTitle() {
     try {
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
-      return (md && md.title) ? String(md.title) : '';
-    } catch (e) { return ''; }
+      if (md && md.title) return String(md.title);
+    } catch (e) {}
+    return itemCache.name;
   }
+
+  // Latency probe: a tiny no-cors GET to this server's /healthz, timed in-page. It rides
+  // the same path the media does, so it is the viewer's real round trip rather than
+  // navigator.connection's coarse guess. The sample reports the min of the last three
+  // probes (the first one pays for connection setup).
+  var probeRing = [];
+  function probeLatency(cb) {
+    var t0 = Date.now(), done = false;
+    function finish() { if (!done) { done = true; cb(); } }
+    if (typeof fetch !== 'function') { finish(); return; }
+    var ctrl = null;
+    try { ctrl = (typeof AbortController === 'function') ? new AbortController() : null; } catch (e) {}
+    var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(); }, 5000);
+    try {
+      fetch(BASE + '/healthz?p=' + t0, { cache: 'no-store', mode: 'no-cors',
+                                         signal: ctrl ? ctrl.signal : undefined })
+        .then(function () {
+          clearTimeout(timer);
+          probeRing.push(Date.now() - t0);
+          if (probeRing.length > 3) probeRing.shift();
+          finish();
+        }, function () { clearTimeout(timer); finish(); });
+    } catch (e2) { clearTimeout(timer); finish(); }
+  }
+  function probeMs() { return probeRing.length ? Math.min.apply(null, probeRing) : null; }
 
   function connInfo(rec) {
     try {
@@ -153,6 +225,7 @@
 
   function baseRecord(type, v) {
     var rec = { type: type, ts: new Date().toISOString(), user: userName(),
+                deviceId: deviceId(),   // joins this row to its dashboard session card
                 item: itemTitle(), src: stripQuery(v && v.currentSrc),
                 srcKind: srcKind(v && v.currentSrc),
                 pos: v ? Math.round(v.currentTime * 10) / 10 : 0 };
@@ -232,7 +305,12 @@
       var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality();
       if (q) { rec.droppedFrames = q.droppedVideoFrames; rec.totalFrames = q.totalVideoFrames; }
     } catch (e) {}
-    postSample(rec);
+    // The buffer numbers above are already frozen; the probe just delays the POST ≤5 s.
+    probeLatency(function () {
+      var pm = probeMs();
+      if (pm !== null) rec.probeMs = pm;
+      postSample(rec);
+    });
   }
 
   function tick() {
@@ -243,6 +321,7 @@
       cur.lastSample = null; cur.seekSinceSample = false;
       if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
     }
+    if (v) refreshItem();                         // throttled inside (1/min)
     maybeSample(v);
     if (!v || v.paused || cur.stall) return;      // ring samples only while playing normally —
                                                   // a stall must not pollute its own context
