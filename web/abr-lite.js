@@ -140,7 +140,9 @@
               lastWait: -1e9, switching: false, recommended: null, hold: null, appliedAtStart: false, v: null };
 
   function currentBps() { try { return pm.getMaxStreamingBitrate() || 0; } catch (e) { return 0; } }
-  function sourceBps() { try { var ms = pm.currentMediaSource(); return (ms && ms.Bitrate) || 0; } catch (e) { return 0; } }
+  // playbackManager.currentMediaSource(player) THROWS without the player argument ("player cannot be null") —
+  // the first real-client run read the source as unknown and upgraded to 20 Mbps instead of the original ceiling.
+  function sourceBps() { try { var ms = pm.currentMediaSource(pm.getCurrentPlayer()); return (ms && ms.Bitrate) || 0; } catch (e) { return 0; } }
   function isAuto() { try { return !!pm.enableAutomaticBitrateDetection(); } catch (e) { return false; } }
   function tpSince(sec) { var t = nowS() - sec, out = []; for (var i = 0; i < cur.tp.length; i++) if (cur.tp[i].t >= t) out.push(cur.tp[i].bps); return out; }
   function contentRate() { var fr = cur.frags.slice(-10), by = 0, du = 0; for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; } return du > 0 ? by * 8 / du : null; }
