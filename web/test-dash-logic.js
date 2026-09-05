@@ -127,5 +127,15 @@ eq('cell: idle row', [cells[2].playing, cells[2].buffer, cells[2].ingest, cells[
   ['idle', '–', '–', '–', 'not a tailnet peer · 10.0.0.5']);
 eq('cell: playing without telemetry says so', d.rowCells(d.joinRows([sessA], { clients: [], peers: {} })[0]).buffer, 'no telemetry');
 
+
+// abrLabel — the Quality (auto) cell
+eq('abr: step-down', d.abrLabel({ action: 'down', toKbps: 1500, reason: 'thin', pipeKbps: 1980, ageS: 180 }),
+  '↓ 1.5 Mbps · thin · pipe 2.0 Mbps · 3m00s ago');
+eq('abr: recommendation pending', d.abrLabel({ action: 'recommend', toKbps: 120000, ageS: 5 }), '→ 120.0 Mbps recommended · 5 s ago');
+eq('abr: upgrade applied', d.abrLabel({ action: 'up', toKbps: 3000, reason: 'up-paused', ageS: 60 }), '↑ 3.0 Mbps · up-paused · 1m00s ago');
+eq('abr: none', d.abrLabel(null), '–');
+eq('cells: quality from client abr', d.rowCells({ session: { DeviceName: 'x' }, client: { abr: { action: 'down', toKbps: 720, reason: 'tte' } } }).quality.indexOf('↓ 720 kbps · tte'), 0);
+eq('cells: quality dash without abr', d.rowCells({ session: { DeviceName: 'x' }, client: {} }).quality, '–');
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all dash-live helper tests passed');

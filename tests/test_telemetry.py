@@ -268,3 +268,28 @@ def test_parse_proof_name_extracts_port_and_token():
     assert srv.parse_proof_name("sameuserproof-abc-x") is None
     assert srv.parse_proof_name("sameuserproof-60764-") is None
     assert srv.parse_proof_name("otherfile-60764-tok") is None
+
+
+# ---- abr-lite records (web/abr-lite.js) ----
+
+ABR = {"type": "abr", "action": "down", "reason": "thin", "ts": "2026-09-05T10:20:50Z",
+       "user": "bob", "deviceId": "dev-x", "item": "The Mentalist S05E08",
+       "fromKbps": 120000, "toKbps": 1500, "pipeKbps": 1976, "contentKbps": 1812,
+       "headroom": 1.09, "tte": None, "ahead": 9, "pos": 29, "syncplay": False, "restoreAuto": False}
+
+
+def test_sanitize_accepts_abr_record_with_kbps_fields():
+    rec, err = sanitize_telemetry(dict(ABR))
+    assert err is None
+    assert rec["type"] == "abr" and rec["action"] == "down" and rec["reason"] == "thin"
+    assert rec["fromKbps"] == 120000 and rec["toKbps"] == 1500 and rec["pipeKbps"] == 1976
+    assert rec["headroom"] == 1.09 and rec["syncplay"] is False and rec["restoreAuto"] is False
+    assert "tte" not in rec   # None is dropped, not stored
+
+
+def test_sanitize_caps_abr_strings_and_keeps_120mbps_inside_bounds():
+    rec, _ = sanitize_telemetry(dict(ABR, action="x" * 50, reason="y" * 50))
+    assert len(rec["action"]) == 12 and len(rec["reason"]) == 16
+    # 120 Mbps as bps (1.2e8) would be dropped by the 1e7 bound; the client sends kbps for that reason
+    rec2, _ = sanitize_telemetry(dict(ABR, fromKbps=120000000))
+    assert "fromKbps" not in rec2

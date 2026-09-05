@@ -136,18 +136,22 @@ def reply_wire(room, mid):
 # Telemetry field contract. Anything not listed here is dropped; every string is
 # ctrl-stripped and truncated; every number is clamped. The client is untrusted by
 # construction (the endpoint is as soft-access as the chat WS).
-_TEL_TYPES = {"stall", "error", "sample"}   # "net" is server-generated, never accepted here
+_TEL_TYPES = {"stall", "error", "sample", "abr"}   # "net" is server-generated, never accepted here
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
             # between a telemetry row and a dashboard session card.
-            "deviceId": 256}
+            "deviceId": 256,
+            # abr-lite (web/abr-lite.js): what the client-side bitrate controller did and why
+            "action": 12, "reason": 16}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
             "droppedFrames", "totalFrames",
-            "probeMs"}   # client-measured HTTP round trip to this server (min of last 3)
-_TEL_BOOL = ("recovered", "paused", "seeked")
+            "probeMs",   # client-measured HTTP round trip to this server (min of last 3)
+            # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
+            "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags"}
+_TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto")
 
 
 def sanitize_telemetry(data):
@@ -215,12 +219,12 @@ def live_key(rec):
 def live_note(live, rec, now=None):
     """Fold one accepted telemetry record into the live view."""
     now = time.time() if now is None else now
-    if rec.get("type") not in ("sample", "stall", "error"):
+    if rec.get("type") not in ("sample", "stall", "error", "abr"):
         return
     key = live_key(rec)
     ent = live["clients"].get(key)
     if ent is None:
-        ent = {"last": None, "lastStall": None, "stalls": deque(), "seen": now}
+        ent = {"last": None, "lastStall": None, "stalls": deque(), "seen": now, "abr": None}
         live["clients"][key] = ent
     ent["seen"] = now
     if rec["type"] == "sample":
@@ -228,6 +232,8 @@ def live_note(live, rec, now=None):
     elif rec["type"] == "stall":
         ent["stalls"].append(now)
         ent["lastStall"] = rec
+    elif rec["type"] == "abr" and rec.get("action") in ("down", "up", "recommend"):
+        ent["abr"] = rec          # the widget shows the latest quality decision per viewer
 
 
 def live_active(live, now=None, within=LIVE_ACTIVE_S):
@@ -264,6 +270,11 @@ def live_snapshot(live, now=None, ttl=LIVE_CLIENT_TTL_S, window=LIVE_STALL_WINDO
         for k in _LIVE_SAMPLE_FIELDS:
             if k in last:
                 row[k] = last[k]
+        ab = ent.get("abr")
+        if ab:
+            row["abr"] = {"ageS": round(now - ab.get("sv_ts", now), 1), "action": ab.get("action"),
+                          "reason": ab.get("reason"), "fromKbps": ab.get("fromKbps"),
+                          "toKbps": ab.get("toKbps"), "pipeKbps": ab.get("pipeKbps")}
         if ls:
             row["lastStall"] = {"ageS": round(now - ls.get("sv_ts", now), 1),
                                 "hint": ls.get("hint"), "aheadAtStall": ls.get("aheadAtStall"),
@@ -748,6 +759,10 @@ async def telemetry_post(request):
             log.warning("cannot write telemetry to %s (%s); events are being dropped",
                         request.app["telemetry_path"], e)
             state["warned"] = True
+    if rec["type"] == "abr":
+        log.info("telemetry abr user=%s item=%s action=%s reason=%s %s->%s kbps pipe=%s ahead=%s",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
+                 rec.get("fromKbps"), rec.get("toKbps"), rec.get("pipeKbps"), rec.get("ahead"))
     if rec["type"] == "stall":
         log.info("telemetry stall user=%s item=%s pos=%s ahead=%s rate=%s dur=%sms hint=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("pos"),
@@ -760,6 +775,10 @@ async def telemetry_post(request):
 
 async def dash_live_js(request):
     return web.FileResponse(os.path.join(WEB_DIR, "dash-live.js"), headers=_OVERLAY_HEADERS)
+
+
+async def abr_lite_js(request):
+    return web.FileResponse(os.path.join(WEB_DIR, "abr-lite.js"), headers=_OVERLAY_HEADERS)
 
 
 _LIVE_CORS = {"Access-Control-Allow-Origin": "*",
@@ -1227,6 +1246,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.post("/telemetry", telemetry_post),
         web.options("/telemetry", telemetry_options),
         web.get("/dash-live.js", dash_live_js),
+        web.get("/abr-lite.js", abr_lite_js),
         web.get("/live.json", live_json),
         web.options("/live.json", live_options),
     ])

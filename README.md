@@ -169,6 +169,25 @@ token** (`X-Emby-Token`): the server asks Jellyfin `/Users/Me` (at
 non-admins get 403. Jellyfin itself never sees any of this — its progress reports carry
 position only.
 
+The loader also starts `abr-lite.js` on every page: adaptive bitrate for the web player, built on
+the deep-buffer patch. Jellyfin serves a single-variant HLS playlist, so the module measures the
+pipe itself (per-fragment wire throughput from hls.js) against the REAL content rate of the
+fragments received, and steps the quality DOWN through jellyfin-web's own quality-change path
+(`playbackManager.setMaxStreamingBitrate`, the OSD menu's call — persists, restarts at the current
+position) only when a stall is coming anyway: projected time-to-empty < 90 s, a bank still < 30 s
+after 40 s with < 1.3× headroom, or an actual starvation. After a step-down it pauses until the new
+stream has banked two fragments (never in SyncPlay — a pause there pauses the group;
+`window.__wpSyncGroup` from the overlay says so). Upgrades are only *recommended* (bank deep, p25
+pipe ≥ 2× target for 90 s) and *applied* while paused, on a seek outside the bank, or at the start
+of the next item — never mid-play, since every switch flushes the whole bank. The quality the
+viewer had before the first step-down is remembered in localStorage `wp_abr` and is the ceiling for
+upgrades (Auto is restored if that is what they had). Needs `window.__jfPM`, exposed by
+ops's `bin/jellyfin-web-buffer-patch.sh` (v3); without it the module is inert. Every
+decision posts a `type: "abr"` telemetry record (`action` down/up/recommend/hold, kbps fields) and
+the Delivery widget shows the latest one per viewer in its *Quality (auto)* column. Rules were
+measured first in ops's `scripts/rescued/jellyfin-hls-harness` (LOG 2026-09-05), and the
+shipped module was re-validated there against a playbackManager shim.
+
 ## Security
 
 The server trusts the username supplied at join time; no Jellyfin token reaches it. This is a soft / client-driven access model — there is no server-side authentication of chat participants.

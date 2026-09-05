@@ -245,3 +245,30 @@ def test_live_view_survives_unwritable_sink():
                 assert len((await r.json())["clients"]) == 1   # ...but the dashboard still sees it
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- abr-lite decisions in the live view ----
+
+ABR_DOWN = {"type": "abr", "action": "down", "reason": "tte", "user": "alice",
+            "deviceId": "dev-laptop", "fromKbps": 120000, "toKbps": 720, "pipeKbps": 995}
+
+
+def test_live_note_folds_abr_decisions_and_snapshot_exposes_them():
+    live = {"clients": {}, "peers": {}}
+    s, _ = sanitize_telemetry(dict(SAMPLE)); s["sv_ts"] = 1000
+    live_note(live, s, now=1000)
+    a, _ = sanitize_telemetry(dict(ABR_DOWN)); a["sv_ts"] = 1010
+    live_note(live, a, now=1010)
+    snap = live_snapshot(live, now=1015)
+    row = snap["clients"][0]
+    assert row["abr"] == {"ageS": 5.0, "action": "down", "reason": "tte", "fromKbps": 120000,
+                          "toKbps": 720, "pipeKbps": 995}
+    assert row["ahead"] == 308.21   # the sample row is untouched by the abr fold
+
+
+def test_live_note_ignores_abr_hold_records_for_the_widget():
+    live = {"clients": {}, "peers": {}}
+    h, _ = sanitize_telemetry({"type": "abr", "action": "hold", "deviceId": "d1", "holdS": 11.2}); h["sv_ts"] = 5
+    live_note(live, h, now=5)
+    assert live["clients"]["d:d1"]["abr"] is None
+    assert "abr" not in live_snapshot(live, now=6)["clients"][0]

@@ -1,0 +1,64 @@
+// Pure-helper tests for abr-lite.js. Run: node web/test-abr-logic.js
+'use strict';
+const a = require('./abr-lite.js');
+let failures = 0;
+function eq(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else console.log(`ok  ${name}`);
+}
+const L = a.LADDER, P = a.P;
+function ranges(pairs) { return { length: pairs.length, start: (i) => pairs[i][0], end: (i) => pairs[i][1] }; }
+
+// step-down target: highest rung <= 0.8x pipe, below the current ceiling, never under the floor
+eq('down: 2 Mbps pipe from 120M -> 1.5M', a.stepDownTarget(L, 2e6, 0.8, 120e6, 420e3), 1.5e6);
+eq('down: 1 Mbps pipe -> 720k', a.stepDownTarget(L, 1e6, 0.8, 120e6, 420e3), 720e3);
+eq('down: pipe below floor -> floor', a.stepDownTarget(L, 300e3, 0.8, 1.5e6, 420e3), 420e3);
+eq('down: already at floor -> null', a.stepDownTarget(L, 300e3, 0.8, 420e3, 420e3), null);
+eq('down: pipe above current ceiling -> null (would be an upgrade)', a.stepDownTarget(L, 50e6, 0.8, 1.5e6, 420e3), null);
+
+// step-up target: one jump to the highest rung <= min(cap, p25/2) above the current ceiling
+eq('up: LAN pipe from 1.5M, cap 120M -> straight back to 120M', a.stepUpTarget(L, 400e6, 2, 1.5e6, 120e6), 120e6);
+eq('up: p25 40 Mbps, source 4 Mbps -> the cap (any rung >= source is the same copy)', a.stepUpTarget(L, 40e6, 2, 1.5e6, 120e6, 4e6), 120e6);
+eq('up: p25 12 Mbps (lim 6M) >= source 4M -> cap', a.stepUpTarget(L, 12e6, 2, 1.5e6, 120e6, 4e6), 120e6);
+eq('up: p25 6 Mbps (lim 3M) < source 4M -> 3M transcode rung', a.stepUpTarget(L, 6e6, 2, 1.5e6, 120e6, 4e6), 3e6);
+eq('up: 6 Mbps p25, cap 120M -> 3M', a.stepUpTarget(L, 6e6, 2, 1.5e6, 120e6), 3e6);
+eq('up: cap 3M with huge pipe -> cap', a.stepUpTarget(L, 400e6, 2, 1.5e6, 3e6), 3e6);
+eq('up: p25 too small -> null', a.stepUpTarget(L, 3.5e6, 2, 1.5e6, 120e6), null);
+eq('up: at cap -> null', a.stepUpTarget(L, 400e6, 2, 120e6, 120e6), null);
+
+// decide(): the measured rule set
+const base = { ahead: 300, tp: 50e6, cr: 2e6, drain: 0, sinceSwitch: 1e9, sinceStart: 500, waitedRecently: false,
+               currentBps: 120e6, capBps: 120e6, paused: false, downCount: 0, upSamples: [] };
+eq('deep bank, fast pipe -> nothing', a.decide(base), null);
+eq('thin bank, headroom 1.09 after settle -> down (thin)',
+  a.decide({ ...base, ahead: 9, tp: 1.98e6, cr: 1.81e6 }).reason, 'thin');
+eq('thin bank but not settled -> nothing', a.decide({ ...base, ahead: 9, tp: 1.98e6, cr: 1.81e6, sinceStart: 20 }), null);
+eq('thin bank, headroom 1.5 -> nothing (bank will build)', a.decide({ ...base, ahead: 9, tp: 3e6, cr: 2e6 }), null);
+eq('doomed: 57 s left draining 0.66/s, pipe 0.5x -> down (tte) to 720k',
+  (() => { const d = a.decide({ ...base, ahead: 57, tp: 1e6, cr: 2e6, drain: 0.66 }); return [d.reason, d.targetBps]; })(), ['tte', 720e3]);
+eq('draining but bank still 300 s (tte 450) -> nothing', a.decide({ ...base, ahead: 300, tp: 1e6, cr: 2e6, drain: 0.66 }), null);
+eq('starving: 3 s ahead + waited + pipe < rate -> down (starving)',
+  a.decide({ ...base, ahead: 3, tp: 1.5e6, cr: 2e6, waitedRecently: true, sinceStart: 5 }).reason, 'starving');
+eq('down cooldown blocks', a.decide({ ...base, ahead: 9, tp: 1.98e6, cr: 1.81e6, sinceSwitch: 30 }), null);
+eq('per-session down budget blocks', a.decide({ ...base, ahead: 9, tp: 1.98e6, cr: 1.81e6, downCount: 4 }), null);
+eq('paused never steps down', a.decide({ ...base, ahead: 3, tp: 1e6, cr: 2e6, paused: true, waitedRecently: true }), null);
+eq('no pipe measurement yet -> nothing', a.decide({ ...base, ahead: 3, tp: null, cr: 2e6, waitedRecently: true }), null);
+// recommend (never 'up' directly — applying is the browser half's job)
+const upBase = { ...base, currentBps: 1.5e6, capBps: 120e6, ahead: 300, upSamples: [40e6, 45e6, 50e6, 60e6], sourceBps: 4e6 };
+eq('deep bank + fast pipe below cap -> recommend cap', (() => { const d = a.decide(upBase); return [d.action, d.targetBps]; })(), ['recommend', 120e6]);
+eq('recommend respects up cooldown', a.decide({ ...upBase, sinceSwitch: 100 }), null);
+eq('recommend needs a deep bank', a.decide({ ...upBase, ahead: 100 }), null);
+eq('recommend needs >= 3 samples', a.decide({ ...upBase, upSamples: [50e6, 60e6] }), null);
+eq('recommend one jump: p25 6 Mbps -> 3M', a.decide({ ...upBase, upSamples: [6e6, 6.5e6, 7e6, 9e6] }).targetBps, 3e6);
+eq('recommend without a known source bitrate: p25 40M -> 20M rung', a.decide({ ...upBase, sourceBps: 0 }).targetBps, 20e6);
+eq('at cap -> nothing', a.decide({ ...upBase, currentBps: 120e6 }), null);
+
+// buffered helpers
+eq('inBuffered: inside', a.inBuffered(ranges([[0, 30]]), 10), true);
+eq('inBuffered: outside', a.inBuffered(ranges([[0, 30]]), 31), false);
+eq('bufferAhead: 20 s', a.bufferAhead(ranges([[0, 30]]), 10), 20);
+eq('fmtMbps', [a.fmtMbps(120e6), a.fmtMbps(1.5e6), a.fmtMbps(720e3)], ['120 Mbps', '1.5 Mbps', '0.72 Mbps']);
+
+if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
+console.log('all abr-lite logic tests passed');

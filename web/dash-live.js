@@ -158,11 +158,25 @@
     var dropped = (c && c.droppedFrames != null)
       ? c.droppedFrames + (c.totalFrames ? ' / ' + c.totalFrames : '') : '–';
     var age = (c && c.ageS != null) ? fmtSecs(c.ageS) + ' ago' : '–';
+    var quality = '–';
+    if (c && c.abr) quality = abrLabel(c.abr);
     return { device: (s.DeviceName || '?') + (s.Client ? ' · ' + s.Client : ''),
              user: s.UserName || '', playing: playing,
              method: r.method ? r.method + (r.bitrate ? ' · ' + fmtMbps(r.bitrate) : '') : '–',
              buffer: buffer, ingest: ingest, wire: wire, rtt: rtt, path: path,
-             stalls: stalls, dropped: dropped, age: age };
+             stalls: stalls, dropped: dropped, age: age, quality: quality };
+  }
+  // abr-lite's latest decision for this viewer: "↓ 1.5 Mbps · thin · 3m ago" / "↑ 120 Mbps · up-paused …"
+  // / "→ 3 Mbps recommended …" (recommended = pending until a pause / out-of-bank seek / next item).
+  function abrLabel(ab) {
+    if (!ab || !ab.action) return '–';
+    var to = ab.toKbps != null ? fmtMbps(ab.toKbps * 1000) : '?';
+    var arrow = ab.action === 'down' ? '↓ ' : ab.action === 'up' ? '↑ ' : '→ ';
+    var s = arrow + to + (ab.action === 'recommend' ? ' recommended' : '');
+    if (ab.reason) s += ' · ' + ab.reason;
+    if (ab.pipeKbps != null) s += ' · pipe ' + fmtMbps(ab.pipeKbps * 1000);
+    if (ab.ageS != null) s += ' · ' + fmtSecs(ab.ageS) + ' ago';
+    return s;
   }
   function isDashboardRoute(hash) {
     var h = (hash == null) ? String(location.hash || '') : String(hash);
@@ -172,7 +186,8 @@
   var helpers = { fmtSecs: fmtSecs, fmtMbps: fmtMbps, fmtMs: fmtMs, fmtRate: fmtRate,
                   pathLabel: pathLabel, methodLabel: methodLabel, streamBitrate: streamBitrate,
                   itemLabel: itemLabel, findClient: findClient, rowStatus: rowStatus,
-                  joinRows: joinRows, rowCells: rowCells, isDashboardRoute: isDashboardRoute };
+                  joinRows: joinRows, rowCells: rowCells, isDashboardRoute: isDashboardRoute,
+                  abrLabel: abrLabel };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -183,6 +198,7 @@
 
   var POLL_MS = 5000, ROOT_ID = 'wp-dash-live';
   var COLS = [['device', 'Device'], ['user', 'User'], ['playing', 'Playing'], ['method', 'Method'],
+              ['quality', 'Quality (auto)'],
               ['buffer', 'Buffered ahead'], ['ingest', 'Ingest'], ['wire', 'Wire, server to viewer'],
               ['rtt', 'Round trip'], ['path', 'Path'], ['stalls', 'Stalls, 10 min'],
               ['dropped', 'Dropped frames'], ['age', 'Sample']];

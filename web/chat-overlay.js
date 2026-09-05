@@ -1451,6 +1451,7 @@
     state.typingActive = false;
     if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
     state.groupId = null;
+    window.__wpSyncGroup = null;
     if (state.ws) {
       try {
         state.ws.onopen = state.ws.onmessage = state.ws.onerror = state.ws.onclose = null;
@@ -1475,6 +1476,7 @@
           if (gid !== state.groupId) {
             disconnect();
             state.groupId = gid;
+            window.__wpSyncGroup = gid;
             connect();
           }
           hookVideo();   // after groupId is set: it bails without one, and on the first tick
@@ -1557,6 +1559,17 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  // ABR-lite rides the same injection too: it needs the playbackManager handle that the
+  // jellyfin-web chunk patch exposes (window.__jfPM) and stays inert without it — see abr-lite.js.
+  function ensureAbr() {
+    if (window.__wpAbrLoaded) return;
+    window.__wpAbrLoaded = true;
+    var s = document.createElement('script');
+    s.src = ASSET_BASE + '/abr-lite.js';
+    s.async = true;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
   // telemetry the players post). Fetched only once the SPA is on the dashboard route —
   // every other page, every non-admin viewer, never loads it. Own lifecycle in
@@ -1586,6 +1599,7 @@
     state.recentEmotes = loadRecent();
     ensureStyles();
     ensureTelemetry();
+    ensureAbr();
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
