@@ -65,7 +65,7 @@ body.wp-open .wp-panel { transform: translateX(0); }
 .wp-close:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
 .wp-popbtn {
   background: none; border: 0; color: var(--wp-faint); font-size: 15px; line-height: 1;
-  cursor: pointer; padding: 3px 5px; border-radius: 6px; transition: color .12s, background .12s;
+  cursor: pointer; padding: 3px 5px; margin: 0 -4px 0 -5px; border-radius: 6px; transition: color .12s, background .12s;
 }
 .wp-popbtn:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
 

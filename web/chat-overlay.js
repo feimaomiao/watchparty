@@ -907,9 +907,10 @@
     var p = document.createElement('div');
     p.className = 'wp-panel';
     p.innerHTML =
-      '<div class="wp-head"><span class="wp-title">Watch Party</span>' +
-      '<span class="wp-status" data-wp="status"></span>' +
+      '<div class="wp-head">' +
       '<button type="button" class="wp-popbtn" data-wp="popout" title="Pop out chat" aria-label="Pop out chat">⧉</button>' +
+      '<span class="wp-title">Watch Party</span>' +
+      '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
