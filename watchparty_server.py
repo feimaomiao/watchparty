@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
 import asyncio, base64, hashlib, hmac, json, logging, os, re, time
+import glob as globmod
 from collections import deque
 
 import aiohttp
@@ -39,8 +40,15 @@ TAILSCALE_BIN = os.environ.get("WATCHPARTY_TAILSCALE_BIN",
 # GUI and prints "The Tailscale GUI failed to start" to STDOUT). The GUI publishes its
 # LocalAPI as 127.0.0.1:<port> + basic-auth token in this "sameuserproof" file instead —
 # re-globbed every pass because the GUI rewrites it (new port+token) on restart.
-TS_PROOF_GLOB = os.path.expanduser(
+TS_PROOF_GLOB = os.environ.get("WATCHPARTY_TS_PROOF_GLOB") or os.path.expanduser(
     "~/Library/Group Containers/*.io.tailscale.ipn.macos/sameuserproof-*")
+# Where that LocalAPI is reachable FROM THIS PROCESS: loopback natively; from a container
+# on the Mac, the host alias (OrbStack/Docker Desktop: host.docker.internal).
+TS_LOCALAPI_HOST = os.environ.get("WATCHPARTY_TS_LOCALAPI_HOST", "127.0.0.1")
+# "off" skips the sampler entirely (no tailscale reachable, e.g. a container without the
+# proof mounted); left on, an unreachable tailscale just warns once and emits no net rows.
+NET_SAMPLER = os.environ.get("WATCHPARTY_NET_SAMPLER", "on").strip().lower() \
+    not in ("0", "off", "false", "no")
 NET_SAMPLE_S = 20
 NET_FLOOR_BYTES = 65536                 # <64KB moved in a window = keepalive noise, skip
 NET_BASELINE_MAX_S = NET_SAMPLE_S * 3   # older baseline (idle gap) -> re-baseline, no emit
@@ -304,13 +312,17 @@ async def _zsh_proof_path():
     zsh (not python) holds the Full Disk Access grant, and a launchd agent
     globbing ~/Library/Group Containers directly wedges on a TCC prompt. That took the
     whole server down on 08-26 (startup blocked before serving).
-    Absent zsh (Linux/Docker) or on timeout this returns None and the CLI fallback runs."""
+    Absent zsh (Linux/Docker — no TCC in there; access to a bind-mounted proof dir is
+    decided host-side) it falls back to a python glob; on timeout it returns None."""
     try:
         proc = await asyncio.create_subprocess_exec(
             "/bin/zsh", "-c", "print -l " + TS_PROOF_GLOB.replace(" ", "\\ ") + "(N)",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
-    except (OSError, asyncio.TimeoutError):
+    except OSError:
+        hits = sorted(globmod.glob(TS_PROOF_GLOB))
+        return hits[0] if hits else None
+    except asyncio.TimeoutError:
         return None
     lines = out.decode("utf-8", "replace").splitlines()
     return lines[0].strip() if lines and lines[0].strip() else None
@@ -1149,10 +1161,13 @@ async def _run_tailscale_status():
     if not target:
         raise RuntimeError("tailscale CLI failed (%s) and no LocalAPI proof" % cli_err)
     port, token = target
+    # LocalAPI refuses a non-loopback Host header (DNS-rebinding guard), so via a host
+    # alias present as localhost.
+    headers = {} if TS_LOCALAPI_HOST == "127.0.0.1" else {"Host": "localhost:%d" % port}
     timeout = aiohttp.ClientTimeout(total=10)
     async with aiohttp.ClientSession(timeout=timeout) as s:
-        async with s.get("http://127.0.0.1:%d/localapi/v0/status" % port,
-                         auth=aiohttp.BasicAuth("", token)) as r:
+        async with s.get("http://%s:%d/localapi/v0/status" % (TS_LOCALAPI_HOST, port),
+                         auth=aiohttp.BasicAuth("", token), headers=headers) as r:
             if r.status != 200:
                 raise RuntimeError("localapi status HTTP %s" % r.status)
             return await r.text()
@@ -1185,6 +1200,10 @@ async def _net_poll_loop(app):
 async def _net_ctx(app):
     """Owns the wire-truth sampler task. Every environment probe happens inside the
     task's passes — nothing TCC-touchable may run at startup (see _zsh_proof_path)."""
+    if not NET_SAMPLER:
+        log.info("net sampler off (WATCHPARTY_NET_SAMPLER); no wire-truth rows")
+        yield
+        return
     task = asyncio.create_task(_net_poll_loop(app))
     yield
     task.cancel()

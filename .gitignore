@@ -5,3 +5,8 @@ __pycache__/
 .superpowers/
 .venv/
 config.json
+.env
+data/
+profiles.json
+telemetry.jsonl*
+*.log

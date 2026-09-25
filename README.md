@@ -27,11 +27,26 @@ The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tail
 
 Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
 
-> **Prefer a host directory?** Change the volume in `docker-compose.yml` to `./config:/config`, create the directory, and set ownership before starting:
+> **Prefer a host directory?** Put `WATCHPARTY_DATA=./data` in a `.env` beside `docker-compose.yml` (no compose edit needed), create the directory, and set ownership before starting:
 > ```bash
-> mkdir config && chown 1000:1000 config
+> mkdir data && chown 1000:1000 data
 > ```
-> (The container runs as uid 1000.)
+> (The container runs as uid 1000. On Docker Desktop / OrbStack for macOS the bind mount is writable without the `chown`.)
+
+Compose-only settings (put them in `.env`): `WATCHPARTY_DATA` (state volume or host dir), `WATCHPARTY_HOST_PORT` (loopback port on the host, default `8770`), `TZ` (log timestamps, default `UTC`). Jellyfin is expected on the Docker host at `http://host.docker.internal:8096`; override with `WATCHPARTY_JELLYFIN_URL`.
+
+### Docker on macOS: the wire sampler (optional)
+
+The per-peer "wire" numbers on the dashboard widget come from the macOS Tailscale app's LocalAPI, whose port + token live only in the *filename* of `~/Library/Group Containers/<team>.io.tailscale.ipn.macos/sameuserproof-<port>-<token>` (rewritten on every Tailscale restart). The container reaches the LocalAPI at `host.docker.internal`, but it has to see that file. It is therefore **off by default** in the container. To enable it, mount the directory read-only and turn it on:
+
+```yaml
+# docker-compose.override.yml
+services:
+  watchparty:
+    volumes:
+      - "${HOME}/Library/Group Containers/<team>.io.tailscale.ipn.macos:/tailscale:ro"
+```
+and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app's data. macOS privacy (TCC) will prompt to allow your Docker runtime to access it, or deny access silently. Grant that deliberately, at the Mac, before enabling this on a headless host.
 
 ## Environment
 
@@ -44,8 +59,11 @@ Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASS
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
 | `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net rows). |
-| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` | Where the server verifies Jellyfin tokens for `/live.json` (the dashboard widget). |
+| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens for `/live.json` (the dashboard widget). |
 | `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
+| `WATCHPARTY_NET_SAMPLER` | `on` (compose: `off`) | `off` disables the wire sampler entirely. |
+| `WATCHPARTY_TS_PROOF_GLOB` | macOS Group Containers path (compose: `/tailscale/sameuserproof-*`) | Where to find Tailscale's LocalAPI `sameuserproof-<port>-<token>` file. |
+| `WATCHPARTY_TS_LOCALAPI_HOST` | `127.0.0.1` (compose: `host.docker.internal`) | Host the LocalAPI is reached at from this process. |
 
 ## Wire it into Jellyfin
 

@@ -270,6 +270,35 @@ def test_parse_proof_name_extracts_port_and_token():
     assert srv.parse_proof_name("otherfile-60764-tok") is None
 
 
+def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
+    # In the container there is no /bin/zsh; a bind-mounted proof must still be found.
+    async def no_zsh(*a, **k):
+        raise FileNotFoundError("/bin/zsh")
+    with tempfile.TemporaryDirectory() as d:
+        open(os.path.join(d, "sameuserproof-49169-tok123"), "w").close()
+        monkeypatch.setattr(srv, "TS_PROOF_GLOB", os.path.join(d, "sameuserproof-*"))
+        monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", no_zsh)
+        got = asyncio.run(srv._zsh_proof_path())
+        assert os.path.basename(got) == "sameuserproof-49169-tok123"
+        monkeypatch.setattr(srv, "TS_PROOF_GLOB", os.path.join(d, "nothing-*"))
+        assert asyncio.run(srv._zsh_proof_path()) is None
+
+
+def test_net_sampler_off_starts_no_task(monkeypatch):
+    monkeypatch.setattr(srv, "NET_SAMPLER", False)
+    started = []
+    monkeypatch.setattr(srv, "_net_poll_loop", lambda app: started.append(1))
+    async def scenario():
+        gen = srv._net_ctx({})
+        await gen.__anext__()
+        try:
+            await gen.__anext__()
+        except StopAsyncIteration:
+            pass
+    asyncio.run(scenario())
+    assert started == []
+
+
 # ---- abr-lite records (web/abr-lite.js) ----
 
 ABR = {"type": "abr", "action": "down", "reason": "thin", "ts": "2026-09-05T10:20:50Z",
