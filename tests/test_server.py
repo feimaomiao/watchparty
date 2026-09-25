@@ -197,6 +197,20 @@ def test_config_json_public_subset():
         await runner.cleanup()
     asyncio.run(scenario())
 
+def test_overlay_css_is_cors_readable():
+    async def scenario():
+        runner, wsurl = await _start(cfgmod.validate_config({})[0])
+        import urllib.request
+        base = wsurl.replace("ws://", "http://").rsplit("/ws", 1)[0]
+        loop = asyncio.get_running_loop()
+        resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/chat-overlay.css"))
+        # loaded crossorigin=anonymous so the chat popout can copy cssRules; without ACAO the
+        # tab falls back to a plain load and the popout to a second fetch of the sheet
+        assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+        assert resp.headers.get("Cache-Control") == "no-cache"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
 def test_nick_is_display_only_and_user_pinned():
     async def scenario():
         runner, url = await _start()

@@ -1397,12 +1397,21 @@
     try { d = win.document; } catch (e) { return false; }
     if (!d || !d.body) return false;
     d.title = state.instanceName || 'Watch Party';
-    if (!d.querySelector('link[data-wp-style]')) {
-      var l = d.createElement('link');
-      l.rel = 'stylesheet';
-      l.setAttribute('data-wp-style', '1');
-      l.href = BASE + '/chat-overlay.css';   // absolute: about:blank has no base to resolve against
-      d.head.appendChild(l);
+    if (!d.querySelector('[data-wp-style]')) {
+      // Copy the rules this tab already has, so the popout is styled at once and doesn't
+      // hinge on a second fetch (a server blip there left it as raw unstyled HTML). The
+      // <link> is only the fallback, for a sheet we can't read.
+      var css = ownCssText(), el;
+      if (css) {
+        el = d.createElement('style');
+        el.textContent = css;
+      } else {
+        el = d.createElement('link');
+        el.rel = 'stylesheet';
+        el.href = BASE + '/chat-overlay.css';   // absolute: about:blank has no base to resolve against
+      }
+      el.setAttribute('data-wp-style', '1');
+      d.head.appendChild(el);
     }
     d.body.className = 'wp-popout';
     d.body.appendChild(p);                   // adopts the node; its listeners come with it
@@ -1419,6 +1428,18 @@
     var inp = p.querySelector('[data-wp="input"]');
     if (inp) inp.focus();
     return true;
+  }
+  function ownCssText() {
+    try {
+      var sheets = document.styleSheets;
+      for (var i = 0; i < sheets.length; i++) {
+        if (!/chat-overlay\.css(\?|$)/.test(sheets[i].href || '')) continue;
+        var rules = sheets[i].cssRules, out = [];   // throws for a cross-origin sheet read without CORS
+        for (var j = 0; j < rules.length; j++) out.push(rules[j].cssText);
+        if (out.length) return out.join('\n');
+      }
+    } catch (e) {}
+    return '';
   }
   // Back into this tab, open or closed. Closing the popout ourselves re-fires its pagehide;
   // clearing state.popout first makes that a no-op.
@@ -1633,6 +1654,18 @@
     var l = document.createElement('link');
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
+    // CORS mode so the popout can copy these rules (cssRules of a cross-origin sheet is
+    // unreadable otherwise). If the CORS load ever fails, retry plain: the tab's own
+    // styling must never depend on it.
+    l.crossOrigin = 'anonymous';
+    l.onerror = function () {
+      if (!l.crossOrigin) return;
+      var plain = document.createElement('link');
+      plain.rel = 'stylesheet';
+      plain.setAttribute('data-wp-style', '1');
+      plain.href = BASE + '/chat-overlay.css';
+      if (l.parentNode) l.parentNode.replaceChild(plain, l);
+    };
     l.href = BASE + '/chat-overlay.css';
     (document.head || document.documentElement).appendChild(l);
   }

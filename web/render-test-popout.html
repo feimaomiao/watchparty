@@ -50,8 +50,11 @@
       check('popOutTo returns true', T.popOutTo(win) === true);
       check('panel moved into popout document', p.ownerDocument === d && p.parentNode === d.body);
       check('popout body class', d.body.classList.contains('wp-popout'));
-      check('stylesheet linked, absolute', (function () {
-        var l = d.querySelector('link[data-wp-style]');
+      // Inline copy of the tab's rules when readable; file:// sheets never are, so here
+      // this proves the fallback (absolute <link>). The inline path is checked over HTTP.
+      check('popout stylesheet present', (function () {
+        var st = d.querySelector('style[data-wp-style]'), l = d.querySelector('link[data-wp-style]');
+        if (st) return /\.wp-popout/.test(st.textContent);
         return !!l && /^(file|https?):/.test(l.href) && /chat-overlay\.css$/.test(l.href);
       })());
       check('tab dropped wp-open (video full width)', !document.body.classList.contains('wp-open'));

@@ -780,8 +780,9 @@ async def healthz(request):
 
 
 # no-cache: the browser keeps a copy but revalidates each load (304 when unchanged),
-# so overlay updates propagate without a hard reload / SW-unregister.
-_OVERLAY_HEADERS = {"Cache-Control": "no-cache"}
+# so overlay updates propagate without a hard reload / SW-unregister. ACAO: the overlay
+# loads its stylesheet in CORS mode so the chat popout can copy the rules (public files).
+_OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
 
 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
