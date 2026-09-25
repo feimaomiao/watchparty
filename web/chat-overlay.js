@@ -466,7 +466,7 @@
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
                 lastMsgMeta: null, dividerShown: false, replyTo: null,
-                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
+                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null, popout: null };
 
   function api() { return window.ApiClient; }
 
@@ -909,6 +909,7 @@
     p.innerHTML =
       '<div class="wp-head"><span class="wp-title">Watch Party</span>' +
       '<span class="wp-status" data-wp="status"></span>' +
+      '<button type="button" class="wp-popbtn" data-wp="popout" title="Pop out chat" aria-label="Pop out chat">⧉</button>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
@@ -925,7 +926,15 @@
       '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes">😀</button>' +
       '</div></form>';
     document.body.appendChild(p);
-    p.querySelector('[data-wp="close"]').addEventListener('click', toggle);
+    p.querySelector('[data-wp="close"]').addEventListener('click', function () {
+      if (state.popout) dockPanel(false); else toggle();
+    });
+    p.querySelector('[data-wp="popout"]').addEventListener('click', function () {
+      if (state.popout) { dockPanel(true); return; }
+      // Only ever from this click: popup blockers allow window.open inside a user gesture.
+      var win = window.open('', 'wp-chat', 'popup,width=380,height=720');
+      if (win) popOutTo(win);
+    });
     var form = p.querySelector('[data-wp="form"]');
     var input = p.querySelector('[data-wp="input"]');
     form.addEventListener('submit', function (e) { e.preventDefault(); sendCurrent(p); });
@@ -997,12 +1006,15 @@
       }
       if (e.key === 'Escape') { togglePicker(p); var ta = p.querySelector('[data-wp="input"]'); if (ta) ta.focus(); }
     });
-    document.addEventListener('mousedown', function (e) {
+    // Kept on the panel so popOutTo can register it on the popout's document too — a
+    // listener on this document never sees clicks made in another window.
+    p._wpDismissPicker = function (e) {
       var picker = p.querySelector('[data-wp="emotepicker"]');
       if (!picker || picker.style.display === 'none') return;
       if (picker.contains(e.target) || emotebtn.contains(e.target)) return;
       picker.style.display = 'none';
-    });
+    };
+    document.addEventListener('mousedown', p._wpDismissPicker);
     state.panel = p;
     if (state.instanceName) {
       var wpTitle = p.querySelector('.wp-title');
@@ -1255,6 +1267,8 @@
   window.__WATCHPARTY_TEST__.addMessage = addMessage;
   window.__WATCHPARTY_TEST__.addSystemLine = function (t) { return addSystemLine(state.panel, t); };
   window.__WATCHPARTY_TEST__.state = state;
+  window.__WATCHPARTY_TEST__.popOutTo = function (w) { return popOutTo(w); };
+  window.__WATCHPARTY_TEST__.dockPanel = function (o) { return dockPanel(o); };
 
   function addMessage(m, replay) {
     if (!state.panel) return;
@@ -1358,6 +1372,7 @@
   }
 
   function toggle() {
+    if (state.popout) { try { state.popout.focus(); } catch (e) {} return; }
     state.open = !state.open;
     document.body.classList.toggle('wp-open', state.open);
     if (state.open) { state.unread = 0; renderBadge();
@@ -1367,6 +1382,75 @@
       clearNewbar(state.panel);
       clearDivider();          // you've seen them; the next batch away gets a fresh marker
     }
+  }
+
+  // ---- popout: the SAME panel node moves into a same-origin popup window ----
+  // The socket, state and timers all stay in this tab and only the DOM moves, so there is no
+  // second connection (no duplicate presence) and nothing new to serve: the popup is
+  // about:blank plus our stylesheet. Popped out counts as open (no badge, no divider), and
+  // the tab drops wp-open so the video gets its full width back. Takes the window as an
+  // argument so the harness can hand it an iframe's contentWindow instead of a real popup.
+  function popOutTo(win) {
+    var p = state.panel, d;
+    if (!p || !win) return false;
+    try { d = win.document; } catch (e) { return false; }
+    if (!d || !d.body) return false;
+    d.title = state.instanceName || 'Watch Party';
+    if (!d.querySelector('link[data-wp-style]')) {
+      var l = d.createElement('link');
+      l.rel = 'stylesheet';
+      l.setAttribute('data-wp-style', '1');
+      l.href = BASE + '/chat-overlay.css';   // absolute: about:blank has no base to resolve against
+      d.head.appendChild(l);
+    }
+    d.body.className = 'wp-popout';
+    d.body.appendChild(p);                   // adopts the node; its listeners come with it
+    d.addEventListener('mousedown', p._wpDismissPicker);
+    // User closed the window (or it navigated away): bring the panel home, closed.
+    win.addEventListener('pagehide', function () { if (state.popout === win) dockPanel(false); });
+    state.popout = win;
+    setPopBtn(p, true);
+    state.open = true;
+    state.unread = 0; renderBadge();
+    document.body.classList.remove('wp-open');
+    jumpToLatest(p);                          // moving the node resets its scroll position
+    try { win.focus(); } catch (e) {}
+    var inp = p.querySelector('[data-wp="input"]');
+    if (inp) inp.focus();
+    return true;
+  }
+  // Back into this tab, open or closed. Closing the popout ourselves re-fires its pagehide;
+  // clearing state.popout first makes that a no-op.
+  function dockPanel(open) {
+    var win = state.popout;
+    if (!win) return;
+    state.popout = null;
+    var p = state.panel;
+    if (p && p.ownerDocument !== document) {
+      try {
+        p.ownerDocument.removeEventListener('mousedown', p._wpDismissPicker);
+        document.body.appendChild(p);
+      } catch (e) {
+        // The popup's document went away under us: rebuild the panel and rejoin, since
+        // `joined` replays history into the fresh panel. The next tick reconnects.
+        state.panel = null;
+        buildPanel();
+        disconnect();
+      }
+    }
+    try { if (!win.closed) win.close(); } catch (e) {}
+    setPopBtn(state.panel, false);
+    state.open = !!open;
+    document.body.classList.toggle('wp-open', state.open);
+    if (state.open) jumpToLatest(state.panel);
+    else { clearNewbar(state.panel); clearDivider(); }
+  }
+  function setPopBtn(p, out) {
+    var b = p && p.querySelector('[data-wp="popout"]');
+    if (!b) return;
+    var label = out ? 'Dock chat back into the player' : 'Pop out chat';
+    b.textContent = out ? '⇲' : '⧉';
+    b.title = label; b.setAttribute('aria-label', label);
   }
 
   // ---- self-owned floating chat button (no dependency on Jellyfin's DOM) ----
@@ -1465,6 +1549,8 @@
   // ---- main poll loop ----
   function tick() {
     ensureDashLive();   // no-op off the dashboard route or once loaded
+    // Belt and braces for a popout closed without a pagehide reaching us.
+    if (state.popout && state.popout.closed) dockPanel(false);
     currentUser().then(function (name) {
       state.user = name;
       return fetchGroups().then(function (groups) {
@@ -1484,7 +1570,8 @@
                          // that left the video unhooked until the next poll 4s later
         } else {
           removeButton();
-          if (state.open) toggle();
+          if (state.popout) dockPanel(false);
+          else if (state.open) toggle();
           disconnect();
         }
       });
@@ -1597,6 +1684,11 @@
     loadEmotes();
     setInterval(tick, POLL_MS);
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
+    // A reload of this tab kills the realm that owns the popout's handlers; don't leave a
+    // dead chat window behind.
+    window.addEventListener('pagehide', function () {
+      if (state.popout) { try { state.popout.close(); } catch (e) {} }
+    });
     tick();
   }
   window.addEventListener('DOMContentLoaded', start);

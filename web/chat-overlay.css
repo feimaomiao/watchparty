@@ -63,6 +63,18 @@ body.wp-open .wp-panel { transform: translateX(0); }
   cursor: pointer; padding: 2px 4px; border-radius: 6px; transition: color .12s, background .12s;
 }
 .wp-close:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+.wp-popbtn {
+  background: none; border: 0; color: var(--wp-faint); font-size: 15px; line-height: 1;
+  cursor: pointer; padding: 3px 5px; border-radius: 6px; transition: color .12s, background .12s;
+}
+.wp-popbtn:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+
+/* ---- popout window: the same panel, filling a window of its own ---- */
+body.wp-popout { margin: 0; background: var(--wp-bg); }
+body.wp-popout .wp-panel {
+  position: static; width: 100%; height: 100vh; transform: none; transition: none;
+  border-left: 0; box-shadow: none;
+}
 
 /* ---- message log ---- */
 .wp-msgs {
