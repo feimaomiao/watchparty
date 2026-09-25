@@ -1,6 +1,11 @@
 // Pure-helper tests for abr-lite.js. Run: node web/test-abr-logic.js
 'use strict';
 const a = require('./abr-lite.js');
+const tel = require('./stall-telemetry.js');   // carries its own bufferAhead copy
+// Each module is loaded standalone into the page, so bufferAhead is duplicated on purpose;
+// the copies must agree (same contract as the itemLabel / isDashboardRoute checks).
+[[[[0, 10], [12, 40]], 20], [[[0, 10]], 10.1], [[[5, 9]], 4.8], [[], 3]].forEach(([r, t]) =>
+  eq(`bufferAhead copies agree @${t}`, tel.bufferAhead(ranges(r), t), a.bufferAhead(ranges(r), t)));
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -58,7 +63,6 @@ eq('at cap -> nothing', a.decide({ ...upBase, currentBps: 120e6 }), null);
 eq('inBuffered: inside', a.inBuffered(ranges([[0, 30]]), 10), true);
 eq('inBuffered: outside', a.inBuffered(ranges([[0, 30]]), 31), false);
 eq('bufferAhead: 20 s', a.bufferAhead(ranges([[0, 30]]), 10), 20);
-eq('fmtMbps', [a.fmtMbps(120e6), a.fmtMbps(1.5e6), a.fmtMbps(720e3)], ['120 Mbps', '1.5 Mbps', '0.72 Mbps']);
 
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all abr-lite logic tests passed');

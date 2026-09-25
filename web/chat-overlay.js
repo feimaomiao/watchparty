@@ -451,7 +451,8 @@
   }
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
   var WS_URL = deriveWsUrl(BASE);
-  var ASSET_BASE = BASE;
+  // Within 40px of the end counts as "following along": new rows keep it pinned there.
+  function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 40; }
   var MAX_MSG_ROWS = 400;        // cap on .wp-msg rows kept in the DOM/rowsById
   var GROUP_GAP_SEC = 300;       // same author inside 5 min renders as one block
   var RECENT_CAP = 16;           // emotes remembered for the picker's "Recent" row
@@ -558,7 +559,7 @@
       // Fold into the previous row only while it is still the last thing in the log: a chat
       // message may have landed in between, and overwriting someone's message would be a bug.
       if (plan.op === 'replace' && box && pb.row && pb.row === box.lastElementChild) {
-        var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        var atBottom = nearBottom(box);
         var t = pb.row.querySelector('.wp-sys-t');
         if (t) t.textContent = sysDisplayText(line); // textContent — XSS-safe
         if (atBottom) box.scrollTop = box.scrollHeight;
@@ -640,7 +641,7 @@
   function addSystemLine(p, text) {
     var box = p && p.querySelector('[data-wp="msgs"]');
     if (!box) return null;
-    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    var atBottom = nearBottom(box);
     var row = document.createElement('div');
     row.className = 'wp-sys';
     var t = document.createElement('span');
@@ -973,7 +974,7 @@
     var newbar = p.querySelector('[data-wp="newbar"]');
     newbar.addEventListener('click', function () { jumpToLatest(p); });
     msgsBox.addEventListener('scroll', function () {
-      if (msgsBox.scrollHeight - msgsBox.scrollTop - msgsBox.clientHeight < 40) clearNewbar(p);
+      if (nearBottom(msgsBox)) clearNewbar(p);
     });
     var emotebtn = p.querySelector('[data-wp="emotebtn"]');
     emotebtn.addEventListener('click', function (e) { e.stopPropagation(); togglePicker(p); });
@@ -1258,7 +1259,7 @@
   function addMessage(m, replay) {
     if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
-    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    var atBottom = nearBottom(box);
     var dn = displayName(m.nick, m.user);
     var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0, reply: !!m.replyTo };
     var grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
@@ -1544,31 +1545,28 @@
     var l = document.createElement('link');
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
-    l.href = ASSET_BASE + '/chat-overlay.css';
+    l.href = BASE + '/chat-overlay.css';
     (document.head || document.documentElement).appendChild(l);
+  }
+
+  // Sibling modules served next to this file, each injected at most once per page (the
+  // window flag survives an overlay re-injection) and each owning its own lifecycle.
+  function loadScriptOnce(flag, file) {
+    if (window[flag]) return;
+    window[flag] = true;
+    var s = document.createElement('script');
+    s.src = BASE + '/' + file;
+    s.async = true;
+    (document.head || document.documentElement).appendChild(s);
   }
 
   // Stall telemetry rides the same injection: it hooks ANY <video> (not just SyncPlay),
   // so it lives in its own script with its own lifecycle — see stall-telemetry.js.
-  function ensureTelemetry() {
-    if (window.__wpTelLoaded) return;
-    window.__wpTelLoaded = true;
-    var s = document.createElement('script');
-    s.src = ASSET_BASE + '/stall-telemetry.js';
-    s.async = true;
-    (document.head || document.documentElement).appendChild(s);
-  }
+  function ensureTelemetry() { loadScriptOnce('__wpTelLoaded', 'stall-telemetry.js'); }
 
   // ABR-lite rides the same injection too: it needs the playbackManager handle that the
   // jellyfin-web chunk patch exposes (window.__jfPM) and stays inert without it — see abr-lite.js.
-  function ensureAbr() {
-    if (window.__wpAbrLoaded) return;
-    window.__wpAbrLoaded = true;
-    var s = document.createElement('script');
-    s.src = ASSET_BASE + '/abr-lite.js';
-    s.async = true;
-    (document.head || document.documentElement).appendChild(s);
-  }
+  function ensureAbr() { loadScriptOnce('__wpAbrLoaded', 'abr-lite.js'); }
 
   // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
   // telemetry the players post). Fetched only once the SPA is on the dashboard route —
@@ -1579,12 +1577,7 @@
     return /^#\/dashboard\/?($|[?#])/.test(h);
   }
   function ensureDashLive() {
-    if (window.__wpDashLoaded || !isDashboardRoute()) return;
-    window.__wpDashLoaded = true;
-    var s = document.createElement('script');
-    s.src = ASSET_BASE + '/dash-live.js';
-    s.async = true;
-    (document.head || document.documentElement).appendChild(s);
+    if (isDashboardRoute()) loadScriptOnce('__wpDashLoaded', 'dash-live.js');
   }
 
   // The injected loader script may run before OR after DOMContentLoaded depending on

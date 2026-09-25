@@ -227,39 +227,37 @@ There is deliberately no moderation surface — no message deletion, muting, or 
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install aiohttp pytest websockets
+.venv/bin/pip install -r requirements-dev.txt
 ```
 
-Run the Python tests (the pytest suite under `tests/` covers server logic, config, wire protocol):
+Run everything (pytest, the Node helper tests, and the headless browser harnesses; exits
+non-zero on any failure — `--no-browser` skips the harnesses):
 
 ```bash
-.venv/bin/python -m pytest tests/ -q
+./run-tests.sh
 ```
 
-Run the overlay unit tests (pure JS helpers, no browser):
+The three layers, individually:
 
-```bash
-node web/test-overlay-logic.js
-```
+- **pytest** (`tests/`, config in `pytest.ini`) — server logic, config, profiles, emotes,
+  telemetry, `/live.json`, and the WebSocket wire protocol against a real server on port 0.
+  `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs) is in
+  `tests/helpers.py`.
+- **Node** (`web/test-*-logic.js`) — the pure helpers each browser module exports under
+  `module.exports` (colors, emote parsing, reply excerpts, ABR decisions, dashboard cells).
+  Several helpers are deliberately duplicated across modules (each loads standalone into the
+  page); these tests also assert the copies agree. `node web/test-overlay-logic.js` etc.
+- **Browser harnesses** (`web/render-*.html`) — what Node can't reach: CSS layout, DOM writes
+  driven by timers, the loaders. Each sets `document.title` to `*_OK` or `*_FAIL`; the runner
+  loads them with headless Chrome (`CHROME=` overrides the binary). `--virtual-time-budget`
+  is required, not cosmetic: `render-test-playback.html` replays a ~10-second sequence of
+  `<video>` events and virtual time compresses it. `render-preview.html` also renders a
+  populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to open the
+  emote picker.
 
-The wire protocol is JSON over WebSocket. The overlay's pure helper functions (color assignment, emote parsing, reaction toggling, etc.) have Node.js tests so they can be verified without a browser.
-
-Some overlay behaviour is not reachable from Node — CSS layout, and DOM writes driven by
-timers. Those have browser harnesses under `web/`, each of which sets `document.title` to
-`*_OK` or `*_FAIL`. Run them headlessly:
-
-```bash
-for t in render-test render-test-stack render-test-picker render-test-playback \
-         render-test-emoticon render-test-reply render-test-wire render-preview; do
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
-    --no-sandbox --virtual-time-budget=15000 --dump-dom "web/$t.html" | grep -oE "<title>[A-Z_]+</title>"
-done
-```
-
-`--virtual-time-budget` is required, not cosmetic: `render-test-playback.html` replays a
-~10-second sequence of `<video>` events and virtual time compresses it. `render-preview.html`
-also renders a populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to
-open the emote picker.
+After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
+orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
+asserts the results. It is not collected by pytest.
 
 ## File layout
 
@@ -270,13 +268,22 @@ watchparty/
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
   profiles.py                   # per-user nickname/color store, persisted beside config.json
   requirements.txt
+  requirements-dev.txt          # + pytest, websockets
+  pytest.ini
+  run-tests.sh                  # every automated check (see Development)
   Dockerfile
   docker-compose.yml
   LICENSE
   web/
     chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
     chat-overlay.css            # panel + button styles
+    stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
+    abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
+    dash-live.js                # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
     test-overlay-logic.js       # Node unit tests for pure overlay helpers
+    test-telemetry-logic.js     # Node unit tests for stall-telemetry.js helpers
+    test-abr-logic.js           # Node unit tests for abr-lite.js decisions
+    test-dash-logic.js          # Node unit tests for dash-live.js cells (+ cross-module copies agree)
     render-test.html            # browser harness: emote rendering
     render-test-stack.html      # browser harness: emote stack (zero-width overlay) rendering
     render-test-picker.html     # browser harness: emote picker cell containment / aspect ratio
@@ -284,10 +291,14 @@ watchparty/
     render-test-emoticon.html   # browser harness: emoticon glyphs (render, picker, autocomplete)
     render-test-reply.html      # browser harness: reply quote block, grouping break, ping, quote-click flash
     render-test-wire.html       # browser harness: WS wire boundary (hello seeds, profile frame, reply-id send, joined resets the chip)
+    render-test-loader.html     # browser harness: the overlay really loads stall-telemetry.js on a plain page
+    render-test-dashloader.html # browser harness: dash-live.js loads only on the dashboard route
+    render-test-dash.html       # browser harness: Delivery widget mounts beside Devices and renders rows
+    render-test-telemetry.html  # browser harness: stall-telemetry.js against a fake <video>
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
-    wss_smoke.py                 # manual WebSocket smoke-test script (not run by pytest)
-    deploy_smoke.py              # manual post-deploy check against a LIVE server (not run by pytest)
+    helpers.py                  # shared test plumbing
+    deploy_smoke.py             # manual post-deploy check against a LIVE server (not run by pytest)
   docs/                         # design notes and plans
   deploy/
     macos/

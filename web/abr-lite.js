@@ -94,10 +94,9 @@
     }
     return null;
   }
-  function fmtMbps(bps) { return (bps / 1e6).toFixed(bps >= 10e6 ? 0 : bps >= 1e6 ? 1 : 2) + ' Mbps'; }
 
   var helpers = { median: median, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
-                  stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, fmtMbps: fmtMbps, P: P, LADDER: LADDER };
+                  stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, P: P, LADDER: LADDER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_ABR_TEST__ = helpers;

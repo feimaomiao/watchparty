@@ -2,10 +2,9 @@
 import asyncio, json, os, tempfile
 
 import aiohttp
-from aiohttp import web
 
-import config as cfgmod
 import watchparty_server as srv
+from helpers import default_cfg, serve
 from watchparty_server import (append_telemetry, create_app, sanitize_telemetry)
 
 
@@ -74,15 +73,9 @@ def test_append_rotates_once_at_cap(monkeypatch):
 # ---- endpoint ----
 
 async def _start(telemetry_path):
-    cfg = cfgmod.validate_config({})[0]
-    app = create_app(cfg, os.path.join(os.path.dirname(telemetry_path), "config.json"),
+    app = create_app(default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"),
                      "", telemetry_path=telemetry_path)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = runner.addresses[0][1]
-    return runner, f"http://127.0.0.1:{port}"
+    return await serve(app)
 
 
 def test_post_accepts_beacon_content_type_and_writes_row():
@@ -202,23 +195,29 @@ TS_STATUS = json.dumps({"Peer": {
 }})
 
 
-def test_parse_ts_status_maps_hostname_to_counters():
-    got = srv.parse_ts_status(TS_STATUS)
-    assert got["desktop"] == (1000000, 5000)
-    assert got["laptop"] == (200, 100)
-    assert got["idle"] == (0, 0)
+def _counters(peers):
+    return {name: (p["tx"], p["rx"]) for name, p in peers.items()}
 
 
-def test_parse_ts_status_tolerates_empty_and_missing_fields():
-    assert srv.parse_ts_status(json.dumps({})) == {}
-    got = srv.parse_ts_status(json.dumps({"Peer": {"k": {"HostName": "x"}}}))
-    assert got["x"] == (0, 0)
+def test_parse_ts_peers_maps_hostname_to_counters():
+    got = _counters(srv.parse_ts_peers(TS_STATUS))
+    assert got == {"desktop": (1000000, 5000), "laptop": (200, 100), "idle": (0, 0)}
+
+
+def test_parse_ts_peers_tolerates_empty_and_missing_fields():
+    assert srv.parse_ts_peers(json.dumps({})) == {}
+    got = srv.parse_ts_peers(json.dumps({"Peer": {"k": {"HostName": "x"}}}))
+    assert _counters(got) == {"x": (0, 0)}
+
+
+def _c(tx, rx):
+    return {"tx": tx, "rx": rx}
 
 
 def test_net_deltas_rates_floor_reset_and_baseline():
-    prev = {"desktop": (1000, 100), "laptop": (5000, 0), "reset": (9000, 0)}
-    cur = {"desktop": (2049000, 4196), "laptop": (5100, 50), "reset": (500, 0),
-           "newpeer": (777777, 0)}
+    prev = {"desktop": _c(1000, 100), "laptop": _c(5000, 0), "reset": _c(9000, 0)}
+    cur = {"desktop": _c(2049000, 4196), "laptop": _c(5100, 50), "reset": _c(500, 0),
+           "newpeer": _c(777777, 0)}
     recs = srv.net_deltas(prev, cur, 20.0, floor_bytes=65536)
     # laptop under floor; reset went backwards (tailscaled restart); newpeer no baseline
     assert [r["peer"] for r in recs] == ["desktop"]
@@ -229,7 +228,7 @@ def test_net_deltas_rates_floor_reset_and_baseline():
 
 
 def test_net_deltas_zero_dt_emits_nothing():
-    assert srv.net_deltas({"a": (0, 0)}, {"a": (10**7, 0)}, 0) == []
+    assert srv.net_deltas({"a": _c(0, 0)}, {"a": _c(10**7, 0)}, 0) == []
 
 
 def test_net_sample_once_baselines_then_emits_with_sv_ts():

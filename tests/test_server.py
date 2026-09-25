@@ -1,23 +1,24 @@
 import asyncio, json, logging, os, tempfile
 import pytest
 import websockets
-from aiohttp import web
 import config as cfgmod
-from watchparty_server import Hub, config_json, ws_handler, healthz
+from helpers import default_cfg, emote_entry, http as _http, scratch_path, serve, stub_fetcher
+from watchparty_server import (_coerce_pos, _normalize_color, create_app, refresh_emotes,
+                               toggle_reaction)
+
+
+async def _start_app(app):
+    runner, base = await serve(app)
+    return runner, base, base.replace("http://", "ws://", 1) + "/ws"
+
 
 async def _start(cfg=None, profiles=None):
-    cfg = cfg if cfg is not None else cfgmod.validate_config({})[0]
-    app = web.Application()
-    app["config"] = cfg
-    app["hub"] = Hub(cfg, profiles=profiles)
-    app.add_routes([web.get("/ws", ws_handler), web.get("/config.json", config_json),
-                    web.get("/healthz", healthz)])
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = runner.addresses[0][1]
-    return runner, f"ws://127.0.0.1:{port}/ws"
+    """Full app (create_app), no emote polling; `profiles` swaps in a caller-built store."""
+    app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
+    if profiles is not None:
+        app["profiles"] = app["hub"].profiles = profiles
+    runner, _, ws_url = await _start_app(app)
+    return runner, ws_url
 
 async def _join(ws, group, user):
     await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
@@ -95,8 +96,7 @@ def test_user_is_pinned_not_client_claimed():
         await runner.cleanup()
     asyncio.run(scenario())
 
-from watchparty_server import toggle_reaction
-REACTIONS = cfgmod.validate_config({})[0]["reactionSet"]
+REACTIONS = default_cfg()["reactionSet"]
 
 def test_toggle_reaction_add_remove_cleanup():
     r = {}
@@ -249,7 +249,6 @@ def test_pos_out_of_range_dropped():
         await runner.cleanup()
     asyncio.run(scenario())
 
-from watchparty_server import _coerce_pos
 
 def test_coerce_pos():
     assert _coerce_pos(755) == 755
@@ -302,7 +301,6 @@ def test_nick_control_cannot_change_other_users():
         await runner.cleanup()
     asyncio.run(scenario())
 
-from watchparty_server import _normalize_color
 
 def test_normalize_color():
     assert _normalize_color("#ff4d4d") == "#ff4d4d"   # bright -> unchanged
@@ -423,43 +421,11 @@ def test_nick_reset_clears_remembered():
         await runner.cleanup()
     asyncio.run(scenario())
 
-import urllib.request, urllib.error
-from watchparty_server import create_app, refresh_emotes
-
-
-def _stub_fetcher(mapping):
-    async def fetch(set_id):
-        return mapping.get(set_id, [])
-    return fetch
-
-
-def _emote_entry(name, eid):
-    return {"name": name, "id": eid, "flags": 0, "data": {"flags": 0}}
-
-
-async def _start_app(app):
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = runner.addresses[0][1]
-    return runner, "http://127.0.0.1:%d" % port, "ws://127.0.0.1:%d/ws" % port
-
-
-def _http(url, headers=None):
-    req = urllib.request.Request(url, headers=headers or {})
-    try:
-        r = urllib.request.urlopen(req)
-        return r.status, r.headers, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers, e.read().decode()
-
-
 def test_emotes_json_serves_map_and_rev():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
-                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        cfg = default_cfg()
+        app = create_app(cfg, scratch_path(), "",
+                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, http, _ = await _start_app(app)
         await refresh_emotes(app)
         loop = asyncio.get_running_loop()
@@ -477,15 +443,15 @@ def test_emotes_json_serves_map_and_rev():
 
 def test_emotes_json_returns_304_for_matching_etag():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
-                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        cfg = default_cfg()
+        app = create_app(cfg, scratch_path(), "",
+                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, http, _ = await _start_app(app)
         await refresh_emotes(app)
         loop = asyncio.get_running_loop()
         _, headers, _ = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
         status, _, _ = await loop.run_in_executor(
-            None, lambda: _http(http + "/emotes.json", {"If-None-Match": headers["ETag"]}))
+            None, lambda: _http(http + "/emotes.json", headers={"If-None-Match": headers["ETag"]}))
         assert status == 304
         await runner.cleanup()
     asyncio.run(scenario())
@@ -493,9 +459,9 @@ def test_emotes_json_returns_304_for_matching_etag():
 
 def test_joined_frame_carries_emote_rev():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
-                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        cfg = default_cfg()
+        app = create_app(cfg, scratch_path(), "",
+                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, _, ws_url = await _start_app(app)
         await refresh_emotes(app)
         async with websockets.connect(ws_url) as a:
@@ -507,18 +473,18 @@ def test_joined_frame_carries_emote_rev():
 
 def test_emote_change_broadcasts_frame_to_connected_clients():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        fetched = {"global": [_emote_entry("KEKW", "k")]}
+        cfg = default_cfg()
+        fetched = {"global": [emote_entry("KEKW", "k")]}
 
         async def fetch(set_id):
             return fetched.get(set_id, [])
 
-        app = create_app(cfg, "/tmp/wp-emotes-test.json", "", emote_fetcher=fetch)
+        app = create_app(cfg, scratch_path(), "", emote_fetcher=fetch)
         runner, _, ws_url = await _start_app(app)
         await refresh_emotes(app)
         async with websockets.connect(ws_url) as a:
             await _join(a, "G1", "Alice")
-            fetched["global"] = [_emote_entry("KEKW", "k"), _emote_entry("PogU", "p")]
+            fetched["global"] = [emote_entry("KEKW", "k"), emote_entry("PogU", "p")]
             assert await refresh_emotes(app) is True
             frame = await _recv_type(a, "emotes")
             assert frame["rev"] == 2
@@ -528,9 +494,9 @@ def test_emote_change_broadcasts_frame_to_connected_clients():
 
 def test_unchanged_refresh_broadcasts_nothing():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        app = create_app(cfg, "/tmp/wp-emotes-test.json", "",
-                         emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+        cfg = default_cfg()
+        app = create_app(cfg, scratch_path(), "",
+                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, _, ws_url = await _start_app(app)
         await refresh_emotes(app)
         async with websockets.connect(ws_url) as a:
@@ -548,9 +514,9 @@ def test_joined_rev_matches_emotes_json_rev_within_same_app():
     # rev actually agree WITHIN one app, which is the entire hinge of the live-update path.
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({})[0]
+            cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
             runner, http, ws_url = await _start_app(app)
             await refresh_emotes(app)
             loop = asyncio.get_running_loop()
@@ -571,7 +537,7 @@ def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map():
         with tempfile.TemporaryDirectory() as d:
             cfg = cfgmod.validate_config({"emoteRev": 7})[0]
             app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
             runner, http, ws_url = await _start_app(app)
             loop = asyncio.get_running_loop()
             status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
@@ -596,9 +562,9 @@ def test_invalid_disk_config_not_overwritten_by_refresh():
             invalid_raw = '{"historySize": 9999}'   # what make_app would have rejected
             with open(p, "w") as f:
                 f.write(invalid_raw)
-            cfg = cfgmod.validate_config({})[0]   # server is running with in-memory defaults
+            cfg = default_cfg()   # server is running with in-memory defaults
             app = create_app(cfg, p, "",
-                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}),
+                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
                              config_on_disk_ok=False)
             runner, http, _ = await _start_app(app)
             changed = await refresh_emotes(app)
@@ -645,7 +611,7 @@ def test_failed_refresh_computes_short_retry_delay():
             raise RuntimeError("network down")
 
         with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({})[0]
+            cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
             runner, _, _ = await _start_app(app)
             await refresh_emotes(app)
@@ -660,9 +626,9 @@ def test_successful_refresh_computes_long_poll_delay():
     async def scenario():
         from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
         with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({})[0]
+            cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=_stub_fetcher({"global": [_emote_entry("KEKW", "k")]}))
+                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
             runner, _, _ = await _start_app(app)
             await refresh_emotes(app)
             assert app["emotes"].last_error is None
@@ -705,7 +671,7 @@ def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
             raise RuntimeError("no such emote set")
 
         with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({})[0]
+            cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
             runner, _, _ = await _start_app(app)
             cache = app["emotes"]
@@ -735,7 +701,7 @@ def test_recovered_refresh_returns_to_the_long_poll_delay():
             return [{"name": "KEKW", "id": "k", "flags": 0, "data": {"flags": 0}}]
 
         with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({})[0]
+            cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=flaky)
             runner, _, _ = await _start_app(app)
             await refresh_emotes(app)

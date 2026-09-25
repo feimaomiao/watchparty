@@ -77,6 +77,11 @@ log = logging.getLogger("watchparty")
 _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
+def _clean_field(value, cap):
+    """Client-supplied display string -> ctrl chars removed, trimmed, capped ('' if absent)."""
+    return _CTRL_CHARS.sub("", str(value or "")).strip()[:cap]
+
+
 def _coerce_pos(value):
     """Client playback position (seconds) -> clamped int in [0, 360000], or None if absent/invalid."""
     if value is None:
@@ -134,7 +139,7 @@ def reply_wire(room, mid):
     mid = mid.strip()[:64]
     if not mid:
         return None
-    entry = next((e for e in room.history if e["id"] == mid), None)
+    entry = room.find(mid)
     if entry is None:
         return None
     return {"id": entry["id"], "user": entry["user"], "nick": entry.get("nick", ""),
@@ -328,27 +333,18 @@ async def _zsh_proof_path():
     return lines[0].strip() if lines and lines[0].strip() else None
 
 
-def parse_ts_status(text):
-    """`tailscale status --json` -> {hostname: (tx_bytes, rx_bytes)}. TxBytes is bytes
-    sent TO the peer from this node — for a media server, that IS delivery."""
-    peers = json.loads(text).get("Peer") or {}
-    out = {}
-    for p in peers.values():
-        name = str(p.get("HostName") or "?")
-        out[name] = (int(p.get("TxBytes") or 0), int(p.get("RxBytes") or 0))
-    return out
-
-
 def net_deltas(prev, cur, dt_s, floor_bytes=NET_FLOOR_BYTES):
-    """Per-peer byte deltas between two counter snapshots -> "net" records. Skips peers
-    with no baseline, below-floor movement, or a negative delta (tailscaled restart)."""
+    """Per-peer byte deltas between two parse_ts_peers snapshots -> "net" records. Skips
+    peers with no baseline, below-floor movement, or a negative delta (tailscaled restart).
+    tx is bytes sent TO the peer from this node — for a media server, that IS delivery."""
     recs = []
     if dt_s <= 0:
         return recs
-    for name, (tx, rx) in sorted(cur.items()):
-        if name not in prev:
+    for name, p in sorted(cur.items()):
+        q = prev.get(name)
+        if q is None:
             continue
-        dtx, drx = tx - prev[name][0], rx - prev[name][1]
+        dtx, drx = p["tx"] - q["tx"], p["rx"] - q["rx"]
         if dtx < 0 or drx < 0:
             continue
         if dtx < floor_bytes and drx < floor_bytes:
@@ -406,8 +402,7 @@ async def net_sample_once(state, run_status, path, now=None, live=None):
     Given `live` (the /live.json state) it also refreshes live["peers"] — per-tailnet-IP
     rates + path for the dashboard decoration."""
     now = time.time() if now is None else now
-    text = await run_status()
-    cur = parse_ts_status(text)
+    cur = parse_ts_peers(await run_status())
     prev, prev_t = state.get("prev"), state.get("prev_t", 0.0)
     written = 0
     if prev is not None and now - prev_t <= NET_BASELINE_MAX_S:
@@ -415,12 +410,8 @@ async def net_sample_once(state, run_status, path, now=None, live=None):
             rec["sv_ts"] = int(now)
             append_telemetry(path, rec)
             written += 1
-    if live is not None:
-        peers = parse_ts_peers(text)
-        prev_peers = state.get("prev_peers")
-        if prev_peers is not None and now - prev_t <= NET_BASELINE_MAX_S:
-            live["peers"] = peer_rates(prev_peers, peers, now - prev_t, now)
-        state["prev_peers"] = peers
+        if live is not None:
+            live["peers"] = peer_rates(prev, cur, now - prev_t, now)
     state["prev"], state["prev_t"] = cur, now
     return written
 
@@ -463,6 +454,10 @@ class Room:
         self._seq += 1
         return str(self._seq)
 
+    def find(self, mid):
+        """History entry with this id, or None once it has aged out of the buffer."""
+        return next((e for e in self.history if e["id"] == mid), None)
+
 
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
@@ -501,10 +496,7 @@ class Hub:
                 continue
             rec["nick"] = prof["nick"]
             rec["color"] = prof["color"]
-            try:
-                await ws.send_str(data)
-            except Exception:
-                room.clients.pop(ws, None)
+            await self._send(room, ws, data)
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -530,15 +522,19 @@ class Hub:
                 users.append({"user": rec["user"], "name": _display_name(rec)})
         return {"type": "typing", "users": users}
 
+    @staticmethod
+    async def _send(room, ws, data):
+        """Send one frame; a connection that can't take it is dropped from the room."""
+        try:
+            await ws.send_str(data)
+        except Exception:
+            room.clients.pop(ws, None)
+
     async def _broadcast(self, room, obj, exclude=None):
         data = json.dumps(obj)
         for ws in list(room.clients):
-            if ws is exclude:
-                continue
-            try:
-                await ws.send_str(data)
-            except Exception:
-                room.clients.pop(ws, None)
+            if ws is not exclude:
+                await self._send(room, ws, data)
 
     async def broadcast_all(self, obj):
         """Send to every client in every room. Used for emote-map invalidation, which is
@@ -558,10 +554,10 @@ class Hub:
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
             group = str(hello["groupId"])
-            user = _CTRL_CHARS.sub("", str(hello.get("user") or "guest")).strip()[:64] or "guest"
+            user = _clean_field(hello.get("user"), 64) or "guest"
             prof = self.profiles.get(user)
             nick, color = prof["nick"], prof["color"]
-            seed_nick = _CTRL_CHARS.sub("", str(hello.get("nick") or "")).strip()[:64]
+            seed_nick = _clean_field(hello.get("nick"), 64)
             seed_color = _normalize_color(hello.get("color"))
             # One-time migration: a browser that still holds the old localStorage identity
             # hands it over the first time the server has nothing for this user. Decided
@@ -603,7 +599,7 @@ class Hub:
                     mid = str(m.get("id") or "")
                     if emoji not in self.config.get("reactionSet", []):
                         continue
-                    entry = next((e for e in room.history if e["id"] == mid), None)
+                    entry = room.find(mid)
                     if entry is None:
                         continue
                     toggle_reaction(entry["reactions"], emoji, user)
@@ -615,8 +611,7 @@ class Hub:
                 if mtype == "nick":
                     rec = room.clients.get(ws)
                     if rec is not None:
-                        new_nick = _CTRL_CHARS.sub("", str(m.get("nick") or "")).strip()[:64]
-                        self.profiles.set_nick(user, new_nick)
+                        self.profiles.set_nick(user, _clean_field(m.get("nick"), 64))
                         self._note_profile_persist(user)
                         await self._send_profile(room, user)
                         await self._broadcast(room, {"type": "present", "users": self._present(room)})
@@ -642,7 +637,7 @@ class Hub:
                     continue
                 # item is display-only and sanitized; pos is clamped. user, nick and color
                 # are NEVER read from the payload -- identity stays pinned to the profile.
-                item = _CTRL_CHARS.sub("", str(m.get("item") or "")).strip()[:120]
+                item = _clean_field(m.get("item"), 120)
                 rec = room.clients.get(ws) or {}
                 entry = {"id": room.next_id(), "user": user, "text": text,
                          "nick": rec.get("nick", ""), "pos": _coerce_pos(m.get("pos")),
@@ -685,11 +680,7 @@ async def emotes_json(request):
     """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
     cheap 304 — the global set is ~1500 emotes. CORS "*" for the same reason as
     /config.json: the overlay fetch()es this from the Jellyfin origin."""
-    cache = request.app.get("emotes")
-    if cache is None:                      # app built by hand (older tests) — nothing to serve
-        return web.json_response({"rev": 0, "emotes": {}},
-                                 headers={"Cache-Control": "no-cache",
-                                          "Access-Control-Allow-Origin": "*"})
+    cache = request.app["emotes"]
     etag = '"%s"' % cache.hash
     headers = {"ETag": etag, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
     if request.headers.get("If-None-Match") == etag:
@@ -708,16 +699,17 @@ async def healthz(request):
 _OVERLAY_HEADERS = {"Cache-Control": "no-cache"}
 
 
-async def overlay_js(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.js"), headers=_OVERLAY_HEADERS)
+# Everything the Jellyfin page loads from us, served from web/ at the same basename.
+_WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "dash-live.js",
+               "abr-lite.js")
 
 
-async def overlay_css(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "chat-overlay.css"), headers=_OVERLAY_HEADERS)
+def _web_asset(name):
+    path = os.path.join(WEB_DIR, name)
 
-
-async def telemetry_js(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "stall-telemetry.js"), headers=_OVERLAY_HEADERS)
+    async def handler(request):
+        return web.FileResponse(path, headers=_OVERLAY_HEADERS)
+    return handler
 
 
 _TEL_CORS = {"Access-Control-Allow-Origin": "*",
@@ -784,14 +776,6 @@ async def telemetry_post(request):
 
 
 # ---- /live.json: the dashboard decoration's data ----
-
-async def dash_live_js(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "dash-live.js"), headers=_OVERLAY_HEADERS)
-
-
-async def abr_lite_js(request):
-    return web.FileResponse(os.path.join(WEB_DIR, "abr-lite.js"), headers=_OVERLAY_HEADERS)
-
 
 _LIVE_CORS = {"Access-Control-Allow-Origin": "*",
               "Access-Control-Allow-Methods": "GET",
@@ -888,7 +872,7 @@ async def admin_get(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    return web.Response(text=render_admin(request.app["config"], request.app.get("emotes")),
+    return web.Response(text=render_admin(request.app["config"], request.app["emotes"]),
                         content_type="text/html")
 
 
@@ -917,10 +901,9 @@ async def admin_post(request):
     # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
     # the possible refresh_emotes() call below, or that refresh would still see the stale
     # flag and skip its own (now-safe) save.
-    state = request.app.get("config_state")
-    if state is not None:
-        state["on_disk_ok"] = True
-        state["warned_unpersisted"] = False
+    state = request.app["config_state"]
+    state["on_disk_ok"] = True
+    state["warned_unpersisted"] = False
     request.app["config"].clear()
     request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
     # Editing set IDs should take effect now, not at the next poll.
@@ -958,9 +941,7 @@ def _ago(seconds):
 
 def _emote_status(cache):
     """One-line health summary for the admin page. This is also how we confirm after a
-    deploy that the launchd agent can actually reach 7tv.io."""
-    if cache is None:
-        return "emotes: not initialized"
+    deploy that the server can actually reach 7tv.io."""
     parts = ["%d emotes loaded (rev %d)" % (len(cache.merged), cache.rev)]
     parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok)
                  if cache.last_ok else "never refreshed")
@@ -969,7 +950,7 @@ def _emote_status(cache):
     return " · ".join(parts)
 
 
-def render_admin(cfg, cache=None):
+def render_admin(cfg, cache):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -1049,7 +1030,7 @@ async def refresh_emotes(app):
     losing rev persistence in that degraded state is harmless, since clients compare rev
     with !==, not >, so a rev that resets on restart still triggers a refetch.
     """
-    fetcher = app.get("emote_fetch")
+    fetcher = app["emote_fetch"]
     if fetcher is None:
         return False
     cfg, cache = app["config"], app["emotes"]
@@ -1058,13 +1039,13 @@ async def refresh_emotes(app):
     if not changed:
         return False
     cfg["emoteRev"] = cache.rev
-    state = app.get("config_state") or {"on_disk_ok": True, "warned_unpersisted": False}
-    if state.get("on_disk_ok", True):
+    state = app["config_state"]
+    if state["on_disk_ok"]:
         try:
             cfgmod.save_config(app["config_path"], cfg)
         except OSError as e:
             log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
-    elif not state.get("warned_unpersisted"):
+    elif not state["warned_unpersisted"]:
         log.warning("not persisting emoteRev: config.json on disk is invalid and was left "
                     "untouched for the operator to fix; serving the new map from memory only")
         state["warned_unpersisted"] = True
@@ -1096,9 +1077,9 @@ def _next_poll_delay(app):
     healthy one, which is backwards. The exponent is clamped before shifting so a very long
     outage can't build an astronomically large intermediate.
     """
-    cache = app.get("emotes")
-    if cache is not None and cache.last_error:
-        streak = max(1, min(int(getattr(cache, "fail_streak", 1)), 20))
+    cache = app["emotes"]
+    if cache.last_error:
+        streak = max(1, min(cache.fail_streak, 20))
         return min(EMOTE_RETRY_SEC * (2 ** (streak - 1)), EMOTE_POLL_SEC)
     return EMOTE_POLL_SEC
 
@@ -1236,7 +1217,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["profiles"] = store
     app["hub"] = Hub(cfg, profiles=store)
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
-    # runner starts -- app[...] = ... would raise after that point. Mutating this dict's
+    # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
+    # error later). Mutating this dict's
     # values (from refresh_emotes / admin_post) stays legal for the app's whole lifetime.
     # config_on_disk_ok=False means make_app found an invalid config.json on disk and
     # deliberately left it alone for the operator to fix (see make_app); refresh_emotes
@@ -1259,16 +1241,11 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.get("/admin", admin_get),
         web.post("/admin", admin_post),
         web.post("/admin/refresh-emotes", admin_refresh_emotes),
-        web.get("/chat-overlay.js", overlay_js),
-        web.get("/chat-overlay.css", overlay_css),
-        web.get("/stall-telemetry.js", telemetry_js),
         web.post("/telemetry", telemetry_post),
         web.options("/telemetry", telemetry_options),
-        web.get("/dash-live.js", dash_live_js),
-        web.get("/abr-lite.js", abr_lite_js),
         web.get("/live.json", live_json),
         web.options("/live.json", live_options),
-    ])
+    ] + [web.get("/" + name, _web_asset(name)) for name in _WEB_ASSETS])
     return app
 
 

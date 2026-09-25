@@ -1,40 +1,27 @@
-import asyncio, base64, json, os, tempfile, urllib.request, urllib.error
+import asyncio, base64, json, os, tempfile
 from aiohttp import web
 import config as cfgmod
+from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
 from watchparty_server import create_app, refresh_emotes
 
 def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
-    cfg = cfg if cfg is not None else cfgmod.validate_config({})[0]
-    app = create_app(cfg, cfgpath or "/tmp/wp-admin-test.json", admin_pw, emote_fetcher=emote_fetcher)
-    runner = web.AppRunner(app)
-    return app, runner
+    cfg = cfg if cfg is not None else default_cfg()
+    app = create_app(cfg, cfgpath or scratch_path(), admin_pw, emote_fetcher=emote_fetcher)
+    return app, web.AppRunner(app)
 
-async def _start(runner):
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    return "http://127.0.0.1:%d" % runner.addresses[0][1]
+def _auth(pw):
+    if pw is None:
+        return {}
+    return {"Authorization": "Basic " + base64.b64encode(("admin:" + pw).encode()).decode()}
 
 def _get(url, pw=None):
-    req = urllib.request.Request(url)
-    if pw is not None:
-        req.add_header("Authorization", "Basic " + base64.b64encode(("admin:" + pw).encode()).decode())
-    try:
-        r = urllib.request.urlopen(req)
-        return r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
+    status, _, body = http(url, headers=_auth(pw))
+    return status, body
 
 def _post(url, payload, pw=None, content_type="application/json"):
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST")
-    req.add_header("Content-Type", content_type)
-    if pw is not None:
-        req.add_header("Authorization", "Basic " + base64.b64encode(("admin:" + pw).encode()).decode())
-    try:
-        r = urllib.request.urlopen(req)
-        return r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
+    status, _, body = http(url, data=json.dumps(payload).encode(), method="POST",
+                           headers={"Content-Type": content_type, **_auth(pw)})
+    return status, body
 
 def test_admin_disabled_without_password():
     async def scenario():
@@ -81,10 +68,10 @@ def test_admin_post_rejects_non_json_content_type():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            _, runner = _serve(admin_pw="pw", cfgpath=p)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            code, body = await loop.run_in_executor(
+            code, _ = await loop.run_in_executor(
                 None, lambda: _post(base + "/admin", {"instanceName": "Friday"}, "pw", content_type="text/plain"))
             assert code == 415
             assert not os.path.exists(p)   # config untouched
@@ -186,17 +173,10 @@ def test_admin_form_renders_current_setids():
     asyncio.run(scenario())
 
 
-import emotes as emotesmod
-
-
-def _emote_entry(name, eid):
-    return {"name": name, "id": eid, "flags": 0, "data": {"flags": 0}}
-
-
 def test_refresh_emotes_actually_fetches_and_reports_change():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
-        fetched = {"global": [_emote_entry("KEKW", "k")]}
+        cfg = default_cfg()
+        fetched = {"global": [emote_entry("KEKW", "k")]}
 
         async def fetch(set_id):
             return fetched.get(set_id, [])
@@ -219,7 +199,7 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             again = json.loads(body)
             assert again["changed"] is False and again["emoteRev"] == 1
 
-            fetched["global"] = [_emote_entry("KEKW", "k"), _emote_entry("PogU", "p")]
+            fetched["global"] = [emote_entry("KEKW", "k"), emote_entry("PogU", "p")]
             status, body = await loop.run_in_executor(
                 None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
@@ -230,12 +210,12 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
 
 def test_refresh_emotes_requires_auth():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
+        cfg = default_cfg()
 
         async def fetch(set_id):        # must be async even though auth rejects first
             raise AssertionError("must not fetch on an unauthorized request")
 
-        app = create_app(cfg, "/tmp/wp-admin-emotes.json", "pw", emote_fetcher=fetch)
+        app = create_app(cfg, scratch_path(), "pw", emote_fetcher=fetch)
         runner = web.AppRunner(app)
         base = await _start(runner)
         loop = asyncio.get_running_loop()
@@ -247,12 +227,12 @@ def test_refresh_emotes_requires_auth():
 
 def test_saving_changed_set_ids_triggers_a_refresh():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
+        cfg = default_cfg()
         calls = []
 
         async def fetch(set_id):
             calls.append(set_id)
-            return [_emote_entry("A", "a")]
+            return [emote_entry("A", "a")]
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "config.json")
@@ -271,12 +251,12 @@ def test_saving_changed_set_ids_triggers_a_refresh():
 
 def test_saving_unrelated_field_does_not_refetch():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
+        cfg = default_cfg()
         calls = []
 
         async def fetch(set_id):
             calls.append(set_id)
-            return [_emote_entry("A", "a")]
+            return [emote_entry("A", "a")]
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "config.json")
@@ -303,9 +283,9 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             p = os.path.join(d, "config.json")
 
             async def fetch(set_id):
-                return [_emote_entry("A", "a")]
+                return [emote_entry("A", "a")]
 
-            app = create_app(cfgmod.validate_config({})[0], p, "pw", emote_fetcher=fetch,
+            app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch,
                              config_on_disk_ok=False)
             runner = web.AppRunner(app)
             base = await _start(runner)
@@ -325,10 +305,10 @@ def test_admin_save_clears_config_on_disk_ok_flag():
 
 def test_admin_page_shows_emote_status():
     async def scenario():
-        cfg = cfgmod.validate_config({})[0]
+        cfg = default_cfg()
 
         async def fetch(set_id):
-            return [_emote_entry("A", "a")]
+            return [emote_entry("A", "a")]
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "config.json")

@@ -3,10 +3,9 @@ first, then a real AppRunner on port 0 with an injected Jellyfin admin-token ver
 import asyncio, json, os, tempfile
 
 import aiohttp
-from aiohttp import web
 
-import config as cfgmod
 import watchparty_server as srv
+from helpers import default_cfg, serve
 from watchparty_server import (create_app, live_active, live_note, live_snapshot,
                                parse_ts_peers, peer_rates, sanitize_telemetry)
 
@@ -158,15 +157,9 @@ async def _start(telemetry_path, calls):
     async def admin_check(token):
         calls.append(token)
         return VERDICT.get(token, False)
-    cfg = cfgmod.validate_config({})[0]
-    app = create_app(cfg, os.path.join(os.path.dirname(telemetry_path), "config.json"),
+    app = create_app(default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"),
                      "", telemetry_path=telemetry_path, admin_check=admin_check)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = runner.addresses[0][1]
-    return runner, f"http://127.0.0.1:{port}"
+    return await serve(app)
 
 
 def test_live_json_gating_401_403_503_200_and_cors():

@@ -3,12 +3,17 @@
 
 Drives a real WebSocket against the live server: sets a nickname and a deliberately
 dark color (to prove the server's legibility lift), sends a message, replies to it,
-and reports what came back. Uses a throwaway group and username.
+and reports what came back. Uses a throwaway group and username. Exits non-zero (assert)
+if the join handshake, the color lift, or the reply quote is wrong.
+
+Usage:
+  .venv/bin/python tests/deploy_smoke.py                          # the live server on :8770
+  .venv/bin/python tests/deploy_smoke.py http://127.0.0.1:9999/ws  # any other instance
 """
 import asyncio, json, sys
 import aiohttp
 
-URL = "http://127.0.0.1:8770/ws"
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8770/ws"
 GROUP = "__deploycheck__"
 USER = "__deploycheck__"
 
@@ -31,6 +36,7 @@ async def main():
             await ws.send_str(json.dumps({"type": "hello", "groupId": GROUP, "user": USER,
                                           "nick": "DeployCheck", "color": "#101018"}))
             j = await recv(ws, "joined")
+            assert j.get("room") == GROUP and j.get("you") == USER, j
             out["joined_nick"] = j.get("nick")
             out["joined_color"] = j.get("color")
 
@@ -61,6 +67,10 @@ async def main():
                 orphan = await recv(ws, "msg")
             out["orphan_replyTo"] = orphan.get("replyTo")
     print(json.dumps(out, indent=2, ensure_ascii=False))
+    assert out["profile_color"] not in ("", "#000010"), "dark color was not lifted"
+    assert out["replyTo"] and out["replyTo"]["id"] == out["parent_id"], "reply lost its quote"
+    assert out["orphan_replyTo"] is None, "unknown parent id produced a quote"
+    print("SMOKE OK")
 
 
 asyncio.run(main())

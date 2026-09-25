@@ -101,7 +101,7 @@ class EmoteCache:
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
-            ids = [i for i in (set_ids or [])]
+            ids = list(set_ids or [])
             if enabled:
                 results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
                 maps, errors = [], []
@@ -113,7 +113,7 @@ class EmoteCache:
                         built = build_emote_map(res)
                         self.per_set[sid] = built
                         maps.append(built)
-                self.per_set = dict((k, v) for k, v in self.per_set.items() if k in ids)
+                self.per_set = {k: v for k, v in self.per_set.items() if k in ids}
                 if errors:
                     self.last_error = "; ".join(errors)[:300]
                     # Counts CYCLES, not failed sets: one bad id among good ones still means
