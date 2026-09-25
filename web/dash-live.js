@@ -1,7 +1,8 @@
 /* Dashboard delivery widget — decorates Jellyfin's admin dashboard (#/dashboard) with a
  * per-viewer delivery table: what each player has buffered, how fast it is ingesting,
- * what the wire carried (tailscale per-peer counters) and the viewer's round trip to
- * this server. Jellyfin itself cannot show any of it: a client's progress reports carry
+ * what the wire carried (tailscale per-peer counters, when the server's sampler is on) and
+ * the viewer's round trip to this server (the page's own probe + the server's ping of the
+ * chat socket). Jellyfin itself cannot show any of it: a client's progress reports carry
  * position only. Data = GET <BASE>/live.json on the watchparty server, gated by the
  * admin's own Jellyfin token (X-Emby-Token; the server asks Jellyfin /Users/Me), joined
  * here to Jellyfin's /Sessions by DeviceId (fallback: user + RemoteEndPoint). Loaded by
@@ -79,6 +80,45 @@
     return name;
   }
 
+  // The server's chat-socket ping for this session: same user AND same endpoint, else the
+  // user's only chat socket (the chat has no DeviceId to join on).
+  function findChat(live, s) {
+    var cs = (live && live.chat) || [], mine = [], i;
+    for (i = 0; i < cs.length; i++) {
+      if (cs[i].user !== s.UserName) continue;
+      if (s.RemoteEndPoint && cs[i].ip === s.RemoteEndPoint) return cs[i];
+      mine.push(cs[i]);
+    }
+    return mine.length === 1 ? mine[0] : null;
+  }
+  // Server said its tailscale wire sampler is off: no Wire numbers and no Path to show.
+  // (An older server sends no flag -> keep the columns.)
+  function wireOff(live) { return !!live && live.wireSampler === false; }
+  var COLS = [['device', 'Device'], ['user', 'User'], ['playing', 'Playing'], ['method', 'Method'],
+              ['quality', 'Quality (auto)'],
+              ['buffer', 'Buffered ahead'], ['ingest', 'Ingest'], ['wire', 'Wire, server to viewer'],
+              ['rtt', 'Round trip'], ['path', 'Path'], ['stalls', 'Stalls, 10 min'],
+              ['dropped', 'Dropped frames'], ['age', 'Sample']];
+  function visibleCols(live) {
+    if (!wireOff(live)) return COLS;
+    var out = [], i;
+    for (i = 0; i < COLS.length; i++) {
+      if (COLS[i][0] === 'wire') continue;
+      out.push(COLS[i][0] === 'path' ? ['path', 'Endpoint'] : COLS[i]);
+    }
+    return out;
+  }
+  function rttLabel(c, chat) {
+    var parts = [];
+    if (c && c.probeMs != null) parts.push(fmtMs(c.probeMs));
+    else if (c && c.rtt != null) parts.push('~' + fmtMs(c.rtt));
+    if (chat && chat.rttMs != null) {
+      parts.push('chat ' + fmtMs(chat.rttMs) +
+                 (chat.jitterMs != null ? ' ±' + Math.round(chat.jitterMs) : ''));
+    }
+    return parts.length ? parts.join(' · ') : '–';
+  }
+
   // Join a session to its telemetry row. DeviceId is exact; user+RemoteEndPoint catches
   // clients still running the pre-deviceId telemetry; the unique-user fallback only when
   // that user has exactly ONE playing session and ONE row, so two Chrome tabs on one
@@ -127,7 +167,8 @@
       var br = streamBitrate(s);
       var ingestBps = (c && c.rate != null && br) ? Math.max(0, c.rate) * br : null;
       rows.push({ session: s, client: c, peer: peer, bitrate: br, ingestBps: ingestBps,
-                  method: methodLabel(s), status: rowStatus(s, c) });
+                  method: methodLabel(s), status: rowStatus(s, c),
+                  chat: findChat(live, s), wireOff: wireOff(live) });
     }
     return rows;
   }
@@ -146,10 +187,9 @@
       if (r.ingestBps != null && r.ingestBps > 0 && c.rate > 0.05) ingest += ' · ' + fmtMbps(r.ingestBps);
     }
     var wire = r.peer ? fmtMbps(r.peer.txBps * 8) + (r.peer.ageS > 60 ? ' (old)' : '') : '–';
-    var rtt = '–';
-    if (c && c.probeMs != null) rtt = fmtMs(c.probeMs);
-    else if (c && c.rtt != null) rtt = '~' + fmtMs(c.rtt);
-    var path = pathLabel(r.peer) + (s.RemoteEndPoint ? ' · ' + s.RemoteEndPoint : '');
+    var rtt = rttLabel(c, r.chat);
+    var path = r.wireOff ? (s.RemoteEndPoint || '–')
+      : pathLabel(r.peer) + (s.RemoteEndPoint ? ' · ' + s.RemoteEndPoint : '');
     var stalls = '–';
     if (c) {
       stalls = String(c.stalls || 0);
@@ -187,7 +227,8 @@
                   pathLabel: pathLabel, methodLabel: methodLabel, streamBitrate: streamBitrate,
                   itemLabel: itemLabel, findClient: findClient, rowStatus: rowStatus,
                   joinRows: joinRows, rowCells: rowCells, isDashboardRoute: isDashboardRoute,
-                  abrLabel: abrLabel };
+                  abrLabel: abrLabel, findChat: findChat, wireOff: wireOff,
+                  visibleCols: visibleCols, rttLabel: rttLabel };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -197,11 +238,6 @@
   // ---- browser half ----
 
   var POLL_MS = 5000, ROOT_ID = 'wp-dash-live';
-  var COLS = [['device', 'Device'], ['user', 'User'], ['playing', 'Playing'], ['method', 'Method'],
-              ['quality', 'Quality (auto)'],
-              ['buffer', 'Buffered ahead'], ['ingest', 'Ingest'], ['wire', 'Wire, server to viewer'],
-              ['rtt', 'Round trip'], ['path', 'Path'], ['stalls', 'Stalls, 10 min'],
-              ['dropped', 'Dropped frames'], ['age', 'Sample']];
 
   function ownScriptBase() {
     try {
@@ -272,16 +308,13 @@
     root.id = ROOT_ID;
     var head = el('div', 'wp-dl-head');
     var title = el('div', 'wp-dl-title', 'Delivery');
-    title.appendChild(el('span', 'wp-dl-sub', 'per-viewer buffer, ingest, wire and latency from watchparty telemetry'));
+    title.appendChild(el('span', 'wp-dl-sub', 'per-viewer buffer, ingest and latency from watchparty telemetry'));
     head.appendChild(title);
     head.appendChild(el('div', 'wp-dl-status', 'loading…'));
     root.appendChild(head);
     var wrap = el('div', 'wp-dl-wrap');
     var table = el('table');
-    var thead = el('thead'), tr = el('tr');
-    for (var i = 0; i < COLS.length; i++) tr.appendChild(el('th', null, COLS[i][1]));
-    thead.appendChild(tr);
-    table.appendChild(thead);
+    table.appendChild(el('thead'));   // filled by setHead once the column set is known
     table.appendChild(el('tbody'));
     wrap.appendChild(table);
     root.appendChild(wrap);
@@ -314,30 +347,46 @@
     st.className = 'wp-dl-status' + (isErr ? ' wp-dl-err' : '');
   }
 
+  // (Re)build the header only when the column set changes (e.g. the wire sampler toggles).
+  function setHead(root, cols) {
+    var thead = root.querySelector('thead'), sig = '', i;
+    for (i = 0; i < cols.length; i++) sig += cols[i][0] + '=' + cols[i][1] + ';';
+    if (!thead || thead.getAttribute('data-cols') === sig) return;
+    while (thead.firstChild) thead.removeChild(thead.firstChild);
+    var tr = el('tr');
+    for (i = 0; i < cols.length; i++) tr.appendChild(el('th', null, cols[i][1]));
+    thead.appendChild(tr);
+    thead.setAttribute('data-cols', sig);
+  }
+
   function render(root, rows, live) {
     var tbody = root.querySelector('tbody');
     if (!tbody) return;
+    var cols = visibleCols(live);
+    setHead(root, cols);
     while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
     if (!rows.length) {
       var tr0 = el('tr'), td0 = el('td', 'wp-dl-empty', 'no active sessions');
-      td0.colSpan = COLS.length;
+      td0.colSpan = cols.length;
       tr0.appendChild(td0);
       tbody.appendChild(tr0);
     }
     for (var i = 0; i < rows.length; i++) {
       var cells = rowCells(rows[i]);
       var tr = el('tr', 'wp-dl-' + rows[i].status);
-      for (var j = 0; j < COLS.length; j++) {
-        tr.appendChild(el('td', 'wp-dl-' + COLS[j][0], cells[COLS[j][0]]));
+      for (var j = 0; j < cols.length; j++) {
+        tr.appendChild(el('td', 'wp-dl-' + cols[j][0], cells[cols[j][0]]));
       }
       tbody.appendChild(tr);
     }
     var peers = (live && live.peers) || {}, n = 0, k;
     for (k in peers) { if (Object.prototype.hasOwnProperty.call(peers, k)) n++; }
     setStatus(root, 'updated ' + new Date().toLocaleTimeString() +
-                    ' · wire sampler ' + (n ? 'on' : 'idle') +
+                    ' · wire sampler ' + (wireOff(live) ? 'off' : n ? 'on' : 'idle') +
                     ' · ' + ((live && live.clients) || []).length + ' telemetry row' +
-                    (((live && live.clients) || []).length === 1 ? '' : 's'), false);
+                    (((live && live.clients) || []).length === 1 ? '' : 's') +
+                    (((live && live.chat) || []).length ? ' · ' + live.chat.length + ' chat ping' +
+                      (live.chat.length === 1 ? '' : 's') : ''), false);
   }
 
   function api() { return window.ApiClient || null; }

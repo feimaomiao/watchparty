@@ -128,6 +128,27 @@ eq('cell: idle row', [cells[2].playing, cells[2].buffer, cells[2].ingest, cells[
 eq('cell: playing without telemetry says so', d.rowCells(d.joinRows([sessA], { clients: [], peers: {} })[0]).buffer, 'no telemetry');
 
 
+// chat-socket round trip + sampler-off layout
+const chatA = { user: 'alice', ip: '100.64.0.9', rttMs: 41.2, jitterMs: 3.6, lastMs: 40, n: 6 };
+const chatOther = { user: 'alice', ip: '9.9.9.9', rttMs: 90, jitterMs: null, n: 1 };
+eq('chat: user + endpoint match', d.findChat({ chat: [chatOther, chatA] }, sessA), chatA);
+eq('chat: two sockets, no endpoint match -> no guess', d.findChat({ chat: [chatOther, Object.assign({}, chatA, { ip: '8.8.8.8' })] }, sessA), null);
+eq('chat: only socket for the user joins', d.findChat({ chat: [chatOther] }, sessA), chatOther);
+eq('chat: other user never joins', d.findChat({ chat: [Object.assign({}, chatA, { user: 'guest' })] }, sessA), null);
+eq('rtt: probe + chat', d.rttLabel(rowA, chatA), '98 ms · chat 41 ms ±4');
+eq('rtt: chat only, no jitter yet', d.rttLabel(null, chatOther), 'chat 90 ms');
+eq('rtt: nothing', d.rttLabel(null, null), '–');
+eq('wireOff: only an explicit false', [d.wireOff({ wireSampler: false }), d.wireOff({ wireSampler: true }), d.wireOff({}), d.wireOff(null)],
+  [true, false, false, false]);
+eq('cols: sampler on keeps wire + path', d.visibleCols({ wireSampler: true }).map(c => c[1]).filter(h => /Wire|Path|Endpoint/.test(h)),
+  ['Wire, server to viewer', 'Path']);
+eq('cols: sampler off drops wire, path becomes endpoint', d.visibleCols({ wireSampler: false }).map(c => c[1]).filter(h => /Wire|Path|Endpoint/.test(h)),
+  ['Endpoint']);
+const offLive = Object.assign({}, live, { wireSampler: false, peers: {}, chat: [chatA] });
+const offCells = d.joinRows([sessA, sessIdle], offLive).map(d.rowCells);
+eq('cells off: endpoint only, never "not a tailnet peer"', [offCells[0].path, offCells[1].path], ['100.64.0.9', '10.0.0.5']);
+eq('cells off: rtt carries the chat ping', offCells[0].rtt, '98 ms · chat 41 ms ±4');
+
 // abrLabel — the Quality (auto) cell
 eq('abr: step-down', d.abrLabel({ action: 'down', toKbps: 1500, reason: 'thin', pipeKbps: 1980, ageS: 180 }),
   '↓ 1.5 Mbps · thin · pipe 2.0 Mbps · 3m00s ago');

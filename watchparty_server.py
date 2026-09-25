@@ -64,6 +64,12 @@ LIVE_ACTIVE_S = 60           # telemetry this fresh keeps the wire sampler runni
 ADMIN_CACHE_OK_S = 60        # verified-admin verdicts are cached this long per token
 ADMIN_CACHE_BAD_S = 15
 ADMIN_CACHE_MAX = 64
+# Chat-socket round trip: the server pings each chat WebSocket and times the browser's
+# protocol-level pong (automatic in every browser, so cached overlays need no change).
+# It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
+WS_RTT_PING_S = 10
+WS_RTT_KEEP = 6              # rolling window the median / jitter are taken over
+WS_RTT_PENDING_MAX_S = 30    # an unanswered ping older than this is forgotten
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -211,6 +217,46 @@ def append_telemetry(path, rec):
         pass   # no file yet, or stat raced -- the append below settles it
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+
+# ---- chat-socket round trip ----
+
+def rtt_new():
+    return {"seq": 0, "pending": {}, "rtts": deque(maxlen=WS_RTT_KEEP)}
+
+
+def rtt_next_ping(lat, now):
+    """Payload for the next ping; remembers when it was sent."""
+    lat["seq"] += 1
+    payload = ("wp%d" % lat["seq"]).encode()
+    for k in [k for k, t in lat["pending"].items() if now - t > WS_RTT_PENDING_MAX_S]:
+        del lat["pending"][k]
+    lat["pending"][payload] = now
+    return payload
+
+
+def rtt_note_pong(lat, payload, now):
+    """Fold a pong in; returns the round trip in ms, or None for a pong that is not ours
+    (aiohttp's own heartbeat pings carry an empty payload)."""
+    sent = lat["pending"].pop(bytes(payload or b""), None)
+    if sent is None:
+        return None
+    ms = round((now - sent) * 1000.0, 1)
+    lat["rtts"].append(ms)
+    return ms
+
+
+def rtt_summary(rtts):
+    """{rttMs: median, jitterMs: mean |consecutive delta|, n} or None when empty."""
+    xs = list(rtts)
+    if not xs:
+        return None
+    srt = sorted(xs)
+    mid = len(srt) // 2
+    med = srt[mid] if len(srt) % 2 else (srt[mid - 1] + srt[mid]) / 2.0
+    jit = (sum(abs(b - a) for a, b in zip(xs, xs[1:])) / (len(xs) - 1)) if len(xs) > 1 else None
+    return {"rttMs": round(med, 1), "jitterMs": None if jit is None else round(jit, 1),
+            "lastMs": xs[-1], "n": len(xs)}
 
 
 # ---- live view (what /live.json serves) ----
@@ -542,11 +588,37 @@ class Hub:
         for room in list(self.rooms.values()):
             await self._broadcast(room, obj)
 
-    async def handle(self, ws):
+    def latency_rows(self):
+        """Per chat connection: {user, ip, rttMs, jitterMs, lastMs, n} (for /live.json)."""
+        rows = []
+        for room in self.rooms.values():
+            for rec in room.clients.values():
+                summ = rtt_summary(rec.get("lat", {}).get("rtts", ()))
+                if summ:
+                    rows.append(dict(summ, user=rec.get("user", ""), ip=rec.get("ip", "")))
+        rows.sort(key=lambda r: (r["user"], r["ip"]))
+        return rows
+
+    async def _rtt_ping_loop(self, ws, lat):
+        await asyncio.sleep(1)          # first number quickly, then every WS_RTT_PING_S
+        while not ws.closed:
+            try:
+                await ws.ping(rtt_next_ping(lat, time.monotonic()))
+            except Exception:           # socket went away between the check and the send
+                return
+            await asyncio.sleep(WS_RTT_PING_S)
+
+    async def handle(self, ws, ip=""):
         group = user = None
         room = None
+        lat = rtt_new()
+        pinger = None
         try:
             first = await ws.receive()
+            while first.type in (WSMsgType.PING, WSMsgType.PONG):   # autoping is off
+                if first.type == WSMsgType.PING:
+                    await ws.pong(first.data)
+                first = await ws.receive()
             if first.type != WSMsgType.TEXT:
                 return
             hello = json.loads(first.data)
@@ -574,7 +646,7 @@ class Hub:
                 self._note_profile_persist(user)
             self.profiles.touch(user)
             room = self.room(group)
-            room.clients[ws] = {"user": user, "nick": nick, "color": color}
+            room.clients[ws] = {"user": user, "nick": nick, "color": color, "ip": ip, "lat": lat}
             await ws.send_str(json.dumps({
                 "type": "joined", "room": group, "you": user,
                 "nick": nick,
@@ -586,7 +658,14 @@ class Hub:
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
+            pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat))
             async for msg in ws:
+                if msg.type == WSMsgType.PONG:
+                    rtt_note_pong(lat, msg.data, time.monotonic())
+                    continue
+                if msg.type == WSMsgType.PING:
+                    await ws.pong(msg.data)
+                    continue
                 if msg.type != WSMsgType.TEXT:
                     continue
                 try:
@@ -649,6 +728,8 @@ class Hub:
         except Exception as e:
             log.info("conn closed/err: %s", e)
         finally:
+            if pinger is not None:
+                pinger.cancel()
             if room is not None and ws in room.clients:
                 room.clients.pop(ws, None)
                 room.typing.discard(ws)
@@ -661,9 +742,13 @@ class Hub:
 
 # ---- HTTP routes ----
 async def ws_handler(request):
-    ws = web.WebSocketResponse(heartbeat=20)
+    # autoping off so Hub.handle sees the pongs it times; it answers pings itself.
+    ws = web.WebSocketResponse(heartbeat=20, autoping=False)
     await ws.prepare(request)
-    await request.app["hub"].handle(ws)
+    # Same client-IP rule as /telemetry: tailscale serve puts the tailnet IP in XFF.
+    ip = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For")
+                                 or request.remote or ""))[:64]
+    await request.app["hub"].handle(ws, ip=ip)
     return ws
 
 
@@ -839,7 +924,10 @@ async def live_json(request):
     if not ok:
         return web.Response(status=403, text="Jellyfin administrator required",
                             headers=_LIVE_CORS)
-    return web.json_response(live_snapshot(request.app["live"]), headers=_LIVE_CORS)
+    body = live_snapshot(request.app["live"])
+    body["wireSampler"] = NET_SAMPLER          # False: the widget hides Wire / Path
+    body["chat"] = request.app["hub"].latency_rows()
+    return web.json_response(body, headers=_LIVE_CORS)
 
 
 def _admin_state(request):

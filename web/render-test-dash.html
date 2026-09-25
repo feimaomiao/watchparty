@@ -94,7 +94,25 @@
           var st = document.querySelector('#wp-dash-live .wp-dl-status');
           ck('403 rendered as error status', !!st && /403/.test(st.textContent) && /wp-dl-err/.test(st.className));
           ck('rows survive an error poll', document.querySelectorAll('#wp-dash-live tbody tr').length === 2);
-          done();
+          // Server reports its wire sampler off: Wire column gone, Path becomes Endpoint,
+          // the chat ping joins Round trip -- and the header is rebuilt, not duplicated.
+          liveStatus = 200;
+          LIVE.wireSampler = false; LIVE.peers = {};
+          LIVE.chat = [{ user: 'alice', ip: '100.64.0.9', rttMs: 41.2, jitterMs: 3.6, n: 6 }];
+          window.__WP_DASH_TEST__.tick();
+          setTimeout(function () {
+            var heads = [].map.call(document.querySelectorAll('#wp-dash-live thead th'), function (t) { return t.textContent; });
+            ck('off: one header row', document.querySelectorAll('#wp-dash-live thead tr').length === 1);
+            ck('off: no Wire header', heads.indexOf('Wire, server to viewer') < 0);
+            ck('off: Endpoint header', heads.indexOf('Endpoint') >= 0 && heads.indexOf('Path') < 0);
+            ck('off: cells match headers', document.querySelector('#wp-dash-live tbody tr').children.length === heads.length);
+            ck('off: no wire cell', !document.querySelector('#wp-dash-live tbody tr td.wp-dl-wire'));
+            ck('off: endpoint cell', txt('#wp-dash-live tbody tr td.wp-dl-path') === '100.64.0.9');
+            ck('off: rtt with chat ping', txt('#wp-dash-live tbody tr td.wp-dl-rtt') === '98 ms · chat 41 ms ±4');
+            ck('off: status says sampler off + chat ping',
+               /wire sampler off · 1 telemetry row · 1 chat ping$/.test(txt('#wp-dash-live .wp-dl-status') || ''));
+            done();
+          }, 300);
         }, 300);
       }, 300);
     }, 800);

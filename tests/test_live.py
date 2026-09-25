@@ -265,3 +265,52 @@ def test_live_note_ignores_abr_hold_records_for_the_widget():
     live_note(live, h, now=5)
     assert live["clients"]["d:d1"]["abr"] is None
     assert "abr" not in live_snapshot(live, now=6)["clients"][0]
+
+
+# ---- chat-socket round trip ----
+
+def test_rtt_pong_matching_and_summary():
+    lat = srv.rtt_new()
+    p1 = srv.rtt_next_ping(lat, 100.0)
+    assert srv.rtt_note_pong(lat, b"", 100.1) is None          # aiohttp heartbeat pong: not ours
+    assert srv.rtt_note_pong(lat, p1, 100.040) == 40.0
+    assert srv.rtt_note_pong(lat, p1, 100.5) is None           # answered once only
+    for t0, dt in ((200.0, 0.050), (300.0, 0.030)):
+        srv.rtt_note_pong(lat, srv.rtt_next_ping(lat, t0), t0 + dt)
+    assert srv.rtt_summary(lat["rtts"]) == {"rttMs": 40.0, "jitterMs": 15.0, "lastMs": 30.0, "n": 3}
+    assert srv.rtt_summary([]) is None
+    assert srv.rtt_summary([12.0])["jitterMs"] is None
+
+
+def test_rtt_forgets_unanswered_pings():
+    lat = srv.rtt_new()
+    old = srv.rtt_next_ping(lat, 0.0)
+    srv.rtt_next_ping(lat, srv.WS_RTT_PENDING_MAX_S + 1.0)
+    assert old not in lat["pending"] and len(lat["pending"]) == 1
+
+
+def test_live_json_carries_chat_rtt_and_sampler_flag(monkeypatch):
+    # A real chat socket: aiohttp's client answers the server's pings like a browser does,
+    # so the pong must come back through Hub.handle into /live.json.
+    monkeypatch.setattr(srv, "WS_RTT_PING_S", 0.2)
+    monkeypatch.setattr(srv, "NET_SAMPLER", False)
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            runner, base = await _start(os.path.join(d, "t.jsonl"), [])
+            async with aiohttp.ClientSession() as s:
+                ws = await s.ws_connect(base + "/ws", headers={"X-Forwarded-For": "100.9.9.9"})
+                await ws.send_str(json.dumps({"type": "hello", "groupId": "G", "user": "alice"}))
+                assert json.loads((await ws.receive()).data)["type"] == "joined"
+                reader = asyncio.ensure_future(ws.receive())   # client only auto-pongs while reading
+                await asyncio.sleep(1.6)
+                r = await s.get(base + "/live.json", headers={"X-Emby-Token": "admintok-0000"})
+                body = await r.json()
+                assert body["wireSampler"] is False
+                assert len(body["chat"]) == 1
+                row = body["chat"][0]
+                assert row["user"] == "alice" and row["ip"] == "100.9.9.9"
+                assert row["n"] >= 2 and 0 <= row["rttMs"] < 500
+                reader.cancel()
+                await ws.close()
+            await runner.cleanup()
+    asyncio.run(scenario())

@@ -187,6 +187,14 @@ token** (`X-Emby-Token`): the server asks Jellyfin `/Users/Me` (at
 non-admins get 403. Jellyfin itself never sees any of this — its progress reports carry
 position only.
 
+**Round trip** comes from two independent measurements, neither of which needs Tailscale. The
+first is the page's own probe: the fastest of its last 3 `GET /healthz`, over the same path as
+the media. The second is shown as `chat 41 ms ±4` for viewers in a watch party: the server
+pings each chat WebSocket every 10 s and times the browser's automatic pong. That gives the
+median of the last 6 pings, ± the mean change between consecutive pings (jitter). With the
+wire sampler off (`WATCHPARTY_NET_SAMPLER=off`, the compose default), the widget drops the
+*Wire* column and shows *Path* as a plain *Endpoint* (the viewer's address).
+
 The loader also starts `abr-lite.js` on every page: adaptive bitrate for the web player, built on
 the deep-buffer patch. Jellyfin serves a single-variant HLS playlist, so the module measures the
 pipe itself (per-fragment wire throughput from hls.js) against the REAL content rate of the
