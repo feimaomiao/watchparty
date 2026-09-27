@@ -1,0 +1,194 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CALL_PENDING</title>
+<!-- Harness for call.js's runtime: a 3-peer mesh of REAL RTCPeerConnections (fake camera/mic),
+     each peer in its own iframe (call-peer-fixture.html). This page plays the watchparty
+     server: call roster, call-ok / call-state, rtc relay — and can go DOWN (drops every frame)
+     or RESTART (forgets everything, sends joined). Needs chrome flags
+     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream (run-tests.sh passes them).
+     Title: CALL_OK / CALL_FAIL: <reasons>. -->
+<body>
+<iframe id="A" src="call-peer-fixture.html#A" allow="camera *; microphone *; autoplay *"></iframe>
+<iframe id="B" src="call-peer-fixture.html#B" allow="camera *; microphone *; autoplay *"></iframe>
+<iframe id="C" src="call-peer-fixture.html#C" allow="camera *; microphone *; autoplay *"></iframe>
+<script>
+(function () {
+  'use strict';
+  var NAMES = ['A', 'B', 'C'];
+  var fails = [], log = [];
+  function ck(name, cond, info) { if (!cond) fails.push(name + (info ? ' [' + info + ']' : '')); }
+  function finish() { document.title = fails.length ? 'CALL_FAIL: ' + fails.join('; ') : 'CALL_OK'; }
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  // ---- fake relay (the Task 3 semantics that matter here) ----
+  var relay = { up: true, roster: [], cidOf: {} };     // roster: [{id, name, cam, mic}]
+  function win(n) { return document.getElementById(n).contentWindow; }
+  function deliver(n, frame) { win(n).postMessage({ to: n, cmd: 'frame', frame: frame, rid: -1 }, '*'); }
+  function state() {
+    return { type: 'call-state', limit: null, members: relay.roster.map(function (m) {
+      return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }) };
+  }
+  function broadcast() { var s = state(); NAMES.forEach(function (n) { deliver(n, s); }); }
+  function nameOfCid(cid) { for (var i = 0; i < relay.roster.length; i++) if (relay.roster[i].id === cid) return relay.roster[i].name; return null; }
+  function onFrame(from, f) {
+    if (!relay.up) return;
+    var mine = relay.roster.filter(function (m) { return m.name === from; })[0];
+    if (f.type === 'call-join') {
+      if (mine && mine.id !== f.id) relay.roster.splice(relay.roster.indexOf(mine), 1), mine = null;
+      if (!mine) { mine = { id: f.id, name: from, cam: !!f.cam, mic: f.mic !== false }; relay.roster.push(mine); }
+      relay.cidOf[from] = f.id;
+      deliver(from, { type: 'call-ok', id: f.id, peers: relay.roster.filter(function (m) { return m.id !== f.id; }).map(function (m) { return m.id; }) });
+      broadcast();
+      relay.joins = (relay.joins || []).concat([{ from: from, id: f.id }]);
+    } else if (f.type === 'call-media' && mine) { mine.cam = !!f.cam; mine.mic = !!f.mic; broadcast(); }
+    else if (f.type === 'call-leave' && mine) { relay.roster.splice(relay.roster.indexOf(mine), 1); broadcast(); }
+    else if (f.type === 'rtc' && mine) {
+      var to = nameOfCid(f.to);
+      if (to && to !== from) deliver(to, { type: 'rtc', from: mine.id, kind: f.kind, data: f.data });
+    }
+  }
+
+  // ---- command channel to the fixtures ----
+  var rid = 0, pending = {}, ready = {};
+  window.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (d.kind === 'ready') ready[d.from] = true;
+    else if (d.kind === 'frame') onFrame(d.from, d.frame);
+    else if (d.kind === 'reply' && pending[d.rid]) { var p = pending[d.rid]; delete pending[d.rid]; d.err ? p.reject(new Error(d.err)) : p.resolve(d.res); }
+  });
+  function cmd(n, c, extra) {
+    return new Promise(function (resolve, reject) {
+      var id = ++rid; pending[id] = { resolve: resolve, reject: reject };
+      var msg = Object.assign({ to: n, cmd: c, rid: id }, extra || {});
+      win(n).postMessage(msg, '*');
+    });
+  }
+  function until(fn, ms, label) {
+    var t0 = Date.now();
+    return (function loop() {
+      return Promise.resolve(fn()).then(function (ok) {
+        if (ok) return true;
+        if (Date.now() - t0 > ms) { log.push('timeout: ' + label); return false; }
+        return sleep(250).then(loop);
+      });
+    })();
+  }
+  function statusAll() { return Promise.all(NAMES.map(function (n) { return cmd(n, 'status'); })); }
+  function peerOf(st, name) { return st.peers[relay.cidOf[name]]; }
+  function allConnected(expectPeers) {
+    return statusAll().then(function (sts) {
+      return sts.every(function (s) {
+        var ids = Object.keys(s.peers);
+        return ids.length === expectPeers && ids.every(function (i) { return s.peers[i].state === 'connected' && s.peers[i].ctl === 'open'; });
+      });
+    });
+  }
+
+  function run() {
+    var t0;
+    return until(function () { return ready.A && ready.B && ready.C; }, 10000, 'fixtures ready')
+    .then(function () { return cmd('A', 'join', { cam: true }); })
+    .then(function () { return cmd('B', 'join', { cam: true }); })
+    .then(function () { return cmd('C', 'join', { cam: true }); })
+    // 1. full mesh: every pair connected with its ctl channel open
+    .then(function () { return until(function () { return allConnected(2); }, 20000, 'mesh connected'); })
+    .then(function (ok) { ck('1 all three pairs connected + ctl open', ok); return sleep(2500).then(statusAll); })
+    // 2. media flows both kinds on every link
+    .then(function (sts) {
+      sts.forEach(function (s, i) {
+        Object.keys(s.peers).forEach(function (pid) {
+          ck('2 ' + NAMES[i] + ' inbound audio', s.peers[pid].inA > 0);
+          ck('2 ' + NAMES[i] + ' inbound video', s.peers[pid].inV > 0);
+        });
+      });
+      // 3. server DOWN: camera off/on and an ICE restart still work (ctl carries renegotiation)
+      relay.up = false;
+      return cmd('A', 'setCam', { on: false });
+    })
+    .then(function () { return statusAll(); })
+    .then(function (sts) {
+      ck('3 cam off -> A video sender has no track', peerOf(sts[0], 'B').outV.track === false);
+      return cmd('A', 'setCam', { on: true });
+    })
+    .then(function () { return statusAll(); })
+    .then(function (sts) {
+      t0 = { inV: peerOf(sts[1], 'A').inV, ufrag: peerOf(sts[0], 'B').ufrag };
+      ck('3 cam on -> A video sender has a track again', peerOf(sts[0], 'B').outV.track === true);
+      return cmd('A', 'restartIce', { peer: relay.cidOf.B });
+    })
+    .then(function () {
+      return until(function () {
+        return statusAll().then(function (sts) {
+          var ab = peerOf(sts[0], 'B');
+          return ab.ufrag !== t0.ufrag && ab.sig === 'stable' && ab.state === 'connected';
+        });
+      }, 8000, 'ice restart over ctl');
+    })
+    .then(function (ok) { ck('3 ICE restart completed with the relay down (via ctl)', ok); return sleep(2000).then(statusAll); })
+    .then(function (sts) {
+      ck('3 B still receiving A video after cam toggle + restart', peerOf(sts[1], 'A').inV > t0.inV);
+      relay.up = true;
+      // 4. B caps its download: only A->B drops, A->C unchanged
+      return cmd('B', 'setCaps', { caps: { up: { v: 'high', a: 64000 }, down: { v: 'low', a: 64000 } } });
+    })
+    .then(function () {
+      return until(function () {
+        return statusAll().then(function (sts) { return peerOf(sts[0], 'B').outV.maxBitrate === 150000; });
+      }, 5000, 'A->B capped');
+    })
+    .then(function (ok) { ck('4 A->B video capped to 150k by B download cap', ok); return statusAll(); })
+    .then(function (sts) {
+      ck('4 A->C video unaffected (1.2M)', peerOf(sts[0], 'C').outV.maxBitrate === 1200000, JSON.stringify(peerOf(sts[0], 'C').outV));
+      // 5. C's movie is draining: everyone sheds INTO C; C also sheds its own upload
+      return cmd('C', 'health', { h: { ahead: 40, ingestRate: 0.6, stalled: false, stalledAt: 0, playing: true } });
+    })
+    .then(function () {
+      return until(function () {
+        return statusAll().then(function (sts) {
+          var ac = peerOf(sts[0], 'C'), ca = peerOf(sts[2], 'A');
+          return ac.outV.maxBitrate === 150000 && ac.outA.maxBitrate === 32000 && ca.outV.maxBitrate === 150000;
+        });
+      }, 5000, 'pressure shed');
+    })
+    .then(function (ok) { ck('5 C pressure 2 -> A->C and C->A shed to low video / 32k audio', ok); return statusAll(); })
+    .then(function (sts) {
+      ck('5 A->B untouched by C pressure (still B cap 150k, audio 64k)', peerOf(sts[0], 'B').outA.maxBitrate === 64000);
+      // 6. chat-socket reconnect for A: joined -> same id re-sent, peer connections kept
+      relay.joins = [];
+      deliver('A', { type: 'joined', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }), limit: null } });
+      return sleep(1500).then(statusAll);
+    })
+    .then(function (sts) {
+      ck('6 A re-sent call-join with the SAME id', (relay.joins || []).some(function (j) { return j.from === 'A' && j.id === relay.cidOf.A; }));
+      ck('6 A kept both peer connections', Object.keys(sts[0].peers).length === 2 &&
+         Object.keys(sts[0].peers).every(function (i) { return sts[0].peers[i].state === 'connected'; }));
+      // 7. server RESTART: roster wiped, everyone gets joined and rejoins with the same id
+      var ids = { A: relay.cidOf.A, B: relay.cidOf.B, C: relay.cidOf.C };
+      relay.roster = [];
+      NAMES.forEach(function (n) { deliver(n, { type: 'joined', call: { members: [], limit: null } }); });
+      return sleep(3000).then(function () { return [ids, statusAll()]; });
+    })
+    .then(function (arr) {
+      return arr[1].then(function (sts) {
+        var ids = arr[0];
+        ck('7 roster rebuilt with the same 3 ids', relay.roster.length === 3 && NAMES.every(function (n) { return relay.cidOf[n] === ids[n]; }));
+        sts.forEach(function (s, i) {
+          var pids = Object.keys(s.peers);
+          ck('7 ' + NAMES[i] + ' exactly 2 peers, all connected (no duplicates)',
+             pids.length === 2 && pids.every(function (p) { return s.peers[p].state === 'connected'; }), pids.length);
+        });
+        t0 = sts.map(function (s) { var o = {}; Object.keys(s.peers).forEach(function (p) { o[p] = s.peers[p].inA; }); return o; });
+        return sleep(1500).then(statusAll);
+      });
+    })
+    .then(function (sts) {
+      sts.forEach(function (s, i) {
+        Object.keys(s.peers).forEach(function (p) { ck('7 ' + NAMES[i] + ' audio still flowing after restart', s.peers[p].inA > t0[i][p]); });
+      });
+    });
+  }
+  run().then(finish, function (e) { fails.push('exception: ' + e.message); finish(); });
+  setTimeout(function () { if (document.title === 'CALL_PENDING') { fails.push('harness timeout; ' + log.join(', ')); finish(); } }, 90000);
+})();
+</script>
+</body>

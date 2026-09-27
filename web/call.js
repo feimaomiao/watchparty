@@ -127,5 +127,386 @@
   if (window.__wpCallStarted) return;
   window.__wpCallStarted = true;
 
-  // ---- browser half (Task 6) ----
+  // ---- browser half ----
+  var GRACE_MS = 15000;          // ICE failed/disconnected this long -> the peer is gone
+  var TICK_MS = 1000;
+  var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function log() { try { if (window.__wpCallDebug) console.debug.apply(console, ['[call]'].concat([].slice.call(arguments))); } catch (e) {} }
+
+  var S = {
+    send: null, id: null, inCall: false, joining: null,
+    local: null, mic: true, cam: false, headphones: lsGet('wp_call_hp') === '1',
+    caps: parseCaps(lsGet('wp_call_caps')),
+    members: [], limit: null, full: false,
+    peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null
+  };
+
+  function track(kind) {
+    if (!S.local) return null;
+    var t = kind === 'audio' ? S.local.getAudioTracks() : S.local.getVideoTracks();
+    return t.length ? t[0] : null;
+  }
+  function wsSend(obj) { try { if (S.send) S.send(obj); } catch (e) { log('send failed', e); } }
+  function memberOf(id) {
+    for (var i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i];
+    return null;
+  }
+
+  // ---- snapshot for the UI ----
+  function snapshot() {
+    var peers = {};
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      var p = S.peers[id], m = memberOf(id);
+      if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; }
+      var vt = p.remote.getVideoTracks()[0];
+      peers[id] = { stream: p.remote, state: p.pc.connectionState, name: (p.nick || p.user || ''),
+                    user: p.user || '', hasVideo: !!(p.remoteCam && vt && !vt.muted),
+                    remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
+                    tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0 };
+    }
+    return { inCall: S.inCall, id: S.id, members: S.members.slice(), limit: S.limit, full: S.full,
+             local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones },
+             caps: JSON.parse(JSON.stringify(S.caps)), pressure: S.myPressure, peers: peers };
+  }
+  function emit() {
+    var snap = snapshot();
+    for (var i = 0; i < S.listeners.length; i++) { try { S.listeners[i](snap); } catch (e) { log('listener', e); } }
+  }
+
+  // ---- signaling: the peer's own data channel once open, the chat socket before that ----
+  function sig(peer, kind, data) {
+    if (peer.ctl && peer.ctl.readyState === 'open') {
+      try { peer.ctl.send(JSON.stringify({ t: 'sig', kind: kind, data: data })); return; } catch (e) {}
+    }
+    wsSend({ type: 'rtc', to: peer.id, kind: kind, data: data });
+  }
+  function ctlSend(peer, obj) {
+    if (peer.ctl && peer.ctl.readyState === 'open') { try { peer.ctl.send(JSON.stringify(obj)); } catch (e) {} }
+  }
+
+  function handleSig(peer, kind, data) {
+    var pc = peer.pc;
+    if (kind === 'ice') {
+      if (!data) return;
+      pc.addIceCandidate(data).then(null, function (e) { if (!peer.ignoreOffer) log('ice', e); });
+      return;
+    }
+    if (kind !== 'offer' && kind !== 'answer') return;
+    var collision = kind === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
+    peer.ignoreOffer = !peer.polite && collision;
+    if (peer.ignoreOffer) return;
+    pc.setRemoteDescription(data).then(function () {
+      if (kind !== 'offer') { peer.negotiated = true; return; }
+      attachLocal(peer);                                  // answerer: send on the offered transceivers
+      return pc.setLocalDescription().then(function () {
+        peer.negotiated = true;
+        sig(peer, 'answer', pc.localDescription.toJSON());
+      });
+    }).then(null, function (e) { log('sdp', e); });
+  }
+
+  // Put our tracks on the (audio, video) transceivers. Offerer: at creation. Answerer: once the
+  // offer created them. The video transceiver exists even with the camera off, so a camera
+  // toggle is replaceTrack — never a renegotiation.
+  function attachLocal(peer) {
+    var ts = peer.pc.getTransceivers();
+    for (var i = 0; i < ts.length; i++) {
+      var tr = ts[i], kind = tr.receiver && tr.receiver.track && tr.receiver.track.kind;
+      if (!kind || tr.stopped) continue;
+      if (tr.direction !== 'sendrecv') { try { tr.direction = 'sendrecv'; } catch (e) {} }
+      if (!peer.tx[kind]) peer.tx[kind] = tr;
+      var t = track(kind);
+      if (tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
+    }
+  }
+
+  function ensurePeer(id) {
+    if (S.peers[id]) return S.peers[id];
+    var pc = new RTCPeerConnection({ iceServers: [] });    // tailnet-only: host candidates (spike 1)
+    var peer = { id: id, pc: pc, ctl: null, polite: isPolite(S.id, id), makingOffer: false, negotiated: false,
+                 ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
+                 peerDown: { v: MAX.v, a: MAX.a }, peerP: 0, adapt: initialAdapt(),
+                 applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0 };
+    S.peers[id] = peer;
+    // negotiated, fixed id: both sides have it with no glare and no extra round trip
+    peer.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+    peer.ctl.onopen = function () {
+      ctlSend(peer, { t: 'caps', down: capsIdx(S.caps).down });
+      ctlSend(peer, { t: 'pressure', p: S.myPressure });
+      emit();
+    };
+    peer.ctl.onmessage = function (e) { onCtl(peer, e.data); };
+    peer.ctl.onclose = function () { if (S.peers[id] === peer) closePeer(id, 'ctl closed'); };
+    pc.onicecandidate = function (e) { if (e.candidate) sig(peer, 'ice', e.candidate.toJSON()); };
+    pc.onnegotiationneeded = function () {
+      // The answerer never starts the FIRST negotiation: its negotiated ctl channel alone
+      // fires this event, and two first offers would just be glare to unwind.
+      if (!peer.negotiated && !isOfferer(S.id, id)) return;
+      peer.makingOffer = true;
+      pc.setLocalDescription().then(function () { sig(peer, 'offer', pc.localDescription.toJSON()); })
+        .then(null, function (e) { log('offer', e); })
+        .then(function () { peer.makingOffer = false; });
+    };
+    pc.ontrack = function (e) {
+      if (peer.remote.getTracks().indexOf(e.track) === -1) peer.remote.addTrack(e.track);
+      e.track.onunmute = emit; e.track.onmute = emit;
+      if (e.track.kind === 'audio') playAudio(peer);
+      emit();
+    };
+    pc.onconnectionstatechange = function () {
+      var st = pc.connectionState;
+      if (st === 'connected') peer.badSince = null;
+      else if (st === 'disconnected' || st === 'failed') {
+        if (peer.badSince === null) peer.badSince = Date.now();
+        if (st === 'failed' && isOfferer(S.id, id)) { try { pc.restartIce(); } catch (e) {} }
+      }
+      emit();
+    };
+    if (isOfferer(S.id, id)) {
+      // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
+      peer.tx.audio = pc.addTransceiver(track('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+      peer.tx.video = pc.addTransceiver(track('video') || 'video', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+    }
+    emit();
+    return peer;
+  }
+
+  // Remote voice plays from the TAB's document, never from the panel: moving the panel to the
+  // popout (or collapsing the video area) can't interrupt anyone's audio.
+  function playAudio(peer) {
+    if (!peer.audioEl) {
+      peer.audioEl = document.createElement('audio');
+      peer.audioEl.autoplay = true;
+      peer.audioEl.setAttribute('data-wp-call-audio', peer.id);
+      peer.audioEl.style.display = 'none';
+      (document.body || document.documentElement).appendChild(peer.audioEl);
+    }
+    if (peer.audioEl.srcObject !== peer.remote) peer.audioEl.srcObject = peer.remote;
+    var pr = peer.audioEl.play();
+    if (pr && pr.then) pr.then(null, function (e) { log('audio play', e); });
+  }
+
+  function closePeer(id, why) {
+    var peer = S.peers[id];
+    if (!peer) return;
+    log('close peer', id, why);
+    delete S.peers[id];
+    try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
+    try { peer.pc.close(); } catch (e) {}
+    if (peer.audioEl) { try { peer.audioEl.srcObject = null; peer.audioEl.remove(); } catch (e) {} }
+    emit();
+  }
+
+  function onCtl(peer, raw) {
+    var m = null;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'sig') handleSig(peer, m.kind, m.data);
+    else if (m.t === 'caps' && m.down) {
+      var v = m.down.v, a = m.down.a;
+      if (v >= 0 && v <= MAX.v && a >= 0 && a <= MAX.a && v === (v | 0) && a === (a | 0)) peer.peerDown = { v: v, a: a };
+    } else if (m.t === 'pressure') {
+      var p = m.p | 0;
+      peer.peerP = Math.max(0, Math.min(3, p));
+    } else if (m.t === 'bye') closePeer(peer.id, 'bye');
+  }
+
+  // ---- adaptation: 1 Hz, per link ----
+  function applyEnc(peer, kind, idx) {
+    var tr = peer.tx[kind];
+    if (!tr || !tr.sender) return;
+    var params = tr.sender.getParameters();
+    if (!params.encodings || !params.encodings.length) return;      // not negotiated yet: retry next tick
+    var vt = track('video'), h = 0;
+    try { h = vt ? (vt.getSettings().height || 0) : 0; } catch (e) {}
+    var enc = encodingFor(kind === 'video' ? 'v' : 'a', idx, h), e0 = params.encodings[0];
+    e0.active = enc.active;
+    if (enc.active) {
+      e0.maxBitrate = enc.maxBitrate;
+      if (kind === 'video') { e0.maxFramerate = enc.maxFramerate; e0.scaleResolutionDownBy = enc.scaleResolutionDownBy; }
+    }
+    var key = kind === 'video' ? 'v' : 'a';
+    tr.sender.setParameters(params).then(function () { peer.applied[key] = idx; emit(); },
+                                         function (err) { log('setParameters', kind, err); });
+  }
+
+  function tick() {
+    if (!S.inCall) return;
+    var now = Date.now();
+    S.myPressure = pressureFromHealth(window.__wpPlayHealth, now);
+    var id;
+    if (S.myPressure !== S.sentPressure) {
+      S.sentPressure = S.myPressure;
+      for (id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
+    }
+    var up = capsIdx(S.caps).up;
+    for (id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      var peer = S.peers[id];
+      if (peer.badSince !== null && now - peer.badSince > GRACE_MS) { closePeer(id, 'ice gone'); continue; }
+      // my pressure throttles my upload; theirs throttles what I send into their downlink
+      peer.adapt = nextTier(peer.adapt, Math.max(S.myPressure, peer.peerP), now);
+      var eff = effectiveCap(up, peer.peerDown, peer.adapt);
+      if (eff.v !== peer.applied.v) applyEnc(peer, 'video', eff.v);
+      if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
+      sampleStats(peer);
+    }
+  }
+
+  function sampleStats(peer) {
+    peer.pc.getStats().then(function (r) {
+      var level = 0, fps = null, height = null;
+      r.forEach(function (s) {
+        if (s.type !== 'inbound-rtp') return;
+        if (s.kind === 'audio' && typeof s.audioLevel === 'number') level = s.audioLevel;
+        if (s.kind === 'video') { fps = s.framesPerSecond || null; height = s.frameHeight || null; }
+      });
+      var changed = Math.abs(level - peer.level) > 0.02;
+      peer.level = level;
+      peer.inTier = height ? { height: height, fps: fps } : null;
+      if (changed) emit();
+    }, function () {});
+  }
+
+  // ---- roster ----
+  function onRoster(members) {
+    S.members = members || [];
+    if (!S.inCall) { emit(); return; }
+    for (var i = 0; i < S.members.length; i++) {
+      var m = S.members[i];
+      if (m.id !== S.id && !m.grace && !S.peers[m.id]) ensurePeer(m.id);
+    }
+    // Absence from the roster is NOT a reason to close: after a server restart the roster is
+    // rebuilt one rejoin at a time. A peer that really left says bye / closes its channel.
+    emit();
+  }
+
+  function stopLocal() {
+    if (S.local) { S.local.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); }
+    S.local = null;
+  }
+
+  // ---- public API ----
+  function onFrame(f) {
+    if (!f || typeof f !== 'object') return;
+    if (f.type === 'joined') {
+      // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
+      // the call: same id, peer connections, tracks, caps.
+      S.full = false; S.members = [];
+      if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; onRoster(f.call.members); }
+      if (S.inCall) wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
+      emit();
+    } else if (f.type === 'call-state') {
+      S.limit = f.limit === undefined ? null : f.limit;
+      onRoster(f.members);
+    } else if (f.type === 'call-ok') {
+      S.full = false;
+      if (S.joining) { var j = S.joining; S.joining = null; j.resolve(); }
+      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i]);
+      emit();
+    } else if (f.type === 'call-full' || f.type === 'call-error') {
+      var wasJoining = S.joining;
+      if (f.type === 'call-full') { S.full = true; S.limit = f.limit; }
+      if (wasJoining) { S.joining = null; teardown(false); wasJoining.reject(new Error(f.type === 'call-full' ? 'full' : (f.reason || 'error'))); }
+      emit();
+    } else if (f.type === 'rtc' && S.inCall && typeof f.from === 'string') {
+      handleSig(S.peers[f.from] || ensurePeer(f.from), f.kind, f.data);
+    }
+  }
+
+  function join(opts) {
+    if (S.inCall) return Promise.resolve();
+    var wantCam = !!(opts && opts.cam);
+    var audio = { echoCancellation: !S.headphones, noiseSuppression: true, autoGainControl: true };
+    return navigator.mediaDevices.getUserMedia({ audio: audio, video: wantCam ? CAM : false }).then(function (stream) {
+      S.local = stream; S.cam = wantCam; S.mic = true;
+      S.id = newCallId(); S.inCall = true; S.full = false; S.sentPressure = -1;
+      if (!S.timer) S.timer = setInterval(tick, TICK_MS);
+      var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
+      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
+      onRoster(S.members);
+      return p;
+    });
+  }
+
+  function teardown(tellServer) {
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
+    stopLocal();
+    if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
+    S.inCall = false; S.id = null; S.cam = false;
+    if (S.timer) { clearInterval(S.timer); S.timer = null; }
+  }
+  function leave() { teardown(true); emit(); }
+
+  function setMic(on) {
+    S.mic = !!on;
+    var t = track('audio');
+    if (t) t.enabled = S.mic;
+    if (S.inCall) wsSend({ type: 'call-media', cam: S.cam, mic: S.mic });
+    emit();
+  }
+
+  function setVideoTrack(t) {
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      var tr = S.peers[id].tx.video;
+      if (tr) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
+    }
+  }
+  function setCam(on) {
+    on = !!on;
+    if (!S.inCall || on === S.cam) return Promise.resolve();
+    if (!on) {
+      var old = track('video');
+      if (old) { S.local.removeTrack(old); old.stop(); }
+      S.cam = false; setVideoTrack(null);
+      wsSend({ type: 'call-media', cam: false, mic: S.mic });
+      emit();
+      return Promise.resolve();
+    }
+    return navigator.mediaDevices.getUserMedia({ video: CAM }).then(function (st) {
+      var t = st.getVideoTracks()[0];
+      if (!S.inCall) { t.stop(); return; }
+      S.local.addTrack(t); S.cam = true; setVideoTrack(t);
+      for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].applied.v = -1;   // re-apply caps
+      wsSend({ type: 'call-media', cam: true, mic: S.mic });
+      emit();
+    });
+  }
+
+  function setCaps(caps) {
+    S.caps = parseCaps(JSON.stringify(caps));
+    lsSet('wp_call_caps', JSON.stringify(S.caps));
+    var down = capsIdx(S.caps).down;
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'caps', down: down }); }
+    tick();
+    emit();
+  }
+
+  function setHeadphones(on) {
+    S.headphones = !!on;
+    lsSet('wp_call_hp', S.headphones ? '1' : '0');
+    var t = track('audio');
+    if (t && t.applyConstraints) t.applyConstraints({ echoCancellation: !S.headphones }).then(null, function () {});
+    emit();
+  }
+
+  function on(fn) {
+    S.listeners.push(fn);
+    try { fn(snapshot()); } catch (e) {}
+    return function () { var i = S.listeners.indexOf(fn); if (i !== -1) S.listeners.splice(i, 1); };
+  }
+
+  window.addEventListener('pagehide', function () { if (S.inCall) teardown(true); });
+
+  window.__wpCall = {
+    attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,
+    setMic: setMic, setCam: setCam, setCaps: setCaps, setHeadphones: setHeadphones, on: on,
+    snapshot: snapshot,
+    _debug: { peers: function () { return S.peers; }, tick: tick, S: S }
+  };
 })();

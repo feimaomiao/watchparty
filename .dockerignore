@@ -16,3 +16,6 @@ profiles.json
 telemetry.jsonl*
 *.log
 *.bak-*
+node_modules
+package.json
+package-lock.json
