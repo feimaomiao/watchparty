@@ -1,0 +1,96 @@
+// Pure-helper tests for call.js. Run: node web/test-call-logic.js
+'use strict';
+const c = require('./call.js');
+let failures = 0;
+function eq(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else console.log(`ok  ${name}`);
+}
+
+// ---- tiers ----
+eq('video tier names', c.VIDEO.map(t => t.name), ['off', 'low', 'med', 'high']);
+eq('audio tiers', c.AUDIO, [24000, 32000, 64000]);
+eq('tierIndex video', ['off', 'low', 'med', 'high', 'ultra'].map(n => c.tierIndex('v', n)), [0, 1, 2, 3, -1]);
+eq('tierIndex audio', [24000, 32000, 64000, 128000].map(n => c.tierIndex('a', n)), [0, 1, 2, -1]);
+
+// ---- encodingFor ----
+eq('enc video off', c.encodingFor('v', 0, 720), { active: false });
+eq('enc video low from 720p', c.encodingFor('v', 1, 720), { active: true, maxBitrate: 150000, maxFramerate: 15, scaleResolutionDownBy: 2 });
+eq('enc video med from 720p', c.encodingFor('v', 2, 720), { active: true, maxBitrate: 500000, maxFramerate: 24, scaleResolutionDownBy: 720 / 540 });
+eq('enc video high from 720p', c.encodingFor('v', 3, 720), { active: true, maxBitrate: 1200000, maxFramerate: 30, scaleResolutionDownBy: 1 });
+eq('enc video never upscales (360p camera at high)', c.encodingFor('v', 3, 360).scaleResolutionDownBy, 1);
+eq('enc video unknown source height = 720', c.encodingFor('v', 1, 0).scaleResolutionDownBy, 2);
+eq('enc audio', [0, 1, 2].map(i => c.encodingFor('a', i)), [{ active: true, maxBitrate: 24000 }, { active: true, maxBitrate: 32000 }, { active: true, maxBitrate: 64000 }]);
+
+// ---- effectiveCap: lowest of my upload, peer download, adaptation ----
+eq('effectiveCap min per kind', c.effectiveCap({ v: 3, a: 2 }, { v: 1, a: 2 }, { v: 2, a: 0 }), { v: 1, a: 0 });
+eq('effectiveCap peer download off -> video off', c.effectiveCap({ v: 3, a: 2 }, { v: 0, a: 1 }, { v: 3, a: 2 }), { v: 0, a: 1 });
+
+// ---- pressureFromHealth ----
+const NOW = 1e6, H = (o) => Object.assign({ ahead: 300, ingestRate: 1.0, stalled: false, stalledAt: 0, playing: true, t: NOW - 500 }, o);
+eq('p: no health -> 0', c.pressureFromHealth(null, NOW), 0);
+eq('p: stale health (>5 s) -> 0', c.pressureFromHealth(H({ t: NOW - 6000, stalled: true }), NOW), 0);
+eq('p: stalled now -> 3', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100 }), NOW), 3);
+eq('p: stalled 8 s ago -> 3', c.pressureFromHealth(H({ stalledAt: NOW - 8000 }), NOW), 3);
+eq('p: stalled 12 s ago, healthy now -> 0', c.pressureFromHealth(H({ stalledAt: NOW - 12000 }), NOW), 0);
+eq('p: paused movie -> 0', c.pressureFromHealth(H({ playing: false, ahead: 5, ingestRate: 0.2 }), NOW), 0);
+eq('p: unknown ingest -> 0', c.pressureFromHealth(H({ ahead: 5, ingestRate: null }), NOW), 0);
+eq('p: draining, ahead 40 -> 2', c.pressureFromHealth(H({ ahead: 40, ingestRate: 0.8 }), NOW), 2);
+eq('p: draining, ahead 90 -> 1', c.pressureFromHealth(H({ ahead: 90, ingestRate: 0.8 }), NOW), 1);
+eq('p: draining, deep bank 400 -> 0', c.pressureFromHealth(H({ ahead: 400, ingestRate: 0.8 }), NOW), 0);
+eq('p: DirectPlay full-and-steady (30 s @ 1.0x) -> 0', c.pressureFromHealth(H({ ahead: 30, ingestRate: 1.0 }), NOW), 0);
+eq('p: thin and barely building (10 s @ 1.2x) -> 1', c.pressureFromHealth(H({ ahead: 10, ingestRate: 1.2 }), NOW), 1);
+eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
+
+// ---- shedOrder: camera goes first, audio keeps a floor ----
+eq('shed 0..3', [0, 1, 2, 3].map(p => c.shedOrder(p)), [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }]);
+
+// ---- nextTier: down at once, up one rung per 60 s of room, audio restored first ----
+let s = c.initialAdapt();
+eq('adapt starts at max', s, { v: 3, a: 2, calmSince: null });
+s = c.nextTier(s, 2, 0);
+eq('down at once to the p2 ceiling', s, { v: 1, a: 1, calmSince: null });
+s = c.nextTier(s, 3, 1000);
+eq('further down on p3', s, { v: 0, a: 0, calmSince: null });
+s = c.nextTier(s, 0, 2000);
+eq('room to rise starts the calm clock, no step yet', s, { v: 0, a: 0, calmSince: 2000 });
+s = c.nextTier(s, 0, 61000);
+eq('59 s calm: still no step', s, { v: 0, a: 0, calmSince: 2000 });
+s = c.nextTier(s, 0, 62000);
+eq('60 s calm: ONE rung, audio first', s, { v: 0, a: 1, calmSince: 62000 });
+s = c.nextTier(s, 0, 122000);
+eq('next rung: audio again', s, { v: 0, a: 2, calmSince: 122000 });
+s = c.nextTier(s, 0, 182000);
+eq('then video', s, { v: 1, a: 2, calmSince: 182000 });
+s = c.nextTier(s, 1, 200000);
+eq('p1 ceiling (v med) above current: rise allowed, clock keeps running', s, { v: 1, a: 2, calmSince: 182000 });
+s = c.nextTier(s, 1, 242000);
+eq('rise to the p1 ceiling only', s, { v: 2, a: 2, calmSince: 242000 });
+s = c.nextTier(s, 1, 400000);
+eq('at the ceiling: clock stops', s, { v: 2, a: 2, calmSince: null });
+s = c.nextTier(s, 2, 401000);
+eq('a drop resets the clock', s, { v: 1, a: 1, calmSince: null });
+
+// ---- ids / politeness ----
+const ids = Array.from({ length: 50 }, () => c.newCallId());
+eq('call ids match the server regex', ids.every(i => /^[A-Za-z0-9-]{8,64}$/.test(i)), true);
+eq('call ids are unique', new Set(ids).size, 50);
+eq('lower id offers', [c.isOfferer('c1abc', 'c2abc'), c.isOfferer('c2abc', 'c1abc')], [true, false]);
+eq('polite = lower id', [c.isPolite('c1abc', 'c2abc'), c.isPolite('c2abc', 'c1abc')], [true, false]);
+
+// ---- gridLayout ----
+eq('grid 0..6', [0, 1, 2, 3, 4, 5, 6].map(n => c.gridLayout(n)), [
+  { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
+  { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: true },
+  { cols: 2, rows: 3, scroll: true }]);
+
+// ---- parseCaps / capsIdx ----
+const DEF = { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } };
+eq('parseCaps garbage -> defaults', ['', 'nope', '{"up":7}', null, '[]'].map(x => c.parseCaps(x)), [DEF, DEF, DEF, DEF, DEF]);
+eq('parseCaps valid', c.parseCaps('{"up":{"v":"low","a":24000},"down":{"v":"off","a":32000}}'), { up: { v: 'low', a: 24000 }, down: { v: 'off', a: 32000 } });
+eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"down":{"v":"med"}}'), { up: { v: 'high', a: 24000 }, down: { v: 'med', a: 64000 } });
+eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), { up: { v: 1, a: 0 }, down: { v: 2, a: 2 } });
+
+if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
+console.log('all call helper tests passed');
