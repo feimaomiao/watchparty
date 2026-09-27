@@ -906,7 +906,7 @@ _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": 
 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
 _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "dash-live.js",
-               "abr-lite.js")
+               "abr-lite.js", "call.js")
 
 
 def _web_asset(name):

@@ -328,3 +328,21 @@ def test_room_cleanup_with_pending_grace(monkeypatch):
             assert (await _join(b, "G", "Bob"))["call"]["members"] == []
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_call_js_is_served_like_the_other_overlay_assets():
+    # call.js is loaded by the overlay from the watchparty origin; the server serves web/ from an
+    # allowlist, and every browser harness loads it from file:// — only this test notices a 404.
+    import aiohttp
+
+    async def scenario():
+        runner, url, _ = await _start()
+        base = url[:-len("/ws")].replace("ws://", "http://", 1)
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(base + "/call.js")
+            assert r.status == 200
+            assert "no-cache" in r.headers.get("Cache-Control", "")
+            assert r.headers.get("Access-Control-Allow-Origin") == "*"
+            assert "__wpCallStarted" in await r.text()
+        await runner.cleanup()
+    asyncio.run(scenario())
