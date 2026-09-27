@@ -237,7 +237,23 @@
   // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
   var cur = { v: null, samples: [], stall: null, lastSeekAt: 0,
-              lastSample: null, seekSinceSample: false };
+              lastSample: null, seekSinceSample: false, lastStallAt: 0 };
+
+  // Movie health for call.js, which sheds call quality before the movie has to (plan
+  // 2026-09-27 Task 4). A plain snapshot, rewritten every tick and on stall edges; nothing in
+  // this file ever reads it back, so a consumer can't disturb the telemetry.
+  function publishHealth(v) {
+    try {
+      window.__wpPlayHealth = {
+        ahead: v ? Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100 : 0,
+        ingestRate: ingestRate(cur.samples),
+        stalled: !!cur.stall,
+        stalledAt: cur.lastStallAt,
+        playing: !!(v && !v.paused),
+        t: Date.now()
+      };
+    } catch (e) {}
+  }
 
   function finishStall(recovered) {
     var st = cur.stall;
@@ -261,9 +277,11 @@
       rec.sinceSeekMs = (sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS) ? sinceSeek : null;
       rec.hint = classifyStall(ahead, rate);
       cur.stall = { at: Date.now(), rec: rec };
+      cur.lastStallAt = cur.stall.at;
+      publishHealth(v);
     });
     v.addEventListener('playing', function () {
-      if (cur.v === v) finishStall(true);
+      if (cur.v === v) { finishStall(true); publishHealth(v); }
     });
     v.addEventListener('seeking', function () {
       if (cur.v === v) { cur.lastSeekAt = Date.now(); cur.seekSinceSample = true; }
@@ -317,12 +335,13 @@
     var v = document.querySelector('video');
     if (v !== cur.v) {
       finishStall(false);                        // old element died mid-stall
-      cur.v = v; cur.samples = []; cur.lastSeekAt = 0;
+      cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0;
       cur.lastSample = null; cur.seekSinceSample = false;
       if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
     }
     if (v) refreshItem();                         // throttled inside (1/min)
     maybeSample(v);
+    publishHealth(v);
     if (!v || v.paused || cur.stall) return;      // ring samples only while playing normally —
                                                   // a stall must not pollute its own context
     cur.samples.push({ t: Date.now(), pos: v.currentTime,
