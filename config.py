@@ -7,6 +7,7 @@ DEFAULTS = {
     "sevenTv": {"enabled": True, "setIds": ["global"]},
     "historySize": 50,
     "emoteRev": 0,
+    "callMaxMembers": None,        # voice/video call participant limit; None = no limit
 }
 
 
@@ -76,6 +77,9 @@ def validate_config(data):
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"
+    cm = cfg["callMaxMembers"]
+    if cm is not None and (isinstance(cm, bool) or not isinstance(cm, int) or not (2 <= cm <= 20)):
+        return None, "callMaxMembers must be empty or an integer 2-20"
     return cfg, None
 
 
@@ -84,7 +88,8 @@ def public_subset(cfg):
     return {"instanceName": cfg["instanceName"],
             "sevenTv": {"enabled": cfg["sevenTv"]["enabled"],
                         "setIds": list(cfg["sevenTv"]["setIds"])},
-            "emoteRev": cfg["emoteRev"]}
+            "emoteRev": cfg["emoteRev"],
+            "callMaxMembers": cfg["callMaxMembers"]}
 
 
 def load_config(path):

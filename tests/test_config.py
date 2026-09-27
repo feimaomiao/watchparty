@@ -32,7 +32,7 @@ def test_public_subset():
     pub = c.public_subset(cfg)
     assert pub == {"instanceName": "X",
                    "sevenTv": {"enabled": True, "setIds": ["global"]},
-                   "emoteRev": 0}
+                   "emoteRev": 0, "callMaxMembers": None}
     assert "reactionSet" not in pub  # reactions arrive via the joined frame
 
 def test_load_missing_returns_defaults_and_save_roundtrip():
@@ -114,3 +114,37 @@ def test_emoterev_preserved_through_validate():
 def test_reject_non_list_setids():
     assert c.validate_config({"sevenTv": {"enabled": True, "setIds": "nope"}})[1]
     assert c.validate_config({"sevenTv": {"enabled": True, "setIds": {"a": 1}}})[1]
+
+
+# ---- callMaxMembers (voice/video call participant limit; None = no limit) ----
+
+def test_callmax_defaults_to_none():
+    cfg, err = c.validate_config({})
+    assert err is None and cfg["callMaxMembers"] is None
+
+def test_callmax_accepts_none_and_2_to_20():
+    for v in (None, 2, 7, 20):
+        cfg, err = c.validate_config({"callMaxMembers": v})
+        assert err is None and cfg["callMaxMembers"] == v
+
+def test_callmax_rejects_out_of_range_and_wrong_types():
+    for v in (0, 1, 21, -3, "4", 4.0, True, False, [], {}):
+        cfg, err = c.validate_config({"callMaxMembers": v})
+        assert cfg is None and "callMaxMembers" in err, v
+
+def test_callmax_old_config_merges_to_none():
+    # a live pre-call config.json has no key: it must validate (not reset to defaults)
+    old = {"instanceName": "Movie Night", "sevenTv": {"enabled": True, "setIds": ["abc"]}}
+    cfg, err = c.validate_config(old)
+    assert err is None and cfg["callMaxMembers"] is None and cfg["instanceName"] == "Movie Night"
+
+def test_callmax_in_public_subset():
+    cfg, _ = c.validate_config({"callMaxMembers": 4})
+    assert c.public_subset(cfg)["callMaxMembers"] == 4
+
+def test_callmax_survives_save_load_roundtrip():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "config.json")
+        cfg, _ = c.validate_config({"callMaxMembers": 5})
+        c.save_config(p, cfg)
+        assert c.load_config(p)["callMaxMembers"] == 5
