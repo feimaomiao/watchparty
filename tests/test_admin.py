@@ -321,3 +321,54 @@ def test_admin_page_shows_emote_status():
             assert status == 200 and "1 emotes loaded" in html
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- call participant limit (callMaxMembers) ----
+
+def _admin_page(cfg):
+    async def scenario():
+        _, runner = _serve(admin_pw="pw", cfg=cfg)
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
+        await runner.cleanup()
+        return code, body
+    return asyncio.run(scenario())
+
+def test_admin_renders_call_limit_field_empty_when_unlimited():
+    code, body = _admin_page(default_cfg())
+    assert code == 200
+    assert 'id="callMaxMembers"' in body and 'min="2"' in body and 'max="20"' in body
+    field = body[body.index('id="callMaxMembers"'):].split(">", 1)[0]
+    assert 'value=""' in field
+    assert "callMaxMembers:" in body          # the Save handler actually submits it
+
+def test_admin_renders_call_limit_field_with_value():
+    cfg = default_cfg(); cfg["callMaxMembers"] = 4
+    field = _admin_page(cfg)[1].split('id="callMaxMembers"', 1)[1].split(">", 1)[0]
+    assert 'value="4"' in field
+
+def test_admin_post_call_limit_set_clear_reject_keep():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
+            pub = lambda: loop.run_in_executor(None, lambda: _get(base + "/config.json"))
+            assert (await post({"callMaxMembers": 4}))[0] == 200
+            assert app["config"]["callMaxMembers"] == 4                  # live applied
+            assert json.load(open(p))["callMaxMembers"] == 4             # persisted
+            assert json.loads((await pub())[1])["callMaxMembers"] == 4   # public
+            # a save from a form that predates the field (no key) keeps the current limit
+            assert (await post({"instanceName": "Friday"}))[0] == 200
+            assert app["config"]["callMaxMembers"] == 4
+            bad = await post({"callMaxMembers": 1})
+            assert bad[0] == 400 and "callMaxMembers" in json.loads(bad[1])["error"]
+            assert app["config"]["callMaxMembers"] == 4                  # rejected save changed nothing
+            assert (await post({"callMaxMembers": None}))[0] == 200      # explicit clear
+            assert app["config"]["callMaxMembers"] is None
+            assert json.loads((await pub())[1])["callMaxMembers"] is None
+            await runner.cleanup()
+    asyncio.run(scenario())

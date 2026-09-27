@@ -980,6 +980,11 @@ async def admin_post(request):
         data = await request.json()
     except Exception:
         return web.json_response({"error": "invalid JSON"}, status=400)
+    # A form that predates the call-limit field (an admin tab left open across a deploy) omits
+    # the key; keep the current limit rather than let the defaults merge clear it. Clearing is
+    # an explicit null.
+    if isinstance(data, dict) and "callMaxMembers" not in data:
+        data["callMaxMembers"] = request.app["config"].get("callMaxMembers")
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
@@ -1065,6 +1070,7 @@ def render_admin(cfg, cache):
 <div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>
 <div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
+<label>Call participant limit (empty = no limit)</label><input id="callMaxMembers" type="number" min="2" max="20" value="{call_max}">
 <button id="save" type="button">Save</button>
 </form>
 <div id="msg"></div>
@@ -1088,7 +1094,8 @@ def render_admin(cfg, cache):
    var payload={{instanceName:$('instanceName').value,
      reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
      sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
-     historySize:parseInt($('historySize').value,10)}};
+     historySize:parseInt($('historySize').value,10),
+     callMaxMembers:($('callMaxMembers').value.trim()===''?null:Number($('callMaxMembers').value))}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
      .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
@@ -1104,7 +1111,8 @@ def render_admin(cfg, cache):
         name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
-        history=int(cfg["historySize"]), status=_esc(_emote_status(cache)))
+        history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
+        call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])))
 
 
 async def refresh_emotes(app):
