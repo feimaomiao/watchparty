@@ -118,10 +118,23 @@
       ck('7 no horizontal overflow at panel width', p.scrollWidth <= p.clientWidth + 1, p.scrollWidth + '/' + p.clientWidth);
       ck('6 tile videos carry the peer streams', $$('.wp-tile video', p).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
 
-      // self inset
-      emit({ local: { stream: fakeStream(), mic: true, cam: true, headphones: false } });
+      // self inset — the real order (e2e): my camera comes on while NOBODY else's is, so the
+      // self view starts as a mini chip; then remote cameras arrive and it must move back as an
+      // inset that is on TOP of the tiles.
+      var five = peers(5);
+      emit({ peers: {}, members: mem(0), local: { stream: fakeStream(), mic: true, cam: true, headphones: false } });
+      ck('6 self view is a mini chip while nobody else is on camera', $('[data-wp="callself"]', p).parentNode === $('[data-wp="callchips"]', p));
+      emit({ peers: peers(2), members: mem(2) });   // 2 stacked tiles fill the stage: nothing but z-order can save the inset
       var self = $('[data-wp="callself"]', p);
       ck('6 self view is a muted corner inset', !!self && self.muted && getComputedStyle(self).display !== 'none' && self.getBoundingClientRect().width < 140);
+      // pin the panel on-screen (its slide-in transition may not have finished in virtual time)
+      var pt = p.style.transition, pf = p.style.transform;
+      p.style.transition = 'none'; p.style.transform = 'none';
+      var sr = self.getBoundingClientRect();
+      var hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2);
+      ck('6 self inset is on TOP of the tiles (visible, not covered)', hit === self, (hit ? hit.tagName + '.' + hit.className : 'null') + ' @' + Math.round(sr.left) + ',' + Math.round(sr.top) + ' ' + Math.round(sr.width) + 'x' + Math.round(sr.height) + ' vw' + innerWidth);
+      p.style.transition = pt; p.style.transform = pf;
+      emit({ peers: five, members: mem(5) });
 
       // ---- collapse ----
       var col = $('[data-wp="callcollapse"]', p);

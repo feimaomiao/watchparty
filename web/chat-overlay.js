@@ -1742,7 +1742,8 @@
     self.muted = true;
     self.style.display = mine ? '' : 'none';
     var home = showStage ? callEl(p, 'callstage') : chips;
-    if (self.parentNode !== home) home.insertBefore(self, home.firstChild);
+    // In the stage it goes AFTER the grid (and CSS z-indexes it) so the tiles can't cover it.
+    if (self.parentNode !== home) { if (showStage) home.appendChild(self); else home.insertBefore(self, home.firstChild); }
     self.classList.toggle('wp-call-self--mini', !showStage);
     attachStream(self, mine ? snap.local.stream : null);
     // voice-only chips (names via textContent)

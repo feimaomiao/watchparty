@@ -318,6 +318,17 @@ The three layers, individually:
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
 
+Before deploying a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]`. It's
+the only check that runs the **real** server, overlay, `call.js` and UI together (every
+harness stubs one side):
+- two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
+  join through the real buttons and turn cameras on;
+- it asserts live remote tiles and a visible self inset;
+- it then kills and restarts the server mid-call and asserts that the call and the button
+  state survive.
+
+It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
+
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
 asserts the results. It is not collected by pytest.
@@ -369,6 +380,7 @@ watchparty/
   tests/                        # pytest tests
     helpers.py                  # shared test plumbing
     deploy_smoke.py             # manual post-deploy check against a LIVE server (not run by pytest)
+    e2e_call/                   # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
   docs/                         # design notes and plans
   deploy/
     macos/
