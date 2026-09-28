@@ -22,7 +22,7 @@
   ];
   var AUDIO = [24000, 32000, 64000];                        // Opus; index 0 is the floor
   var MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
-  var CALM_MS = 60000;                                      // one rung up per minute of room
+  var CALM_MS = 10000;                                      // one step up per 10 s of room (~40 s floor->full)
   var STALE_MS = 5000;
   var STALL_HOLD_MS = 10000;
 
@@ -73,8 +73,10 @@
 
   function initialAdapt() { return { v: MAX.v, a: MAX.a, calmSince: null }; }
 
-  // Down: straight to the ceiling. Up: one rung per CALM_MS of continuous room under the
-  // ceiling, audio restored before video. Any drop restarts the clock.
+  // Down: straight to the ceiling. Up: after CALM_MS of continuous room under the ceiling,
+  // audio returns in ONE step (it is tiny next to video), then video one rung per CALM_MS.
+  // Any drop restarts the clock. Pressure only comes from a draining movie buffer, so a
+  // momentary blip can't make this flap.
   function nextTier(state, pressure, now) {
     var ceil = shedOrder(pressure);
     var v = Math.min(state.v, ceil.v), a = Math.min(state.a, ceil.a);
@@ -82,7 +84,7 @@
     if (v >= ceil.v && a >= ceil.a) return { v: v, a: a, calmSince: null };
     var since = state.calmSince === null ? now : state.calmSince;
     if (now - since < CALM_MS) return { v: v, a: a, calmSince: since };
-    if (a < ceil.a) a++; else v++;
+    if (a < ceil.a) a = ceil.a; else v++;
     return { v: v, a: a, calmSince: now };
   }
 

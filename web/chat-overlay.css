@@ -400,11 +400,20 @@ body.wp-open .skinHeader {
 /* ---- voice/video call (call.js; plan 2026-09-27) ---- */
 .wp-callbtn {
   margin-left: auto; flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 11px;
-  letter-spacing: .03em; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  letter-spacing: .02em; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
   color: var(--wp-dim); background: rgba(255, 255, 255, .03); border: 1px solid var(--wp-line);
   transition: color .12s, background .12s, border-color .12s;
 }
 .wp-callbtn:not([hidden]) + .wp-status { margin-left: 0; }
+/* with the call button in the header, tighten it so the title keeps ~its full width */
+.wp-head:has(.wp-callbtn:not([hidden])) { gap: 6px; }
+.wp-head .wp-title { flex: 0 1 auto; min-width: min(6.2em, 40%); }
+/* when the header is tight the status pill gives way first (ellipsis), not the title */
+.wp-head .wp-status {
+  flex: 0 3 auto; min-width: 2.6em; display: inline-block; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.wp-head .wp-status::before { display: inline-block; vertical-align: middle; margin: -2px 5px 0 0; }
 .wp-callbtn:hover:not(:disabled) { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
 /* a live call only COLORS the button — it appears silently */
 .wp-callbtn[data-state="live"] { color: #1a1206; background: var(--wp-accent); border-color: var(--wp-accent); font-weight: 650; }

@@ -80,6 +80,10 @@
       ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === 'Join · 2', btn.textContent);
       emit({ limit: 4 });
       ck('2 live with limit shows n/limit', btn.textContent === 'Join · 2/4', btn.textContent);
+      var st = $('[data-wp="status"]', p), ttl = $('.wp-title', p);
+      st.textContent = 'reconnecting…';                // the longest pill text (a chat-socket blip)
+      ttl.textContent = 'Watch Party';
+      ck('2 header: title not truncated with a live call button', ttl.scrollWidth <= ttl.clientWidth + 1, ttl.scrollWidth + '/' + ttl.clientWidth);
       emit({ members: mem(4) });
       ck('3 full: greyed + disabled', btn.dataset.state === 'full' && btn.disabled === true);
       emit({ members: mem(2) });
@@ -97,6 +101,7 @@
       ck('5 chip names via textContent (no HTML)', chips.some(function (c) { return c.textContent.indexOf('<b>x</b>') !== -1; }) && !$('.wp-call-chip b', p));
       ck('5 speaking dot on the loud peer', chips.some(function (c) { return c.classList.contains('wp-speaking'); }));
       ck('5 button in-call state', btn.dataset.state === 'in');
+      ck('5 header: title not truncated while in the call', ttl.scrollWidth <= ttl.clientWidth + 1, ttl.scrollWidth + '/' + ttl.clientWidth);
 
       // ---- tile layouts by camera count ----
       function layout(n) {

@@ -479,6 +479,6 @@ console.log('overlay logic OK');
   assert.deepStrictEqual(callButtonView(S({ members: M(4), limit: 4 })), { state: 'full', text: 'Full · 4/4', title: 'Call full (limit 4)', disabled: true });
   // a refused join (server says full) greys it even before the roster catches up
   assert.deepStrictEqual(callButtonView(S({ members: M(1), limit: 2, full: true })).state, 'full');
-  assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), { state: 'in', text: 'In call · 3', title: 'Show or hide the call video', disabled: false });
+  assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), { state: 'in', text: 'In call', title: 'In the call (3) — show or hide the video', disabled: false });
   console.log('call UI helpers ok');
 }

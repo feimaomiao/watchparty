@@ -59,13 +59,13 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   const selfTop = await A.evaluate(() => { const s = document.querySelector('[data-wp="callself"]'); const r = s.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s; });
   ck('self-view inset visible on top of the tiles', selfTop);
-  ck('button says In call · ' + n, (await btnState(A)) === `in "In call · ${n}"`, await btnState(A));
+  ck('button says In call', (await btnState(A)) === 'in "In call"', await btnState(A));
   // server restart mid-call
   srv.kill('SIGKILL'); await sleep(3000); await startServer();   // same port, all state gone
   await sleep(12000);                                  // overlay backoff reconnect + call-join resume
   const t2 = await Promise.all(all.map(tiles));
   ck('tiles still live after a server restart', t2.every((x, i) => x.length === want && x.every((v, j) => v.w > 0 && v.t > t1[i][j].t)), t2);
-  ck('button back to In call · ' + n + ' after restart', (await btnState(B)) === `in "In call · ${n}"`, await btnState(B));
+  ck('button back to In call after restart', (await btnState(B)) === 'in "In call"', await btnState(B));
   ck('no duplicate peers after restart', (await Promise.all(all.map(peers))).every(x => x.length === want), await Promise.all(all.map(peers)));
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
   if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });

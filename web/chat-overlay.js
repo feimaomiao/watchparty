@@ -431,7 +431,9 @@
     if (!snap) return { state: 'hidden', text: '', title: '', disabled: true };
     var n = (snap.members || []).length, lim = snap.limit;
     var count = lim ? n + '/' + lim : String(n);
-    if (snap.inCall) return { state: 'in', text: 'In call · ' + n, title: 'Show or hide the call video', disabled: false };
+    // In the call the count lives in the tooltip: the header is ~330 px and the "N here" pill
+    // already shows presence, so a short label keeps the title readable.
+    if (snap.inCall) return { state: 'in', text: 'In call', title: 'In the call (' + n + ') — show or hide the video', disabled: false };
     if (snap.full || (lim && n >= lim)) return { state: 'full', text: 'Full · ' + count, title: 'Call full (limit ' + lim + ')', disabled: true };
     if (n > 0) return { state: 'live', text: 'Join · ' + count, title: n + ' in the call — join', disabled: false };
     return { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false };

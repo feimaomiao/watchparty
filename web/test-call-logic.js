@@ -53,7 +53,7 @@ eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHeal
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq('shed 0..3', [0, 1, 2, 3].map(p => c.shedOrder(p)), [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }]);
 
-// ---- nextTier: down at once, up one rung per 60 s of room, audio restored first ----
+// ---- nextTier: down at once; after 10 s of room audio returns in ONE step, then video one rung per 10 s ----
 let s = c.initialAdapt();
 eq('adapt starts at max', s, { v: 3, a: 2, calmSince: null });
 s = c.nextTier(s, 2, 0);
@@ -62,22 +62,24 @@ s = c.nextTier(s, 3, 1000);
 eq('further down on p3', s, { v: 0, a: 0, calmSince: null });
 s = c.nextTier(s, 0, 2000);
 eq('room to rise starts the calm clock, no step yet', s, { v: 0, a: 0, calmSince: 2000 });
-s = c.nextTier(s, 0, 61000);
-eq('59 s calm: still no step', s, { v: 0, a: 0, calmSince: 2000 });
-s = c.nextTier(s, 0, 62000);
-eq('60 s calm: ONE rung, audio first', s, { v: 0, a: 1, calmSince: 62000 });
-s = c.nextTier(s, 0, 122000);
-eq('next rung: audio again', s, { v: 0, a: 2, calmSince: 122000 });
-s = c.nextTier(s, 0, 182000);
-eq('then video', s, { v: 1, a: 2, calmSince: 182000 });
-s = c.nextTier(s, 1, 200000);
-eq('p1 ceiling (v med) above current: rise allowed, clock keeps running', s, { v: 1, a: 2, calmSince: 182000 });
-s = c.nextTier(s, 1, 242000);
-eq('rise to the p1 ceiling only', s, { v: 2, a: 2, calmSince: 242000 });
-s = c.nextTier(s, 1, 400000);
+s = c.nextTier(s, 0, 11000);
+eq('9 s calm: still no step', s, { v: 0, a: 0, calmSince: 2000 });
+s = c.nextTier(s, 0, 12000);
+eq('10 s calm: audio straight back to full (it is cheap), video untouched', s, { v: 0, a: 2, calmSince: 12000 });
+s = c.nextTier(s, 0, 22000);
+eq('then video one rung', s, { v: 1, a: 2, calmSince: 22000 });
+s = c.nextTier(s, 1, 25000);
+eq('p1 ceiling (v med) above current: clock keeps running', s, { v: 1, a: 2, calmSince: 22000 });
+s = c.nextTier(s, 1, 32000);
+eq('rise to the p1 ceiling only', s, { v: 2, a: 2, calmSince: 32000 });
+s = c.nextTier(s, 1, 60000);
 eq('at the ceiling: clock stops', s, { v: 2, a: 2, calmSince: null });
-s = c.nextTier(s, 2, 401000);
+s = c.nextTier(s, 2, 61000);
 eq('a drop resets the clock', s, { v: 1, a: 1, calmSince: null });
+// full recovery from the floor at pressure 0: audio + 3 video rungs = 4 steps x 10 s
+let r = { v: 0, a: 0, calmSince: null }, t = 0;
+while ((r.v < 3 || r.a < 2) && t < 600000) { r = c.nextTier(r, 0, t); t += 1000; }
+eq('full recovery from the floor takes ~40 s, not minutes', t <= 42000, true);
 
 // ---- ids / politeness ----
 const ids = Array.from({ length: 50 }, () => c.newCallId());
