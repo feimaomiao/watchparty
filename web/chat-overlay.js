@@ -404,8 +404,30 @@
     return emotes > 0 && emotes <= lim;
   }
 
+  // ---- call UI (the call itself lives in call.js) ----
+  // Tile grid for n remote cameras in the half-height video area of a ~330 px panel: stacked
+  // at 2 (the panel is narrow), 2x2 at 3-4, two scrolling columns from 5.
+  function gridLayout(n) {
+    if (n <= 0) return { cols: 0, rows: 0, scroll: false };
+    if (n === 1) return { cols: 1, rows: 1, scroll: false };
+    if (n === 2) return { cols: 1, rows: 2, scroll: false };
+    if (n <= 4) return { cols: 2, rows: 2, scroll: false };
+    return { cols: 2, rows: Math.ceil(n / 2), scroll: true };
+  }
+  // The header Join button from a call.js snapshot. A live call only COLORS the button (the
+  // call appears silently: no chat line, no sound).
+  function callButtonView(snap) {
+    if (!snap) return { state: 'hidden', text: '', title: '', disabled: true };
+    var n = (snap.members || []).length, lim = snap.limit;
+    var count = lim ? n + '/' + lim : String(n);
+    if (snap.inCall) return { state: 'in', text: 'In call · ' + n, title: 'Show or hide the call video', disabled: false };
+    if (snap.full || (lim && n >= lim)) return { state: 'full', text: 'Full · ' + count, title: 'Call full (limit ' + lim + ')', disabled: true };
+    if (n > 0) return { state: 'live', text: 'Join · ' + count, title: n + ' in the call — join', disabled: false };
+    return { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId,
+    module.exports = { pickGroupId: pickGroupId, gridLayout: gridLayout, callButtonView: callButtonView,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
@@ -910,8 +932,28 @@
       '<div class="wp-head">' +
       '<button type="button" class="wp-popbtn" data-wp="popout" title="Pop out chat" aria-label="Pop out chat">⧉</button>' +
       '<span class="wp-title">Watch Party</span>' +
+      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" hidden></button>' +
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
+      // Voice/video call (call.js): video fills the top half while anyone's camera is on.
+      '<div class="wp-call" data-wp="call">' +
+      '<div class="wp-call-stage" data-wp="callstage"><div class="wp-call-grid" data-wp="callgrid"></div>' +
+      '<video class="wp-call-self" data-wp="callself" muted playsinline autoplay></video></div>' +
+      '<div class="wp-call-chips" data-wp="callchips"></div>' +
+      '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Tap to enable call audio</button>' +
+      '<div class="wp-call-bar">' +
+      '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
+      '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
+      '<button type="button" class="wp-cb" data-wp="callq" title="Call quality" aria-label="Call quality">⚙</button>' +
+      '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
+      '<span class="wp-call-note" data-wp="callnote"></span>' +
+      '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></div>' +
+      '<div class="wp-call-q" data-wp="callqpanel" style="display:none">' +
+      '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
+      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
+      '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>' +
+      '</div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
@@ -930,6 +972,7 @@
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
       if (state.popout) dockPanel(false); else toggle();
     });
+    wireCallUi(p);
     p.querySelector('[data-wp="popout"]').addEventListener('click', function () {
       if (state.popout) { dockPanel(true); return; }
       // Only ever from this click: popup blockers allow window.open inside a user gesture.
@@ -1424,6 +1467,7 @@
     state.unread = 0; renderBadge();
     document.body.classList.remove('wp-open');
     jumpToLatest(p);                          // moving the node resets its scroll position
+    callReattach(p);                          // an adopted <video> can stop: re-attach + play
     try { win.focus(); } catch (e) {}
     var inp = p.querySelector('[data-wp="input"]');
     if (inp) inp.focus();
@@ -1462,6 +1506,8 @@
     }
     try { if (!win.closed) win.close(); } catch (e) {}
     setPopBtn(state.panel, false);
+    callReattach(state.panel);
+    if (state.callSnap) renderCall(state.callSnap);   // a rebuilt panel starts empty
     state.open = !!open;
     document.body.classList.toggle('wp-open', state.open);
     if (state.open) jumpToLatest(state.panel);
@@ -1495,6 +1541,224 @@
     state.btn = null;
   }
 
+  // ---- call UI (renders call.js snapshots into the panel) ----
+  var VIDEO_TIERS = ['off', 'low', 'med', 'high'];            // 720p is the ceiling
+  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p' };
+  var AUDIO_TIERS = [24000, 32000, 64000];
+  function callEl(p, name) { return p && p.querySelector('[data-wp="' + name + '"]'); }
+  function callCollapsed() { try { return localStorage.getItem('wp_call_video') === '0'; } catch (e) { return false; } }
+  function attachStream(v, stream) {
+    if (v.srcObject !== stream) v.srcObject = stream || null;
+    if (stream) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
+  }
+  // After the panel node moves between documents (popout / dock) a media element can stall;
+  // re-attaching its stream and calling play() restarts it. Voice is unaffected either way:
+  // call.js plays remote audio from the tab, not from the panel.
+  function callReattach(p) {
+    if (!p) return;
+    var vids = p.querySelectorAll('.wp-tile video, [data-wp="callself"]');
+    for (var i = 0; i < vids.length; i++) {
+      var s = vids[i].srcObject;
+      if (!s) continue;
+      vids[i].srcObject = null;
+      attachStream(vids[i], s);
+    }
+  }
+  function fillSelect(sel, values, labels, cur) {
+    if (!sel.options.length) {
+      for (var i = 0; i < values.length; i++) {
+        var o = sel.ownerDocument.createElement('option');
+        o.value = String(values[i]);
+        o.textContent = labels ? labels[values[i]] : (values[i] / 1000) + ' kbps';
+        sel.appendChild(o);
+      }
+    }
+    sel.value = String(cur);
+  }
+  function callSelectedCaps(p) {
+    return { up: { v: callEl(p, 'cap-up-v').value, a: Number(callEl(p, 'cap-up-a').value) },
+             down: { v: callEl(p, 'cap-down-v').value, a: Number(callEl(p, 'cap-down-a').value) } };
+  }
+  function callNotify(text) { if (state.panel) addSystemLine(state.panel, text); }
+
+  function wireCallUi(p) {
+    var C = function () { return window.__wpCall; };
+    callEl(p, 'callbtn').addEventListener('click', function () {
+      var c = C(), snap = state.callSnap;
+      if (!c || !snap) return;
+      if (snap.inCall) { toggleCallVideo(p); return; }
+      if (callButtonView(snap).disabled) return;
+      c.join({ cam: false }).then(null, function (e) {
+        callNotify(e && e.message === 'full' ? 'The call is full.'
+          : 'Couldn\'t join the call — the microphone permission is needed.');
+      });
+    });
+    callEl(p, 'callmic').addEventListener('click', function () {
+      var c = C(), snap = state.callSnap;
+      if (c && snap) c.setMic(!snap.local.mic);
+    });
+    callEl(p, 'callcam').addEventListener('click', function () {
+      var c = C(), snap = state.callSnap;
+      if (!c || !snap) return;
+      var r = c.setCam(!snap.local.cam);
+      if (r && r.then) r.then(null, function () { callNotify('Camera unavailable (permission denied or in use).'); });
+    });
+    callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(p); });
+    callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
+    callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
+    callEl(p, 'callq').addEventListener('click', function () {
+      var q = callEl(p, 'callqpanel'), open = q.style.display === 'none';
+      q.style.display = open ? '' : 'none';
+      if (open) { renderCallQuality(p); startMicMeter(p); } else stopMicMeter();
+    });
+    callEl(p, 'callqpanel').addEventListener('change', function (e) {
+      var c = C();
+      if (!c) return;
+      if (e.target === callEl(p, 'callhp')) c.setHeadphones(!!e.target.checked);
+      else c.setCaps(callSelectedCaps(p));
+    });
+    callEl(p, 'callgrid').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('[data-wp="pip"]');
+      if (!b) return;
+      var v = b.parentNode.querySelector('video');
+      if (v && v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
+    });
+  }
+  function toggleCallVideo(p) {
+    var next = !callCollapsed();
+    try { localStorage.setItem('wp_call_video', next ? '0' : '1'); } catch (e) {}
+    if (state.callSnap) renderCall(state.callSnap);
+  }
+  function renderCallQuality(p) {
+    var snap = state.callSnap;
+    if (!snap) return;
+    fillSelect(callEl(p, 'cap-up-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.up.v);
+    fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
+    fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
+    fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, null, snap.caps.down.a);
+    callEl(p, 'callhp').checked = !!snap.local.headphones;
+  }
+  var meter = null;
+  function startMicMeter(p) {
+    stopMicMeter();
+    var snap = state.callSnap, stream = snap && snap.local.stream;
+    if (!stream || !stream.getAudioTracks().length || !window.AudioContext) return;
+    try {
+      var ac = new AudioContext(), an = ac.createAnalyser();
+      an.fftSize = 512;
+      ac.createMediaStreamSource(stream).connect(an);
+      var buf = new Float32Array(an.fftSize), bar = callEl(p, 'callmeter');
+      meter = { ac: ac, raf: 0 };
+      var step = function () {
+        an.getFloatTimeDomainData(buf);
+        var sum = 0;
+        for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        bar.style.width = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 400)) + '%';
+        meter.raf = requestAnimationFrame(step);
+      };
+      step();
+    } catch (e) { meter = null; }
+  }
+  function stopMicMeter() {
+    if (!meter) return;
+    try { cancelAnimationFrame(meter.raf); meter.ac.close(); } catch (e) {}
+    meter = null;
+  }
+
+  function renderCall(snap) {
+    state.callSnap = snap;
+    var p = state.panel;
+    if (!p) return;
+    var btn = callEl(p, 'callbtn'), view = callButtonView(snap);
+    btn.hidden = view.state === 'hidden';
+    btn.dataset.state = view.state;
+    btn.textContent = view.text;
+    btn.title = view.title;
+    btn.setAttribute('aria-label', view.title || 'Call');
+    btn.disabled = view.disabled;
+    p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
+    state.callTiles = state.callTiles || {};
+    var grid = callEl(p, 'callgrid'), chips = callEl(p, 'callchips'), self = callEl(p, 'callself');
+    var d = p.ownerDocument, id;
+    if (!snap || !snap.inCall) {
+      for (id in state.callTiles) if (state.callTiles.hasOwnProperty(id)) state.callTiles[id].el.remove();
+      state.callTiles = {};
+      self.srcObject = null;
+      chips.textContent = '';
+      callEl(p, 'callqpanel').style.display = 'none';
+      stopMicMeter();
+      return;
+    }
+    // tiles: one per peer whose camera is on (a paused or still-connecting camera shows a note)
+    var cams = [], voice = [];
+    for (id in snap.peers) if (snap.peers.hasOwnProperty(id)) (snap.peers[id].remoteCam ? cams : voice).push(id);
+    for (id in state.callTiles) {
+      if (state.callTiles.hasOwnProperty(id) && cams.indexOf(id) === -1) { state.callTiles[id].el.remove(); delete state.callTiles[id]; }
+    }
+    for (var i = 0; i < cams.length; i++) {
+      var pr = snap.peers[cams[i]], t = state.callTiles[cams[i]];
+      if (!t) {
+        var el = d.createElement('div');
+        el.className = 'wp-tile';
+        var v = d.createElement('video');
+        v.muted = true; v.playsInline = true; v.autoplay = true;   // audio plays from call.js, in the tab
+        var label = d.createElement('span'); label.className = 'wp-tile-name';
+        var note = d.createElement('span'); note.className = 'wp-tile-note';
+        var pip = d.createElement('button');
+        pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
+        pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
+        el.appendChild(v); el.appendChild(label); el.appendChild(note); el.appendChild(pip);
+        grid.appendChild(el);
+        t = state.callTiles[cams[i]] = { el: el, video: v, label: label, note: note };
+      }
+      t.label.textContent = pr.name || pr.user || 'guest';
+      attachStream(t.video, pr.stream);
+      t.note.textContent = pr.state !== 'connected' ? 'Connecting…'
+        : (pr.hasVideo ? '' : 'Camera paused to protect the movie');
+      t.el.classList.toggle('wp-tile--quiet', !pr.hasVideo);
+      t.el.classList.toggle('wp-speaking', pr.level > 0.05);
+    }
+    var lay = gridLayout(cams.length), collapsed = callCollapsed();
+    grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
+    grid.style.gridTemplateRows = lay.scroll || !lay.rows ? '' : 'repeat(' + lay.rows + ', minmax(0, 1fr))';
+    grid.classList.toggle('wp-call-grid--scroll', lay.scroll);
+    var area = callEl(p, 'call'), showStage = cams.length > 0 && !collapsed;
+    area.classList.toggle('wp-has-video', showStage);
+    grid.style.display = showStage ? '' : 'none';
+    callEl(p, 'callstage').style.display = showStage ? '' : 'none';
+    // self view: a corner inset over the tiles, or a mini chip when there are no tiles to cover
+    var mine = snap.local.cam && snap.local.stream;
+    self.muted = true;
+    self.style.display = mine ? '' : 'none';
+    var home = showStage ? callEl(p, 'callstage') : chips;
+    if (self.parentNode !== home) home.insertBefore(self, home.firstChild);
+    self.classList.toggle('wp-call-self--mini', !showStage);
+    attachStream(self, mine ? snap.local.stream : null);
+    // voice-only chips (names via textContent)
+    var kids = [].slice.call(chips.querySelectorAll('.wp-call-chip'));
+    for (i = 0; i < kids.length; i++) kids[i].remove();
+    for (i = 0; i < voice.length; i++) {
+      var vp = snap.peers[voice[i]], chip = d.createElement('span');
+      chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
+      chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
+      chips.appendChild(chip);
+    }
+    // controls
+    var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam'), col = callEl(p, 'callcollapse');
+    mic.textContent = snap.local.mic ? '🎙' : '🔇';
+    mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
+    mic.title = snap.local.mic ? 'Mute' : 'Unmute';
+    cam.classList.toggle('wp-cb--on', !!snap.local.cam);
+    cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
+    col.textContent = collapsed ? '⌄' : '⌃';
+    col.title = collapsed ? 'Show video' : 'Hide video';
+    col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    col.style.display = cams.length ? '' : 'none';
+    callEl(p, 'callaudio').style.display = snap.audioBlocked ? '' : 'none';
+    callEl(p, 'callnote').textContent = snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
+    if (callEl(p, 'callqpanel').style.display !== 'none') renderCallQuality(p);
+  }
+
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
   // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
   // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
@@ -1507,7 +1771,7 @@
   function callBridge() {
     var C = window.__wpCall;
     if (!C) return null;
-    if (!callAttached) { C.attach(callSend); callAttached = true; }
+    if (!callAttached) { C.attach(callSend); callAttached = true; C.on(renderCall); }
     while (callQueue.length) C.onFrame(callQueue.shift());
     return C;
   }
@@ -1611,6 +1875,7 @@
         if (gid) {
           buildPanel();
           ensureButton();
+          callBridge();      // subscribes the call UI once call.js has loaded
           // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {

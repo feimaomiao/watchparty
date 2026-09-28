@@ -86,12 +86,6 @@ eq('route open but failed -> ws', c.sigRoute('open', 'failed'), 'ws');
 eq('route connecting -> ws', c.sigRoute('connecting', 'new'), 'ws');
 eq('route no channel -> ws', c.sigRoute(undefined, 'connected'), 'ws');
 
-// ---- gridLayout ----
-eq('grid 0..6', [0, 1, 2, 3, 4, 5, 6].map(n => c.gridLayout(n)), [
-  { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
-  { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: true },
-  { cols: 2, rows: 3, scroll: true }]);
-
 // ---- parseCaps / capsIdx ----
 const DEF = { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } };
 eq('parseCaps garbage -> defaults', ['', 'nope', '{"up":7}', null, '[]'].map(x => c.parseCaps(x)), [DEF, DEF, DEF, DEF, DEF]);

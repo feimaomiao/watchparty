@@ -92,14 +92,6 @@
   function sigRoute(ctlState, connState) { return ctlState === 'open' && connState === 'connected' ? 'ctl' : 'ws'; }
   function isPolite(myId, peerId) { return myId < peerId; }
 
-  function gridLayout(n) {
-    if (n <= 0) return { cols: 0, rows: 0, scroll: false };
-    if (n === 1) return { cols: 1, rows: 1, scroll: false };
-    if (n === 2) return { cols: 1, rows: 2, scroll: false };
-    if (n <= 4) return { cols: 2, rows: 2, scroll: false };
-    return { cols: 2, rows: Math.ceil(n / 2), scroll: true };
-  }
-
   var DEFAULT_CAPS = { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } };
   function parseCaps(json) {
     var raw = null;
@@ -122,7 +114,7 @@
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
-                  gridLayout: gridLayout, parseCaps: parseCaps, capsIdx: capsIdx };
+                  parseCaps: parseCaps, capsIdx: capsIdx };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;

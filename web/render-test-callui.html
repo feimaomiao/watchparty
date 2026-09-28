@@ -1,0 +1,194 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>CALLUI_PENDING</title>
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<iframe id="pop" style="width:380px;height:720px;border:0"></iframe>
+<!-- Harness for the call UI in the chat panel (plan Tasks 8-9): the Join button's states, the
+     video area in the top half (tile grid by camera count, self inset, voice-only chips,
+     collapse), PiP, the quality popover, pressure/connecting notices, "tap to enable audio",
+     and the popout move re-attaching every tile. window.__wpCall is a scriptable stub (the real
+     call.js sees __wpCallStarted and stays inert); streams are canvas captures.
+     Title: CALLUI_OK / CALLUI_FAIL: <reasons>. -->
+<script>
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+
+  // ---- __wpCall stub ----
+  window.__wpCallStarted = true;
+  var calls = { join: [], leave: 0, setCam: [], setMic: [], setCaps: [], hp: [], resume: 0 };
+  var listeners = [];
+  var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false },
+               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function (o) { calls.join.push(o); return Promise.resolve(); },
+    leave: function () { calls.leave++; },
+    setCam: function (on) { calls.setCam.push(on); return Promise.resolve(); },
+    setMic: function (on) { calls.setMic.push(on); },
+    setCaps: function (c) { calls.setCaps.push(JSON.parse(JSON.stringify(c))); },
+    setHeadphones: function (on) { calls.hp.push(on); },
+    resumeAudio: function () { calls.resume++; }
+  };
+  function fakeStream() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
+    return c.captureStream(5);
+  }
+  var playCalls = 0, pipCalls = 0;
+  HTMLMediaElement.prototype.play = function () { playCalls++; return Promise.resolve(); };
+  HTMLVideoElement.prototype.requestPictureInPicture = function () { pipCalls++; return Promise.resolve({}); };
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { document.title = fails.length ? 'CALLUI_FAIL: ' + fails.join('; ') : 'CALLUI_OK'; }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
+  function peer(name, o) {
+    return Object.assign({ stream: fakeStream(), state: 'connected', name: name, user: name, hasVideo: true,
+                           remoteCam: true, remoteMic: true, grace: false, tier: { v: 3, a: 2 }, inTier: null, level: 0 }, o || {});
+  }
+  function peers(n, o) { var out = {}; for (var i = 0; i < n; i++) out['p' + i] = peer('P' + i, o); return out; }
+  function mem(n) { var m = []; for (var i = 0; i < n; i++) m.push({ id: 'p' + i, user: 'P' + i, nick: '', cam: true, mic: true, grace: false }); return m; }
+
+  setTimeout(function () {
+    try {
+      var T = window.__WATCHPARTY_TEST__, p = T.state.panel;
+      T.state.btn.click();                                   // open the panel docked
+      var btn = $('[data-wp="callbtn"]', p), area = $('[data-wp="call"]', p);
+      ck('join button in the header', !!btn && btn.closest('.wp-head') !== null);
+      ck('video area between header and messages', !!area && area.nextElementSibling === $('[data-wp="msgs"]', p));
+      if (!btn || !area) return done();
+
+      // ---- Task 8: button states ----
+      ck('1 idle: "Call"', btn.dataset.state === 'idle' && btn.textContent === 'Call');
+      ck('1 idle: video area hidden', getComputedStyle(area).display === 'none');
+      emit({ members: mem(2) });
+      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === 'Join · 2', btn.textContent);
+      emit({ limit: 4 });
+      ck('2 live with limit shows n/limit', btn.textContent === 'Join · 2/4', btn.textContent);
+      emit({ members: mem(4) });
+      ck('3 full: greyed + disabled', btn.dataset.state === 'full' && btn.disabled === true);
+      emit({ members: mem(2) });
+      btn.click();
+      ck('4 click Join -> join({cam:false}) (voice first, camera opt-in)', calls.join.length === 1 && calls.join[0].cam === false);
+
+      // ---- Task 9: in call, nobody on camera -> roster bar only ----
+      emit({ inCall: true, id: 'me', members: mem(2).concat([{ id: 'me', user: 'Alice', nick: '', cam: false, mic: true, grace: false }]),
+             peers: { p0: peer('<b>x</b>', { hasVideo: false, remoteCam: false, level: 0.3 }), p1: peer('Bob', { hasVideo: false, remoteCam: false }) } });
+      var grid = $('[data-wp="callgrid"]', p);
+      ck('5 in call: area shown', getComputedStyle(area).display !== 'none');
+      ck('5 no cameras: grid collapsed (roster bar only)', !!grid && getComputedStyle(grid).display === 'none');
+      var chips = $$('.wp-call-chip', p);
+      ck('5 voice-only chips for both peers', chips.length === 2, chips.length);
+      ck('5 chip names via textContent (no HTML)', chips.some(function (c) { return c.textContent.indexOf('<b>x</b>') !== -1; }) && !$('.wp-call-chip b', p));
+      ck('5 speaking dot on the loud peer', chips.some(function (c) { return c.classList.contains('wp-speaking'); }));
+      ck('5 button in-call state', btn.dataset.state === 'in');
+
+      // ---- tile layouts by camera count ----
+      function layout(n) {
+        emit({ peers: peers(n), members: mem(n) });
+        var tiles = $$('.wp-tile', p), gr = grid.getBoundingClientRect();
+        return { tiles: tiles, rects: tiles.map(function (t) { return t.getBoundingClientRect(); }), grid: gr };
+      }
+      var L = layout(1);
+      ck('6 one camera: one tile', L.tiles.length === 1);
+      ck('6 video area takes about half the panel', L.grid.height > p.clientHeight * 0.3 && L.grid.height < p.clientHeight * 0.6, Math.round(L.grid.height) + '/' + p.clientHeight);
+      L = layout(2);
+      ck('6 two cameras: stacked', L.tiles.length === 2 && Math.abs(L.rects[0].left - L.rects[1].left) < 1 && L.rects[1].top >= L.rects[0].bottom - 1);
+      L = layout(4);
+      ck('6 four cameras: 2x2', L.tiles.length === 4 && Math.abs(L.rects[0].top - L.rects[1].top) < 1 && L.rects[2].top >= L.rects[0].bottom - 1);
+      ck('6 tiles inside the grid horizontally', L.rects.every(function (r) { return r.left >= L.grid.left - 0.5 && r.right <= L.grid.right + 0.5; }));
+      L = layout(5);
+      ck('6 five cameras: grid scrolls', L.tiles.length === 5 && grid.scrollHeight > grid.clientHeight + 1, grid.scrollHeight + '/' + grid.clientHeight);
+      ck('6 tiles keep 16:9 when scrolling', L.rects.every(function (r) { return Math.abs(r.width / r.height - 16 / 9) < 0.05; }));
+      ck('7 no horizontal overflow at panel width', p.scrollWidth <= p.clientWidth + 1, p.scrollWidth + '/' + p.clientWidth);
+      ck('6 tile videos carry the peer streams', $$('.wp-tile video', p).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
+
+      // self inset
+      emit({ local: { stream: fakeStream(), mic: true, cam: true, headphones: false } });
+      var self = $('[data-wp="callself"]', p);
+      ck('6 self view is a muted corner inset', !!self && self.muted && getComputedStyle(self).display !== 'none' && self.getBoundingClientRect().width < 140);
+
+      // ---- collapse ----
+      var col = $('[data-wp="callcollapse"]', p);
+      col.click();
+      ck('8 collapse hides the grid', getComputedStyle(grid).display === 'none');
+      var stored = null; try { stored = localStorage.getItem('wp_call_video'); } catch (e) {}
+      ck('8 collapse remembered', stored === '0');
+      col.click();
+      ck('8 expand shows it again', getComputedStyle(grid).display !== 'none');
+
+      // ---- PiP ----
+      var pips = $$('.wp-tile [data-wp="pip"]', p);
+      ck('9 every tile has a PiP button', pips.length === 5);
+      pips[0].click();
+      ck('9 PiP button requests picture-in-picture', pipCalls === 1);
+
+      // ---- notices ----
+      emit({ peers: { p0: peer('Dan', { hasVideo: false, remoteCam: true }), p1: peer('Eve', { state: 'connecting', hasVideo: false }) }, members: mem(2) });
+      var notes = $$('.wp-tile .wp-tile-note', p).map(function (n) { return n.textContent; });
+      ck('12 camera-paused notice', notes.some(function (t) { return /paused/i.test(t); }), notes.join('|'));
+      ck('12 connecting notice', notes.some(function (t) { return /connecting/i.test(t); }), notes.join('|'));
+
+      // ---- controls ----
+      $('[data-wp="callmic"]', p).click();
+      ck('14 mute button -> setMic(false)', calls.setMic[0] === false);
+      $('[data-wp="callcam"]', p).click();
+      ck('14 camera button -> setCam(false) (camera was on)', calls.setCam[0] === false);
+      emit({ audioBlocked: true });
+      var ab = $('[data-wp="callaudio"]', p);
+      ck('13 blocked audio shows a tap-to-enable button', !!ab && getComputedStyle(ab).display !== 'none');
+      if (ab) ab.click();
+      ck('13 tap calls resumeAudio()', calls.resume === 1);
+      emit({ audioBlocked: false });
+
+      // ---- quality popover ----
+      $('[data-wp="callq"]', p).click();
+      var qp = $('[data-wp="callqpanel"]', p);
+      ck('10 quality popover opens', !!qp && getComputedStyle(qp).display !== 'none');
+      var upv = $('[data-wp="cap-up-v"]', p);
+      ck('10 upload video select offers off..high only (720p max)', !!upv && [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high');
+      upv.value = 'low'; upv.dispatchEvent(new Event('change', { bubbles: true }));
+      var last = calls.setCaps[calls.setCaps.length - 1];
+      ck('10 changing a select -> setCaps with it', !!last && last.up.v === 'low' && last.down.v === 'high' && last.up.a === 64000);
+      var hp = $('[data-wp="callhp"]', p);
+      hp.checked = true; hp.dispatchEvent(new Event('change', { bubbles: true }));
+      ck('10 headphones toggle -> setHeadphones(true)', calls.hp[0] === true);
+
+      // ---- popout: tiles re-attached in the new document ----
+      emit({ peers: peers(2), members: mem(2) });
+      var before = playCalls;
+      var win = document.getElementById('pop').contentWindow;
+      ck('11 popOutTo ok', T.popOutTo(win) === true);
+      var tv = $$('.wp-tile video', win.document);
+      ck('11 tiles moved with the panel', tv.length === 2);
+      ck('11 every tile re-attached + play() after the move', tv.every(function (v) { return v.srcObject instanceof MediaStream; }) && playCalls - before >= 3, playCalls - before);
+      before = playCalls;
+      T.dockPanel(true);
+      ck('11 docking back re-attaches too', playCalls - before >= 3, playCalls - before);
+
+      // ---- leave ----
+      $('[data-wp="callleave"]', p).click();
+      ck('14 leave button -> leave()', calls.leave === 1);
+      emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
+      ck('14 after leave: area hidden, tiles gone', getComputedStyle(area).display === 'none' && $$('.wp-tile', p).length === 0);
+    } catch (e) { fails.push('exception: ' + e.message); }
+    done();
+  }, 1500);
+})();
+</script>
+</body></html>

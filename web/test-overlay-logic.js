@@ -462,3 +462,23 @@ assert.strictEqual(
   shouldGroupMessage(_prev, { user: 'bob', name: 'Bob', ts: 120, reply: true }, 300), false);
 
 console.log('overlay logic OK');
+
+// ---- call UI helpers (plan 2026-09-27 Tasks 8-9) ----
+{
+  const { gridLayout, callButtonView } = require('./chat-overlay.js');
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6].map(gridLayout), [
+    { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
+    { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: true },
+    { cols: 2, rows: 3, scroll: true }]);
+  const S = (o) => Object.assign({ inCall: false, members: [], limit: null, full: false }, o);
+  const M = (n) => Array.from({ length: n }, (_, i) => ({ id: 'c' + i }));
+  assert.deepStrictEqual(callButtonView(null), { state: 'hidden', text: '', title: '', disabled: true });
+  assert.deepStrictEqual(callButtonView(S({})), { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false });
+  assert.deepStrictEqual(callButtonView(S({ members: M(2) })), { state: 'live', text: 'Join · 2', title: '2 in the call — join', disabled: false });
+  assert.deepStrictEqual(callButtonView(S({ members: M(2), limit: 4 })), { state: 'live', text: 'Join · 2/4', title: '2 in the call — join', disabled: false });
+  assert.deepStrictEqual(callButtonView(S({ members: M(4), limit: 4 })), { state: 'full', text: 'Full · 4/4', title: 'Call full (limit 4)', disabled: true });
+  // a refused join (server says full) greys it even before the roster catches up
+  assert.deepStrictEqual(callButtonView(S({ members: M(1), limit: 2, full: true })).state, 'full');
+  assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), { state: 'in', text: 'In call · 3', title: 'Show or hide the call video', disabled: false });
+  console.log('call UI helpers ok');
+}
