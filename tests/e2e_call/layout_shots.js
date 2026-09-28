@@ -54,6 +54,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await A.click('[data-wp="callchat"]'); await sleep(500); await shot('3-split-chatoff');
   await A.click('[data-wp="callchat"]'); await sleep(300);
   await pick('theater'); await shot('4-theater');
+  // the chat box must fade after 8 s even though call.js re-emits ~1/s (the fake mic beeps)
+  await A.evaluate(() => document.activeElement && document.activeElement.blur());
+  await A.mouse.move(400, 300); await sleep(9500);
+  const idle = await A.evaluate(() => document.body.classList.contains('wp-chat-idle'));
+  console.log((idle ? 'ok  ' : 'FAIL') + ' theater chat faded after 9.5 s idle in a live call');
+  await A.screenshot({ path: `${OUT}/4b-theater-idle.png` });
   const f = await A.$('.wp-float'); const r = await f.boundingBox();
   await A.mouse.move(r.x + r.width / 2, r.y + r.height / 3); await sleep(400);
   await A.screenshot({ path: `${OUT}/5-theater-hover.png` }); console.log('shot 5-theater-hover');

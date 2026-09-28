@@ -167,7 +167,11 @@
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         T.state.chatHover = false;
       } catch (e) {}
+      // call.js re-emits about once a second while anyone talks (audio level): that must not
+      // keep resetting the fade countdown
+      var chatter = setInterval(function () { emit({ pressure: 0 }); }, 1000);
       setTimeout(function () {
+        clearInterval(chatter);
         try {
           ck('7 idle theater chat faded', has('wp-chat-idle') && !vis(p));
           ck('7 chat button returns while faded', vis(T.state.btn));

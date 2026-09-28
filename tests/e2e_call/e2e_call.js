@@ -20,6 +20,11 @@ function startShells() { shells = spawn(PY, [path.join(__dirname, 'servers.py'),
 async function open(browser, user, i) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
   try { await ctx.grantPermissions(['camera', 'microphone']); } catch (e) {}
+  // WebKit has no --mute-audio: mute every media element as it starts playing (call audio included)
+  await ctx.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
+  });
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));

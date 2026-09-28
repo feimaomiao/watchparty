@@ -1509,16 +1509,30 @@
       }
     }
     if (state.float) state.float.classList.toggle('wp-in-call', theater && !!(state.callSnap && state.callSnap.inCall));
-    if (theater) placeFloat();       // its height follows the content (chips, menus)
+    // its height follows the content (chips, menus); re-place only when that changed, since
+    // this runs on every call snapshot (~1/s while anyone talks)
+    if (theater && state.float && state.float.offsetHeight !== state.floatH) placeFloat();
     // Docked layouts shrink the movie beside the panel; Theater never does.
     b.classList.toggle('wp-open', !theater && state.open && !state.popout);
     b.classList.toggle('wp-chat-float', theater && eff.chat && state.open && !state.popout);
-    if (!theater) b.classList.remove('wp-chat-idle');
-    else wakeChat();
+    armChatIdle();
     renderBadge();
   }
 
   // Theater chat: fades out 8 s after the last activity unless hovered or typing in it.
+  // armChatIdle is the passive path (layout re-applied on every call snapshot): it starts the
+  // countdown if none is running but never restarts one — otherwise talking keeps it awake.
+  function armChatIdle() {
+    var b = document.body;
+    if (!b.classList.contains('wp-chat-float')) {
+      if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
+      b.classList.remove('wp-chat-idle');
+      return;
+    }
+    if (state.chatIdleTimer || b.classList.contains('wp-chat-idle')) return;
+    wakeChat();
+  }
+  // Activity (hover, focus, a new message, opening it): restart the countdown.
   function wakeChat(fresh) {
     var b = document.body;
     if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
@@ -1607,6 +1621,7 @@
     var at = floatPlace(pos[0], pos[1], w, f.offsetHeight, vw, vh);
     f.style.left = at.left + 'px';
     f.style.top = at.top + 'px';
+    state.floatH = f.offsetHeight;
     // resize grip on the side facing the middle of the screen, so it never sits against an edge
     f.classList.toggle('wp-float--grip-left', at.left + w / 2 > vw / 2);
   }

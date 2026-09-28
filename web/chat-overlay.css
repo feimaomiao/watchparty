@@ -585,6 +585,12 @@ body.wp-chat-float.wp-chat-idle .wp-panel { opacity: 0; pointer-events: none; }
 body.wp-chat-float .wp-btn { display: none; }
 body.wp-chat-float.wp-chat-idle .wp-btn { display: flex; }
 body.wp-theater.wp-chat-off .wp-btn { display: none; }
+/* Intro Skipper / Up Next sit bottom-right too: step them left of the awake chat box
+   (same containers as the docked shift above; 340 px box + 16 px margin + 8 px gap). */
+body.wp-chat-float:not(.wp-chat-idle) .skip-button-container,
+body.wp-chat-float:not(.wp-chat-idle) .upNextContainer {
+  transform: translateX(-364px) !important;
+}
 @media (prefers-reduced-motion: reduce) {
   body.wp-theater .wp-panel, .wp-float .wp-call-bar, .wp-float-size { transition: none; }
 }
