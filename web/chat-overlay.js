@@ -1495,6 +1495,35 @@
     state.btn = null;
   }
 
+  // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
+  // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
+  // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
+  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-full': 1, 'call-error': 1, 'rtc': 1 };
+  var callQueue = [], callAttached = false;
+  function callSend(obj) {
+    if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
+    return false;
+  }
+  function callBridge() {
+    var C = window.__wpCall;
+    if (!C) return null;
+    if (!callAttached) { C.attach(callSend); callAttached = true; }
+    while (callQueue.length) C.onFrame(callQueue.shift());
+    return C;
+  }
+  function toCall(m) {
+    var C = callBridge();
+    if (C) { C.onFrame(m); return; }
+    callQueue.push(m);
+    if (callQueue.length > 16) callQueue.shift();
+  }
+  // A deliberate SyncPlay leave or group switch ends the call (a reconnect does not — call.js
+  // keeps the call across a new `joined` for the same room).
+  function callLeave() {
+    var C = callBridge();
+    if (C) C.leave();
+  }
+
   // ---- WS lifecycle ----
   function connect() {
     if (state.ws || !state.groupId) return;
@@ -1529,7 +1558,9 @@
         state.unread = 0; renderBadge();
         clearNewbar(state.panel);
         if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
-      } else if (m.type === 'msg') { addMessage(m); }
+        toCall({ type: 'joined', room: m.room, call: m.call });
+      } else if (CALL_FRAMES[m.type]) { toCall(m); }
+      else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setPresence(m.users || []); }
       else if (m.type === 'typing') { renderTyping(m.users || []); }
       else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
@@ -1583,6 +1614,7 @@
           // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
           fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
           if (gid !== state.groupId) {
+            if (state.groupId) callLeave();
             disconnect();
             state.groupId = gid;
             window.__wpSyncGroup = gid;
@@ -1594,6 +1626,7 @@
           removeButton();
           if (state.popout) dockPanel(false);
           else if (state.open) toggle();
+          if (state.groupId) callLeave();
           disconnect();
         }
       });
@@ -1689,6 +1722,9 @@
   // jellyfin-web chunk patch exposes (window.__jfPM) and stays inert without it — see abr-lite.js.
   function ensureAbr() { loadScriptOnce('__wpAbrLoaded', 'abr-lite.js'); }
 
+  // Voice/video call: loaded on every page, inert until someone clicks Join — see call.js.
+  function ensureCall() { loadScriptOnce('__wpCallLoaded', 'call.js'); }
+
   // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
   // telemetry the players post). Fetched only once the SPA is on the dashboard route —
   // every other page, every non-admin viewer, never loads it. Own lifecycle in
@@ -1714,6 +1750,8 @@
     ensureStyles();
     ensureTelemetry();
     ensureAbr();
+    ensureCall();
+    window.addEventListener('wp-call-ready', function () { callBridge(); });
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);

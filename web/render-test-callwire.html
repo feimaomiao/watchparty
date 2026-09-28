@@ -1,0 +1,73 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>CALLWIRE_PENDING</title>
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<!-- The overlay <-> call.js seam (plan Task 7): call frames on the chat socket reach call.js,
+     call.js's sends go out on the chat socket, and a deliberate SyncPlay group LEAVE calls
+     __wpCall.leave(). Real chat-overlay.js + real call.js; the socket is a scriptable stub.
+     Title: CALLWIRE_OK / CALLWIRE_FAIL: <reasons>. -->
+<script>
+  var groups = [{ GroupId: 'g1', Participants: ['Alice'] }];
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve(groups); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.__wpSocket = null;
+  function FakeWebSocket(url) {
+    this.url = url; this.readyState = 0; this.sent = []; window.__wpSocket = this;
+    var self = this;
+    setTimeout(function () { self.readyState = 1; if (self.onopen) self.onopen({}); }, 0);
+  }
+  FakeWebSocket.prototype.send = function (d) { this.sent.push(d); };
+  FakeWebSocket.prototype.close = function () { this.readyState = 3; if (this.onclose) this.onclose({}); };
+  window.WebSocket = FakeWebSocket;
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+  (function () {
+    var fails = [];
+    function ck(n, c) { if (!c) fails.push(n); }
+    function deliver(obj) { window.__wpSocket.onmessage({ data: JSON.stringify(obj) }); }
+    var MEM = { id: 'cbbbb-2222', user: 'Bob', nick: 'Bobby', cam: true, mic: true, grace: false };
+    // 1 s: first tick has connected the socket; deliver joined with a live call BEFORE checking
+    // that call.js is loaded, so an early frame exercises the overlay's buffer.
+    setTimeout(function () {
+      ck('socket opened', !!window.__wpSocket && window.__wpSocket.readyState === 1);
+      deliver({ type: 'joined', room: 'g1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice', 'Bobby'],
+                reactionSet: [], emoteRev: 0, call: { members: [MEM], limit: 4 } });
+      setTimeout(function () {
+        var C = window.__wpCall;
+        ck('call.js loaded', !!C);
+        if (!C) return done();
+        var snap = C.snapshot();
+        ck('joined.call reached call.js (members)', snap.members.length === 1 && snap.members[0].id === MEM.id);
+        ck('joined.call reached call.js (limit)', snap.limit === 4);
+        ck('joined.room reached call.js', C._debug.S.lastRoom === 'g1');
+        deliver({ type: 'call-state', members: [MEM, { id: 'ccccc-3333', user: 'Cara', nick: '', cam: false, mic: true, grace: false }], limit: 4 });
+        ck('call-state reached call.js', C.snapshot().members.length === 2);
+        // call.js -> chat socket
+        var n0 = window.__wpSocket.sent.length;
+        C._debug.S.send({ type: 'call-leave' });
+        var last = window.__wpSocket.sent[window.__wpSocket.sent.length - 1];
+        ck('call.js sends ride the chat socket', window.__wpSocket.sent.length === n0 + 1 && JSON.parse(last).type === 'call-leave');
+        // chat frames still go to the chat, not only to call.js
+        deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
+        ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));
+        // deliberate group leave -> __wpCall.leave()
+        var leaves = 0, orig = C.leave;
+        C.leave = function () { leaves++; return orig.apply(C, arguments); };
+        groups = [];
+        setTimeout(function () {       // > POLL_MS
+          ck('group leave called __wpCall.leave()', leaves >= 1);
+          C.leave = orig;
+          done();
+        }, 5000);
+      }, 1500);
+    }, 1000);
+    function done() { document.title = fails.length ? 'CALLWIRE_FAIL: ' + fails.join('; ') : 'CALLWIRE_OK'; }
+  })();
+</script>
+</body></html>

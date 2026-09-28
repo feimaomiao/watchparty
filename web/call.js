@@ -582,4 +582,5 @@
               closePeer: function (id) { closePeer(id, 'debug'); },
               forceNextId: function (id) { S.forceId = id; } }
   };
+  try { window.dispatchEvent(new Event('wp-call-ready')); } catch (e) {}   // overlay flushes queued frames
 })();

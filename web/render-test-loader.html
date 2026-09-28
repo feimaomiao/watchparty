@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>LOADER_PENDING</title>
-<!-- Proves chat-overlay.js actually LOADS stall-telemetry.js on a plain page (no SyncPlay,
+<!-- Proves chat-overlay.js actually LOADS stall-telemetry.js and call.js on a plain page (no SyncPlay,
      no ApiClient) — the seam that shipped broken in v10: ensureTelemetry() was defined but
      never called, so every byte-level verify passed while no browser ever ran the telemetry.
      Run headless:
@@ -17,6 +17,9 @@
     if (!window.__wpTelLoaded) fails.push('loader flag not set');
     if (!document.querySelector('script[src*="stall-telemetry.js"]')) fails.push('script tag not injected');
     if (!window.__wpTelStarted) fails.push('telemetry did not start');
+    if (!window.__wpCallLoaded) fails.push('call loader flag not set');
+    if (!document.querySelector('script[src*="call.js"]')) fails.push('call.js script tag not injected');
+    if (!window.__wpCallStarted || !window.__wpCall) fails.push('call.js did not start');
     document.title = fails.length ? 'LOADER_FAIL: ' + fails.join('; ') : 'LOADER_OK';
   }, 1500);
 </script>
