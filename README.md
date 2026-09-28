@@ -88,6 +88,8 @@ The `/admin` page (password-gated) lets you change:
   stacked on the preceding emote. Emotes render at retina resolution on 2x displays (each
   image ships a `srcset` with 1x and 2x variants).
 - **History size** — how many messages to buffer per room
+- **Call participant limit** — the most people in one room's voice/video call; empty means no
+  limit. Lowering it never removes anyone already in the call, it only refuses new joins.
 
 Changes apply live; no server restart needed. Reaction-set changes reach clients the next time
 they join a room. Emote sets are resolved **on the server**: it fetches each configured 7TV set, merges them
@@ -167,6 +169,50 @@ Each message is stamped with your local time at the moment it was sent; hover th
 
 Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
 
+## Voice and video call
+
+An opt-in call among the people in a SyncPlay group, inside the chat panel.
+
+- **Joining:** the header's **Call** button. When a call is live, it turns amber and shows the
+  count (`Join · 2`, or `Join · 2/4` with a limit). There's no chat line and no sound: the call
+  appears silently. Joining asks for the microphone (required, see below) and starts
+  voice-only; the camera is a separate button.
+- **Layout:** while anyone's camera is on, video takes the **top half** of the panel, docked or
+  popped out.
+  - Tiles are stacked at 2 cameras, 2×2 at 3–4, and two scrolling columns from 5.
+  - Your own camera is a small mirrored inset; voice-only people are name chips with a
+    speaking dot.
+  - Every tile has a picture-in-picture button for watching a camera over a full-screen movie.
+  - The ⌃ button hides the video.
+- **Quality:** ⚙ sets what you **send** and the most you'll **receive**, for video (Off / 360p /
+  540p / 720p, the maximum) and audio (24 / 32 / 64 kbps). Settings are stored per device.
+  - Each link runs at the lowest of the sender's upload cap, the receiver's download cap, and
+    automatic adaptation.
+  - Adaptation watches **the movie's own buffer** (from `stall-telemetry.js`). When the movie
+    starts draining, the camera sheds first, then audio down to a 24 kbps floor. The call gives
+    way before `abr-lite` has to lower the movie's quality. It never pauses, seeks or changes
+    the movie.
+- **Echo:** use headphones. Browser echo cancellation removes the other callers' voices, but
+  measurably **not** the movie's audio, so on speakers the movie leaks into your mic. The
+  *Headphones* option turns echo cancellation off for cleaner sound.
+- **How it connects:**
+  - Media goes **browser to browser** (a WebRTC mesh, one connection per pair), never through
+    the server. The server only introduces peers and relays their setup messages over the chat
+    socket.
+  - Once a pair is connected, later renegotiation uses the pair's own data channel, so a server
+    restart doesn't drop a call in progress.
+  - There's no STUN or TURN: peers must reach each other directly. A tailnet (Tailscale) works
+    out of the box.
+  - Joining requires mic permission because without it the browser hides its own addresses,
+    and two such browsers can't connect.
+  - Recovery is automatic: a lost pair is rebuilt, a stalled setup retried, and a chat-socket
+    reconnect keeps the call.
+- **Scale:** each person uploads one stream per other person, so upload bandwidth (not CPU)
+  limits a mesh. At 720p, 5 people means about 4.8 Mbps up each, and adaptation lowers
+  individual links before that bites.
+- Browser only; the native Jellyfin apps run no injected script. Switching SyncPlay group ends
+  your call.
+
 ## Playback telemetry and the admin dashboard widget
 
 The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
@@ -239,7 +285,9 @@ python3 -m venv .venv
 ```
 
 Run everything (pytest, the Node helper tests, and the headless browser harnesses; exits
-non-zero on any failure — `--no-browser` skips the harnesses):
+non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
+(`web/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
+Without it they're reported as SKIPPED, never as passed:
 
 ```bash
 ./run-tests.sh
@@ -262,6 +310,13 @@ The three layers, individually:
   `<video>` events and virtual time compresses it. `render-preview.html` also renders a
   populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to open the
   emote picker.
+
+- **Real-time harnesses** (`web/realtime-*.html`) — real `RTCPeerConnection`s never settle
+  under virtual time, and `--dump-dom` dumps at the load event, so these run through
+  `node web/run-realtime.js` (Playwright, system Chrome, fake camera/mic).
+  `realtime-test-call.html` puts three `call.js` peers in iframes around a fake relay that can
+  go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
+  restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
@@ -288,6 +343,13 @@ watchparty/
     stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
     dash-live.js                # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
+    call.js                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
+    test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
+    render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)
+    render-test-callwire.html   # browser harness: overlay <-> call.js seam (frames, sends, group leave)
+    realtime-test-call.html     # REAL-TIME harness: 3-peer mesh through a fake relay (run-realtime.js)
+    call-peer-fixture.html      # one peer for realtime-test-call.html (not a harness itself)
+    run-realtime.js             # Playwright runner for realtime-*.html
     test-overlay-logic.js       # Node unit tests for pure overlay helpers
     test-telemetry-logic.js     # Node unit tests for stall-telemetry.js helpers
     test-abr-logic.js           # Node unit tests for abr-lite.js decisions
@@ -299,7 +361,7 @@ watchparty/
     render-test-emoticon.html   # browser harness: emoticon glyphs (render, picker, autocomplete)
     render-test-reply.html      # browser harness: reply quote block, grouping break, ping, quote-click flash
     render-test-wire.html       # browser harness: WS wire boundary (hello seeds, profile frame, reply-id send, joined resets the chip)
-    render-test-loader.html     # browser harness: the overlay really loads stall-telemetry.js on a plain page
+    render-test-loader.html     # browser harness: the overlay really loads stall-telemetry.js and call.js on a plain page
     render-test-dashloader.html # browser harness: dash-live.js loads only on the dashboard route
     render-test-dash.html       # browser harness: Delivery widget mounts beside Devices and renders rows
     render-test-telemetry.html  # browser harness: stall-telemetry.js against a fake <video>
