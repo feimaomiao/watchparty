@@ -453,6 +453,13 @@
     var cl = function (v) { return Math.min(1, Math.max(0, v)); };
     return { fx: fw > 0 ? cl((left - M) / fw) : 0, fy: fh > 0 ? cl((top - M) / fh) : 0 };
   }
+  function chatWidth(w, vw) {    // 260 px up to half the window (640 px cap)
+    var max = Math.max(260, Math.min(640, Math.round(vw * 0.5)));
+    return Math.min(max, Math.max(260, Math.round(+w || 340)));
+  }
+  function chatHeight(h, room) { // 200 px up to the room available
+    return Math.max(200, Math.min(Math.max(200, Math.round(room)), Math.round(+h || 420)));
+  }
   function floatWidth(w, vw) {   // 200 px up to 60% of the window (960 px cap)
     var max = Math.max(200, Math.min(960, Math.round(vw * 0.6)));
     return Math.min(max, Math.max(200, Math.round(+w || 320)));
@@ -474,6 +481,7 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, callButtonView: callButtonView,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
+                       chatWidth: chatWidth, chatHeight: chatHeight,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
@@ -1007,6 +1015,9 @@
       '<button type="button" role="radio" data-wp-lay="split">Split</button>' +
       '<button type="button" role="radio" data-wp-lay="theater">Theater</button></div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="laychatfloat"> Floating see-through chat</label>' +
+      '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Chat background</span>' +
+      '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Chat background opacity when idle">' +
+      '<output data-wp="layalphaval"></output></label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera preview</label></div>' +
       '</div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
@@ -1033,7 +1044,13 @@
     state.callRoot = p.querySelector('[data-wp="call"]');
     state.callTiles = {};
     wireCallUi(p);
-    // Theater chat fades out when idle; hover, focus and new messages bring it back.
+    // Floating chat: drag by the header, resize from the corner grip (inert when docked).
+    p.querySelector('.wp-head').addEventListener('pointerdown', function (e) { chatPointerDown(e, false); });
+    var chatGrip = document.createElement('div');
+    chatGrip.className = 'wp-chat-size'; chatGrip.title = 'Drag to resize';
+    p.appendChild(chatGrip);
+    chatGrip.addEventListener('pointerdown', function (e) { chatPointerDown(e, true); });
+    // Floating chat goes see-through when idle; hover, focus and new messages make it solid.
     p.addEventListener('mouseenter', function () { state.chatHover = true; wakeChat(); });
     p.addEventListener('mouseleave', function () { state.chatHover = false; wakeChat(); });
     p.addEventListener('focusin', function () { wakeChat(); });
@@ -1496,6 +1513,12 @@
   // Messages count as seen only when the chat is on screen (popped out and see-through both count).
   function chatVisible() { return state.open && currentLayout().chat; }
 
+  function chatAlpha() {
+    var a = Number(prefGet('wp_chat_alpha', '0.42'));
+    return isFinite(a) ? Math.min(0.95, Math.max(0.1, a)) : 0.42;
+  }
+  function applyChatAlpha() { document.body.style.setProperty('--wp-chat-alpha', String(chatAlpha())); }
+
   function applyLayout() {
     var p = state.panel, b = document.body;
     if (!p) return;
@@ -1534,6 +1557,12 @@
     var panelDocked = !eff.chatFloat && state.open && !state.popout && (eff.chat || !theater);
     b.classList.toggle('wp-open', panelDocked || camColumn);
     b.classList.toggle('wp-chat-float', eff.chatFloat && state.open && !state.popout);
+    // Position the floating chat when it appears, the layout changes or the view resizes (not on
+    // every snapshot); docked or popped out, it goes back to its stylesheet position.
+    var floating = b.classList.contains('wp-chat-float');
+    var sig = floating ? [eff.layout, window.innerWidth, window.innerHeight, columnWidth()].join() : '';
+    if (sig !== state.chatSig) { state.chatSig = sig; if (floating) placeChat(); else unplaceChat(); }
+    applyChatAlpha();
     armChatIdle();
     renderBadge();
   }
@@ -1590,56 +1619,96 @@
     return f;
   }
   var NO_DRAG = 'button, select, input, label, a, .wp-call-q, .wp-lay-menu';
+  // Shared pointer drag for the camera floater and the floating chat: move, or resize from the
+  // corner grip (o.resize: width, plus height when o.height is given). Clamped to the movie
+  // area; done(rect) stores the result once the pointer is released after a real move.
+  function dragBox(e, el, o, done) {
+    e.stopPropagation();
+    var r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false, M = FLOAT_MARGIN;
+    function move(ev) {
+      var dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!moved) { moved = true; el.classList.add('wp-box--drag'); }
+      var vw = floatViewW(), vh = window.innerHeight;
+      if (o.resize) {
+        var w = o.width(o.left ? r.width - dx : r.width + dx, vw);
+        el.style.width = w + 'px';
+        if (o.left) el.style.left = Math.max(M, r.right - w) + 'px';
+        if (o.height) el.style.height = o.height(r.height + dy, vh - r.top - M) + 'px';
+      } else {
+        el.style.left = Math.min(vw - r.width - M, Math.max(M, r.left + dx)) + 'px';
+        el.style.top = Math.min(vh - el.offsetHeight - M, Math.max(M, r.top + dy)) + 'px';
+      }
+    }
+    function up() {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.classList.remove('wp-box--drag');
+      if (moved) done(el.getBoundingClientRect());
+    }
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    e.preventDefault();
+  }
   function floatPointerDown(e, resize) {
     var f = state.float;
     if (!f || e.button !== 0 || f.classList.contains('wp-float--docked')) return;
     if (!resize && e.target.closest && e.target.closest(NO_DRAG)) return;
-    e.stopPropagation();
-    var r = f.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false;
-    var leftHandle = f.classList.contains('wp-float--grip-left');
-    function move(ev) {
-      var dx = ev.clientX - x0, dy = ev.clientY - y0;
-      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-      if (!moved) { moved = true; f.classList.add('wp-float--drag'); }
-      var vw = floatViewW(), vh = window.innerHeight;
-      if (resize) {
-        var w = floatWidth(leftHandle ? r.width - dx : r.width + dx, vw);
-        f.style.width = w + 'px';
-        if (leftHandle) f.style.left = Math.max(FLOAT_MARGIN, r.right - w) + 'px';
-      } else {
-        var h = f.offsetHeight, M = FLOAT_MARGIN;
-        f.style.left = Math.min(vw - r.width - M, Math.max(M, r.left + dx)) + 'px';
-        f.style.top = Math.min(vh - h - M, Math.max(M, r.top + dy)) + 'px';
-      }
-    }
-    function up() {
-      f.removeEventListener('pointermove', move);
-      f.removeEventListener('pointerup', up);
-      f.removeEventListener('pointercancel', up);
-      f.classList.remove('wp-float--drag');
-      if (!moved) return;
-      var q = f.getBoundingClientRect();
+    dragBox(e, f, { resize: resize, left: f.classList.contains('wp-float--grip-left'), width: floatWidth }, function (q) {
       var fr = floatFrac(q.left, q.top, q.width, q.height, floatViewW(), window.innerHeight);
       prefSet('wp_float_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
       if (resize) prefSet('wp_float_w', String(Math.round(q.width)));
       placeFloat();
-    }
-    try { f.setPointerCapture(e.pointerId); } catch (x) {}
-    f.addEventListener('pointermove', move);
-    f.addEventListener('pointerup', up);
-    f.addEventListener('pointercancel', up);
-    e.preventDefault();
+    });
   }
-  // The floater stays over the movie: left of a docked chat column when there is one.
-  function floatViewW() {
+  // Floating chat: dragged by its header (not its buttons), resized from its corner grip.
+  function chatPointerDown(e, resize) {
     var p = state.panel;
-    if (!document.body.classList.contains('wp-open') || !p || p.ownerDocument !== document) return window.innerWidth;
-    return Math.max(0, window.innerWidth - p.getBoundingClientRect().width);
+    if (!p || e.button !== 0 || p.ownerDocument !== document || !document.body.classList.contains('wp-chat-float')) return;
+    if (!resize && e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
+    dragBox(e, p, { resize: resize, left: p.classList.contains('wp-chat--grip-left'), width: chatWidth, height: chatHeight }, function (q) {
+      var fr = floatFrac(q.left, q.top, q.width, q.height, floatViewW(), window.innerHeight);
+      prefSet('wp_chat_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
+      if (resize) prefSet('wp_chat_size', Math.round(q.width) + ',' + Math.round(q.height));
+      placeChat();
+    });
+  }
+  // Width of the column at the right edge (docked chat panel or docked camera column), if any.
+  function columnWidth() {
+    if (!document.body.classList.contains('wp-open')) return 0;
+    var f = state.float, p = state.panel;
+    if (f && f.classList.contains('wp-float--docked') && f.classList.contains('wp-in-call')) return f.getBoundingClientRect().width;
+    return p && p.ownerDocument === document ? p.getBoundingClientRect().width : 0;
+  }
+  // Floating boxes stay over the movie: left of a column when there is one.
+  function floatViewW() { return Math.max(0, window.innerWidth - columnWidth()); }
+  // Floating chat placement. Default: bottom-right of the movie, above Jellyfin's control bar.
+  function placeChat() {
+    var p = state.panel;
+    if (!p || p.ownerDocument !== document || p.classList.contains('wp-box--drag')) return;
+    var vw = floatViewW(), vh = window.innerHeight, M = FLOAT_MARGIN;
+    var sz = String(prefGet('wp_chat_size', '')).split(',');
+    var w = chatWidth(sz[0] || 340, vw), h = chatHeight(sz[1] || Math.min(vh * 0.52, 520), vh - 2 * M);
+    p.style.width = w + 'px'; p.style.height = h + 'px';
+    var pos = prefGet('wp_chat_pos', null), at;
+    if (pos) { pos = String(pos).split(','); at = floatPlace(pos[0], pos[1], w, h, vw, vh); }
+    else at = { left: Math.max(M, vw - w - 16), top: Math.max(M, vh - h - 104) };
+    p.style.left = at.left + 'px'; p.style.top = at.top + 'px';
+    p.classList.toggle('wp-chat--grip-left', at.left + w / 2 > vw / 2);
+  }
+  function unplaceChat() {
+    var p = state.panel;
+    if (!p) return;
+    p.style.left = p.style.top = p.style.width = p.style.height = '';
+    p.classList.remove('wp-chat--grip-left');
   }
   // Default: top-right, clear of Jellyfin's header buttons and its bottom control bar.
   function placeFloat() {
     var f = state.float;
-    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-float--drag') ||
+    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-box--drag') ||
         f.classList.contains('wp-float--docked')) return;
     var vw = floatViewW(), vh = window.innerHeight;
     var w = floatWidth(prefGet('wp_float_w', '320'), vw);
@@ -1883,6 +1952,15 @@
       if (state.callSnap) renderCall(state.callSnap);
       wakeChat(true);
     });
+    // The resting (see-through) background opacity. While sliding, show the resting look so the
+    // change is visible even though the chat would otherwise be solid.
+    callEl(p, 'layalpha').addEventListener('input', function (e) {
+      prefSet('wp_chat_alpha', String(Number(e.target.value) / 100));
+      applyChatAlpha();
+      callEl(p, 'layalphaval').textContent = e.target.value + '%';
+      if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
+      if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
+    });
     callEl(p, 'layself').addEventListener('change', function (e) {
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
       if (state.callSnap) renderCall(state.callSnap);
@@ -2053,6 +2131,10 @@
     cf.checked = prefs.chatFloat;
     cf.disabled = !eff.chat;                       // nothing to float with chat off
     cf.parentNode.classList.toggle('wp-q-hp--off', !eff.chat);
+    callEl(p, 'layalpharow').style.display = eff.chatFloat ? '' : 'none';
+    var al = callEl(p, 'layalpha'), pct = String(Math.round(chatAlpha() * 100));
+    if (al.value !== pct && al.ownerDocument.activeElement !== al) al.value = pct;
+    callEl(p, 'layalphaval').textContent = al.value + '%';
     callEl(p, 'call').classList.toggle('wp-menu-open', menuOpen || callEl(p, 'callqpanel').style.display !== 'none');
     renderBadge();
     callEl(p, 'callaudio').style.display = snap.audioBlocked ? '' : 'none';
@@ -2323,8 +2405,9 @@
     setInterval(tick, POLL_MS);
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     // The floater keeps its corner through window resizes and fullscreen (which resizes too).
-    window.addEventListener('resize', placeFloat);
-    document.addEventListener('fullscreenchange', placeFloat);
+    var onView = function () { placeFloat(); applyLayout(); };   // applyLayout re-places the chat
+    window.addEventListener('resize', onView);
+    document.addEventListener('fullscreenchange', onView);
     // A reload of this tab kills the realm that owns the popout's handlers; don't leave a
     // dead chat window behind.
     window.addEventListener('pagehide', function () {

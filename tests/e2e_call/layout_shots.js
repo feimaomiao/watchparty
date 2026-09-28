@@ -83,6 +83,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await A.mouse.move(300, 300); await sleep(900); await A.screenshot({ path: `${OUT}/9-sidebar-floatchat.png` }); console.log('shot 9-sidebar-floatchat');
   await A.evaluate(() => document.activeElement && document.activeElement.blur());
   await sleep(9000); await A.screenshot({ path: `${OUT}/9b-sidebar-floatchat-idle.png` }); console.log('shot 9b-sidebar-floatchat-idle');
+  // drag the chat by its header to the top-left of the movie, and turn the resting background down
+  const hb = await (await A.$('.wp-panel .wp-title')).boundingBox();
+  await A.mouse.move(hb.x + 10, hb.y + 8); await A.mouse.down();
+  await A.mouse.move(300, 200, { steps: 6 }); await A.mouse.move(40, 30, { steps: 6 }); await A.mouse.up();
+  await A.click('[data-wp="calllay"]'); await sleep(150);
+  await A.$eval('[data-wp="layalpha"]', el => { el.value = '20'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await A.click('[data-wp="calllay"]'); await A.mouse.move(600, 700); await sleep(600);
+  await A.screenshot({ path: `${OUT}/9c-chat-dragged-20pct.png` }); console.log('shot 9c-chat-dragged-20pct',
+    JSON.stringify(await A.evaluate(() => { const r = document.querySelector('.wp-panel').getBoundingClientRect(); return [r.left, r.top].map(Math.round); })));
   // back to Theater (floating chat) for the fullscreen check
   await A.click('[data-wp="calllay"]'); await sleep(150); await A.click('[data-wp-lay="theater"]'); await sleep(150);
   await A.click('[data-wp="calllay"]'); await sleep(400);

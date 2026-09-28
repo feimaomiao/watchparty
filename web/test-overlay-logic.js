@@ -517,5 +517,14 @@ console.log('overlay logic OK');
   assert.strictEqual(floatWidth(5000, 3000), 960);
   assert.strictEqual(floatWidth(undefined, 1280), 320);
   assert.strictEqual(floatWidth(500, 300), 200);
+  const { chatWidth, chatHeight } = require('./chat-overlay.js');
+  assert.strictEqual(chatWidth(undefined, 1440), 340);
+  assert.strictEqual(chatWidth(100, 1440), 260);
+  assert.strictEqual(chatWidth(2000, 1440), 640);
+  assert.strictEqual(chatWidth(2000, 800), 400);
+  assert.strictEqual(chatHeight(undefined, 900), 420);
+  assert.strictEqual(chatHeight(50, 900), 200);
+  assert.strictEqual(chatHeight(2000, 700), 700);
+  assert.strictEqual(chatHeight(500, 100), 200);
   console.log('ok  layout helpers');
 }
