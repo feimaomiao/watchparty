@@ -33,7 +33,10 @@
         o.ufrag = m ? m[1] : null;
         out[id] = o;
       });
-    })).then(function () { var s = __wpCall.snapshot(); return { id: s.id, inCall: s.inCall, peers: out }; });
+    })).then(function () {
+      var s = __wpCall.snapshot();
+      return { id: s.id, inCall: s.inCall, peers: out, audioEls: document.querySelectorAll('audio[data-wp-call-audio]').length };
+    });
   }
 
   window.addEventListener('message', function (e) {
@@ -51,6 +54,9 @@
         var put = function () { window.__wpPlayHealth = h ? Object.assign({}, h, { t: Date.now() }) : undefined; };
         put(); healthTimer = setInterval(put, 500); reply(true);
       }
+      else if (d.cmd === 'closePeer') { __wpCall._debug.closePeer(d.peer); reply(true); }
+      else if (d.cmd === 'forceId') { __wpCall._debug.forceNextId(d.id); reply(true); }
+      else if (d.cmd === 'leave') { __wpCall.leave(); reply(true); }
       else if (d.cmd === 'restartIce') { __wpCall._debug.peers()[d.peer].pc.restartIce(); reply(true); }
       else if (d.cmd === 'status') status().then(function (s) { reply(s); }, function (x) { reply(null, x); });
       else reply(null, 'unknown cmd ' + d.cmd);

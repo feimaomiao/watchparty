@@ -44,6 +44,8 @@
     else if (f.type === 'call-leave' && mine) { relay.roster.splice(relay.roster.indexOf(mine), 1); broadcast(); }
     else if (f.type === 'rtc' && mine) {
       var to = nameOfCid(f.to);
+      var dn = relay.dropNext;
+      if (dn && dn.from === from && dn.to === to && dn.kind === f.kind) { relay.dropNext = null; relay.dropped = (relay.dropped || 0) + 1; return; }
       if (to && to !== from) deliver(to, { type: 'rtc', from: mine.id, kind: f.kind, data: f.data });
     }
   }
@@ -87,6 +89,10 @@
   function run() {
     var t0;
     return until(function () { return ready.A && ready.B && ready.C; }, 10000, 'fixtures ready')
+    .then(function () {           // the overlay always has a joined (room G) before Join
+      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [], limit: null } }); });
+      return sleep(200);
+    })
     .then(function () { return cmd('A', 'join', { cam: true }); })
     .then(function () { return cmd('B', 'join', { cam: true }); })
     .then(function () { return cmd('C', 'join', { cam: true }); })
@@ -155,7 +161,7 @@
       ck('5 A->B untouched by C pressure (still B cap 150k, audio 64k)', peerOf(sts[0], 'B').outA.maxBitrate === 64000);
       // 6. chat-socket reconnect for A: joined -> same id re-sent, peer connections kept
       relay.joins = [];
-      deliver('A', { type: 'joined', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }), limit: null } });
+      deliver('A', { type: 'joined', room: 'G', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }), limit: null } });
       return sleep(1500).then(statusAll);
     })
     .then(function (sts) {
@@ -165,7 +171,7 @@
       // 7. server RESTART: roster wiped, everyone gets joined and rejoins with the same id
       var ids = { A: relay.cidOf.A, B: relay.cidOf.B, C: relay.cidOf.C };
       relay.roster = [];
-      NAMES.forEach(function (n) { deliver(n, { type: 'joined', call: { members: [], limit: null } }); });
+      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [], limit: null } }); });
       return sleep(3000).then(function () { return [ids, statusAll()]; });
     })
     .then(function (arr) {
@@ -185,10 +191,50 @@
       sts.forEach(function (s, i) {
         Object.keys(s.peers).forEach(function (p) { ck('7 ' + NAMES[i] + ' audio still flowing after restart', s.peers[p].inA > t0[i][p]); });
       });
+      t0 = { AC: peerOf(sts[0], 'C').ufrag, BC: peerOf(sts[1], 'C').ufrag };
+      // 8. the P2P path dies while the server stays up — from the offerer's side (A closes its
+      //    pair to B) and from the answerer's side (C closes its pair to A). Nobody clicks.
+      return cmd('A', 'closePeer', { peer: relay.cidOf.B }).then(function () { return cmd('C', 'closePeer', { peer: relay.cidOf.A }); });
+    })
+    .then(function () { return until(function () { return allConnected(2); }, 30000, 'P2P loss recovered'); })
+    .then(function (ok) { ck('8 both lost pairs rebuilt by reconcile (offerer- and answerer-side)', ok); return sleep(2000).then(statusAll); })
+    .then(function (sts) {
+      ck('8 A<->B media flowing again', peerOf(sts[1], 'A').inV > 0 && peerOf(sts[0], 'B').inA > 0);
+      ck('8 untouched pair B<->C kept its connection', peerOf(sts[1], 'C').ufrag === t0.BC);
+      // 9. C leaves: A and B keep only each other, C's audio element is gone
+      return cmd('C', 'leave');
+    })
+    .then(function () {
+      return until(function () {
+        return statusAll().then(function (sts) {
+          return Object.keys(sts[0].peers).length === 1 && Object.keys(sts[1].peers).length === 1 && sts[0].audioEls === 1 && sts[1].audioEls === 1;
+        });
+      }, 8000, 'leave settled');
+    })
+    .then(function (ok) {
+      ck('9 after C leaves: A and B have 1 peer and 1 audio element each', ok);
+      // 10. C rejoins with the LOWEST id (it becomes the offerer — the order clock skew produces)
+      //     and its first offer to A is LOST: connect timeout + reconcile must still converge.
+      relay.dropNext = { from: 'C', to: 'A', kind: 'offer' };
+      return cmd('C', 'forceId', { id: 'c0000-rejoin-aaaa' }).then(function () { return cmd('C', 'join', { cam: true }); });
+    })
+    .then(function () { return until(function () { return allConnected(2); }, 45000, 'rejoin with lost offer'); })
+    .then(function (ok) {
+      ck('10 relay really dropped the first C->A offer', relay.dropped === 1);
+      ck('10 full mesh back after rejoin with a lost first offer (C offering)', ok);
+      // 11. A switches SyncPlay group: the call ends for A, and A does not re-join the call
+      relay.joins = [];
+      deliver('A', { type: 'joined', room: 'G2', call: { members: [], limit: null } });
+      return sleep(1500).then(statusAll);
+    })
+    .then(function (sts) {
+      ck('11 room change: A out of the call with 0 peers', sts[0].inCall === false && Object.keys(sts[0].peers).length === 0);
+      ck('11 room change: A sent no call-join', !(relay.joins || []).some(function (j) { return j.from === 'A'; }));
+      ck('11 room change: A has no call audio elements left', sts[0].audioEls === 0);
     });
   }
   run().then(finish, function (e) { fails.push('exception: ' + e.message); finish(); });
-  setTimeout(function () { if (document.title === 'CALL_PENDING') { fails.push('harness timeout; ' + log.join(', ')); finish(); } }, 90000);
+  setTimeout(function () { if (document.title === 'CALL_PENDING') { fails.push('harness timeout; ' + log.join(', ')); finish(); } }, 200000);
 })();
 </script>
 </body>

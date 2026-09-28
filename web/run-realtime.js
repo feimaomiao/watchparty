@@ -20,7 +20,7 @@ const files = process.argv.slice(2).length ? process.argv.slice(2)
     let title;
     try {
       await page.goto('file://' + path.resolve(f));
-      await page.waitForFunction(() => !/_PENDING$/.test(document.title), null, { timeout: 120000 });
+      await page.waitForFunction(() => !/_PENDING$/.test(document.title), null, { timeout: 220000 });
       title = await page.title();
     } catch (e) { title = 'RUNNER_ERROR: ' + e.message; }
     const ok = /_OK$/.test(title);

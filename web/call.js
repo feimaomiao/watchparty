@@ -87,6 +87,9 @@
     return 'c' + Date.now().toString(36) + '-' + r.slice(0, 10);
   }
   function isOfferer(myId, peerId) { return myId < peerId; }
+  // The data channel rides the media path: when ICE is down it can still report "open" while
+  // every message into it vanishes. Only a CONNECTED pair uses it; recovery goes via the server.
+  function sigRoute(ctlState, connState) { return ctlState === 'open' && connState === 'connected' ? 'ctl' : 'ws'; }
   function isPolite(myId, peerId) { return myId < peerId; }
 
   function gridLayout(n) {
@@ -118,7 +121,7 @@
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, tierIndex: tierIndex, encodingFor: encodingFor,
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
-                  newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite,
+                  newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   gridLayout: gridLayout, parseCaps: parseCaps, capsIdx: capsIdx };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -129,6 +132,9 @@
 
   // ---- browser half ----
   var GRACE_MS = 15000;          // ICE failed/disconnected this long -> the peer is gone
+  var CONNECT_MS = 20000;        // a pair that never reached "connected" is rebuilt after this
+  var RESTART_QUIET_MS = 5000;   // an offerer's fresh, still-connecting pc ignores restart requests
+  var RECREATE_COOLDOWN_MS = 3000;
   var TICK_MS = 1000;
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 
@@ -141,7 +147,8 @@
     local: null, mic: true, cam: false, headphones: lsGet('wp_call_hp') === '1',
     caps: parseCaps(lsGet('wp_call_caps')),
     members: [], limit: null, full: false,
-    peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null
+    peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
+    room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null
   };
 
   function track(kind) {
@@ -168,7 +175,8 @@
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0 };
     }
-    return { inCall: S.inCall, id: S.id, members: S.members.slice(), limit: S.limit, full: S.full,
+    return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full,
+             audioBlocked: S.audioBlocked,
              local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones },
              caps: JSON.parse(JSON.stringify(S.caps)), pressure: S.myPressure, peers: peers };
   }
@@ -178,14 +186,38 @@
   }
 
   // ---- signaling: the peer's own data channel once open, the chat socket before that ----
+  // Every signaling message carries the sending pc's generation `g`, so a message from a pc the
+  // receiver has already replaced (or that replaced the receiver's view) is recognized.
   function sig(peer, kind, data) {
-    if (peer.ctl && peer.ctl.readyState === 'open') {
-      try { peer.ctl.send(JSON.stringify({ t: 'sig', kind: kind, data: data })); return; } catch (e) {}
+    if (sigRoute(peer.ctl && peer.ctl.readyState, peer.pc.connectionState) === 'ctl') {
+      try { peer.ctl.send(JSON.stringify({ t: 'sig', kind: kind, g: peer.gen, data: data })); return; } catch (e) {}
     }
-    wsSend({ type: 'rtc', to: peer.id, kind: kind, data: data });
+    wsSend({ type: 'rtc', to: peer.id, kind: kind, data: { g: peer.gen, d: data } });
   }
   function ctlSend(peer, obj) {
     if (peer.ctl && peer.ctl.readyState === 'open') { try { peer.ctl.send(JSON.stringify(obj)); } catch (e) {} }
+  }
+
+  function incoming(id, kind, g, data) {
+    if (!S.inCall || typeof id !== 'string' || id === S.id) return;
+    var peer = S.peers[id];
+    if (kind === 'restart') {
+      // The answerer rebuilt its pc and needs a fresh offer (only offerers make them).
+      if (!isOfferer(S.id, id)) return;
+      if (peer) {
+        if (peer.remoteGen === g) return;                                   // already talking to it
+        if (!peer.everConnected && Date.now() - peer.createdAt < RESTART_QUIET_MS) return;   // offer in flight
+        closePeer(id, 'restart requested');
+      }
+      ensurePeer(id, false);
+      return;
+    }
+    if (kind === 'offer' && peer && peer.remoteGen && peer.remoteGen !== g) { closePeer(id, 'remote replaced'); peer = null; }
+    if (!peer) peer = ensurePeer(id, false);
+    if (kind === 'offer') peer.remoteGen = g;
+    else if (kind === 'answer') { if (!peer.remoteGen) peer.remoteGen = g; else if (peer.remoteGen !== g) return; }
+    else if (kind === 'ice' && peer.remoteGen && peer.remoteGen !== g) return;
+    handleSig(peer, kind, data);
   }
 
   function handleSig(peer, kind, data) {
@@ -224,13 +256,16 @@
     }
   }
 
-  function ensurePeer(id) {
+  // announce: a non-offerer that builds its pc on its own (roster, reconcile) asks the offerer
+  // for a fresh offer; one built because an offer just arrived doesn't.
+  function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
     var pc = new RTCPeerConnection({ iceServers: [] });    // tailnet-only: host candidates (spike 1)
     var peer = { id: id, pc: pc, ctl: null, polite: isPolite(S.id, id), makingOffer: false, negotiated: false,
                  ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
                  peerDown: { v: MAX.v, a: MAX.a }, peerP: 0, adapt: initialAdapt(),
-                 applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0 };
+                 applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0,
+                 gen: newCallId(), remoteGen: null, createdAt: Date.now(), everConnected: false };
     S.peers[id] = peer;
     // negotiated, fixed id: both sides have it with no glare and no extra round trip
     peer.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
@@ -259,7 +294,7 @@
     };
     pc.onconnectionstatechange = function () {
       var st = pc.connectionState;
-      if (st === 'connected') peer.badSince = null;
+      if (st === 'connected') { peer.badSince = null; peer.everConnected = true; }
       else if (st === 'disconnected' || st === 'failed') {
         if (peer.badSince === null) peer.badSince = Date.now();
         if (st === 'failed' && isOfferer(S.id, id)) { try { pc.restartIce(); } catch (e) {} }
@@ -270,6 +305,8 @@
       // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
       peer.tx.audio = pc.addTransceiver(track('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
       peer.tx.video = pc.addTransceiver(track('video') || 'video', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+    } else if (announce !== false) {
+      sig(peer, 'restart', null);
     }
     emit();
     return peer;
@@ -287,7 +324,21 @@
     }
     if (peer.audioEl.srcObject !== peer.remote) peer.audioEl.srcObject = peer.remote;
     var pr = peer.audioEl.play();
-    if (pr && pr.then) pr.then(null, function (e) { log('audio play', e); });
+    if (pr && pr.then) pr.then(function () { refreshAudioBlocked(); },
+                               function (e) { log('audio play', e); peer.audioBlocked = true; refreshAudioBlocked(); });
+  }
+  function refreshAudioBlocked() {
+    var b = false;
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].audioBlocked && S.peers[id].audioEl && S.peers[id].audioEl.paused) b = true;
+    if (b !== S.audioBlocked) { S.audioBlocked = b; emit(); }
+  }
+  // From a click ("tap to enable audio"): a user gesture lets the blocked elements play.
+  function resumeAudio() {
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      var p = S.peers[id];
+      if (p.audioEl) { p.audioBlocked = false; playAudio(p); }
+    }
   }
 
   function closePeer(id, why) {
@@ -295,6 +346,7 @@
     if (!peer) return;
     log('close peer', id, why);
     delete S.peers[id];
+    S.closedAt[id] = Date.now();
     try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
     try { peer.pc.close(); } catch (e) {}
     if (peer.audioEl) { try { peer.audioEl.srcObject = null; peer.audioEl.remove(); } catch (e) {} }
@@ -305,7 +357,7 @@
     var m = null;
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'sig') handleSig(peer, m.kind, m.data);
+    if (m.t === 'sig') incoming(peer.id, m.kind, m.g, m.data);
     else if (m.t === 'caps' && m.down) {
       var v = m.down.v, a = m.down.a;
       if (v >= 0 && v <= MAX.v && a >= 0 && a <= MAX.a && v === (v | 0) && a === (a | 0)) peer.peerDown = { v: v, a: a };
@@ -348,12 +400,25 @@
       if (!S.peers.hasOwnProperty(id)) continue;
       var peer = S.peers[id];
       if (peer.badSince !== null && now - peer.badSince > GRACE_MS) { closePeer(id, 'ice gone'); continue; }
+      if (!peer.everConnected && now - peer.createdAt > CONNECT_MS) { closePeer(id, 'connect timeout'); continue; }
       // my pressure throttles my upload; theirs throttles what I send into their downlink
       peer.adapt = nextTier(peer.adapt, Math.max(S.myPressure, peer.peerP), now);
       var eff = effectiveCap(up, peer.peerDown, peer.adapt);
       if (eff.v !== peer.applied.v) applyEnc(peer, 'video', eff.v);
       if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
       sampleStats(peer);
+    }
+    reconcile(now);
+  }
+
+  // Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
+  // a connect timeout or a lost first offer, with nobody clicking anything.
+  function reconcile(now) {
+    for (var i = 0; i < S.members.length; i++) {
+      var m = S.members[i];
+      if (m.id === S.id || m.grace || S.peers[m.id]) continue;
+      if (S.closedAt[m.id] && now - S.closedAt[m.id] < RECREATE_COOLDOWN_MS) continue;
+      ensurePeer(m.id, true);
     }
   }
 
@@ -378,7 +443,7 @@
     if (!S.inCall) { emit(); return; }
     for (var i = 0; i < S.members.length; i++) {
       var m = S.members[i];
-      if (m.id !== S.id && !m.grace && !S.peers[m.id]) ensurePeer(m.id);
+      if (m.id !== S.id && !m.grace && !S.peers[m.id]) ensurePeer(m.id, true);
     }
     // Absence from the roster is NOT a reason to close: after a server restart the roster is
     // rebuilt one rejoin at a time. A peer that really left says bye / closes its channel.
@@ -394,6 +459,10 @@
   function onFrame(f) {
     if (!f || typeof f !== 'object') return;
     if (f.type === 'joined') {
+      if (typeof f.room === 'string') S.lastRoom = f.room;
+      if (S.inCall && S.room === null) S.room = S.lastRoom;     // call started before any joined
+      // Joined a DIFFERENT SyncPlay group: that is not a reconnect, the call ends.
+      if (S.inCall && S.room !== null && S.lastRoom !== S.room) { teardown(false); S.members = []; emit(); return; }
       // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
       // the call: same id, peer connections, tracks, caps.
       S.full = false; S.members = [];
@@ -406,7 +475,7 @@
     } else if (f.type === 'call-ok') {
       S.full = false;
       if (S.joining) { var j = S.joining; S.joining = null; j.resolve(); }
-      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i]);
+      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
       emit();
     } else if (f.type === 'call-full' || f.type === 'call-error') {
       var wasJoining = S.joining;
@@ -414,7 +483,8 @@
       if (wasJoining) { S.joining = null; teardown(false); wasJoining.reject(new Error(f.type === 'call-full' ? 'full' : (f.reason || 'error'))); }
       emit();
     } else if (f.type === 'rtc' && S.inCall && typeof f.from === 'string') {
-      handleSig(S.peers[f.from] || ensurePeer(f.from), f.kind, f.data);
+      var d = f.data || {};
+      incoming(f.from, f.kind, d.g, d.d);
     }
   }
 
@@ -424,7 +494,8 @@
     var audio = { echoCancellation: !S.headphones, noiseSuppression: true, autoGainControl: true };
     return navigator.mediaDevices.getUserMedia({ audio: audio, video: wantCam ? CAM : false }).then(function (stream) {
       S.local = stream; S.cam = wantCam; S.mic = true;
-      S.id = newCallId(); S.inCall = true; S.full = false; S.sentPressure = -1;
+      S.id = S.forceId || newCallId(); S.forceId = null;
+      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {};
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
       wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
@@ -437,7 +508,7 @@
     for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
-    S.inCall = false; S.id = null; S.cam = false;
+    S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false;
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   function leave() { teardown(true); emit(); }
@@ -506,7 +577,9 @@
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,
     setMic: setMic, setCam: setCam, setCaps: setCaps, setHeadphones: setHeadphones, on: on,
-    snapshot: snapshot,
-    _debug: { peers: function () { return S.peers; }, tick: tick, S: S }
+    snapshot: snapshot, resumeAudio: resumeAudio,
+    _debug: { peers: function () { return S.peers; }, tick: tick, S: S,
+              closePeer: function (id) { closePeer(id, 'debug'); },
+              forceNextId: function (id) { S.forceId = id; } }
   };
 })();

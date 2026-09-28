@@ -79,6 +79,13 @@ eq('call ids are unique', new Set(ids).size, 50);
 eq('lower id offers', [c.isOfferer('c1abc', 'c2abc'), c.isOfferer('c2abc', 'c1abc')], [true, false]);
 eq('polite = lower id', [c.isPolite('c1abc', 'c2abc'), c.isPolite('c2abc', 'c1abc')], [true, false]);
 
+// ---- sigRoute: the data channel only while the pair is CONNECTED ----
+eq('route connected+open -> ctl', c.sigRoute('open', 'connected'), 'ctl');
+eq('route open but ICE disconnected -> ws (the channel can report open on a dead path)', c.sigRoute('open', 'disconnected'), 'ws');
+eq('route open but failed -> ws', c.sigRoute('open', 'failed'), 'ws');
+eq('route connecting -> ws', c.sigRoute('connecting', 'new'), 'ws');
+eq('route no channel -> ws', c.sigRoute(undefined, 'connected'), 'ws');
+
 // ---- gridLayout ----
 eq('grid 0..6', [0, 1, 2, 3, 4, 5, 6].map(n => c.gridLayout(n)), [
   { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
