@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const srv = spawn(PY, [SRV], { stdio: 'ignore' }); await sleep(1500);
   const shells = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' }); await sleep(1200);
-  const cr = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const cr = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'] });
   async function open(user) {
     const ctx = await cr.newContext({ viewport: { width: 1440, height: 900 } });
     await ctx.grantPermissions(['camera', 'microphone']);

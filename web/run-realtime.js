@@ -12,7 +12,8 @@ const files = process.argv.slice(2).length ? process.argv.slice(2)
   : fs.readdirSync(dir).filter(f => /^realtime-.*\.html$/.test(f)).map(f => path.join(dir, f));
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream',
-    '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+    '--mute-audio'] });   // the fake mic beeps; keep call audio off the real speakers
   let failed = 0;
   for (const f of files) {
     const page = await browser.newPage();

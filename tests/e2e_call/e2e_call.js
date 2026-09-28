@@ -35,7 +35,8 @@ let fails = [];
 const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
 (async () => {
   await startServer(); await startShells();
-  const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+  // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
+  const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
   const cr = await chromium.launch({ channel: 'chrome', args: flags });
   let wk = null; try { wk = await webkit.launch(); } catch (e) { console.log('webkit unavailable:', e.message.split('\n')[0]); }
   const A = await open(cr, 'Alice', 0), B = await open(cr, 'Bob', 1);
