@@ -429,13 +429,16 @@
   // ---- per-viewer layout (localStorage; never synced to the other viewers) ----
   // layout: sidebar (the classic 330 px column) | split (a wider column, bigger faces) |
   // theater (full-width movie, cameras in a draggable floater, chat as a fading overlay).
+  // chatFloat: the chat floats over the movie, half see-through, instead of sitting in the
+  // column (Sidebar/Split then keep a column for the camera alone).
   // The layout and "chat off" only apply during a call: outside one there is nothing but chat,
   // so it is always the classic sidebar with chat on.
   var LAYOUTS = ['sidebar', 'split', 'theater'];
   function effectiveLayout(prefs, inCall) {
     var l = prefs && LAYOUTS.indexOf(prefs.layout) !== -1 ? prefs.layout : 'sidebar';
-    if (!inCall) return { layout: 'sidebar', chat: true };
-    return { layout: l, chat: !(prefs && prefs.chat === false) };
+    if (!inCall) return { layout: 'sidebar', chat: true, chatFloat: false };
+    var chat = !(prefs && prefs.chat === false);
+    return { layout: l, chat: chat, chatFloat: chat && !!(prefs && prefs.chatFloat) };
   }
   // Floater position is stored as fractions of the free space (0 = left/top edge, 1 = right/
   // bottom edge), so it keeps its corner through window resizes and fullscreen.
@@ -1003,6 +1006,7 @@
       '<button type="button" role="radio" data-wp-lay="sidebar">Sidebar</button>' +
       '<button type="button" role="radio" data-wp-lay="split">Split</button>' +
       '<button type="button" role="radio" data-wp-lay="theater">Theater</button></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="laychatfloat"> Floating see-through chat</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera preview</label></div>' +
       '</div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
@@ -1482,44 +1486,60 @@
   // ---- layout (see effectiveLayout): where the call area lives, and what the page shows ----
   function prefGet(k, def) { try { var v = localStorage.getItem(k); return v === null ? def : v; } catch (e) { return def; } }
   function prefSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  // Floating chat is remembered per layout: Theater floats it by default, the docked ones don't.
   function layoutPrefs() {
-    return { layout: prefGet('wp_layout', 'sidebar'), chat: prefGet('wp_chat', '1') !== '0',
-             self: prefGet('wp_selfview', '1') !== '0' };
+    var l = prefGet('wp_layout', 'sidebar');
+    return { layout: l, chat: prefGet('wp_chat', '1') !== '0', self: prefGet('wp_selfview', '1') !== '0',
+             chatFloat: prefGet('wp_chatfloat_' + l, l === 'theater' ? '1' : '0') !== '0' };
   }
   function currentLayout() { return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall)); }
-  // Messages count as seen only when the chat is on screen (popped out counts; faded Theater
-  // chat wakes up for them, so it counts too).
+  // Messages count as seen only when the chat is on screen (popped out and see-through both count).
   function chatVisible() { return state.open && currentLayout().chat; }
 
   function applyLayout() {
     var p = state.panel, b = document.body;
     if (!p) return;
     var eff = currentLayout(), theater = eff.layout === 'theater';
+    var inCall = !!(state.callSnap && state.callSnap.inCall);
+    // Sidebar/Split with floating chat: the camera gets a column of its own (the floater,
+    // docked), since the panel that normally holds it is now floating.
+    var camColumn = !theater && eff.chatFloat;
     b.classList.toggle('wp-lay-split', eff.layout === 'split');
     b.classList.toggle('wp-theater', theater);
     b.classList.toggle('wp-chat-off', !eff.chat);
+    b.classList.toggle('wp-chatfloat', eff.chatFloat);
     p.classList.toggle('wp-chat-off', !eff.chat);
     var call = state.callRoot;
+    if (theater || camColumn) {
+      var fl = ensureFloat();
+      if (fl.classList.contains('wp-float--docked') !== camColumn) {
+        fl.classList.toggle('wp-float--docked', camColumn);
+        fl.style.left = fl.style.top = fl.style.width = '';   // the column is all CSS
+        state.floatH = -1;                                    // re-place when it floats again
+      }
+    }
     if (call) {
-      var home = theater ? ensureFloat() : p;
+      var home = theater || camColumn ? state.float : p;
       if (call.parentNode !== home) {
-        if (theater) home.insertBefore(call, home.firstChild);
-        else p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
+        if (home === p) p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
+        else home.insertBefore(call, home.firstChild);
         callReattach(call);          // a moved <video> pauses: re-attach + play
       }
     }
-    if (state.float) state.float.classList.toggle('wp-in-call', theater && !!(state.callSnap && state.callSnap.inCall));
+    if (state.float) state.float.classList.toggle('wp-in-call', (theater || camColumn) && inCall);
     // its height follows the content (chips, menus); re-place only when that changed, since
     // this runs on every call snapshot (~1/s while anyone talks)
     if (theater && state.float && state.float.offsetHeight !== state.floatH) placeFloat();
-    // Docked layouts shrink the movie beside the panel; Theater never does.
-    b.classList.toggle('wp-open', !theater && state.open && !state.popout);
-    b.classList.toggle('wp-chat-float', theater && eff.chat && state.open && !state.popout);
+    // A column (the panel docked, or the camera column) shrinks the movie beside it.
+    var panelDocked = !eff.chatFloat && state.open && !state.popout && (eff.chat || !theater);
+    b.classList.toggle('wp-open', panelDocked || camColumn);
+    b.classList.toggle('wp-chat-float', eff.chatFloat && state.open && !state.popout);
     armChatIdle();
     renderBadge();
   }
 
-  // Theater chat: fades out 8 s after the last activity unless hovered or typing in it.
+  // Floating chat: goes half see-through 8 s after the last activity unless hovered or typing
+  // in it (wp-chat-idle), and solid again on activity.
   // armChatIdle is the passive path (layout re-applied on every call snapshot): it starts the
   // countdown if none is running but never restarts one — otherwise talking keeps it awake.
   function armChatIdle() {
@@ -1572,7 +1592,7 @@
   var NO_DRAG = 'button, select, input, label, a, .wp-call-q, .wp-lay-menu';
   function floatPointerDown(e, resize) {
     var f = state.float;
-    if (!f || e.button !== 0) return;
+    if (!f || e.button !== 0 || f.classList.contains('wp-float--docked')) return;
     if (!resize && e.target.closest && e.target.closest(NO_DRAG)) return;
     e.stopPropagation();
     var r = f.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false;
@@ -1581,7 +1601,7 @@
       var dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       if (!moved) { moved = true; f.classList.add('wp-float--drag'); }
-      var vw = window.innerWidth, vh = window.innerHeight;
+      var vw = floatViewW(), vh = window.innerHeight;
       if (resize) {
         var w = floatWidth(leftHandle ? r.width - dx : r.width + dx, vw);
         f.style.width = w + 'px';
@@ -1599,7 +1619,7 @@
       f.classList.remove('wp-float--drag');
       if (!moved) return;
       var q = f.getBoundingClientRect();
-      var fr = floatFrac(q.left, q.top, q.width, q.height, window.innerWidth, window.innerHeight);
+      var fr = floatFrac(q.left, q.top, q.width, q.height, floatViewW(), window.innerHeight);
       prefSet('wp_float_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
       if (resize) prefSet('wp_float_w', String(Math.round(q.width)));
       placeFloat();
@@ -1610,11 +1630,18 @@
     f.addEventListener('pointercancel', up);
     e.preventDefault();
   }
+  // The floater stays over the movie: left of a docked chat column when there is one.
+  function floatViewW() {
+    var p = state.panel;
+    if (!document.body.classList.contains('wp-open') || !p || p.ownerDocument !== document) return window.innerWidth;
+    return Math.max(0, window.innerWidth - p.getBoundingClientRect().width);
+  }
   // Default: top-right, clear of Jellyfin's header buttons and its bottom control bar.
   function placeFloat() {
     var f = state.float;
-    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-float--drag')) return;
-    var vw = window.innerWidth, vh = window.innerHeight;
+    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-float--drag') ||
+        f.classList.contains('wp-float--docked')) return;
+    var vw = floatViewW(), vh = window.innerHeight;
     var w = floatWidth(prefGet('wp_float_w', '320'), vw);
     f.style.width = w + 'px';
     var pos = String(prefGet('wp_float_pos', '1,0.1')).split(',');
@@ -1742,17 +1769,7 @@
     b.title = 'Watch Party chat';
     b.setAttribute('aria-label', 'Watch Party chat');
     b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
-    b.addEventListener('click', function () {
-      var bd = document.body;
-      // faded Theater chat: the button brings it back rather than closing it
-      if (bd.classList.contains('wp-chat-float') && bd.classList.contains('wp-chat-idle')) {
-        wakeChat(true);
-        var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
-        if (inp) inp.focus();
-        return;
-      }
-      toggle();
-    });
+    b.addEventListener('click', toggle);
     document.body.appendChild(b);
     state.btn = b;
     renderBadge();
@@ -1859,6 +1876,12 @@
       if (!b) return;
       prefSet('wp_layout', b.getAttribute('data-wp-lay'));
       if (state.callSnap) renderCall(state.callSnap);
+    });
+    callEl(p, 'laychatfloat').addEventListener('change', function (e) {
+      prefSet('wp_chatfloat_' + layoutPrefs().layout, e.target.checked ? '1' : '0');
+      if (e.target.checked && layoutPrefs().chat && !state.open && !state.popout) toggle();
+      if (state.callSnap) renderCall(state.callSnap);
+      wakeChat(true);
     });
     callEl(p, 'layself').addEventListener('change', function (e) {
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
@@ -1975,8 +1998,9 @@
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
     }
     var eff = currentLayout(), prefs = layoutPrefs(), theater = eff.layout === 'theater';
-    // A docked column with chat off has nothing else to show, so "hide video" doesn't apply there.
-    var canCollapse = theater || eff.chat;
+    // A column holding only the call (chat off, or chat floating) has nothing else to show, so
+    // "hide video" doesn't apply there.
+    var canCollapse = theater || (eff.chat && !eff.chatFloat);
     var lay = gridLayout(cams.length), collapsed = canCollapse && callCollapsed();
     grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
     grid.style.gridTemplateRows = lay.scroll || !lay.rows ? '' : 'repeat(' + lay.rows + ', minmax(0, 1fr))';
@@ -2025,6 +2049,10 @@
     var segs = menu.querySelectorAll('[data-wp-lay]');
     for (i = 0; i < segs.length; i++) segs[i].setAttribute('aria-checked', segs[i].getAttribute('data-wp-lay') === eff.layout ? 'true' : 'false');
     callEl(p, 'layself').checked = prefs.self;
+    var cf = callEl(p, 'laychatfloat');
+    cf.checked = prefs.chatFloat;
+    cf.disabled = !eff.chat;                       // nothing to float with chat off
+    cf.parentNode.classList.toggle('wp-q-hp--off', !eff.chat);
     callEl(p, 'call').classList.toggle('wp-menu-open', menuOpen || callEl(p, 'callqpanel').style.display !== 'none');
     renderBadge();
     callEl(p, 'callaudio').style.display = snap.audioBlocked ? '' : 'none';

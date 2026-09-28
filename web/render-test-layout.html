@@ -173,10 +173,12 @@
       setTimeout(function () {
         clearInterval(chatter);
         try {
-          ck('7 idle theater chat faded', has('wp-chat-idle') && !vis(p));
-          ck('7 chat button returns while faded', vis(T.state.btn));
+          var bgA = function () { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; };
+          ck('7 idle floating chat goes half see-through, stays on screen', has('wp-chat-idle') && vis(p) && bgA() < 0.6, bgA());
+          ck('7 ...and stays clickable', getComputedStyle(p).pointerEvents !== 'none');
+          ck('7 no floating chat button while the chat is on screen', !vis(T.state.btn));
           T.addMessage(msg('look at this'));
-          ck('7 a new message wakes it', !has('wp-chat-idle') && vis(p));
+          ck('7 a new message makes it solid again', !has('wp-chat-idle') && vis(p) && bgA() > 0.7, bgA());
           ck('7 ...and it counts as seen', !T.state.btn.classList.contains('wp-btn--alert'));
 
           // ---- 8 theater + chat off ----
@@ -202,6 +204,43 @@
           ck('10 next call: theater again, chat off', has('wp-theater') && has('wp-chat-off') && area.parentNode === fl && vis(fl));
           var r = fl.getBoundingClientRect();
           ck('10 next call: floater where it was left', r.left < innerWidth / 2, Math.round(r.left));
+
+          // ---- 11 Sidebar + floating chat: camera column of its own, chat floats beside it ----
+          $('[data-wp="callchat"]', fl).click();                       // chat back on
+          $('[data-wp="calllay"]', fl).click();
+          $('[data-wp-lay="sidebar"]', fl).click();
+          var cfBox = $('[data-wp="laychatfloat"]');
+          ck('11 sidebar: floating chat off by default', cfBox && !cfBox.checked && !has('wp-chatfloat'));
+          cfBox.checked = true; cfBox.dispatchEvent(new Event('change', { bubbles: true }));
+          $('[data-wp="calllay"]').click();                              // close the menu
+          ck('11 stored per layout', pref('wp_chatfloat_sidebar') === '1' && pref('wp_chatfloat_theater') === null);
+          var cr = fl.getBoundingClientRect(), pr2 = p.getBoundingClientRect();
+          ck('11 camera column docked at the right edge', fl.classList.contains('wp-float--docked') && area.parentNode === fl &&
+             vis(fl) && Math.abs(cr.right - innerWidth) <= 1 && Math.abs(cr.width - 330) <= 1 && cr.top === 0, JSON.stringify(cr));
+          ck('11 movie shrinks for the column', has('wp-open'));
+          ck('11 chat floats left of the column', has('wp-chat-float') && vis(p) && pr2.right <= cr.left - 8 && pr2.width < 400, JSON.stringify(pr2));
+          ck('11 floating chat shows the messages', vis($('[data-wp="msgs"]', p)));
+          ck('11 camera column is not draggable', (function () { var t = $('.wp-tile', fl), r = t.getBoundingClientRect();
+            ptr(t, 'pointerdown', r.left + 20, r.top + 20); ptr(fl, 'pointermove', r.left - 200, r.top + 20); ptr(fl, 'pointerup', r.left - 200, r.top + 20);
+            return Math.abs(fl.getBoundingClientRect().left - cr.left) <= 1; })());
+          $('[data-wp="close"]', p).click();                             // × closes the chat only
+          ck('11 closing the floating chat keeps the camera column', !has('wp-chat-float') && vis(fl) && has('wp-open'));
+          ck('11 ...and the chat button comes back beside it', vis(T.state.btn) && T.state.btn.getBoundingClientRect().right <= cr.left);
+          T.state.btn.click();
+          ck('11 chat button reopens it', has('wp-chat-float') && vis(p));
+
+          // ---- 12 Theater without floating chat: docked chat column, camera still floats ----
+          $('[data-wp="calllay"]', fl).click();
+          $('[data-wp-lay="theater"]', fl).click();
+          ck('12 theater: floating chat on by default', $('[data-wp="laychatfloat"]').checked && has('wp-chatfloat'));
+          var cf2 = $('[data-wp="laychatfloat"]');
+          cf2.checked = false; cf2.dispatchEvent(new Event('change', { bubbles: true }));
+          $('[data-wp="calllay"]', fl).click();
+          var pr3 = p.getBoundingClientRect(), fr3 = fl.getBoundingClientRect();
+          ck('12 chat docked as the classic column', !has('wp-chatfloat') && has('wp-open') && vis(p) &&
+             Math.abs(pr3.right - innerWidth) <= 1 && pr3.top === 0, JSON.stringify(pr3));
+          ck('12 camera floats (not docked) and stays left of the chat column',
+             !fl.classList.contains('wp-float--docked') && vis(fl) && fr3.right <= pr3.left + 1, JSON.stringify(fr3));
         } catch (e) { fails.push('threw (7-10): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1,3).join(' | ')); }
         done();
       }, 9000);

@@ -58,7 +58,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await A.evaluate(() => document.activeElement && document.activeElement.blur());
   await A.mouse.move(400, 300); await sleep(9500);
   const idle = await A.evaluate(() => document.body.classList.contains('wp-chat-idle'));
-  console.log((idle ? 'ok  ' : 'FAIL') + ' theater chat faded after 9.5 s idle in a live call');
+  console.log((idle ? 'ok  ' : 'FAIL') + ' theater chat went see-through after 9.5 s idle in a live call');
   await A.screenshot({ path: `${OUT}/4b-theater-idle.png` });
   const f = await A.$('.wp-float'); const r = await f.boundingBox();
   await A.mouse.move(r.x + r.width / 2, r.y + r.height / 3); await sleep(400);
@@ -73,6 +73,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const r2 = await (await A.$('.wp-float')).boundingBox();
   await A.mouse.move(r2.x + r2.width / 2, r2.y + r2.height / 3); await sleep(400);
   await A.screenshot({ path: `${OUT}/7-theater-unread.png` }); console.log('shot 7-theater-unread');
+  // floating see-through chat in Sidebar: camera column of its own, chat floats beside it
+  await A.click('.wp-float [data-wp="callchat"]', { force: true });
+  await A.click('.wp-float [data-wp="calllay"]', { force: true }); await sleep(150);
+  await A.click('[data-wp-lay="sidebar"]'); await sleep(150);
+  await A.check('[data-wp="laychatfloat"]'); await sleep(150);
+  await A.click('[data-wp="calllay"]'); await sleep(400);
+  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'floating now'; i.form.requestSubmit(); });
+  await A.mouse.move(300, 300); await sleep(900); await A.screenshot({ path: `${OUT}/9-sidebar-floatchat.png` }); console.log('shot 9-sidebar-floatchat');
+  await A.evaluate(() => document.activeElement && document.activeElement.blur());
+  await sleep(9000); await A.screenshot({ path: `${OUT}/9b-sidebar-floatchat-idle.png` }); console.log('shot 9b-sidebar-floatchat-idle');
+  // back to Theater (floating chat) for the fullscreen check
+  await A.click('[data-wp="calllay"]'); await sleep(150); await A.click('[data-wp-lay="theater"]'); await sleep(150);
+  await A.click('[data-wp="calllay"]'); await sleep(400);
   // true fullscreen the way Jellyfin does it (whole page), from a real click
   await A.evaluate(() => document.addEventListener('click', e => { if (e.target.id === 'movie' || e.target === document.body) document.documentElement.requestFullscreen(); }, { once: true }));
   await A.mouse.click(900, 200); await sleep(1200);

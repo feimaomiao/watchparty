@@ -530,7 +530,9 @@ body.wp-lay-split .wp-call-self:not(.wp-call-self--mini), .wp-float .wp-call-sel
 body .wp-panel.wp-chat-off .wp-call, body .wp-panel.wp-chat-off .wp-call.wp-has-video { flex: 1 1 auto; border-bottom: 0; }
 body .wp-panel.wp-chat-off .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto; aspect-ratio: auto; }
 
-/* Theater: the movie keeps its full width; the call area floats over it. */
+/* Theater: the movie keeps its full width; the call area floats over it (.wp-float).
+   Sidebar/Split with floating chat reuse the same element as a docked camera-only column
+   (.wp-float--docked). "FL" below = the floating (not docked) form. */
 .wp-float {
   position: fixed; left: 0; top: 0; width: 320px; z-index: 2147483001; display: none;
   border: 1px solid var(--wp-line); border-radius: 10px; overflow: hidden; background: #0b0b0f;
@@ -541,23 +543,23 @@ body .wp-panel.wp-chat-off .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto
 body.wp-theater .wp-float.wp-in-call { display: block; }
 .wp-float.wp-in-call .wp-call { display: flex; position: relative; border-bottom: 0; }
 .wp-float--drag { cursor: grabbing; }
-.wp-float .wp-call.wp-has-video { flex: none; }
-.wp-float .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
 .wp-float .wp-call-grid { padding: 0; gap: 2px; }
 .wp-float .wp-tile { border-radius: 0; }
-/* the controls sit over the bottom of the picture and show on hover (or while a menu is open) */
-.wp-float .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-bar {
+.wp-float .wp-call-note { display: none; }
+/* FL: a 16:9 picture with the controls over its bottom edge, shown on hover (or while a menu
+   is open, or a control has keyboard focus — not merely after a mouse click) */
+.wp-float:not(.wp-float--docked) .wp-call.wp-has-video { flex: none; }
+.wp-float:not(.wp-float--docked) .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
+.wp-float:not(.wp-float--docked) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-bar {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 14px 8px 6px;
   background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .78));
   opacity: 0; transition: opacity .15s;
 }
-/* shown on hover, or while a control has keyboard focus (not merely after a mouse click) */
-.wp-float:is(:hover, :has(:focus-visible)) .wp-call-bar { opacity: 1 !important; }
-.wp-float .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 8px; transition: bottom .15s; }
-.wp-float:is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 44px; }
+.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call-bar { opacity: 1 !important; }
+.wp-float:not(.wp-float--docked) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 8px; transition: bottom .15s; }
+.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 44px; }
 .wp-float .wp-tile-name { transition: opacity .15s; }
-.wp-float:is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-tile-name { opacity: 0; }
-.wp-float .wp-call-note { display: none; }
+.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-tile-name { opacity: 0; }
 .wp-float-size {
   position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 4; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
@@ -569,28 +571,53 @@ body.wp-theater .wp-float.wp-in-call { display: block; }
 }
 .wp-float:hover .wp-float-size, .wp-float--drag .wp-float-size { opacity: 1; }
 /* while a menu is open the grip would sit on the menu, not the picture */
-.wp-float:has(.wp-menu-open) .wp-float-size { display: none; }
+.wp-float:has(.wp-menu-open) .wp-float-size, .wp-float--docked .wp-float-size { display: none; }
 
-/* Theater chat: a translucent box above Jellyfin's control bar that fades out when idle. */
-body.wp-theater .wp-panel {
-  top: auto; bottom: 104px; right: 16px; width: 340px; height: min(52vh, 520px);
+/* Docked camera column (Sidebar/Split + floating chat): same place and look as the panel. */
+.wp-float.wp-float--docked {
+  left: auto; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box;
+  border: 0; border-left: 1px solid var(--wp-line); border-radius: 0; cursor: default;
+  background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
+  box-shadow: -14px 0 34px rgba(0, 0, 0, .55); flex-direction: column;
+  touch-action: auto; user-select: auto; -webkit-user-select: auto;
+}
+body.wp-open .wp-float--docked.wp-in-call { display: flex; }
+.wp-float--docked .wp-call { flex: 1 1 auto; min-height: 0; }
+.wp-float--docked .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto; }
+.wp-float--docked .wp-call-grid { padding: 4px; gap: 4px; }
+.wp-float--docked .wp-tile { border-radius: 6px; }
+
+/* Floating chat: a see-through box above Jellyfin's control bar (left of a column if there is
+   one). Half see-through at rest (wp-chat-idle, 8 s after the last activity), solid while
+   hovered, typed in or just after a message. --wp-col = width of the column beside it. */
+body.wp-open { --wp-col: var(--wp-w); }
+body.wp-chatfloat .wp-panel {
+  top: auto; bottom: 104px; right: calc(var(--wp-col, 0px) + 16px); width: 340px; height: min(52vh, 520px);
   border: 1px solid var(--wp-line); border-radius: 12px; overflow: hidden;
-  background: rgba(14, 14, 18, .8); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  background: rgba(14, 14, 18, .82); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
-  transform: translateX(calc(100% + 32px));
-  transition: transform .22s cubic-bezier(.22, .61, .36, 1), opacity .6s ease;
+  transform: translateX(calc(100% + 32px + var(--wp-col, 0px)));
+  transition: transform .22s cubic-bezier(.22, .61, .36, 1), background .5s ease, box-shadow .5s ease, border-color .5s ease;
 }
 body.wp-chat-float .wp-panel { transform: none; }
-body.wp-chat-float.wp-chat-idle .wp-panel { opacity: 0; pointer-events: none; }
+body.wp-chat-float.wp-chat-idle .wp-panel {
+  background: rgba(14, 14, 18, .42); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  box-shadow: none; border-color: rgba(255, 255, 255, .05);
+}
+body.wp-chat-float.wp-chat-idle .wp-panel .wp-head,
+body.wp-chat-float.wp-chat-idle .wp-panel .wp-form { opacity: .55; transition: opacity .5s ease; }
+body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 6px rgba(0, 0, 0, .6); }
+/* chat on screen: no floating button; floating chat closed (×): the button brings it back */
 body.wp-chat-float .wp-btn { display: none; }
-body.wp-chat-float.wp-chat-idle .wp-btn { display: flex; }
+body.wp-chatfloat:not(.wp-chat-float) .wp-btn { display: flex; right: calc(var(--wp-col, 0px) + 18px); }
 body.wp-theater.wp-chat-off .wp-btn { display: none; }
-/* Intro Skipper / Up Next sit bottom-right too: step them left of the awake chat box
-   (same containers as the docked shift above; 340 px box + 16 px margin + 8 px gap). */
-body.wp-chat-float:not(.wp-chat-idle) .skip-button-container,
-body.wp-chat-float:not(.wp-chat-idle) .upNextContainer {
-  transform: translateX(-364px) !important;
+/* Intro Skipper / Up Next sit bottom-right too: step them left of the floating chat box
+   (same containers as the docked shift above; column + 340 px box + 16 px margin + 8 px gap). */
+body.wp-chat-float .skip-button-container,
+body.wp-chat-float .upNextContainer {
+  transform: translateX(calc(-1 * (var(--wp-col, 0px) + 364px))) !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  body.wp-theater .wp-panel, .wp-float .wp-call-bar, .wp-float-size { transition: none; }
+  body.wp-chatfloat .wp-panel, .wp-float .wp-call-bar, .wp-float-size { transition: none; }
 }
+.wp-q-hp--off { opacity: .45; }

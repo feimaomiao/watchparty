@@ -487,12 +487,15 @@ console.log('overlay logic OK');
 {
   const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('./chat-overlay.js');
   // outside a call: always the classic sidebar with chat, whatever was chosen
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, false), { layout: 'sidebar', chat: true });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, true), { layout: 'theater', chat: false });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'split', chat: true }, true), { layout: 'split', chat: true });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, false), { layout: 'sidebar', chat: true, chatFloat: false });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, true), { layout: 'theater', chat: false, chatFloat: false });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'split', chat: true }, true), { layout: 'split', chat: true, chatFloat: false });
+  // floating chat: only with chat on, in any layout
+  assert.deepStrictEqual(effectiveLayout({ layout: 'sidebar', chat: true, chatFloat: true }, true), { layout: 'sidebar', chat: true, chatFloat: true });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, true), { layout: 'theater', chat: false, chatFloat: false });
   // unknown / missing prefs fall back to today's behavior
-  assert.deepStrictEqual(effectiveLayout({ layout: 'bogus' }, true), { layout: 'sidebar', chat: true });
-  assert.deepStrictEqual(effectiveLayout(null, true), { layout: 'sidebar', chat: true });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'bogus' }, true), { layout: 'sidebar', chat: true, chatFloat: false });
+  assert.deepStrictEqual(effectiveLayout(null, true), { layout: 'sidebar', chat: true, chatFloat: false });
   // placement: fractions of the free space inside an 8 px margin
   assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 1280, 800), { left: 8, top: 8 });
   assert.deepStrictEqual(floatPlace(1, 1, 320, 200, 1280, 800), { left: 952, top: 592 });
