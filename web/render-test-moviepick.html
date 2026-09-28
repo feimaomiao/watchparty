@@ -23,6 +23,10 @@
 <script>
   var movie;
   setTimeout(function () {                   // panel (with its self-view <video>) exists by now
+    // Theater layout: the call tiles live in a floater on <body>, outside the panel
+    var fl = document.createElement('div'); fl.className = 'wp-float';
+    var tile = document.createElement('video'); tile.id = 'floattile'; fl.appendChild(tile);
+    document.body.appendChild(fl);
     movie = document.createElement('video');
     movie.id = 'movie';
     document.body.appendChild(movie);        // the player arrives AFTER the panel
@@ -35,8 +39,8 @@
     if (movie.dataset.wpTelHooked !== '1') fails.push('telemetry did not hook the movie');
     if (movie.dataset.wpAbrHooked !== '1') fails.push('abr-lite did not hook the movie');
     if (movie.dataset.wpHooked !== '1') fails.push('overlay playback lines did not hook the movie');
-    [].forEach.call(document.querySelectorAll('.wp-panel video'), function (v) {
-      if (v.dataset.wpTelHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel <video> was taken for the movie');
+    [].forEach.call(document.querySelectorAll('.wp-panel video, .wp-float video'), function (v) {
+      if (v.dataset.wpTelHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel/floater <video> was taken for the movie');
     });
     document.title = fails.length ? 'MOVIEPICK_FAIL: ' + fails.join('; ') : 'MOVIEPICK_OK';
   }, 6500);

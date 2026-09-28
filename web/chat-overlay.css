@@ -498,3 +498,93 @@ body.wp-open .skinHeader {
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .wp-q-meter i { display: block; height: 100%; width: 0; background: var(--wp-live); transition: width .08s linear; }
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
+
+/* ---- per-viewer layouts during a call (effectiveLayout in chat-overlay.js) ---- */
+.wp-cb-chat { position: relative; }
+.wp-cb-dot {
+  position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--wp-alert); box-shadow: 0 0 0 2px #0b0b0f; display: none;
+}
+.wp-cb--unread .wp-cb-dot { display: block; }
+.wp-lay-menu { padding: 4px 8px 8px; display: grid; gap: 8px; font-size: 12px; }
+.wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }
+.wp-lay-seg button {
+  flex: 1 1 0; font: inherit; font-size: 12px; padding: 5px 4px; cursor: pointer; border: 0;
+  color: var(--wp-dim); background: rgba(255, 255, 255, .03);
+}
+.wp-lay-seg button + button { border-left: 1px solid var(--wp-line); }
+.wp-lay-seg button:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+.wp-lay-seg button[aria-checked="true"] { color: #1a1206; background: var(--wp-accent); font-weight: 650; }
+.wp-lay-seg button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: -2px; }
+
+/* Split: a wider column with a full-width 16:9 face (the variable also drives the movie
+   shrink and the skip-button shift above). */
+body.wp-lay-split { --wp-w: clamp(380px, 32vw, 640px); }
+body.wp-lay-split .wp-panel .wp-call.wp-has-video { flex: 0 0 auto; }
+body.wp-lay-split .wp-panel .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
+body.wp-lay-split .wp-call-self:not(.wp-call-self--mini), .wp-float .wp-call-self:not(.wp-call-self--mini) { width: clamp(80px, 26%, 170px); }
+
+/* Chat off in a docked layout: the column is only the call. */
+.wp-panel.wp-chat-off .wp-msgs, .wp-panel.wp-chat-off .wp-newbar, .wp-panel.wp-chat-off .wp-form { display: none !important; }
+/* `body` + both classes so these outrank the Split sizing above */
+body .wp-panel.wp-chat-off .wp-call, body .wp-panel.wp-chat-off .wp-call.wp-has-video { flex: 1 1 auto; border-bottom: 0; }
+body .wp-panel.wp-chat-off .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto; aspect-ratio: auto; }
+
+/* Theater: the movie keeps its full width; the call area floats over it. */
+.wp-float {
+  position: fixed; left: 0; top: 0; width: 320px; z-index: 2147483001; display: none;
+  border: 1px solid var(--wp-line); border-radius: 10px; overflow: hidden; background: #0b0b0f;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .6); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+body.wp-theater .wp-float.wp-in-call { display: block; }
+.wp-float.wp-in-call .wp-call { display: flex; position: relative; border-bottom: 0; }
+.wp-float--drag { cursor: grabbing; }
+.wp-float .wp-call.wp-has-video { flex: none; }
+.wp-float .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
+.wp-float .wp-call-grid { padding: 0; gap: 2px; }
+.wp-float .wp-tile { border-radius: 0; }
+/* the controls sit over the bottom of the picture and show on hover (or while a menu is open) */
+.wp-float .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 14px 8px 6px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .78));
+  opacity: 0; transition: opacity .15s;
+}
+/* shown on hover, or while a control has keyboard focus (not merely after a mouse click) */
+.wp-float:is(:hover, :has(:focus-visible)) .wp-call-bar { opacity: 1 !important; }
+.wp-float .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 8px; transition: bottom .15s; }
+.wp-float:is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 44px; }
+.wp-float .wp-tile-name { transition: opacity .15s; }
+.wp-float:is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-tile-name { opacity: 0; }
+.wp-float .wp-call-note { display: none; }
+.wp-float-size {
+  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 4; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
+  opacity: 0; transition: opacity .15s;
+}
+.wp-float--grip-left .wp-float-size {
+  right: auto; left: 0; cursor: nesw-resize;
+  background: linear-gradient(225deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
+}
+.wp-float:hover .wp-float-size, .wp-float--drag .wp-float-size { opacity: 1; }
+/* while a menu is open the grip would sit on the menu, not the picture */
+.wp-float:has(.wp-menu-open) .wp-float-size { display: none; }
+
+/* Theater chat: a translucent box above Jellyfin's control bar that fades out when idle. */
+body.wp-theater .wp-panel {
+  top: auto; bottom: 104px; right: 16px; width: 340px; height: min(52vh, 520px);
+  border: 1px solid var(--wp-line); border-radius: 12px; overflow: hidden;
+  background: rgba(14, 14, 18, .8); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
+  transform: translateX(calc(100% + 32px));
+  transition: transform .22s cubic-bezier(.22, .61, .36, 1), opacity .6s ease;
+}
+body.wp-chat-float .wp-panel { transform: none; }
+body.wp-chat-float.wp-chat-idle .wp-panel { opacity: 0; pointer-events: none; }
+body.wp-chat-float .wp-btn { display: none; }
+body.wp-chat-float.wp-chat-idle .wp-btn { display: flex; }
+body.wp-theater.wp-chat-off .wp-btn { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  body.wp-theater .wp-panel, .wp-float .wp-call-bar, .wp-float-size { transition: none; }
+}

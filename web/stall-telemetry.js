@@ -83,11 +83,12 @@
 
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
-  // the DOM. Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
+  // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {
-      if (!(vs[i].closest && vs[i].closest('.wp-panel'))) return vs[i];
+      if (!(vs[i].closest && vs[i].closest('.wp-panel, .wp-float'))) return vs[i];
     }
     return null;
   }

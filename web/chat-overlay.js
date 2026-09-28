@@ -406,11 +406,12 @@
 
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
-  // the DOM. Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
+  // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {
-      if (!(vs[i].closest && vs[i].closest('.wp-panel'))) return vs[i];
+      if (!(vs[i].closest && vs[i].closest('.wp-panel, .wp-float'))) return vs[i];
     }
     return null;
   }
@@ -424,6 +425,34 @@
     if (n === 2) return { cols: 1, rows: 2, scroll: false };
     if (n <= 4) return { cols: 2, rows: 2, scroll: false };
     return { cols: 2, rows: Math.ceil(n / 2), scroll: true };
+  }
+  // ---- per-viewer layout (localStorage; never synced to the other viewers) ----
+  // layout: sidebar (the classic 330 px column) | split (a wider column, bigger faces) |
+  // theater (full-width movie, cameras in a draggable floater, chat as a fading overlay).
+  // The layout and "chat off" only apply during a call: outside one there is nothing but chat,
+  // so it is always the classic sidebar with chat on.
+  var LAYOUTS = ['sidebar', 'split', 'theater'];
+  function effectiveLayout(prefs, inCall) {
+    var l = prefs && LAYOUTS.indexOf(prefs.layout) !== -1 ? prefs.layout : 'sidebar';
+    if (!inCall) return { layout: 'sidebar', chat: true };
+    return { layout: l, chat: !(prefs && prefs.chat === false) };
+  }
+  // Floater position is stored as fractions of the free space (0 = left/top edge, 1 = right/
+  // bottom edge), so it keeps its corner through window resizes and fullscreen.
+  var FLOAT_MARGIN = 8;
+  function floatPlace(fx, fy, w, h, vw, vh) {
+    var M = FLOAT_MARGIN, cl = function (v) { return Math.min(1, Math.max(0, +v || 0)); };
+    return { left: Math.round(M + cl(fx) * Math.max(0, vw - w - 2 * M)),
+             top: Math.round(M + cl(fy) * Math.max(0, vh - h - 2 * M)) };
+  }
+  function floatFrac(left, top, w, h, vw, vh) {
+    var M = FLOAT_MARGIN, fw = vw - w - 2 * M, fh = vh - h - 2 * M;
+    var cl = function (v) { return Math.min(1, Math.max(0, v)); };
+    return { fx: fw > 0 ? cl((left - M) / fw) : 0, fy: fh > 0 ? cl((top - M) / fh) : 0 };
+  }
+  function floatWidth(w, vw) {   // 200 px up to 60% of the window (960 px cap)
+    var max = Math.max(200, Math.min(960, Math.round(vw * 0.6)));
+    return Math.min(max, Math.max(200, Math.round(+w || 320)));
   }
   // The header Join button from a call.js snapshot. A live call only COLORS the button (the
   // call appears silently: no chat line, no sound).
@@ -441,6 +470,7 @@
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, callButtonView: callButtonView,
+                       effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
@@ -959,6 +989,8 @@
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
       '<button type="button" class="wp-cb" data-wp="callq" title="Call quality" aria-label="Call quality">⚙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
+      '<button type="button" class="wp-cb wp-cb-chat" data-wp="callchat" title="Hide chat" aria-label="Hide chat">💬<i class="wp-cb-dot"></i></button>' +
+      '<button type="button" class="wp-cb" data-wp="calllay" title="Layout" aria-label="Layout" aria-expanded="false">▦</button>' +
       '<span class="wp-call-note" data-wp="callnote"></span>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></div>' +
       '<div class="wp-call-q" data-wp="callqpanel" style="display:none">' +
@@ -966,6 +998,12 @@
       '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
       '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>' +
+      '<div class="wp-lay-menu" data-wp="laymenu" style="display:none">' +
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="Layout">' +
+      '<button type="button" role="radio" data-wp-lay="sidebar">Sidebar</button>' +
+      '<button type="button" role="radio" data-wp-lay="split">Split</button>' +
+      '<button type="button" role="radio" data-wp-lay="theater">Theater</button></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera preview</label></div>' +
       '</div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
@@ -985,7 +1023,17 @@
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
       if (state.popout) dockPanel(false); else toggle();
     });
+    // The call area can move out of the panel (Theater puts it in the floater); a rebuilt
+    // panel brings its own, so an old one left in the floater is dropped along with its tiles.
+    if (state.callRoot && state.callRoot.parentNode) state.callRoot.remove();
+    state.callRoot = p.querySelector('[data-wp="call"]');
+    state.callTiles = {};
     wireCallUi(p);
+    // Theater chat fades out when idle; hover, focus and new messages bring it back.
+    p.addEventListener('mouseenter', function () { state.chatHover = true; wakeChat(); });
+    p.addEventListener('mouseleave', function () { state.chatHover = false; wakeChat(); });
+    p.addEventListener('focusin', function () { wakeChat(); });
+    p.addEventListener('focusout', function () { wakeChat(); });
     p.querySelector('[data-wp="popout"]').addEventListener('click', function () {
       if (state.popout) { dockPanel(true); return; }
       // Only ever from this click: popup blockers allow window.open inside a user gesture.
@@ -1400,7 +1448,8 @@
       state.newInPanel++;
       showNewbar(state.panel);
     }
-    if (!state.open) { state.unread++; renderBadge(); }
+    if (!chatVisible()) { state.unread++; renderBadge(); }
+    else wakeChat(true);
   }
 
   // live=false dims the status dot, so "reconnecting…" doesn't sit behind a green light.
@@ -1420,19 +1469,154 @@
   }
 
   function renderBadge() {
+    var chat = callEl(state.panel, 'callchat');
+    if (chat) chat.classList.toggle('wp-cb--unread', state.unread > 0 && !chatVisible());
     if (!state.btn) return;
     var b = state.btn.querySelector('.wp-badge');
-    var on = state.unread > 0 && !state.open;
+    var on = state.unread > 0 && !chatVisible();
     state.btn.classList.toggle('wp-btn--alert', on);
     if (on) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
     else { b.style.display = 'none'; }
   }
 
+  // ---- layout (see effectiveLayout): where the call area lives, and what the page shows ----
+  function prefGet(k, def) { try { var v = localStorage.getItem(k); return v === null ? def : v; } catch (e) { return def; } }
+  function prefSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function layoutPrefs() {
+    return { layout: prefGet('wp_layout', 'sidebar'), chat: prefGet('wp_chat', '1') !== '0',
+             self: prefGet('wp_selfview', '1') !== '0' };
+  }
+  function currentLayout() { return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall)); }
+  // Messages count as seen only when the chat is on screen (popped out counts; faded Theater
+  // chat wakes up for them, so it counts too).
+  function chatVisible() { return state.open && currentLayout().chat; }
+
+  function applyLayout() {
+    var p = state.panel, b = document.body;
+    if (!p) return;
+    var eff = currentLayout(), theater = eff.layout === 'theater';
+    b.classList.toggle('wp-lay-split', eff.layout === 'split');
+    b.classList.toggle('wp-theater', theater);
+    b.classList.toggle('wp-chat-off', !eff.chat);
+    p.classList.toggle('wp-chat-off', !eff.chat);
+    var call = state.callRoot;
+    if (call) {
+      var home = theater ? ensureFloat() : p;
+      if (call.parentNode !== home) {
+        if (theater) home.insertBefore(call, home.firstChild);
+        else p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
+        callReattach(call);          // a moved <video> pauses: re-attach + play
+      }
+    }
+    if (state.float) state.float.classList.toggle('wp-in-call', theater && !!(state.callSnap && state.callSnap.inCall));
+    if (theater) placeFloat();       // its height follows the content (chips, menus)
+    // Docked layouts shrink the movie beside the panel; Theater never does.
+    b.classList.toggle('wp-open', !theater && state.open && !state.popout);
+    b.classList.toggle('wp-chat-float', theater && eff.chat && state.open && !state.popout);
+    if (!theater) b.classList.remove('wp-chat-idle');
+    else wakeChat();
+    renderBadge();
+  }
+
+  // Theater chat: fades out 8 s after the last activity unless hovered or typing in it.
+  function wakeChat(fresh) {
+    var b = document.body;
+    if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
+    if (!b.classList.contains('wp-chat-float')) { b.classList.remove('wp-chat-idle'); return; }
+    var p = state.panel, busy = state.chatHover || (p && p.contains(document.activeElement));
+    if (fresh || busy) b.classList.remove('wp-chat-idle');
+    if (busy) return;
+    state.chatIdleTimer = setTimeout(function () {
+      state.chatIdleTimer = null;
+      var pp = state.panel;
+      if (state.chatHover || (pp && pp.contains(document.activeElement))) return;
+      document.body.classList.add('wp-chat-idle');
+    }, 8000);
+  }
+
+  // ---- Theater floater: the call area in a draggable, resizable box over the movie ----
+  // A separate body child: inside the panel it would be positioned against the panel (its
+  // transform makes it the containing block), not the window.
+  function ensureFloat() {
+    if (state.float && document.body.contains(state.float)) return state.float;
+    var f = document.createElement('div');
+    f.className = 'wp-float';
+    f.setAttribute('data-wp', 'float');
+    var grip = document.createElement('div');
+    grip.className = 'wp-float-size'; grip.title = 'Drag to resize';
+    f.appendChild(grip);
+    document.body.appendChild(f);
+    state.float = f;
+    // Same containment as the panel: Jellyfin's player shortcuts and wheel-seek never see us.
+    ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
+      f.addEventListener(evt, function (e) { e.stopPropagation(); });
+    });
+    f.addEventListener('wheel', function (e) { e.stopPropagation(); e.preventDefault(); }, { passive: false });
+    f.addEventListener('pointerdown', function (e) { floatPointerDown(e, e.target === grip); });
+    return f;
+  }
+  var NO_DRAG = 'button, select, input, label, a, .wp-call-q, .wp-lay-menu';
+  function floatPointerDown(e, resize) {
+    var f = state.float;
+    if (!f || e.button !== 0) return;
+    if (!resize && e.target.closest && e.target.closest(NO_DRAG)) return;
+    e.stopPropagation();
+    var r = f.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false;
+    var leftHandle = f.classList.contains('wp-float--grip-left');
+    function move(ev) {
+      var dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!moved) { moved = true; f.classList.add('wp-float--drag'); }
+      var vw = window.innerWidth, vh = window.innerHeight;
+      if (resize) {
+        var w = floatWidth(leftHandle ? r.width - dx : r.width + dx, vw);
+        f.style.width = w + 'px';
+        if (leftHandle) f.style.left = Math.max(FLOAT_MARGIN, r.right - w) + 'px';
+      } else {
+        var h = f.offsetHeight, M = FLOAT_MARGIN;
+        f.style.left = Math.min(vw - r.width - M, Math.max(M, r.left + dx)) + 'px';
+        f.style.top = Math.min(vh - h - M, Math.max(M, r.top + dy)) + 'px';
+      }
+    }
+    function up() {
+      f.removeEventListener('pointermove', move);
+      f.removeEventListener('pointerup', up);
+      f.removeEventListener('pointercancel', up);
+      f.classList.remove('wp-float--drag');
+      if (!moved) return;
+      var q = f.getBoundingClientRect();
+      var fr = floatFrac(q.left, q.top, q.width, q.height, window.innerWidth, window.innerHeight);
+      prefSet('wp_float_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
+      if (resize) prefSet('wp_float_w', String(Math.round(q.width)));
+      placeFloat();
+    }
+    try { f.setPointerCapture(e.pointerId); } catch (x) {}
+    f.addEventListener('pointermove', move);
+    f.addEventListener('pointerup', up);
+    f.addEventListener('pointercancel', up);
+    e.preventDefault();
+  }
+  // Default: top-right, clear of Jellyfin's header buttons and its bottom control bar.
+  function placeFloat() {
+    var f = state.float;
+    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-float--drag')) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var w = floatWidth(prefGet('wp_float_w', '320'), vw);
+    f.style.width = w + 'px';
+    var pos = String(prefGet('wp_float_pos', '1,0.1')).split(',');
+    var at = floatPlace(pos[0], pos[1], w, f.offsetHeight, vw, vh);
+    f.style.left = at.left + 'px';
+    f.style.top = at.top + 'px';
+    // resize grip on the side facing the middle of the screen, so it never sits against an edge
+    f.classList.toggle('wp-float--grip-left', at.left + w / 2 > vw / 2);
+  }
+
   function toggle() {
     if (state.popout) { try { state.popout.focus(); } catch (e) {} return; }
     state.open = !state.open;
-    document.body.classList.toggle('wp-open', state.open);
+    applyLayout();
     if (state.open) { state.unread = 0; renderBadge();
+      wakeChat(true);
       var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
       if (inp) inp.focus();
     } else {
@@ -1477,8 +1661,8 @@
     state.popout = win;
     setPopBtn(p, true);
     state.open = true;
-    state.unread = 0; renderBadge();
-    document.body.classList.remove('wp-open');
+    state.unread = 0;
+    applyLayout();                            // drops wp-open: the video gets its full width back
     jumpToLatest(p);                          // moving the node resets its scroll position
     callReattach(p);                          // an adopted <video> can stop: re-attach + play
     try { win.focus(); } catch (e) {}
@@ -1522,7 +1706,7 @@
     callReattach(state.panel);
     if (state.callSnap) renderCall(state.callSnap);   // a rebuilt panel starts empty
     state.open = !!open;
-    document.body.classList.toggle('wp-open', state.open);
+    applyLayout();
     if (state.open) jumpToLatest(state.panel);
     else { clearNewbar(state.panel); clearDivider(); }
   }
@@ -1543,7 +1727,17 @@
     b.title = 'Watch Party chat';
     b.setAttribute('aria-label', 'Watch Party chat');
     b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
-    b.addEventListener('click', toggle);
+    b.addEventListener('click', function () {
+      var bd = document.body;
+      // faded Theater chat: the button brings it back rather than closing it
+      if (bd.classList.contains('wp-chat-float') && bd.classList.contains('wp-chat-idle')) {
+        wakeChat(true);
+        var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
+        if (inp) inp.focus();
+        return;
+      }
+      toggle();
+    });
     document.body.appendChild(b);
     state.btn = b;
     renderBadge();
@@ -1558,7 +1752,13 @@
   var VIDEO_TIERS = ['off', 'low', 'med', 'high'];            // 720p is the ceiling
   var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p' };
   var AUDIO_TIERS = [24000, 32000, 64000];
-  function callEl(p, name) { return p && p.querySelector('[data-wp="' + name + '"]'); }
+  // The call area may sit in the Theater floater instead of the panel: look in both.
+  function callEl(p, name) {
+    var sel = '[data-wp="' + name + '"]', r = p && p.querySelector(sel);
+    var root = state.callRoot;
+    if (!r && root) r = root.matches(sel) ? root : root.querySelector(sel);
+    return r;
+  }
   function callCollapsed() { try { return localStorage.getItem('wp_call_video') === '0'; } catch (e) { return false; } }
   function attachStream(v, stream) {
     if (v.srcObject !== stream) v.srcObject = stream || null;
@@ -1621,8 +1821,33 @@
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     callEl(p, 'callq').addEventListener('click', function () {
       var q = callEl(p, 'callqpanel'), open = q.style.display === 'none';
+      if (open) callEl(p, 'laymenu').style.display = 'none';
       q.style.display = open ? '' : 'none';
       if (open) { renderCallQuality(p); startMicMeter(p); } else stopMicMeter();
+      if (state.callSnap) renderCall(state.callSnap);
+    });
+    callEl(p, 'callchat').addEventListener('click', function () {
+      var on = !layoutPrefs().chat;
+      prefSet('wp_chat', on ? '1' : '0');
+      if (on) { state.unread = 0; if (!state.open && !state.popout) toggle(); }
+      if (state.callSnap) renderCall(state.callSnap);
+      if (on) wakeChat(true);
+    });
+    callEl(p, 'calllay').addEventListener('click', function () {
+      var m = callEl(p, 'laymenu'), open = m.style.display === 'none';
+      if (open) { callEl(p, 'callqpanel').style.display = 'none'; stopMicMeter(); }
+      m.style.display = open ? '' : 'none';
+      if (state.callSnap) renderCall(state.callSnap);
+    });
+    callEl(p, 'laymenu').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('[data-wp-lay]');
+      if (!b) return;
+      prefSet('wp_layout', b.getAttribute('data-wp-lay'));
+      if (state.callSnap) renderCall(state.callSnap);
+    });
+    callEl(p, 'layself').addEventListener('change', function (e) {
+      prefSet('wp_selfview', e.target.checked ? '1' : '0');
+      if (state.callSnap) renderCall(state.callSnap);
     });
     callEl(p, 'callqpanel').addEventListener('change', function (e) {
       var c = C();
@@ -1682,6 +1907,7 @@
     state.callSnap = snap;
     var p = state.panel;
     if (!p) return;
+    applyLayout();                 // moves the call area first, so everything below renders in place
     var btn = callEl(p, 'callbtn'), view = callButtonView(snap);
     btn.hidden = view.state === 'hidden';
     btn.dataset.state = view.state;
@@ -1692,13 +1918,15 @@
     p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
     state.callTiles = state.callTiles || {};
     var grid = callEl(p, 'callgrid'), chips = callEl(p, 'callchips'), self = callEl(p, 'callself');
-    var d = p.ownerDocument, id;
+    var d = grid.ownerDocument, id;   // the panel may be popped out, or the area in the floater
     if (!snap || !snap.inCall) {
       for (id in state.callTiles) if (state.callTiles.hasOwnProperty(id)) state.callTiles[id].el.remove();
       state.callTiles = {};
       self.srcObject = null;
       chips.textContent = '';
       callEl(p, 'callqpanel').style.display = 'none';
+      callEl(p, 'laymenu').style.display = 'none';
+      callEl(p, 'call').classList.remove('wp-menu-open');
       stopMicMeter();
       return;
     }
@@ -1731,7 +1959,10 @@
       t.el.classList.toggle('wp-tile--quiet', !pr.hasVideo);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
     }
-    var lay = gridLayout(cams.length), collapsed = callCollapsed();
+    var eff = currentLayout(), prefs = layoutPrefs(), theater = eff.layout === 'theater';
+    // A docked column with chat off has nothing else to show, so "hide video" doesn't apply there.
+    var canCollapse = theater || eff.chat;
+    var lay = gridLayout(cams.length), collapsed = canCollapse && callCollapsed();
     grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
     grid.style.gridTemplateRows = lay.scroll || !lay.rows ? '' : 'repeat(' + lay.rows + ', minmax(0, 1fr))';
     grid.classList.toggle('wp-call-grid--scroll', lay.scroll);
@@ -1740,7 +1971,7 @@
     grid.style.display = showStage ? '' : 'none';
     callEl(p, 'callstage').style.display = showStage ? '' : 'none';
     // self view: a corner inset over the tiles, or a mini chip when there are no tiles to cover
-    var mine = snap.local.cam && snap.local.stream;
+    var mine = snap.local.cam && snap.local.stream && prefs.self;
     self.muted = true;
     self.style.display = mine ? '' : 'none';
     var home = showStage ? callEl(p, 'callstage') : chips;
@@ -1767,7 +1998,20 @@
     col.textContent = collapsed ? '⌄' : '⌃';
     col.title = collapsed ? 'Show video' : 'Hide video';
     col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    col.style.display = cams.length ? '' : 'none';
+    col.style.display = cams.length && canCollapse ? '' : 'none';
+    var chatBtn = callEl(p, 'callchat'), layBtn = callEl(p, 'calllay'), menu = callEl(p, 'laymenu');
+    chatBtn.classList.toggle('wp-cb--on', eff.chat);
+    chatBtn.title = eff.chat ? 'Hide chat' : 'Show chat';
+    chatBtn.setAttribute('aria-label', chatBtn.title);
+    chatBtn.setAttribute('aria-pressed', eff.chat ? 'true' : 'false');
+    var menuOpen = menu.style.display !== 'none';
+    layBtn.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+    layBtn.classList.toggle('wp-cb--on', menuOpen);
+    var segs = menu.querySelectorAll('[data-wp-lay]');
+    for (i = 0; i < segs.length; i++) segs[i].setAttribute('aria-checked', segs[i].getAttribute('data-wp-lay') === eff.layout ? 'true' : 'false');
+    callEl(p, 'layself').checked = prefs.self;
+    callEl(p, 'call').classList.toggle('wp-menu-open', menuOpen || callEl(p, 'callqpanel').style.display !== 'none');
+    renderBadge();
     callEl(p, 'callaudio').style.display = snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
     if (callEl(p, 'callqpanel').style.display !== 'none') renderCallQuality(p);
@@ -2035,6 +2279,9 @@
     loadEmotes();
     setInterval(tick, POLL_MS);
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
+    // The floater keeps its corner through window resizes and fullscreen (which resizes too).
+    window.addEventListener('resize', placeFloat);
+    document.addEventListener('fullscreenchange', placeFloat);
     // A reload of this tab kills the realm that owns the popout's handlers; don't leave a
     // dead chat window behind.
     window.addEventListener('pagehide', function () {

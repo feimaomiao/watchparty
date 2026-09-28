@@ -1,0 +1,79 @@
+// Screenshots of each call layout (Sidebar, Split, chat off, Theater, drag, unread, fullscreen) in a real
+// 2-person call: real server + overlay + call.js, fake cameras, a canvas stand-in for the movie.
+// Manual visual check, not in run-tests.sh (needs ports 8797/8810 free, ~30 s).
+// Usage (repo root): node tests/e2e_call/layout_shots.js <screenshot-dir>
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const PY = require('fs').existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const SRV = path.join(ROOT, 'tests/e2e_call/servers.py');
+const OUT = process.argv[2];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const srv = spawn(PY, [SRV], { stdio: 'ignore' }); await sleep(1500);
+  const shells = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' }); await sleep(1200);
+  const cr = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  async function open(user) {
+    const ctx = await cr.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.grantPermissions(['camera', 'microphone']);
+    const p = await ctx.newPage();
+    p.on('pageerror', e => console.log(user, 'pageerror', e.message));
+    await p.goto('http://127.0.0.1:8810/?u=' + user);
+    // a stand-in movie: full-window player like Jellyfin's, so the docked shrink rules apply
+    await p.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+      const g = c.getContext('2d'); let t = 0;
+      setInterval(() => { const gr = g.createLinearGradient(0, 0, 1280, 720); gr.addColorStop(0, '#1d3557'); gr.addColorStop(1, '#6d2e46');
+        g.fillStyle = gr; g.fillRect(0, 0, 1280, 720); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = 'bold 64px sans-serif';
+        g.fillText('THE MOVIE', 460, 380); g.font = '28px sans-serif'; g.fillText('00:' + String(12 + (t++ % 40)).padStart(2, '0'), 590, 430); }, 200);
+      const v = document.getElementById('movie'); v.srcObject = c.captureStream(5); v.play();
+      v.className = 'htmlvideoplayer';
+      v.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;background:#000;object-fit:contain';
+      document.body.style.margin = '0'; document.body.style.background = '#000';
+    });
+    await p.waitForSelector('.wp-btn', { timeout: 15000 });
+    await p.click('.wp-btn');
+    await p.waitForFunction(() => { const b = document.querySelector('[data-wp="callbtn"]'); return b && !b.hidden; }, null, { timeout: 15000 });
+    return p;
+  }
+  const A = await open('Alice'), B = await open('Bob');
+  await A.click('[data-wp="callbtn"]'); await sleep(800);
+  await B.click('[data-wp="callbtn"]'); await sleep(1500);
+  await A.click('[data-wp="callcam"]'); await B.click('[data-wp="callcam"]');
+  await A.waitForFunction(() => { const v = document.querySelector('.wp-tile video'); return v && v.videoWidth > 0; }, null, { timeout: 20000 });
+  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'this part is so good'; i.form.requestSubmit(); });
+  await sleep(300);
+  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'wait for the twist'; i.form.requestSubmit(); });
+  await sleep(1200);
+  const shot = async (name) => { await A.mouse.move(700, 450); await sleep(700); await A.screenshot({ path: `${OUT}/${name}.png` }); console.log('shot', name); };
+  const pick = async (lay) => { await A.click('[data-wp="calllay"]'); await sleep(150); await A.click(`[data-wp-lay="${lay}"]`); await sleep(150); await A.click('[data-wp="calllay"]'); await sleep(500); };
+  await shot('1-sidebar');
+  await A.click('[data-wp="calllay"]'); await sleep(300); await A.screenshot({ path: `${OUT}/1b-menu.png` }); await A.click('[data-wp="calllay"]');
+  await pick('split'); await shot('2-split');
+  await A.click('[data-wp="callchat"]'); await sleep(500); await shot('3-split-chatoff');
+  await A.click('[data-wp="callchat"]'); await sleep(300);
+  await pick('theater'); await shot('4-theater');
+  const f = await A.$('.wp-float'); const r = await f.boundingBox();
+  await A.mouse.move(r.x + r.width / 2, r.y + r.height / 3); await sleep(400);
+  await A.screenshot({ path: `${OUT}/5-theater-hover.png` }); console.log('shot 5-theater-hover');
+  // drag it to the bottom-left
+  await A.mouse.down(); await A.mouse.move(r.x - 300, r.y + 200, { steps: 8 }); await A.mouse.move(60, 560, { steps: 8 }); await A.mouse.up();
+  await A.click('[data-wp="callchat"]', { force: true }).catch(() => {});   // chat off from the floater
+  await sleep(500);
+  await shot('6-theater-dragged-chatoff');
+  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'you there?'; i.form.requestSubmit(); });
+  await sleep(800);
+  const r2 = await (await A.$('.wp-float')).boundingBox();
+  await A.mouse.move(r2.x + r2.width / 2, r2.y + r2.height / 3); await sleep(400);
+  await A.screenshot({ path: `${OUT}/7-theater-unread.png` }); console.log('shot 7-theater-unread');
+  // true fullscreen the way Jellyfin does it (whole page), from a real click
+  await A.evaluate(() => document.addEventListener('click', e => { if (e.target.id === 'movie' || e.target === document.body) document.documentElement.requestFullscreen(); }, { once: true }));
+  await A.mouse.click(900, 200); await sleep(1200);
+  console.log('fullscreen:', JSON.stringify(await A.evaluate(() => { const f = document.querySelector('.wp-float'), q = f.getBoundingClientRect();
+    const h = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    return { fsEl: document.fullscreenElement === document.documentElement, floatOnTop: !!(h && f.contains(h)), rect: [q.left, q.top, q.width, q.height].map(Math.round) }; })));
+  await A.screenshot({ path: OUT + '/8-fullscreen.png' });
+  console.log('float box', JSON.stringify(r2), 'pos pref', await A.evaluate(() => localStorage.getItem('wp_float_pos')));
+  await cr.close(); srv.kill(); shells.kill();
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

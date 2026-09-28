@@ -10,10 +10,14 @@ let failures = 0;
 // movieVideo copies (overlay / telemetry / abr-lite) must agree and skip our panel's videos
 {
   const ov = require('./chat-overlay.js');
-  const V = (inPanel, id) => ({ id, closest: (sel) => (sel === '.wp-panel' && inPanel ? {} : null) });
+  // `where` is the overlay container the video sits in ('.wp-panel', '.wp-float') or null for the movie;
+  // the mock matches it against the selector list the way Element.closest would.
+  const V = (where, id) => ({ id, closest: (sel) => (where && sel.split(/\s*,\s*/).indexOf(where) !== -1 ? {} : null) });
+  const P = '.wp-panel', F = '.wp-float';
   const doc = (vs) => ({ getElementsByTagName: () => vs });
-  const cases = [[[V(true, 'self'), V(false, 'movie')], 'movie'], [[V(false, 'movie'), V(true, 'tile')], 'movie'],
-                 [[V(true, 'self'), V(true, 'tile')], null], [[], null]];
+  const cases = [[[V(P, 'self'), V(null, 'movie')], 'movie'], [[V(null, 'movie'), V(P, 'tile')], 'movie'],
+                 [[V(P, 'self'), V(P, 'tile')], null], [[], null],
+                 [[V(F, 'floattile'), V(null, 'movie')], 'movie'], [[V(F, 'floattile'), V(P, 'self')], null]];
   cases.forEach(([vs, want], i) => {
     const got = [ov.movieVideo, tel.movieVideo, a.movieVideo].map(f => { const r = f(doc(vs)); return r ? r.id : null; });
     const ok = got.every(g => g === want);

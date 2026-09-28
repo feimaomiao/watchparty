@@ -482,3 +482,37 @@ console.log('overlay logic OK');
   assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), { state: 'in', text: 'In call', title: 'In the call (3) — show or hide the video', disabled: false });
   console.log('call UI helpers ok');
 }
+
+// ---- per-viewer layouts ----
+{
+  const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('./chat-overlay.js');
+  // outside a call: always the classic sidebar with chat, whatever was chosen
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, false), { layout: 'sidebar', chat: true });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, true), { layout: 'theater', chat: false });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'split', chat: true }, true), { layout: 'split', chat: true });
+  // unknown / missing prefs fall back to today's behavior
+  assert.deepStrictEqual(effectiveLayout({ layout: 'bogus' }, true), { layout: 'sidebar', chat: true });
+  assert.deepStrictEqual(effectiveLayout(null, true), { layout: 'sidebar', chat: true });
+  // placement: fractions of the free space inside an 8 px margin
+  assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 1280, 800), { left: 8, top: 8 });
+  assert.deepStrictEqual(floatPlace(1, 1, 320, 200, 1280, 800), { left: 952, top: 592 });
+  assert.deepStrictEqual(floatPlace(5, -2, 320, 200, 1280, 800), { left: 952, top: 8 });   // clamped
+  assert.deepStrictEqual(floatPlace('x', undefined, 320, 200, 1280, 800), { left: 8, top: 8 });
+  // bigger than the window: pinned at the margin, never negative
+  assert.deepStrictEqual(floatPlace(1, 1, 2000, 900, 1280, 800), { left: 8, top: 8 });
+  // round trip, and a corner stays a corner after the window grows (e.g. entering fullscreen)
+  const fr = floatFrac(952, 592, 320, 200, 1280, 800);
+  assert.deepStrictEqual(fr, { fx: 1, fy: 1 });
+  assert.deepStrictEqual(floatPlace(fr.fx, fr.fy, 320, 200, 1920, 1080), { left: 1592, top: 872 });
+  const mid = floatFrac(480, 300, 320, 200, 1280, 800);
+  const back = floatPlace(mid.fx, mid.fy, 320, 200, 1280, 800);
+  assert.deepStrictEqual(back, { left: 480, top: 300 });
+  assert.deepStrictEqual(floatFrac(0, 0, 1280, 800, 1280, 800), { fx: 0, fy: 0 });   // no free space
+  // width: 200 px floor, 60% of the window, 960 px cap
+  assert.strictEqual(floatWidth(100, 1280), 200);
+  assert.strictEqual(floatWidth(5000, 1280), 768);
+  assert.strictEqual(floatWidth(5000, 3000), 960);
+  assert.strictEqual(floatWidth(undefined, 1280), 320);
+  assert.strictEqual(floatWidth(500, 300), 200);
+  console.log('ok  layout helpers');
+}
