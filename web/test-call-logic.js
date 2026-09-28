@@ -31,9 +31,16 @@ eq('effectiveCap peer download off -> video off', c.effectiveCap({ v: 3, a: 2 },
 const NOW = 1e6, H = (o) => Object.assign({ ahead: 300, ingestRate: 1.0, stalled: false, stalledAt: 0, playing: true, t: NOW - 500 }, o);
 eq('p: no health -> 0', c.pressureFromHealth(null, NOW), 0);
 eq('p: stale health (>5 s) -> 0', c.pressureFromHealth(H({ t: NOW - 6000, stalled: true }), NOW), 0);
-eq('p: stalled now -> 3', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100 }), NOW), 3);
-eq('p: stalled 8 s ago -> 3', c.pressureFromHealth(H({ stalledAt: NOW - 8000 }), NOW), 3);
-eq('p: stalled 12 s ago, healthy now -> 0', c.pressureFromHealth(H({ stalledAt: NOW - 12000 }), NOW), 0);
+eq('p: network stall now -> 3', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 3);
+eq('p: dry-buffer stall (transient) -> 3', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'transient' }), NOW), 3);
+eq('p: network stall 8 s ago -> 3', c.pressureFromHealth(H({ stalledAt: NOW - 8000, stallKind: 'network-starved' }), NOW), 3);
+eq('p: network stall 12 s ago, healthy now -> 0', c.pressureFromHealth(H({ stalledAt: NOW - 12000, stallKind: 'network-starved' }), NOW), 0);
+// a SyncPlay scrub/correction seeks everyone at once: that "stall" must not kill every camera
+eq('p: stall right after a seek -> 0', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 1000, stallKind: 'seek' }), NOW), 0);
+eq('p: startup stall (no ingest history yet) -> 0', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'unknown' }), NOW), 0);
+eq('p: stall with data in hand (decode) -> 0', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'not-network' }), NOW), 0);
+eq('p: seek stall but the buffer IS draining -> the drain rule still applies', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'seek', ahead: 30, ingestRate: 0.5 }), NOW), 2);
+eq('p: stall with no kind (older telemetry) counts as network', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100 }), NOW), 3);
 eq('p: paused movie -> 0', c.pressureFromHealth(H({ playing: false, ahead: 5, ingestRate: 0.2 }), NOW), 0);
 eq('p: unknown ingest -> 0', c.pressureFromHealth(H({ ahead: 5, ingestRate: null }), NOW), 0);
 eq('p: draining, ahead 40 -> 2', c.pressureFromHealth(H({ ahead: 40, ingestRate: 0.8 }), NOW), 2);

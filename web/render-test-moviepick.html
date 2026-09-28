@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>MOVIEPICK_PENDING</title>
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<!-- The chat panel carries its own <video> elements (call self-view, call tiles) and is built
+     as soon as someone is in a SyncPlay group — usually BEFORE the player exists, so it sits
+     earlier in the DOM. Every module that looks for "the movie" (stall-telemetry, abr-lite,
+     the overlay's playback lines) must skip our elements. Title: MOVIEPICK_OK / _FAIL. -->
+<script>
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.__jfPM = { getCurrentPlayer: function () { return null; } };   // abr-lite hooks, then idles
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+  var movie;
+  setTimeout(function () {                   // panel (with its self-view <video>) exists by now
+    movie = document.createElement('video');
+    movie.id = 'movie';
+    document.body.appendChild(movie);        // the player arrives AFTER the panel
+  }, 1200);
+  setTimeout(function () {                   // > overlay POLL_MS so hookVideo has run again
+    var fails = [];
+    var self = document.querySelector('.wp-panel [data-wp="callself"]');
+    if (!self) fails.push('panel self-view video missing (harness premise)');
+    if (self && self.compareDocumentPosition(movie) & Node.DOCUMENT_POSITION_PRECEDING) fails.push('premise: panel should precede the movie');
+    if (movie.dataset.wpTelHooked !== '1') fails.push('telemetry did not hook the movie');
+    if (movie.dataset.wpAbrHooked !== '1') fails.push('abr-lite did not hook the movie');
+    if (movie.dataset.wpHooked !== '1') fails.push('overlay playback lines did not hook the movie');
+    [].forEach.call(document.querySelectorAll('.wp-panel video'), function (v) {
+      if (v.dataset.wpTelHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel <video> was taken for the movie');
+    });
+    document.title = fails.length ? 'MOVIEPICK_FAIL: ' + fails.join('; ') : 'MOVIEPICK_OK';
+  }, 6500);
+</script>
+</body></html>

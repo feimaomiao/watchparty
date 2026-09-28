@@ -81,7 +81,18 @@
     return name;
   }
 
-  var helpers = { bufferAhead: bufferAhead, ingestRate: ingestRate, deltaRate: deltaRate,
+  // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
+  // (call self-view and tiles) and is usually built before the player, so it comes first in
+  // the DOM. Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  function movieVideo(doc) {
+    var vs = (doc || document).getElementsByTagName('video');
+    for (var i = 0; i < vs.length; i++) {
+      if (!(vs[i].closest && vs[i].closest('.wp-panel'))) return vs[i];
+    }
+    return null;
+  }
+
+  var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
                   itemLabel: itemLabel };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -237,7 +248,7 @@
   // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
   var cur = { v: null, samples: [], stall: null, lastSeekAt: 0,
-              lastSample: null, seekSinceSample: false, lastStallAt: 0 };
+              lastSample: null, seekSinceSample: false, lastStallAt: 0, lastStallKind: '' };
 
   // Movie health for call.js, which sheds call quality before the movie has to (plan
   // 2026-09-27 Task 4). A plain snapshot, rewritten every tick and on stall edges; nothing in
@@ -249,6 +260,9 @@
         ingestRate: ingestRate(cur.samples),
         stalled: !!cur.stall,
         stalledAt: cur.lastStallAt,
+        // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (SyncPlay scrubs and
+        // corrections seek everyone at once), else classifyStall's verdict.
+        stallKind: cur.lastStallKind,
         playing: !!(v && !v.paused),
         t: Date.now()
       };
@@ -278,6 +292,7 @@
       rec.hint = classifyStall(ahead, rate);
       cur.stall = { at: Date.now(), rec: rec };
       cur.lastStallAt = cur.stall.at;
+      cur.lastStallKind = rec.sinceSeekMs !== null ? 'seek' : rec.hint;
       publishHealth(v);
     });
     v.addEventListener('playing', function () {
@@ -332,10 +347,10 @@
   }
 
   function tick() {
-    var v = document.querySelector('video');
+    var v = movieVideo();
     if (v !== cur.v) {
       finishStall(false);                        // old element died mid-stall
-      cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0;
+      cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0; cur.lastStallKind = '';
       cur.lastSample = null; cur.seekSinceSample = false;
       if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
     }

@@ -7,6 +7,20 @@ const tel = require('./stall-telemetry.js');   // carries its own bufferAhead co
 [[[[0, 10], [12, 40]], 20], [[[0, 10]], 10.1], [[[5, 9]], 4.8], [[], 3]].forEach(([r, t]) =>
   eq(`bufferAhead copies agree @${t}`, tel.bufferAhead(ranges(r), t), a.bufferAhead(ranges(r), t)));
 let failures = 0;
+// movieVideo copies (overlay / telemetry / abr-lite) must agree and skip our panel's videos
+{
+  const ov = require('./chat-overlay.js');
+  const V = (inPanel, id) => ({ id, closest: (sel) => (sel === '.wp-panel' && inPanel ? {} : null) });
+  const doc = (vs) => ({ getElementsByTagName: () => vs });
+  const cases = [[[V(true, 'self'), V(false, 'movie')], 'movie'], [[V(false, 'movie'), V(true, 'tile')], 'movie'],
+                 [[V(true, 'self'), V(true, 'tile')], null], [[], null]];
+  cases.forEach(([vs, want], i) => {
+    const got = [ov.movieVideo, tel.movieVideo, a.movieVideo].map(f => { const r = f(doc(vs)); return r ? r.id : null; });
+    const ok = got.every(g => g === want);
+    if (!ok) { console.error(`FAIL movieVideo case ${i}: ${JSON.stringify(got)} want ${want}`); process.exitCode = 1; }
+    else console.log(`ok  movieVideo copies agree, case ${i}`);
+  });
+}
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }

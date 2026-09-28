@@ -53,7 +53,12 @@
   // which is healthy. A thin buffer that is barely building (< 20 s at < 1.5x) is mild pressure.
   function pressureFromHealth(h, now) {
     if (!h || typeof h.t !== 'number' || now - h.t > STALE_MS) return 0;
-    if (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS)) return 3;
+    // Only a network-shaped stall counts. A stall right after a seek (SyncPlay scrubs and
+    // corrections seek everyone at once), at startup ('unknown': no ingest history yet) or with
+    // data in hand ('not-network') says nothing about the link, and would otherwise turn every
+    // camera off for minutes. Older telemetry without a kind counts as network.
+    var netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
+    if (netStall && (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS))) return 3;
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
     if (h.ingestRate < 1.0) return h.ahead < 60 ? 2 : (h.ahead < 120 ? 1 : 0);
     if (h.ahead < 20 && h.ingestRate < 1.5) return 1;

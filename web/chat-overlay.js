@@ -404,6 +404,17 @@
     return emotes > 0 && emotes <= lim;
   }
 
+  // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
+  // (call self-view and tiles) and is usually built before the player, so it comes first in
+  // the DOM. Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  function movieVideo(doc) {
+    var vs = (doc || document).getElementsByTagName('video');
+    for (var i = 0; i < vs.length; i++) {
+      if (!(vs[i].closest && vs[i].closest('.wp-panel'))) return vs[i];
+    }
+    return null;
+  }
+
   // ---- call UI (the call itself lives in call.js) ----
   // Tile grid for n remote cameras in the half-height video area of a ~330 px panel: stacked
   // at 2 (the panel is narrow), 2x2 at 3-4, two scrolling columns from 5.
@@ -427,7 +438,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, gridLayout: gridLayout, callButtonView: callButtonView,
+    module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, callButtonView: callButtonView,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
                        tokenizeEmotes: tokenizeEmotes, filterEmotes: filterEmotes,
                        deriveWsUrl: deriveWsUrl, emoteChangeLines: emoteChangeLines,
@@ -540,7 +551,7 @@
   }
   function currentVideoPos() {
     try {
-      var v = document.querySelector('video');
+      var v = movieVideo();
       if (v && isFinite(v.currentTime)) return Math.floor(v.currentTime);
     } catch (e) {}
     return null;
@@ -565,7 +576,7 @@
   //   3. seeks debounce for SEEK_SETTLE_MS so one drag is one announcement.
   function hookVideo() {
     if (!state.groupId || !state.panel) return;
-    var v = document.querySelector('video');
+    var v = movieVideo();
     if (!v || v.dataset.wpHooked) return;
     v.dataset.wpHooked = '1';
     var pb = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null,

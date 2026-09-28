@@ -95,7 +95,18 @@
     return null;
   }
 
-  var helpers = { median: median, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
+  // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
+  // (call self-view and tiles) and is usually built before the player, so it comes first in
+  // the DOM. Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  function movieVideo(doc) {
+    var vs = (doc || document).getElementsByTagName('video');
+    for (var i = 0; i < vs.length; i++) {
+      if (!(vs[i].closest && vs[i].closest('.wp-panel'))) return vs[i];
+    }
+    return null;
+  }
+
+  var helpers = { median: median, movieVideo: movieVideo, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
                   stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, P: P, LADDER: LADDER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -195,7 +206,7 @@
   // Pre-buffer hold after a step-down: pause until the NEW stream has banked a little, so the
   // viewer sees one spinner instead of a cluster of stutters (measured: 2 stutters → 1 hold).
   function startHold(h, tSwitch) {
-    var v = document.querySelector('video'); if (!v) return;
+    var v = movieVideo(); if (!v) return;
     var fr0 = 0, firstFrag = null, t0 = nowS();
     try { pm.pause(); } catch (e) {}
     cur.hold = { t0: t0 };
@@ -220,7 +231,7 @@
   function tick() {
     if (!pm) { pm = window.__jfPM || null; if (!pm) return; }
     var p = null, h = null; try { p = pm.getCurrentPlayer(); h = p && p._hlsPlayer; } catch (e) {}
-    var v = document.querySelector('video');
+    var v = movieVideo();
     if (v !== cur.v) { if (v && !v.dataset.wpAbrHooked) { v.dataset.wpAbrHooked = '1'; v.addEventListener('seeking', onSeeking); v.addEventListener('waiting', function () { cur.lastWait = nowS(); }); } cur.v = v; }
     if (!h || !v) return;                                   // no HLS session (DirectPlay / native / idle): inert
     var itemId = null; try { var it = pm.currentItem(p); itemId = it && it.Id; cur.itemName = it ? String(it.Name || '') : ''; } catch (e) {}
