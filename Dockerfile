@@ -2,7 +2,7 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY config.py emotes.py profiles.py watchparty_server.py ./
+COPY config.py emotes.py profiles.py calltel.py watchparty_server.py ./
 COPY web ./web
 ENV WATCHPARTY_HOST=0.0.0.0 \
     WATCHPARTY_PORT=8770 \

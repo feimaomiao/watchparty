@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp import web, WSMsgType
 
 import config as cfgmod
+import calltel
 import emotes as emotesmod
 import profiles as profilesmod
 
@@ -505,6 +506,7 @@ class Room:
         # call id -> {ws, user, nick, cam, mic, grace, timer}. One entry per tab (a user with
         # two tabs is two peers); ws is None while the member is in grace.
         self.call = {}
+        self.group = ""                # set by Hub.room(); call telemetry is keyed by it
 
     def next_id(self):
         self._seq += 1
@@ -517,9 +519,11 @@ class Room:
 
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
-    def __init__(self, config, profiles=None):
+    def __init__(self, config, profiles=None, calllog=None):
         self.config = config
         self.rooms = {}
+        # Call sessions/stats/events for the admin page (calltel.py); a throwaway in tests.
+        self.calllog = calllog if calllog is not None else calltel.CallLog(None)
         # Nickname + color, persisted. Replaces the old process-lifetime `nicks` dict: a
         # deploy kickstarts the agent, and losing everyone's identity on every ship was the
         # whole reason this exists.
@@ -558,6 +562,7 @@ class Hub:
         r = self.rooms.get(group)
         if r is None:
             r = self.rooms[group] = Room(self.config.get("historySize", 50))
+            r.group = group
         return r
 
     def _present(self, room):
@@ -607,12 +612,14 @@ class Hub:
             return
         if mtype == "call-leave":
             if mine is not None:
-                room.call.pop(mine, None)
+                gone = room.call.pop(mine, None)
+                self.calllog.left(room.group, gone["user"] if gone else rec["user"], len(room.call))
                 await self._call_state(room)
             return
         if mtype == "call-media":
             if mine is not None:
                 room.call[mine]["cam"], room.call[mine]["mic"] = bool(m.get("cam")), bool(m.get("mic"))
+                self.calllog.media(room.group, room.call[mine]["user"], room.call[mine]["cam"], room.call[mine]["mic"])
                 await self._call_state(room)
             return
         # call-join {id, cam?, mic?}
@@ -634,7 +641,8 @@ class Hub:
             if limit is not None and len(room.call) - (1 if mine is not None else 0) >= limit:
                 await self._send(room, ws, json.dumps({"type": "call-full", "limit": limit}))
                 return
-        if mine is not None:                                 # this tab switched ids: one entry per tab
+        switched = mine is not None
+        if switched:                                         # this tab switched ids: one entry per tab
             room.call.pop(mine, None)
         cam, mic = bool(m.get("cam")), bool(m.get("mic", True))
         if existing is not None:
@@ -643,9 +651,14 @@ class Hub:
             if existing["timer"] is not None:
                 existing["timer"].cancel()
             existing.update(ws=ws, nick=rec["nick"], cam=cam, mic=mic, grace=False, timer=None)
+            self.calllog.reconnected(room.group, rec["user"])      # a reconnect, not a join
         else:
             room.call[cid] = {"ws": ws, "user": rec["user"], "nick": rec["nick"], "cam": cam,
                               "mic": mic, "grace": False, "timer": None}
+            if switched:
+                self.calllog.reconnected(room.group, rec["user"])
+            else:
+                self.calllog.joined(room.group, rec["user"], cam, mic, len(room.call))
         await self._send(room, ws, json.dumps(
             {"type": "call-ok", "id": cid, "peers": self._call_peers(room, cid)}))
         await self._call_state(room)
@@ -668,6 +681,7 @@ class Hub:
     async def _call_expire(self, room, cid, entry):
         if room.call.get(cid) is entry and entry["grace"]:
             room.call.pop(cid, None)
+            self.calllog.left(room.group, entry["user"], len(room.call), dropped=True)
             await self._call_state(room)
 
     def _typing_payload(self, room):
@@ -697,6 +711,15 @@ class Hub:
         room-independent — unlike chat, which is always scoped to one room."""
         for room in list(self.rooms.values()):
             await self._broadcast(room, obj)
+
+    def call_rosters(self):
+        """{group: [{user, nick, cam, mic, grace}]} for rooms with a call (admin Calls section)."""
+        out = {}
+        for g, room in self.rooms.items():
+            if room.call:
+                out[g] = [{"user": m["user"], "nick": m["nick"], "cam": m["cam"], "mic": m["mic"],
+                           "grace": m["grace"]} for m in room.call.values()]
+        return out
 
     def latency_rows(self):
         """Per chat connection: {user, ip, rttMs, jitterMs, lastMs, n} (for /live.json)."""
@@ -823,6 +846,16 @@ class Hub:
                 if mtype in ("call-join", "call-leave", "call-media", "rtc"):
                     await self._call_frame(room, ws, mtype, m, msg.data)
                     continue
+                # Call telemetry: stored for the admin page, never relayed to anyone. Stats need
+                # call membership; events don't (a join can fail before there is any).
+                if mtype == "call-stats":
+                    if self._call_owned(room, ws) is not None:
+                        self.calllog.client_stats(id(ws), room.group, user, m.get("data"),
+                                                  chat_rtt=rtt_summary(lat["rtts"]))
+                    continue
+                if mtype == "call-event":
+                    self.calllog.client_event(id(ws), room.group, user, m.get("data"))
+                    continue
                 if mtype != "msg":
                     continue
                 text = str(m.get("text", "")).strip()[:2000]
@@ -855,6 +888,7 @@ class Hub:
             # dropped this ws from room.clients.
             if room is not None:
                 await self._call_disconnect(room, ws)
+            self.calllog.forget_socket(id(ws))
             if room is not None and not room.clients and self.rooms.get(group) is room:
                 self.rooms.pop(group, None)
 
@@ -1123,6 +1157,16 @@ async def admin_post(request):
     if json.dumps(cfg["sevenTv"], sort_keys=True) != before:
         await refresh_emotes(request.app)
     return web.json_response({"ok": True})
+
+
+async def admin_calls_json(request):
+    """The admin page's Calls section (fetched by the page every few seconds)."""
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    hub = request.app["hub"]
+    return web.json_response(hub.calllog.view(hub.call_rosters()),
+                             headers={"Cache-Control": "no-store"})
 
 
 async def admin_refresh_emotes(request):
@@ -1431,7 +1475,9 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     if store.dropped:
         log.warning("dropped %d malformed profile entries", store.dropped)
     app["profiles"] = store
-    app["hub"] = Hub(cfg, profiles=store)
+    calllog = calltel.CallLog(app["telemetry_path"])
+    calllog.load_tail()                     # a deploy must not blank the admin Calls section
+    app["hub"] = Hub(cfg, profiles=store, calllog=calllog)
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
     # error later). Mutating this dict's
@@ -1457,6 +1503,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.get("/admin", admin_get),
         web.post("/admin", admin_post),
         web.post("/admin/refresh-emotes", admin_refresh_emotes),
+        web.get("/admin/calls.json", admin_calls_json),
         web.post("/telemetry", telemetry_post),
         web.options("/telemetry", telemetry_options),
         web.get("/live.json", live_json),

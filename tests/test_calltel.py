@@ -1,0 +1,209 @@
+"""Call telemetry (calltel.py + its Hub hooks): sessions from the server's own membership view,
+client stats/events over the chat socket (stamped, gated, rate-limited, never relayed), the
+admin calls.json, and rebuilding recent sessions from telemetry.jsonl after a restart."""
+import asyncio, base64, json
+import websockets
+import calltel
+from helpers import default_cfg, scratch_path, serve, http
+from watchparty_server import create_app
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+# ---- CallLog on its own ----
+
+def test_session_opens_on_first_join_and_closes_when_empty():
+    c = Clock()
+    log = calltel.CallLog(None, now=c, started=0)
+    log.joined("G", "Alice", cam=False, mic=True, count=1)
+    c.t += 5
+    log.joined("G", "Bob", cam=True, mic=True, count=2)
+    c.t += 60
+    log.left("G", "Alice", count=1)
+    assert "G" in log.live and not log.done
+    c.t += 10
+    log.left("G", "Bob", count=0)
+    assert "G" not in log.live and len(log.done) == 1
+    s = log.view()["recent"][0]
+    assert s["durationS"] == 75 and s["peak"] == 2 and s["joins"] == 2
+    assert s["people"]["Bob"]["cam"] is True and s["people"]["Alice"]["cam"] is False
+    assert s["afterRestart"] is False
+
+
+def test_reconnect_and_drop_are_not_joins():
+    c = Clock()
+    log = calltel.CallLog(None, now=c, started=0)
+    log.joined("G", "Alice", False, True, 1)
+    log.reconnected("G", "Alice")
+    log.joined("G", "Bob", False, True, 2)
+    log.left("G", "Bob", count=1, dropped=True)
+    s = log.view()["live"][0]
+    assert s["joins"] == 2 and s["reconnects"] == 1 and s["drops"] == 1
+    assert s["people"]["Bob"]["drops"] == 1
+
+
+def test_session_right_after_startup_is_labelled():
+    c = Clock(1000.0)
+    log = calltel.CallLog(None, now=c, started=990.0)
+    log.joined("G", "Alice", False, True, 1)
+    assert log.view()["live"][0]["afterRestart"] is True
+
+
+def test_sanitize_stats_whitelists_clamps_and_checks_enums():
+    got = calltel.sanitize_stats({"peer": "Bob\x00", "rttMs": 42.123, "lossPct": 300, "inKbps": -5,
+                                  "cand": "relay", "candRemote": "evil", "chat": "float",
+                                  "self": 1, "ip": "10.0.0.1", "rnd": "x" * 999})
+    assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
+    assert calltel.sanitize_stats({"rttMs": 3}) is None          # needs a peer
+    assert calltel.sanitize_event({"ev": "nope"}) is None
+    ev = calltel.sanitize_event({"ev": "join-fail", "err": "NotAllowedError" * 10, "method": "video", "x": 1})
+    assert ev["ev"] == "join-fail" and len(ev["err"]) == 64 and "x" not in ev
+
+
+def test_stats_rate_limited_per_socket_and_peer():
+    c = Clock()
+    log = calltel.CallLog(None, now=c)
+    assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 20})
+    assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 21}) is None
+    assert log.client_stats(1, "G", "Alice", {"peer": "Cara", "rttMs": 21})    # another pair
+    c.t += calltel.STATS_MIN_S
+    assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 22})
+
+
+def test_events_rate_limited_per_socket():
+    log = calltel.CallLog(None, now=Clock())
+    ok = [log.client_event(7, "G", "Alice", {"ev": "error", "err": "x"}) for _ in range(calltel.EVENTS_PER_MIN + 5)]
+    assert sum(1 for r in ok if r) == calltel.EVENTS_PER_MIN
+
+
+def test_load_tail_rebuilds_sessions_and_marks_a_cut_one():
+    path = scratch_path("telemetry.jsonl")
+    c = Clock(100.0)
+    a = calltel.CallLog(path, now=c, started=0)
+    a.joined("G", "Alice", False, True, 1); c.t += 30
+    a.left("G", "Alice", count=0)                      # a finished call
+    c.t += 100
+    a.joined("H", "Bob", True, True, 1); c.t += 20     # still running when the "restart" hits
+    a.client_event(1, "H", "Bob", {"ev": "cam-fail", "err": "NotReadableError"})
+    b = calltel.CallLog(path, now=Clock(500.0))
+    b.load_tail()
+    rec = b.view()["recent"]
+    assert [s["group"] for s in rec] == ["H", "G"]
+    assert rec[1]["durationS"] == 30 and rec[1]["cut"] is False
+    assert rec[0]["cut"] is True and rec[0]["people"]["Bob"]["cam"] is True
+    assert b.view()["events"][0]["ev"] == "cam-fail"
+
+
+# ---- through the real server ----
+
+async def _start(pw="pw"):
+    app = create_app(default_cfg(), scratch_path(), pw, telemetry_path=scratch_path("telemetry.jsonl"))
+    runner, base = await serve(app)
+    return runner, base, base.replace("http://", "ws://", 1) + "/ws", app
+
+
+async def _join(ws, group, user):
+    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
+    while json.loads(await asyncio.wait_for(ws.recv(), 2))["type"] != "joined":
+        pass
+
+
+async def _call_join(ws, cid):
+    await ws.send(json.dumps({"type": "call-join", "id": cid}))
+    while json.loads(await asyncio.wait_for(ws.recv(), 2))["type"] != "call-ok":
+        pass
+
+
+async def _drain_until(ws, text):
+    out = []
+    while True:
+        m = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        if m["type"] == "msg" and m["text"] == text:
+            return out
+        out.append(m)
+
+
+def test_stats_and_events_over_the_socket_are_stored_never_relayed():
+    async def scenario():
+        runner, base, url, app = await _start()
+        log = app["hub"].calllog
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            # an event before any call (a failed join) is accepted
+            await a.send(json.dumps({"type": "call-event", "data": {"ev": "join-fail", "err": "NotAllowedError", "method": "video"}}))
+            # stats need call membership: dropped while Alice isn't in the call
+            await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 30}}))
+            await _call_join(a, "call-aaaa1111"); await _call_join(b, "call-bbbb2222")
+            await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 31, "user": "Mallory", "inKbps": 800}}))
+            await a.send(json.dumps({"type": "msg", "text": "marker"}))
+            seen_by_b = await _drain_until(b, "marker")
+            assert not [m for m in seen_by_b if m["type"] in ("call-stats", "call-event")]
+            assert not [m for m in seen_by_b if "rttMs" in json.dumps(m)]
+            await asyncio.sleep(0.1)
+            assert len(log.stats) == 1
+            row = log.stats[0]
+            assert row["user"] == "Alice" and row["peer"] == "Bob" and row["rttMs"] == 31 and row["group"] == "G"
+            assert list(log.events)[0]["ev"] == "join-fail" and list(log.events)[0]["user"] == "Alice"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_server_sessions_through_real_calls():
+    async def scenario():
+        runner, base, url, app = await _start()
+        log = app["hub"].calllog
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _call_join(a, "call-aaaa1111"); await _call_join(b, "call-bbbb2222")
+            await asyncio.sleep(0.05)
+            live = log.view()["live"]
+            assert len(live) == 1 and live[0]["joins"] == 2
+            await a.send(json.dumps({"type": "call-leave"}))
+            await b.send(json.dumps({"type": "call-leave"}))
+            await asyncio.sleep(0.1)
+            v = log.view()
+            assert not v["live"] and len(v["recent"]) == 1 and v["recent"][0]["peak"] == 2
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_admin_calls_json_needs_auth_and_carries_rosters():
+    async def scenario():
+        runner, base, url, app = await _start(pw="s3cret")
+        loop = asyncio.get_running_loop()
+        st, _, _ = await loop.run_in_executor(None, http, base + "/admin/calls.json")
+        assert st == 401
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "groupId": "G", "user": "Alice"}))
+            while json.loads(await asyncio.wait_for(a.recv(), 2))["type"] != "joined":
+                pass
+            await a.send(json.dumps({"type": "nick", "nick": "<script>alert(1)</script>"}))
+            await asyncio.sleep(0.05)
+            await _call_join(a, "call-aaaa1111")
+            auth = {"Authorization": "Basic " + base64.b64encode(b"admin:s3cret").decode()}
+            st, hdrs, body = await loop.run_in_executor(None, lambda: http(base + "/admin/calls.json", headers=auth))
+            assert st == 200 and "no-store" in hdrs.get("Cache-Control", "")
+            j = json.loads(body)
+            assert j["live"][0]["roster"][0]["user"] == "Alice"
+            assert j["live"][0]["roster"][0]["nick"] == "<script>alert(1)</script>"   # data; the page uses textContent
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_http_telemetry_refuses_call_types():
+    async def scenario():
+        runner, base, url, app = await _start()
+        loop = asyncio.get_running_loop()
+        for t in ("call", "callstats", "callevent"):
+            st, _, _ = await loop.run_in_executor(None, lambda: http(
+                base + "/telemetry", data=json.dumps({"type": t, "user": "x"}).encode(),
+                headers={"Content-Type": "application/json"}))
+            assert st == 400, t
+        await runner.cleanup()
+    asyncio.run(scenario())
