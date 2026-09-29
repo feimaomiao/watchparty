@@ -64,7 +64,7 @@ def test_joined_carries_empty_call():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a:
             ja = await _join(a, "G", "Alice")
-            assert ja["call"] == {"members": [], "limit": None}
+            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh"}
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -77,7 +77,7 @@ def test_join_ok_peers_and_state_reaches_non_members():
             await _join(a, "G", "Alice"); await _join(b, "G", "Bob"); await _join(c, "G", "Cara")
             assert (await _call_join(a, A))["peers"] == []
             ok = await _call_join(b, B)
-            assert ok == {"type": "call-ok", "id": B, "peers": [A]}
+            assert ok == {"type": "call-ok", "id": B, "peers": [A], "mode": "mesh"}
             st = await _state_where(c, lambda s: len(s["members"]) == 2)
             assert [m["id"] for m in st["members"]] == [A, B]
             assert {m["user"] for m in st["members"]} == {"Alice", "Bob"}
@@ -233,7 +233,7 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
             async with websockets.connect(url) as a2:
                 await _join(a2, "G", "Alice")
                 ok = await _call_join(a2, A)
-                assert ok == {"type": "call-ok", "id": A, "peers": [B]}
+                assert ok == {"type": "call-ok", "id": A, "peers": [B], "mode": "mesh"}
                 st = await _state_where(b, lambda s: not any(m["grace"] for m in s["members"]))
                 assert [m["id"] for m in st["members"]] == [A, B]   # same place, no duplicate
         await runner.cleanup()

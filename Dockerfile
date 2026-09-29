@@ -8,7 +8,7 @@ COPY web ./web
 # sibling to any browser that accepts gzip (~70% smaller: chat-overlay.js 140 KB -> 40 KB).
 # Built here, so they can never go stale against the originals.
 RUN cd web && gzip -k -9 -n chat-overlay.js chat-overlay.css stall-telemetry.js dash-live.js abr-lite.js \
-      call.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm
+      call.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm livekit-client.umd.js
 ENV WATCHPARTY_HOST=0.0.0.0 \
     WATCHPARTY_PORT=8770 \
     WATCHPARTY_CONFIG=/config/config.json \

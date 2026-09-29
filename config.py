@@ -8,6 +8,7 @@ DEFAULTS = {
     "historySize": 50,
     "emoteRev": 0,
     "callMaxMembers": None,        # voice/video call participant limit; None = no limit
+    "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
 }
 
 
@@ -80,6 +81,8 @@ def validate_config(data):
     cm = cfg["callMaxMembers"]
     if cm is not None and (isinstance(cm, bool) or not isinstance(cm, int) or not (2 <= cm <= 20)):
         return None, "callMaxMembers must be empty or an integer 2-20"
+    if not isinstance(cfg["callSfu"], bool):
+        return None, "callSfu must be true or false"
     return cfg, None
 
 

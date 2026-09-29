@@ -220,6 +220,8 @@
   var TICK_MS = 1000;
   var REPORT_MS = 30000;         // one call-stats report per pair this often
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  var SFU_CONNECT_MS = 8000;     // LiveKit signaling + first media path, else the room goes mesh
+  var SFU_STATS_MS = 5000;
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -242,6 +244,8 @@
     members: [], limit: null, full: false,
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
+    // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
+    mode: null, lk: null, lkGen: 0,
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
     // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
     vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null }
@@ -264,6 +268,7 @@
     return track(kind);
   }
   function setAudioSend() {
+    if (S.mode === 'sfu') { sfuPublish(); return; }
     var t = sendTrack('audio');
     for (var id in S.peers) {
       if (!S.peers.hasOwnProperty(id)) continue;
@@ -286,13 +291,13 @@
       if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; }
       if (p.audioEl) applyVol(p);                    // the name (the volume's key) may be new
       var vt = p.remote.getVideoTracks()[0];
-      peers[id] = { stream: p.remote, state: p.pc.connectionState, name: (p.nick || p.user || ''),
+      peers[id] = { stream: p.remote, state: p.sfu ? p.state : p.pc.connectionState, name: (p.nick || p.user || ''),
                     user: p.user || '', hasVideo: !!(p.remoteCam && vt && !vt.muted),
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
                     vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m) };
     }
-    return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full,
+    return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full, mode: S.mode,
              audioBlocked: S.audioBlocked,
              local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones,
                       voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
@@ -321,6 +326,10 @@
 
   function incoming(id, kind, g, data) {
     if (!S.inCall || typeof id !== 'string' || id === S.id) return;
+    // Only mesh rooms carry peer signaling: one arriving while we're joining (or still routed,
+    // in the moment before the fall-back's call-state lands) says the room is on the mesh.
+    if (S.mode === null) S.mode = 'mesh';
+    else if (S.mode === 'sfu') sfuToMesh('peer signaling');
     var peer = S.peers[id];
     if (kind === 'restart') {
       // The answerer rebuilt its pc and needs a fresh offer (only offerers make them).
@@ -474,8 +483,10 @@
     log('close peer', id, why);
     delete S.peers[id];
     S.closedAt[id] = Date.now();
-    try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
-    try { peer.pc.close(); } catch (e) {}
+    if (!peer.sfu) {
+      try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
+      try { peer.pc.close(); } catch (e) {}
+    }
     if (peer.audioEl) { try { peer.audioEl.srcObject = null; peer.audioEl.remove(); } catch (e) {} }
     emit();
   }
@@ -517,6 +528,8 @@
     if (!S.inCall) return;
     var now = Date.now();
     S.myPressure = pressureFromHealth(window.__wpPlayHealth, now);
+    if (S.mode === 'sfu') { sfuTick(now); return; }
+    if (S.mode !== 'mesh') return;
     var id;
     if (S.myPressure !== S.sentPressure) {
       S.sentPressure = S.myPressure;
@@ -577,6 +590,7 @@
     data.pressure = S.myPressure; data.hp = !!S.headphones; data.cam = !!S.cam; data.mic = !!S.mic;
     data.ns = !!S.proc.ns; data.ec = !!S.proc.ec; data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
+    data.mode = S.mode || 'mesh';
     try { var ctx = S.context && S.context(); for (var k in ctx) if (ctx.hasOwnProperty(k)) data[k] = ctx[k]; } catch (e) {}
     wsSend({ type: 'call-stats', data: data });
   }
@@ -846,10 +860,236 @@
     else stopVoiceIso(false);
   }
 
+  // ---- routed through the server: LiveKit (an SFU) on the host (spec 2026-09-28) ----
+  // Each person publishes ONE simulcast camera (720/360/180) and one mic; server forwards to
+  // each viewer the layer their picture needs (setDisplayHeights: not on screen = paused). The
+  // people in the room appear as the same S.peers entries the mesh uses (sfu: true, no pc), so
+  // the UI, volume, speaker and stats code don't care which it is. Anything wrong -> the server
+  // is told (call-sfu-fail) and the whole room drops back to the mesh.
+  var lkLoad = null;
+  function loadLk() {
+    if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
+    if (lkLoad) return lkLoad;
+    lkLoad = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = (window.__wpBase || '').replace(/\/+$/, '') + '/livekit-client.umd.js';
+      sc.async = true;
+      sc.onload = function () { if (window.LivekitClient) resolve(window.LivekitClient); else { lkLoad = null; reject(new Error('no LivekitClient')); } };
+      sc.onerror = function () { lkLoad = null; reject(new Error('livekit-client failed to load')); };
+      (document.head || document.documentElement).appendChild(sc);
+    });
+    return lkLoad;
+  }
+  // wss://<watchparty origin>/sfu: the server proxies it to LiveKit (the page is https)
+  function sfuUrl(path) {
+    var base = (window.__wpBase || location.origin).replace(/\/+$/, '');
+    return base.replace(/^http/, 'ws') + (path || '/sfu');
+  }
+  function sfuStart(info) {
+    var gen = ++S.lkGen;
+    var timer = setTimeout(function () { if (gen === S.lkGen && !(S.lk && S.lk.connected)) sfuFail('connect timeout'); }, SFU_CONNECT_MS + 2000);
+    loadLk().then(function (L) {
+      if (gen !== S.lkGen || !S.inCall) return;
+      var room = new L.Room({
+        adaptiveStream: false,               // the overlay owns the <video>s: it reports sizes itself
+        dynacast: true, stopLocalTrackOnUnpublish: false, disconnectOnPageLeave: false,
+        publishDefaults: { simulcast: true, videoSimulcastLayers: [L.VideoPresets.h180, L.VideoPresets.h360],
+                           videoEncoding: { maxBitrate: VIDEO[MAX.v].bps, maxFramerate: 30 }, dtx: true, red: true }
+      });
+      var lk = S.lk = { L: L, room: room, gen: gen, connected: false, pub: {}, busy: {}, upV: -1, upA: -1, statsAt: 0 };
+      var E = L.RoomEvent, sync = function () { if (gen === S.lkGen) { sfuSync(); emit(); } };
+      room.on(E.ParticipantConnected, sync).on(E.ParticipantDisconnected, sync)
+        .on(E.TrackSubscribed, sync).on(E.TrackUnsubscribed, sync)
+        .on(E.TrackMuted, sync).on(E.TrackUnmuted, sync).on(E.TrackPublished, sync).on(E.TrackUnpublished, sync)
+        .on(E.Reconnecting, function () { if (gen === S.lkGen) { lk.reconnecting = true; emit(); } })
+        .on(E.Reconnected, function () { if (gen === S.lkGen) { lk.reconnecting = false; emit(); } })
+        .on(E.Disconnected, function (reason) {
+          if (gen !== S.lkGen || !S.inCall) return;
+          sfuFail('disconnected' + (reason !== undefined ? ' (' + reason + ')' : ''));
+        });
+      // window.__wpSfuRtc: TEST hook (e2e_sfu.js) to make one client's media path unusable
+      return room.connect(sfuUrl(info.path), info.token, { autoSubscribe: true, maxRetries: 1,
+          peerConnectionTimeout: SFU_CONNECT_MS, websocketTimeout: SFU_CONNECT_MS,
+          rtcConfig: window.__wpSfuRtc || undefined }).then(function () {
+        clearTimeout(timer);
+        if (gen !== S.lkGen || !S.inCall) { room.disconnect(false); return; }
+        lk.connected = true;
+        wsSend({ type: 'call-event', data: { ev: 'sfu-ok' } });
+        sfuPublish();
+        sfuSync();
+        emit();
+      });
+    }).then(null, function (e) {
+      clearTimeout(timer);
+      if (gen === S.lkGen) sfuFail('connect: ' + ((e && (e.message || e.name)) || e));
+    });
+  }
+  function sfuStop() {
+    S.lkGen++;
+    var lk = S.lk;
+    S.lk = null;
+    if (lk && lk.room) { try { lk.room.disconnect(false); } catch (e) {} }   // false: keep OUR tracks
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu) closePeer(id, 'sfu stop');
+  }
+  // Tell the server (it moves the whole room to the mesh and says so in call-state), and go
+  // mesh here at once rather than wait for that.
+  function sfuFail(reason) {
+    if (S.mode !== 'sfu' || !S.inCall) return;
+    log('sfu fail', reason);
+    wsSend({ type: 'call-sfu-fail', reason: String(reason).slice(0, 180) });
+    wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: String(reason).slice(0, 180) } });
+    sfuToMesh(reason);
+  }
+  function sfuToMesh(why) {
+    if (S.mode !== 'sfu') return;
+    log('to mesh', why);
+    sfuStop();
+    S.mode = 'mesh';
+    S.closedAt = {};
+    onRoster(S.members);
+  }
+  // Remote participants -> S.peers entries (identity = their call id).
+  function sfuSync() {
+    var lk = S.lk;
+    if (!lk || !lk.connected) return;
+    var seen = {};
+    lk.room.remoteParticipants.forEach(function (rp) {
+      var id = rp.identity;
+      if (!id || id === S.id) return;
+      seen[id] = true;
+      var p = S.peers[id];
+      if (!p) {
+        p = S.peers[id] = { id: id, sfu: true, part: rp, state: 'connected', remote: new MediaStream(), audioEl: null,
+                            applied: { v: -1, a: -1 }, inTier: null, level: 0, displayV: S.displayV,
+                            adapt: initialAdapt(), videoSid: null };
+      }
+      p.part = rp;
+      var want = [], vsid = null;
+      rp.trackPublications.forEach(function (pub) {
+        if (pub.track && pub.isSubscribed && pub.track.mediaStreamTrack) {
+          want.push(pub.track.mediaStreamTrack);
+          if (pub.kind === 'video') vsid = pub.trackSid;
+        }
+      });
+      if (vsid !== p.videoSid) { p.videoSid = vsid; p.applied.v = -1; }      // a new camera track: re-apply
+      p.remote.getTracks().forEach(function (t) { if (want.indexOf(t) === -1) p.remote.removeTrack(t); });
+      want.forEach(function (t) { if (p.remote.getTracks().indexOf(t) === -1) p.remote.addTrack(t); });
+      if (p.remote.getAudioTracks().length) playAudio(p);
+    });
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu && !seen[id]) closePeer(id, 'left the sfu room');
+    sfuApplySubs(Date.now(), false);
+  }
+  // Publish (or swap, or withdraw) the mic and camera to match S.local / voice isolation.
+  function sfuPublish() {
+    var lk = S.lk;
+    if (!lk || !lk.connected) return;
+    var L = lk.L, lp = lk.room.localParticipant;
+    ['audio', 'video'].forEach(function (kind) {
+      var want = kind === 'audio' ? sendTrack('audio') : (S.cam ? track('video') : null);
+      var pub = lk.pub[kind];
+      if (lk.busy[kind]) { lk.again = true; return; }
+      if (!want) {
+        if (pub) { lk.pub[kind] = null; try { lp.unpublishTrack(pub.track, false); } catch (e) {} }
+        return;
+      }
+      if (pub && pub.track) {
+        if (pub.track.mediaStreamTrack !== want) pub.track.replaceTrack(want, true).then(null, function (e) { reportError('sfu replace', e); });
+        return;
+      }
+      lk.busy[kind] = true;
+      var opts = kind === 'audio' ? { source: L.Track.Source.Microphone, dtx: true, red: true }
+                                  : { source: L.Track.Source.Camera, simulcast: true };
+      lp.publishTrack(want, opts).then(function (np) {
+        lk.busy[kind] = false;
+        if (lk !== S.lk) return;
+        lk.pub[kind] = np;
+        if (kind === 'video') { clampPublishing(np.track); lk.upV = -1; } else lk.upA = -1;
+        if (lk.again) { lk.again = false; sfuPublish(); }
+        else sfuPublish();                    // the wanted track may have changed meanwhile
+      }, function (e) { lk.busy[kind] = false; reportError('sfu publish', e); });
+    });
+  }
+  // The highest layer I send, as our tier (0 = none): my upload setting, lowered while my own
+  // movie is under pressure. Dynacast (LiveKit turning off layers nobody watches) calls
+  // setPublishingLayers; the wrapper keeps anything above this cap off.
+  function sfuUpV() { return Math.min(capsIdx(S.caps).up.v, shedOrder(S.myPressure).v); }
+  function clampPublishing(t) {
+    if (!t || t.__wpClamp || typeof t.setPublishingLayers !== 'function') return;
+    var orig = t.setPublishingLayers;
+    t.__wpClamp = true;
+    t.setPublishingLayers = function (isSvc, qualities) {
+      var top = sfuUpV() - 1;                // LiveKit LOW=0 MEDIUM=1 HIGH=2; ours low=1 med=2 high=3
+      (qualities || []).forEach(function (q) { if (q && q.quality > top) q.enabled = false; });
+      return orig.call(this, isSvc, qualities);
+    };
+  }
+  // What each remote camera is forwarded to me at: min(my receive setting, the size I show it,
+  // movie-pressure adaptation). 0 = paused (not forwarded at all).
+  function sfuApplySubs(now, adapt) {
+    var lk = S.lk;
+    if (!lk || !lk.connected) return;
+    var Q = lk.L.VideoQuality, down = capsIdx(S.caps).down;
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id) || !S.peers[id].sfu) continue;
+      var p = S.peers[id];
+      if (adapt) p.adapt = nextTier(p.adapt, S.myPressure, now);
+      var v = Math.min(down.v, p.displayV, p.adapt.v), vp = null;
+      p.applied.a = down.a;
+      if (v === p.applied.v) continue;
+      p.part.trackPublications.forEach(function (pub) { if (pub.kind === 'video') vp = pub; });
+      if (!vp) continue;
+      try {
+        if (v === 0) vp.setEnabled(false);
+        else { vp.setEnabled(true); vp.setVideoQuality([Q.LOW, Q.LOW, Q.MEDIUM, Q.HIGH][v]); }
+        p.applied.v = v;
+      } catch (e) { reportError('sfu subscribe', e); }
+    }
+  }
+  function sfuTick(now) {
+    var lk = S.lk;
+    if (!lk || !lk.connected) return;
+    var changed = false, id;
+    for (id in S.peers) {
+      if (!S.peers.hasOwnProperty(id) || !S.peers[id].sfu) continue;
+      var p = S.peers[id], lv = p.part ? (p.part.audioLevel || 0) : 0;
+      if (Math.abs(lv - p.level) > 0.02) { p.level = lv; changed = true; }
+      var st = lk.reconnecting ? 'connecting' : 'connected';
+      if (st !== p.state) { p.state = st; changed = true; }
+    }
+    sfuApplySubs(now, true);
+    // my sending: video layer cap, and the audio bitrate cap (a plain sender, not dynacast's)
+    var up = sfuUpV(), vpub = lk.pub.video, apub = lk.pub.audio;
+    if (vpub && vpub.track && up !== lk.upV) {
+      lk.upV = up;
+      try { vpub.track.setPublishingQuality(up - 1); } catch (e) { reportError('sfu up', e); }
+    }
+    var upA = Math.min(capsIdx(S.caps).up.a, shedOrder(S.myPressure).a);
+    if (apub && apub.track && apub.track.sender && upA !== lk.upA) {
+      lk.upA = upA;
+      var snd = apub.track.sender, prm = snd.getParameters();
+      if (prm.encodings && prm.encodings.length) { prm.encodings[0].maxBitrate = AUDIO[upA]; snd.setParameters(prm).then(null, function () {}); }
+    }
+    if (now - lk.statsAt >= SFU_STATS_MS) { lk.statsAt = now; for (id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu) sfuStats(S.peers[id]); }
+    if (changed) emit();
+  }
+  // Per remote person: their audio + video receivers' stats (what reaches me through server).
+  function sfuStats(p) {
+    var ps = [];
+    p.part.trackPublications.forEach(function (pub) { if (pub.track && pub.track.getRTCStatsReport) ps.push(pub.track.getRTCStatsReport()); });
+    if (!ps.length) return;
+    Promise.all(ps).then(function (reps) {
+      var list = [];
+      reps.forEach(function (r) { if (r) r.forEach(function (s) { list.push(s); }); });
+      var c = collectStats(list);
+      p.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
+      maybeReport(p, c, Date.now());
+    }, function () {});
+  }
+
   // ---- roster ----
   function onRoster(members) {
     S.members = members || [];
-    if (!S.inCall) { emit(); return; }
+    if (!S.inCall || S.mode !== 'mesh') { emit(); return; }
     for (var i = 0; i < S.members.length; i++) {
       var m = S.members[i];
       if (m.id !== S.id && !m.grace && !S.peers[m.id]) ensurePeer(m.id, true);
@@ -876,15 +1116,24 @@
       // the call: same id, peer connections, tracks, caps.
       S.full = false; S.members = [];
       if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; onRoster(f.call.members); }
-      if (S.inCall) wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
+      // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
+      if (S.inCall) wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, mode: S.mode });
       emit();
     } else if (f.type === 'call-state') {
       S.limit = f.limit === undefined ? null : f.limit;
+      if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
       onRoster(f.members);
     } else if (f.type === 'call-ok') {
       S.full = false;
       if (S.joining) { var j = S.joining; S.joining = null; j.resolve(); }
-      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
+      if (f.mode === 'sfu' && f.sfu) {
+        if (S.mode !== 'sfu') { S.mode = 'sfu'; sfuStart(f.sfu); }        // else: already routed (a resume)
+      } else {
+        if (S.mode === 'sfu') sfuToMesh('server said mesh');
+        S.mode = 'mesh';
+        for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
+        onRoster(S.members);
+      }
       emit();
     } else if (f.type === 'call-full' || f.type === 'call-error') {
       var wasJoining = S.joining;
@@ -909,23 +1158,25 @@
       stream.getAudioTracks().forEach(function (t) { watchEnded(t, 'mic'); });
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
-      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {};
+      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {}; S.mode = null;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
-      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
+      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true });
+      loadLk().then(null, function () {});             // warm the SDK while the server decides
       onRoster(S.members);
       return p;
     });
   }
 
   function teardown(tellServer) {
+    sfuStop();
     for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
     stopVoiceIso(true);
     S.vi.gen++; S.vi.state = 'off';
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
-    S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false;
+    S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null;
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   function leave() { teardown(true); emit(); }
@@ -940,6 +1191,7 @@
   }
 
   function setVideoTrack(t) {
+    if (S.mode === 'sfu') { sfuPublish(); return; }
     for (var id in S.peers) {
       if (!S.peers.hasOwnProperty(id)) continue;
       var tr = S.peers[id].tx.video;
@@ -999,7 +1251,7 @@
       if (!S.peers.hasOwnProperty(id)) continue;
       S.peers[id].displayV = displayTier(map[id]);
     }
-    sendDownCaps();
+    if (S.mode === 'sfu') sfuApplySubs(Date.now(), false); else sendDownCaps();
   }
 
   function setCaps(caps) {

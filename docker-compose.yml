@@ -23,6 +23,11 @@ services:
       WATCHPARTY_NET_SAMPLER: "${WATCHPARTY_NET_SAMPLER:-off}"
       WATCHPARTY_TS_LOCALAPI_HOST: "${WATCHPARTY_TS_LOCALAPI_HOST:-host.docker.internal}"
       WATCHPARTY_TS_PROOF_GLOB: "${WATCHPARTY_TS_PROOF_GLOB:-/tailscale/sameuserproof-*}"
+      # Calls routed through LiveKit on the Docker host (admin switch "Call routing"). Key/secret
+      # in .env; without them calls are always direct (peer-to-peer).
+      WATCHPARTY_LIVEKIT_URL: "${WATCHPARTY_LIVEKIT_URL:-http://host.docker.internal:7880}"
+      WATCHPARTY_LIVEKIT_KEY: "${WATCHPARTY_LIVEKIT_KEY:-}"
+      WATCHPARTY_LIVEKIT_SECRET: "${WATCHPARTY_LIVEKIT_SECRET:-}"
       TZ: "${TZ:-UTC}"
     restart: unless-stopped
     healthcheck:

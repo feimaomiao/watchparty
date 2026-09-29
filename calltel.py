@@ -34,13 +34,13 @@ _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 # ctrl-stripped and cut, numbers clamped, enums checked.
 _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "jitterMs": 60000,
               "inH": 10000, "inFps": 240, "outH": 10000, "outFps": 240, "pressure": 3,
-              "inAudioKbps": 1e5, "outAudioKbps": 1e5}
+              "inAudioKbps": 1e5, "outAudioKbps": 1e5, "camMax": 20}
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
                "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float"},
-               "voiceIso": {"off", "on", "failed"}}
+               "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"}}
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
-                "device-switch", "device-lost"}
+                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

@@ -31,7 +31,8 @@ async def main():
     # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
     # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
-    r1 = web.AppRunner(create_app(c.validate_config({})[0], os.path.join(d, "config.json"),
+    # WP_E2E_SFU=1: calls routed through LiveKit (WATCHPARTY_LIVEKIT_* in the environment; e2e_sfu.js)
+    r1 = web.AppRunner(create_app(c.validate_config({"callSfu": os.environ.get("WP_E2E_SFU") == "1"})[0], os.path.join(d, "config.json"),
                                   os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel))
     await r1.setup(); await web.TCPSite(r1, HOST, 8797).start()
     await asyncio.Event().wait()
