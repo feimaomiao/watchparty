@@ -32,7 +32,12 @@
   font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
   box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
 }
-body.wp-open .wp-panel { transform: translateX(0); }
+/* Docked on the left when the chat button was dragged to the left half of the screen. */
+body.wp-side-left .wp-panel {
+  right: auto; left: 0; transform: translateX(-100%);
+  border-left: 0; border-right: 1px solid var(--wp-line); box-shadow: 14px 0 34px rgba(0, 0, 0, .55);
+}
+body.wp-chat-docked .wp-panel { transform: translateX(0); }
 
 /* ---- header ---- */
 .wp-head {
@@ -257,7 +262,10 @@ body.wp-open .wp-panel { transform: translateX(0); }
   transition: transform .14s cubic-bezier(.34, 1.56, .64, 1), background .14s;
 }
 .wp-btn:hover { background: linear-gradient(180deg, #2b2b36, #1c1c24); transform: translateY(-50%) scale(1.06); }
-body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
+/* placed by JS (its default spot, or where it was dragged): no centering transform */
+.wp-btn.wp-btn--placed { right: auto; transform: none; cursor: grab; touch-action: none; }
+.wp-btn.wp-btn--placed:hover { transform: scale(1.06); }
+.wp-btn.wp-box--drag { cursor: grabbing; transition: none; transform: none; }
 .wp-badge {
   position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px;
   padding: 0 4px; border-radius: 9px; background: var(--wp-alert); color: #fff;
@@ -366,6 +374,7 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
   .wp-msg, .wp-sys, .wp-flash { animation: none; }
   .wp-btn--alert { animation: none; }
   .wp-btn:hover { transform: translateY(-50%); }
+  .wp-btn.wp-btn--placed:hover { transform: none; }
 }
 
 /* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
@@ -373,8 +382,8 @@ body.wp-open .wp-btn { display: none; } /* panel has its own ✕ */
    Selectors confirmed via DevTools probe (2026-06-24): the skip button is
    BUTTON.skip-button inside DIV.skip-button-container — shift the CONTAINER so the whole
    group moves once (shifting the inner .skip-button too would double-shift it). */
-body.wp-open .skip-button-container,
-body.wp-open .upNextContainer {
+body.wp-open:not(.wp-side-left) .skip-button-container,
+body.wp-open:not(.wp-side-left) .upNextContainer {
   transform: translateX(calc(-1 * var(--wp-w))) !important;
 }
 
@@ -390,6 +399,14 @@ body.wp-open .skinHeader {
   left: 0 !important;
   right: auto !important;
 }
+/* Column on the left: the same layers start after it. */
+body.wp-open.wp-side-left .videoPlayerContainer,
+body.wp-open.wp-side-left video.htmlvideoplayer,
+body.wp-open.wp-side-left .videoOsdBottom,
+body.wp-open.wp-side-left .mainAnimatedPages,
+body.wp-open.wp-side-left .skinHeader {
+  left: var(--wp-w) !important;
+}
 
 /* ---- voice/video call (call.js; plan 2026-09-27) ---- */
 .wp-callbtn {
@@ -398,9 +415,6 @@ body.wp-open .skinHeader {
   color: var(--wp-dim); background: rgba(255, 255, 255, .03); border: 1px solid var(--wp-line);
   transition: color .12s, background .12s, border-color .12s;
 }
-.wp-callbtn:not([hidden]) + .wp-status { margin-left: 0; }
-/* with the call button in the header, tighten it so the title keeps ~its full width */
-.wp-head:has(.wp-callbtn:not([hidden])) { gap: 6px; }
 .wp-head .wp-title { flex: 0 1 auto; min-width: min(6.2em, 40%); }
 /* when the header is tight the status pill gives way first (ellipsis), not the title */
 .wp-head .wp-status {
@@ -418,12 +432,10 @@ body.wp-open .skinHeader {
   outline: 2px solid var(--wp-accent); outline-offset: 1px;
 }
 
-.wp-call { display: none; flex-direction: column; flex: 0 0 auto; min-height: 0; border-bottom: 1px solid var(--wp-line); background: #0b0b0f; }
-.wp-panel.wp-in-call .wp-call { display: flex; }
-.wp-call.wp-has-video { flex: 0 0 50%; }           /* the top half of the panel */
-.wp-call-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.wp-call { display: none; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--wp-line); background: #0b0b0f; }
+.wp-call.wp-has-video { display: flex; flex: 0 0 50%; }   /* the top half of the chat column */
 .wp-call-grid {
-  display: grid; gap: 4px; padding: 4px; height: 100%; box-sizing: border-box;
+  display: grid; gap: 4px; padding: 4px; flex: 1 1 auto; min-height: 0; box-sizing: border-box;
   overflow: hidden;
 }
 .wp-call-grid--scroll { overflow-y: auto; overscroll-behavior: contain; grid-auto-rows: auto; align-content: start; }
@@ -448,12 +460,8 @@ body.wp-open .skinHeader {
   opacity: 0; transition: opacity .12s;
 }
 .wp-tile:hover .wp-tile-pip, .wp-tile-pip:focus-visible { opacity: 1; }
-.wp-call-self {
-  position: absolute; right: 8px; bottom: 8px; width: 96px; aspect-ratio: 16 / 9; object-fit: cover;
-  border-radius: 5px; background: #000; box-shadow: 0 2px 10px rgba(0, 0, 0, .6); transform: scaleX(-1);
-  z-index: 2;                                      /* tiles are positioned too and come later */
-}
-.wp-call-self--mini { position: static; width: 56px; flex: 0 0 auto; box-shadow: none; }
+.wp-tile--self video { transform: scaleX(-1); object-fit: cover; }   /* a mirror, like every call app */
+.wp-tile--pip { display: none; }   /* in the browser's picture-in-picture window instead */
 .wp-call-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 8px 0; }
 .wp-call-chips:empty { display: none; }
 .wp-call-chip {
@@ -471,7 +479,6 @@ body.wp-open .skinHeader {
   margin: 6px 8px 0; padding: 6px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 12px;
   color: #1a1206; background: var(--wp-accent); border: 0;
 }
-.wp-call-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
 .wp-cb {
   font: inherit; font-size: 13px; line-height: 1; padding: 5px 7px; border-radius: 6px; cursor: pointer;
   color: var(--wp-text); background: rgba(255, 255, 255, .05); border: 1px solid var(--wp-line);
@@ -493,52 +500,52 @@ body.wp-open .skinHeader {
 .wp-q-meter i { display: block; height: 100%; width: 0; background: var(--wp-live); transition: width .08s linear; }
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
 
-/* ---- per-viewer layouts during a call (effectiveLayout in chat-overlay.js) ---- */
+/* ---- per-viewer layouts: chat and video each Sidebar or Floating ---- */
 .wp-cb-chat { position: relative; }
 .wp-cb-dot {
   position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--wp-alert); box-shadow: 0 0 0 2px #0b0b0f; display: none;
 }
 .wp-cb--unread .wp-cb-dot { display: block; }
-.wp-lay-menu {
-  padding: 8px 12px 10px; display: grid; gap: 8px; font-size: 12px;
-  border-bottom: 1px solid var(--wp-line); background: rgba(0, 0, 0, .18);
+.wp-cb[hidden], .wp-dk-incall[hidden] { display: none; }
+
+/* control dock: settings + call controls, draggable, always on screen */
+.wp-dock {
+  position: fixed; left: 0; top: 0; z-index: 2147483002; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 4px; max-width: min(92vw, 520px); padding: 5px 6px; border-radius: 999px;
+  background: linear-gradient(180deg, #23232c, #16161c); border: 1px solid var(--wp-line);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .55); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 12.5px; line-height: 1.2;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); }
-.wp-set-call { display: grid; gap: 8px; padding-top: 2px; }
-.wp-set-call--idle { opacity: .55; }
-.wp-set-note { font-size: 11px; color: var(--wp-faint); margin-top: -2px; }
-/* join with the camera on: sits right after the header's Join / Call button */
+.wp-dock.wp-box--drag { cursor: grabbing; }
+.wp-dk-grip { color: var(--wp-faint); font-size: 11px; letter-spacing: -2px; padding: 0 3px 0 2px; }
+.wp-dk-incall { display: inline-flex; align-items: center; gap: 4px; }
+.wp-dock .wp-callbtn { margin-left: 0; font-size: 12px; padding: 5px 10px; }
+.wp-dock .wp-call-chips { padding: 0; }
+.wp-dock .wp-call-audio { margin: 0; padding: 5px 9px; border-radius: 999px; }
+.wp-dock .wp-call-note { flex: 0 1 auto; max-width: 180px; }
+.wp-dock .wp-call-note:empty { display: none; }
 .wp-callcam {
-  flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; padding: 3px 6px;
+  flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; padding: 5px 8px;
   border-radius: 999px; color: var(--wp-dim); background: rgba(255, 255, 255, .03); border: 1px solid var(--wp-line);
-  margin-left: -3px;
 }
 .wp-callcam:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
 .wp-callbtn[data-state="live"] + .wp-callcam { border-color: rgba(255, 180, 84, .6); background: var(--wp-accent-soft); }
-.wp-callcam:not([hidden]) + .wp-status { margin-left: 0; }
-.wp-head:has(.wp-callcam:not([hidden])) .wp-status-word { display: none; }   /* names stay in the tooltip */
 .wp-callcam:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
-/* join pill beside the floating chat button */
-.wp-joinpill {
-  position: fixed; right: 76px; top: 50%; transform: translateY(-50%); z-index: 2147482000;
-  display: none; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px;
-  background: linear-gradient(180deg, #23232c, #16161c); border: 1px solid rgba(255, 180, 84, .5);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .55); color: var(--wp-text);
-  font-family: var(--wp-sans); font-size: 12.5px; line-height: 1;
+
+/* settings panel: opened from the dock's ⚙, placed beside it */
+.wp-setpanel {
+  position: fixed; left: 0; top: 0; z-index: 2147483003; width: 300px; max-height: calc(100vh - 16px);
+  overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  padding: 12px 14px 14px; display: grid; gap: 9px; border-radius: 12px;
+  background: linear-gradient(180deg, var(--wp-bg-2), var(--wp-bg)); border: 1px solid var(--wp-line);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 12px; line-height: 1.45;
 }
-.wp-joinpill--on { display: flex; }
-.wp-joinpill-t { color: var(--wp-accent); font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.wp-joinpill--note .wp-joinpill-t { color: var(--wp-text); font-weight: 500; max-width: 240px; white-space: normal; line-height: 1.3; }
-.wp-joinpill--note button { display: none; }
-.wp-joinpill button {
-  font: inherit; font-size: 12px; cursor: pointer; padding: 6px 10px; border-radius: 999px; white-space: nowrap;
-  color: #1a1206; background: var(--wp-accent); border: 0; font-weight: 650;
-}
-.wp-joinpill button + button { color: var(--wp-text); background: rgba(255, 255, 255, .08); border: 1px solid var(--wp-line); font-weight: 500; }
-.wp-joinpill button:hover { filter: brightness(1.1); }
-.wp-joinpill button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 2px; }
-.wp-joinpill--busy button { opacity: .5; pointer-events: none; }
+.wp-setpanel .wp-call-q { padding: 0; }
+.wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); margin-top: 2px; }
+.wp-set-note { font-size: 11px; color: var(--wp-faint); }
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }
 .wp-lay-seg button {
   flex: 1 1 0; font: inherit; font-size: 12px; padding: 5px 4px; cursor: pointer; border: 0;
@@ -549,75 +556,37 @@ body.wp-open .skinHeader {
 .wp-lay-seg button[aria-checked="true"] { color: #1a1206; background: var(--wp-accent); font-weight: 650; }
 .wp-lay-seg button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: -2px; }
 
-/* Split: a wider column with a full-width 16:9 face (the variable also drives the movie
-   shrink and the skip-button shift above). */
-body.wp-lay-split { --wp-w: clamp(380px, 32vw, 640px); }
-body.wp-lay-split .wp-panel .wp-call.wp-has-video { flex: 0 0 auto; }
-body.wp-lay-split .wp-panel .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
-body.wp-lay-split .wp-call-self:not(.wp-call-self--mini), .wp-float .wp-call-self:not(.wp-call-self--mini) { width: clamp(80px, 26%, 170px); }
+/* camera column: Sidebar video when the chat isn't the docked column */
+.wp-camcol {
+  position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box; display: none;
+  flex-direction: column; z-index: 2147483000; border-left: 1px solid var(--wp-line);
+  background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%); box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
+}
+body.wp-side-left .wp-camcol { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--wp-line); box-shadow: 14px 0 34px rgba(0, 0, 0, .55); }
+body.wp-open .wp-camcol.wp-in-call { display: flex; }
+.wp-camcol .wp-call.wp-has-video { flex: 1 1 auto; border-bottom: 0; }
 
-/* Chat off in a docked layout: the column is only the call. */
-.wp-panel.wp-chat-off .wp-msgs, .wp-panel.wp-chat-off .wp-newbar, .wp-panel.wp-chat-off .wp-form { display: none !important; }
-/* `body` + both classes so these outrank the Split sizing above */
-body .wp-panel.wp-chat-off .wp-call, body .wp-panel.wp-chat-off .wp-call.wp-has-video { flex: 1 1 auto; border-bottom: 0; }
-body .wp-panel.wp-chat-off .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto; aspect-ratio: auto; }
-
-/* Theater: the movie keeps its full width; the call area floats over it (.wp-float).
-   Sidebar/Split with floating chat reuse the same element as a docked camera-only column
-   (.wp-float--docked). "FL" below = the floating (not docked) form. */
-.wp-float {
-  position: fixed; left: 0; top: 0; width: 320px; z-index: 2147483001; display: none;
-  border: 1px solid var(--wp-line); border-radius: 10px; overflow: hidden; background: #0b0b0f;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, .6); color: var(--wp-text);
+/* video windows: one per camera (Floating video) */
+.wp-vbox {
+  position: fixed; left: 0; top: 0; width: 320px; z-index: 2147483001; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--wp-line); background: #000; box-shadow: 0 12px 34px rgba(0, 0, 0, .6);
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--wp-text);
   font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
-  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-body.wp-theater .wp-float.wp-in-call { display: block; }
-.wp-float.wp-in-call .wp-call { display: flex; position: relative; border-bottom: 0; }
-.wp-float.wp-box--drag { cursor: grabbing; }
-.wp-float .wp-call-grid { padding: 0; gap: 2px; }
-.wp-float .wp-tile { border-radius: 0; }
-.wp-float .wp-call-note { display: none; }
-/* FL: a 16:9 picture with the controls over its bottom edge, shown on hover (or while a menu
-   is open, or a control has keyboard focus — not merely after a mouse click) */
-.wp-float:not(.wp-float--docked) .wp-call.wp-has-video { flex: none; }
-.wp-float:not(.wp-float--docked) .wp-call-stage { flex: none; aspect-ratio: 16 / 9; }
-.wp-float:not(.wp-float--docked) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-bar {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 14px 8px 6px;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .78));
-  opacity: 0; transition: opacity .15s;
-}
-.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call-bar { opacity: 1 !important; }
-.wp-float:not(.wp-float--docked) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 8px; transition: bottom .15s; }
-.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-call-self { bottom: 44px; }
-.wp-float .wp-tile-name { transition: opacity .15s; }
-.wp-float:not(.wp-float--docked):is(:hover, :has(:focus-visible)) .wp-call.wp-has-video:not(.wp-menu-open) .wp-tile-name { opacity: 0; }
-.wp-float-size {
+.wp-vbox.wp-box--drag { cursor: grabbing; }
+.wp-vbox.wp-box--hidden { display: none; }   /* video hidden, or in picture-in-picture */
+.wp-vbox .wp-tile { aspect-ratio: 16 / 9; border-radius: 0; }
+.wp-box-size {
   position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 4; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
   opacity: 0; transition: opacity .15s;
 }
-.wp-float--grip-left .wp-float-size {
+.wp-box--grip-left .wp-box-size {
   right: auto; left: 0; cursor: nesw-resize;
   background: linear-gradient(225deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
 }
-.wp-float:hover .wp-float-size, .wp-float.wp-box--drag .wp-float-size { opacity: 1; }
-/* while a menu is open the grip would sit on the menu, not the picture */
-.wp-float:has(.wp-menu-open) .wp-float-size, .wp-float--docked .wp-float-size { display: none; }
-
-/* Docked camera column (Sidebar/Split + floating chat): same place and look as the panel. */
-.wp-float.wp-float--docked {
-  left: auto; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box;
-  border: 0; border-left: 1px solid var(--wp-line); border-radius: 0; cursor: default;
-  background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
-  box-shadow: -14px 0 34px rgba(0, 0, 0, .55); flex-direction: column;
-  touch-action: auto; user-select: auto; -webkit-user-select: auto;
-}
-body.wp-open .wp-float--docked.wp-in-call { display: flex; }
-.wp-float--docked .wp-call { flex: 1 1 auto; min-height: 0; }
-.wp-float--docked .wp-call.wp-has-video .wp-call-stage { flex: 1 1 auto; }
-.wp-float--docked .wp-call-grid { padding: 4px; gap: 4px; }
-.wp-float--docked .wp-tile { border-radius: 6px; }
+.wp-vbox:hover .wp-box-size, .wp-vbox.wp-box--drag .wp-box-size { opacity: 1; }
+.wp-box--grip-left .wp-tile-name { left: auto; right: 5px; }
 
 /* Floating chat: a see-through box over the movie, draggable by its header and resizable from
    its corner grip (JS sets left/top/width/height; the values below are the pre-JS fallback:
@@ -664,10 +633,6 @@ body.wp-chat-float .wp-panel:hover .wp-chat-size, .wp-panel.wp-box--drag .wp-cha
 .wp-lay-alpha input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-lay-alpha output { text-align: right; font-variant-numeric: tabular-nums; color: var(--wp-text); }
 body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 6px rgba(0, 0, 0, .6); }
-/* chat on screen: no floating button; floating chat closed (×): the button brings it back */
-body.wp-chat-float .wp-btn { display: none; }
-body.wp-chatfloat:not(.wp-chat-float) .wp-btn { display: flex; right: calc(var(--wp-col, 0px) + 18px); }
-body.wp-theater.wp-chat-off .wp-btn { display: none; }
 /* Intro Skipper / Up Next sit bottom-right too: step them left of the floating chat box
    (same containers as the docked shift above; column + 340 px box + 16 px margin + 8 px gap). */
 body.wp-chat-float .skip-button-container,
@@ -675,6 +640,5 @@ body.wp-chat-float .upNextContainer {
   transform: translateX(calc(-1 * (var(--wp-col, 0px) + 364px))) !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  body.wp-chatfloat .wp-panel, .wp-float .wp-call-bar, .wp-float-size { transition: none; }
+  body.wp-chatfloat .wp-panel, .wp-box-size { transition: none; }
 }
-.wp-q-hp--off { opacity: .45; }

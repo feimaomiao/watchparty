@@ -3,13 +3,18 @@
 <link rel="stylesheet" href="chat-overlay.css">
 <style>*, *::before, *::after { transition: none !important; animation: none !important; }</style></head>
 <body>
-<!-- Harness for the per-viewer call layouts (Sidebar / Split / Theater), the chat on/off toggle
-     with its unread dot, the self-preview switch, the Theater floater (drag, resize-safe
-     placement, fading chat) and the return to the classic sidebar when the call ends.
-     window.__wpCall is a scriptable stub, as in render-test-callui.html. Needs virtual time
-     (the Theater chat fades after 8 s). Title: LAYOUT_OK / LAYOUT_FAIL: <reasons>. -->
+<!-- Harness for the per-viewer layouts: chat Sidebar/Floating and video Sidebar/Floating chosen
+     independently (every combination), the camera column, chat off, the draggable chat button
+     picking the sidebar's side (left/right), the floating chat (drag, resize, see-through
+     slider, fading while call.js keeps re-emitting), migration of the v16 settings, and life
+     outside a call. window.__wpCall is a scriptable stub, as in render-test-callui.html. Needs
+     virtual time (the floating chat fades after 8 s). Title: LAYOUT_OK / LAYOUT_FAIL: <reasons>. -->
 <script>
-  try { localStorage.clear(); } catch (e) {}
+  try {
+    localStorage.clear();
+    // v16 settings, to be carried over: Theater layout + the floating-chat switch
+    localStorage.setItem('wp_layout', 'theater'); localStorage.setItem('wp_chatfloat', '1');
+  } catch (e) {}
   // an exception inside a click handler never reaches the checks below: collect them all
   var uncaught = [];
   window.addEventListener('error', function (e) { uncaught.push(e.message); });
@@ -52,9 +57,11 @@
   function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
   function done() { if (uncaught.length) fails.push('uncaught: ' + uncaught.join(' | ')); document.title = fails.length ? 'LAYOUT_FAIL: ' + fails.join('; ') : 'LAYOUT_OK'; }
   function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
   function vis(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-    return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0 && r.width > 0 && r.height > 0 &&
+    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0 && r.width > 0 && r.height > 0 &&
       r.right > 0 && r.left < innerWidth; }
+  function R(el) { return el.getBoundingClientRect(); }
   function has(c) { return document.body.classList.contains(c); }
   function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   var n = 0;
@@ -62,251 +69,158 @@
   function ptr(el, type, x, y) {
     el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1 }));
   }
+  function drag(el, from, to, target) {
+    ptr(target || el, 'pointerdown', from[0], from[1]);
+    ptr(el, 'pointermove', (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+    ptr(el, 'pointermove', to[0], to[1]);
+    ptr(el, 'pointerup', to[0], to[1]);
+  }
+  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
+  function checked(which, m) { return $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').getAttribute('aria-checked') === 'true'; }
+  function bgA(p) { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; }
+  function inCall(cam) {
+    emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'Bob' }, { id: 'me', user: 'Alice' }],
+           local: { stream: cam ? fakeStream() : null, mic: true, cam: !!cam, headphones: false },
+           peers: { p0: { stream: fakeStream(), state: 'connected', name: 'Bob', user: 'Bob', hasVideo: true,
+                          remoteCam: true, remoteMic: true, level: 0 } } });
+  }
 
   setTimeout(function () {
-    var T = window.__WATCHPARTY_TEST__, p = T.state.panel, area;
+    var T = window.__WATCHPARTY_TEST__, p = T.state.panel, area = $('[data-wp="call"]', p), btn = T.state.btn, dock = $('.wp-dock');
     try {
-      T.state.btn.click();                                   // open the panel docked
-      area = $('[data-wp="call"]', p);
-      // in a call, one other person on camera, my camera on
-      emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'Bob' }, { id: 'me', user: 'Alice' }],
-             local: { stream: fakeStream(), mic: true, cam: true, headphones: false },
-             peers: { p0: { stream: fakeStream(), state: 'connected', name: 'Bob', user: 'Bob', hasVideo: true,
-                            remoteCam: true, remoteMic: true, level: 0 } } });
+      // ---- 0 v16 settings carried over ----
+      settings(true);
+      ck('0 floating chat carried over', checked('chat', 'float'));
+      ck('0 Theater carried over as floating video', checked('video', 'float'));
+      settings(false);
+      mode('chat', 'sidebar'); mode('video', 'sidebar');
+      ck('0 stored as the new keys', pref('wp_chat_mode') === 'sidebar' && pref('wp_video_mode') === 'sidebar');
 
-      // ---- 1 default: today's sidebar ----
-      ck('1 default: call area in the panel', area.parentNode === p);
-      ck('1 default: docked (movie shrinks beside the panel)', has('wp-open') && !has('wp-theater') && !has('wp-lay-split'));
-      ck('1 default: panel is 330 px', Math.abs(p.getBoundingClientRect().width - 330) <= 1, p.getBoundingClientRect().width);
-      ck('1 default: chat visible', vis($('[data-wp="msgs"]', p)));
-      ck('1 default: self preview shown', vis($('[data-wp="callself"]', p)));
-      var menu = $('[data-wp="laymenu"]', p);
-      ck('1 layout menu starts closed', menu.style.display === 'none');
-      ck('1 settings button in the header, popout button gone', !!$('.wp-head [data-wp="settings"]', p) && !$('[data-wp="popout"]', p));
+      btn.click();                                           // open the chat
+      inCall(true);
 
-      // ---- 2 split ----
-      $('[data-wp="settings"]', p).click();
-      ck('2 layout menu opens', vis(menu));
-      ck('2 sidebar is the checked option', $('[data-wp-lay="sidebar"]', p).getAttribute('aria-checked') === 'true');
-      $('[data-wp-lay="split"]', p).click();
-      ck('2 split: stored', pref('wp_layout') === 'split');
-      ck('2 split: body class', has('wp-lay-split') && has('wp-open'));
-      ck('2 split: wider column (>= 380 px)', p.getBoundingClientRect().width >= 380, p.getBoundingClientRect().width);
-      var stage = $('[data-wp="callstage"]', p), sr = stage.getBoundingClientRect();
-      ck('2 split: 16:9 stage', Math.abs(sr.width / sr.height - 16 / 9) < 0.05, sr.width + 'x' + sr.height);
-      $('[data-wp="settings"]', p).click();                   // close the menu
+      // ---- 1 chat Sidebar + video Sidebar: one column, cameras on top of the chat ----
+      var pr = R(p);
+      ck('1 chat docked at the right edge, 330 px', has('wp-chat-docked') && has('wp-open') && Math.abs(pr.right - innerWidth) <= 1 && Math.abs(pr.width - 330) <= 1, JSON.stringify(pr));
+      ck('1 cameras are sections in the chat column', area.parentNode === p && vis(area) && $$('.wp-tile', area).length === 2);
+      ck('1 chat visible', vis($('[data-wp="msgs"]', p)));
+      ck('1 chat button and dock stay over the movie, beside the column', vis(btn) && R(btn).right <= pr.left + 1 && vis(dock) && R(dock).right <= pr.left + 1,
+         JSON.stringify([R(btn).right, R(dock).right, pr.left]));
 
-      // ---- 3 chat off (docked) ----
-      var chatBtn = $('[data-wp="callchat"]', p);
-      chatBtn.click();
-      ck('3 chat off: stored', pref('wp_chat') === '0');
-      ck('3 chat off: messages and input hidden', !vis($('[data-wp="msgs"]', p)) && !vis($('[data-wp="form"]', p)));
-      ck('3 chat off: still docked with the camera column', has('wp-open') && vis(stage));
-      ck('3 chat off: "hide video" not offered (column would be empty)', !vis($('[data-wp="callcollapse"]', p)));
-      ck('3 chat off: button reads "Show chat"', chatBtn.title === 'Show chat' && chatBtn.getAttribute('aria-pressed') === 'false');
-      T.addMessage(msg('you there?'));
-      ck('3 chat off: unread dot on the chat button', chatBtn.classList.contains('wp-cb--unread') && vis($('.wp-cb-dot', chatBtn)));
-      chatBtn.click();
-      ck('3 chat on: dot cleared, chat back', !chatBtn.classList.contains('wp-cb--unread') && vis($('[data-wp="msgs"]', p)));
+      // ---- 2 chat Floating + video Sidebar: a camera column; the chat floats beside it ----
+      mode('chat', 'float');
+      var col = $('.wp-camcol');
+      ck('2 camera column (a .wp-float) holds the sections', !!col && col.classList.contains('wp-float') && area.parentNode === col && vis(col) && $$('.wp-tile', col).length === 2);
+      var cr = R(col);
+      ck('2 column at the right edge', Math.abs(cr.right - innerWidth) <= 1 && Math.abs(cr.width - 330) <= 1 && has('wp-open') && !has('wp-chat-docked'), JSON.stringify(cr));
+      pr = R(p);
+      ck('2 chat floats left of the column', has('wp-chat-float') && vis(p) && pr.right <= cr.left - 7 && pr.width < 400, JSON.stringify(pr));
+      $('[data-wp="close"]', p).click();
+      ck('2 × closes the chat only; the cameras stay', !has('wp-chat-float') && vis(col) && has('wp-open'));
+      btn.click();
+      ck('2 chat button brings it back', has('wp-chat-float') && vis(p));
 
-      // ---- 4 self preview off ----
-      $('[data-wp="settings"]', p).click();
-      var selfBox = $('[data-wp="layself"]', p);
-      ck('4 self preview checkbox starts checked', selfBox.checked);
-      selfBox.checked = false; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
-      var self = $('[data-wp="callself"]');
-      ck('4 self preview hidden and detached', pref('wp_selfview') === '0' && !vis(self) && !self.srcObject);
-      selfBox.checked = true; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
-      ck('4 self preview back', vis(self) && !!self.srcObject);
-
-      // ---- 5 theater (with the global floating chat switched on) ----
-      var plays0 = playCalls;
-      var fcb = $('[data-wp="laychatfloat"]', p);
-      ck('5 floating chat starts off', !fcb.checked && pref('wp_chatfloat') === null);
-      fcb.checked = true; fcb.dispatchEvent(new Event('change', { bubbles: true }));
-      ck('5 floating chat stored as one global switch', pref('wp_chatfloat') === '1');
-      $('[data-wp-lay="theater"]', p).click();
-      var fl = $('.wp-float');
-      ck('5 theater: floater exists on <body>', !!fl && fl.parentNode === document.body);
-      ck('5 theater: call area moved into the floater', !!fl && area.parentNode === fl);
-      ck('5 theater: floater visible', vis(fl));
-      ck('5 theater: movie keeps full width (no wp-open)', !has('wp-open') && has('wp-theater'));
-      ck('5 theater: chat floats (panel open, chat on)', has('wp-chat-float') && vis(p));
-      ck('5 theater: moved videos restarted', playCalls > plays0, playCalls - plays0);
-      ck('5 theater: remote tile inside the floater', !!$('.wp-float .wp-tile video'));
-      var pr = p.getBoundingClientRect();
-      ck('5 theater: chat stops above the control bar', innerHeight - pr.bottom >= 100, innerHeight - pr.bottom);
-      $('[data-wp="settings"]', p).click();                  // close the menu
-      ck('5 theater: menu closed', $('[data-wp="laymenu"]', p).style.display === 'none');
-      var r0 = fl.getBoundingClientRect();
-      ck('5 theater: default spot is top-right', r0.right > innerWidth - 20 && r0.top < innerHeight / 2, JSON.stringify(r0));
-
-      // ---- 6 drag ----
-      var tile = $('.wp-tile', fl), x = r0.left + 40, y = r0.top + 30;
-      ptr(tile, 'pointerdown', x, y);
-      ptr(fl, 'pointermove', x - 150, y + 100);
-      ptr(fl, 'pointermove', x - 250, y + 150);
-      ptr(fl, 'pointerup', x - 250, y + 150);
-      var r1 = fl.getBoundingClientRect();
-      ck('6 drag moved the floater', Math.abs(r1.left - (r0.left - 250)) <= 2 && Math.abs(r1.top - (r0.top + 150)) <= 2,
-         Math.round(r1.left) + ',' + Math.round(r1.top) + ' from ' + Math.round(r0.left) + ',' + Math.round(r0.top));
-      ck('6 drag: position stored as fractions', /^0\.\d+,0\.\d+$/.test(pref('wp_float_pos') || ''), pref('wp_float_pos'));
+      // ---- 3 floating chat: drag by the header, resize, see-through slider ----
+      var c0 = R(p), title = $('.wp-title', p), tr = R(title);
+      drag(p, [tr.left + 5, tr.top + 5], [tr.left - 115, tr.top - 45], title);
+      var c1 = R(p);
+      ck('3 header drag moves the chat', Math.abs(c1.left - (c0.left - 120)) <= 2 && Math.abs(c1.top - (c0.top - 50)) <= 2, JSON.stringify([c1.left, c1.top, c0.left, c0.top]));
+      ck('3 chat position stored', /^\d\.\d+,\d\.\d+$/.test(pref('wp_chat_pos') || ''), pref('wp_chat_pos'));
+      var grip = $('.wp-chat-size', p), gr = R(grip), gl = p.classList.contains('wp-chat--grip-left');
+      drag(p, [gr.left + 8, gr.top + 8], [gr.left + 8 + (gl ? -30 : 30), gr.top + 48], grip);
+      var c2 = R(p);
+      // height grows; width is capped at half the area over the movie (min 260), which in this
+      // 800 px test window beside a 330 px column is the 260 floor itself
+      var capW = Math.max(260, Math.min(640, Math.round((innerWidth - 330) * 0.5)));
+      ck('3 grip resizes: height grows, width within its cap', Math.abs(c2.height - (c1.height + 40)) <= 2 && c2.width <= capW + 1 && c2.width >= Math.min(c1.width + 30, capW) - 1,
+         JSON.stringify([c2.width, c2.height, c1.width, c1.height, capW]));
       window.dispatchEvent(new Event('resize'));
-      var r2 = fl.getBoundingClientRect();
-      ck('6 same spot after a resize event', Math.abs(r2.left - r1.left) <= 1 && Math.abs(r2.top - r1.top) <= 1);
-      ptr(tile, 'pointerdown', r2.left + 10, r2.top + 10);   // fling far past the edge: clamped on screen
-      ptr(fl, 'pointermove', -5000, 9000);
-      ptr(fl, 'pointerup', -5000, 9000);
-      var r3 = fl.getBoundingClientRect();
-      ck('6 drag clamps inside the window', r3.left >= 7 && r3.bottom <= innerHeight - 7, JSON.stringify(r3));
-      var clicks = 0, mic = $('[data-wp="callmic"]', fl);
-      mic.addEventListener('click', function () { clicks++; });
-      ptr(mic, 'pointerdown', 0, 0);                          // a button press is not a drag
-      ck('6 pressing a control does not start a drag', !fl.classList.contains('wp-box--drag'));
-      ptr(fl, 'pointerup', 0, 0);
-    } catch (e) { fails.push('threw (1-6): ' + e.message); return done(); }
+      ck('3 same place after a resize event', Math.abs(R(p).left - c2.left) <= 1 && Math.abs(R(p).top - c2.top) <= 1);
+      settings(true);
+      var al = $('[data-wp="layalpha"]');
+      ck('3 slider shown with floating chat', vis($('[data-wp="layalpharow"]')));
+      al.value = '20'; al.dispatchEvent(new Event('input', { bubbles: true }));
+      ck('3 slider shows the resting look at once', pref('wp_chat_alpha') === '0.2' && has('wp-chat-idle') && Math.abs(bgA(p) - 0.2) < 0.02, bgA(p));
+      al.value = '42'; al.dispatchEvent(new Event('input', { bubbles: true }));
+      settings(false);
+      T.addMessage(msg('solid again'));
+      ck('3 a message makes it solid', !has('wp-chat-idle') && bgA(p) > 0.7, bgA(p));
 
-    // ---- 7 theater chat fades when idle, comes back for a new message ----
-    setTimeout(function () {
-      try {
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        T.state.chatHover = false;
-      } catch (e) {}
-      // call.js re-emits about once a second while anyone talks (audio level): that must not
-      // keep resetting the fade countdown
+      // ---- 4 chat Sidebar + video Floating: the chat is the column; a window per camera ----
+      mode('chat', 'sidebar'); mode('video', 'float');
+      pr = R(p);
+      var boxes = $$('.wp-vbox');
+      ck('4 chat docked', has('wp-chat-docked') && Math.abs(pr.right - innerWidth) <= 1);
+      ck('4 a window per camera (Bob + you)', boxes.length === 2 && boxes.every(vis), boxes.length);
+      ck('4 windows stay over the movie, left of the chat column', boxes.every(function (b) { return R(b).right <= pr.left + 1; }), JSON.stringify(boxes.map(function (b) { return R(b).right; })));
+      ck('4 no sections in the column', !vis(area) && !vis($('.wp-camcol')));
+
+      // ---- 5 both Floating: no column at all ----
+      mode('chat', 'float');
+      ck('5 no column: movie full width', !has('wp-open') && !vis($('.wp-camcol')));
+      ck('5 windows + floating chat on screen', $$('.wp-vbox').every(vis) && vis(p));
+
+      // ---- 6 the floating chat fades while call.js keeps re-emitting (~1/s while anyone talks) ----
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      T.state.chatHover = false;
       var chatter = setInterval(function () { emit({ pressure: 0 }); }, 1000);
       setTimeout(function () {
         clearInterval(chatter);
         try {
-          var bgA = function () { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; };
-          ck('7 idle floating chat goes half see-through, stays on screen', has('wp-chat-idle') && vis(p) && bgA() < 0.6, bgA());
-          ck('7 ...and stays clickable', getComputedStyle(p).pointerEvents !== 'none');
-          ck('7 no floating chat button while the chat is on screen', !vis(T.state.btn));
-          T.addMessage(msg('look at this'));
-          ck('7 a new message makes it solid again', !has('wp-chat-idle') && vis(p) && bgA() > 0.7, bgA());
-          ck('7 ...and it counts as seen', !T.state.btn.classList.contains('wp-btn--alert'));
+          ck('6 idle floating chat goes half see-through, stays clickable', has('wp-chat-idle') && vis(p) && bgA(p) < 0.6 && getComputedStyle(p).pointerEvents !== 'none', bgA(p));
 
-          // ---- 8 theater + chat off ----
-          var fl = $('.wp-float');
-          $('[data-wp="callchat"]', fl).click();
-          ck('8 theater chat off: chat box gone', !has('wp-chat-float') && !vis(p));
-          ck('8 theater chat off: floater stays', vis(fl));
-          ck('8 theater chat off: floating chat button hidden', !vis(T.state.btn));
-          T.addMessage(msg('ping'));
-          ck('8 theater chat off: unread dot on the floater chat button', $('[data-wp="callchat"]', fl).classList.contains('wp-cb--unread'));
+          // ---- 7 chat off (video Sidebar): the camera column alone; settings still reachable ----
+          mode('video', 'sidebar');
+          $('[data-wp="callchat"]').click();
+          var col = $('.wp-camcol');
+          ck('7 chat off: chat gone, cameras in their column', !vis(p) && vis(col) && area.parentNode === col);
+          T.addMessage(msg('you there?'));
+          ck('7 unread dot on the dock chat button', $('[data-wp="callchat"]').classList.contains('wp-cb--unread'));
+          settings(true);
+          ck('7 settings still open from the dock', vis($('.wp-setpanel')));
+          settings(false);
+          btn.click();
+          ck('7 the chat button switches the chat back on', pref('wp_chat') === '1' && vis(p));
 
-          // ---- 9 the call ends: back to the classic sidebar with chat ----
+          // ---- 8 drag the chat button to the left half: the sidebar docks on the left ----
+          mode('chat', 'sidebar');
+          var wasOpen = T.state.open, br = R(btn);
+          drag(btn, [br.left + 20, br.top + 20], [60, br.top + 20]);
+          ck('8 a drag is not a click (chat not toggled)', T.state.open === wasOpen);
+          ck('8 side stored as left', pref('wp_side') === 'left' && has('wp-side-left'));
+          pr = R(p);
+          ck('8 chat docked on the left edge', has('wp-chat-docked') && Math.abs(pr.left) <= 1 && Math.abs(pr.width - 330) <= 1, JSON.stringify(pr));
+          ck('8 chat button moved out of the column, to its right', vis(btn) && R(btn).left >= pr.right - 1, JSON.stringify([R(btn).left, pr.right]));
+          ck('8 dock stays over the movie', R(dock).left >= pr.right - 1, R(dock).left);
+          mode('video', 'float');
+          ck('8 windows stay right of a left column', $$('.wp-vbox').every(function (b) { return R(b).left >= pr.right - 1; }), JSON.stringify($$('.wp-vbox').map(function (b) { return R(b).left; })));
+          mode('chat', 'float'); mode('video', 'sidebar');
+          var lc = R($('.wp-camcol'));
+          ck('8 camera column on the left too', Math.abs(lc.left) <= 1 && vis($('.wp-camcol')), JSON.stringify(lc));
+          ck('8 floating chat right of it', R(p).left >= lc.right + 7, R(p).left);
+          // and back to the right
+          br = R(btn);
+          drag(btn, [br.left + 20, br.top + 20], [innerWidth - 60, br.top + 20]);
+          ck('8 dragged back: right side again', pref('wp_side') === 'right' && !has('wp-side-left') && Math.abs(R($('.wp-camcol')).right - innerWidth) <= 1);
+
+          // ---- 9 the call ends ----
           emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
-          ck('9 after the call: area back in the panel before the messages', area.parentNode === p && area.nextElementSibling === $('[data-wp="msgs"]', p));
-          ck('9 after the call: floater hidden', !vis(fl));
-          ck('9 after the call: chat back on, still floating (the switch is global), no column',
-             !has('wp-open') && !has('wp-theater') && !has('wp-chat-off') && has('wp-chat-float') && vis($('[data-wp="msgs"]', p)));
-          ck('9 prefs kept for the next call', pref('wp_layout') === 'theater' && pref('wp_chat') === '0');
-          // and the next call restores them
-          emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'Bob' }, { id: 'me', user: 'Alice' }],
-                 local: { stream: null, mic: true, cam: false, headphones: false },
-                 peers: { p0: { stream: fakeStream(), state: 'connected', name: 'Bob', user: 'Bob', hasVideo: true,
-                                remoteCam: true, remoteMic: true, level: 0 } } });
-          ck('10 next call: theater again, chat off', has('wp-theater') && has('wp-chat-off') && area.parentNode === fl && vis(fl));
-          var r = fl.getBoundingClientRect();
-          ck('10 next call: floater where it was left', r.left < innerWidth / 2, Math.round(r.left));
-
-          // ---- 11 Sidebar + floating chat: camera column of its own, chat floats beside it ----
-          $('[data-wp="callchat"]', fl).click();                       // chat back on
-          $('[data-wp="settings"]', p).click();
-          $('[data-wp-lay="sidebar"]', p).click();
-          var cfBox = $('[data-wp="laychatfloat"]');
-          ck('11 floating chat carries over to Sidebar (one switch)', cfBox && cfBox.checked && has('wp-chatfloat'));
-          $('[data-wp="settings"]', p).click();                              // close the menu
-          var cr = fl.getBoundingClientRect(), pr2 = p.getBoundingClientRect();
-          ck('11 camera column docked at the right edge', fl.classList.contains('wp-float--docked') && area.parentNode === fl &&
-             vis(fl) && Math.abs(cr.right - innerWidth) <= 1 && Math.abs(cr.width - 330) <= 1 && cr.top === 0, JSON.stringify(cr));
-          ck('11 movie shrinks for the column', has('wp-open'));
-          ck('11 chat floats left of the column', has('wp-chat-float') && vis(p) && pr2.right <= cr.left - 8 && pr2.width < 400, JSON.stringify(pr2));
-          ck('11 floating chat shows the messages', vis($('[data-wp="msgs"]', p)));
-          ck('11 camera column is not draggable', (function () { var t = $('.wp-tile', fl), r = t.getBoundingClientRect();
-            ptr(t, 'pointerdown', r.left + 20, r.top + 20); ptr(fl, 'pointermove', r.left - 200, r.top + 20); ptr(fl, 'pointerup', r.left - 200, r.top + 20);
-            return Math.abs(fl.getBoundingClientRect().left - cr.left) <= 1; })());
-          $('[data-wp="close"]', p).click();                             // × closes the chat only
-          ck('11 closing the floating chat keeps the camera column', !has('wp-chat-float') && vis(fl) && has('wp-open'));
-          ck('11 ...and the chat button comes back beside it', vis(T.state.btn) && T.state.btn.getBoundingClientRect().right <= cr.left);
-          T.state.btn.click();
-          ck('11 chat button reopens it', has('wp-chat-float') && vis(p));
-
-          // ---- 12 Theater without floating chat: docked chat column, camera still floats ----
-          $('[data-wp="settings"]', p).click();
-          $('[data-wp-lay="theater"]', p).click();
-          ck('12 theater: floating chat still on', $('[data-wp="laychatfloat"]').checked && has('wp-chatfloat'));
-          var cf2 = $('[data-wp="laychatfloat"]');
-          cf2.checked = false; cf2.dispatchEvent(new Event('change', { bubbles: true }));
-          $('[data-wp="settings"]', p).click();
-          var pr3 = p.getBoundingClientRect(), fr3 = fl.getBoundingClientRect();
-          ck('12 chat docked as the classic column', !has('wp-chatfloat') && has('wp-open') && vis(p) &&
-             Math.abs(pr3.right - innerWidth) <= 1 && pr3.top === 0, JSON.stringify(pr3));
-          ck('12 camera floats (not docked) and stays left of the chat column',
-             !fl.classList.contains('wp-float--docked') && vis(fl) && fr3.right <= pr3.left + 1, JSON.stringify(fr3));
-
-          // ---- 13 floating chat: drag by the header, resize, see-through slider ----
-          $('[data-wp="settings"]', p).click();
-          var cf3 = $('[data-wp="laychatfloat"]');
-          cf3.checked = true; cf3.dispatchEvent(new Event('change', { bubbles: true }));
-          ck('13 slider shown with floating chat', vis($('[data-wp="layalpharow"]')));
-          var c0 = p.getBoundingClientRect();
-          ck('13 floating chat placed by JS, on screen', p.style.left !== '' && c0.left >= 7 && c0.bottom <= innerHeight - 7, JSON.stringify(c0));
-          var title = $('.wp-title', p), tr = title.getBoundingClientRect();
-          ptr(title, 'pointerdown', tr.left + 5, tr.top + 5);
-          ptr(p, 'pointermove', tr.left - 100, tr.top - 80);
-          ptr(p, 'pointermove', tr.left - 200, tr.top - 90);
-          ptr(p, 'pointerup', tr.left - 200, tr.top - 90);
-          var c1 = p.getBoundingClientRect();
-          ck('13 header drag moves the chat', Math.abs(c1.left - (c0.left - 205)) <= 2 && Math.abs(c1.top - (c0.top - 95)) <= 2,
-             Math.round(c1.left) + ',' + Math.round(c1.top) + ' from ' + Math.round(c0.left) + ',' + Math.round(c0.top));
-          ck('13 chat position stored', /^\d\.\d+,\d\.\d+$/.test(pref('wp_chat_pos') || ''), pref('wp_chat_pos'));
-          var closeBtn = $('[data-wp="close"]', p), cb = closeBtn.getBoundingClientRect();
-          ptr(closeBtn, 'pointerdown', cb.left + 2, cb.top + 2);
-          ck('13 pressing a header button does not start a drag', !p.classList.contains('wp-box--drag'));
-          ptr(p, 'pointerup', cb.left + 2, cb.top + 2);
-          var grip = $('.wp-chat-size', p), gr = grip.getBoundingClientRect(), gl = p.classList.contains('wp-chat--grip-left');
-          ck('13 resize grip shown', getComputedStyle(grip).display !== 'none');
-          ptr(grip, 'pointerdown', gr.left + 8, gr.top + 8);
-          ptr(p, 'pointermove', gr.left + 8 + (gl ? -30 : 30), gr.top + 48);
-          ptr(p, 'pointerup', gr.left + 8 + (gl ? -30 : 30), gr.top + 48);
-          var c2 = p.getBoundingClientRect();
-          ck('13 grip resizes width and height', Math.abs(c2.width - (c1.width + 30)) <= 2 && Math.abs(c2.height - (c1.height + 40)) <= 2,
-             Math.round(c2.width) + 'x' + Math.round(c2.height) + ' from ' + Math.round(c1.width) + 'x' + Math.round(c1.height));
-          ck('13 chat size stored', /^\d+,\d+$/.test(pref('wp_chat_size') || ''), pref('wp_chat_size'));
-          window.dispatchEvent(new Event('resize'));
-          var c3 = p.getBoundingClientRect();
-          ck('13 same place and size after a resize event', Math.abs(c3.left - c2.left) <= 1 && Math.abs(c3.top - c2.top) <= 1 && Math.abs(c3.width - c2.width) <= 1);
-          var al = $('[data-wp="layalpha"]');
-          al.value = '20'; al.dispatchEvent(new Event('input', { bubbles: true }));
-          ck('13 slider: stored, shows the resting look at once', pref('wp_chat_alpha') === '0.2' && has('wp-chat-idle') && Math.abs(bgA() - 0.2) < 0.02, bgA());
-          al.value = '90'; al.dispatchEvent(new Event('input', { bubbles: true }));
-          ck('13 slider: 90%', Math.abs(bgA() - 0.9) < 0.02 && $('[data-wp="layalphaval"]').textContent === '90%', bgA());
-          T.addMessage(msg('solid again'));
-          ck('13 awake chat is never less solid than the resting setting', bgA() >= 0.89, bgA());
-          $('[data-wp="settings"]', p).click();
-          ck('13 the popout is gone', !T.popOutTo && !$('[data-wp="popout"]'));
-
-          // ---- 14 outside a call: floating chat and settings still work ----
-          emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
-          var c5 = p.getBoundingClientRect();
-          ck('14 no call: chat still floats where it was', has('wp-chat-float') && vis(p) && Math.abs(c5.left - c3.left) <= 1 && Math.abs(c5.top - c3.top) <= 1, JSON.stringify(c5));
-          ck('14 no call: no empty column, movie full width', !has('wp-open') && !vis(fl));
-          $('[data-wp="settings"]', p).click();
-          ck('14 no call: settings open with the call section dimmed + note',
-             vis($('[data-wp="laymenu"]', p)) && $('[data-wp="laycall"]', p).classList.contains('wp-set-call--idle') && vis($('[data-wp="laycallnote"]', p)));
-          var cf4 = $('[data-wp="laychatfloat"]', p);
-          cf4.checked = false; cf4.dispatchEvent(new Event('change', { bubbles: true }));
-          ck('14 no call: floating off -> classic docked sidebar', !has('wp-chatfloat') && has('wp-open') && p.style.left === '' &&
-             Math.abs(p.getBoundingClientRect().right - innerWidth) <= 1);
-          cf4.checked = true; cf4.dispatchEvent(new Event('change', { bubbles: true }));
-          var c6 = p.getBoundingClientRect();
-          ck('14 no call: floating on again -> back where it was', has('wp-chat-float') && !has('wp-open') && Math.abs(c6.left - c3.left) <= 1, JSON.stringify(c6));
-        } catch (e) { fails.push('threw (7-14): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1,3).join(' | ')); }
+          ck('9 no call: floating chat stays, no column', has('wp-chat-float') && vis(p) && !has('wp-open'));
+          ck('9 no call: no video anywhere', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && !vis($('.wp-camcol')));
+          mode('chat', 'sidebar');
+          ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));
+          settings(true);
+          ck('9 no call: settings open, call quality hidden', vis($('.wp-setpanel')) && !vis($('[data-wp="callqpanel"]')));
+          settings(false);
+          // the next call brings the video back where it was set
+          mode('video', 'float');
+          inCall(true);
+          ck('10 next call: windows again', $$('.wp-vbox').length === 2 && $$('.wp-vbox').every(vis));
+        } catch (e) { fails.push('threw (6-10): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); }
         done();
       }, 9000);
-    }, 100);
+    } catch (e) { fails.push('threw (0-5): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); done(); }
   }, 1500);
 })();
 </script>

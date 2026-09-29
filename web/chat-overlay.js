@@ -417,41 +417,39 @@
   }
 
   // ---- call UI (the call itself lives in call.js) ----
-  // Tile grid for n remote cameras in the half-height video area of a ~330 px panel: stacked
-  // at 2 (the panel is narrow), 2x2 at 3-4, two scrolling columns from 5.
+  // Sidebar video: the column splits into one section per camera (people first, you last).
+  // Up to 3 stack in one column; from 4 they go two across, scrolling past 6.
   function gridLayout(n) {
     if (n <= 0) return { cols: 0, rows: 0, scroll: false };
-    if (n === 1) return { cols: 1, rows: 1, scroll: false };
-    if (n === 2) return { cols: 1, rows: 2, scroll: false };
-    if (n <= 4) return { cols: 2, rows: 2, scroll: false };
-    return { cols: 2, rows: Math.ceil(n / 2), scroll: true };
+    if (n <= 3) return { cols: 1, rows: n, scroll: false };
+    return { cols: 2, rows: Math.ceil(n / 2), scroll: n > 6 };
   }
   // ---- per-viewer layout (localStorage; never synced to the other viewers) ----
-  // layout: sidebar (the classic 330 px column) | split (a wider column, bigger faces) |
-  // theater (full-width movie, cameras in a draggable floater, chat as a fading overlay).
-  // chatFloat: the chat floats over the movie, half see-through, instead of sitting in the
-  // column (in a call, Sidebar/Split then keep a column for the camera alone). It applies in
-  // and out of calls. The layout and "chat off" only apply during a call: outside one there is
-  // nothing but chat, so it is the sidebar (or the floating chat) with chat on.
-  var LAYOUTS = ['sidebar', 'split', 'theater'];
+  // Chat and video each pick Sidebar or Floating, independently:
+  //   chat  sidebar = the docked panel; float = a see-through box over the movie (in and out
+  //                   of calls). The chat can also be switched off during a call.
+  //   video sidebar = one column section per camera; float = one draggable window per camera.
+  // The sidebar docks on the side of the screen the chat button was last dragged to.
+  var MODES = ['sidebar', 'float'];
   function effectiveLayout(prefs, inCall) {
-    var l = prefs && LAYOUTS.indexOf(prefs.layout) !== -1 ? prefs.layout : 'sidebar';
-    if (!inCall) return { layout: 'sidebar', chat: true, chatFloat: !!(prefs && prefs.chatFloat) };
-    var chat = !(prefs && prefs.chat === false);
-    return { layout: l, chat: chat, chatFloat: chat && !!(prefs && prefs.chatFloat) };
+    var cm = prefs && MODES.indexOf(prefs.chatMode) !== -1 ? prefs.chatMode : 'sidebar';
+    var vm = prefs && MODES.indexOf(prefs.videoMode) !== -1 ? prefs.videoMode : 'sidebar';
+    var chat = !inCall || !(prefs && prefs.chat === false);   // chat can only be off in a call
+    return { chat: chat, chatMode: cm, videoMode: vm, chatFloat: chat && cm === 'float' };
   }
-  // Floater position is stored as fractions of the free space (0 = left/top edge, 1 = right/
-  // bottom edge), so it keeps its corner through window resizes and fullscreen.
+  // Positions are stored as fractions of the free space (0 = left/top edge, 1 = right/bottom
+  // edge) of the area over the movie (x0 = where it starts, past a left column), so a box
+  // keeps its corner through window resizes, fullscreen and the column moving sides.
   var FLOAT_MARGIN = 8;
-  function floatPlace(fx, fy, w, h, vw, vh) {
+  function floatPlace(fx, fy, w, h, vw, vh, x0) {
     var M = FLOAT_MARGIN, cl = function (v) { return Math.min(1, Math.max(0, +v || 0)); };
-    return { left: Math.round(M + cl(fx) * Math.max(0, vw - w - 2 * M)),
+    return { left: Math.round((x0 || 0) + M + cl(fx) * Math.max(0, vw - w - 2 * M)),
              top: Math.round(M + cl(fy) * Math.max(0, vh - h - 2 * M)) };
   }
-  function floatFrac(left, top, w, h, vw, vh) {
+  function floatFrac(left, top, w, h, vw, vh, x0) {
     var M = FLOAT_MARGIN, fw = vw - w - 2 * M, fh = vh - h - 2 * M;
     var cl = function (v) { return Math.min(1, Math.max(0, v)); };
-    return { fx: fw > 0 ? cl((left - M) / fw) : 0, fy: fh > 0 ? cl((top - M) / fh) : 0 };
+    return { fx: fw > 0 ? cl((left - (x0 || 0) - M) / fw) : 0, fy: fh > 0 ? cl((top - M) / fh) : 0 };
   }
   function chatWidth(w, vw) {    // 260 px up to half the window (640 px cap)
     var max = Math.max(260, Math.min(640, Math.round(vw * 0.5)));
@@ -984,47 +982,11 @@
     p.className = 'wp-panel';
     p.innerHTML =
       '<div class="wp-head">' +
-      '<button type="button" class="wp-setbtn" data-wp="settings" title="Layout and chat settings" aria-label="Layout and chat settings" aria-expanded="false">▦</button>' +
       '<span class="wp-title">Watch Party</span>' +
-      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" hidden></button>' +
-      '<button type="button" class="wp-callcam" data-wp="callbtncam" title="Join with camera on" aria-label="Join with camera on" hidden>📹</button>' +
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
-      // Settings (header ▦): chat placement always; the call layout only during a call.
-      '<div class="wp-lay-menu" data-wp="laymenu" style="display:none">' +
-      '<div class="wp-set-sec">Chat</div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="laychatfloat"> Floating see-through chat</label>' +
-      '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background</span>' +
-      '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Chat background opacity when idle">' +
-      '<output data-wp="layalphaval"></output></label>' +
-      '<div class="wp-set-call" data-wp="laycall">' +
-      '<div class="wp-set-sec">Call layout</div>' +
-      '<div class="wp-lay-seg" role="radiogroup" aria-label="Call layout">' +
-      '<button type="button" role="radio" data-wp-lay="sidebar">Sidebar</button>' +
-      '<button type="button" role="radio" data-wp-lay="split">Split</button>' +
-      '<button type="button" role="radio" data-wp-lay="theater">Theater</button></div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera preview</label></div>' +
-      '<div class="wp-set-note" data-wp="laycallnote">Call layouts apply once you\'re in a call.</div></div>' +
-      // Voice/video call (call.js): video fills the top half while anyone's camera is on.
-      '<div class="wp-call" data-wp="call">' +
-      '<div class="wp-call-stage" data-wp="callstage"><div class="wp-call-grid" data-wp="callgrid"></div>' +
-      '<video class="wp-call-self" data-wp="callself" muted playsinline autoplay></video></div>' +
-      '<div class="wp-call-chips" data-wp="callchips"></div>' +
-      '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Tap to enable call audio</button>' +
-      '<div class="wp-call-bar">' +
-      '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
-      '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
-      '<button type="button" class="wp-cb" data-wp="callq" title="Call quality" aria-label="Call quality">⚙</button>' +
-      '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
-      '<button type="button" class="wp-cb wp-cb-chat" data-wp="callchat" title="Hide chat" aria-label="Hide chat">💬<i class="wp-cb-dot"></i></button>' +
-      '<span class="wp-call-note" data-wp="callnote"></span>' +
-      '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></div>' +
-      '<div class="wp-call-q" data-wp="callqpanel" style="display:none">' +
-      '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
-      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
-      '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>' +
-      '</div>' +
+      // Sidebar video: one section per camera. The call controls and settings live in the dock.
+      '<div class="wp-call" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
@@ -1043,12 +1005,11 @@
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
       toggle();
     });
-    // The call area can move out of the panel (Theater puts it in the floater); a rebuilt
-    // panel brings its own, so an old one left in the floater is dropped along with its tiles.
+    // The call area can move out of the panel (to the camera column); a rebuilt panel brings its
+    // own, so an old one left in the column is dropped along with its tiles.
     if (state.callRoot && state.callRoot.parentNode) state.callRoot.remove();
     state.callRoot = p.querySelector('[data-wp="call"]');
-    state.callTiles = {};
-    wireCallUi(p);
+    dropAllTiles();
     // Floating chat: drag by the header, resize from the corner grip (inert when docked).
     p.querySelector('.wp-head').addEventListener('pointerdown', function (e) { chatPointerDown(e, false); });
     var chatGrip = document.createElement('div');
@@ -1060,7 +1021,6 @@
     p.addEventListener('mouseleave', function () { state.chatHover = false; wakeChat(); });
     p.addEventListener('focusin', function () { wakeChat(); });
     p.addEventListener('focusout', function () { wakeChat(); });
-    p.querySelector('[data-wp="settings"]').addEventListener('click', function () { toggleSettings(p); });
     var form = p.querySelector('[data-wp="form"]');
     var input = p.querySelector('[data-wp="input"]');
     form.addEventListener('submit', function (e) { e.preventDefault(); sendCurrent(p); });
@@ -1481,40 +1441,36 @@
   function setPresence(users) {
     state.present = Array.isArray(users) ? users : [];
     setStatus(state.present.length + ' here', true);
-    // "here" is its own span so a tight header (Join + video button) can drop it to just the count
-    var st = state.panel && state.panel.querySelector('[data-wp="status"]');
-    if (st) {
-      st.textContent = String(state.present.length);
-      var w = document.createElement('span'); w.className = 'wp-status-word'; w.textContent = ' here';
-      st.appendChild(w);
-    }
     var el = state.panel && state.panel.querySelector('[data-wp="status"]');
     if (el) el.title = state.present.length ? state.present.join('\n') : '';
   }
 
   function renderBadge() {
-    renderPill();
+    var on = state.unread > 0 && !chatVisible();
     var chat = callEl(state.panel, 'callchat');
-    if (chat) chat.classList.toggle('wp-cb--unread', state.unread > 0 && !chatVisible());
+    if (chat) chat.classList.toggle('wp-cb--unread', on);
     if (!state.btn) return;
     var b = state.btn.querySelector('.wp-badge');
-    var on = state.unread > 0 && !chatVisible();
     state.btn.classList.toggle('wp-btn--alert', on);
     if (on) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
     else { b.style.display = 'none'; }
   }
 
-  // ---- layout (see effectiveLayout): where the call area lives, and what the page shows ----
+  // ---- layout (see effectiveLayout): where the chat and the cameras go ----
   function prefGet(k, def) { try { var v = localStorage.getItem(k); return v === null ? def : v; } catch (e) { return def; } }
   function prefSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  // Floating chat is one switch for every layout, in and out of calls.
   function layoutPrefs() {
-    return { layout: prefGet('wp_layout', 'sidebar'), chat: prefGet('wp_chat', '1') !== '0',
-             self: prefGet('wp_selfview', '1') !== '0', chatFloat: prefGet('wp_chatfloat', '0') !== '0' };
+    var cm = prefGet('wp_chat_mode', null), vm = prefGet('wp_video_mode', null);
+    // carried over from the v16 settings: the floating-chat switch and the Theater layout
+    if (cm === null) cm = prefGet('wp_chatfloat', '0') !== '0' ? 'float' : 'sidebar';
+    if (vm === null) vm = prefGet('wp_layout', 'sidebar') === 'theater' ? 'float' : 'sidebar';
+    return { chatMode: cm, videoMode: vm, chat: prefGet('wp_chat', '1') !== '0',
+             self: prefGet('wp_selfview', '1') !== '0' };
   }
   function currentLayout() { return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall)); }
-  // Messages count as seen only when the chat is on screen (popped out and see-through both count).
+  // Messages count as seen only when the chat is on screen (see-through counts).
   function chatVisible() { return state.open && currentLayout().chat; }
+  function sidePref() { return prefGet('wp_side', 'right') === 'left' ? 'left' : 'right'; }
 
   function chatAlpha() {
     var a = Number(prefGet('wp_chat_alpha', '0.42'));
@@ -1522,55 +1478,48 @@
   }
   function applyChatAlpha() { document.body.style.setProperty('--wp-chat-alpha', String(chatAlpha())); }
 
+  // Runs on every call.js snapshot (~1/s while anyone talks): nothing here may restart timers
+  // or re-place boxes unless something actually changed.
   function applyLayout() {
     var p = state.panel, b = document.body;
     if (!p) return;
-    var eff = currentLayout(), theater = eff.layout === 'theater';
-    var inCall = !!(state.callSnap && state.callSnap.inCall);
-    // Sidebar/Split with floating chat: the camera gets a column of its own (the floater,
-    // docked), since the panel that normally holds it is now floating.
-    var camColumn = inCall && !theater && eff.chatFloat;
-    b.classList.toggle('wp-lay-split', eff.layout === 'split');
-    b.classList.toggle('wp-theater', theater);
+    var eff = currentLayout(), inCall = !!(state.callSnap && state.callSnap.inCall);
+    // The column: the chat panel when the chat is docked and open (cameras on top of it with
+    // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
+    var panelDocked = eff.chat && !eff.chatFloat && state.open;
+    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked;
+    b.classList.toggle('wp-side-left', sidePref() === 'left');
     b.classList.toggle('wp-chat-off', !eff.chat);
     b.classList.toggle('wp-chatfloat', eff.chatFloat);
-    p.classList.toggle('wp-chat-off', !eff.chat);
+    b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float');
     var call = state.callRoot;
-    if (theater || camColumn) {
-      var fl = ensureFloat();
-      if (fl.classList.contains('wp-float--docked') !== camColumn) {
-        fl.classList.toggle('wp-float--docked', camColumn);
-        fl.style.left = fl.style.top = fl.style.width = '';   // the column is all CSS
-        state.floatH = -1;                                    // re-place when it floats again
-      }
-    }
     if (call) {
-      var home = theater || camColumn ? state.float : p;
+      var home = camColumn ? ensureCamCol() : p;
       if (call.parentNode !== home) {
         if (home === p) p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
-        else home.insertBefore(call, home.firstChild);
+        else home.appendChild(call);
         callReattach(call);          // a moved <video> pauses: re-attach + play
       }
     }
-    if (state.float) state.float.classList.toggle('wp-in-call', (theater || camColumn) && inCall);
-    // A column (the panel docked, or the camera column) shrinks the movie beside it. Set before
-    // placing the floater: its free width depends on whether a column is there.
-    var panelDocked = !eff.chatFloat && state.open && (eff.chat || !theater);
-    var hadColumn = b.classList.contains('wp-open');
+    if (state.camcol) state.camcol.classList.toggle('wp-in-call', camColumn);
     b.classList.toggle('wp-open', panelDocked || camColumn);
+    b.classList.toggle('wp-chat-docked', panelDocked);
     b.classList.toggle('wp-chat-float', eff.chatFloat && state.open);
-    // its height follows the content (chips, menus); re-place only when that or the column
-    // changed, since this runs on every call snapshot (~1/s while anyone talks)
-    if (theater && state.float && (state.float.offsetHeight !== state.floatH || hadColumn !== b.classList.contains('wp-open'))) placeFloat();
-    // Position the floating chat when it appears, the layout changes or the view resizes (not on
-    // every snapshot); docked or popped out, it goes back to its stylesheet position.
-    var floating = b.classList.contains('wp-chat-float');
-    var sig = floating ? [eff.layout, window.innerWidth, window.innerHeight, columnWidth()].join() : '';
-    if (sig !== state.chatSig) { state.chatSig = sig; if (floating) placeChat(); else unplaceChat(); }
+    // Everything floating is placed relative to the area over the movie: re-place it all when
+    // that area (or the floating chat's presence) changes, not on every snapshot.
+    var sig = [sidePref(), window.innerWidth, window.innerHeight, columnWidth(), b.classList.contains('wp-chat-float')].join();
+    if (sig !== state.viewSig) { state.viewSig = sig; placeAll(); }
     applyChatAlpha();
     armChatIdle();
-    renderSettings(p);
+    renderSettings();
     renderBadge();
+  }
+  function placeAll() {
+    if (document.body.classList.contains('wp-chat-float')) placeChat(); else unplaceChat();
+    for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
+    placeBtn();
+    placeDock();
+    placeSettings();
   }
 
   // Floating chat: goes half see-through 8 s after the last activity unless hovered or typing
@@ -1603,31 +1552,22 @@
     }, 8000);
   }
 
-  // ---- Theater floater: the call area in a draggable, resizable box over the movie ----
-  // A separate body child: inside the panel it would be positioned against the panel (its
-  // transform makes it the containing block), not the window.
-  function ensureFloat() {
-    if (state.float && document.body.contains(state.float)) return state.float;
-    var f = document.createElement('div');
-    f.className = 'wp-float';
-    f.setAttribute('data-wp', 'float');
-    var grip = document.createElement('div');
-    grip.className = 'wp-float-size'; grip.title = 'Drag to resize';
-    f.appendChild(grip);
-    document.body.appendChild(f);
-    state.float = f;
-    // Same containment as the panel: Jellyfin's player shortcuts and wheel-seek never see us.
+  // ---- shared pieces for everything that floats over the movie ----
+  // Jellyfin's player shortcuts (Space, arrows, f, m) and wheel-seek must never see input
+  // aimed at our boxes. `scrollSel` = descendants allowed to scroll with the wheel.
+  function contain(el, scrollSel) {
     ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
-      f.addEventListener(evt, function (e) { e.stopPropagation(); });
+      el.addEventListener(evt, function (e) { e.stopPropagation(); });
     });
-    f.addEventListener('wheel', function (e) { e.stopPropagation(); e.preventDefault(); }, { passive: false });
-    f.addEventListener('pointerdown', function (e) { floatPointerDown(e, e.target === grip); });
-    return f;
+    el.addEventListener('wheel', function (e) {
+      e.stopPropagation();
+      if (!(scrollSel && e.target.closest && e.target.closest(scrollSel))) e.preventDefault();
+    }, { passive: false });
   }
-  var NO_DRAG = 'button, select, input, label, a, .wp-call-q, .wp-lay-menu';
-  // Shared pointer drag for the camera floater and the floating chat: move, or resize from the
-  // corner grip (o.resize: width, plus height when o.height is given). Clamped to the movie
-  // area; done(rect) stores the result once the pointer is released after a real move.
+  var NO_DRAG = 'button, select, input, label, a, textarea, .wp-call-q';
+  // Pointer drag: move, or resize from a corner grip (o.resize: width, plus height when
+  // o.height is given). Clamped to o.view() (default: the area over the movie); done(rect) runs
+  // once the pointer is released after a real move (4 px), so a plain click stays a click.
   function dragBox(e, el, o, done) {
     e.stopPropagation();
     var r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false, M = FLOAT_MARGIN;
@@ -1635,15 +1575,15 @@
       var dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       if (!moved) { moved = true; el.classList.add('wp-box--drag'); }
-      var vw = floatViewW(), vh = window.innerHeight;
+      var v = (o.view || floatView)(), lo = v.x0 + M, hi = v.x0 + v.w - M;
       if (o.resize) {
-        var w = o.width(o.left ? r.width - dx : r.width + dx, vw);
+        var w = o.width(o.left ? r.width - dx : r.width + dx, v.w);
         el.style.width = w + 'px';
-        if (o.left) el.style.left = Math.max(M, r.right - w) + 'px';
-        if (o.height) el.style.height = o.height(r.height + dy, vh - r.top - M) + 'px';
+        if (o.left) el.style.left = Math.max(lo, r.right - w) + 'px';
+        if (o.height) el.style.height = o.height(r.height + dy, v.h - r.top - M) + 'px';
       } else {
-        el.style.left = Math.min(vw - r.width - M, Math.max(M, r.left + dx)) + 'px';
-        el.style.top = Math.min(vh - el.offsetHeight - M, Math.max(M, r.top + dy)) + 'px';
+        el.style.left = Math.min(hi - r.width, Math.max(lo, r.left + dx)) + 'px';
+        el.style.top = Math.min(v.h - el.offsetHeight - M, Math.max(M, r.top + dy)) + 'px';
       }
     }
     function up() {
@@ -1659,51 +1599,56 @@
     el.addEventListener('pointercancel', up);
     e.preventDefault();
   }
-  function floatPointerDown(e, resize) {
-    var f = state.float;
-    if (!f || e.button !== 0 || f.classList.contains('wp-float--docked')) return;
-    if (!resize && e.target.closest && e.target.closest(NO_DRAG)) return;
-    dragBox(e, f, { resize: resize, left: f.classList.contains('wp-float--grip-left'), width: floatWidth }, function (q) {
-      var fr = floatFrac(q.left, q.top, q.width, q.height, floatViewW(), window.innerHeight);
-      prefSet('wp_float_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
-      if (resize) prefSet('wp_float_w', String(Math.round(q.width)));
-      placeFloat();
-    });
+  // The column at the screen edge (docked chat panel, or the camera column), if any.
+  function columnWidth() {
+    if (!document.body.classList.contains('wp-open')) return 0;
+    var c = state.camcol, el = c && c.classList.contains('wp-in-call') ? c : state.panel;
+    return el ? el.getBoundingClientRect().width : 0;
   }
-  // Floating chat: dragged by its header (not its buttons), resized from its corner grip.
+  // The area over the movie: the window minus the column, on whichever side it is.
+  function floatView() {
+    var c = columnWidth();
+    return { x0: document.body.classList.contains('wp-side-left') ? c : 0,
+             w: Math.max(0, window.innerWidth - c), h: window.innerHeight };
+  }
+  function wholeView() { return { x0: 0, w: window.innerWidth, h: window.innerHeight }; }
+  // Stored "fx,fy" (+ optional sizes) → numbers, or null when never set.
+  function savedPos(key) {
+    var v = prefGet(key, null);
+    if (v === null) return null;
+    var a = String(v).split(',');
+    return a.length >= 2 && a[0] !== '' ? a : null;
+  }
+  function savePos(key, el, extra) {
+    var q = el.getBoundingClientRect(), v = floatView();
+    var fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, v.x0);
+    prefSet(key, fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4) + (extra ? ',' + extra : ''));
+  }
+
+  // ---- floating chat (the panel itself, dragged by its header) ----
   function chatPointerDown(e, resize) {
     var p = state.panel;
-    if (!p || e.button !== 0 || p.ownerDocument !== document || !document.body.classList.contains('wp-chat-float')) return;
+    if (!p || e.button !== 0 || !document.body.classList.contains('wp-chat-float')) return;
     if (!resize && e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
     dragBox(e, p, { resize: resize, left: p.classList.contains('wp-chat--grip-left'), width: chatWidth, height: chatHeight }, function (q) {
-      var fr = floatFrac(q.left, q.top, q.width, q.height, floatViewW(), window.innerHeight);
-      prefSet('wp_chat_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
+      savePos('wp_chat_pos', p);
       if (resize) prefSet('wp_chat_size', Math.round(q.width) + ',' + Math.round(q.height));
       placeChat();
     });
   }
-  // Width of the column at the right edge (docked chat panel or docked camera column), if any.
-  function columnWidth() {
-    if (!document.body.classList.contains('wp-open')) return 0;
-    var f = state.float, p = state.panel;
-    if (f && f.classList.contains('wp-float--docked') && f.classList.contains('wp-in-call')) return f.getBoundingClientRect().width;
-    return p && p.ownerDocument === document ? p.getBoundingClientRect().width : 0;
-  }
-  // Floating boxes stay over the movie: left of a column when there is one.
-  function floatViewW() { return Math.max(0, window.innerWidth - columnWidth()); }
-  // Floating chat placement. Default: bottom-right of the movie, above Jellyfin's control bar.
+  // Default: bottom-right of the movie, above Jellyfin's control bar.
   function placeChat() {
     var p = state.panel;
-    if (!p || p.ownerDocument !== document || p.classList.contains('wp-box--drag')) return;
-    var vw = floatViewW(), vh = window.innerHeight, M = FLOAT_MARGIN;
+    if (!p || p.classList.contains('wp-box--drag')) return;
+    var v = floatView(), M = FLOAT_MARGIN;
     var sz = String(prefGet('wp_chat_size', '')).split(',');
-    var w = chatWidth(sz[0] || 340, vw), h = chatHeight(sz[1] || Math.min(vh * 0.52, 520), vh - 2 * M);
+    var w = chatWidth(sz[0] || 340, v.w), h = chatHeight(sz[1] || Math.min(v.h * 0.52, 520), v.h - 2 * M);
     p.style.width = w + 'px'; p.style.height = h + 'px';
-    var pos = prefGet('wp_chat_pos', null), at;
-    if (pos) { pos = String(pos).split(','); at = floatPlace(pos[0], pos[1], w, h, vw, vh); }
-    else at = { left: Math.max(M, vw - w - 16), top: Math.max(M, vh - h - 104) };
+    var pos = savedPos('wp_chat_pos'), at;
+    if (pos) at = floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0);
+    else at = { left: Math.max(v.x0 + M, v.x0 + v.w - w - 16), top: Math.max(M, v.h - h - 104) };
     p.style.left = at.left + 'px'; p.style.top = at.top + 'px';
-    p.classList.toggle('wp-chat--grip-left', at.left + w / 2 > vw / 2);
+    p.classList.toggle('wp-chat--grip-left', at.left + w / 2 > v.x0 + v.w / 2);
   }
   function unplaceChat() {
     var p = state.panel;
@@ -1711,21 +1656,135 @@
     p.style.left = p.style.top = p.style.width = p.style.height = '';
     p.classList.remove('wp-chat--grip-left');
   }
-  // Default: top-right, clear of Jellyfin's header buttons and its bottom control bar.
-  function placeFloat() {
-    var f = state.float;
-    if (!f || !f.classList.contains('wp-in-call') || f.classList.contains('wp-box--drag') ||
-        f.classList.contains('wp-float--docked')) return;
-    var vw = floatViewW(), vh = window.innerHeight;
-    var w = floatWidth(prefGet('wp_float_w', '320'), vw);
-    f.style.width = w + 'px';
-    var pos = String(prefGet('wp_float_pos', '1,0.1')).split(',');
-    var at = floatPlace(pos[0], pos[1], w, f.offsetHeight, vw, vh);
-    f.style.left = at.left + 'px';
-    f.style.top = at.top + 'px';
-    state.floatH = f.offsetHeight;
-    // resize grip on the side facing the middle of the screen, so it never sits against an edge
-    f.classList.toggle('wp-float--grip-left', at.left + w / 2 > vw / 2);
+
+  // ---- camera column (Sidebar video when the chat isn't the docked column) ----
+  // .wp-float marks it as ours for movieVideo() (it holds the call's <video>s).
+  function ensureCamCol() {
+    if (state.camcol && document.body.contains(state.camcol)) return state.camcol;
+    var c = document.createElement('div');
+    c.className = 'wp-float wp-camcol';
+    c.setAttribute('data-wp', 'camcol');
+    contain(c);
+    document.body.appendChild(c);
+    state.camcol = c;
+    return c;
+  }
+
+  // ---- video windows (Floating video): one per camera, remembered per person ----
+  // A reusable box: drag from anywhere but its controls, resize from the corner grip, placed
+  // by fractions of the area over the movie. o.defaultAt(w, h, view) places a first-timer.
+  function makeBox(key, o) {
+    var el = document.createElement('div');
+    el.className = 'wp-float wp-vbox';        // .wp-float: movieVideo() skips videos inside
+    el.setAttribute('data-box', key);
+    var grip = document.createElement('div');
+    grip.className = 'wp-box-size'; grip.title = 'Drag to resize';
+    el.appendChild(grip);
+    contain(el);
+    var box = { key: key, el: el, grip: grip };
+    var prefKey = 'wp_box_' + key;
+    el.addEventListener('pointerdown', function (e) {
+      var resize = e.target === grip;
+      if (e.button !== 0 || (!resize && e.target.closest && e.target.closest(NO_DRAG))) return;
+      dragBox(e, el, { resize: resize, left: el.classList.contains('wp-box--grip-left'), width: floatWidth }, function (q) {
+        savePos(prefKey, el, Math.round(q.width));
+        box.place();
+      });
+    });
+    box.place = function () {
+      if (el.classList.contains('wp-box--drag') || !el.parentNode) return;
+      var v = floatView(), pos = savedPos(prefKey) || (o.legacy && o.legacy());
+      var w = floatWidth(pos && pos[2] || 320, v.w);
+      el.style.width = w + 'px';
+      var h = el.offsetHeight || Math.round(w * 9 / 16);
+      var at = pos ? floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0) : o.defaultAt(w, h, v);
+      el.style.left = at.left + 'px';
+      el.style.top = at.top + 'px';
+      // resize grip on the side facing the middle, so it never sits against an edge
+      el.classList.toggle('wp-box--grip-left', at.left + w / 2 > v.x0 + v.w / 2);
+    };
+    document.body.appendChild(el);
+    return box;
+  }
+  var SELF = '__self';
+  // Window for a tile. People stack down the right of the movie (top-right first); your own
+  // camera starts bottom-left. The first person inherits the v16 Theater floater's spot.
+  function tileBox(key, t, index) {
+    state.boxes = state.boxes || {};
+    var bx = state.boxes[key];
+    if (bx) return bx;
+    var persist = key === SELF ? 'self' : 'peer:' + (t.user || key);
+    bx = state.boxes[key] = makeBox(persist, {
+      legacy: index === 0 && key !== SELF ? function () {
+        var p = savedPos('wp_float_pos');
+        return p ? [p[0], p[1], prefGet('wp_float_w', '320')] : null;
+      } : null,
+      defaultAt: function (w, h, v) {
+        var M = FLOAT_MARGIN;
+        if (key === SELF) return { left: v.x0 + 16, top: Math.max(M, v.h - h - 110) };
+        return { left: Math.max(v.x0 + M, v.x0 + v.w - w - 16), top: Math.min(v.h - h - M, 72 + index * (h + 12)) };
+      }
+    });
+    return bx;
+  }
+  function dropBox(key) {
+    var bx = state.boxes && state.boxes[key];
+    if (!bx) return;
+    bx.el.remove();
+    delete state.boxes[key];
+  }
+
+  // ---- tiles: one per camera (people, then you) ----
+  function makeTile(key, self) {
+    var d = document, el = d.createElement('div');
+    el.className = 'wp-tile' + (self ? ' wp-tile--self' : '');
+    var v = d.createElement('video');
+    v.muted = true; v.playsInline = true; v.autoplay = true;   // audio plays from call.js, in the tab
+    if (self) v.setAttribute('data-wp', 'callself');
+    var label = d.createElement('span'); label.className = 'wp-tile-name';
+    var note = d.createElement('span'); note.className = 'wp-tile-note';
+    el.appendChild(v); el.appendChild(label); el.appendChild(note);
+    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null };
+    if (!self) {
+      var pip = d.createElement('button');
+      pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
+      pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
+      pip.addEventListener('click', function () {
+        if (v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
+      });
+      el.appendChild(pip);
+    }
+    // In the browser's own picture-in-picture window the tile's box or section hides entirely,
+    // and comes back when that window closes. Never moved or re-attached meanwhile: either
+    // would end the picture-in-picture.
+    v.addEventListener('enterpictureinpicture', function () { t.pip = true; relayout(); });
+    v.addEventListener('leavepictureinpicture', function () { t.pip = false; relayout(); });
+    return t;
+  }
+  function dropTile(key) {
+    var t = state.callTiles && state.callTiles[key];
+    if (t) {
+      if (t.video === document.pictureInPictureElement && document.exitPictureInPicture) {
+        document.exitPictureInPicture().then(null, function () {});
+      }
+      t.video.srcObject = null;
+      t.el.remove();
+      delete state.callTiles[key];
+    }
+    dropBox(key);
+  }
+  function dropAllTiles() {
+    for (var k in state.callTiles) if (state.callTiles.hasOwnProperty(k)) dropTile(k);
+    for (k in state.boxes) if (state.boxes.hasOwnProperty(k)) dropBox(k);
+    state.callTiles = {};
+    state.boxes = {};
+  }
+  // Put a tile in its place; only when that changed (a move pauses the video: re-attach it).
+  function homeTile(t, parent, before) {
+    if (t.pip) return;                       // never disturb a picture-in-picture video
+    if (t.el.parentNode === parent && (before === undefined || t.el.nextSibling === before)) return;
+    parent.insertBefore(t.el, before || null);
+    reattach(t.video);
   }
 
   function toggle() {
@@ -1740,109 +1799,237 @@
       clearDivider();          // you've seen them; the next batch away gets a fresh marker
     }
   }
+  // The chat button opens the chat; with the chat switched off (in a call) it switches it back on.
+  function chatButtonClick() {
+    if (!currentLayout().chat) { setChatOn(true); return; }
+    toggle();
+  }
+  function setChatOn(on) {
+    prefSet('wp_chat', on ? '1' : '0');
+    if (on) { state.unread = 0; if (!state.open) toggle(); }
+    relayout();
+    if (on) wakeChat(true);
+  }
 
-  // ---- self-owned floating chat button (no dependency on Jellyfin's DOM) ----
+  // ---- chat button: always on screen, draggable; where it sits picks the sidebar's side ----
   function ensureButton() {
     if (state.btn && document.body.contains(state.btn)) return;
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'wp-btn';
-    b.title = 'Watch Party chat';
+    b.title = 'Watch Party chat (drag to move)';
     b.setAttribute('aria-label', 'Watch Party chat');
     b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
-    b.addEventListener('click', toggle);
+    // a drag must not also count as a click (the click fires after pointerup)
+    b.addEventListener('click', function (e) {
+      if (state.btnDragged) { state.btnDragged = false; e.stopImmediatePropagation(); return; }
+      chatButtonClick();
+    }, true);
+    b.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      dragBox(e, b, { view: wholeView }, function () {
+        state.btnDragged = true;
+        var q = b.getBoundingClientRect(), v = wholeView();
+        var fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, 0);
+        prefSet('wp_btn_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
+        // the sidebar docks on the half of the screen the button was left on
+        var side = q.left + q.width / 2 < v.w / 2 ? 'left' : 'right';
+        if (side !== sidePref()) { prefSet('wp_side', side); relayout(); }
+        placeBtn();
+      });
+    });
+    contain(b);
     document.body.appendChild(b);
     state.btn = b;
-    ensurePill();
+    ensureDock();
+    placeBtn();
     renderBadge();
   }
-
+  // Kept inside the area over the movie, so a column never covers it. Default: right edge,
+  // middle (where it always was).
+  function placeBtn() {
+    var b = state.btn;
+    if (!b || b.classList.contains('wp-box--drag')) return;
+    var v = floatView(), pos = savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
+    var at = floatPlace(pos[0], pos[1], b.offsetWidth || 48, b.offsetHeight || 48, v.w, v.h, v.x0);
+    b.style.left = at.left + 'px'; b.style.top = at.top + 'px';
+    b.classList.add('wp-btn--placed');
+  }
   function removeButton() {
     if (state.btn && state.btn.parentNode) state.btn.parentNode.removeChild(state.btn);
     state.btn = null;
-    if (state.pill && state.pill.parentNode) state.pill.parentNode.removeChild(state.pill);
-    state.pill = null;
+    ['dock', 'setPanel'].forEach(function (k) {
+      if (state[k] && state[k].parentNode) state[k].parentNode.removeChild(state[k]);
+      state[k] = null;
+    });
+    stopMicMeter();
   }
 
-  // ---- join pill: beside the chat button while a call is live, so joining needs no panel ----
-  // Silent like the header button (no sound, no chat line): it only appears.
-  function ensurePill() {
-    if (state.pill && document.body.contains(state.pill)) return state.pill;
+  // ---- control dock: settings + the call controls, always on screen and draggable ----
+  // Everything you'd reach for is here whatever is showing (chat hidden, cameras only, no call):
+  // ⚙ settings; Call / Join + 📹 when you're not in the call; mic, camera, hide video, chat and
+  // Leave when you are; voice-only people as name chips.
+  function ensureDock() {
+    if (state.dock && document.body.contains(state.dock)) return state.dock;
     var d = document.createElement('div');
-    d.className = 'wp-joinpill';
-    d.setAttribute('role', 'group');
-    d.setAttribute('aria-label', 'Call');
-    d.innerHTML = '<span class="wp-joinpill-t" data-wp="pilltext"></span>' +
-      '<button type="button" data-wp="pilljoin" title="Join with voice">🎙 Join</button>' +
-      '<button type="button" data-wp="pillvideo" title="Join with camera on">📹 Video</button>';
-    // keys on a focused pill button must not reach Jellyfin (Space = play/pause)
-    ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
-      d.addEventListener(evt, function (e) { e.stopPropagation(); });
-    });
-    d.addEventListener('click', function (e) {
-      var b = e.target && e.target.closest && e.target.closest('button');
-      if (!b || b.disabled) return;
-      var cam = b.getAttribute('data-wp') === 'pillvideo';
-      d.classList.add('wp-joinpill--busy');
-      joinCall(cam, function (t) { state.pillNote = t; state.pillNoteUntil = Date.now() + 6000; renderPill(); setTimeout(renderPill, 6100); })
-        .then(function (ok) {
-          d.classList.remove('wp-joinpill--busy');
-          if (!ok) return;
-          // Sidebar/Split with a docked chat show the cameras in the panel: open it, or the
-          // join would show nothing. Theater and the camera column show them without it.
-          var pr = layoutPrefs();
-          if (pr.layout !== 'theater' && !pr.chatFloat && !state.open) toggle();
-        });
+    d.className = 'wp-dock';
+    d.setAttribute('role', 'toolbar');
+    d.setAttribute('aria-label', 'Watch Party controls');
+    d.innerHTML =
+      '<span class="wp-dk-grip" aria-hidden="true" title="Drag to move">⋮⋮</span>' +
+      '<button type="button" class="wp-cb" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
+      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" hidden></button>' +
+      '<button type="button" class="wp-callcam" data-wp="callbtncam" title="Join with camera on" aria-label="Join with camera on" hidden>📹</button>' +
+      '<span class="wp-dk-incall" data-wp="dkcall" hidden>' +
+      '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
+      '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
+      '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
+      '<button type="button" class="wp-cb wp-cb-chat" data-wp="callchat" title="Hide chat" aria-label="Hide chat">💬<i class="wp-cb-dot"></i></button>' +
+      '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span>' +
+      '<span class="wp-call-chips" data-wp="callchips"></span>' +
+      '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Enable call audio</button>' +
+      '<span class="wp-call-note" data-wp="callnote"></span>';
+    contain(d);
+    d.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG))) return;
+      dragBox(e, d, {}, function () { savePos('wp_dock_pos', d); placeDock(); placeSettings(); });
     });
     document.body.appendChild(d);
-    state.pill = d;
+    state.dock = d;
+    ensureSettings();
+    wireDock();
+    renderDock(state.callSnap);
+    placeDock();
     return d;
   }
-  // Shown while a call is live that you're not in (and it isn't full) and the chat button
-  // itself is on screen; a failed join keeps it up for a few seconds with the reason.
-  function renderPill() {
-    var d = state.pill;
-    if (!d) return;
-    var snap = state.callSnap, view = callButtonView(snap);
-    var btnShown = !!(state.btn && getComputedStyle(state.btn).display !== 'none');
-    // real booleans: classList.toggle(name, undefined) FLIPS the class instead of removing it
-    var noting = !!(state.pillNote && Date.now() < state.pillNoteUntil);
-    var show = !!(btnShown && ((view.state === 'live' && !(snap && snap.inCall)) || noting));
-    d.classList.toggle('wp-joinpill--on', show);
-    if (!show) return;
-    var n = (snap && snap.members || []).length;
-    d.querySelector('[data-wp="pilltext"]').textContent = noting ? state.pillNote : 'Call · ' + n;
-    d.classList.toggle('wp-joinpill--note', !!noting);
+  // Default: just below the chat button's default spot (right edge, a little under the middle).
+  function placeDock() {
+    var d = state.dock;
+    if (!d || d.classList.contains('wp-box--drag')) return;
+    var v = floatView(), pos = savedPos('wp_dock_pos') || [sidePref() === 'left' ? 0 : 1, 0.62];
+    var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
+    d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
+    state.dockW = d.offsetWidth;
   }
 
-  // ---- call UI (renders call.js snapshots into the panel) ----
+  // ---- settings panel (⚙ in the dock): every setting in one place ----
+  function ensureSettings() {
+    if (state.setPanel && document.body.contains(state.setPanel)) return state.setPanel;
+    var s = document.createElement('div');
+    s.className = 'wp-setpanel';
+    s.setAttribute('data-wp', 'laymenu');
+    s.style.display = 'none';
+    s.innerHTML =
+      '<div class="wp-set-sec">Chat</div>' +
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
+      '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
+      '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
+      '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background</span>' +
+      '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Floating chat background opacity when idle">' +
+      '<output data-wp="layalphaval"></output></label>' +
+      '<div class="wp-set-sec">Video</div>' +
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="Video layout" data-wp="setvideo">' +
+      '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
+      '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+      '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
+      '<div class="wp-call-q" data-wp="callqpanel">' +
+      '<div class="wp-set-sec">Call quality</div>' +
+      '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
+      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
+      '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>';
+    contain(s, '.wp-setpanel');
+    document.body.appendChild(s);
+    state.setPanel = s;
+    // a click anywhere else closes it (the dock's ⚙ toggles it itself); registered once
+    if (!state.setOutside) document.addEventListener('mousedown', function (e) {
+      var sp = state.setPanel, dk = state.dock;
+      if (!sp || sp.style.display === 'none') return;
+      if (sp.contains(e.target) || (dk && dk.contains(e.target))) return;
+      toggleSettings(false);
+    });
+    state.setOutside = true;
+    return s;
+  }
+  // Beside the dock: above it in the lower half of the screen, below it otherwise.
+  function placeSettings() {
+    var s = state.setPanel, d = state.dock;
+    if (!s || !d || s.style.display === 'none') return;
+    var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, vw = window.innerWidth, vh = window.innerHeight;
+    var w = s.offsetWidth, h = s.offsetHeight;
+    var left = Math.min(vw - w - M, Math.max(M, r.right - w));
+    var top = r.top > vh / 2 ? r.top - h - 8 : r.bottom + 8;
+    s.style.left = left + 'px';
+    s.style.top = Math.min(vh - h - M, Math.max(M, top)) + 'px';
+  }
+  function toggleSettings(force) {
+    var s = state.setPanel;
+    if (!s) return;
+    var open = typeof force === 'boolean' ? force : s.style.display === 'none';
+    s.style.display = open ? '' : 'none';
+    if (open) { renderSettings(); placeSettings(); } else { stopMicMeter(); renderSettings(); }
+  }
+  // Mirrors the prefs into the panel whenever the layout is applied (in or out of a call).
+  function renderSettings() {
+    var s = state.setPanel, btn = state.dock && state.dock.querySelector('[data-wp="settings"]');
+    if (!s || !btn) return;
+    var open = s.style.display !== 'none';
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('wp-cb--on', open);
+    if (!open) return;
+    var prefs = layoutPrefs(), inCall = !!(state.callSnap && state.callSnap.inCall);
+    var seg = function (name, cur) {
+      var bs = s.querySelectorAll('[data-wp="' + name + '"] [data-mode]');
+      for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-checked', bs[i].getAttribute('data-mode') === cur ? 'true' : 'false');
+    };
+    seg('setchat', prefs.chatMode);
+    seg('setvideo', prefs.videoMode);
+    s.querySelector('[data-wp="layalpharow"]').style.display = prefs.chatMode === 'float' ? '' : 'none';
+    var al = s.querySelector('[data-wp="layalpha"]'), pct = String(Math.round(chatAlpha() * 100));
+    if (al.value !== pct && document.activeElement !== al) al.value = pct;
+    s.querySelector('[data-wp="layalphaval"]').textContent = al.value + '%';
+    s.querySelector('[data-wp="layself"]').checked = prefs.self;
+    // call quality needs a call: shown (with the live mic meter) only while in one
+    var q = s.querySelector('[data-wp="callqpanel"]');
+    q.style.display = inCall ? '' : 'none';
+    if (inCall) { renderCallQuality(); if (!meter) startMicMeter(); } else stopMicMeter();
+  }
+
+  // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
   var VIDEO_TIERS = ['off', 'low', 'med', 'high'];            // 720p is the ceiling
   var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p' };
   var AUDIO_TIERS = [24000, 32000, 64000];
-  // The call area may sit in the Theater floater instead of the panel: look in both.
+  // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
   function callEl(p, name) {
-    var sel = '[data-wp="' + name + '"]', r = p && p.querySelector(sel);
-    var root = state.callRoot;
-    if (!r && root) r = root.matches(sel) ? root : root.querySelector(sel);
-    return r;
+    var sel = '[data-wp="' + name + '"]', roots = [p, state.callRoot, state.dock, state.setPanel];
+    for (var i = 0; i < roots.length; i++) {
+      var r = roots[i];
+      if (!r) continue;
+      if (r.matches && r.matches(sel)) return r;
+      var hit = r.querySelector(sel);
+      if (hit) return hit;
+    }
+    return null;
   }
   function callCollapsed() { try { return localStorage.getItem('wp_call_video') === '0'; } catch (e) { return false; } }
   function attachStream(v, stream) {
     if (v.srcObject !== stream) v.srcObject = stream || null;
     if (stream) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
   }
-  // After the call area moves (between the panel and the floater) a media element can stall;
-  // re-attaching its stream and calling play() restarts it. Voice is unaffected either way:
-  // call.js plays remote audio from the tab, not from the panel.
-  function callReattach(p) {
-    if (!p) return;
-    var vids = p.querySelectorAll('.wp-tile video, [data-wp="callself"]');
-    for (var i = 0; i < vids.length; i++) {
-      var s = vids[i].srcObject;
-      if (!s) continue;
-      vids[i].srcObject = null;
-      attachStream(vids[i], s);
-    }
+  // A <video> that moved in the DOM can stall: re-attaching its stream and calling play()
+  // restarts it. Never for one in picture-in-picture (that would end it). Voice is unaffected
+  // either way: call.js plays remote audio from the tab.
+  function reattach(v) {
+    var s = v.srcObject;
+    if (!s || v === document.pictureInPictureElement) return;
+    v.srcObject = null;
+    attachStream(v, s);
+  }
+  function callReattach(root) {
+    if (!root) return;
+    var vids = root.querySelectorAll('.wp-tile video');
+    for (var i = 0; i < vids.length; i++) reattach(vids[i]);
   }
   function fillSelect(sel, values, labels, cur) {
     if (!sel.options.length) {
@@ -1855,19 +2042,17 @@
     }
     sel.value = String(cur);
   }
-  function callSelectedCaps(p) {
+  function callSelectedCaps() {
+    var p = state.panel;
     return { up: { v: callEl(p, 'cap-up-v').value, a: Number(callEl(p, 'cap-up-a').value) },
              down: { v: callEl(p, 'cap-down-v').value, a: Number(callEl(p, 'cap-down-a').value) } };
   }
   function callNotify(text) { if (state.panel) addSystemLine(state.panel, text); }
 
-  function wireCallUi(p) {
-    var C = function () { return window.__wpCall; };
-    callEl(p, 'callbtn').addEventListener('click', function () {
-      var snap = state.callSnap;
-      if (snap && snap.inCall) { toggleCallVideo(p); return; }
-      joinCall(false);
-    });
+  function wireDock() {
+    var p = state.panel, C = function () { return window.__wpCall; };
+    callEl(p, 'settings').addEventListener('click', function () { toggleSettings(); });
+    callEl(p, 'callbtn').addEventListener('click', function () { joinCall(false); });
     callEl(p, 'callbtncam').addEventListener('click', function () { joinCall(true); });
     callEl(p, 'callmic').addEventListener('click', function () {
       var c = C(), snap = state.callSnap;
@@ -1879,115 +2064,71 @@
       var r = c.setCam(!snap.local.cam);
       if (r && r.then) r.then(null, function () { callNotify('Camera unavailable (permission denied or in use).'); });
     });
-    callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(p); });
+    callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(); });
     callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
-    callEl(p, 'callq').addEventListener('click', function () {
-      var q = callEl(p, 'callqpanel'), open = q.style.display === 'none';
-      q.style.display = open ? '' : 'none';
-      if (open) { renderCallQuality(p); startMicMeter(p); } else stopMicMeter();
-      if (state.callSnap) renderCall(state.callSnap);
-    });
-    callEl(p, 'callchat').addEventListener('click', function () {
-      var on = !layoutPrefs().chat;
-      prefSet('wp_chat', on ? '1' : '0');
-      if (on) { state.unread = 0; if (!state.open) toggle(); }
-      if (state.callSnap) renderCall(state.callSnap);
-      if (on) wakeChat(true);
-    });
-    callEl(p, 'laymenu').addEventListener('click', function (e) {
-      var b = e.target && e.target.closest && e.target.closest('[data-wp-lay]');
+    callEl(p, 'callchat').addEventListener('click', function () { setChatOn(!layoutPrefs().chat); });
+    var sp = state.setPanel;
+    sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-mode]');
       if (!b) return;
-      prefSet('wp_layout', b.getAttribute('data-wp-lay'));
-      relayout();
-    });
-    callEl(p, 'laychatfloat').addEventListener('change', function (e) {
-      prefSet('wp_chatfloat', e.target.checked ? '1' : '0');
+      prefSet('wp_chat_mode', b.getAttribute('data-mode'));
       relayout();
       wakeChat(true);
     });
+    sp.querySelector('[data-wp="setvideo"]').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-mode]');
+      if (!b) return;
+      prefSet('wp_video_mode', b.getAttribute('data-mode'));
+      relayout();
+    });
     // The resting (see-through) background opacity. While sliding, show the resting look so the
     // change is visible even though the chat would otherwise be solid.
-    callEl(p, 'layalpha').addEventListener('input', function (e) {
+    sp.querySelector('[data-wp="layalpha"]').addEventListener('input', function (e) {
       prefSet('wp_chat_alpha', String(Number(e.target.value) / 100));
       applyChatAlpha();
-      callEl(p, 'layalphaval').textContent = e.target.value + '%';
+      sp.querySelector('[data-wp="layalphaval"]').textContent = e.target.value + '%';
       if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
       if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
     });
-    callEl(p, 'layself').addEventListener('change', function (e) {
+    sp.querySelector('[data-wp="layself"]').addEventListener('change', function (e) {
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
       relayout();
     });
-    callEl(p, 'callqpanel').addEventListener('change', function (e) {
+    sp.querySelector('[data-wp="callqpanel"]').addEventListener('change', function (e) {
       var c = C();
       if (!c) return;
-      if (e.target === callEl(p, 'callhp')) c.setHeadphones(!!e.target.checked);
-      else c.setCaps(callSelectedCaps(p));
-    });
-    callEl(p, 'callgrid').addEventListener('click', function (e) {
-      var b = e.target && e.target.closest && e.target.closest('[data-wp="pip"]');
-      if (!b) return;
-      var v = b.parentNode.querySelector('video');
-      if (v && v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
+      if (e.target === sp.querySelector('[data-wp="callhp"]')) c.setHeadphones(!!e.target.checked);
+      else c.setCaps(callSelectedCaps());
     });
   }
-  function toggleCallVideo(p) {
+  function toggleCallVideo() {
     var next = !callCollapsed();
     try { localStorage.setItem('wp_call_video', next ? '0' : '1'); } catch (e) {}
-    if (state.callSnap) renderCall(state.callSnap);
+    relayout();
   }
   // Re-render after a settings change: renderCall when there is a snapshot (it re-applies the
   // layout first), else just the layout.
   function relayout() { if (state.callSnap) renderCall(state.callSnap); else applyLayout(); }
-  function toggleSettings(p) {
-    var m = callEl(p, 'laymenu'), open = m.style.display === 'none';
-    m.style.display = open ? '' : 'none';
-    renderSettings(p);
-    wakeChat(true);
-  }
-  // The settings menu mirrors the prefs whenever the layout is applied (in or out of a call).
-  function renderSettings(p) {
-    var m = callEl(p, 'laymenu'), btn = callEl(p, 'settings');
-    if (!m || !btn) return;
-    var open = m.style.display !== 'none';
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.classList.toggle('wp-setbtn--on', open);
-    if (!open) return;
-    var prefs = layoutPrefs(), inCall = !!(state.callSnap && state.callSnap.inCall);
-    callEl(p, 'laychatfloat').checked = prefs.chatFloat;
-    callEl(p, 'layalpharow').style.display = prefs.chatFloat ? '' : 'none';
-    var al = callEl(p, 'layalpha'), pct = String(Math.round(chatAlpha() * 100));
-    if (al.value !== pct && al.ownerDocument.activeElement !== al) al.value = pct;
-    callEl(p, 'layalphaval').textContent = al.value + '%';
-    var segs = m.querySelectorAll('[data-wp-lay]'), cur = effectiveLayout(prefs, true).layout;
-    for (var i = 0; i < segs.length; i++) segs[i].setAttribute('aria-checked', segs[i].getAttribute('data-wp-lay') === cur ? 'true' : 'false');
-    callEl(p, 'layself').checked = prefs.self;
-    // outside a call the call layout can still be chosen ahead of time, dimmed with a note
-    callEl(p, 'laycall').classList.toggle('wp-set-call--idle', !inCall);
-    callEl(p, 'laycallnote').style.display = inCall ? 'none' : '';
-  }
   // Join (or start) the call, camera on or off. A camera that is denied or busy (FaceTime,
   // Zoom) fails getUserMedia for the whole join, so that case retries with voice only.
-  // Resolves true once in the call. `note` shows failures somewhere visible (the join pill
-  // when the chat is closed); the chat always gets a line too.
+  // Resolves true once in the call; failures get a chat line.
   var MEDIA_ERRORS = { NotAllowedError: 1, NotReadableError: 1, NotFoundError: 1, OverconstrainedError: 1, AbortError: 1, SecurityError: 1 };
-  function joinCall(cam, note) {
+  function joinCall(cam) {
     var c = window.__wpCall, snap = state.callSnap;
-    var say = function (t) { callNotify(t); if (note) note(t); };
     if (!c || !snap || snap.inCall || callButtonView(snap).disabled) return Promise.resolve(false);
     var fail = function (e) {
-      say(e && e.message === 'full' ? 'The call is full.' : 'Couldn\'t join the call — the microphone permission is needed.');
+      callNotify(e && e.message === 'full' ? 'The call is full.' : 'Couldn\'t join the call — the microphone permission is needed.');
       return false;
     };
     return c.join({ cam: !!cam }).then(function () { return true; }, function (e) {
       if (!cam || !e || !MEDIA_ERRORS[e.name]) return fail(e);
-      return c.join({ cam: false }).then(function () { say('Camera unavailable — joined with voice only.'); return true; }, fail);
+      return c.join({ cam: false }).then(function () { callNotify('Camera unavailable — joined with voice only.'); return true; }, fail);
     });
   }
-  function renderCallQuality(p) {
-    var snap = state.callSnap;
-    if (!snap) return;
+  function renderCallQuality() {
+    var snap = state.callSnap, p = state.panel;
+    if (!snap || !snap.caps) return;
     fillSelect(callEl(p, 'cap-up-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.up.v);
     fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
     fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
@@ -1995,7 +2136,7 @@
     callEl(p, 'callhp').checked = !!snap.local.headphones;
   }
   var meter = null;
-  function startMicMeter(p) {
+  function startMicMeter() {
     stopMicMeter();
     var snap = state.callSnap, stream = snap && snap.local.stream;
     if (!stream || !stream.getAudioTracks().length || !window.AudioContext) return;
@@ -2003,7 +2144,7 @@
       var ac = new AudioContext(), an = ac.createAnalyser();
       an.fftSize = 512;
       ac.createMediaStreamSource(stream).connect(an);
-      var buf = new Float32Array(an.fftSize), bar = callEl(p, 'callmeter');
+      var buf = new Float32Array(an.fftSize), bar = callEl(state.panel, 'callmeter');
       meter = { ac: ac, raf: 0 };
       var step = function () {
         an.getFloatTimeDomainData(buf);
@@ -2021,58 +2162,89 @@
     meter = null;
   }
 
+  // The dock's buttons for this snapshot. Every toggle gets a real boolean:
+  // classList.toggle(name, undefined) FLIPS the class instead of setting it.
+  function renderDock(snap) {
+    var d = state.dock, p = state.panel;
+    if (!d) return;
+    var view = callButtonView(snap), inCall = !!(snap && snap.inCall);
+    var btn = callEl(p, 'callbtn');
+    btn.hidden = view.state === 'hidden' || inCall;
+    btn.dataset.state = view.state;
+    btn.textContent = view.text;
+    btn.title = view.title;
+    btn.setAttribute('aria-label', view.title || 'Call');
+    btn.disabled = !!view.disabled;
+    var vbtn = callEl(p, 'callbtncam');
+    vbtn.hidden = !(view.state === 'idle' || view.state === 'live');
+    vbtn.title = view.state === 'live' ? 'Join with camera on' : 'Start a video call';
+    vbtn.setAttribute('aria-label', vbtn.title);
+    callEl(p, 'dkcall').hidden = !inCall;
+    var chips = callEl(p, 'callchips');
+    chips.textContent = '';
+    if (inCall) {
+      var eff = currentLayout(), collapsed = callCollapsed(), anyCam = false, id;
+      for (id in snap.peers) {
+        if (!snap.peers.hasOwnProperty(id)) continue;
+        var vp = snap.peers[id];
+        if (vp.remoteCam) { anyCam = true; continue; }
+        // voice-only people (names via textContent)
+        var chip = document.createElement('span');
+        chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
+        chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
+        chips.appendChild(chip);
+      }
+      var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam'), col = callEl(p, 'callcollapse');
+      mic.textContent = snap.local.mic ? '🎙' : '🔇';
+      mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
+      mic.title = snap.local.mic ? 'Mute' : 'Unmute';
+      cam.classList.toggle('wp-cb--on', !!snap.local.cam);
+      cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
+      col.textContent = collapsed ? '⌄' : '⌃';
+      col.title = collapsed ? 'Show video' : 'Hide video';
+      col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      col.hidden = !(anyCam || snap.local.cam);
+      var chatBtn = callEl(p, 'callchat');
+      chatBtn.classList.toggle('wp-cb--on', !!eff.chat);
+      chatBtn.title = eff.chat ? 'Hide chat' : 'Show chat';
+      chatBtn.setAttribute('aria-label', chatBtn.title);
+      chatBtn.setAttribute('aria-pressed', eff.chat ? 'true' : 'false');
+    }
+    callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
+    callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
+    // the dock grows while you're in a call: keep it on screen (and its corner) as it does
+    if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
+  }
+
   function renderCall(snap) {
     state.callSnap = snap;
     var p = state.panel;
     if (!p) return;
     applyLayout();                 // moves the call area first, so everything below renders in place
-    var btn = callEl(p, 'callbtn'), view = callButtonView(snap);
-    btn.hidden = view.state === 'hidden';
-    btn.dataset.state = view.state;
-    btn.textContent = view.text;
-    btn.title = view.title;
-    btn.setAttribute('aria-label', view.title || 'Call');
-    btn.disabled = view.disabled;
-    var vbtn = callEl(p, 'callbtncam');
-    vbtn.hidden = !(view.state === 'idle' || view.state === 'live');
-    vbtn.title = view.state === 'live' ? 'Join with camera on' : 'Start a video call';
-    vbtn.setAttribute('aria-label', vbtn.title);
+    renderDock(snap);
     p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
     state.callTiles = state.callTiles || {};
-    var grid = callEl(p, 'callgrid'), chips = callEl(p, 'callchips'), self = callEl(p, 'callself');
-    var d = grid.ownerDocument, id;   // the panel may be popped out, or the area in the floater
+    state.boxes = state.boxes || {};
+    var grid = callEl(p, 'callgrid'), area = callEl(p, 'call'), id;
     if (!snap || !snap.inCall) {
-      for (id in state.callTiles) if (state.callTiles.hasOwnProperty(id)) state.callTiles[id].el.remove();
-      state.callTiles = {};
-      self.srcObject = null;
-      chips.textContent = '';
-      callEl(p, 'callqpanel').style.display = 'none';
-      callEl(p, 'call').classList.remove('wp-menu-open');
+      dropAllTiles();
+      area.classList.remove('wp-has-video');
       stopMicMeter();
       return;
     }
-    // tiles: one per peer whose camera is on (a paused or still-connecting camera shows a note)
-    var cams = [], voice = [];
-    for (id in snap.peers) if (snap.peers.hasOwnProperty(id)) (snap.peers[id].remoteCam ? cams : voice).push(id);
+    var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
+    var collapsed = callCollapsed();
+    // tiles: people whose camera is on (a paused or still-connecting camera shows a note), then you
+    var order = [];
+    for (id in snap.peers) if (snap.peers.hasOwnProperty(id) && snap.peers[id].remoteCam) order.push(id);
+    var mine = !!(snap.local.cam && snap.local.stream && prefs.self);
     for (id in state.callTiles) {
-      if (state.callTiles.hasOwnProperty(id) && cams.indexOf(id) === -1) { state.callTiles[id].el.remove(); delete state.callTiles[id]; }
+      if (state.callTiles.hasOwnProperty(id) && (id === SELF ? !mine : order.indexOf(id) === -1)) dropTile(id);
     }
-    for (var i = 0; i < cams.length; i++) {
-      var pr = snap.peers[cams[i]], t = state.callTiles[cams[i]];
-      if (!t) {
-        var el = d.createElement('div');
-        el.className = 'wp-tile';
-        var v = d.createElement('video');
-        v.muted = true; v.playsInline = true; v.autoplay = true;   // audio plays from call.js, in the tab
-        var label = d.createElement('span'); label.className = 'wp-tile-name';
-        var note = d.createElement('span'); note.className = 'wp-tile-note';
-        var pip = d.createElement('button');
-        pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
-        pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
-        el.appendChild(v); el.appendChild(label); el.appendChild(note); el.appendChild(pip);
-        grid.appendChild(el);
-        t = state.callTiles[cams[i]] = { el: el, video: v, label: label, note: note };
-      }
+    for (var i = 0; i < order.length; i++) {
+      var pr = snap.peers[order[i]], t = state.callTiles[order[i]];
+      if (!t) t = state.callTiles[order[i]] = makeTile(order[i], false);
+      t.user = pr.user || pr.name || null;
       t.label.textContent = pr.name || pr.user || 'guest';
       attachStream(t.video, pr.stream);
       t.note.textContent = pr.state !== 'connected' ? 'Connecting…'
@@ -2080,57 +2252,44 @@
       t.el.classList.toggle('wp-tile--quiet', !pr.hasVideo);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
     }
-    var eff = currentLayout(), prefs = layoutPrefs(), theater = eff.layout === 'theater';
-    // A column holding only the call (chat off, or chat floating) has nothing else to show, so
-    // "hide video" doesn't apply there.
-    var canCollapse = theater || (eff.chat && !eff.chatFloat);
-    var lay = gridLayout(cams.length), collapsed = canCollapse && callCollapsed();
-    grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
-    grid.style.gridTemplateRows = lay.scroll || !lay.rows ? '' : 'repeat(' + lay.rows + ', minmax(0, 1fr))';
-    grid.classList.toggle('wp-call-grid--scroll', lay.scroll);
-    var area = callEl(p, 'call'), showStage = cams.length > 0 && !collapsed;
-    area.classList.toggle('wp-has-video', showStage);
-    grid.style.display = showStage ? '' : 'none';
-    callEl(p, 'callstage').style.display = showStage ? '' : 'none';
-    // self view: a corner inset over the tiles, or a mini chip when there are no tiles to cover
-    var mine = snap.local.cam && snap.local.stream && prefs.self;
-    self.muted = true;
-    self.style.display = mine ? '' : 'none';
-    var home = showStage ? callEl(p, 'callstage') : chips;
-    // In the stage it goes AFTER the grid (and CSS z-indexes it) so the tiles can't cover it.
-    if (self.parentNode !== home) { if (showStage) home.appendChild(self); else home.insertBefore(self, home.firstChild); }
-    self.classList.toggle('wp-call-self--mini', !showStage);
-    attachStream(self, mine ? snap.local.stream : null);
-    // voice-only chips (names via textContent)
-    var kids = [].slice.call(chips.querySelectorAll('.wp-call-chip'));
-    for (i = 0; i < kids.length; i++) kids[i].remove();
-    for (i = 0; i < voice.length; i++) {
-      var vp = snap.peers[voice[i]], chip = d.createElement('span');
-      chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
-      chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
-      chips.appendChild(chip);
+    if (mine) {
+      var st = state.callTiles[SELF];
+      if (!st) st = state.callTiles[SELF] = makeTile(SELF, true);
+      st.label.textContent = 'You';
+      attachStream(st.video, snap.local.stream);
+      order.push(SELF);
     }
-    // controls
-    var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam'), col = callEl(p, 'callcollapse');
-    mic.textContent = snap.local.mic ? '🎙' : '🔇';
-    mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
-    mic.title = snap.local.mic ? 'Mute' : 'Unmute';
-    cam.classList.toggle('wp-cb--on', !!snap.local.cam);
-    cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
-    col.textContent = collapsed ? '⌄' : '⌃';
-    col.title = collapsed ? 'Show video' : 'Hide video';
-    col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    col.style.display = cams.length && canCollapse ? '' : 'none';
-    var chatBtn = callEl(p, 'callchat');
-    chatBtn.classList.toggle('wp-cb--on', eff.chat);
-    chatBtn.title = eff.chat ? 'Hide chat' : 'Show chat';
-    chatBtn.setAttribute('aria-label', chatBtn.title);
-    chatBtn.setAttribute('aria-pressed', eff.chat ? 'true' : 'false');
-    callEl(p, 'call').classList.toggle('wp-menu-open', callEl(p, 'callqpanel').style.display !== 'none');
+    // homes: a window each (Floating), or a section each in the column (Sidebar)
+    var rows = [], n = 0;
+    for (i = 0; i < order.length; i++) {
+      var key = order[i], tt = state.callTiles[key];
+      if (floatMode) {
+        var bx = tileBox(key, tt, i);
+        bx.el.classList.toggle('wp-box--hidden', !!(collapsed || tt.pip));
+        var fresh = tt.el.parentNode !== bx.el;
+        homeTile(tt, bx.el, bx.grip);
+        if (fresh && !tt.pip) bx.place();
+      } else {
+        dropBox(key);
+        tt.el.classList.toggle('wp-tile--pip', !!tt.pip);
+        // keep the order (people, then you) without moving tiles that are already in place
+        var before = null;
+        for (var j = i + 1; j < order.length; j++) {
+          var nt = state.callTiles[order[j]];
+          if (nt && nt.el.parentNode === grid) { before = nt.el; break; }
+        }
+        homeTile(tt, grid, before);
+        if (!tt.pip) { n++; rows.push(key === SELF ? 'minmax(0, 1fr)' : 'minmax(0, 2fr)'); }
+      }
+    }
+    // Sidebar: people get twice your share of the column
+    var lay = gridLayout(n);
+    grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
+    grid.style.gridTemplateRows = lay.cols === 1 ? rows.join(' ') : '';
+    grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
+    area.classList.toggle('wp-has-video', !floatMode && n > 0 && !collapsed);
     renderBadge();
-    callEl(p, 'callaudio').style.display = snap.audioBlocked ? '' : 'none';
-    callEl(p, 'callnote').textContent = snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
-    if (callEl(p, 'callqpanel').style.display !== 'none') renderCallQuality(p);
+    renderSettings();
   }
 
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
@@ -2391,8 +2550,9 @@
     loadEmotes();
     setInterval(tick, POLL_MS);
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
-    // The floater keeps its corner through window resizes and fullscreen (which resizes too).
-    var onView = function () { placeFloat(); applyLayout(); };   // applyLayout re-places the chat
+    // Everything floating keeps its corner through window resizes and fullscreen (which resizes
+    // too): a changed view re-places it all.
+    var onView = function () { state.viewSig = null; applyLayout(); };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
     tick();

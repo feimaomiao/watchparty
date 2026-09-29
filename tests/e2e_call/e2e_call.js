@@ -34,7 +34,7 @@ async function open(browser, user, i) {
   return p;
 }
 const btnState = p => p.$eval('[data-wp="callbtn"]', b => b.dataset.state + ' "' + b.textContent + '"');
-const tiles = p => p.$$eval('.wp-tile video', vs => vs.map(v => ({ w: v.videoWidth, t: +v.currentTime.toFixed(1) })));
+const tiles = p => p.$$eval('.wp-tile:not(.wp-tile--self) video', vs => vs.map(v => ({ w: v.videoWidth, t: +v.currentTime.toFixed(1) })));
 const peers = p => p.evaluate(() => { const s = window.__wpCall && __wpCall.snapshot(); return s ? Object.values(s.peers).map(x => x.state + (x.hasVideo ? '+v' : '')) : null; });
 let fails = [];
 const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };

@@ -466,10 +466,11 @@ console.log('overlay logic OK');
 // ---- call UI helpers (plan 2026-09-27 Tasks 8-9) ----
 {
   const { gridLayout, callButtonView } = require('./chat-overlay.js');
-  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6].map(gridLayout), [
+  // sidebar sections: up to 3 stacked in one column, then two across, scrolling past 6
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7].map(gridLayout), [
     { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
-    { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: true },
-    { cols: 2, rows: 3, scroll: true }]);
+    { cols: 1, rows: 3, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: false },
+    { cols: 2, rows: 3, scroll: false }, { cols: 2, rows: 4, scroll: true }]);
   const S = (o) => Object.assign({ inCall: false, members: [], limit: null, full: false }, o);
   const M = (n) => Array.from({ length: n }, (_, i) => ({ id: 'c' + i }));
   assert.deepStrictEqual(callButtonView(null), { state: 'hidden', text: '', title: '', disabled: true });
@@ -486,18 +487,16 @@ console.log('overlay logic OK');
 // ---- per-viewer layouts ----
 {
   const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('./chat-overlay.js');
-  // outside a call: always the classic sidebar with chat, whatever was chosen
-  // outside a call the chat can still float (the switch is global); layout/chat-off don't apply
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, false), { layout: 'sidebar', chat: true, chatFloat: true });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, false), { layout: 'sidebar', chat: true, chatFloat: false });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, true), { layout: 'theater', chat: false, chatFloat: false });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'split', chat: true }, true), { layout: 'split', chat: true, chatFloat: false });
-  // floating chat: only with chat on, in any layout
-  assert.deepStrictEqual(effectiveLayout({ layout: 'sidebar', chat: true, chatFloat: true }, true), { layout: 'sidebar', chat: true, chatFloat: true });
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, true), { layout: 'theater', chat: false, chatFloat: false });
-  // unknown / missing prefs fall back to today's behavior
-  assert.deepStrictEqual(effectiveLayout({ layout: 'bogus' }, true), { layout: 'sidebar', chat: true, chatFloat: false });
-  assert.deepStrictEqual(effectiveLayout(null, true), { layout: 'sidebar', chat: true, chatFloat: false });
+  const L = (chat, chatMode, videoMode) => ({ chat, chatMode, videoMode, chatFloat: chat && chatMode === 'float' });
+  // chat and video pick Sidebar/Floating independently
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'float', videoMode: 'sidebar', chat: true }, true), L(true, 'float', 'sidebar'));
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'sidebar', videoMode: 'float', chat: true }, true), L(true, 'sidebar', 'float'));
+  // chat off only in a call; floating needs the chat on
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'float', videoMode: 'float', chat: false }, true), L(false, 'float', 'float'));
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'float', videoMode: 'float', chat: false }, false), L(true, 'float', 'float'));
+  // unknown / missing prefs fall back to the sidebar
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'theater', videoMode: 'split' }, true), L(true, 'sidebar', 'sidebar'));
+  assert.deepStrictEqual(effectiveLayout(null, true), L(true, 'sidebar', 'sidebar'));
   // placement: fractions of the free space inside an 8 px margin
   assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 1280, 800), { left: 8, top: 8 });
   assert.deepStrictEqual(floatPlace(1, 1, 320, 200, 1280, 800), { left: 952, top: 592 });
@@ -513,6 +512,12 @@ console.log('overlay logic OK');
   const back = floatPlace(mid.fx, mid.fy, 320, 200, 1280, 800);
   assert.deepStrictEqual(back, { left: 480, top: 300 });
   assert.deepStrictEqual(floatFrac(0, 0, 1280, 800, 1280, 800), { fx: 0, fy: 0 });   // no free space
+  // x0: the area over the movie starts after a left column (330 px here)
+  assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 950, 800, 330), { left: 338, top: 8 });
+  assert.deepStrictEqual(floatPlace(1, 0, 320, 200, 950, 800, 330), { left: 952, top: 8 });
+  assert.deepStrictEqual(floatFrac(338, 8, 320, 200, 950, 800, 330), { fx: 0, fy: 0 });
+  const mid2 = floatFrac(600, 300, 320, 200, 950, 800, 330);
+  assert.deepStrictEqual(floatPlace(mid2.fx, mid2.fy, 320, 200, 950, 800, 330), { left: 600, top: 300 });
   // width: 200 px floor, 60% of the window, 960 px cap
   assert.strictEqual(floatWidth(100, 1280), 200);
   assert.strictEqual(floatWidth(5000, 1280), 768);
