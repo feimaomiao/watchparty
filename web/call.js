@@ -210,13 +210,31 @@
     caps: parseCaps(lsGet('wp_call_caps')),
     members: [], limit: null, full: false,
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
-    room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null
+    room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
+    // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
+    // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
+    vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null }
   };
 
   function track(kind) {
     if (!S.local) return null;
     var t = kind === 'audio' ? S.local.getAudioTracks() : S.local.getVideoTracks();
     return t.length ? t[0] : null;
+  }
+  // What peers receive: the voice-isolated mic while it's running, else the raw one. The ONE
+  // place that decides — attachLocal (new pairs) and voice-isolation changes (live pairs) both
+  // go through it.
+  function sendTrack(kind) {
+    if (kind === 'audio' && S.vi.state === 'on' && S.vi.track) return S.vi.track;
+    return track(kind);
+  }
+  function setAudioSend() {
+    var t = sendTrack('audio');
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      var tr = S.peers[id].tx.audio;
+      if (tr && tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); reportError('audio', e); });
+    }
   }
   function wsSend(obj) { try { if (S.send) S.send(obj); } catch (e) { log('send failed', e); } }
   function memberOf(id) {
@@ -239,7 +257,8 @@
     }
     return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full,
              audioBlocked: S.audioBlocked,
-             local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones },
+             local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones,
+                      voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err } },
              caps: JSON.parse(JSON.stringify(S.caps)), pressure: S.myPressure, peers: peers };
   }
   function emit() {
@@ -313,7 +332,7 @@
       if (!kind || tr.stopped) continue;
       if (tr.direction !== 'sendrecv') { try { tr.direction = 'sendrecv'; } catch (e) {} }
       if (!peer.tx[kind]) peer.tx[kind] = tr;
-      var t = track(kind);
+      var t = sendTrack(kind);
       if (tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
     }
   }
@@ -365,7 +384,7 @@
     };
     if (isOfferer(S.id, id)) {
       // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
-      peer.tx.audio = pc.addTransceiver(track('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+      peer.tx.audio = pc.addTransceiver(sendTrack('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
       peer.tx.video = pc.addTransceiver(track('video') || 'video', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
     } else if (announce !== false) {
       sig(peer, 'restart', null);
@@ -524,7 +543,94 @@
     reported[msg] = now;
     wsSend({ type: 'call-event', data: { ev: 'error', err: String((e && e.name) || 'Error'), detail: msg.slice(0, 200) } });
   }
-  function voiceIsoState() { return 'off'; }
+  function voiceIsoState() { return S.vi.state === 'on' ? 'on' : S.vi.state === 'failed' ? 'failed' : 'off'; }
+
+  // ---- voice isolation: the mic through RNNoise (vendored worklet + wasm, served beside us) ----
+  // RNNoise runs at 48 kHz in an AudioWorklet: raw mic -> worklet -> MediaStreamDestination,
+  // whose track replaces the sent audio. The AudioContext must be created during the user's
+  // click (join, or the setting): one created later can stay 'suspended', and a suspended
+  // context sends SILENCE while everything looks fine — so it's confirmed running, or we
+  // fall back to the raw mic and say so.
+  var VI_ID = '@sapphi-red/web-noise-suppressor/rnnoise';
+  var SIMD_PROBE = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11];
+  function viContext() {
+    if (!window.AudioContext || !window.AudioWorkletNode) return null;
+    try { return new AudioContext({ sampleRate: 48000 }); } catch (e) { return null; }
+  }
+  function whenRunning(ac, ms) {
+    if (ac.state === 'running') return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(new Error('audio context ' + ac.state)); }, ms);
+      ac.onstatechange = function () { if (ac.state === 'running') { clearTimeout(t); resolve(); } };
+      ac.resume().then(null, function () {});
+    });
+  }
+  function startVoiceIso(ac) {
+    var raw = track('audio');
+    if (!S.inCall || !raw) { if (ac) ac.close().then(null, function () {}); return; }
+    stopVoiceIso(true);
+    var gen = ++S.vi.gen;
+    if (!ac) ac = viContext();
+    if (!ac) { viFailed(null, new Error('AudioWorklet unsupported')); return; }
+    S.vi.state = 'starting'; S.vi.err = null; S.vi.ac = ac;
+    emit();
+    var base = (window.__wpBase || '').replace(/\/+$/, '');
+    var simd = false;
+    try { simd = WebAssembly.validate(new Uint8Array(SIMD_PROBE)); } catch (e) {}
+    Promise.all([
+      ac.audioWorklet.addModule(base + '/rnnoise-worklet.js'),
+      fetch(base + (simd ? '/rnnoise_simd.wasm' : '/rnnoise.wasm')).then(function (r) {
+        if (!r.ok) throw new Error('wasm ' + r.status);
+        return r.arrayBuffer();
+      })
+    ]).then(function (res) {
+      if (gen !== S.vi.gen) return;                     // turned off / restarted meanwhile
+      var node = new AudioWorkletNode(ac, VI_ID, { processorOptions: { maxChannels: 1, wasmBinary: res[1] } });
+      var src = ac.createMediaStreamSource(new MediaStream([raw]));
+      var dst = ac.createMediaStreamDestination();
+      src.connect(node); node.connect(dst);
+      S.vi.node = node; S.vi.src = src; S.vi.track = dst.stream.getAudioTracks()[0];
+      S.vi.track.enabled = S.mic;
+      return whenRunning(ac, 1500).then(function () {
+        if (gen !== S.vi.gen) return;
+        S.vi.state = 'on';
+        setAudioSend();
+        wsSend({ type: 'call-event', data: { ev: 'voiceiso-on', detail: simd ? 'simd' : 'plain' } });
+        emit();
+      });
+    }).then(null, function (e) { if (gen === S.vi.gen) viFailed(gen, e); });
+  }
+  function viFailed(gen, e) {
+    log('voice isolation', e);
+    stopVoiceIso(true);
+    S.vi.state = 'failed'; S.vi.err = String((e && (e.message || e.name)) || e);
+    setAudioSend();                                     // back to the raw mic
+    wsSend({ type: 'call-event', data: { ev: 'voiceiso-fail', err: String((e && e.name) || 'Error'), detail: S.vi.err.slice(0, 200) } });
+    emit();
+  }
+  // Release everything (worklet, nodes, the processed track, the context); the sent audio goes
+  // back to the raw mic. quiet: no state change/emit (a restart or a fall-back follows).
+  function stopVoiceIso(quiet) {
+    var v = S.vi;
+    if (v.node) { try { v.node.port.postMessage('destroy'); v.node.disconnect(); } catch (e) {} }
+    if (v.src) { try { v.src.disconnect(); } catch (e) {} }
+    var had = !!v.track;
+    if (v.track) { try { v.track.stop(); } catch (e) {} }
+    if (v.ac) { try { v.ac.close().then(null, function () {}); } catch (e) {} }
+    v.node = v.src = v.track = v.ac = null;
+    if (quiet) return;
+    v.gen++;
+    v.state = 'off';
+    if (had) setAudioSend();
+    emit();
+  }
+  function setVoiceIso(on) {
+    S.vi.want = !!on;
+    lsSet('wp_voiceiso', S.vi.want ? '1' : '0');
+    if (!S.inCall) { emit(); return; }
+    if (S.vi.want) startVoiceIso(viContext());          // created now, inside the user's click
+    else stopVoiceIso(false);
+  }
 
   // ---- roster ----
   function onRoster(members) {
@@ -580,11 +686,16 @@
   function join(opts) {
     if (S.inCall) return Promise.resolve();
     var wantCam = !!(opts && opts.cam);
+    var viAc = S.vi.want ? viContext() : null;          // inside the click (see startVoiceIso)
     var audio = { echoCancellation: !S.headphones, noiseSuppression: true, autoGainControl: true };
-    return navigator.mediaDevices.getUserMedia({ audio: audio, video: wantCam ? CAM : false }).then(function (stream) {
+    return navigator.mediaDevices.getUserMedia({ audio: audio, video: wantCam ? CAM : false }).then(null, function (e) {
+      if (viAc) viAc.close().then(null, function () {});
+      throw e;
+    }).then(function (stream) {
       S.local = stream; S.cam = wantCam; S.mic = true;
       S.id = S.forceId || newCallId(); S.forceId = null;
       S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {};
+      if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
       wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic });
@@ -595,6 +706,8 @@
 
   function teardown(tellServer) {
     for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
+    stopVoiceIso(true);
+    S.vi.gen++; S.vi.state = 'off';
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false;
@@ -606,6 +719,7 @@
     S.mic = !!on;
     var t = track('audio');
     if (t) t.enabled = S.mic;
+    if (S.vi.track) S.vi.track.enabled = S.mic;
     if (S.inCall) wsSend({ type: 'call-media', cam: S.cam, mic: S.mic });
     emit();
   }
@@ -669,6 +783,7 @@
     // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
     // and reports its own events (join outcomes) through the same pipe
     setContext: function (fn) { S.context = fn; },
+    setVoiceIso: setVoiceIso,
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio,
     _debug: { peers: function () { return S.peers; }, tick: tick, S: S,

@@ -215,3 +215,20 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     section = html.split("<h2>Calls</h2>")[1].split("<h2>Loader snippet</h2>")[0]
     assert "/calls.json" in section and "textContent" in section
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
+
+
+def test_voice_isolation_files_are_served_like_the_overlay():
+    import os
+    async def scenario():
+        runner, base, url, app = await _start()
+        loop = asyncio.get_running_loop()
+        import urllib.request
+        for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
+            r = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + name))
+            assert r.status == 200, name
+            assert r.headers.get("Access-Control-Allow-Origin") == "*", name   # addModule/fetch are cross-origin
+        body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
+        here = os.path.join(os.path.dirname(__file__), "..", "web", "rnnoise_simd.wasm")
+        assert body == open(here, "rb").read() and body[:4] == b"\0asm"
+        await runner.cleanup()
+    asyncio.run(scenario())

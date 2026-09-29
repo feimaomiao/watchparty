@@ -525,6 +525,7 @@
   }
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
   var WS_URL = deriveWsUrl(BASE);
+  window.__wpBase = BASE;          // call.js loads the voice-isolation worklet/wasm from here
   // Within 40px of the end counts as "following along": new rows keep it pinned there.
   function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 40; }
   var MAX_MSG_ROWS = 400;        // cap on .wp-msg rows kept in the DOM/rowsById
@@ -1935,6 +1936,9 @@
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
       '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+      '<div class="wp-set-sec">Microphone</div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise)</label>' +
+      '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
       '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
       '<div class="wp-call-q" data-wp="callqpanel">' +
       '<div class="wp-set-sec">Call quality</div>' +
@@ -2002,6 +2006,13 @@
     if (al.value !== pct && document.activeElement !== al) al.value = pct;
     s.querySelector('[data-wp="layalphaval"]').textContent = al.value + '%';
     s.querySelector('[data-wp="layself"]').checked = prefs.self;
+    // voice isolation: the setting, and in a call what actually happened
+    var vi = state.callSnap && state.callSnap.local && state.callSnap.local.voiceIso;
+    s.querySelector('[data-wp="setvoiceiso"]').checked = vi ? !!vi.want : prefGet('wp_voiceiso', '0') === '1';
+    var viNote = !inCall || !vi || !vi.want ? '' : vi.state === 'on' ? 'On.' : vi.state === 'starting' ? 'Starting…'
+      : vi.state === 'failed' ? 'Couldn\'t start (' + (vi.err || 'error') + ') — using your normal microphone.' : '';
+    s.querySelector('[data-wp="voiceisonote"]').textContent = viNote;
+    s.querySelector('[data-wp="voiceisonote"]').style.display = viNote ? '' : 'none';
     // call quality needs a call: shown (with the live mic meter) only while in one
     var q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
@@ -2107,6 +2118,13 @@
       sp.querySelector('[data-wp="layalphaval"]').textContent = e.target.value + '%';
       if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
       if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
+    });
+    // in the click handler on purpose: call.js creates its AudioContext right here (see there)
+    sp.querySelector('[data-wp="setvoiceiso"]').addEventListener('change', function (e) {
+      var c = C();
+      if (c && c.setVoiceIso) c.setVoiceIso(!!e.target.checked);
+      else prefSet('wp_voiceiso', e.target.checked ? '1' : '0');
+      relayout();
     });
     sp.querySelector('[data-wp="layself"]').addEventListener('change', function (e) {
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
