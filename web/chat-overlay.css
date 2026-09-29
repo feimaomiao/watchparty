@@ -633,7 +633,9 @@ body.wp-chatfloat .wp-panel {
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
   transform: none; opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity .2s ease, visibility 0s linear .2s, background .5s ease, box-shadow .5s ease, border-color .5s ease;
+  /* closing is instant: unplaceChat() drops its position as it closes, so a fade-out would
+     show it jumping back to the default spot by the chat button first */
+  transition: background .5s ease, box-shadow .5s ease, border-color .5s ease;
 }
 body.wp-chat-float .wp-panel {
   opacity: 1; visibility: visible; pointer-events: auto;

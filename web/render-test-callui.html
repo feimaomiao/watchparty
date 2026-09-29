@@ -173,14 +173,9 @@
       ck('7 ...and back', !!$('.wp-tile--self', grid));
       openSettings(false);
 
-      // ---- 8 collapse ----
-      var col = $('[data-wp="callcollapse"]');
-      col.click();
-      ck('8 hide video hides the sections', !vis(area));
-      var stored = null; try { stored = localStorage.getItem('wp_call_video'); } catch (e) {}
-      ck('8 remembered', stored === '0');
-      col.click();
-      ck('8 show video brings them back', vis(area));
+      // ---- 8 no hide-video button (removed): the sections stay up ----
+      ck('8 no hide-video button in the dock', !$('[data-wp="callcollapse"]'));
+      ck('8 sections visible', vis(area));
 
       // ---- 9 picture-in-picture: the section hides while the video is in the browser's window ----
       var t0 = $('.wp-tile:not(.wp-tile--self)', grid);
@@ -219,9 +214,6 @@
       ck('10 in PiP: the whole window hides', !vis(b0));
       pb.dispatchEvent(new Event('leavepictureinpicture'));
       ck('10 PiP closed: window back', vis(b0));
-      $('[data-wp="callcollapse"]').click();
-      ck('10 hide video hides every window', $$('.wp-vbox').every(function (b) { return !vis(b); }));
-      $('[data-wp="callcollapse"]').click();
       ck('10 dock Join stays hidden across snapshots in floating mode too', (function () {
         for (var k = 0; k < 5; k++) { emit({ pressure: 0 }); if (vis(btn)) return false; } return true; })());
       openSettings(true);

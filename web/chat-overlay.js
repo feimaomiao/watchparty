@@ -2014,7 +2014,6 @@
       '<span class="wp-dk-incall" data-wp="dkcall" hidden>' +
       '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
-      '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
       '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
@@ -2215,7 +2214,8 @@
     }
     return null;
   }
-  function callCollapsed() { try { return localStorage.getItem('wp_call_video') === '0'; } catch (e) { return false; } }
+  // (a "hide video" dock button used to set wp_call_video=0; it's gone, so drop the leftover)
+  try { localStorage.removeItem('wp_call_video'); } catch (e) {}
   function attachStream(v, stream) {
     if (v.srcObject !== stream) v.srcObject = stream || null;
     if (stream) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
@@ -2281,7 +2281,6 @@
         callNotify('Camera unavailable (permission denied or in use).');
       });
     });
-    callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(); });
     callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     var sp = state.setPanel;
@@ -2377,11 +2376,6 @@
       if (!c) return;
       c.setCaps(callSelectedCaps());
     });
-  }
-  function toggleCallVideo() {
-    var next = !callCollapsed();
-    try { localStorage.setItem('wp_call_video', next ? '0' : '1'); } catch (e) {}
-    relayout();
   }
   // The Call menu (voice only / video) opens beside the Call button: below it when the pill is
   // in the top half of the screen, above it otherwise; never together with settings.
@@ -2615,27 +2609,23 @@
     var chips = callEl(p, 'callchips'), firstMore = chips.querySelector('.wp-more');
     [].slice.call(chips.children).forEach(function (c) { if (!c.classList.contains('wp-more')) c.remove(); });
     if (inCall) {
-      var eff = currentLayout(), collapsed = callCollapsed(), anyCam = false, id;
+      var eff = currentLayout(), id;
       for (id in snap.peers) {
         if (!snap.peers.hasOwnProperty(id)) continue;
         var vp = snap.peers[id];
-        if (vp.remoteCam) { anyCam = true; continue; }
+        if (vp.remoteCam) continue;
         // voice-only people (names via textContent)
         var chip = document.createElement('span');
         chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
         chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
         chips.insertBefore(chip, firstMore);
       }
-      var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam'), col = callEl(p, 'callcollapse');
+      var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam');
       mic.textContent = snap.local.mic ? '🎙' : '🔇';
       mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
       mic.title = snap.local.mic ? 'Mute' : 'Unmute';
       cam.classList.toggle('wp-cb--on', !!snap.local.cam);
       cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
-      col.textContent = collapsed ? '⌄' : '⌃';
-      col.title = collapsed ? 'Show video' : 'Hide video';
-      col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-      col.hidden = !(anyCam || snap.local.cam);
     }
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
@@ -2662,7 +2652,7 @@
       return;
     }
     var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
-    var collapsed = callCollapsed(), now = Date.now();
+    var now = Date.now();
     // tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting
     // camera shows a note), then you. In Speaker view the large one comes first.
     var cams = [];
@@ -2719,7 +2709,6 @@
       if (floatMode) {
         sb = speakerBox();
         home = sb.inner;
-        sb.el.classList.toggle('wp-box--hidden', !!collapsed);
       }
       for (i = 0; i < order.length; i++) {
         var sk = order[i], stt = state.callTiles[sk];
@@ -2742,7 +2731,7 @@
       var key = order[i], tt = state.callTiles[key];
       if (floatMode) {
         var bx = tileBox(key, tt, i);
-        bx.el.classList.toggle('wp-box--hidden', !!(collapsed || tt.pip));
+        bx.el.classList.toggle('wp-box--hidden', !!tt.pip);
         var fresh = tt.el.parentNode !== bx.el;
         homeTile(tt, bx.el, bx.grip);
         if (fresh && !tt.pip) bx.place();
@@ -2767,7 +2756,7 @@
       grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
     } else grid.classList.remove('wp-call-grid--scroll');
     grid.style.gridTemplateRows = '';
-    area.classList.toggle('wp-has-video', !floatMode && n > 0 && !collapsed);
+    area.classList.toggle('wp-has-video', !floatMode && n > 0);
     renderMoreChips(snap);
     renderBadge();
     renderSettings();
@@ -2819,7 +2808,7 @@
   // than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
   // picture-in-picture window counts as full size, hidden video as nothing.
   // Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
-  // sent at all; a tile tucked away (collapsed) keeps the smallest live tier (1 px).
+  // sent at all; a tile tucked away (PiP / hidden) keeps the smallest live tier (1 px).
   function reportDisplaySize() {
     var C = window.__wpCall, snap = state.callSnap;
     if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
@@ -2839,7 +2828,7 @@
       if (!state.callTiles.hasOwnProperty(k) || k === SELF) continue;
       var t = state.callTiles[k];
       if (t.pip) { max = Infinity; break; }
-      if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (collapsed / display:none)
+      if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (display:none)
       max = Math.max(max, t.el.getBoundingClientRect().height * dpr);
     }
     C.setDisplayHeight(max);
