@@ -625,13 +625,16 @@ assert.deepStrictEqual(pickAccent([purple, blue]), blue);     // tie → more co
 // base: first candidate, only when dark
 assert.deepStrictEqual(pickBase([[17, 14, 30], [16, 16, 16]]), [17, 14, 30]);
 assert.strictEqual(pickBase([[242, 242, 242]]), null);          // light theme keeps the dark panel
-assert.strictEqual(pickBase([]), null);
+assert.strictEqual(pickBase([]), undefined);                  // nothing opaque: keep the current one
 // lift: a too-dark accent is mixed toward white until it reads as text
 const dim = [60, 20, 140], base = [16, 16, 20];
 assert.ok(contrast(dim, base) < 4.5 && contrast(liftAccent(dim, base), base) >= 4.5);
 assert.deepStrictEqual(liftAccent(blue, base), blue);
 // themeVars: nothing sampled → every property falls back to the stylesheet
-assert.deepStrictEqual(themeVars([], [], base), { '--wp-base-rgb': null, '--wp-accent-rgb': null, '--wp-on-accent': null });
+assert.deepStrictEqual(themeVars([], [], base), { '--wp-base-rgb': undefined, '--wp-accent-rgb': null, '--wp-on-accent': null });
+assert.strictEqual(themeVars([], [[242, 242, 242]], base)['--wp-base-rgb'], null);   // light → default
+// see-through page: the base in effect is kept and the on-accent ink is judged against it
+assert.strictEqual(themeVars([purple], [], base, [17, 14, 30])['--wp-on-accent'], 'rgb(17, 14, 30)');
 const tv = themeVars([purple, purple], [[17, 14, 30]], base);
 assert.strictEqual(tv['--wp-accent-rgb'], '133, 100, 255');
 assert.strictEqual(tv['--wp-base-rgb'], '17, 14, 30');

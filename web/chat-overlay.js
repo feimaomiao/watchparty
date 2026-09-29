@@ -587,11 +587,13 @@
   }
   // The overlay is a dark panel over video with light text, so only a dark page colour is
   // adopted as its base; a light theme keeps the overlay's own dark base (accent still adopted).
+  // null = light (use the default); undefined = nothing opaque to judge by (keep what we have —
+  // e.g. the page is see-through for video).
   function pickBase(colors) {
     for (var i = 0; i < (colors || []).length; i++) {
       if (colors[i]) return relLum(colors[i]) <= 0.08 ? colors[i] : null;
     }
-    return null;
+    return undefined;
   }
   // Mixes the accent toward white until it reads as text on the base (links, mentions): ≥ 4.5:1.
   function liftAccent(c, base) {
@@ -601,11 +603,12 @@
     }
     return out;
   }
-  // The theme colours as the overlay's CSS custom properties; null = keep the stylesheet default.
-  function themeVars(accentCandidates, baseCandidates, defaultBase) {
+  // The theme colours as the overlay's CSS custom properties; null = the stylesheet default,
+  // undefined = leave as is. currentBase: the base in effect now (to keep when undefined).
+  function themeVars(accentCandidates, baseCandidates, defaultBase, currentBase) {
     var base = pickBase(baseCandidates), accent = pickAccent(accentCandidates);
-    var b = base || defaultBase;
-    var vars = { '--wp-base-rgb': base ? base.join(', ') : null, '--wp-accent-rgb': null, '--wp-on-accent': null };
+    var b = base || (base === undefined && currentBase) || defaultBase;
+    var vars = { '--wp-base-rgb': base ? base.join(', ') : base, '--wp-accent-rgb': null, '--wp-on-accent': null };
     if (accent) {
       accent = liftAccent(accent, b);
       vars['--wp-accent-rgb'] = accent.join(', ');
@@ -3211,6 +3214,7 @@
   // which ones they touch (Finimalism leaves .button-submit alone, ElegantFin dims .button-link,
   // JellySkin paints gradients), so pickAccent takes the value most of them agree on.
   var THEME_SAMPLE_HTML =
+    '<div class="backgroundContainer"></div>' +   // the page colour, whatever page is showing
     '<div class="selectionCommandsPanel"></div>' +
     '<button class="button-link" type="button">x</button>' +
     '<button class="raised button-submit emby-button" type="button">x</button>' +
@@ -3237,8 +3241,13 @@
     host.style.cssText = 'position:absolute;left:-10000px;top:0;width:300px;visibility:hidden;pointer-events:none';
     host.innerHTML = THEME_SAMPLE_HTML;   // static markup, no data
     document.body.appendChild(host);
-    var accents = [];
+    var accents = [], bases = [];
     try {
+      // The theme's page colour from a plain copy of the page background (the live one is see-through
+      // on pages with a backdrop image), then the live document as a fallback.
+      [host.querySelector('.backgroundContainer'), document.body, document.documentElement].forEach(function (el) {
+        bases.push(parseRgb(getComputedStyle(el).backgroundColor));
+      });
       THEME_SAMPLE_PROPS.forEach(function (p) {
         var el = host.querySelector(p[0]);
         if (!el) return;
@@ -3246,13 +3255,8 @@
         accents.push(p[1] === 'backgroundImage' ? firstRgb(v) : parseRgb(v));
       });
     } finally { host.parentNode.removeChild(host); }
-    // The page colour: the first of these the theme paints opaquely.
-    var bases = [];
-    [document.querySelector('.backgroundContainer:not(.withBackdrop)'), document.querySelector('.skinBody'),
-     document.body, document.documentElement].forEach(function (el) {
-      if (el) bases.push(parseRgb(getComputedStyle(el).backgroundColor));
-    });
-    return themeVars(accents, bases.filter(Boolean), DEFAULT_BASE);
+    var cur = parseRgb('rgb(' + document.documentElement.style.getPropertyValue('--wp-base-rgb') + ')');
+    return themeVars(accents, bases.filter(Boolean), DEFAULT_BASE, cur);
   }
   var themeKey = '';
   function applyHostTheme() {
@@ -3264,7 +3268,8 @@
     themeKey = key;
     var st = document.documentElement.style;
     Object.keys(vars).forEach(function (k) {
-      if (vars[k] == null) st.removeProperty(k); else st.setProperty(k, vars[k]);
+      if (vars[k] === undefined) return;
+      if (vars[k] === null) st.removeProperty(k); else st.setProperty(k, vars[k]);
     });
   }
   // Themes arrive late and change live: the built-in theme <link> is swapped at login and on a
