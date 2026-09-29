@@ -228,6 +228,10 @@
             ck('16 after a pill join the panel opens (sidebar shows cameras in it)', T.state.open === true);
             emit({ inCall: true, id: 'me', peers: peers(1), members: mem(1) });
             ck('16 pill hidden once in the call', getComputedStyle(pill).display === 'none');
+            // call.js re-emits all the time in a call; each one must leave it hidden (it used to FLIP:
+            // classList.toggle(c, undefined) toggles instead of removing)
+            emit({ pressure: 0 }); emit({ pressure: 0 }); emit({ pressure: 0 });
+            ck('16 pill stays hidden across repeated in-call snapshots', getComputedStyle(pill).display === 'none');
             emit({ inCall: false, peers: {}, members: mem(2) });
             $('[data-wp="close"]', p).click();
             ck('16 pill back when live again and chat closed', getComputedStyle(pill).display !== 'none');
@@ -241,6 +245,19 @@
               document.removeEventListener(t, h);
               ck('16 ' + t + ' on the pill never reaches the page (Jellyfin shortcuts)', !seen);
             });
+            // Theater: the chat stays closed after joining, so the chat button (and the pill's
+            // slot) stays on screen; repeated in-call snapshots must keep the pill hidden
+            localStorage.setItem('wp_layout', 'theater');
+            emit({ inCall: false, peers: {}, members: mem(2) });
+            if (T.state.open) $('[data-wp="close"]', p).click();
+            ck('17 theater: pill shown while live, chat closed', getComputedStyle(pill).display !== 'none');
+            emit({ inCall: true, id: 'me', peers: peers(1), members: mem(2) });
+            ck('17 theater: chat button still up after joining', getComputedStyle(T.state.btn).display !== 'none');
+            var flips = [];
+            for (var k = 0; k < 5; k++) { emit({ pressure: 0 }); flips.push(getComputedStyle(pill).display); }
+            ck('17 theater: pill stays hidden across in-call snapshots', flips.every(function (x) { return x === 'none'; }), flips.join(','));
+            emit({ inCall: false, peers: {}, members: mem(2) });
+            localStorage.removeItem('wp_layout');
             // leaving the SyncPlay group removes the pill with the chat button
             window.ApiClient.getJSON = function () { return Promise.resolve([]); };
             setTimeout(function () {

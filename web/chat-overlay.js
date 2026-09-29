@@ -1805,8 +1805,9 @@
     if (!d) return;
     var snap = state.callSnap, view = callButtonView(snap);
     var btnShown = !!(state.btn && getComputedStyle(state.btn).display !== 'none');
-    var noting = state.pillNote && Date.now() < state.pillNoteUntil;
-    var show = btnShown && ((view.state === 'live' && !(snap && snap.inCall)) || noting);
+    // real booleans: classList.toggle(name, undefined) FLIPS the class instead of removing it
+    var noting = !!(state.pillNote && Date.now() < state.pillNoteUntil);
+    var show = !!(btnShown && ((view.state === 'live' && !(snap && snap.inCall)) || noting));
     d.classList.toggle('wp-joinpill--on', show);
     if (!show) return;
     var n = (snap && snap.members || []).length;
