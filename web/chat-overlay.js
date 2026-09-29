@@ -1516,7 +1516,7 @@
       state.newInPanel++;
       showNewbar(state.panel);
     }
-    if (!chatVisible()) { state.unread++; renderBadge(); }
+    if (!chatVisible()) { state.unread++; renderBadge(); if (!replay) wakeDock(); }
     else wakeChat(true);
   }
 
@@ -2041,6 +2041,7 @@
     state.dock = d;
     ensureSettings();
     wireDock();
+    wireDockHide(d);
     renderDock(state.callSnap);
     placeDock();
     return d;
@@ -2054,6 +2055,64 @@
     var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
+  }
+  // The dock keeps out of the movie: gone DOCK_IDLE_MS after the mouse stops, back as a small
+  // pill (the chat icon alone) when it moves or a message arrives, the full dock on hover.
+  // Held full while it's in use (settings / Call menu open, keyboard focus in it, dragging, or the
+  // browser wants a click to enable call audio). placeDock places by fraction, so the small
+  // pill always sits inside the full dock's box: expanding never pulls it from under the mouse.
+  var DOCK_IDLE_MS = 3000;
+  function dockBusy() {
+    var d = state.dock, s = state.setPanel, m = d && d.querySelector('[data-wp="callmenu"]');
+    // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
+    var f = d && d.contains(document.activeElement) && document.activeElement;
+    try { f = f && f.matches(':focus-visible'); } catch (e) {}
+    return !!(d && (d.classList.contains('wp-box--drag') || f ||
+      (s && s.style.display !== 'none') || (m && !m.hidden) || (state.callSnap && state.callSnap.audioBlocked)));
+  }
+  function renderDockLook() {
+    var d = state.dock;
+    if (!d) return;
+    var look = dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
+    if (look !== 'gone' && !state.dockAwake) wakeDock();     // busy: count down again once it's done
+    d.classList.toggle('wp-dock--mini', look === 'mini');
+    d.classList.toggle('wp-dock--gone', look === 'gone');
+    if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
+  }
+  function wakeDock() {
+    var now = Date.now();
+    if (state.dockAwake && now - (state.dockWokeAt || 0) < 250) return;   // mousemove fires a lot
+    state.dockWokeAt = now;
+    if (state.dockIdleTimer) clearTimeout(state.dockIdleTimer);
+    state.dockIdleTimer = setTimeout(function () {
+      state.dockIdleTimer = null;
+      state.dockAwake = state.dockTouchFull = false;
+      renderDockLook();
+    }, DOCK_IDLE_MS);
+    if (!state.dockAwake) { state.dockAwake = true; renderDockLook(); }
+  }
+  function wireDockHide(d) {
+    d.addEventListener('mouseenter', function () { state.dockHover = true; renderDockLook(); });
+    d.addEventListener('mouseleave', function () { state.dockHover = false; wakeDock(); renderDockLook(); });
+    d.addEventListener('focusout', function () { setTimeout(renderDockLook, 0); });
+    // no hover on touch: the first tap on the small pill opens the full dock, nothing else
+    d.addEventListener('pointerdown', function (e) {
+      if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || !d.classList.contains('wp-dock--mini')) return;
+      e.preventDefault(); e.stopPropagation();
+      state.dockTouchFull = state.dockEatClick = true;
+      wakeDock(); renderDockLook();
+    }, true);
+    d.addEventListener('click', function (e) {
+      if (state.dockEatClick) { state.dockEatClick = false; e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    if (!state.dockWakeWired) {                        // once per page: the dock may be rebuilt
+      state.dockWakeWired = true;
+      ['mousemove', 'pointerdown', 'touchstart', 'wheel'].forEach(function (t) {
+        document.addEventListener(t, function () { wakeDock(); }, { capture: true, passive: true });
+      });
+    }
+    state.dockAwake = false;
+    wakeDock();
   }
 
   // ---- settings panel (⚙ in the dock): every setting in one place ----
@@ -2149,6 +2208,7 @@
     s.style.display = open ? '' : 'none';
     if (open) { refreshDevices(); renderSettings(); placeSettings(); }
     else { stopMicTest(); stopMicMeter(); renderSettings(); }
+    renderDockLook();
   }
   // Mirrors the prefs into the panel whenever the layout is applied (in or out of a call).
   function renderSettings() {
@@ -2629,6 +2689,7 @@
     }
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
+    renderDockLook();   // "Enable call audio" holds it open
     // the dock grows while you're in a call: keep it on screen (and its corner) as it does
     if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
   }

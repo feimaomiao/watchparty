@@ -549,6 +549,14 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .wp-dock.wp-box--drag { cursor: grabbing; }
+/* auto-hide (renderDockLook): small pill = the chat icon alone; gone = faded out, unclickable */
+.wp-dock.wp-dock--mini { padding: 3px; gap: 0; }
+.wp-dock.wp-dock--mini > :not(.wp-btn) { display: none !important; }
+.wp-dock.wp-dock--mini .wp-btn { height: 24px; padding: 0 7px; }
+.wp-dock.wp-dock--mini .wp-btn .material-icons { font-size: 15px; }
+.wp-dock.wp-dock--mini .wp-btn-label { display: none; }
+.wp-dock.wp-dock--gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; }
+@media (prefers-reduced-motion: reduce) { .wp-dock.wp-dock--gone { transition: none; } }
 .wp-dk-grip { color: var(--wp-faint); font-size: 11px; letter-spacing: -2px; padding: 0 3px 0 2px; }
 .wp-dk-incall { display: inline-flex; align-items: center; gap: 4px; }
 .wp-dock .wp-callbtn { margin-left: 0; font-size: 12px; padding: 5px 10px; }

@@ -90,6 +90,7 @@
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel;
       T.state.btn.click();                                   // open the chat (docked sidebar)
       var dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'), area = $('[data-wp="call"]', p);
+      if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise)
       ck('0 dock on <body> with settings', !!dock && dock.parentNode === document.body && !!$('[data-wp="settings"]', dock));
       ck('0 Join lives in the dock, not the chat header', !!btn && dock.contains(btn) && !$('.wp-head [data-wp="callbtn"]'));
       ck('0 call area between header and messages', !!area && area.nextElementSibling === $('[data-wp="msgs"]', p));
