@@ -1936,10 +1936,11 @@
       '<div class="wp-lay-seg" role="radiogroup" aria-label="Video layout" data-wp="setvideo">' +
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
       '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
-      '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
       '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+      '<div class="wp-set-row"><span class="wp-set-lbl">Camera</span>' +
+      '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select></div>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
       '<div class="wp-set-sec">Microphone</div>' +
       '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>' +
       '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +

@@ -672,3 +672,4 @@ body.wp-chat-float .upNextContainer {
 .wp-person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-person input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }
+.wp-set-lbl { flex: 0 0 auto; color: var(--wp-dim); }
