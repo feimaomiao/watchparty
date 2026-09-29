@@ -15,7 +15,9 @@ if [ "${1:-}" != "--no-browser" ]; then
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
   # render-test-playback.html replays ~10 s of <video> events in compressed virtual time.
   for t in web/render-*.html; do
-    title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget=15000 \
+    # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
+    budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
+    title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \
       --dump-dom "$t" 2>/dev/null | grep -oE "<title>[A-Z_]+</title>" | head -1)
     case "$title" in *_OK*) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
   done

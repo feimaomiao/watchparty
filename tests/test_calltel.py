@@ -232,3 +232,30 @@ def test_voice_isolation_files_are_served_like_the_overlay():
         assert body == open(here, "rb").read() and body[:4] == b"\0asm"
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkeypatch):
+    """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
+    client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
+    import gzip, os, shutil, urllib.request
+    import watchparty_server as wps
+    src = os.path.join(os.path.dirname(__file__), "..", "web", "call.js")
+    shutil.copy(src, tmp_path / "call.js")
+    raw = open(src, "rb").read()
+    (tmp_path / "call.js.gz").write_bytes(gzip.compress(raw, 9))
+    monkeypatch.setattr(wps, "WEB_DIR", str(tmp_path))
+    async def scenario():
+        runner, base, url, app = await _start()
+        loop = asyncio.get_running_loop()
+        def get(enc):
+            req = urllib.request.Request(base + "/call.js", headers={"Accept-Encoding": enc} if enc else {})
+            r = urllib.request.urlopen(req)
+            return r.headers, r.read()
+        h, body = await loop.run_in_executor(None, lambda: get("gzip, deflate"))
+        assert h.get("Content-Encoding") == "gzip" and len(body) < len(raw) / 2
+        assert gzip.decompress(body) == raw
+        assert h.get("Access-Control-Allow-Origin") == "*" and "javascript" in h.get("Content-Type", "")
+        h2, body2 = await loop.run_in_executor(None, lambda: get(None))
+        assert h2.get("Content-Encoding") in (None, "identity") and body2 == raw
+        await runner.cleanup()
+    asyncio.run(scenario())

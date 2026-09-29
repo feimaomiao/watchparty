@@ -4,6 +4,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY config.py emotes.py profiles.py calltel.py watchparty_server.py ./
 COPY web ./web
+# Pre-compressed copies of what the Jellyfin page loads: aiohttp's FileResponse serves the .gz
+# sibling to any browser that accepts gzip (~70% smaller: chat-overlay.js 140 KB -> 40 KB).
+# Built here, so they can never go stale against the originals.
+RUN cd web && gzip -k -9 -n chat-overlay.js chat-overlay.css stall-telemetry.js dash-live.js abr-lite.js \
+      call.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm
 ENV WATCHPARTY_HOST=0.0.0.0 \
     WATCHPARTY_PORT=8770 \
     WATCHPARTY_CONFIG=/config/config.json \

@@ -565,6 +565,30 @@
       return a.getJSON(a.getUrl('SyncPlay/List')).catch(function () { return []; });
     } catch (e) { return Promise.resolve([]); }
   }
+  // What's playing, for the episode label on a sent message. From the local player
+  // (window.__jfPM, the patched jellyfin-web's playbackManager): no network at all. Only
+  // without it do we ask the server — and then at most once a minute: a PLAYING session in
+  // /Sessions is ~670 KB (full media sources, chapters, queue; measured 2026-09-28), which the
+  // old every-4-s poll pulled continuously (~275 kbps per viewer, all party long).
+  var NOW_PLAYING_API_MS = 60000;
+  function localNowPlaying() {
+    var pm = window.__jfPM;
+    if (!pm) return null;
+    try {
+      var it = pm.currentItem(pm.getCurrentPlayer());
+      if (!it) return null;
+      return { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
+    } catch (e) { return null; }
+  }
+  function refreshNowPlaying() {
+    var np = localNowPlaying();
+    if (np || window.__jfPM) { if (np) state.nowPlaying = np; return; }
+    var now = Date.now();
+    if (state.nowPlayingAt && now - state.nowPlayingAt < NOW_PLAYING_API_MS) return;
+    state.nowPlayingAt = now;
+    // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the label
+    fetchNowPlaying().then(function (x) { if (x) state.nowPlaying = x; });
+  }
   function fetchNowPlaying() {
     var a = api();
     if (!a || !a.getSessions || !a.deviceId) return Promise.resolve(null);
@@ -783,7 +807,7 @@
     }
     if (state.ws && state.ws.readyState === 1) {
       var payload = { type: 'msg', text: text,
-        pos: currentVideoPos(), item: formatEpisode(state.nowPlaying) || currentMediaTitle() };
+        pos: currentVideoPos(), item: formatEpisode(localNowPlaying() || state.nowPlaying) || currentMediaTitle() };
       if (state.replyTo) payload.replyTo = state.replyTo.id;
       state.ws.send(JSON.stringify(payload));
       cancelReply();
@@ -1699,6 +1723,7 @@
       dragBox(e, el, { resize: resize, left: el.classList.contains('wp-box--grip-left'), width: floatWidth }, function (q) {
         savePos(prefKey, el, Math.round(q.width));
         box.place();
+        if (resize) reportDisplaySize();          // a bigger window may want a sharper picture
       });
     });
     box.place = function () {
@@ -2538,6 +2563,23 @@
     area.classList.toggle('wp-has-video', !floatMode && n > 0 && !collapsed);
     renderBadge();
     renderSettings();
+    reportDisplaySize();
+  }
+  // Tell call.js how big the other people's pictures really are on screen, so they send no more
+  // than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
+  // picture-in-picture window counts as full size, hidden video as nothing.
+  function reportDisplaySize() {
+    var C = window.__wpCall, snap = state.callSnap;
+    if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
+    var max = 0, dpr = window.devicePixelRatio || 1;
+    for (var k in state.callTiles) {
+      if (!state.callTiles.hasOwnProperty(k) || k === SELF) continue;
+      var t = state.callTiles[k];
+      if (t.pip) { max = Infinity; break; }
+      if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (collapsed / display:none)
+      max = Math.max(max, t.el.getBoundingClientRect().height * dpr);
+    }
+    C.setDisplayHeight(max);
   }
 
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
@@ -2654,6 +2696,12 @@
 
   // ---- main poll loop ----
   function tick() {
+    // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
+    // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
+    if (document.hidden && !(state.callSnap && state.callSnap.inCall)) {
+      state.hiddenTicks = (state.hiddenTicks || 0) + 1;
+      if (state.hiddenTicks % 4 !== 1) return;
+    } else state.hiddenTicks = 0;
     ensureDashLive();   // no-op off the dashboard route or once loaded
     currentUser().then(function (name) {
       state.user = name;
@@ -2663,8 +2711,7 @@
           buildPanel();
           ensureButton();
           callBridge();      // subscribes the call UI once call.js has loaded
-          // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the tooltip
-          fetchNowPlaying().then(function (np) { if (np) state.nowPlaying = np; });
+          refreshNowPlaying();
           if (gid !== state.groupId) {
             if (state.groupId) callLeave();
             disconnect();
@@ -2805,10 +2852,11 @@
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });   // back in front: check now
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
-    var onView = function () { state.viewSig = null; applyLayout(); };
+    var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
     tick();

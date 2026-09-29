@@ -47,6 +47,18 @@
   function effectiveCap(myUp, peerDown, adapt) {
     return { v: Math.min(myUp.v, peerDown.v, adapt.v), a: Math.min(myUp.a, peerDown.a, adapt.a) };
   }
+  // The smallest video tier that fills the biggest picture actually on screen (height in DEVICE
+  // pixels = CSS px x devicePixelRatio), by what each tier really DELIVERS — measured 2026-09-28
+  // from a 1280x720 camera, 20 s steady state: 'low' (150 kbps cap) settles at ~180 lines (the
+  // encoder shrinks the picture to keep its frame rate), 'med' ramps to 540, 'high' gives 720.
+  // So a 330 px sidebar tile (~181 px tall) gets 'low' on a regular screen and 'med' on Retina
+  // (362 device px) — never 720p, which is what every call used to send.
+  var DELIVERS = [0, 200, 600];                              // per tier index: lines it really gives
+  function tierForDisplay(devicePx) {
+    if (!(devicePx > 0)) return 1;                           // nothing shown: the smallest live tier
+    for (var i = 1; i < DELIVERS.length; i++) if (DELIVERS[i] >= devicePx) return i;
+    return MAX.v;
+  }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -179,7 +191,7 @@
   }
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, tierIndex: tierIndex, encodingFor: encodingFor,
-                  collectStats: collectStats, statsDelta: statsDelta,
+                  collectStats: collectStats, statsDelta: statsDelta, tierForDisplay: tierForDisplay,
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
@@ -217,6 +229,7 @@
     vol: parseVol(lsGet('wp_call_vol')),
     caps: parseCaps(lsGet('wp_call_caps')),
     headphones: false,
+    displayV: MAX.v,             // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [], limit: null, full: false,
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
@@ -369,7 +382,7 @@
     // negotiated, fixed id: both sides have it with no glare and no extra round trip
     peer.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
     peer.ctl.onopen = function () {
-      ctlSend(peer, { t: 'caps', down: capsIdx(S.caps).down });
+      ctlSend(peer, { t: 'caps', down: downCaps() });
       ctlSend(peer, { t: 'pressure', p: S.myPressure });
       emit();
     };
@@ -942,11 +955,28 @@
     });
   }
 
+  // What I ask peers to send me: my receive setting, lowered to what the screen can show.
+  function downCaps() {
+    var d = capsIdx(S.caps).down;
+    return { v: Math.min(d.v, S.displayV), a: d.a };
+  }
+  function sendDownCaps() {
+    var down = downCaps();
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'caps', down: down });
+  }
+  // The overlay reports the biggest remote picture's height in device pixels (Infinity for a
+  // picture-in-picture window, 0 when no video is showing); only a tier change is sent.
+  function setDisplayHeight(devicePx) {
+    var v = devicePx === Infinity ? MAX.v : tierForDisplay(devicePx);
+    if (v === S.displayV) return;
+    S.displayV = v;
+    sendDownCaps();
+  }
+
   function setCaps(caps) {
     S.caps = parseCaps(JSON.stringify(caps));
     lsSet('wp_call_caps', JSON.stringify(S.caps));
-    var down = capsIdx(S.caps).down;
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'caps', down: down }); }
+    sendDownCaps();
     tick();
     emit();
   }
@@ -970,7 +1000,7 @@
     setContext: function (fn) { S.context = fn; },
     setVoiceIso: setVoiceIso,
     listDevices: listDevices, setDevice: setDevice, setMicProcessing: setMicProcessing,
-    setPeerVolume: setPeerVolume, testSpeaker: testSpeaker,
+    setPeerVolume: setPeerVolume, testSpeaker: testSpeaker, setDisplayHeight: setDisplayHeight,
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio,

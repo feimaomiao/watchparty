@@ -132,5 +132,14 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
   eq('delta: first report without a previous sample', c.statsDelta(null, c1, 30000).inKbps, 320);
 }
 
+// ---- receive resolution from the displayed size (by what each tier really delivers) ----
+eq('display tier: nothing shown -> smallest live tier', [0, -1, NaN, undefined].map(c.tierForDisplay), [1, 1, 1, 1]);
+eq('display tier: sidebar tile 181 px (1x) -> low (~180 lines)', c.tierForDisplay(181), 1);
+eq('display tier: 200 device px -> low', c.tierForDisplay(200), 1);
+eq('display tier: same tile on Retina (362 device px) -> med (540)', c.tierForDisplay(362), 2);
+eq('display tier: big floating window 486 px (1x) -> med', c.tierForDisplay(486), 2);
+eq('display tier: 600 device px -> med', c.tierForDisplay(600), 2);
+eq('display tier: 601+ device px -> high (720)', [601, 972, 5000].map(c.tierForDisplay), [3, 3, 3]);
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');
