@@ -1861,6 +1861,7 @@
   function removeButton() {
     if (state.btn && state.btn.parentNode) state.btn.parentNode.removeChild(state.btn);
     state.btn = null;
+    stopMicTest();
     ['dock', 'setPanel'].forEach(function (k) {
       if (state[k] && state[k].parentNode) state[k].parentNode.removeChild(state[k]);
       state[k] = null;
@@ -1936,16 +1937,30 @@
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
       '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+      '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
+      '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
       '<div class="wp-set-sec">Microphone</div>' +
+      '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>' +
+      '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +
+      '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></div>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="micnote"></div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation (turn off with headphones)</label>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise)</label>' +
       '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
-      '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
+      '<div data-wp="spksec"><div class="wp-set-sec">Speaker</div>' +
+      '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
+      '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
+      '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
+      '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
+      '<div class="wp-set-note" data-wp="devnote"></div>' +
       '<div class="wp-call-q" data-wp="callqpanel">' +
       '<div class="wp-set-sec">Call quality</div>' +
       '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
-      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
-      '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>';
+      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div></div>';
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleSettings(false); });
     document.body.appendChild(s);
@@ -1984,7 +1999,8 @@
     if (!s) return;
     var open = typeof force === 'boolean' ? force : s.style.display === 'none';
     s.style.display = open ? '' : 'none';
-    if (open) { renderSettings(); placeSettings(); } else { stopMicMeter(); renderSettings(); }
+    if (open) { refreshDevices(); renderSettings(); placeSettings(); }
+    else { stopMicTest(); stopMicMeter(); renderSettings(); }
   }
   // Mirrors the prefs into the panel whenever the layout is applied (in or out of a call).
   function renderSettings() {
@@ -2016,7 +2032,14 @@
     // call quality needs a call: shown (with the live mic meter) only while in one
     var q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
-    if (inCall) { renderCallQuality(); if (!meter) startMicMeter(); } else stopMicMeter();
+    if (inCall) renderCallQuality();
+    renderDevices(s, inCall);
+    renderPeople(s, inCall);
+    // the level meter: your live call mic, or the pre-join test stream
+    var snapL = state.callSnap && state.callSnap.local;
+    var live = inCall && snapL && snapL.stream ? snapL.stream.getAudioTracks()[0] : state.micTest ? state.micTest.getAudioTracks()[0] : null;
+    if (live && (!meter || meter.track !== live)) startMicMeter(live);
+    else if (!live && meter) stopMicMeter();
     // rows come and go (slider, call quality): re-place so it never grows over the dock
     if (s.offsetHeight !== state.setH) { state.setH = s.offsetHeight; placeSettings(); }
   }
@@ -2130,11 +2153,49 @@
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
       relayout();
     });
+    ['mic', 'cam', 'spk'].forEach(function (kind) {
+      sp.querySelector('[data-wp="dev' + kind + '"]').addEventListener('change', function (e) {
+        var c = C(), v = e.target.value;
+        if (c && c.setDevice) c.setDevice(kind, v).then(null, function () {});
+        else prefSet('wp_dev_' + kind, v);
+        if (kind === 'mic' && state.micTest) startMicTest();               // test the newly chosen mic
+        relayout();
+      });
+    });
+    ['ns', 'ec', 'agc'].forEach(function (k) {
+      sp.querySelector('[data-wp="proc' + k + '"]').addEventListener('change', function (e) {
+        var c = C(), o = {};
+        o[k] = !!e.target.checked;
+        if (c && c.setMicProcessing) c.setMicProcessing(o);
+        else prefSet('wp_mic_' + k, o[k] ? '1' : '0');
+        if (state.micTest) startMicTest();
+        relayout();
+      });
+    });
+    sp.querySelector('[data-wp="mictest"]').addEventListener('click', function () {
+      if (state.micTest) { stopMicTest(); renderSettings(); } else startMicTest();
+    });
+    sp.querySelector('[data-wp="spktest"]').addEventListener('click', function () {
+      var c = C();
+      if (c && c.testSpeaker) c.testSpeaker();
+    });
+    var people = sp.querySelector('[data-wp="people"]');
+    people.addEventListener('input', function (e) {
+      var row = e.target.closest && e.target.closest('.wp-person'), c = C();
+      if (row && c && c.setPeerVolume) c.setPeerVolume(row.getAttribute('data-user'), Number(e.target.value) / 100);
+    });
+    people.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('.wp-person-mute'), c = C();
+      if (!b || !c || !c.setPeerVolume) return;
+      c.setPeerVolume(b.parentNode.getAttribute('data-user'), null, b.getAttribute('aria-pressed') !== 'true');
+    });
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', function () { if (state.setPanel && state.setPanel.style.display !== 'none') refreshDevices(); });
+    }
     sp.querySelector('[data-wp="callqpanel"]').addEventListener('change', function (e) {
       var c = C();
       if (!c) return;
-      if (e.target === sp.querySelector('[data-wp="callhp"]')) c.setHeadphones(!!e.target.checked);
-      else c.setCaps(callSelectedCaps());
+      c.setCaps(callSelectedCaps());
     });
   }
   function toggleCallVideo() {
@@ -2152,6 +2213,7 @@
   function joinCall(cam) {
     var c = window.__wpCall, snap = state.callSnap;
     if (!c || !snap || snap.inCall || callButtonView(snap).disabled) return Promise.resolve(false);
+    stopMicTest();                                     // never hold the mic twice (some USB mics refuse)
     var method = cam ? 'video' : 'voice';
     var tell = function (ev, e) {
       if (c.reportEvent) c.reportEvent({ ev: ev, method: method, err: e ? String(e.name || e.message || e) : undefined });
@@ -2177,19 +2239,19 @@
     fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
     fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
     fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, null, snap.caps.down.a);
-    callEl(p, 'callhp').checked = !!snap.local.headphones;
   }
   var meter = null;
-  function startMicMeter() {
+  // Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
+  // that track changes (a device or processing switch swaps it).
+  function startMicMeter(t) {
     stopMicMeter();
-    var snap = state.callSnap, stream = snap && snap.local.stream;
-    if (!stream || !stream.getAudioTracks().length || !window.AudioContext) return;
+    if (!t || !window.AudioContext) return;
     try {
       var ac = new AudioContext(), an = ac.createAnalyser();
       an.fftSize = 512;
-      ac.createMediaStreamSource(stream).connect(an);
+      ac.createMediaStreamSource(new MediaStream([t])).connect(an);
       var buf = new Float32Array(an.fftSize), bar = callEl(state.panel, 'callmeter');
-      meter = { ac: ac, raf: 0 };
+      meter = { ac: ac, raf: 0, track: t };
       var step = function () {
         an.getFloatTimeDomainData(buf);
         var sum = 0;
@@ -2198,12 +2260,122 @@
         meter.raf = requestAnimationFrame(step);
       };
       step();
+      ac.resume().then(null, function () {});
     } catch (e) { meter = null; }
   }
   function stopMicMeter() {
     if (!meter) return;
     try { cancelAnimationFrame(meter.raf); meter.ac.close(); } catch (e) {}
     meter = null;
+    var bar = callEl(state.panel, 'callmeter');
+    if (bar) bar.style.width = '0%';
+  }
+
+  // ---- devices, the pre-join mic test, per-person volume ----
+  function stored(k, def) { return prefGet(k, def); }
+  function devState() {
+    var l = state.callSnap && state.callSnap.local;
+    if (l && l.dev) return { dev: l.dev, miss: l.devMiss, proc: l.proc, canSink: l.canSink };
+    return { dev: { mic: stored('wp_dev_mic', ''), cam: stored('wp_dev_cam', ''), spk: stored('wp_dev_spk', '') },
+             miss: {}, canSink: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
+             proc: { ns: stored('wp_mic_ns', '1') !== '0', agc: stored('wp_mic_agc', '1') !== '0',
+                     ec: stored('wp_mic_ec', null) !== null ? stored('wp_mic_ec', '1') !== '0' : stored('wp_call_hp', '0') !== '1' } };
+  }
+  function refreshDevices() {
+    var C = window.__wpCall;
+    var p = C && C.listDevices ? C.listDevices() : navigator.mediaDevices && navigator.mediaDevices.enumerateDevices
+      ? navigator.mediaDevices.enumerateDevices().then(function (ds) {
+          var o = { mic: [], cam: [], spk: [], labeled: false };
+          ds.forEach(function (d) { var k = { audioinput: 'mic', videoinput: 'cam', audiooutput: 'spk' }[d.kind];
+            if (k && d.deviceId) { o[k].push({ id: d.deviceId, label: d.label || '' }); if (d.label) o.labeled = true; } });
+          return o; })
+      : Promise.resolve({ mic: [], cam: [], spk: [], labeled: false });
+    return p.then(function (d) { state.devices = d; renderSettings(); }, function () {});
+  }
+  var DEV_NAMES = { mic: 'Microphone', cam: 'Camera', spk: 'Speaker' };
+  // Options rebuilt only when the list changed (an open <select> must not be reset under the
+  // user); "System default" first; a chosen device that's gone stays listed as missing.
+  function fillDevices(sel, kind, list, cur) {
+    var ids = list.filter(function (d) { return d.id !== 'default' && d.id !== 'communications'; });
+    var sig = kind + '|' + cur + '|' + ids.map(function (d) { return d.id + ':' + d.label; }).join(',');
+    if (sel.getAttribute('data-sig') !== sig) {
+      sel.setAttribute('data-sig', sig);
+      sel.textContent = '';
+      var add = function (v, text) { var o = document.createElement('option'); o.value = v; o.textContent = text; sel.appendChild(o); };
+      add('', 'System default');
+      ids.forEach(function (d, i) { add(d.id, d.label || DEV_NAMES[kind] + ' ' + (i + 1)); });
+      if (cur && !ids.some(function (d) { return d.id === cur; })) add(cur, '(chosen device — not connected)');
+    }
+    if (document.activeElement !== sel) sel.value = cur || '';
+  }
+  function renderDevices(s, inCall) {
+    var d = state.devices || { mic: [], cam: [], spk: [], labeled: false }, st = devState();
+    fillDevices(s.querySelector('[data-wp="devmic"]'), 'mic', d.mic, st.dev.mic);
+    fillDevices(s.querySelector('[data-wp="devcam"]'), 'cam', d.cam, st.dev.cam);
+    fillDevices(s.querySelector('[data-wp="devspk"]'), 'spk', d.spk, st.dev.spk);
+    s.querySelector('[data-wp="spksec"]').style.display = st.canSink ? '' : 'none';
+    var note = function (name, text) { var el = s.querySelector('[data-wp="' + name + '"]'); el.textContent = text; el.style.display = text ? '' : 'none'; };
+    note('micnote', st.miss && st.miss.mic ? 'Chosen microphone not found — using the system default.' : '');
+    note('camnote', st.miss && st.miss.cam ? 'Chosen camera not found — using the system default.' : '');
+    note('spknote', st.miss && st.miss.spk ? 'Chosen speaker not available — using the system default.' : '');
+    note('devnote', d.labeled ? '' : 'Device names appear once the microphone is allowed (Test mic, or join the call).');
+    ['ns', 'ec', 'agc'].forEach(function (k) { s.querySelector('[data-wp="proc' + k + '"]').checked = !!st.proc[k]; });
+    var mt = s.querySelector('[data-wp="mictest"]');
+    mt.style.display = inCall ? 'none' : '';
+    mt.textContent = state.micTest ? 'Stop test' : 'Test mic';
+    mt.classList.toggle('wp-cb--on', !!state.micTest);
+  }
+  // Rows keyed by person, updated in place (this runs ~1/s in a call; a rebuild would make a
+  // slider jump while it's dragged).
+  function renderPeople(s, inCall) {
+    var box = s.querySelector('[data-wp="people"]'), snap = state.callSnap, seen = {};
+    s.querySelector('[data-wp="peoplesec"]').style.display = inCall ? '' : 'none';
+    if (inCall && snap) {
+      for (var id in snap.peers) {
+        if (!snap.peers.hasOwnProperty(id)) continue;
+        var pr = snap.peers[id], user = pr.user || id;
+        if (seen[user]) continue;
+        seen[user] = true;
+        var row = box.querySelector('[data-user="' + (window.CSS && CSS.escape ? CSS.escape(user) : user) + '"]');
+        if (!row) {
+          row = document.createElement('div'); row.className = 'wp-person'; row.setAttribute('data-user', user);
+          var nm = document.createElement('span'); nm.className = 'wp-person-name';
+          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '100'; sl.step = '5';
+          sl.setAttribute('aria-label', 'Volume');
+          var mb = document.createElement('button'); mb.type = 'button'; mb.className = 'wp-cb wp-person-mute';
+          row.appendChild(nm); row.appendChild(sl); row.appendChild(mb);
+          box.appendChild(row);
+        }
+        row.querySelector('.wp-person-name').textContent = pr.name || user;
+        var slider = row.querySelector('input'), v = String(Math.round((pr.vol === undefined ? 1 : pr.vol) * 100));
+        if (document.activeElement !== slider && slider.value !== v) slider.value = v;
+        var mute = row.querySelector('.wp-person-mute');
+        mute.textContent = pr.localMute ? '🔇' : '🔈';
+        mute.title = pr.localMute ? 'Unmute (only for you)' : 'Mute (only for you)';
+        mute.setAttribute('aria-pressed', pr.localMute ? 'true' : 'false');
+      }
+    }
+    [].slice.call(box.children).forEach(function (r) { if (!seen[r.getAttribute('data-user')]) r.remove(); });
+  }
+  function startMicTest() {
+    var C = window.__wpCall;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    var c = C && C.micConstraints ? C.micConstraints() : true;
+    navigator.mediaDevices.getUserMedia({ audio: c }).then(null, function () {
+      return navigator.mediaDevices.getUserMedia({ audio: true });           // chosen mic gone: default
+    }).then(function (st) {
+      stopMicTest();
+      state.micTest = st;
+      refreshDevices();                                                      // names appear now
+      renderSettings();
+    }, function () { callNotify('Couldn\'t open the microphone for a test (permission?).'); });
+  }
+  // Released on stop, when settings close, on join (never hold the mic twice) and on group leave.
+  function stopMicTest() {
+    if (!state.micTest) return;
+    state.micTest.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+    state.micTest = null;
+    if (meter && !(state.callSnap && state.callSnap.inCall)) stopMicMeter();
   }
 
   // The dock's buttons for this snapshot. Every toggle gets a real boolean:

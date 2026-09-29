@@ -206,8 +206,17 @@
 
   var S = {
     send: null, id: null, inCall: false, joining: null,
-    local: null, mic: true, cam: false, headphones: lsGet('wp_call_hp') === '1',
+    local: null, mic: true, cam: false,
+    // chosen devices (deviceId, '' = system default) and whether the chosen one was missing
+    dev: { mic: lsGet('wp_dev_mic') || '', cam: lsGet('wp_dev_cam') || '', spk: lsGet('wp_dev_spk') || '' },
+    devMiss: { mic: false, cam: false, spk: false },
+    // the browser's own mic processing; echo cancellation off = the old "Headphones" setting
+    proc: { ns: lsGet('wp_mic_ns') !== '0', agc: lsGet('wp_mic_agc') !== '0',
+            ec: lsGet('wp_mic_ec') !== null ? lsGet('wp_mic_ec') !== '0' : lsGet('wp_call_hp') !== '1' },
+    // per-person playback on THIS side only, by user name: { user: { v: 0..1, m: muted } }
+    vol: parseVol(lsGet('wp_call_vol')),
     caps: parseCaps(lsGet('wp_call_caps')),
+    headphones: false,
     members: [], limit: null, full: false,
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
@@ -216,6 +225,10 @@
     vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null }
   };
 
+  S.headphones = !S.proc.ec;
+  function parseVol(json) {
+    try { var o = JSON.parse(json || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+  }
   function track(kind) {
     if (!S.local) return null;
     var t = kind === 'audio' ? S.local.getAudioTracks() : S.local.getVideoTracks();
@@ -249,16 +262,21 @@
       if (!S.peers.hasOwnProperty(id)) continue;
       var p = S.peers[id], m = memberOf(id);
       if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; }
+      if (p.audioEl) applyVol(p);                    // the name (the volume's key) may be new
       var vt = p.remote.getVideoTracks()[0];
       peers[id] = { stream: p.remote, state: p.pc.connectionState, name: (p.nick || p.user || ''),
                     user: p.user || '', hasVideo: !!(p.remoteCam && vt && !vt.muted),
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
-                    tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0 };
+                    tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
+                    vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m) };
     }
     return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full,
              audioBlocked: S.audioBlocked,
              local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones,
-                      voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err } },
+                      voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
+                      dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
+                      devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
+                      proc: { ns: S.proc.ns, ec: S.proc.ec, agc: S.proc.agc }, canSink: CAN_SINK },
              caps: JSON.parse(JSON.stringify(S.caps)), pressure: S.myPressure, peers: peers };
   }
   function emit() {
@@ -404,6 +422,8 @@
       (document.body || document.documentElement).appendChild(peer.audioEl);
     }
     if (peer.audioEl.srcObject !== peer.remote) peer.audioEl.srcObject = peer.remote;
+    applySink(peer);
+    applyVol(peer);
     var pr = peer.audioEl.play();
     if (pr && pr.then) pr.then(function () { refreshAudioBlocked(); },
                                function (e) { log('audio play', e); peer.audioBlocked = true; refreshAudioBlocked(); });
@@ -529,6 +549,7 @@
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
     data.pressure = S.myPressure; data.hp = !!S.headphones; data.cam = !!S.cam; data.mic = !!S.mic;
+    data.ns = !!S.proc.ns; data.ec = !!S.proc.ec; data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
     try { var ctx = S.context && S.context(); for (var k in ctx) if (ctx.hasOwnProperty(k)) data[k] = ctx[k]; } catch (e) {}
     wsSend({ type: 'call-stats', data: data });
@@ -543,6 +564,163 @@
     reported[msg] = now;
     wsSend({ type: 'call-event', data: { ev: 'error', err: String((e && e.name) || 'Error'), detail: msg.slice(0, 200) } });
   }
+  // ---- devices ----
+  function audioConstraints(exact) {
+    var a = { echoCancellation: S.proc.ec, noiseSuppression: S.proc.ns, autoGainControl: S.proc.agc };
+    if (exact && S.dev.mic) a.deviceId = { exact: S.dev.mic };
+    return a;
+  }
+  function videoConstraints(exact) {
+    var v = { width: CAM.width, height: CAM.height, frameRate: CAM.frameRate };
+    if (exact && S.dev.cam) v.deviceId = { exact: S.dev.cam };
+    return v;
+  }
+  var GONE = { OverconstrainedError: 1, NotFoundError: 1 };
+  // getUserMedia with the chosen devices; a chosen device that isn't there (unplugged, or a
+  // stale id) falls back to the system default. The choice is KEPT (plugging it back in and
+  // picking again works); devMiss says what happened.
+  function getMedia(audio, video) {
+    var want = { audio: audio ? audioConstraints(true) : false, video: video ? videoConstraints(true) : false };
+    return navigator.mediaDevices.getUserMedia(want).then(function (st) {
+      if (audio) S.devMiss.mic = false;
+      if (video) S.devMiss.cam = false;
+      return st;
+    }, function (e) {
+      var picked = (audio && S.dev.mic) || (video && S.dev.cam);
+      if (!picked || !e || !GONE[e.name]) throw e;
+      return navigator.mediaDevices.getUserMedia({ audio: audio ? audioConstraints(false) : false,
+                                                   video: video ? videoConstraints(false) : false }).then(function (st) {
+        if (audio && S.dev.mic) S.devMiss.mic = true;
+        if (video && S.dev.cam) S.devMiss.cam = true;
+        wsSend({ type: 'call-event', data: { ev: 'device-lost', detail: 'chosen ' + (audio ? 'mic' : 'camera') + ' not found, using default' } });
+        return st;
+      });
+    });
+  }
+  // A live device that goes away (unplugged) ends its track: pick up the default instead.
+  function watchEnded(t, kind) {
+    t.addEventListener('ended', function () {
+      if (!S.inCall || track(kind === 'mic' ? 'audio' : 'video') !== t) return;
+      S.devMiss[kind] = true;
+      wsSend({ type: 'call-event', data: { ev: 'device-lost', detail: kind + ' ended' } });
+      if (kind === 'mic') reacquireMic();
+      else reacquireCam().then(null, function () { setCam(false); });
+    });
+  }
+  // Swap the raw mic for a fresh one (device or processing change): S.local keeps ONE audio
+  // track; voice isolation keeps its context and processed track and only moves its source.
+  // breakFirst: close the old mic BEFORE opening the new one. Needed for a processing change on
+  // the same device: while the old capture is open Chrome hands the new track that capture's
+  // processing (echo cancellation stayed off; checked 2026-09-28). Costs a moment of silence;
+  // a device switch keeps make-before-break.
+  function reacquireMic(breakFirst) {
+    if (!S.inCall || !S.local) return Promise.resolve();
+    if (breakFirst) { var was = track('audio'); if (was) was.stop(); }
+    return getMedia(true, false).then(function (st) {
+      var nt = st.getAudioTracks()[0];
+      if (!S.inCall || !S.local) { nt.stop(); return; }
+      var old = track('audio');
+      if (old) { S.local.removeTrack(old); old.stop(); }
+      S.local.addTrack(nt);
+      nt.enabled = S.mic;
+      watchEnded(nt, 'mic');
+      if (S.vi.node && S.vi.ac) rebindVoiceIso();
+      else setAudioSend();
+      emit();
+    }, function (e) { reportError('mic', e); emit(); throw e; });
+  }
+  function reacquireCam() {
+    if (!S.inCall || !S.cam) return Promise.resolve();
+    return getMedia(false, true).then(function (st) {
+      var nt = st.getVideoTracks()[0];
+      if (!S.inCall || !S.cam) { nt.stop(); return; }
+      var old = track('video');
+      if (old) { S.local.removeTrack(old); old.stop(); }
+      S.local.addTrack(nt);
+      watchEnded(nt, 'cam');
+      setVideoTrack(nt);
+      for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].applied.v = -1;   // re-apply caps
+      emit();
+    });
+  }
+  function setDevice(kind, id) {
+    if (!(kind in S.dev)) return Promise.resolve();
+    S.dev[kind] = id || '';
+    S.devMiss[kind] = false;
+    lsSet('wp_dev_' + kind, S.dev[kind]);
+    wsSend({ type: 'call-event', data: { ev: 'device-switch', detail: kind } });
+    if (kind === 'spk') { for (var p in S.peers) if (S.peers.hasOwnProperty(p)) applySink(S.peers[p]); emit(); return Promise.resolve(); }
+    emit();
+    return kind === 'mic' ? reacquireMic() : reacquireCam();
+  }
+  function setMicProcessing(p) {
+    ['ns', 'ec', 'agc'].forEach(function (k) {
+      if (p && k in p) { S.proc[k] = !!p[k]; lsSet('wp_mic_' + k, S.proc[k] ? '1' : '0'); }
+    });
+    S.headphones = !S.proc.ec;
+    lsSet('wp_call_hp', S.headphones ? '1' : '0');
+    // Chrome accepts applyConstraints for these and changes nothing (checked 2026-09-28):
+    // they only take effect on a freshly opened mic.
+    if (S.inCall) return reacquireMic(true).then(null, function () {});
+    emit();
+    return Promise.resolve();
+  }
+  function listDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve({ mic: [], cam: [], spk: [], labeled: false });
+    return navigator.mediaDevices.enumerateDevices().then(function (ds) {
+      var out = { mic: [], cam: [], spk: [], labeled: false };
+      ds.forEach(function (d) {
+        var k = d.kind === 'audioinput' ? 'mic' : d.kind === 'videoinput' ? 'cam' : d.kind === 'audiooutput' ? 'spk' : null;
+        if (!k || !d.deviceId) return;
+        if (d.label) out.labeled = true;
+        out[k].push({ id: d.deviceId, label: d.label || '' });
+      });
+      return out;
+    });
+  }
+  // ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
+  var CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+  function applySink(peer) {
+    var el = peer && peer.audioEl;
+    if (!el || !CAN_SINK || el.sinkId === (S.dev.spk || '')) return;
+    el.setSinkId(S.dev.spk || '').then(function () { S.devMiss.spk = false; }, function (e) {
+      log('setSinkId', e);
+      if (S.dev.spk) { S.devMiss.spk = true; el.setSinkId('').then(null, function () {}); emit(); }
+    });
+  }
+  function applyVol(peer) {
+    if (!peer || !peer.audioEl) return;
+    var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
+    peer.audioEl.volume = pv ? (pv.m ? 0 : Math.max(0, Math.min(1, pv.v))) : 1;
+  }
+  function setPeerVolume(user, v, muted) {
+    if (!user) return;
+    var cur = S.vol[user] || { v: 1, m: false };
+    S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(1, +v)), m: muted === undefined ? cur.m : !!muted };
+    if (S.vol[user].v === 1 && !S.vol[user].m) delete S.vol[user];
+    lsSet('wp_call_vol', JSON.stringify(S.vol));
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) applyVol(S.peers[id]);
+    emit();
+  }
+  // A short tone through the chosen speaker, from the user's click.
+  function testSpeaker() {
+    var rate = 48000, n = Math.round(rate * 0.6), buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+    var w = function (o, str) { for (var i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+    for (var i = 0; i < n; i++) {
+      var env = Math.min(1, i / 2400, (n - i) / 2400);                 // no clicks at the ends
+      dv.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 660 * i / rate) * 0.25 * env * 32767), true);
+    }
+    var url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    var a = new Audio(url);
+    var go = function () { return a.play().then(null, function () {}); };
+    var done = function () { setTimeout(function () { URL.revokeObjectURL(url); }, 2000); };
+    if (CAN_SINK && S.dev.spk) return a.setSinkId(S.dev.spk).then(go, go).then(done);
+    return go().then(done);
+  }
+
   function voiceIsoState() { return S.vi.state === 'on' ? 'on' : S.vi.state === 'failed' ? 'failed' : 'off'; }
 
   // ---- voice isolation: the mic through RNNoise (vendored worklet + wasm, served beside us) ----
@@ -586,7 +764,8 @@
     ]).then(function (res) {
       if (gen !== S.vi.gen) return;                     // turned off / restarted meanwhile
       var node = new AudioWorkletNode(ac, VI_ID, { processorOptions: { maxChannels: 1, wasmBinary: res[1] } });
-      var src = ac.createMediaStreamSource(new MediaStream([raw]));
+      var cur = track('audio') || raw;                    // the mic may have been swapped meanwhile
+      var src = ac.createMediaStreamSource(new MediaStream([cur]));
       var dst = ac.createMediaStreamDestination();
       src.connect(node); node.connect(dst);
       S.vi.node = node; S.vi.src = src; S.vi.track = dst.stream.getAudioTracks()[0];
@@ -599,6 +778,15 @@
         emit();
       });
     }).then(null, function (e) { if (gen === S.vi.gen) viFailed(gen, e); });
+  }
+  // The mic was swapped under a running voice isolation: same context/worklet/processed track
+  // (peers keep receiving it untouched), only the source moves to the new raw mic.
+  function rebindVoiceIso() {
+    var v = S.vi, raw = track('audio');
+    if (!v.ac || !v.node || !raw) return;
+    if (v.src) { try { v.src.disconnect(); } catch (e) {} }
+    v.src = v.ac.createMediaStreamSource(new MediaStream([raw]));
+    v.src.connect(v.node);
   }
   function viFailed(gen, e) {
     log('voice isolation', e);
@@ -687,12 +875,13 @@
     if (S.inCall) return Promise.resolve();
     var wantCam = !!(opts && opts.cam);
     var viAc = S.vi.want ? viContext() : null;          // inside the click (see startVoiceIso)
-    var audio = { echoCancellation: !S.headphones, noiseSuppression: true, autoGainControl: true };
-    return navigator.mediaDevices.getUserMedia({ audio: audio, video: wantCam ? CAM : false }).then(null, function (e) {
+    return getMedia(true, wantCam).then(null, function (e) {
       if (viAc) viAc.close().then(null, function () {});
       throw e;
     }).then(function (stream) {
       S.local = stream; S.cam = wantCam; S.mic = true;
+      stream.getAudioTracks().forEach(function (t) { watchEnded(t, 'mic'); });
+      stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
       S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {};
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
@@ -742,10 +931,11 @@
       emit();
       return Promise.resolve();
     }
-    return navigator.mediaDevices.getUserMedia({ video: CAM }).then(function (st) {
+    return getMedia(false, true).then(function (st) {
       var t = st.getVideoTracks()[0];
       if (!S.inCall) { t.stop(); return; }
       S.local.addTrack(t); S.cam = true; setVideoTrack(t);
+      watchEnded(t, 'cam');
       for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].applied.v = -1;   // re-apply caps
       wsSend({ type: 'call-media', cam: true, mic: S.mic });
       emit();
@@ -761,13 +951,8 @@
     emit();
   }
 
-  function setHeadphones(on) {
-    S.headphones = !!on;
-    lsSet('wp_call_hp', S.headphones ? '1' : '0');
-    var t = track('audio');
-    if (t && t.applyConstraints) t.applyConstraints({ echoCancellation: !S.headphones }).then(null, function () {});
-    emit();
-  }
+  // the old "Headphones (echo cancellation off)" setting, kept as an alias
+  function setHeadphones(on) { return setMicProcessing({ ec: !on }); }
 
   function on(fn) {
     S.listeners.push(fn);
@@ -784,6 +969,9 @@
     // and reports its own events (join outcomes) through the same pipe
     setContext: function (fn) { S.context = fn; },
     setVoiceIso: setVoiceIso,
+    listDevices: listDevices, setDevice: setDevice, setMicProcessing: setMicProcessing,
+    setPeerVolume: setPeerVolume, testSpeaker: testSpeaker,
+    micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio,
     _debug: { peers: function () { return S.peers; }, tick: tick, S: S,

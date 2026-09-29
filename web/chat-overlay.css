@@ -657,3 +657,18 @@ body.wp-chat-float .upNextContainer {
 @media (prefers-reduced-motion: reduce) {
   body.wp-chatfloat .wp-panel, .wp-box-size { transition: none; }
 }
+
+/* ---- call device settings (settings panel) ---- */
+.wp-set-sel {
+  width: 100%; min-width: 0; font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 6px;
+  color: var(--wp-text); background: var(--wp-elev); border: 1px solid var(--wp-line);
+}
+.wp-set-row { display: flex; align-items: center; gap: 8px; }
+.wp-set-row .wp-q-meter, .wp-set-row .wp-set-sel { flex: 1 1 auto; }
+.wp-set-btn { flex: 0 0 auto; font-size: 12px; padding: 4px 9px; }
+.wp-set-warn { color: #fbbf24; }
+.wp-people { display: grid; gap: 6px; }
+.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: center; gap: 8px; }
+.wp-person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-person input { min-width: 0; accent-color: var(--wp-accent); }
+.wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }

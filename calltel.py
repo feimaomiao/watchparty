@@ -38,8 +38,9 @@ _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "ji
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
                "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float"},
                "voiceIso": {"off", "on", "failed"}}
-_STATS_BOOL = ("self", "hp", "cam", "mic")
-_EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on"}
+_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc")
+_EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
+                "device-switch", "device-lost"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

@@ -23,7 +23,7 @@
 
   // ---- __wpCall stub ----
   window.__wpCallStarted = true;
-  var calls = { join: [], leave: 0, setCam: [], setMic: [], setCaps: [], hp: [], resume: 0 };
+  var calls = { join: [], leave: 0, setCam: [], setMic: [], setCaps: [], hp: [], resume: 0, proc: [], dev: [], vol: [], spk: 0 };
   var listeners = [];
   var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
                local: { stream: null, mic: true, cam: false, headphones: false },
@@ -42,6 +42,13 @@
     setMic: function (on) { calls.setMic.push(on); },
     setCaps: function (c) { calls.setCaps.push(JSON.parse(JSON.stringify(c))); },
     setHeadphones: function (on) { calls.hp.push(on); },
+    setMicProcessing: function (o) { calls.proc.push(o); return Promise.resolve(); },
+    setDevice: function (k, id) { calls.dev.push(k + '=' + id); return Promise.resolve(); },
+    listDevices: function () { return Promise.resolve({ labeled: true,
+      mic: [{ id: 'default', label: 'Default' }, { id: 'm1', label: 'Desk mic' }, { id: 'm2', label: 'Headset mic' }],
+      cam: [{ id: 'c1', label: 'FaceTime HD' }], spk: [{ id: 's1', label: 'Speakers' }, { id: 's2', label: 'Headphones' }] }); },
+    setPeerVolume: function (u, v, m) { calls.vol.push([u, v, m]); },
+    testSpeaker: function () { calls.spk++; return Promise.resolve(); },
     resumeAudio: function () { calls.resume++; }
   };
   function fakeStream() {
@@ -240,9 +247,38 @@
       upv.value = 'low'; upv.dispatchEvent(new Event('change', { bubbles: true }));
       var last = calls.setCaps[calls.setCaps.length - 1];
       ck('13 changing a select -> setCaps', !!last && last.up.v === 'low' && last.down.v === 'high' && last.up.a === 64000);
-      var hp = $('[data-wp="callhp"]');
-      hp.checked = true; hp.dispatchEvent(new Event('change', { bubbles: true }));
-      ck('13 headphones -> setHeadphones(true)', calls.hp[0] === true);
+      ck('13 the old Headphones box is gone (echo cancellation replaces it)', !$('[data-wp="callhp"]'));
+      var ec = $('[data-wp="procec"]');
+      ec.checked = false; ec.dispatchEvent(new Event('change', { bubbles: true }));
+      ck('13 echo cancellation off -> setMicProcessing({ec:false})', JSON.stringify(calls.proc[calls.proc.length - 1]) === '{"ec":false}', JSON.stringify(calls.proc));
+      ck('13 noise suppression + auto volume toggles present', !!$('[data-wp="procns"]') && !!$('[data-wp="procagc"]'));
+      ck('13 no mic test button while in the call (the meter is live)', !vis($('[data-wp="mictest"]')));
+      openSettings(false);
+      openSettings(true);                                   // devices listed on open
+    } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
+    setTimeout(function () { try {
+      var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'),
+          area = $('[data-wp="call"]', p), grid = $('[data-wp="callgrid"]', p);
+      var mic = $('[data-wp="devmic"]'), opts = [].map.call(mic.options, function (o) { return o.textContent; });
+      ck('13 mic picker: system default + the named mics (browser "default" alias folded in)', opts.join('|') === 'System default|Desk mic|Headset mic', opts.join('|'));
+      mic.value = 'm2'; mic.dispatchEvent(new Event('change', { bubbles: true }));
+      ck('13 picking a mic -> setDevice(mic, id)', calls.dev.indexOf('mic=m2') !== -1, calls.dev.join(','));
+      var spk = $('[data-wp="devspk"]');
+      ck('13 speaker picker shown (setSinkId supported) with its outputs', vis(spk) && spk.options.length === 3, spk.options.length);
+      $('[data-wp="spktest"]').click();
+      ck('13 speaker Test plays the test sound', calls.spk === 1);
+      // per-person volume: rows keyed by person, updated in place
+      var rows = $$('.wp-person');
+      ck('13 a volume row per person in the call (Dan, Eve)', rows.length === 2, rows.length);
+      var r0 = rows[0], sl = $('input', r0);
+      sl.value = '40'; sl.dispatchEvent(new Event('input', { bubbles: true }));
+      var lv = calls.vol[calls.vol.length - 1];
+      ck('13 slider -> setPeerVolume(user, 0.4)', lv && lv[0] === r0.getAttribute('data-user') && Math.abs(lv[1] - 0.4) < 1e-9, JSON.stringify(lv));
+      $('.wp-person-mute', r0).click();
+      lv = calls.vol[calls.vol.length - 1];
+      ck('13 mute -> setPeerVolume(user, null, true)', lv && lv[2] === true, JSON.stringify(lv));
+      emit({ pressure: 0 });
+      ck('13 rows survive a snapshot (updated in place, not rebuilt)', $$('.wp-person')[0] === r0);
       openSettings(false);
 
       // ---- 14 settings reachable with the chat off (only video showing) ----
@@ -293,6 +329,7 @@
         }, 5000);
       } catch (e) { fails.push('exception (16): ' + e.message); done(); }
     }, 50);
+    }, 100);   // devices listed (listDevices resolves) before the 13b checks
   }, 1500);
 })();
 </script>
