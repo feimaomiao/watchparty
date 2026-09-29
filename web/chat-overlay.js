@@ -542,8 +542,84 @@
     return { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false };
   }
 
+  // --- Host theme adoption ---------------------------------------------------------------
+  // Jellyfin themes (the built-ins, Finimalism, ElegantFin, JellySkin, …) agree on no variable
+  // names or formats — the built-ins define none at all — so the overlay reads what the theme
+  // actually RENDERS on Jellyfin's own accent-bearing elements (see sampleHostTheme) and derives
+  // its two base colours from that. Nothing here knows any particular theme.
+  // "rgb(0, 164, 220)" / "rgba(…, a)" / "rgb(0 164 220 / a)" → [r,g,b] when (near) opaque, else
+  // null. Anything else a browser may report (transparent, color(), oklch()) → null.
+  function parseRgb(s) {
+    var m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(String(s == null ? '' : s).trim());
+    if (!m) return null;
+    var a = m[4] == null ? 1 : (m[4].slice(-1) === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+    if (!(a >= 0.9)) return null;
+    return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3])];
+  }
+  // First opaque colour stop of a computed background-image ("linear-gradient(130deg, rgb(…) …)").
+  function firstRgb(s) {
+    var m = /rgba?\([^()]*\)/.exec(String(s == null ? '' : s));
+    return m ? parseRgb(m[0]) : null;
+  }
+  function relLum(c) {
+    function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  }
+  function contrast(a, b) {
+    var x = relLum(a), y = relLum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function chroma(c) { return Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]); }
+  // The accent is the colourful value the sampled elements agree on most (ties → the more
+  // colourful). Greys, whites and near-blacks (text colour, panels) never qualify.
+  function pickAccent(colors) {
+    var tally = {}, best = null;
+    (colors || []).forEach(function (c) {
+      if (!c || chroma(c) < 60) return;
+      var l = relLum(c);
+      if (l < 0.03 || l > 0.85) return;
+      var k = c.join(',');
+      tally[k] = (tally[k] || 0) + 1;
+      if (!best || tally[k] > tally[best.join(',')] ||
+          (tally[k] === tally[best.join(',')] && chroma(c) > chroma(best))) best = c;
+    });
+    return best;
+  }
+  // The overlay is a dark panel over video with light text, so only a dark page colour is
+  // adopted as its base; a light theme keeps the overlay's own dark base (accent still adopted).
+  function pickBase(colors) {
+    for (var i = 0; i < (colors || []).length; i++) {
+      if (colors[i]) return relLum(colors[i]) <= 0.08 ? colors[i] : null;
+    }
+    return null;
+  }
+  // Mixes the accent toward white until it reads as text on the base (links, mentions): ≥ 4.5:1.
+  function liftAccent(c, base) {
+    var out = c.slice();
+    for (var t = 0.1; contrast(out, base) < 4.5 && t <= 1.0001; t += 0.1) {
+      out = c.map(function (v) { return Math.round(v + (255 - v) * t); });
+    }
+    return out;
+  }
+  // The theme colours as the overlay's CSS custom properties; null = keep the stylesheet default.
+  function themeVars(accentCandidates, baseCandidates, defaultBase) {
+    var base = pickBase(baseCandidates), accent = pickAccent(accentCandidates);
+    var b = base || defaultBase;
+    var vars = { '--wp-base-rgb': base ? base.join(', ') : null, '--wp-accent-rgb': null, '--wp-on-accent': null };
+    if (accent) {
+      accent = liftAccent(accent, b);
+      vars['--wp-accent-rgb'] = accent.join(', ');
+      // ink on accent fills (Join button, selected segment): the base or white, whichever reads
+      vars['--wp-on-accent'] = contrast(b, accent) >= contrast([255, 255, 255], accent)
+        ? 'rgb(' + b.join(', ') + ')' : '#fff';
+    }
+    return vars;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+    module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
+                       liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
+                       pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
@@ -3025,6 +3101,7 @@
 
   // ---- main poll loop ----
   function tick() {
+    checkHostTheme();
     // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
     // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
     if (document.hidden && !(state.callSnap && state.callSnap.inCall)) {
@@ -3129,6 +3206,94 @@
     (document.head || document.documentElement).appendChild(l);
   }
 
+  // A hidden sample of Jellyfin's own markup, styled by whatever theme is active. Each entry is
+  // an element + the property a theme typically paints with its accent; themes disagree on
+  // which ones they touch (Finimalism leaves .button-submit alone, ElegantFin dims .button-link,
+  // JellySkin paints gradients), so pickAccent takes the value most of them agree on.
+  var THEME_SAMPLE_HTML =
+    '<div class="selectionCommandsPanel"></div>' +
+    '<button class="button-link" type="button">x</button>' +
+    '<button class="raised button-submit emby-button" type="button">x</button>' +
+    '<a class="navMenuOption navMenuOption-selected">x</a>' +
+    '<div class="itemProgressBar"><div class="itemProgressBarForeground"></div></div>' +
+    '<div class="mdl-slider-container"><div class="mdl-slider-background-lower"></div></div>' +
+    '<label class="emby-checkbox-label"><input type="checkbox" class="emby-checkbox" checked tabindex="-1">' +
+    '<span>x</span><span class="checkboxOutline"></span></label>';
+  var THEME_SAMPLE_PROPS = [
+    ['.selectionCommandsPanel', 'backgroundColor'], ['.selectionCommandsPanel', 'backgroundImage'],
+    ['.button-link', 'color'],
+    ['.button-submit', 'backgroundColor'], ['.button-submit', 'backgroundImage'],
+    ['.navMenuOption-selected', 'backgroundColor'], ['.navMenuOption-selected', 'backgroundImage'],
+    ['.navMenuOption-selected', 'color'],
+    ['.itemProgressBarForeground', 'backgroundColor'], ['.itemProgressBarForeground', 'backgroundImage'],
+    ['.mdl-slider-background-lower', 'backgroundColor'],
+    ['.checkboxOutline', 'backgroundColor'], ['.checkboxOutline', 'borderTopColor']
+  ];
+  var DEFAULT_BASE = [16, 16, 20];   // chat-overlay.css --wp-base-rgb
+  function sampleHostTheme() {
+    if (!document.body) return null;
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:absolute;left:-10000px;top:0;width:300px;visibility:hidden;pointer-events:none';
+    host.innerHTML = THEME_SAMPLE_HTML;   // static markup, no data
+    document.body.appendChild(host);
+    var accents = [];
+    try {
+      THEME_SAMPLE_PROPS.forEach(function (p) {
+        var el = host.querySelector(p[0]);
+        if (!el) return;
+        var v = getComputedStyle(el)[p[1]];
+        accents.push(p[1] === 'backgroundImage' ? firstRgb(v) : parseRgb(v));
+      });
+    } finally { host.parentNode.removeChild(host); }
+    // The page colour: the first of these the theme paints opaquely.
+    var bases = [];
+    [document.querySelector('.backgroundContainer:not(.withBackdrop)'), document.querySelector('.skinBody'),
+     document.body, document.documentElement].forEach(function (el) {
+      if (el) bases.push(parseRgb(getComputedStyle(el).backgroundColor));
+    });
+    return themeVars(accents, bases.filter(Boolean), DEFAULT_BASE);
+  }
+  var themeKey = '';
+  function applyHostTheme() {
+    var vars;
+    try { vars = sampleHostTheme(); } catch (e) { return; }
+    if (!vars) return;
+    var key = JSON.stringify(vars);
+    if (key === themeKey) return;
+    themeKey = key;
+    var st = document.documentElement.style;
+    Object.keys(vars).forEach(function (k) {
+      if (vars[k] == null) st.removeProperty(k); else st.setProperty(k, vars[k]);
+    });
+  }
+  // Themes arrive late and change live: the built-in theme <link> is swapped at login and on a
+  // theme change, the branding <style> is rendered inside <body>, and its @import loads from a
+  // CDN with no DOM change at all. So: sample now, a few times while the page settles, and again
+  // whenever the page's stylesheet list changes (checked each tick — cheap, no probe markup).
+  var themeSheetsSig = null, themeResample = [];
+  function styleSheetsSig() {
+    var out = [];
+    try {
+      for (var i = 0; i < document.styleSheets.length; i++) {
+        var sh = document.styleSheets[i], n = sh.ownerNode;
+        out.push((sh.href || '') + ':' + (sh.disabled ? 1 : 0) + ':' + (n && !sh.href ? (n.textContent || '').length : ''));
+      }
+    } catch (e) {}
+    return out.join('|');
+  }
+  function checkHostTheme() {
+    var sig = styleSheetsSig();
+    if (sig === themeSheetsSig) return;
+    var first = themeSheetsSig === null;
+    themeSheetsSig = sig;
+    themeResample.forEach(clearTimeout);
+    // a new stylesheet is often still loading when it appears, so look again once it has
+    themeResample = (first ? [0, 1000, 3000, 10000] : [300, 2000, 6000]).map(function (ms) {
+      return setTimeout(applyHostTheme, ms);
+    });
+  }
+
   // Sibling modules served next to this file, each injected at most once per page (the
   // window flag survives an overlay re-injection) and each owning its own lifecycle.
   function loadScriptOnce(flag, file) {
@@ -3174,6 +3339,7 @@
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     state.recentEmotes = loadRecent();
     ensureStyles();
+    checkHostTheme();
     ensureTelemetry();
     ensureAbr();
     ensureCall();

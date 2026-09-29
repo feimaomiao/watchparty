@@ -19,3 +19,4 @@ telemetry.jsonl*
 node_modules
 package.json
 package-lock.json
+web/fixtures

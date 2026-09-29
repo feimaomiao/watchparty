@@ -11,3 +11,4 @@ profiles.json
 telemetry.jsonl*
 *.log
 node_modules/
+web/fixtures/themes/

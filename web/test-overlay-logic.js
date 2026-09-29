@@ -605,3 +605,34 @@ console.log('overlay logic OK');
   assert.deepStrictEqual([1, 2, 3, 4, 9].map(speakerCols), [1, 1, 2, 3, 3]);
   console.log('ok  camera rotation');
 }
+
+// --- host theme adoption ---
+const { parseRgb, firstRgb, pickAccent, pickBase, liftAccent, themeVars, contrast } = require('./chat-overlay.js');
+assert.deepStrictEqual(parseRgb('rgb(0, 164, 220)'), [0, 164, 220]);
+assert.deepStrictEqual(parseRgb('rgba(0, 164, 220, 0.95)'), [0, 164, 220]);
+assert.deepStrictEqual(parseRgb('rgb(0 164 220 / 100%)'), [0, 164, 220]);
+assert.strictEqual(parseRgb('rgba(0, 0, 0, 0)'), null);        // transparent
+assert.strictEqual(parseRgb('rgba(0, 0, 0, 0.86)'), null);     // see-through backdrop tint
+assert.strictEqual(parseRgb('oklch(0.7 0.1 200)'), null);
+assert.strictEqual(parseRgb(undefined), null);
+assert.deepStrictEqual(firstRgb('linear-gradient(130deg, rgb(169, 91, 194), rgb(0, 164, 219))'), [169, 91, 194]);
+assert.strictEqual(firstRgb('none'), null);
+// most-agreed colourful value wins; greys/white/near-black never count
+const blue = [0, 164, 220], purple = [133, 100, 255];
+assert.deepStrictEqual(pickAccent([[255, 255, 255], blue, null, purple, purple, [16, 16, 16]]), purple);
+assert.deepStrictEqual(pickAccent([[200, 200, 200], [255, 255, 255], [10, 10, 12]]), null);
+assert.deepStrictEqual(pickAccent([purple, blue]), blue);     // tie → more colourful (chroma 220 > 155)
+// base: first candidate, only when dark
+assert.deepStrictEqual(pickBase([[17, 14, 30], [16, 16, 16]]), [17, 14, 30]);
+assert.strictEqual(pickBase([[242, 242, 242]]), null);          // light theme keeps the dark panel
+assert.strictEqual(pickBase([]), null);
+// lift: a too-dark accent is mixed toward white until it reads as text
+const dim = [60, 20, 140], base = [16, 16, 20];
+assert.ok(contrast(dim, base) < 4.5 && contrast(liftAccent(dim, base), base) >= 4.5);
+assert.deepStrictEqual(liftAccent(blue, base), blue);
+// themeVars: nothing sampled → every property falls back to the stylesheet
+assert.deepStrictEqual(themeVars([], [], base), { '--wp-base-rgb': null, '--wp-accent-rgb': null, '--wp-on-accent': null });
+const tv = themeVars([purple, purple], [[17, 14, 30]], base);
+assert.strictEqual(tv['--wp-accent-rgb'], '133, 100, 255');
+assert.strictEqual(tv['--wp-base-rgb'], '17, 14, 30');
+assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] === '#fff');
