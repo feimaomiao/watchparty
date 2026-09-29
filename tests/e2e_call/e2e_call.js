@@ -98,6 +98,24 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
      cj2.recent.map(s => [s.cut, s.joins]));
   ck('telemetry after restart: the resumed call is flagged as starting right after a restart', cj2.live.length === 1 && cj2.live[0].afterRestart === true,
      cj2.live.map(s => s.afterRestart));
+  // camera rotation over real WebRTC: A shows 1 camera -> the hidden person's sender stops
+  // sending video to A (tier 0 on THAT pair only); back to All -> both send again
+  if (C) {
+    const aId = await A.evaluate(() => __wpCall.snapshot().id);
+    const sendTo = p => p.evaluate(id => { const pr = __wpCall._debug.peers()[id]; return pr ? pr.applied.v : null; }, aId);
+    const setMax = async v => { await A.click('[data-wp="settings"]'); await A.selectOption('[data-wp="setcammax"]', v); await A.click('[data-wp="settings"]'); };
+    await setMax('1');
+    let tv = [];
+    for (let i = 0; i < 20; i++) { await sleep(500); tv = [await sendTo(B), await sendTo(C)]; if (tv.filter(v => v === 0).length === 1) break; }
+    ck('rotation: Cameras shown = 1 -> one tile on A', (await tiles(A)).length === 1, await tiles(A));
+    ck('rotation: the hidden camera stops sending to A (that pair only)', tv.filter(v => v === 0).length === 1 && tv.some(v => v > 0), tv);
+    ck('rotation: A offers the hidden one in a "+1" chip', await A.$eval('[data-wp="camsmore"]', b => b.textContent).catch(() => '') === '+1 📹');
+    await setMax('0');
+    for (let i = 0; i < 20; i++) { await sleep(500); tv = [await sendTo(B), await sendTo(C)]; if (tv.every(v => v > 0)) break; }
+    let back = false;
+    for (let i = 0; i < 20 && !back; i++) { await sleep(500); const t = await tiles(A); back = t.length === 2 && t.every(v => v.w > 0); }
+    ck('rotation: All -> both send to A again and both tiles are live', tv.every(v => v > 0) && back, [tv, await tiles(A)]);
+  }
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
   if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });
   await cr.close(); if (wk) await wk.close(); srv.kill(); shells.kill();

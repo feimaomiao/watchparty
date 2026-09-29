@@ -13,7 +13,7 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 <video id="movie" muted></video>
 <script>
   window.ApiClient = { _currentUser: { Name: %(uj)s }, getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'e2e-group', Participants: ['Alice', 'Bob', 'Cara'] }]); } };
+    getJSON: function () { return Promise.resolve([{ GroupId: 'e2e-group', Participants: ['Alice', 'Bob', 'Cara', 'Dan', 'Eve'] }]); } };
   // the app lives on the same host as this page (127.0.0.1 locally; the laptop's address when a
   // browser on another machine loads it — relay_bench.js)
   window.__WATCHPARTY_BASE = 'http://' + location.hostname + ':8797';

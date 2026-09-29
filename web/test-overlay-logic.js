@@ -535,3 +535,73 @@ console.log('overlay logic OK');
   assert.strictEqual(chatHeight(500, 100), 200);
   console.log('ok  layout helpers');
 }
+{
+  // camera rotation: which cameras a viewer sees, and the large one in Speaker view
+  const { rotateCams, speakerCols } = require('./chat-overlay.js');
+  const cam = (id, speaking, user) => ({ id, user: user || id.toUpperCase(), speaking: !!speaking });
+  const five = ['a', 'b', 'c', 'd', 'e'].map(x => cam(x));
+  // nobody has spoken: the first N in roster order; the rest are extra
+  let r = rotateCams(five, { max: 3 }, null, 0);
+  assert.deepStrictEqual([r.shown, r.extra], [['a', 'b', 'c'], ['d', 'e']]);
+  // max 0 = all
+  assert.deepStrictEqual(rotateCams(five, { max: 0 }, null, 0).shown, ['a', 'b', 'c', 'd', 'e']);
+  // pin always shows (even past max); hide never does
+  r = rotateCams(five, { max: 1, pick: { E: 'pin', D: 'pin', A: 'hide' } }, null, 0);
+  assert.deepStrictEqual(r.shown, ['d', 'e']);
+  assert.deepStrictEqual(r.extra, ['a', 'b', 'c']);
+  r = rotateCams(five, { max: 2, pick: { A: 'hide' } }, null, 0);
+  assert.deepStrictEqual(r.shown, ['b', 'c']);
+  // e starts talking: nothing changes until 1.5 s of speech AND the incumbents' 10 s minimum
+  let st = rotateCams(five, { max: 2 }, null, 0).st;               // a, b on since t=0
+  const talkE = five.map(x => x.id === 'e' ? cam('e', true) : x);
+  r = rotateCams(talkE, { max: 2 }, st, 1000); st = r.st;
+  assert.deepStrictEqual(r.shown, ['a', 'b'], 'speech not yet counted');
+  r = rotateCams(talkE, { max: 2 }, st, 2600); st = r.st;
+  assert.deepStrictEqual(r.shown, ['a', 'b'], 'counted, but a/b not yet 10 s on screen');
+  r = rotateCams(talkE, { max: 2 }, st, 10000); st = r.st;
+  assert.deepStrictEqual(r.shown, ['a', 'e'], 'e takes the stalest slot (b: same silence, later in roster)');
+  assert.strictEqual(r.st.on.e, 10000);
+  // a blip of talk shorter than 1.5 s never counts
+  const blipD = five.map(x => x.id === 'd' ? cam('d', true) : x);
+  r = rotateCams(blipD, { max: 2 }, st, 30000); st = r.st;
+  r = rotateCams(five, { max: 2 }, st, 31000); st = r.st;
+  assert.deepStrictEqual(r.shown, ['a', 'e']);
+  // someone who just rotated in can't be pushed out before its 10 s
+  let s2 = rotateCams(five, { max: 1 }, null, 0).st;                 // a
+  const talkB = five.map(x => x.id === 'b' ? cam('b', true) : x);
+  s2 = rotateCams(talkB, { max: 1 }, s2, 10000).st;                  // b starts
+  s2 = rotateCams(talkB, { max: 1 }, s2, 11600).st;                  // counted -> replaces a
+  assert.deepStrictEqual(s2.on, { b: 11600 });
+  const talkC = five.map(x => x.id === 'c' ? cam('c', true) : x);
+  s2 = rotateCams(talkC, { max: 1 }, s2, 12000).st;
+  r = rotateCams(talkC, { max: 1 }, s2, 14000);
+  assert.deepStrictEqual(r.shown, ['b'], 'b keeps its slot until 21.6 s');
+  r = rotateCams(talkC, { max: 1 }, r.st, 21700);
+  assert.deepStrictEqual(r.shown, ['c']);
+  // lowering max keeps the most recent speakers
+  r = rotateCams(five, { max: 1 }, rotateCams(five, { max: 3 }, { last: { c: 50 }, on: {} }, 100).st, 200);
+  assert.deepStrictEqual(r.shown, ['c']);
+  // speaker view: large = most recent speaker, held 3 s; spotlight wins
+  let sp = rotateCams(five, { max: 3, speaker: true }, null, 0);
+  assert.strictEqual(sp.large, 'a', 'nobody spoke: the first');
+  const talkC3 = five.map(x => x.id === 'c' ? cam('c', true) : x);
+  sp = rotateCams(talkC3, { max: 3, speaker: true }, sp.st, 1000);
+  sp = rotateCams(talkC3, { max: 3, speaker: true }, sp.st, 2600);
+  assert.strictEqual(sp.large, 'c');
+  const talkB3 = five.map(x => x.id === 'b' ? cam('b', true) : x);
+  sp = rotateCams(talkB3, { max: 3, speaker: true }, sp.st, 3000);
+  sp = rotateCams(talkB3, { max: 3, speaker: true }, sp.st, 4600);
+  assert.strictEqual(sp.large, 'c', 'held 3 s');
+  sp = rotateCams(talkB3, { max: 3, speaker: true }, sp.st, 5700);
+  assert.strictEqual(sp.large, 'b');
+  sp = rotateCams(talkB3, { max: 3, speaker: true, spot: 'A' }, sp.st, 5800);
+  assert.strictEqual(sp.large, 'a', 'spotlight');
+  assert.strictEqual(rotateCams(five, { max: 3 }, null, 0).large, null, 'Everyone view has no large');
+  assert.deepStrictEqual(rotateCams([], { max: 3, speaker: true }, null, 0), { shown: [], extra: [], large: null, st: { talk: {}, last: {}, on: {}, large: null, largeSince: 0 } });
+  // the input state is never modified
+  const frozen = JSON.parse(JSON.stringify(st));
+  rotateCams(talkE, { max: 1 }, st, 99999);
+  assert.deepStrictEqual(st, frozen);
+  assert.deepStrictEqual([1, 2, 3, 4, 9].map(speakerCols), [1, 1, 2, 3, 3]);
+  console.log('ok  camera rotation');
+}

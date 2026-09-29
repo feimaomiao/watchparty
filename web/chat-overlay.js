@@ -424,6 +424,72 @@
     if (n <= 3) return { cols: 1, rows: n, scroll: false };
     return { cols: 2, rows: Math.ceil(n / 2), scroll: n > 6 };
   }
+  // Which cameras this viewer sees (the rotation) and, in Speaker view, which one is large.
+  //   cams  = people whose camera is on, in roster order: [{id, user, speaking}]
+  //   prefs = {max (0 = all), pick: {user: 'pin'|'hide'}, spot: user|null, speaker: bool}
+  //   prev  = the last call's .st (or null); now = ms
+  // Pinned people always show (even past max); hidden never do (their voice still plays). The
+  // other slots go to whoever spoke most recently, with hysteresis so tiles don't flicker:
+  // speech counts after ROT_TALK_MS of continuous talking, a tile stays at least ROT_MIN_ON_MS
+  // before a newer speaker can take its slot, and a large tile that has spoken holds ROT_LARGE_MS.
+  var ROT_TALK_MS = 1500, ROT_MIN_ON_MS = 10000, ROT_LARGE_MS = 3000;
+  function rotateCams(cams, prefs, prev, now) {
+    cams = cams || []; prefs = prefs || {}; prev = prev || {};
+    var max = prefs.max > 0 ? prefs.max : Infinity, pick = prefs.pick || {};
+    var pTalk = prev.talk || {}, pLast = prev.last || {}, pOn = prev.on || {};
+    var talk = {}, last = {}, on = {}, started = {}, ids = [], pinned = [], rest = [], i, id;
+    for (i = 0; i < cams.length; i++) {
+      var c = cams[i], who = c.user || c.id;
+      id = c.id; ids.push(id);
+      last[id] = pLast[id] || 0;
+      if (c.speaking) {
+        talk[id] = pTalk[id] !== undefined ? pTalk[id] : now;
+        if (now - talk[id] >= ROT_TALK_MS) last[id] = now;
+      }
+      if (pick[who] === 'hide') continue;
+      (pick[who] === 'pin' ? pinned : rest).push(id);
+    }
+    var recent = function (a, b) { return (last[b] - last[a]) || (ids.indexOf(a) - ids.indexOf(b)); };
+    var slots = Math.max(0, max - pinned.length);
+    var inc = rest.filter(function (x) { return pOn[x] !== undefined; });
+    if (inc.length > slots) inc = inc.slice().sort(recent).slice(0, slots);      // max was lowered
+    var out = rest.filter(function (x) { return inc.indexOf(x) === -1; }).sort(recent);
+    while (inc.length < slots && out.length) inc.push(out.shift());               // free slots
+    // a newer speaker takes the slot of the stalest incumbent that has had its minimum time
+    for (i = 0; i < out.length; i++) {
+      var ch = out[i], weak = null;
+      if (!last[ch]) break;                                   // sorted: nobody after this spoke
+      for (var j = 0; j < inc.length; j++) {
+        var x = inc[j];
+        if (last[x] >= last[ch] || started[x] || now - (pOn[x] !== undefined ? pOn[x] : now) < ROT_MIN_ON_MS) continue;
+        if (weak === null || recent(x, weak) > 0) weak = x;
+      }
+      if (weak === null) continue;
+      inc[inc.indexOf(weak)] = ch; out[i] = weak;
+      started[ch] = true;                                     // its clock starts now
+    }
+    var shownSet = {};
+    pinned.concat(inc).forEach(function (x) { shownSet[x] = true; on[x] = !started[x] && pOn[x] !== undefined ? pOn[x] : now; });
+    var shown = ids.filter(function (x) { return shownSet[x]; });
+    var extra = ids.filter(function (x) { return !shownSet[x]; });
+    var large = null, largeSince = prev.largeSince || now;
+    if (prefs.speaker && shown.length) {
+      var spot = null;
+      for (i = 0; i < cams.length; i++) if (prefs.spot && (cams[i].user || cams[i].id) === prefs.spot && shownSet[cams[i].id]) spot = cams[i].id;
+      var cur = prev.large && shownSet[prev.large] ? prev.large : null;
+      var best = shown.slice().sort(recent)[0];
+      if (spot) large = spot;
+      else if (!cur) large = best;
+      else if (best !== cur && last[best] > last[cur] && (!last[cur] || now - largeSince >= ROT_LARGE_MS)) large = best;
+      else large = cur;
+      if (large !== prev.large) largeSince = now;
+    }
+    return { shown: shown, extra: extra, large: large,
+             st: { talk: talk, last: last, on: on, large: large, largeSince: largeSince } };
+  }
+  // Speaker view grid: the large picture across the top, the strip in up to 3 columns under it.
+  function speakerCols(n) { return Math.max(1, Math.min(3, n - 1)); }
+
   // ---- per-viewer layout (localStorage; never synced to the other viewers) ----
   // Chat and video each pick Sidebar or Floating, independently:
   //   chat  sidebar = the docked panel; float = a see-through box over the movie (in and out
@@ -477,7 +543,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, callButtonView: callButtonView,
+    module.exports = { pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
@@ -1489,8 +1555,23 @@
     // carried over from the v16 settings: the floating-chat switch and the Theater layout
     if (cm === null) cm = prefGet('wp_chatfloat', '0') !== '0' ? 'float' : 'sidebar';
     if (vm === null) vm = prefGet('wp_layout', 'sidebar') === 'theater' ? 'float' : 'sidebar';
+    var mx = Number(prefGet('wp_cam_max', '4'));
     return { chatMode: cm, videoMode: vm, chat: prefGet('wp_chat', '1') !== '0',
-             self: prefGet('wp_selfview', '1') !== '0' };
+             self: prefGet('wp_selfview', '1') !== '0',
+             view: prefGet('wp_video_view', 'everyone') === 'speaker' ? 'speaker' : 'everyone',
+             camMax: CAM_MAX.indexOf(mx) !== -1 ? mx : 4, pick: camPicks() };
+  }
+  // How many cameras the rotation shows (0 = all) and per-person Pin / Hide, by user name.
+  var CAM_MAX = [1, 2, 3, 4, 6, 0];
+  function camPicks() {
+    try { var o = JSON.parse(prefGet('wp_cam_pick', '{}')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+  }
+  function setCamPick(user, v) {
+    var o = camPicks();
+    if (v === 'pin' || v === 'hide') o[user] = v; else delete o[user];
+    prefSet('wp_cam_pick', JSON.stringify(o));
+    if (v === 'hide' && state.camSpot === user) state.camSpot = null;
+    relayout();
   }
   function currentLayout() { return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall)); }
   // Messages count as seen only when the chat is on screen (see-through counts).
@@ -1729,7 +1810,7 @@
     box.place = function () {
       if (el.classList.contains('wp-box--drag') || !el.parentNode) return;
       var v = floatView(), pos = savedPos(prefKey) || (o.legacy && o.legacy());
-      var w = floatWidth(pos && pos[2] || 320, v.w);
+      var w = floatWidth(pos && pos[2] || o.width || 320, v.w);
       el.style.width = w + 'px';
       var h = el.offsetHeight || Math.round(w * 9 / 16);
       var at = pos ? floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0) : o.defaultAt(w, h, v);
@@ -1768,6 +1849,26 @@
     bx.el.remove();
     delete state.boxes[key];
   }
+  // Speaker view, Floating: ONE window holding the large picture and the strip (a grid inside).
+  var SPK = '__speaker';
+  function speakerBox() {
+    state.boxes = state.boxes || {};
+    var bx = state.boxes[SPK];
+    if (bx) return bx;
+    bx = state.boxes[SPK] = makeBox('speaker', {
+      width: 480,
+      defaultAt: function (w, h, v) {
+        // top-left of the movie: the pill and the per-person windows live on the right
+        return { left: v.x0 + 16, top: Math.min(Math.max(FLOAT_MARGIN, v.h - h - FLOAT_MARGIN), 72) };
+      }
+    });
+    bx.el.classList.add('wp-vbox--speaker');
+    bx.inner = document.createElement('div');
+    bx.inner.className = 'wp-call-grid wp-call-grid--speaker';
+    bx.el.insertBefore(bx.inner, bx.grip);
+    bx.fresh = true;
+    return bx;
+  }
 
   // ---- tiles: one per camera (people, then you) ----
   function makeTile(key, self) {
@@ -1779,8 +1880,26 @@
     var label = d.createElement('span'); label.className = 'wp-tile-name';
     var note = d.createElement('span'); note.className = 'wp-tile-note';
     el.appendChild(v); el.appendChild(label); el.appendChild(note);
-    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null };
+    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0 };
     if (!self) {
+      // pin (always in this viewer's rotation) and, in Speaker view, keep-large
+      var pin = d.createElement('button');
+      pin.type = 'button'; pin.className = 'wp-tile-pip wp-tile-pin'; pin.setAttribute('data-wp', 'pin'); pin.textContent = '📌';
+      pin.setAttribute('aria-label', 'Pin');
+      pin.addEventListener('click', function () {
+        var who = t.user || key;
+        setCamPick(who, camPicks()[who] === 'pin' ? '' : 'pin');
+      });
+      var spot = d.createElement('button');
+      spot.type = 'button'; spot.className = 'wp-tile-pip wp-tile-spot'; spot.setAttribute('data-wp', 'spot'); spot.hidden = true;
+      spot.setAttribute('aria-label', 'Keep large');
+      spot.addEventListener('click', function () {
+        var who = t.user || key;
+        state.camSpot = state.camSpot === who ? null : who;
+        relayout();
+      });
+      el.appendChild(spot); el.appendChild(pin);
+      t.pin = pin; t.spot = spot;
       var pip = d.createElement('button');
       pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
       pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
@@ -1958,6 +2077,13 @@
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
       '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
       '<div class="wp-set-note">The sidebar docks on the side of the screen the chat button is on — drag the button across to switch.</div>' +
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="Video view" data-wp="setview">' +
+      '<button type="button" role="radio" data-mode="speaker" title="Whoever is talking large, the others in a strip">Speaker</button>' +
+      '<button type="button" role="radio" data-mode="everyone" title="A picture per person">Everyone</button></div>' +
+      '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown</span>' +
+      '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown"></select></div>' +
+      '<div class="wp-set-note">Speaker: whoever is talking large, the others in a strip. Everyone: a picture each. ' +
+      'Past the number shown, people rotate in when they talk — pin or hide them below or on their picture.</div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
       '<div class="wp-set-row"><span class="wp-set-lbl">Camera</span>' +
       '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select></div>' +
@@ -2040,6 +2166,12 @@
     };
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
+    seg('setview', prefs.view);
+    var cm = s.querySelector('[data-wp="setcammax"]');
+    if (!cm.options.length) CAM_MAX.forEach(function (n) {
+      var o = document.createElement('option'); o.value = String(n); o.textContent = n ? String(n) : 'All'; cm.appendChild(o);
+    });
+    if (document.activeElement !== cm) cm.value = String(prefs.camMax);
     s.querySelector('[data-wp="layalpharow"]').style.display = prefs.chatMode === 'float' ? '' : 'none';
     var al = s.querySelector('[data-wp="layalpha"]'), pct = String(Math.round(chatAlpha() * 100));
     if (al.value !== pct && document.activeElement !== al) al.value = pct;
@@ -2166,6 +2298,16 @@
       prefSet('wp_video_mode', b.getAttribute('data-mode'));
       relayout();
     });
+    sp.querySelector('[data-wp="setview"]').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-mode]');
+      if (!b) return;
+      prefSet('wp_video_view', b.getAttribute('data-mode'));
+      relayout();
+    });
+    sp.querySelector('[data-wp="setcammax"]').addEventListener('change', function (e) {
+      prefSet('wp_cam_max', e.target.value);
+      relayout();
+    });
     // The resting (see-through) background opacity. While sliding, show the resting look so the
     // change is visible even though the chat would otherwise be solid.
     sp.querySelector('[data-wp="layalpha"]').addEventListener('input', function (e) {
@@ -2213,7 +2355,12 @@
       if (c && c.testSpeaker) c.testSpeaker();
     });
     var people = sp.querySelector('[data-wp="people"]');
+    people.addEventListener('change', function (e) {
+      var row = e.target.closest && e.target.closest('.wp-person');
+      if (row && e.target.classList.contains('wp-person-pick')) setCamPick(row.getAttribute('data-user'), e.target.value);
+    });
     people.addEventListener('input', function (e) {
+      if (e.target.tagName === 'SELECT') return;
       var row = e.target.closest && e.target.closest('.wp-person'), c = C();
       if (row && c && c.setPeerVolume) c.setPeerVolume(row.getAttribute('data-user'), Number(e.target.value) / 100);
     });
@@ -2399,12 +2546,19 @@
           var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '100'; sl.step = '5';
           sl.setAttribute('aria-label', 'Volume');
           var mb = document.createElement('button'); mb.type = 'button'; mb.className = 'wp-cb wp-person-mute';
-          row.appendChild(nm); row.appendChild(sl); row.appendChild(mb);
+          var pk = document.createElement('select'); pk.className = 'wp-set-sel wp-person-pick'; pk.setAttribute('aria-label', 'Camera');
+          [['', 'Auto'], ['pin', 'Pin'], ['hide', 'Hide']].forEach(function (o) {
+            var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; pk.appendChild(op);
+          });
+          pk.title = 'Camera: Auto = rotates in when they talk; Pin = always shown; Hide = never shown (voice still plays)';
+          row.appendChild(nm); row.appendChild(sl); row.appendChild(mb); row.appendChild(pk);
           box.appendChild(row);
         }
         row.querySelector('.wp-person-name').textContent = pr.name || user;
         var slider = row.querySelector('input'), v = String(Math.round((pr.vol === undefined ? 1 : pr.vol) * 100));
         if (document.activeElement !== slider && slider.value !== v) slider.value = v;
+        var pks = row.querySelector('.wp-person-pick'), pv = camPicks()[user] || '';
+        if (document.activeElement !== pks && pks.value !== pv) pks.value = pv;
         var mute = row.querySelector('.wp-person-mute');
         mute.textContent = pr.localMute ? '🔇' : '🔈';
         mute.title = pr.localMute ? 'Unmute (only for you)' : 'Mute (only for you)';
@@ -2458,8 +2612,8 @@
       callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? '🎙 Join with voice only' : '🎙 Voice only';
       callEl(p, 'callbtncam').textContent = view.state === 'live' ? '📹 Join with video' : '📹 Video';
     }
-    var chips = callEl(p, 'callchips');
-    chips.textContent = '';
+    var chips = callEl(p, 'callchips'), firstMore = chips.querySelector('.wp-more');
+    [].slice.call(chips.children).forEach(function (c) { if (!c.classList.contains('wp-more')) c.remove(); });
     if (inCall) {
       var eff = currentLayout(), collapsed = callCollapsed(), anyCam = false, id;
       for (id in snap.peers) {
@@ -2470,7 +2624,7 @@
         var chip = document.createElement('span');
         chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
         chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
-        chips.appendChild(chip);
+        chips.insertBefore(chip, firstMore);
       }
       var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam'), col = callEl(p, 'callcollapse');
       mic.textContent = snap.local.mic ? '🎙' : '🔇';
@@ -2501,27 +2655,50 @@
     var grid = callEl(p, 'callgrid'), area = callEl(p, 'call'), id;
     if (!snap || !snap.inCall) {
       dropAllTiles();
+      state.camRot = null; state.camSpot = null; state.camExtra = []; state.camMoreOpen = false;
+      renderMoreChips(snap);
       area.classList.remove('wp-has-video');
       stopMicMeter();
       return;
     }
     var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
-    var collapsed = callCollapsed();
-    // tiles: people whose camera is on (a paused or still-connecting camera shows a note), then you
-    var order = [];
-    for (id in snap.peers) if (snap.peers.hasOwnProperty(id) && snap.peers[id].remoteCam) order.push(id);
+    var collapsed = callCollapsed(), now = Date.now();
+    // tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting
+    // camera shows a note), then you. In Speaker view the large one comes first.
+    var cams = [];
+    for (id in snap.peers) {
+      if (!snap.peers.hasOwnProperty(id) || !snap.peers[id].remoteCam) continue;
+      var cp = snap.peers[id];
+      cams.push({ id: id, user: cp.user || cp.name || id, speaking: cp.level > 0.05 });
+    }
+    var speaker = prefs.view === 'speaker';
+    var wasExtra = state.camExtra || [];
+    var rot = rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker: speaker }, state.camRot, now);
+    state.camRot = rot.st;
+    state.camExtra = rot.extra;
+    var order = rot.shown.slice();
+    if (rot.large) { order.splice(order.indexOf(rot.large), 1); order.unshift(rot.large); }
     var mine = !!(snap.local.cam && snap.local.stream && prefs.self);
     for (id in state.callTiles) {
       if (state.callTiles.hasOwnProperty(id) && (id === SELF ? !mine : order.indexOf(id) === -1)) dropTile(id);
     }
     for (var i = 0; i < order.length; i++) {
       var pr = snap.peers[order[i]], t = state.callTiles[order[i]];
-      if (!t) t = state.callTiles[order[i]] = makeTile(order[i], false);
+      if (!t) { t = state.callTiles[order[i]] = makeTile(order[i], false); t.shownAt = wasExtra.indexOf(order[i]) !== -1 ? now : 0; }
       t.user = pr.user || pr.name || null;
       t.label.textContent = pr.name || pr.user || 'guest';
       attachStream(t.video, pr.stream);
+      // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
       t.note.textContent = pr.state !== 'connected' ? 'Connecting…'
-        : (pr.hasVideo ? '' : 'Camera paused to protect the movie');
+        : (pr.hasVideo || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie');
+      var who = t.user || order[i], pinned = prefs.pick[who] === 'pin';
+      t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+      t.pin.title = pinned ? 'Unpin' : 'Pin (always show this camera)';
+      t.spot.hidden = !speaker;
+      var spotOn = !!state.camSpot && state.camSpot === who;
+      t.spot.textContent = spotOn ? '⤡' : '⤢';
+      t.spot.title = spotOn ? 'Back to whoever is talking' : 'Keep this camera large';
+      t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
       t.el.classList.toggle('wp-tile--quiet', !pr.hasVideo);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
     }
@@ -2532,9 +2709,36 @@
       attachStream(st.video, snap.local.stream);
       order.push(SELF);
     }
-    // homes: a window each (Floating), or a section each in the column (Sidebar)
-    var n = 0;
-    for (i = 0; i < order.length; i++) {
+    if (state.callTiles[SELF]) state.callTiles[SELF].el.classList.remove('wp-tile--large');
+    // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
+    // window each (Floating) or a section each in the column (Sidebar)
+    var n = 0, spk = speaker && order.length > 0;
+    if (!(spk && floatMode)) dropBox(SPK);
+    if (spk) {
+      var home = grid, sb = null;
+      if (floatMode) {
+        sb = speakerBox();
+        home = sb.inner;
+        sb.el.classList.toggle('wp-box--hidden', !!collapsed);
+      }
+      for (i = 0; i < order.length; i++) {
+        var sk = order[i], stt = state.callTiles[sk];
+        dropBox(sk);
+        stt.el.classList.toggle('wp-tile--pip', !!stt.pip);
+        var bef = null;
+        for (var jj = i + 1; jj < order.length; jj++) {
+          var nx = state.callTiles[order[jj]];
+          if (nx && nx.el.parentNode === home) { bef = nx.el; break; }
+        }
+        homeTile(stt, home, bef);
+        if (!stt.pip) n++;
+      }
+      home.style.gridTemplateColumns = 'repeat(' + speakerCols(n) + ', minmax(0, 1fr))';
+      home.classList.add('wp-call-grid--speaker');
+      if (sb && sb.fresh) { sb.fresh = false; sb.place(); }
+      if (floatMode) n = 0;                  // nothing in the column
+    }
+    for (i = 0; i < order.length && !spk; i++) {
       var key = order[i], tt = state.callTiles[key];
       if (floatMode) {
         var bx = tileBox(key, tt, i);
@@ -2556,22 +2760,81 @@
       }
     }
     // Sidebar: each section is its 16:9 picture (you smaller, see the CSS); two across from 4
-    var lay = gridLayout(n);
-    grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
+    if (!(spk && !floatMode)) {
+      var lay = gridLayout(n);
+      grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
+      grid.classList.remove('wp-call-grid--speaker');
+      grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
+    } else grid.classList.remove('wp-call-grid--scroll');
     grid.style.gridTemplateRows = '';
-    grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
     area.classList.toggle('wp-has-video', !floatMode && n > 0 && !collapsed);
+    renderMoreChips(snap);
     renderBadge();
     renderSettings();
     reportDisplaySize();
   }
+  // "+N" in the dock: cameras outside this viewer's rotation. Clicking it lists them as chips;
+  // one click on a name pins it (a hidden person's chip shows them again instead).
+  function renderMoreChips(snap) {
+    var chips = callEl(state.panel, 'callchips'), extra = (snap && snap.inCall && state.camExtra) || [];
+    if (!chips) return;
+    if (!extra.length) state.camMoreOpen = false;
+    // updated in place (never rebuilt: this runs ~1/s while anyone talks and would eat clicks)
+    var want = [], picks = camPicks(), i;
+    if (extra.length) want.push({ key: '+', text: '+' + extra.length + ' 📹', title: extra.length + ' more camera' + (extra.length === 1 ? '' : 's') + ' — pick who you see' });
+    if (state.camMoreOpen) extra.forEach(function (id) {
+      var pr = snap.peers[id];
+      if (!pr) return;
+      var who = pr.user || pr.name || id, hidden = picks[who] === 'hide';
+      want.push({ key: 'u:' + who, who: who, hidden: hidden, speaking: pr.level > 0.05,
+                  text: (hidden ? '👁 ' : '📌 ') + (pr.name || who),
+                  title: hidden ? 'Show this camera again' : 'Pin — always show this camera' });
+    });
+    var have = {}, els = chips.querySelectorAll('.wp-more');
+    for (i = 0; i < els.length; i++) have[els[i].getAttribute('data-key')] = els[i];
+    var keep = {};
+    want.forEach(function (w) {
+      var b = have[w.key];
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button'; b.setAttribute('data-key', w.key);
+        b.setAttribute('data-wp', w.key === '+' ? 'camsmore' : 'campick');
+        b.addEventListener('click', function () {
+          if (w.key === '+') { state.camMoreOpen = !state.camMoreOpen; relayout(); return; }
+          state.camMoreOpen = false;                      // one pick closes the list
+          setCamPick(b._who, b._hidden ? '' : 'pin');
+        });
+      }
+      b._who = w.who; b._hidden = w.hidden;
+      b.className = 'wp-call-chip wp-more' + (w.key === '+' ? ' wp-more-n' : '') + (w.speaking ? ' wp-speaking' : '');
+      if (b.textContent !== w.text) b.textContent = w.text;
+      b.title = w.title;
+      if (w.key === '+') b.setAttribute('aria-expanded', state.camMoreOpen ? 'true' : 'false');
+      if (b.parentNode !== chips) chips.appendChild(b);
+      keep[w.key] = true;
+    });
+    for (var k in have) if (!keep[k]) have[k].remove();
+  }
   // Tell call.js how big the other people's pictures really are on screen, so they send no more
   // than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
   // picture-in-picture window counts as full size, hidden video as nothing.
+  // Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
+  // sent at all; a tile tucked away (collapsed) keeps the smallest live tier (1 px).
   function reportDisplaySize() {
     var C = window.__wpCall, snap = state.callSnap;
     if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
     var max = 0, dpr = window.devicePixelRatio || 1;
+    if (C.setDisplayHeights) {
+      var per = {};
+      for (var pk in state.callTiles) {
+        if (!state.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
+        var pt = state.callTiles[pk];
+        per[pk] = pt.pip ? Infinity : (!pt.el.isConnected || !pt.el.getClientRects().length) ? 1
+          : Math.max(1, pt.el.getBoundingClientRect().height * dpr);
+      }
+      C.setDisplayHeights(per);
+      return;
+    }
     for (var k in state.callTiles) {
       if (!state.callTiles.hasOwnProperty(k) || k === SELF) continue;
       var t = state.callTiles[k];
@@ -2600,7 +2863,7 @@
       // owns those settings; call.js only relays them)
       if (C.setContext) C.setContext(function () {
         var e = currentLayout(), p = layoutPrefs();
-        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self };
+        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax };
       });
     }
     while (callQueue.length) C.onFrame(callQueue.shift());

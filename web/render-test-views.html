@@ -1,0 +1,173 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>VIEWS_PENDING</title>
+<meta name="virtual-time-budget" content="30000">
+<link rel="stylesheet" href="chat-overlay.css">
+<style>*, *::before, *::after { transition: none !important; animation: none !important; }</style></head>
+<body>
+<!-- Harness for the camera views (spec 2026-09-28 §5b): the rotation cap ("Cameras shown"), the
+     "+N" chip and its one-click pins, Pin / Hide from the People settings and the tile, Speaker
+     view (large picture + strip) in the sidebar and as ONE floating window, keep-large, the
+     active speaker taking the large tile, and the per-person display report to call.js
+     (outside the rotation = 0 = not sent). window.__wpCall is a scriptable stub.
+     Title: VIEWS_OK / VIEWS_FAIL: <reasons>. -->
+<script>
+  try { localStorage.clear(); } catch (e) {}
+  var uncaught = [];
+  window.addEventListener('error', function (e) { uncaught.push(e.message); });
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+
+  window.__wpCallStarted = true;
+  var listeners = [], lastHeights = null;
+  var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false },
+               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function () {},
+    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
+    setHeadphones: function () {}, resumeAudio: function () {},
+    setDisplayHeight: function () {}, setDisplayHeights: function (m) { lastHeights = m; }
+  };
+  function fakeStream() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
+    return c.captureStream(5);
+  }
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { if (uncaught.length) fails.push('uncaught: ' + uncaught.join(' | ')); document.title = fails.length ? 'VIEWS_FAIL: ' + fails.join('; ') : 'VIEWS_OK'; }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
+  function vis(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return !el.hidden && cs.display !== 'none' && r.width > 0 && r.height > 0; }
+  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
+  function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  var NAMES = ['Bob', 'Cara', 'Dan', 'Eve', 'Fay'], streams = {};
+  function peers(levels) {
+    var o = {};
+    NAMES.forEach(function (n, i) {
+      var id = 'p' + i;
+      streams[id] = streams[id] || fakeStream();
+      o[id] = { stream: streams[id], state: 'connected', name: n, user: n, hasVideo: true,
+                remoteCam: true, remoteMic: true, level: (levels && levels[n]) || 0 };
+    });
+    return o;
+  }
+  function inCall(levels) {
+    emit({ inCall: true, id: 'me', members: NAMES.map(function (n, i) { return { id: 'p' + i, user: n }; }).concat([{ id: 'me', user: 'Alice' }]),
+           local: { stream: streams.me || (streams.me = fakeStream()), mic: true, cam: true, headphones: false },
+           peers: peers(levels) });
+  }
+  function names(root) { return $$('.wp-tile:not(.wp-tile--self) .wp-tile-name', root).map(function (e) { return e.textContent; }); }
+  function tileOf(name) { return $$('.wp-tile').filter(function (t) { return $('.wp-tile-name', t).textContent === name; })[0]; }
+  function chipTexts() { return $$('[data-wp="callchips"] .wp-more').map(function (b) { return b.textContent; }); }
+  // talk for `ms` (call.js re-emits ~1/s while anyone talks), then continue
+  function talk(who, ms, then) {
+    var lv = {}; lv[who] = 0.5;
+    var t0 = Date.now(), iv = setInterval(function () {
+      inCall(lv);
+      if (Date.now() - t0 >= ms) { clearInterval(iv); inCall({}); then(); }
+    }, 500);
+  }
+
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__, p = T.state.panel, grid = $('[data-wp="callgrid"]', p);
+    try {
+      T.state.btn.click();                                     // chat open, sidebar
+      inCall({});
+      // ---- 1 defaults: Everyone, 4 cameras shown ----
+      ck('1 four people + you in the column', names(grid).join() === 'Bob,Cara,Dan,Eve' && $$('.wp-tile--self', grid).length === 1, names(grid).join());
+      ck('1 +1 chip for the fifth camera', chipTexts().join() === '+1 📹', chipTexts().join());
+      ck('1 display report: Fay not sent (0/missing), the rest > 0', lastHeights && !lastHeights.p4 && lastHeights.p0 > 1 && lastHeights.p3 > 1, JSON.stringify(lastHeights));
+      // ---- 2 the +N chip opens one-click pins ----
+      $('[data-wp="camsmore"]').click();
+      ck('2 +1 opens a pin chip for Fay', chipTexts().join('|') === '+1 📹|📌 Fay', chipTexts().join('|'));
+      $('[data-wp="campick"]').click();
+      ck('2 Fay pinned: takes a slot first (Eve rotates out), the list closes', names(grid).join() === 'Bob,Cara,Dan,Fay' && chipTexts().join() === '+1 📹', names(grid).join() + ' / ' + chipTexts().join());
+      ck('2 pin stored by name + shown on her tile', JSON.parse(pref('wp_cam_pick')).Fay === 'pin' && $('[data-wp="pin"]', tileOf('Fay')).getAttribute('aria-pressed') === 'true');
+      // ---- 3 Cameras shown = 2: Fay (pinned) + one ----
+      settings(true);
+      var cm = $('[data-wp="setcammax"]');
+      ck('3 cameras-shown choices', $$('option', cm).map(function (o) { return o.textContent; }).join() === '1,2,3,4,6,All' && cm.value === '4');
+      cm.value = '2'; cm.dispatchEvent(new Event('change', { bubbles: true }));
+      settings(false);
+      ck('3 two shown: Fay + the longest-standing', names(grid).length === 2 && names(grid).indexOf('Fay') !== -1, names(grid).join());
+      // two pins with Cameras shown = 1: pins are never cut
+      settings(true); cm.value = '1'; cm.dispatchEvent(new Event('change', { bubbles: true })); settings(false);
+      var pk = JSON.parse(pref('wp_cam_pick')); pk.Bob = 'pin'; localStorage.setItem('wp_cam_pick', JSON.stringify(pk));
+      inCall({});
+      ck('3 pins can exceed the cap', names(grid).join() === 'Bob,Fay', names(grid).join());
+      delete pk.Bob; localStorage.setItem('wp_cam_pick', JSON.stringify(pk));
+      settings(true); cm.value = '2'; cm.dispatchEvent(new Event('change', { bubbles: true })); settings(false);
+      ck('3 +3 chip', chipTexts().join() === '+3 📹', chipTexts().join());
+      // ---- 4 Hide from the People settings: never shown, voice unaffected ----
+      settings(true);
+      var row = $('.wp-person[data-user="Fay"]'), sel = row && $('.wp-person-pick', row);
+      ck('4 People row has Auto/Pin/Hide showing Pin', !!sel && sel.value === 'pin');
+      sel.value = 'hide'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      settings(false);
+      ck('4 Fay hidden', names(grid).indexOf('Fay') === -1 && !(lastHeights.p4 > 0), names(grid).join());
+      $('[data-wp="camsmore"]').click();
+      ck('4 hidden person offered as "show again"', chipTexts().indexOf('👁 Fay') !== -1, chipTexts().join('|'));
+      $$('[data-wp="campick"]').filter(function (b) { return b.textContent === '👁 Fay'; })[0].click();
+      ck('4 show again = Auto', !JSON.parse(pref('wp_cam_pick')).Fay);
+      settings(true); cm.value = '0'; cm.dispatchEvent(new Event('change', { bubbles: true })); settings(false);
+      ck('4 All: five shown', names(grid).length === 5, names(grid).join());
+      // ---- 5 Speaker view in the sidebar ----
+      mode('view', 'speaker');
+      ck('5 view stored', pref('wp_video_view') === 'speaker');
+      var large = $('.wp-tile--large', grid);
+      ck('5 speaker grid, one large tile first', grid.classList.contains('wp-call-grid--speaker') && !!large && grid.firstElementChild === large);
+      ck('5 large spans the grid; strip tiles smaller', large && $$('.wp-tile:not(.wp-tile--large)', grid).every(function (t) { return t.getBoundingClientRect().width < large.getBoundingClientRect().width * 0.6; }));
+      var bigH = lastHeights[({ Bob: 'p0', Cara: 'p1', Dan: 'p2', Eve: 'p3', Fay: 'p4' })[$('.wp-tile-name', large).textContent]];
+      ck('5 large reported bigger than the strip', bigH > lastHeights.p1 || $('.wp-tile-name', large).textContent === 'Cara', JSON.stringify(lastHeights));
+    } catch (e) { fails.push('threw (1-5): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); done(); return; }
+    // ---- 6 Dan talks: he takes the large tile ----
+    talk('Dan', 2500, function () {
+      try {
+        var large = $('.wp-tile--large', grid);
+        ck('6 the speaker is large', large && $('.wp-tile-name', large).textContent === 'Dan', large && $('.wp-tile-name', large).textContent);
+        // ---- 7 keep-large (spotlight) ----
+        var cara = tileOf('Cara'), spot = $('[data-wp="spot"]', cara);
+        ck('7 keep-large button in Speaker view', spot && !spot.hidden);
+        spot.click();
+        ck('7 Cara kept large', $('.wp-tile-name', $('.wp-tile--large', grid)).textContent === 'Cara');
+        $('[data-wp="spot"]', tileOf('Cara')).click();
+        ck('7 released: back to the speaker (Dan)', $('.wp-tile-name', $('.wp-tile--large', grid)).textContent === 'Dan');
+        // ---- 8 Speaker + Floating: ONE window ----
+        mode('video', 'float');
+        var boxes = $$('.wp-vbox');
+        ck('8 one speaker window', boxes.length === 1 && boxes[0].classList.contains('wp-vbox--speaker') && vis(boxes[0]), boxes.length);
+        ck('8 it holds all the tiles, large first', $$('.wp-tile', boxes[0]).length === 6 && $('.wp-call-grid', boxes[0]).firstElementChild.classList.contains('wp-tile--large'));
+        ck('8 nothing left in the column grid', $$('.wp-tile', grid).length === 0);
+        // ---- 9 Everyone + Floating: a window each again ----
+        mode('view', 'everyone');
+        ck('9 a window per camera', $$('.wp-vbox').length === 6 && !$('.wp-vbox--speaker'), $$('.wp-vbox').length);
+        ck('9 no large tile', !$('.wp-tile--large'));
+        // ---- 10 call ends: no tiles, no chips ----
+        emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
+        ck('10 no call: nothing left', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && chipTexts().length === 0);
+      } catch (e) { fails.push('threw (6-10): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); }
+      done();
+    });
+  }, 1500);
+})();
+</script>
+</body></html>

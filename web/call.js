@@ -59,6 +59,15 @@
     for (var i = 1; i < DELIVERS.length; i++) if (DELIVERS[i] >= devicePx) return i;
     return MAX.v;
   }
+  // Per person (setDisplayHeights): a camera that is NOT on this screen at all (outside the
+  // viewer's rotation, 0 / missing) is not sent — tier 'off'. One that is on screen but tucked
+  // away (video area collapsed) reports a small positive height and keeps the smallest live tier,
+  // so showing it again is instant. Picture-in-picture (Infinity) gets the top tier.
+  function displayTier(devicePx) {
+    if (devicePx === Infinity) return MAX.v;
+    if (!(devicePx > 0)) return 0;
+    return tierForDisplay(devicePx);
+  }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -191,7 +200,7 @@
   }
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, tierIndex: tierIndex, encodingFor: encodingFor,
-                  collectStats: collectStats, statsDelta: statsDelta, tierForDisplay: tierForDisplay,
+                  collectStats: collectStats, statsDelta: statsDelta, tierForDisplay: tierForDisplay, displayTier: displayTier,
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
@@ -379,12 +388,14 @@
                  ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
                  peerDown: { v: MAX.v, a: MAX.a }, peerP: 0, adapt: initialAdapt(),
                  applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0,
+                 displayV: S.displayV, sentDown: null,
                  gen: newCallId(), remoteGen: null, createdAt: Date.now(), everConnected: false };
     S.peers[id] = peer;
     // negotiated, fixed id: both sides have it with no glare and no extra round trip
     peer.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
     peer.ctl.onopen = function () {
-      ctlSend(peer, { t: 'caps', down: downCaps() });
+      peer.sentDown = null;
+      sendDownCaps(peer);
       ctlSend(peer, { t: 'pressure', p: S.myPressure });
       emit();
     };
@@ -957,21 +968,37 @@
     });
   }
 
-  // What I ask peers to send me: my receive setting, lowered to what the screen can show.
-  function downCaps() {
+  // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
+  function downCaps(peer) {
     var d = capsIdx(S.caps).down;
-    return { v: Math.min(d.v, S.displayV), a: d.a };
+    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV), a: d.a };
   }
-  function sendDownCaps() {
-    var down = downCaps();
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'caps', down: down });
+  // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
+  function sendDownCaps(only) {
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id) || (only && S.peers[id] !== only)) continue;
+      var peer = S.peers[id], down = downCaps(peer), key = down.v + '/' + down.a;
+      if (peer.sentDown === key || !peer.ctl || peer.ctl.readyState !== 'open') continue;
+      peer.sentDown = key;
+      ctlSend(peer, { t: 'caps', down: down });
+    }
   }
-  // The overlay reports the biggest remote picture's height in device pixels (Infinity for a
-  // picture-in-picture window, 0 when no video is showing); only a tier change is sent.
+  // Old form: one height for everybody (the biggest remote picture; 0 = none showing keeps the
+  // smallest live tier).
   function setDisplayHeight(devicePx) {
     var v = devicePx === Infinity ? MAX.v : tierForDisplay(devicePx);
-    if (v === S.displayV) return;
     S.displayV = v;
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].displayV = v;
+    sendDownCaps();
+  }
+  // Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
+  // map aren't on this screen. New peers start at S.displayV until the next report.
+  function setDisplayHeights(map) {
+    map = map || {};
+    for (var id in S.peers) {
+      if (!S.peers.hasOwnProperty(id)) continue;
+      S.peers[id].displayV = displayTier(map[id]);
+    }
     sendDownCaps();
   }
 
@@ -1003,6 +1030,7 @@
     setVoiceIso: setVoiceIso,
     listDevices: listDevices, setDevice: setDevice, setMicProcessing: setMicProcessing,
     setPeerVolume: setPeerVolume, testSpeaker: testSpeaker, setDisplayHeight: setDisplayHeight,
+    setDisplayHeights: setDisplayHeights,
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio,

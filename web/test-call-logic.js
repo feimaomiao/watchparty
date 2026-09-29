@@ -140,6 +140,10 @@ eq('display tier: same tile on Retina (362 device px) -> med (540)', c.tierForDi
 eq('display tier: big floating window 486 px (1x) -> med', c.tierForDisplay(486), 2);
 eq('display tier: 600 device px -> med', c.tierForDisplay(600), 2);
 eq('display tier: 601+ device px -> high (720)', [601, 972, 5000].map(c.tierForDisplay), [3, 3, 3]);
+eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, null, -1, NaN].map(c.displayTier), [0, 0, 0, 0, 0]);
+eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
+eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);
+eq('per-person tier: picture-in-picture -> high', c.displayTier(Infinity), 3);
 
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

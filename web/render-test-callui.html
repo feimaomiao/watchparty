@@ -151,7 +151,10 @@
       L = secs(4);
       ck('6 four cameras: 2x2', L.tiles.length === 4 && Math.abs(L.rects[0].top - L.rects[1].top) < 1 && L.rects[2].top >= L.rects[0].bottom - 1);
       L = secs(7);
-      ck('6 seven cameras: scrolls', L.tiles.length === 7 && grid.scrollHeight > grid.clientHeight + 1, grid.scrollHeight + '/' + grid.clientHeight);
+      ck('6 seven cameras, default Cameras shown = 4: four sections + a "+3" chip', L.tiles.length === 4 && /^\+3/.test(($('[data-wp="camsmore"]') || {}).textContent || ''), L.tiles.length);
+      try { localStorage.setItem('wp_cam_max', '0'); } catch (e) {}
+      L = secs(7);
+      ck('6 seven cameras (All): scrolls', L.tiles.length === 7 && grid.scrollHeight > grid.clientHeight + 1, grid.scrollHeight + '/' + grid.clientHeight);
       ck('6 no horizontal overflow at panel width', p.scrollWidth <= p.clientWidth + 1, p.scrollWidth + '/' + p.clientWidth);
       ck('6 section videos carry the streams, muted', $$('.wp-tile video', grid).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
 

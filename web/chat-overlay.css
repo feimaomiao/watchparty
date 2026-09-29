@@ -482,6 +482,22 @@ body.wp-open .videoOsdBottom { width: calc(100vw - var(--wp-w) - 1.8em) !importa
 .wp-tile:hover .wp-tile-pip, .wp-tile-pip:focus-visible { opacity: 1; }
 .wp-tile--self video { transform: scaleX(-1); object-fit: cover; }   /* a mirror, like every call app */
 .wp-tile--pip { display: none; }   /* in the browser's picture-in-picture window instead */
+/* pin + keep-large sit left of the picture-in-picture button; a pinned camera shows its pin */
+.wp-tile-pin { right: 30px; }
+.wp-tile-spot { right: 56px; }
+.wp-tile-pin[aria-pressed="true"] { opacity: 1; background: rgba(255, 180, 84, .35); }
+/* Speaker view: the large picture across the top, the strip under it (columns set by JS) */
+.wp-call-grid--speaker .wp-tile--large { grid-column: 1 / -1; }
+.wp-call-grid--speaker .wp-tile--self { width: auto; justify-self: stretch; }
+.wp-vbox--speaker { background: #0b0b0f; }
+.wp-vbox--speaker .wp-call-grid { padding: 3px; gap: 3px; max-height: 80vh; }
+.wp-vbox--speaker .wp-tile { border-radius: 4px; }
+/* "+N" cameras outside the rotation, and the one-click pin chips it opens */
+button.wp-more { font: inherit; font-size: 11.5px; color: var(--wp-text); cursor: pointer; }
+button.wp-more:hover { background: rgba(255, 255, 255, .12); }
+.wp-more-n { padding-left: 8px; }
+.wp-more-n::before { display: none; }
+.wp-more-n[aria-expanded="true"] { border-color: rgba(255, 180, 84, .55); background: var(--wp-accent-soft); }
 .wp-call-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 8px 0; }
 .wp-call-chips:empty { display: none; }
 .wp-call-chip {
@@ -668,7 +684,8 @@ body.wp-chat-float .upNextContainer {
 .wp-set-btn { flex: 0 0 auto; font-size: 12px; padding: 4px 9px; }
 .wp-set-warn { color: #fbbf24; }
 .wp-people { display: grid; gap: 6px; }
-.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: center; gap: 8px; }
+.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto auto; align-items: center; gap: 6px; }
+.wp-person .wp-person-pick { width: auto; min-width: 0; }
 .wp-person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-person input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }
