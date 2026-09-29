@@ -68,21 +68,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await A.screenshot({ path: `${OUT}/6-both-floating-idle.png` }); console.log('shot 6-both-floating-idle');
   // chat off, video sidebar: the camera column alone
   await mode('video', 'sidebar');
-  await A.click('.wp-dock [data-wp="callchat"]'); await sleep(400);
+  await A.click('.wp-btn'); await sleep(400);                      // close the chat: cameras keep their column
   await say('you there?'); await sleep(600);
   await shot('7-chat-off-video-column');
   await A.click('.wp-btn'); await sleep(300);                      // chat back on
   // drag the chat button to the left: the sidebar docks on the left
   await mode('chat', 'sidebar');
-  const bb = await (await A.$('.wp-btn')).boundingBox();
-  await A.mouse.move(bb.x + 20, bb.y + 20); await A.mouse.down(); await A.mouse.move(400, bb.y + 20, { steps: 6 }); await A.mouse.move(80, bb.y + 20, { steps: 6 }); await A.mouse.up();
+  const bb = await (await A.$('.wp-dk-grip')).boundingBox();
+  await A.mouse.move(bb.x + 3, bb.y + 5); await A.mouse.down(); await A.mouse.move(400, bb.y + 5, { steps: 6 }); await A.mouse.move(40, bb.y + 5, { steps: 6 }); await A.mouse.up();
   await sleep(500);
   console.log('side:', await A.evaluate(() => localStorage.getItem('wp_side')));
   await shot('8-left-sidebar');
   await mode('chat', 'float'); await shot('9-left-camera-column-float-chat');
   // back to the right, both floating, for the fullscreen check
-  const bb2 = await (await A.$('.wp-btn')).boundingBox();
-  await A.mouse.move(bb2.x + 20, bb2.y + 20); await A.mouse.down(); await A.mouse.move(900, bb2.y + 20, { steps: 6 }); await A.mouse.move(1380, bb2.y + 20, { steps: 6 }); await A.mouse.up();
+  const bb2 = await (await A.$('.wp-dk-grip')).boundingBox();
+  await A.mouse.move(bb2.x + 3, bb2.y + 5); await A.mouse.down(); await A.mouse.move(900, bb2.y + 5, { steps: 6 }); await A.mouse.move(1400, bb2.y + 5, { steps: 6 }); await A.mouse.up();
   await mode('video', 'float');
   const r2 = await (await A.$('.wp-vbox')).boundingBox();
   // true fullscreen the way Jellyfin does it (whole page), from a real click

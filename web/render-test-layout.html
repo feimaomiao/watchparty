@@ -170,24 +170,25 @@
         try {
           ck('6 idle floating chat goes half see-through, stays clickable', has('wp-chat-idle') && vis(p) && bgA(p) < 0.6 && getComputedStyle(p).pointerEvents !== 'none', bgA(p));
 
-          // ---- 7 chat off (video Sidebar): the camera column alone; settings still reachable ----
+          // ---- 7 chat closed (video Sidebar): the camera column alone; settings still reachable ----
           mode('video', 'sidebar');
-          $('[data-wp="callchat"]').click();
+          ck('7 the chat button is part of the pill', dock.contains(btn) && btn === dock.querySelector('button'));
+          btn.click();
           var col = $('.wp-camcol');
-          ck('7 chat off: chat gone, cameras in their column', !vis(p) && vis(col) && area.parentNode === col);
+          ck('7 chat closed: chat gone, cameras in their column', !vis(p) && vis(col) && area.parentNode === col);
           T.addMessage(msg('you there?'));
-          ck('7 unread dot on the dock chat button', $('[data-wp="callchat"]').classList.contains('wp-cb--unread'));
+          ck('7 unread badge on the pill\'s chat button', vis($('.wp-badge', btn)) && $('.wp-badge', btn).textContent === '1');
           settings(true);
-          ck('7 settings still open from the dock', vis($('.wp-setpanel')));
+          ck('7 settings still open from the pill', vis($('.wp-setpanel')));
           settings(false);
           btn.click();
-          ck('7 the chat button switches the chat back on', pref('wp_chat') === '1' && vis(p));
+          ck('7 the chat button brings the chat back (badge cleared)', vis(p) && !vis($('.wp-badge', btn)) && btn.getAttribute('aria-pressed') === 'true');
 
-          // ---- 8 drag the chat button to the left half: the sidebar docks on the left ----
+          // ---- 8 drag the pill (by its grip) to the left half: the sidebar docks on the left ----
           mode('chat', 'sidebar');
-          var wasOpen = T.state.open, br = R(btn);
-          drag(btn, [br.left + 20, br.top + 20], [60, br.top + 20]);
-          ck('8 a drag is not a click (chat not toggled)', T.state.open === wasOpen);
+          var grip = $('.wp-dk-grip', dock), wasOpen = T.state.open, br = R(grip);
+          drag(dock, [br.left + 3, br.top + 5], [30, br.top + 5], grip);
+          ck('8 dragging the pill is not a click (chat not toggled)', T.state.open === wasOpen);
           ck('8 side stored as left', pref('wp_side') === 'left' && has('wp-side-left'));
           pr = R(p);
           ck('8 chat docked on the left edge', has('wp-chat-docked') && Math.abs(pr.left) <= 1 && Math.abs(pr.width - 330) <= 1, JSON.stringify(pr));
@@ -200,8 +201,8 @@
           ck('8 camera column on the left too', Math.abs(lc.left) <= 1 && vis($('.wp-camcol')), JSON.stringify(lc));
           ck('8 floating chat right of it', R(p).left >= lc.right + 7, R(p).left);
           // and back to the right
-          br = R(btn);
-          drag(btn, [br.left + 20, br.top + 20], [innerWidth - 60, br.top + 20]);
+          br = R(grip);
+          drag(dock, [br.left + 3, br.top + 5], [innerWidth - 30, br.top + 5], grip);
           ck('8 dragged back: right side again', pref('wp_side') === 'right' && !has('wp-side-left') && Math.abs(R($('.wp-camcol')).right - innerWidth) <= 1);
 
           // ---- 9 the call ends ----

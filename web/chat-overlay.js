@@ -1448,9 +1448,9 @@
 
   function renderBadge() {
     var on = state.unread > 0 && !chatVisible();
-    var chat = callEl(state.panel, 'callchat');
-    if (chat) chat.classList.toggle('wp-cb--unread', on);
     if (!state.btn) return;
+    state.btn.classList.toggle('wp-btn--open', !!chatVisible());
+    state.btn.setAttribute('aria-pressed', chatVisible() ? 'true' : 'false');
     var b = state.btn.querySelector('.wp-badge');
     state.btn.classList.toggle('wp-btn--alert', on);
     if (on) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
@@ -1526,7 +1526,6 @@
   function placeAll() {
     if (document.body.classList.contains('wp-chat-float')) placeChat(); else unplaceChat();
     for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
-    placeBtn();
     placeDock();
     placeSettings();
   }
@@ -1823,52 +1822,26 @@
   }
 
   // ---- chat button: always on screen, draggable; where it sits picks the sidebar's side ----
+  // ---- the pill: chat button + settings + call controls in one draggable dock ----
+  // The chat button is the pill's first button (unread badge on it); the pill is dragged by
+  // its grip or background, and the half of the screen it's left on picks the sidebar's side.
   function ensureButton() {
     if (state.btn && document.body.contains(state.btn)) return;
+    var d = ensureDock();
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'wp-btn';
-    b.title = 'Watch Party chat (drag to move)';
+    b.title = 'Watch Party chat';
     b.setAttribute('aria-label', 'Watch Party chat');
     b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
-    // a drag must not also count as a click (the click fires after pointerup)
-    b.addEventListener('click', function (e) {
-      if (state.btnDragged) { state.btnDragged = false; e.stopImmediatePropagation(); return; }
-      chatButtonClick();
-    }, true);
-    b.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0) return;
-      dragBox(e, b, { view: wholeView }, function () {
-        state.btnDragged = true;
-        var q = b.getBoundingClientRect(), v = wholeView();
-        var fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, 0);
-        prefSet('wp_btn_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
-        // the sidebar docks on the half of the screen the button was left on
-        var side = q.left + q.width / 2 < v.w / 2 ? 'left' : 'right';
-        if (side !== sidePref()) { prefSet('wp_side', side); relayout(); }
-        placeBtn();
-      });
-    });
-    contain(b);
-    document.body.appendChild(b);
+    b.addEventListener('click', chatButtonClick);
+    d.insertBefore(b, d.querySelector('[data-wp="settings"]'));
     state.btn = b;
-    ensureDock();
-    placeBtn();
+    placeDock();
     renderBadge();
   }
-  // Kept inside the area over the movie, so a column never covers it. Default: right edge,
-  // middle (where it always was).
-  function placeBtn() {
-    var b = state.btn;
-    if (!b || b.classList.contains('wp-box--drag')) return;
-    var v = floatView(), pos = savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
-    var at = floatPlace(pos[0], pos[1], b.offsetWidth || 48, b.offsetHeight || 48, v.w, v.h, v.x0);
-    b.style.left = at.left + 'px'; b.style.top = at.top + 'px';
-    b.classList.add('wp-btn--placed');
-  }
   function removeButton() {
-    if (state.btn && state.btn.parentNode) state.btn.parentNode.removeChild(state.btn);
-    state.btn = null;
+    state.btn = null;                                  // it lives in the dock, removed below
     stopMicTest();
     ['dock', 'setPanel'].forEach(function (k) {
       if (state[k] && state[k].parentNode) state[k].parentNode.removeChild(state[k]);
@@ -1896,7 +1869,6 @@
       '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
       '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
-      '<button type="button" class="wp-cb wp-cb-chat" data-wp="callchat" title="Hide chat" aria-label="Hide chat">💬<i class="wp-cb-dot"></i></button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span>' +
       '<span class="wp-call-chips" data-wp="callchips"></span>' +
       '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Enable call audio</button>' +
@@ -1904,7 +1876,15 @@
     contain(d);
     d.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG))) return;
-      dragBox(e, d, {}, function () { savePos('wp_dock_pos', d); placeDock(); placeSettings(); });
+      dragBox(e, d, { view: wholeView }, function (q) {
+        // the sidebar docks on the half of the screen the pill was left on
+        var side = q.left + q.width / 2 < window.innerWidth / 2 ? 'left' : 'right';
+        var changed = side !== sidePref();
+        if (changed) prefSet('wp_side', side);
+        savePos('wp_dock_pos', d);
+        if (changed) relayout();
+        placeDock(); placeSettings();
+      });
     });
     document.body.appendChild(d);
     state.dock = d;
@@ -1914,12 +1894,12 @@
     placeDock();
     return d;
   }
-  // Default: top-centre of the movie — clear of the chat button (edge, middle), the video
-  // windows (top-right), the floating chat (bottom-right), subtitles and Jellyfin's controls.
+  // Kept in the area over the movie. Default: the screen edge on the sidebar's side, middle —
+  // where the chat button always was (a v18 chat-button spot is carried over).
   function placeDock() {
     var d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
-    var v = floatView(), pos = savedPos('wp_dock_pos') || [0.5, 0.02];
+    var v = floatView(), pos = savedPos('wp_dock_pos') || savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
     var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
@@ -2127,7 +2107,6 @@
     callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(); });
     callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
-    callEl(p, 'callchat').addEventListener('click', function () { setChatOn(!layoutPrefs().chat); });
     var sp = state.setPanel;
     sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-mode]');
@@ -2429,11 +2408,6 @@
       col.title = collapsed ? 'Show video' : 'Hide video';
       col.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
       col.hidden = !(anyCam || snap.local.cam);
-      var chatBtn = callEl(p, 'callchat');
-      chatBtn.classList.toggle('wp-cb--on', !!eff.chat);
-      chatBtn.title = eff.chat ? 'Hide chat' : 'Show chat';
-      chatBtn.setAttribute('aria-label', chatBtn.title);
-      chatBtn.setAttribute('aria-pressed', eff.chat ? 'true' : 'false');
     }
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';

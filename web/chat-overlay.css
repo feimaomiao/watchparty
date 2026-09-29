@@ -262,10 +262,14 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   transition: transform .14s cubic-bezier(.34, 1.56, .64, 1), background .14s;
 }
 .wp-btn:hover { background: linear-gradient(180deg, #2b2b36, #1c1c24); transform: translateY(-50%) scale(1.06); }
-/* placed by JS (its default spot, or where it was dragged): no centering transform */
-.wp-btn.wp-btn--placed { right: auto; transform: none; cursor: grab; touch-action: none; }
-.wp-btn.wp-btn--placed:hover { transform: scale(1.06); }
-.wp-btn.wp-box--drag { cursor: grabbing; transition: none; transform: none; }
+/* In the pill (the dock) the chat button is its first, round button; the pill moves, not it. */
+.wp-dock .wp-btn {
+  position: relative; right: auto; top: auto; transform: none; width: 32px; height: 32px; flex: 0 0 auto;
+  box-shadow: none; z-index: auto; overflow: hidden;   /* never spill if the icon font is missing */
+}
+.wp-dock .wp-btn:hover { transform: none; }
+.wp-dock .wp-btn .material-icons { font-size: 18px; }
+.wp-dock .wp-btn.wp-btn--open { border-color: rgba(255, 180, 84, .6); background: var(--wp-accent-soft); color: var(--wp-accent); }
 .wp-badge {
   position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px;
   padding: 0 4px; border-radius: 9px; background: var(--wp-alert); color: #fff;
@@ -374,7 +378,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   .wp-msg, .wp-sys, .wp-flash { animation: none; }
   .wp-btn--alert { animation: none; }
   .wp-btn:hover { transform: translateY(-50%); }
-  .wp-btn.wp-btn--placed:hover { transform: none; }
+  .wp-dock .wp-btn:hover { transform: none; }
 }
 
 /* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
@@ -515,12 +519,6 @@ body.wp-open .videoOsdBottom { width: calc(100vw - var(--wp-w) - 1.8em) !importa
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
 
 /* ---- per-viewer layouts: chat and video each Sidebar or Floating ---- */
-.wp-cb-chat { position: relative; }
-.wp-cb-dot {
-  position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--wp-alert); box-shadow: 0 0 0 2px #0b0b0f; display: none;
-}
-.wp-cb--unread .wp-cb-dot { display: block; }
 .wp-cb[hidden], .wp-dk-incall[hidden] { display: none; }
 
 /* control dock: settings + call controls, draggable, always on screen */

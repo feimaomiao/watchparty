@@ -281,14 +281,15 @@
       ck('13 rows survive a snapshot (updated in place, not rebuilt)', $$('.wp-person')[0] === r0);
       openSettings(false);
 
-      // ---- 14 settings reachable with the chat off (only video showing) ----
-      $('[data-wp="callchat"]').click();
-      ck('14 chat off: chat gone, dock still up', !T.state.panel.classList.contains('wp-panel--x') && !document.body.classList.contains('wp-chat-docked') && vis(dock));
+      // ---- 14 settings reachable with the chat closed (only video showing) ----
+      ck('14 no separate hide-chat button: the pill\'s chat button does it', !$('[data-wp="callchat"]') && dock.contains(T.state.btn));
+      T.state.btn.click();
+      ck('14 chat closed: chat gone, dock still up', !document.body.classList.contains('wp-chat-docked') && vis(dock));
       openSettings(true);
-      ck('14 chat off: settings still open from the dock', settingsOpen());
+      ck('14 chat closed: settings still open from the pill', settingsOpen());
       openSettings(false);
       T.state.btn.click();
-      ck('14 the chat button switches the chat back on', localStorage.getItem('wp_chat') === '1' && document.body.classList.contains('wp-chat-docked'));
+      ck('14 the chat button opens it again', document.body.classList.contains('wp-chat-docked'));
       ['keydown', 'keyup'].forEach(function (t) {
         var seen = false, h = function () { seen = true; };
         document.addEventListener(t, h);
