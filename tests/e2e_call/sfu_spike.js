@@ -9,6 +9,8 @@ const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 const N = +(process.argv[2] || 3);
+// SFU_SIGNAL=wss://watchparty.<tailnet>/sfu : signaling through the PRODUCTION proxy instead of an ssh tunnel
+const SIGNAL = process.env.SFU_SIGNAL || 'ws://127.0.0.1:17880';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const UMD = path.join(__dirname, '..', '..', 'node_modules', 'livekit-client', 'dist', 'livekit-client.umd.js');
 
@@ -73,7 +75,7 @@ window.setLow = (who) => { const L = LivekitClient;
       const pg = await (await browser.newContext()).newPage();
       pg.on('console', m => { if (m.type() === 'error') console.log('p' + i, m.text()); });
       await pg.goto('http://127.0.0.1:8795/');
-      const tc = await pg.evaluate(([u, t]) => join(u, t), ['ws://127.0.0.1:17880', token('p' + i, room)]);
+      const tc = await pg.evaluate(([u, t]) => join(u, t), [SIGNAL, token('p' + i, room)]);
       console.log('p' + i, 'connected in', Math.round(tc), 'ms');
       pages.push(pg);
     }
