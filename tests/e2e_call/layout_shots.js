@@ -45,9 +45,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const mode = async (which, m) => { await settings(true); await A.click(`[data-wp="set${which}"] [data-mode="${m}"]`); await sleep(150); await settings(false); await sleep(300); };
   const say = (t) => B.evaluate(t => { const i = document.querySelector('[data-wp="input"]'); i.value = t; i.form.requestSubmit(); }, t);
   // Bob starts a call; Alice sees it in her dock and joins with the camera in one click
-  await B.click('.wp-dock [data-wp="callbtn"]'); await sleep(1500);
+  await B.click('.wp-dock [data-wp="callbtn"]'); await B.click('.wp-dock [data-wp="callbtnvoice"]'); await sleep(1500);
   await A.click('.wp-btn'); await sleep(300);                      // Alice closes her chat
   await A.screenshot({ path: `${OUT}/0-dock-live.png` }); console.log('shot 0-dock-live');
+  await A.click('.wp-dock [data-wp="callbtn"]'); await sleep(300);
+  await A.screenshot({ path: `${OUT}/0c-call-menu.png` }); console.log('shot 0c-call-menu');
   await A.click('.wp-dock [data-wp="callbtncam"]');
   await B.click('.wp-dock [data-wp="callcam"]');
   await A.waitForFunction(() => { const v = document.querySelector('.wp-tile:not(.wp-tile--self) video'); return v && v.videoWidth > 0; }, null, { timeout: 20000 });

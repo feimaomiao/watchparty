@@ -1833,9 +1833,10 @@
     b.className = 'wp-btn';
     b.title = 'Watch Party chat';
     b.setAttribute('aria-label', 'Watch Party chat');
-    b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-badge" style="display:none"></span>';
+    b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-btn-label">Chat</span>' +
+      '<span class="wp-badge" style="display:none"></span>';
     b.addEventListener('click', chatButtonClick);
-    d.insertBefore(b, d.querySelector('[data-wp="settings"]'));
+    d.insertBefore(b, d.querySelector('[data-wp="sepcall"]'));
     state.btn = b;
     placeDock();
     renderBadge();
@@ -1861,18 +1862,25 @@
     d.setAttribute('role', 'toolbar');
     d.setAttribute('aria-label', 'Watch Party controls');
     d.innerHTML =
+      // Chat | Call | Settings (the chat button goes in first, see ensureButton)
       '<span class="wp-dk-grip" aria-hidden="true" title="Drag to move">⋮⋮</span>' +
-      '<button type="button" class="wp-cb" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
-      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" hidden></button>' +
-      '<button type="button" class="wp-callcam" data-wp="callbtncam" title="Join with camera on" aria-label="Join with camera on" hidden>📹</button>' +
+      '<span class="wp-dk-sep" data-wp="sepcall" aria-hidden="true"></span>' +
+      '<span class="wp-dk-seg" data-wp="callseg">' +
+      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" aria-haspopup="menu" aria-expanded="false" hidden></button>' +
       '<span class="wp-dk-incall" data-wp="dkcall" hidden>' +
       '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
       '<button type="button" class="wp-cb" data-wp="callcollapse" title="Hide video" aria-label="Hide video">⌃</button>' +
-      '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span>' +
+      '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
+      '<span class="wp-dk-sep" aria-hidden="true"></span>' +
+      '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
       '<span class="wp-call-chips" data-wp="callchips"></span>' +
       '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Enable call audio</button>' +
-      '<span class="wp-call-note" data-wp="callnote"></span>';
+      '<span class="wp-call-note" data-wp="callnote"></span>' +
+      // Call -> voice or video
+      '<div class="wp-callmenu" data-wp="callmenu" role="menu" hidden>' +
+      '<button type="button" role="menuitem" data-wp="callbtnvoice">🎙 Voice only</button>' +
+      '<button type="button" role="menuitem" data-wp="callbtncam">📹 Video</button></div>';
     contain(d);
     d.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG))) return;
@@ -1987,6 +1995,7 @@
     var s = state.setPanel;
     if (!s) return;
     var open = typeof force === 'boolean' ? force : s.style.display === 'none';
+    if (open) toggleCallMenu(false);
     s.style.display = open ? '' : 'none';
     if (open) { refreshDevices(); renderSettings(); placeSettings(); }
     else { stopMicTest(); stopMicMeter(); renderSettings(); }
@@ -2089,8 +2098,19 @@
   function wireDock() {
     var p = state.panel, C = function () { return window.__wpCall; };
     callEl(p, 'settings').addEventListener('click', function () { toggleSettings(); });
-    callEl(p, 'callbtn').addEventListener('click', function () { joinCall(false); });
-    callEl(p, 'callbtncam').addEventListener('click', function () { joinCall(true); });
+    // Call / Join opens the voice-or-video menu; picking one joins (inside that click, which
+    // voice isolation's AudioContext needs)
+    callEl(p, 'callbtn').addEventListener('click', function () { toggleCallMenu(); });
+    callEl(p, 'callbtnvoice').addEventListener('click', function () { toggleCallMenu(false); joinCall(false); });
+    callEl(p, 'callbtncam').addEventListener('click', function () { toggleCallMenu(false); joinCall(true); });
+    if (!state.menuOutside) {                          // once per page: the dock may be rebuilt
+      state.menuOutside = true;
+      document.addEventListener('mousedown', function (e) {
+        var d = state.dock, m = d && d.querySelector('[data-wp="callmenu"]'), b = d && d.querySelector('[data-wp="callbtn"]');
+        if (m && !m.hidden && !m.contains(e.target) && !(b && b.contains(e.target))) toggleCallMenu(false);
+      });
+    }
+    state.dock.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleCallMenu(false); });
     callEl(p, 'callmic').addEventListener('click', function () {
       var c = C(), snap = state.callSnap;
       if (c && snap) c.setMic(!snap.local.mic);
@@ -2190,6 +2210,29 @@
     var next = !callCollapsed();
     try { localStorage.setItem('wp_call_video', next ? '0' : '1'); } catch (e) {}
     relayout();
+  }
+  // The Call menu (voice only / video) opens beside the Call button: below it when the pill is
+  // in the top half of the screen, above it otherwise; never together with settings.
+  function toggleCallMenu(force) {
+    var d = state.dock, m = d && d.querySelector('[data-wp="callmenu"]'), btn = d && d.querySelector('[data-wp="callbtn"]');
+    if (!m) return;
+    var open = typeof force === 'boolean' ? force : m.hidden;
+    if (open && (btn.hidden || btn.disabled)) open = false;
+    if (open === !m.hidden) return;
+    m.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) return;
+    toggleSettings(false);
+    var live = btn.dataset.state === 'live';
+    d.querySelector('[data-wp="callbtnvoice"]').textContent = live ? '🎙 Join with voice only' : '🎙 Voice only';
+    d.querySelector('[data-wp="callbtncam"]').textContent = live ? '📹 Join with video' : '📹 Video';
+    var r = d.getBoundingClientRect();
+    m.classList.toggle('wp-callmenu--up', r.top > window.innerHeight / 2);
+    // under the Call button, shifted left if it would run off the screen's right edge
+    var left = Math.max(0, btn.offsetLeft), room = window.innerWidth - FLOAT_MARGIN - r.left - m.offsetWidth;
+    m.style.left = Math.max(-r.left + FLOAT_MARGIN, Math.min(left, room)) + 'px';
+    var first = m.querySelector('button');
+    if (first) first.focus();
   }
   // Re-render after a settings change: renderCall when there is a snapshot (it re-applies the
   // layout first), else just the layout.
@@ -2375,15 +2418,21 @@
     var btn = callEl(p, 'callbtn');
     btn.hidden = view.state === 'hidden' || inCall;
     btn.dataset.state = view.state;
-    btn.textContent = view.text;
-    btn.title = view.title;
-    btn.setAttribute('aria-label', view.title || 'Call');
+    btn.textContent = (view.state === 'full' ? '' : '📞 ') + view.text;
+    btn.title = view.state === 'idle' ? 'Start a call — voice or video' : view.state === 'live' ? view.title + ' — voice or video' : view.title;
+    btn.setAttribute('aria-label', btn.title || 'Call');
     btn.disabled = !!view.disabled;
-    var vbtn = callEl(p, 'callbtncam');
-    vbtn.hidden = !(view.state === 'idle' || view.state === 'live');
-    vbtn.title = view.state === 'live' ? 'Join with camera on' : 'Start a video call';
-    vbtn.setAttribute('aria-label', vbtn.title);
     callEl(p, 'dkcall').hidden = !inCall;
+    // the call segment (and its separator) only exist once call.js is there
+    var noCall = view.state === 'hidden' && !inCall;
+    callEl(p, 'callseg').hidden = noCall;
+    callEl(p, 'sepcall').hidden = noCall;
+    if (inCall || view.disabled) toggleCallMenu(false);
+    var menu = callEl(p, 'callmenu');
+    if (!menu.hidden) {
+      callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? '🎙 Join with voice only' : '🎙 Voice only';
+      callEl(p, 'callbtncam').textContent = view.state === 'live' ? '📹 Join with video' : '📹 Video';
+    }
     var chips = callEl(p, 'callchips');
     chips.textContent = '';
     if (inCall) {

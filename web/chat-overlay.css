@@ -264,11 +264,13 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-btn:hover { background: linear-gradient(180deg, #2b2b36, #1c1c24); transform: translateY(-50%) scale(1.06); }
 /* In the pill (the dock) the chat button is its first, round button; the pill moves, not it. */
 .wp-dock .wp-btn {
-  position: relative; right: auto; top: auto; transform: none; width: 32px; height: 32px; flex: 0 0 auto;
-  box-shadow: none; z-index: auto; overflow: hidden;   /* never spill if the icon font is missing */
+  position: relative; right: auto; top: auto; transform: none; width: auto; height: 30px; flex: 0 0 auto;
+  box-shadow: none; z-index: auto; border-radius: 999px; padding: 0 11px 0 8px; gap: 5px;
+  font: inherit; font-size: 12.5px; font-weight: 600;
 }
 .wp-dock .wp-btn:hover { transform: none; }
-.wp-dock .wp-btn .material-icons { font-size: 18px; }
+.wp-dock .wp-btn .material-icons { font-size: 17px; max-width: 18px; overflow: hidden; }   /* never spill if the icon font is missing */
+.wp-dock .wp-btn .wp-badge { top: -5px; right: -5px; }
 .wp-dock .wp-btn.wp-btn--open { border-color: rgba(255, 180, 84, .6); background: var(--wp-accent-soft); color: var(--wp-accent); }
 .wp-badge {
   position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px;
@@ -673,3 +675,24 @@ body.wp-chat-float .upNextContainer {
 .wp-set-lbl { flex: 0 0 auto; color: var(--wp-dim); }
 /* the sidebar changing sides jumps, it never slides across the screen */
 body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }
+
+/* Chat | Call | Settings */
+.wp-dk-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--wp-line); }
+.wp-dk-sep[hidden], .wp-dk-seg[hidden] { display: none; }
+.wp-dk-seg { display: inline-flex; align-items: center; gap: 4px; }
+.wp-dock .wp-callbtn { height: 30px; padding: 0 12px; font-weight: 600; }
+.wp-dock .wp-callbtn[aria-expanded="true"] { border-color: rgba(255, 180, 84, .6); }
+.wp-dk-set { width: 30px; height: 30px; border-radius: 50%; padding: 0; font-size: 14px; }
+/* the voice/video menu under (or over) the Call button */
+.wp-callmenu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; display: grid; gap: 3px; min-width: 176px;
+  padding: 5px; border-radius: 10px; background: linear-gradient(180deg, #23232c, #16161c);
+  border: 1px solid var(--wp-line); box-shadow: 0 10px 28px rgba(0, 0, 0, .6);
+}
+.wp-callmenu[hidden] { display: none; }
+.wp-callmenu--up { top: auto; bottom: calc(100% + 6px); }
+.wp-callmenu button {
+  font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border-radius: 7px; cursor: pointer;
+  color: var(--wp-text); background: transparent; border: 0; white-space: nowrap;
+}
+.wp-callmenu button:hover, .wp-callmenu button:focus-visible { background: rgba(255, 255, 255, .08); outline: none; }

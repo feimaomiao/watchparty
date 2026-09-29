@@ -52,11 +52,11 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   if (!wk) { console.log('SKIP WebKit (npx playwright install webkit) — running with 2 peers'); }
   const all = [A, B].concat(C ? [C] : []), n = all.length;
   ck('idle button', (await btnState(B)).startsWith('idle'), await btnState(B));
-  await A.click('[data-wp="callbtn"]');
+  await A.click('[data-wp="callbtn"]'); await A.click('[data-wp="callbtnvoice"]');   // Call -> Voice only
   await B.waitForFunction(() => document.querySelector('[data-wp="callbtn"]').dataset.state === 'live', null, { timeout: 10000 }).catch(() => {});
   ck('B sees the live call silently (colored button)', (await btnState(B)).startsWith('live'), await btnState(B));
-  await B.click('[data-wp="callbtn"]');
-  if (C) await C.click('[data-wp="callbtn"]');
+  await B.click('[data-wp="callbtn"]'); await B.click('[data-wp="callbtnvoice"]');
+  if (C) { await C.click('[data-wp="callbtn"]'); await C.click('[data-wp="callbtnvoice"]'); }
   await sleep(1500);
   for (const p of all) await p.click('[data-wp="callcam"]');
   const want = n - 1;
@@ -68,7 +68,7 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   const selfTop = await A.evaluate(() => { const s = document.querySelector('[data-wp="callself"]'); const r = s.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s; });
   ck('self-view inset visible on top of the tiles', selfTop);
-  ck('button says In call', (await btnState(A)) === 'in "In call"', await btnState(A));
+  ck('button says In call', (await btnState(A)).startsWith('in '), await btnState(A));
   // call telemetry: the first per-pair reports come 30 s after each pair's first stats sample
   const users = C ? ['Alice', 'Bob', 'Cara'] : ['Alice', 'Bob'];
   let cj = null, pairs = [];
@@ -91,7 +91,7 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   await sleep(12000);                                  // overlay backoff reconnect + call-join resume
   const t2 = await Promise.all(all.map(tiles));
   ck('tiles still live after a server restart', t2.every((x, i) => x.length === want && x.every((v, j) => v.w > 0 && v.t > t1[i][j].t)), t2);
-  ck('button back to In call after restart', (await btnState(B)) === 'in "In call"', await btnState(B));
+  ck('button back to In call after restart', (await btnState(B)).startsWith('in '), await btnState(B));
   ck('no duplicate peers after restart', (await Promise.all(all.map(peers))).every(x => x.length === want), await Promise.all(all.map(peers)));
   const cj2 = await calls();
   ck('telemetry after restart: the cut session was rebuilt from the file and labelled', cj2.recent.some(s => s.cut && s.joins === users.length),

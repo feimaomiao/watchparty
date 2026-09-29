@@ -96,17 +96,32 @@
       if (!dock || !btn || !area) return done();
 
       // ---- 1-4 dock join states ----
-      ck('1 idle: "Call" + 📹', btn.dataset.state === 'idle' && btn.textContent === 'Call' && vis(btn) && vis(vbtn));
+      var menu = $('[data-wp="callmenu"]');
+      ck('1 idle: pill reads Chat | Call | Settings', btn.dataset.state === 'idle' && btn.textContent === '📞 Call' && vis(btn) &&
+         (function () { var b = [].slice.call(dock.querySelectorAll(':scope > button, :scope > span > button')).filter(vis);
+           return b[0] === T.state.btn && b[1] === btn && b[b.length - 1] === $('[data-wp="settings"]'); })());
+      ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu) && !vis(vbtn));
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
       emit({ members: mem(2) });
-      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === 'Join · 2', btn.textContent);
+      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === '📞 Join · 2', btn.textContent);
       emit({ limit: 4 });
-      ck('2 live with limit shows n/limit', btn.textContent === 'Join · 2/4', btn.textContent);
+      ck('2 live with limit shows n/limit', btn.textContent === '📞 Join · 2/4', btn.textContent);
       emit({ members: mem(4) });
-      ck('3 full: greyed + disabled, no video join', btn.dataset.state === 'full' && btn.disabled === true && !vis(vbtn));
+      ck('3 full: greyed + disabled, no menu', btn.dataset.state === 'full' && btn.disabled === true && !vis(menu));
       emit({ members: mem(2) });
       btn.click();
-      ck('4 Join -> join({cam:false}) (voice first)', calls.join.length === 1 && calls.join[0].cam === false);
+      ck('4 Join opens the voice/video menu (no join yet)', vis(menu) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&
+         /Join with voice only/.test($('[data-wp="callbtnvoice"]').textContent) && /Join with video/.test(vbtn.textContent));
+      var mr = menu.getBoundingClientRect();
+      ck('4 the menu stays on screen', mr.left >= 0 && mr.right <= innerWidth, Math.round(mr.left) + '..' + Math.round(mr.right) + ' / ' + innerWidth);
+      btn.click();
+      ck('4 clicking Join again closes it', !vis(menu));
+      btn.click();
+      document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      ck('4 a click elsewhere closes it', !vis(menu));
+      btn.click();
+      $('[data-wp="callbtnvoice"]').click();
+      ck('4 Voice only -> join({cam:false}), menu closed', calls.join.length === 1 && calls.join[0].cam === false && !vis(menu));
 
       // ---- 5 in call, nobody on camera ----
       emit({ inCall: true, id: 'me', members: mem(2).concat([{ id: 'me', user: 'Alice', nick: '', cam: false, mic: true, grace: false }]),
@@ -309,11 +324,13 @@
 
       // ---- 16 join with the camera on ----
       emit({ members: mem(2) });
-      ck('16 live call: 📹 beside Join', vis(vbtn) && vbtn.previousElementSibling === btn);
+      btn.click();
+      ck('16 live call: Join offers Video', vis(vbtn));
       var j0 = calls.join.length;
       vbtn.click();
-      ck('16 video join -> join({cam:true})', calls.join.length === j0 + 1 && calls.join[j0].cam === true);
+      ck('16 Video -> join({cam:true})', calls.join.length === j0 + 1 && calls.join[j0].cam === true);
       window.__camBusy = true;
+      btn.click();
       vbtn.click();
     } catch (e) { fails.push('exception: ' + e.message + ' @ ' + String(e.stack).split('\n')[1]); return done(); }
     setTimeout(function () {

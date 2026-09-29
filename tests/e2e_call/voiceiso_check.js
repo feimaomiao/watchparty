@@ -51,9 +51,10 @@ async function run(wav, label) {
     return p;
   }
   const A = await open('Alice', true), B = await open('Bob', false);
-  await A.click('.wp-dock [data-wp="callbtn"]');        // a real click: the AudioContext is made inside it
+  await A.click('.wp-dock [data-wp="callbtn"]');
+  await A.click('.wp-dock [data-wp="callbtnvoice"]');   // a real click: the AudioContext is made inside it
   await sleep(800);
-  await B.click('.wp-dock [data-wp="callbtn"]');
+  await B.click('.wp-dock [data-wp="callbtn"]'); await B.click('.wp-dock [data-wp="callbtnvoice"]');
   await A.waitForFunction(() => { const s = __wpCall.snapshot(); return s.local.voiceIso.state !== 'starting' && Object.values(s.peers).some(p => p.state === 'connected'); }, null, { timeout: 20000 }).catch(() => {});
   await sleep(2500);
   const out = await A.evaluate(async () => {

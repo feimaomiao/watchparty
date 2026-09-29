@@ -34,9 +34,9 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   // Alice starts with a saved mic id that doesn't exist (an unplugged USB mic)
   const A = await open('Alice', () => { try { localStorage.setItem('wp_dev_mic', 'no-such-mic'); } catch (e) {} });
   const B = await open('Bob');
-  await A.click('.wp-dock [data-wp="callbtncam"]');                 // join with camera
+  await A.click('.wp-dock [data-wp="callbtn"]'); await A.click('.wp-dock [data-wp="callbtncam"]');   // Call -> Video
   await sleep(800);
-  await B.click('.wp-dock [data-wp="callbtn"]');
+  await B.click('.wp-dock [data-wp="callbtn"]'); await B.click('.wp-dock [data-wp="callbtnvoice"]');
   await A.waitForFunction(() => Object.values(__wpCall.snapshot().peers).some(p => p.state === 'connected'), null, { timeout: 20000 });
   await sleep(1500);
   const miss = await A.evaluate(() => __wpCall.snapshot().local.devMiss.mic);
