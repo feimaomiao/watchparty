@@ -249,8 +249,20 @@
           T.state.dockAwake = false; dock.classList.add('wp-dock--gone');   // as if hidden
           T.addMessage({ id: 'x11', user: 'dan', nick: 'Dan', text: 'hi', ts: Date.now() });
           ck('11 a message wakes it (small pill, badge on)', !T.state.open && T.state.unread > 0 && mini() && !gone(), [T.state.open, T.state.unread, dock.className].join());
-        } catch (e) { fails.push('threw (11b): ' + e.message); }
+          // Settings > Hide these controls
+          var hide = function (v) { settings(true); $('[data-wp="setdockhide"] [data-mode="' + v + '"]').click(); settings(false); };
+          hide('0');
+          ck('11 "Never": the full dock, stored', !mini() && !gone() && vis(setBtn) && pref('wp_dock_hide') === '0');
+          dock.dispatchEvent(new MouseEvent('mouseleave'));
+          ck('11 "Never": off hover it stays full', !mini() && !gone());
+        } catch (e) { fails.push('threw (11b): ' + e.message); return done(); }
+        setTimeout(function () { try {
+          ck('11 "Never": still full after the mouse stops', !mini() && !gone());
+          hide('10');
+          ck('11 "After 10 s": back to the small pill off hover', mini() && !gone() && pref('wp_dock_hide') === '10');
+        } catch (e) { fails.push('threw (11c): ' + e.message); }
         done();
+        }, 3500);
         }, 3500);
         }, 3500);
       }, 9000);

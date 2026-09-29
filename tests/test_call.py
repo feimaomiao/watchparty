@@ -316,6 +316,7 @@ def test_grace_expires_and_is_announced(monkeypatch):
 
 def test_room_cleanup_with_pending_grace(monkeypatch):
     monkeypatch.setattr(wps, "CALL_GRACE_S", 0.2)
+    monkeypatch.setattr(wps, "ROOM_EMPTY_GRACE_S", 0.1)
     async def scenario():
         runner, url, app = await _start()
         a = await websockets.connect(url)

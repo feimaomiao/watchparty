@@ -18,8 +18,9 @@ if [ "${1:-}" != "--no-browser" ]; then
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
     title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \
-      --dump-dom "$t" 2>/dev/null | grep -oE "<title>[A-Z_]+</title>" | head -1)
-    case "$title" in *_OK*) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
+      --dump-dom "$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
+    # the whole title: a failing harness lists its reasons there (X_FAIL: a; b; ...)
+    case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
   done
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
   node web/run-realtime.js; rc=$?

@@ -27,6 +27,14 @@ ADMIN_PW = os.environ.get("WATCHPARTY_ADMIN_PASSWORD", "")
 TELEMETRY_PATH = os.environ.get(
     "WATCHPARTY_TELEMETRY",
     os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "telemetry.jsonl"))
+# Chat history, so a restart (every deploy recreates the container) keeps the conversation.
+# Runtime state beside config.json, NOT deployed. A room is wiped once it has been empty for
+# ROOM_EMPTY_GRACE_S -- the watch group ended -- not by a lone reload or a restart.
+HISTORY_PATH = os.environ.get(
+    "WATCHPARTY_HISTORY",
+    os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "history.json"))
+ROOM_EMPTY_GRACE_S = 120
+HISTORY_SAVE_DELAY_S = 1.0             # a burst of messages/reactions is one write
 TELEMETRY_MAX_BYTES = 5 * 1024 * 1024   # single rotation to .1 at this size
 TELEMETRY_BODY_MAX = 8192
 TELEMETRY_RATE_PER_MIN = 120            # global, all clients; excess -> 429
@@ -157,7 +165,7 @@ def reply_wire(room, mid):
     id is unusable or its message has already aged out of the room buffer.
 
     The quote is denormalized on purpose: history is a bounded deque, clients trim rows at
-    400, and Room.next_id() restarts at 1 once a room empties -- so an id reference would
+    400, and Room.next_id() restarts at 1 once an empty room is wiped -- so an id reference would
     dangle in normal use and could even resolve to the WRONG message in a later sitting."""
     if not isinstance(mid, str):
         return None
@@ -519,6 +527,7 @@ class Room:
         self.call = {}
         self.call_mode = None      # None (no call) | 'mesh' | 'sfu', decided by the first join
         self.group = ""                # set by Hub.room(); call telemetry is keyed by it
+        self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
 
     def next_id(self):
         self._seq += 1
@@ -527,6 +536,57 @@ class Room:
     def find(self, mid):
         """History entry with this id, or None once it has aged out of the buffer."""
         return next((e for e in self.history if e["id"] == mid), None)
+
+
+def _restore_entry(e):
+    """history.json entry -> in-memory entry (reaction lists -> sets), or None if malformed."""
+    if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("text"), str):
+        return None
+    reacts = e.get("reactions") if isinstance(e.get("reactions"), dict) else {}
+    return {"id": e["id"], "user": str(e.get("user") or "guest"), "text": e["text"],
+            "nick": str(e.get("nick") or ""), "pos": e.get("pos"), "item": str(e.get("item") or ""),
+            "color": str(e.get("color") or ""),
+            "replyTo": e.get("replyTo") if isinstance(e.get("replyTo"), dict) else None,
+            "ts": int(e.get("ts") or 0),
+            "reactions": {str(k): set(map(str, v)) for k, v in reacts.items() if isinstance(v, list) and v}}
+
+
+class HistoryStore:
+    """history.json = {group: {"seq": n, "entries": [hist_wire(e), ...]}}; path None = memory only.
+    seq is kept so ids keep counting up: a reply quote or reaction held by a client never
+    points at a different message after a restart."""
+    def __init__(self, path):
+        self.path = path
+        self._warned = False
+
+    def load(self):
+        if not self.path:
+            return {}
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            return {}
+        except Exception as e:
+            log.warning("history.json unreadable (%s); starting with empty chat", e)
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def write(self, rooms):
+        if not self.path:
+            return
+        data = {g: {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
+                for g, r in rooms.items() if r.history}
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+            self._warned = False
+        except OSError as e:
+            if not self._warned:
+                log.warning("cannot write %s (%s); chat history will not survive a restart", self.path, e)
+                self._warned = True
 
 
 def _b64u(b):
@@ -574,9 +634,11 @@ class Sfu:
 
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
-    def __init__(self, config, profiles=None, calllog=None, sfu=None):
+    def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None):
         self.config = config
         self.rooms = {}
+        self.history = history if history is not None else HistoryStore(None)
+        self._save_timer = None
         self.sfu = sfu                   # Sfu, or None: calls are always the mesh
         # Call sessions/stats/events for the admin page (calltel.py); a throwaway in tests.
         self.calllog = calllog if calllog is not None else calltel.CallLog(None)
@@ -613,6 +675,44 @@ class Hub:
             rec["nick"] = prof["nick"]
             rec["color"] = prof["color"]
             await self._send(room, ws, data)
+
+    # ---- chat history on disk (HistoryStore) and the empty-room wipe ----
+    def restore_history(self):
+        """Rooms from history.json, each armed to be wiped if nobody comes back to it."""
+        for group, d in self.history.load().items():
+            if not isinstance(d, dict) or not isinstance(d.get("entries"), list):
+                continue
+            r = self.room(str(group))
+            for e in d["entries"]:
+                ent = _restore_entry(e)
+                if ent is not None:
+                    r.history.append(ent)
+            try:
+                r._seq = max(int(d.get("seq") or 0), r._seq)
+            except (TypeError, ValueError):
+                pass
+            if not r.clients:
+                self._arm_expire(r.group, r)
+
+    def save_history(self):
+        if self._save_timer is None:
+            self._save_timer = asyncio.get_running_loop().call_later(HISTORY_SAVE_DELAY_S, self.flush_history)
+
+    def flush_history(self):
+        if self._save_timer is not None:
+            self._save_timer.cancel()
+            self._save_timer = None
+        self.history.write(self.rooms)
+
+    def _arm_expire(self, group, room):
+        if room.expire is not None:
+            room.expire.cancel()
+        def expire():
+            room.expire = None
+            if not room.clients and self.rooms.get(group) is room:
+                self.rooms.pop(group, None)
+                self.save_history()
+        room.expire = asyncio.get_running_loop().call_later(ROOM_EMPTY_GRACE_S, expire)
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -891,6 +991,9 @@ class Hub:
                 self._note_profile_persist(user)
             self.profiles.touch(user)
             room = self.room(group)
+            if room.expire is not None:          # someone came back before the wipe
+                room.expire.cancel()
+                room.expire = None
             room.clients[ws] = {"user": user, "nick": nick, "color": color, "ip": ip, "lat": lat}
             await ws.send_str(json.dumps({
                 "type": "joined", "room": group, "you": user,
@@ -928,6 +1031,7 @@ class Hub:
                     if entry is None:
                         continue
                     toggle_reaction(entry["reactions"], emoji, user)
+                    self.save_history()
                     await self._broadcast(room, {
                         "type": "react", "id": mid, "emoji": emoji,
                         "users": sorted(entry["reactions"].get(emoji, set())),
@@ -983,6 +1087,7 @@ class Hub:
                          "replyTo": reply_wire(room, m.get("replyTo")),
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
+                self.save_history()
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
         except Exception as e:
             log.info("conn closed/err: %s", e)
@@ -1001,8 +1106,10 @@ class Hub:
             if room is not None:
                 await self._call_disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
+            # The last one out: the room (and its chat) goes once it has stayed empty for
+            # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.
             if room is not None and not room.clients and self.rooms.get(group) is room:
-                self.rooms.pop(group, None)
+                self._arm_expire(group, room)
 
 
 # ---- HTTP routes ----
@@ -1629,6 +1736,12 @@ async def _emote_ctx(app):
         await session.close()
 
 
+async def _history_ctx(app):
+    app["hub"].restore_history()
+    yield
+    app["hub"].flush_history()
+
+
 async def _profiles_ctx(app):
     """Persist `seen` bumps that touch() left in memory."""
     yield
@@ -1711,7 +1824,7 @@ async def _net_ctx(app):
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
-               admin_check=None, sfu=None):
+               admin_check=None, sfu=None, history_path=None):
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
@@ -1733,7 +1846,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     calllog = calltel.CallLog(app["telemetry_path"])
     calllog.load_tail()                     # a deploy must not blank the admin Calls section
     app["sfu"] = sfu if sfu is not None else Sfu()
-    app["hub"] = Hub(cfg, profiles=store, calllog=calllog, sfu=app["sfu"])
+    app["hub"] = Hub(cfg, profiles=store, calllog=calllog, sfu=app["sfu"], history=HistoryStore(history_path))
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
     # error later). Mutating this dict's
@@ -1750,6 +1863,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["emote_poll"] = emote_poll
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
+    app.cleanup_ctx.append(_history_ctx)
     app.cleanup_ctx.append(_net_ctx)
     app.add_routes([
         web.get("/healthz", healthz),
@@ -1790,7 +1904,8 @@ def make_app():
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
     return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True,
-                      config_on_disk_ok=config_on_disk_ok, profiles_path=PROFILES_PATH)
+                      config_on_disk_ok=config_on_disk_ok, profiles_path=PROFILES_PATH,
+                      history_path=HISTORY_PATH)
 
 
 def main():

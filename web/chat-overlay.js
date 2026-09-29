@@ -2056,12 +2056,14 @@
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
   }
-  // The dock keeps out of the movie: gone DOCK_IDLE_MS after the mouse stops, back as a small
+  // The dock keeps out of the movie: gone dockIdleMs() after the mouse stops, back as a small
   // pill (the chat icon alone) when it moves or a message arrives, the full dock on hover.
+  // The delay (or never) is the viewer's pick in Settings > Hide these controls.
   // Held full while it's in use (settings / Call menu open, keyboard focus in it, dragging, or the
   // browser wants a click to enable call audio). placeDock places by fraction, so the small
   // pill always sits inside the full dock's box: expanding never pulls it from under the mouse.
-  var DOCK_IDLE_MS = 3000;
+  // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = always the full dock
+  function dockIdleMs() { var v = prefGet('wp_dock_hide', '3'); return v === '0' ? 0 : v === '10' ? 10000 : 3000; }
   function dockBusy() {
     var d = state.dock, s = state.setPanel, m = d && d.querySelector('[data-wp="callmenu"]');
     // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
@@ -2073,7 +2075,7 @@
   function renderDockLook() {
     var d = state.dock;
     if (!d) return;
-    var look = dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
+    var look = !dockIdleMs() || dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
     if (look !== 'gone' && !state.dockAwake) wakeDock();     // busy: count down again once it's done
     d.classList.toggle('wp-dock--mini', look !== 'full');   // fades out as the small pill, never the full one
     d.classList.toggle('wp-dock--gone', look === 'gone');
@@ -2084,11 +2086,12 @@
     if (state.dockAwake && now - (state.dockWokeAt || 0) < 250) return;   // mousemove fires a lot
     state.dockWokeAt = now;
     if (state.dockIdleTimer) clearTimeout(state.dockIdleTimer);
-    state.dockIdleTimer = setTimeout(function () {
+    state.dockIdleTimer = null;
+    if (dockIdleMs()) state.dockIdleTimer = setTimeout(function () {
       state.dockIdleTimer = null;
       state.dockAwake = state.dockTouchFull = false;
       renderDockLook();
-    }, DOCK_IDLE_MS);
+    }, dockIdleMs());
     if (!state.dockAwake) { state.dockAwake = true; renderDockLook(); }
   }
   function wireDockHide(d) {
@@ -2123,6 +2126,11 @@
     s.setAttribute('data-wp', 'laymenu');
     s.style.display = 'none';
     s.innerHTML =
+      '<div class="wp-set-sec">Hide these controls</div>' +
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide these controls" data-wp="setdockhide">' +
+      '<button type="button" role="radio" data-mode="0" title="Always show the full controls">Never</button>' +
+      '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
+      '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
       '<div class="wp-set-sec">Chat</div>' +
       '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
@@ -2223,6 +2231,7 @@
       var bs = s.querySelectorAll('[data-wp="' + name + '"] [data-mode]');
       for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-checked', bs[i].getAttribute('data-mode') === cur ? 'true' : 'false');
     };
+    seg('setdockhide', String(dockIdleMs() / 1000));
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
     seg('setview', prefs.view);
@@ -2344,6 +2353,13 @@
     callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     var sp = state.setPanel;
+    sp.querySelector('[data-wp="setdockhide"]').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-mode]');
+      if (!b) return;
+      prefSet('wp_dock_hide', b.getAttribute('data-mode'));
+      state.dockWokeAt = 0;                            // restart the countdown with the new delay
+      wakeDock(); renderDockLook(); renderSettings();
+    });
     sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-mode]');
       if (!b) return;
