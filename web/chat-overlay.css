@@ -673,3 +673,5 @@ body.wp-chat-float .upNextContainer {
 .wp-person input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }
 .wp-set-lbl { flex: 0 0 auto; color: var(--wp-dim); }
+/* the sidebar changing sides jumps, it never slides across the screen */
+body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }

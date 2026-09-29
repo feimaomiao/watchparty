@@ -1489,7 +1489,15 @@
     // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
     var panelDocked = eff.chat && !eff.chatFloat && state.open;
     var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked;
-    b.classList.toggle('wp-side-left', sidePref() === 'left');
+    // Switching sides moves the HIDDEN panel from off-screen right to off-screen left (or back);
+    // with its slide transition it would sweep across the screen. No animation for that jump.
+    var left = sidePref() === 'left';
+    if (b.classList.contains('wp-side-left') !== left) {
+      b.classList.add('wp-side-switch');
+      b.classList.toggle('wp-side-left', left);
+      void b.offsetWidth;                        // apply the jump before transitions come back
+      requestAnimationFrame(function () { requestAnimationFrame(function () { b.classList.remove('wp-side-switch'); }); });
+    }
     b.classList.toggle('wp-chat-off', !eff.chat);
     b.classList.toggle('wp-chatfloat', eff.chatFloat);
     b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float');
