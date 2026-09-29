@@ -102,5 +102,35 @@ eq('parseCaps valid', c.parseCaps('{"up":{"v":"low","a":24000},"down":{"v":"off"
 eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"down":{"v":"med"}}'), { up: { v: 'high', a: 24000 }, down: { v: 'med', a: 64000 } });
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), { up: { v: 1, a: 0 }, down: { v: 2, a: 2 } });
 
+// ---- call telemetry: stats collection + deltas ----
+{
+  const list = [
+    { id: 'T', type: 'transport', selectedCandidatePairId: 'P2' },
+    { id: 'P1', type: 'candidate-pair', nominated: true, state: 'succeeded', bytesReceived: 10, currentRoundTripTime: 0.9, localCandidateId: 'L1', remoteCandidateId: 'R1' },
+    { id: 'P2', type: 'candidate-pair', nominated: true, state: 'succeeded', bytesReceived: 5, currentRoundTripTime: 0.0234, localCandidateId: 'L2', remoteCandidateId: 'R2' },
+    { id: 'L1', type: 'local-candidate', candidateType: 'relay', address: '1.2.3.4' },
+    { id: 'L2', type: 'local-candidate', candidateType: 'host', address: '100.64.0.1' },
+    { id: 'R2', type: 'remote-candidate', candidateType: 'srflx', address: '100.64.0.2' },
+    { id: 'iv', type: 'inbound-rtp', kind: 'video', bytesReceived: 1000000, packetsReceived: 900, packetsLost: 5, frameHeight: 720, framesPerSecond: 30 },
+    { id: 'ia', type: 'inbound-rtp', kind: 'audio', bytesReceived: 200000, packetsReceived: 100, packetsLost: 5, jitter: 0.012, audioLevel: 0.3 },
+    { id: 'ov', type: 'outbound-rtp', kind: 'video', bytesSent: 500000, frameHeight: 540, framesPerSecond: 24 },
+    { id: 'oa', type: 'outbound-rtp', kind: 'audio', bytesSent: 100000 }];
+  const c1 = c.collectStats(list);
+  eq('stats: the selected pair wins over a busier nominated one', [c1.rttMs, c1.cand, c1.candRemote], [23, 'host', 'srflx']);
+  eq('stats: counters summed', [c1.inV, c1.inA, c1.outV, c1.outA, c1.recv, c1.lost], [1000000, 200000, 500000, 100000, 1000, 10]);
+  eq('stats: picture + audio fields', [c1.inH, c1.inFps, c1.outH, c1.outFps, c1.jitterMs, c1.level], [720, 30, 540, 24, 12, 0.3]);
+  eq('stats: no addresses anywhere', JSON.stringify(c1).indexOf('100.64') === -1 && JSON.stringify(c1).indexOf('1.2.3.4') === -1, true);
+  // WebKit: no transport.selectedCandidatePairId -> the nominated succeeded pair with most bytes
+  const c2 = c.collectStats(list.filter(s => s.type !== 'transport'));
+  eq('stats: fallback pair without a transport entry', [c2.rttMs, c2.cand], [900, 'relay']);
+  // 30 s later: +3.75 MB in, +1.5 MB out, 50 more packets of which 10 lost
+  const cur = Object.assign({}, c1, { inV: 1000000 + 3000000, inA: 200000 + 750000, outV: 500000 + 1200000, outA: 100000 + 300000, recv: 1040, lost: 20 });
+  eq('delta: kbps + loss over 30 s', c.statsDelta(c1, cur, 30000), { inKbps: 1000, outKbps: 400, inAudioKbps: 200, outAudioKbps: 80, lossPct: 20 });
+  // pair rebuilt: counters restart lower -> count from zero, never negative
+  const reset = Object.assign({}, c1, { inV: 300000, inA: 75000, outV: 0, outA: 0, recv: 10, lost: 0 });
+  eq('delta: rebuilt pair counts from zero', c.statsDelta(c1, reset, 30000), { inKbps: 100, outKbps: 0, inAudioKbps: 20, outAudioKbps: 0, lossPct: 0 });
+  eq('delta: first report without a previous sample', c.statsDelta(null, c1, 30000).inKbps, 320);
+}
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

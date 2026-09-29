@@ -2076,7 +2076,10 @@
       var c = C(), snap = state.callSnap;
       if (!c || !snap) return;
       var r = c.setCam(!snap.local.cam);
-      if (r && r.then) r.then(null, function () { callNotify('Camera unavailable (permission denied or in use).'); });
+      if (r && r.then) r.then(null, function (e) {
+        if (c.reportEvent) c.reportEvent({ ev: 'cam-fail', err: String((e && (e.name || e.message)) || e) });
+        callNotify('Camera unavailable (permission denied or in use).');
+      });
     });
     callEl(p, 'callcollapse').addEventListener('click', function () { toggleCallVideo(); });
     callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
@@ -2131,13 +2134,22 @@
   function joinCall(cam) {
     var c = window.__wpCall, snap = state.callSnap;
     if (!c || !snap || snap.inCall || callButtonView(snap).disabled) return Promise.resolve(false);
+    var method = cam ? 'video' : 'voice';
+    var tell = function (ev, e) {
+      if (c.reportEvent) c.reportEvent({ ev: ev, method: method, err: e ? String(e.name || e.message || e) : undefined });
+    };
     var fail = function (e) {
+      tell('join-fail', e);
       callNotify(e && e.message === 'full' ? 'The call is full.' : 'Couldn\'t join the call — the microphone permission is needed.');
       return false;
     };
-    return c.join({ cam: !!cam }).then(function () { return true; }, function (e) {
+    return c.join({ cam: !!cam }).then(function () { tell('join-ok'); return true; }, function (e) {
       if (!cam || !e || !MEDIA_ERRORS[e.name]) return fail(e);
-      return c.join({ cam: false }).then(function () { callNotify('Camera unavailable — joined with voice only.'); return true; }, fail);
+      return c.join({ cam: false }).then(function () {
+        tell('join-fallback', e);
+        callNotify('Camera unavailable — joined with voice only.');
+        return true;
+      }, fail);
     });
   }
   function renderCallQuality() {
@@ -2318,7 +2330,15 @@
   function callBridge() {
     var C = window.__wpCall;
     if (!C) return null;
-    if (!callAttached) { C.attach(callSend); callAttached = true; C.on(renderCall); }
+    if (!callAttached) {
+      C.attach(callSend); callAttached = true; C.on(renderCall);
+      // call telemetry: the stats reports carry the layout this viewer is using (the overlay
+      // owns those settings; call.js only relays them)
+      if (C.setContext) C.setContext(function () {
+        var e = currentLayout(), p = layoutPrefs();
+        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self };
+      });
+    }
     while (callQueue.length) C.onFrame(callQueue.shift());
     return C;
   }

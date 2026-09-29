@@ -117,7 +117,69 @@
              down: { v: tierIndex('v', caps.down.v), a: tierIndex('a', caps.down.a) } };
   }
 
+  // ---- call telemetry (reported over the chat socket; the admin page's Calls section) ----
+  // Cumulative counters for one pair out of an RTCStatsReport's values (an array). The
+  // connection in use comes from transport.selectedCandidatePairId, falling back to the
+  // nominated succeeded pair (WebKit may not expose the former). Candidate TYPES only —
+  // never addresses.
+  function collectStats(list) {
+    var byId = {}, i, s, pairId = null, pair = null;
+    var c = { inV: 0, inA: 0, outV: 0, outA: 0, recv: 0, lost: 0, jitterMs: null, level: 0,
+              inH: null, inFps: null, outH: null, outFps: null, rttMs: null, cand: null, candRemote: null };
+    for (i = 0; i < list.length; i++) byId[list[i].id] = list[i];
+    for (i = 0; i < list.length; i++) {
+      s = list[i];
+      if (s.type === 'inbound-rtp') {
+        c.recv += s.packetsReceived || 0;
+        c.lost += Math.max(0, s.packetsLost || 0);
+        if (s.kind === 'video') {
+          c.inV += s.bytesReceived || 0;
+          if (s.frameHeight) c.inH = s.frameHeight;
+          if (s.framesPerSecond) c.inFps = s.framesPerSecond;
+        } else if (s.kind === 'audio') {
+          c.inA += s.bytesReceived || 0;
+          if (typeof s.jitter === 'number') c.jitterMs = Math.round(s.jitter * 1000);
+          if (typeof s.audioLevel === 'number') c.level = s.audioLevel;
+        }
+      } else if (s.type === 'outbound-rtp') {
+        if (s.kind === 'video') {
+          c.outV += s.bytesSent || 0;
+          if (s.frameHeight) c.outH = s.frameHeight;
+          if (s.framesPerSecond) c.outFps = s.framesPerSecond;
+        } else if (s.kind === 'audio') c.outA += s.bytesSent || 0;
+      } else if (s.type === 'transport' && s.selectedCandidatePairId) {
+        pairId = s.selectedCandidatePairId;
+      }
+    }
+    pair = pairId ? byId[pairId] || null : null;
+    if (!pair) {
+      for (i = 0; i < list.length; i++) {
+        s = list[i];
+        if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' &&
+            (!pair || (s.bytesReceived || 0) > (pair.bytesReceived || 0))) pair = s;
+      }
+    }
+    if (pair) {
+      if (typeof pair.currentRoundTripTime === 'number') c.rttMs = Math.round(pair.currentRoundTripTime * 1000);
+      var lc = byId[pair.localCandidateId], rc = byId[pair.remoteCandidateId];
+      c.cand = (lc && lc.candidateType) || null;
+      c.candRemote = (rc && rc.candidateType) || null;
+    }
+    return c;
+  }
+  // Rates between two collectStats() samples dtMs apart. A counter that went DOWN means the
+  // pair was rebuilt in between: count from zero rather than report a negative rate.
+  function statsDelta(prev, cur, dtMs) {
+    var d = function (k) { var a = cur[k] || 0, b = (prev && prev[k]) || 0; return a >= b ? a - b : a; };
+    var kbps = function (bytes) { return dtMs > 0 ? Math.round(bytes * 8 / dtMs) : 0; };   // bytes*8/ms = kbps
+    var recv = d('recv'), lost = d('lost');
+    return { inKbps: kbps(d('inV') + d('inA')), outKbps: kbps(d('outV') + d('outA')),
+             inAudioKbps: kbps(d('inA')), outAudioKbps: kbps(d('outA')),
+             lossPct: recv + lost > 0 ? Math.round(lost * 1000 / (recv + lost)) / 10 : 0 };
+  }
+
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, tierIndex: tierIndex, encodingFor: encodingFor,
+                  collectStats: collectStats, statsDelta: statsDelta,
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
@@ -135,6 +197,7 @@
   var RESTART_QUIET_MS = 5000;   // an offerer's fresh, still-connecting pc ignores restart requests
   var RECREATE_COOLDOWN_MS = 3000;
   var TICK_MS = 1000;
+  var REPORT_MS = 30000;         // one call-stats report per pair this often
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -181,7 +244,7 @@
   }
   function emit() {
     var snap = snapshot();
-    for (var i = 0; i < S.listeners.length; i++) { try { S.listeners[i](snap); } catch (e) { log('listener', e); } }
+    for (var i = 0; i < S.listeners.length; i++) { try { S.listeners[i](snap); } catch (e) { log('listener', e); reportError('ui', e); } }
   }
 
   // ---- signaling: the peer's own data channel once open, the chat socket before that ----
@@ -423,18 +486,45 @@
 
   function sampleStats(peer) {
     peer.pc.getStats().then(function (r) {
-      var level = 0, fps = null, height = null;
-      r.forEach(function (s) {
-        if (s.type !== 'inbound-rtp') return;
-        if (s.kind === 'audio' && typeof s.audioLevel === 'number') level = s.audioLevel;
-        if (s.kind === 'video') { fps = s.framesPerSecond || null; height = s.frameHeight || null; }
-      });
-      var changed = Math.abs(level - peer.level) > 0.02;
-      peer.level = level;
-      peer.inTier = height ? { height: height, fps: fps } : null;
+      var list = [];
+      r.forEach(function (s) { list.push(s); });
+      var c = collectStats(list);
+      var changed = Math.abs(c.level - peer.level) > 0.02;
+      peer.level = c.level;
+      peer.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
+      maybeReport(peer, c, Date.now());
       if (changed) emit();
     }, function () {});
   }
+  // Every REPORT_MS per pair: rates since the last report + what this viewer has set up.
+  // Layout fields come from the overlay (S.context), which owns those settings.
+  function maybeReport(peer, c, now) {
+    if (!peer.rep) { peer.rep = { c: c, t: now }; return; }
+    if (now - peer.rep.t < REPORT_MS) return;
+    var m = memberOf(peer.id), who = (m && m.user) || peer.user;
+    var data = statsDelta(peer.rep.c, c, now - peer.rep.t);
+    peer.rep = { c: c, t: now };
+    if (!who) return;
+    data.peer = who;
+    ['rttMs', 'jitterMs', 'inH', 'inFps', 'outH', 'outFps', 'cand', 'candRemote'].forEach(function (k) {
+      if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
+    });
+    data.pressure = S.myPressure; data.hp = !!S.headphones; data.cam = !!S.cam; data.mic = !!S.mic;
+    data.voiceIso = voiceIsoState();
+    try { var ctx = S.context && S.context(); for (var k in ctx) if (ctx.hasOwnProperty(k)) data[k] = ctx[k]; } catch (e) {}
+    wsSend({ type: 'call-stats', data: data });
+  }
+  // Errors the call code would otherwise swallow, as call-events (at most one per message a
+  // minute; the server rate-limits too).
+  var reported = {};
+  function reportError(where, e) {
+    var msg = where + ': ' + ((e && (e.name || e.message)) || String(e));
+    var now = Date.now();
+    if (reported[msg] && now - reported[msg] < 60000) return;
+    reported[msg] = now;
+    wsSend({ type: 'call-event', data: { ev: 'error', err: String((e && e.name) || 'Error'), detail: msg.slice(0, 200) } });
+  }
+  function voiceIsoState() { return 'off'; }
 
   // ---- roster ----
   function onRoster(members) {
@@ -576,6 +666,10 @@
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,
     setMic: setMic, setCam: setCam, setCaps: setCaps, setHeadphones: setHeadphones, on: on,
+    // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
+    // and reports its own events (join outcomes) through the same pipe
+    setContext: function (fn) { S.context = fn; },
+    reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio,
     _debug: { peers: function () { return S.peers; }, tick: tick, S: S,
               closePeer: function (id) { closePeer(id, 'debug'); },
