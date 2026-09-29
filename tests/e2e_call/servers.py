@@ -7,13 +7,17 @@ import config as c
 from watchparty_server import create_app
 # :8797 = the real watchparty app. :8810 = a stand-in "Jellyfin" origin serving shell pages
 # (cross-origin to :8797, like production), with argv "shells" (run as its OWN process, so killing the app keeps the page origin up).
+# WP_E2E_HOST=0.0.0.0 lets a browser on another machine join (relay_bench.js); default loopback.
+HOST = os.environ.get("WP_E2E_HOST", "127.0.0.1")
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title></head><body style="margin:0;background:#222">
 <video id="movie" muted></video>
 <script>
   window.ApiClient = { _currentUser: { Name: %(uj)s }, getUrl: function (p) { return '/' + p; },
     getJSON: function () { return Promise.resolve([{ GroupId: 'e2e-group', Participants: ['Alice', 'Bob', 'Cara'] }]); } };
-  window.__WATCHPARTY_BASE = 'http://127.0.0.1:8797';
-  var s = document.createElement('script'); s.src = 'http://127.0.0.1:8797/chat-overlay.js'; document.head.appendChild(s);
+  // the app lives on the same host as this page (127.0.0.1 locally; the laptop's address when a
+  // browser on another machine loads it — relay_bench.js)
+  window.__WATCHPARTY_BASE = 'http://' + location.hostname + ':8797';
+  var s = document.createElement('script'); s.src = window.__WATCHPARTY_BASE + '/chat-overlay.js'; document.head.appendChild(s);
 </script></body></html>"""
 async def shell(req):
     u = req.query.get("u", "guest")
@@ -22,13 +26,13 @@ async def main():
     d = tempfile.mkdtemp()
     if "shells" in sys.argv:
         a2 = web.Application(); a2.router.add_get("/", shell)
-        r2 = web.AppRunner(a2); await r2.setup(); await web.TCPSite(r2, "127.0.0.1", 8810).start()
+        r2 = web.AppRunner(a2); await r2.setup(); await web.TCPSite(r2, HOST, 8810).start()
         await asyncio.Event().wait()
     # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
     # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
     r1 = web.AppRunner(create_app(c.validate_config({})[0], os.path.join(d, "config.json"),
                                   os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel))
-    await r1.setup(); await web.TCPSite(r1, "127.0.0.1", 8797).start()
+    await r1.setup(); await web.TCPSite(r1, HOST, 8797).start()
     await asyncio.Event().wait()
 asyncio.run(main())

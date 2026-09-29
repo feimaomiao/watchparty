@@ -372,7 +372,9 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    var pc = new RTCPeerConnection({ iceServers: [] });    // tailnet-only: host candidates (spike 1)
+    // tailnet-only: host candidates (spike 1). window.__wpCallIce is a TEST hook (the direct vs
+    // relayed benchmark, tests/e2e_call/relay_bench.js): {iceServers, iceTransportPolicy}.
+    var pc = new RTCPeerConnection(window.__wpCallIce || { iceServers: [] });
     var peer = { id: id, pc: pc, ctl: null, polite: isPolite(S.id, id), makingOffer: false, negotiated: false,
                  ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
                  peerDown: { v: MAX.v, a: MAX.a }, peerP: 0, adapt: initialAdapt(),
