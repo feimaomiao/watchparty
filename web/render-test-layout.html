@@ -234,7 +234,7 @@
           dock.dispatchEvent(new MouseEvent('mouseleave'));
         } catch (e) { fails.push('threw (6-11): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); return done(); }
         setTimeout(function () { try {
-          ck('11 3 s without the mouse: gone, not clickable', gone() && !mini() && getComputedStyle(dock).pointerEvents === 'none');
+          ck('11 3 s without the mouse: gone (fading out as the small pill), not clickable', gone() && mini() && getComputedStyle(dock).pointerEvents === 'none');
           document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
           ck('11 the mouse moves: the small pill is back', mini() && !gone());
           settings(true);
@@ -246,7 +246,7 @@
           document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
           ck('11 settings closed: back to the small pill', mini() && !gone());
           if (T.state.open) btn.click();                                     // chat closed: a message counts as unread
-          T.state.dockAwake = false; dock.classList.add('wp-dock--gone'); dock.classList.remove('wp-dock--mini');   // as if hidden
+          T.state.dockAwake = false; dock.classList.add('wp-dock--gone');   // as if hidden
           T.addMessage({ id: 'x11', user: 'dan', nick: 'Dan', text: 'hi', ts: Date.now() });
           ck('11 a message wakes it (small pill, badge on)', !T.state.open && T.state.unread > 0 && mini() && !gone(), [T.state.open, T.state.unread, dock.className].join());
         } catch (e) { fails.push('threw (11b): ' + e.message); }

@@ -2075,7 +2075,7 @@
     if (!d) return;
     var look = dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
     if (look !== 'gone' && !state.dockAwake) wakeDock();     // busy: count down again once it's done
-    d.classList.toggle('wp-dock--mini', look === 'mini');
+    d.classList.toggle('wp-dock--mini', look !== 'full');   // fades out as the small pill, never the full one
     d.classList.toggle('wp-dock--gone', look === 'gone');
     if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
   }
