@@ -207,3 +207,11 @@ def test_http_telemetry_refuses_call_types():
             assert st == 400, t
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_admin_page_has_the_calls_section_and_renders_data_as_text():
+    import watchparty_server as w, config as c
+    html = w.render_admin(c.validate_config({})[0], w.emotesmod.EmoteCache())
+    section = html.split("<h2>Calls</h2>")[1].split("<h2>Loader snippet</h2>")[0]
+    assert "/calls.json" in section and "textContent" in section
+    assert "innerHTML" not in section and "insertAdjacentHTML" not in section

@@ -1207,6 +1207,75 @@ def _emote_status(cache):
     return " · ".join(parts)
 
 
+# The admin page's Calls section: filled from /admin/calls.json every 10 s. Injected as a
+# format() VALUE (not part of the template), so its braces need no doubling. Every name and
+# string from the data goes in with textContent — nicknames are user-controlled.
+_ADMIN_CALLS = r"""
+<h2>Calls</h2>
+<style>
+ #calls{width:min(1040px,96vw);margin-left:calc(50% - min(520px,48vw))}   /* wider than the form: the stats table */
+ #calls table{border-collapse:collapse;width:100%;font-size:12.5px;margin:6px 0 14px}
+ #calls th,#calls td{border-bottom:1px solid #2a2a33;padding:4px 6px;text-align:left;white-space:nowrap}
+ #calls th{color:#aaa;font-weight:600} #calls .scroll{overflow-x:auto}
+ #calls .muted{color:#888} #calls .bad{color:#f87171} #calls .ok{color:#4ade80} #calls .warn{color:#fbbf24}
+ #calls h3{font-size:14px;margin:14px 0 4px}
+</style>
+<div id="calls"><span class="muted">Loading…</span></div>
+<script>
+(function(){
+ var box=document.getElementById('calls');
+ function el(tag,text,cls){var e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(cls)e.className=cls;return e;}
+ function table(head,rows){var w=el('div',null,'scroll'),t=el('table'),tr=el('tr');
+   head.forEach(function(h){tr.appendChild(el('th',h));});t.appendChild(tr);
+   rows.forEach(function(r){var row=el('tr');r.forEach(function(c){var td=el('td');
+     if(c&&typeof c==='object'&&c.t!==undefined){td.textContent=c.t;td.className=c.c||'';}else td.textContent=c==null?'—':String(c);
+     row.appendChild(td);});t.appendChild(row);});w.appendChild(t);return w;}
+ function ago(t,now){var s=Math.max(0,Math.round(now-t));return s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';}
+ function dur(s){s=Math.round(s);return s<60?s+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.round(s%3600/60)+' min';}
+ function when(t){return new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+ function ms(v,warn,bad){return v==null?null:{t:v+' ms',c:v>=bad?'bad':v>=warn?'warn':''};}
+ function people(p){return Object.keys(p).map(function(u){var q=p[u],x=u+(q.cam?' 📷':'');
+   if(q.reconnects)x+=' ↻'+q.reconnects; if(q.drops)x+=' ✕'+q.drops; return x;}).join(', ');}
+ function render(j){
+   box.textContent='';
+   if(j.writeFailing)box.appendChild(el('p','⚠ telemetry.jsonl is not writable: history will not survive a restart.','bad'));
+   box.appendChild(el('h3','Now'));
+   if(!j.live.length)box.appendChild(el('p','No call right now.','muted'));
+   j.live.forEach(function(s){
+     box.appendChild(el('p','Call running '+dur(s.durationS)+' · peak '+s.peak+' · joins '+s.joins+' · reconnects '+s.reconnects+' · drops '+s.drops+(s.afterRestart?' · started right after a server restart':''),''));
+     box.appendChild(table(['Person','Camera','Mic','State'],s.roster.map(function(m){
+       return [m.nick?m.nick+' ('+m.user+')':m.user,m.cam?'on':'off',m.mic?'on':{t:'muted',c:'warn'},m.grace?{t:'reconnecting',c:'warn'}:{t:'connected',c:'ok'}];})));
+     if(s.pairs.length)box.appendChild(table(['From → to','Call RTT','Chat RTT','In','Out','Loss','Jitter','Receiving','Sending','Path','Layout','Voice iso','Updated'],
+       s.pairs.map(function(r){return [r.user+' → '+r.peer,ms(r.rttMs,150,400),ms(r.chatRttMs,150,400),
+         r.inKbps!=null?r.inKbps+' kbps':null,r.outKbps!=null?r.outKbps+' kbps':null,
+         r.lossPct!=null?{t:r.lossPct+'%',c:r.lossPct>=5?'bad':r.lossPct>=1?'warn':''}:null,
+         r.jitterMs!=null?r.jitterMs+' ms':null,r.inH?r.inH+'p'+(r.inFps?' @'+Math.round(r.inFps):''):'—',
+         r.outH?r.outH+'p'+(r.outFps?' @'+Math.round(r.outFps):''):'—',
+         r.cand?(r.cand==='relay'||r.candRemote==='relay'?{t:'relayed',c:'warn'}:{t:'direct ('+r.cand+'/'+(r.candRemote||'?')+')',c:''}):null,
+         (r.chat||'?')+' chat · '+(r.video||'?')+' video',r.voiceIso||'off',ago(r.t,j.now)];})));
+     else box.appendChild(el('p','No connection stats yet (the first report comes 30 s into the call).','muted'));
+   });
+   box.appendChild(el('h3','Recent calls'));
+   if(!j.recent.length)box.appendChild(el('p','None yet.','muted'));
+   else box.appendChild(table(['Started','Length','People','Peak','Joins','Reconnects','Drops','Note'],j.recent.map(function(s){
+     return [when(s.start),dur(s.durationS),people(s.people),s.peak,s.joins,s.reconnects,s.drops?{t:s.drops,c:'warn'}:0,
+       s.cut?{t:'cut by a server restart',c:'warn'}:s.afterRestart?'started just after a restart (may continue an earlier call)':''];})));
+   box.appendChild(el('h3','Layouts in use'));
+   var lu=Object.keys(j.layoutUsage);
+   box.appendChild(lu.length?table(['Chat · video','People'],lu.map(function(k){return [k,j.layoutUsage[k]];})):el('p','No reports yet.','muted'));
+   box.appendChild(el('h3','Events'));
+   box.appendChild(j.events.length?table(['When','Person','Event','How','Error'],j.events.map(function(e){
+     return [ago(e.t,j.now),e.user,/fail|error/.test(e.ev)?{t:e.ev,c:'bad'}:e.ev==='join-fallback'?{t:e.ev,c:'warn'}:e.ev,e.method,e.detail||e.err];})):el('p','None.','muted'));
+ }
+ function load(){fetch(location.pathname.replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
+   .then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(render)
+   .catch(function(e){box.textContent='';box.appendChild(el('p','Could not load call data ('+e.message+').','bad'));});}
+ load(); setInterval(load,10000);
+})();
+</script>
+"""
+
+
 def render_admin(cfg, cache):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1237,6 +1306,7 @@ def render_admin(cfg, cache):
 <button id="save" type="button">Save</button>
 </form>
 <div id="msg"></div>
+{calls}
 <h2>Loader snippet</h2>
 <p>Paste this into the <b>JavaScript-Injector</b> plugin (it runs entries as JavaScript — this is a JS loader, not an HTML &lt;script&gt; tag):</p>
 <div class="snip" id="snippet"></div>
@@ -1275,7 +1345,8 @@ def render_admin(cfg, cache):
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
         history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
-        call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])))
+        call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])),
+        calls=_ADMIN_CALLS)
 
 
 async def refresh_emotes(app):
