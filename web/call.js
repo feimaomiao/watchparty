@@ -1073,7 +1073,10 @@
     t.__wpClamp = true;
     t.setPublishingLayers = function (isSvc, qualities) {
       var top = sfuUpV() - 1;                // LiveKit LOW=0 MEDIUM=1 HIGH=2; ours low=1 med=2 high=3
-      (qualities || []).forEach(function (q) { if (q && q.quality > top) q.enabled = false; });
+      qualities = qualities || [];
+      // remember what dynacast ASKED for (before the clamp), to re-apply it when the cap moves
+      t.__wpLast = { isSvc: isSvc, qs: qualities.map(function (q) { return { q: q, en: q && q.enabled }; }) };
+      qualities.forEach(function (q) { if (q && q.quality > top) q.enabled = false; });
       return orig.call(this, isSvc, qualities);
     };
   }
@@ -1114,8 +1117,16 @@
     // my sending: video layer cap, and the audio bitrate cap (a plain sender, not dynacast's)
     var up = sfuUpV(), vpub = lk.pub.video, apub = lk.pub.audio;
     if (vpub && vpub.track && up !== lk.upV) {
+      var was = lk.upV, vt = vpub.track, last = vt.__wpLast;
       lk.upV = up;
-      try { vpub.track.setPublishingQuality(up - 1); } catch (e) { reportError('sfu up', e); }
+      try {
+        // re-apply dynacast's own last request under the new cap (never switch on layers nobody
+        // watches); before dynacast has spoken, only ever restrict (or undo our own restriction)
+        if (last) {
+          last.qs.forEach(function (x) { if (x.q) x.q.enabled = x.en; });
+          vt.setPublishingLayers(last.isSvc, last.qs.map(function (x) { return x.q; }));
+        } else if (up < MAX.v || was !== -1) vt.setPublishingQuality(up - 1);
+      } catch (e) { reportError('sfu up', e); }
     }
     var upA = Math.min(capsIdx(S.caps).up.a, shedOrder(S.myPressure).a);
     if (apub && apub.track && apub.track.sender && upA !== lk.upA) {

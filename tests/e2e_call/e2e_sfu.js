@@ -82,6 +82,19 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     ck('1 every peer entry is routed (no browser-to-browser pairs)', r.last.every(x => x.v.peers.length === 2 && x.v.peers.every(s => s.startsWith('sfu:'))));
     let cj = await calls();
     ck('1 telemetry: sfu-ok from each', cj.events.filter(e => e.ev === 'sfu-ok').length === 3, cj.events.map(e => e.user + ':' + e.ev));
+    // ---- 1a dynacast: A's camera is shown small everywhere, so only the low layer(s) should be sent ----
+    const enc = () => A.evaluate(() => { const p = __wpCall._debug.S.lk.pub.video; return p.track.sender.getParameters().encodings.map(e => e.rid + ':' + (e.active ? 'on' : 'off')).join(' '); });
+    // LiveKit delays turning layers DOWN (anti-flap): give it up to 20 s
+    let e1 = await enc();
+    for (let i = 0; i < 40 && !/f:off/.test(e1); i++) { await sleep(500); e1 = await enc(); }
+    ck('1a A sends only what is watched (720p layer off)', /f:off/.test(e1), e1);
+    await A.evaluate(() => { window.__wpPlayHealth = { t: Date.now(), playing: true, ingestRate: 0.8, ahead: 50 }; });   // pressure 2
+    await sleep(2500);
+    const e2 = await enc();
+    await A.evaluate(() => { window.__wpPlayHealth = null; });
+    await sleep(2500);
+    const e3 = await enc();
+    ck('1a a pressure change keeps dynacast\'s choice (720p still off)', /f:off/.test(e2) && /f:off/.test(e3), [e2, e3]);
     // ---- 1b what A publishes follows voice isolation and the camera button ----
     await A.evaluate(() => __wpCall.setVoiceIso(true));
     let vi = false;
@@ -126,6 +139,9 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     cj = await calls();
     ck('3 no fall-back recorded', !cj.events.some(e => e.ev === 'sfu-fallback' || e.ev === 'sfu-fail'), cj.events.map(e => e.ev));
     // ---- 4 LiveKit dies mid-call: back to the mesh ----
+    // first let every chat socket come back (the server's roster rebuilt), else the rejoin after the
+    // restart would simply START the room on the mesh (LiveKit already down): a decision, not a fall-back
+    for (let i = 0; i < 40; i++) { const c = await calls(); const ro = (c.live && c.live[0] && c.live[0].roster) || []; if (ro.length === 3 && ro.every(m => !m.grace)) break; await sleep(500); }
     lk.kill('SIGKILL');
     const killedAt = Date.now();
     if (process.env.WP_E2E_TRACE) for (let i = 0; i < 60; i++) {

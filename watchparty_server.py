@@ -1061,7 +1061,7 @@ _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "das
 
 _SFU_CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization",
              "Access-Control-Allow-Methods": "GET, OPTIONS"}
-_SFU_TAIL_RE = re.compile(r"^[A-Za-z0-9/_.-]{0,128}$")
+_SFU_TAIL_RE = re.compile(r"^rtc(/[A-Za-z0-9/_.-]{0,120})?$")   # livekit-client only uses rtc, rtc/v1, .../validate
 
 
 async def sfu_options(request):
