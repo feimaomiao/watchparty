@@ -123,9 +123,9 @@
 
       // ---- 3 floating chat: drag by the header, resize, see-through slider ----
       var c0 = R(p), title = $('.wp-title', p), tr = R(title);
-      drag(p, [tr.left + 5, tr.top + 5], [tr.left - 115, tr.top - 45], title);
+      drag(p, [tr.left + 5, tr.top + 5], [tr.left - 55, tr.top - 45], title);
       var c1 = R(p);
-      ck('3 header drag moves the chat', Math.abs(c1.left - (c0.left - 120)) <= 2 && Math.abs(c1.top - (c0.top - 50)) <= 2, JSON.stringify([c1.left, c1.top, c0.left, c0.top]));
+      ck('3 header drag moves the chat', Math.abs(c1.left - (c0.left - 60)) <= 2 && Math.abs(c1.top - (c0.top - 50)) <= 2, JSON.stringify([c1.left, c1.top, c0.left, c0.top]));
       ck('3 chat position stored', /^\d\.\d+,\d\.\d+$/.test(pref('wp_chat_pos') || ''), pref('wp_chat_pos'));
       var grip = $('.wp-chat-size', p), gr = R(grip), gl = p.classList.contains('wp-chat--grip-left');
       drag(p, [gr.left + 8, gr.top + 8], [gr.left + 8 + (gl ? -30 : 30), gr.top + 48], grip);

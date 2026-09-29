@@ -1646,7 +1646,9 @@
     p.style.width = w + 'px'; p.style.height = h + 'px';
     var pos = savedPos('wp_chat_pos'), at;
     if (pos) at = floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0);
-    else at = { left: Math.max(v.x0 + M, v.x0 + v.w - w - 16), top: Math.max(M, v.h - h - 104) };
+    // default: bottom corner on the chat button's side, leaving the button's lane (64 px) free
+    else if (sidePref() === 'left') at = { left: v.x0 + 72, top: Math.max(M, v.h - h - 104) };
+    else at = { left: Math.max(v.x0 + M, v.x0 + v.w - w - 72), top: Math.max(M, v.h - h - 104) };
     p.style.left = at.left + 'px'; p.style.top = at.top + 'px';
     p.classList.toggle('wp-chat--grip-left', at.left + w / 2 > v.x0 + v.w / 2);
   }
@@ -1902,11 +1904,12 @@
     placeDock();
     return d;
   }
-  // Default: just below the chat button's default spot (right edge, a little under the middle).
+  // Default: top-centre of the movie — clear of the chat button (edge, middle), the video
+  // windows (top-right), the floating chat (bottom-right), subtitles and Jellyfin's controls.
   function placeDock() {
     var d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
-    var v = floatView(), pos = savedPos('wp_dock_pos') || [sidePref() === 'left' ? 0 : 1, 0.62];
+    var v = floatView(), pos = savedPos('wp_dock_pos') || [0.5, 0.02];
     var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
@@ -1940,6 +1943,7 @@
       '<label class="wp-q-hp"><input type="checkbox" data-wp="callhp"> Headphones (echo cancellation off)</label>' +
       '<div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div></div>';
     contain(s, '.wp-setpanel');
+    s.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleSettings(false); });
     document.body.appendChild(s);
     state.setPanel = s;
     // a click anywhere else closes it (the dock's ⚙ toggles it itself); registered once
@@ -1952,16 +1956,24 @@
     state.setOutside = true;
     return s;
   }
-  // Beside the dock: above it in the lower half of the screen, below it otherwise.
+  // Next to the dock, never over it (its ⚙ must stay clickable to close): above or below it
+  // when there's room, else beside it (on the side facing the middle), clamped to the window.
   function placeSettings() {
     var s = state.setPanel, d = state.dock;
     if (!s || !d || s.style.display === 'none') return;
-    var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, vw = window.innerWidth, vh = window.innerHeight;
-    var w = s.offsetWidth, h = s.offsetHeight;
-    var left = Math.min(vw - w - M, Math.max(M, r.right - w));
-    var top = r.top > vh / 2 ? r.top - h - 8 : r.bottom + 8;
+    var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, G = 8, vw = window.innerWidth, vh = window.innerHeight;
+    var w = s.offsetWidth, h = s.offsetHeight, left, top;
+    var above = r.top - G - M >= h, below = vh - r.bottom - G - M >= h;
+    if (above || below) {
+      left = Math.min(vw - w - M, Math.max(M, r.right - w));
+      top = above && (r.top > vh / 2 || !below) ? r.top - h - G : r.bottom + G;
+    } else {
+      left = r.left + r.width / 2 > vw / 2 ? r.left - w - G : r.right + G;
+      left = Math.min(vw - w - M, Math.max(M, left));
+      top = Math.min(vh - h - M, Math.max(M, r.bottom - h));
+    }
     s.style.left = left + 'px';
-    s.style.top = Math.min(vh - h - M, Math.max(M, top)) + 'px';
+    s.style.top = top + 'px';
   }
   function toggleSettings(force) {
     var s = state.setPanel;
@@ -1994,6 +2006,8 @@
     var q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
     if (inCall) { renderCallQuality(); if (!meter) startMicMeter(); } else stopMicMeter();
+    // rows come and go (slider, call quality): re-place so it never grows over the dock
+    if (s.offsetHeight !== state.setH) { state.setH = s.offsetHeight; placeSettings(); }
   }
 
   // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
@@ -2260,7 +2274,7 @@
       order.push(SELF);
     }
     // homes: a window each (Floating), or a section each in the column (Sidebar)
-    var rows = [], n = 0;
+    var n = 0;
     for (i = 0; i < order.length; i++) {
       var key = order[i], tt = state.callTiles[key];
       if (floatMode) {
@@ -2279,13 +2293,13 @@
           if (nt && nt.el.parentNode === grid) { before = nt.el; break; }
         }
         homeTile(tt, grid, before);
-        if (!tt.pip) { n++; rows.push(key === SELF ? 'minmax(0, 1fr)' : 'minmax(0, 2fr)'); }
+        if (!tt.pip) n++;
       }
     }
-    // Sidebar: people get twice your share of the column
+    // Sidebar: each section is its 16:9 picture (you smaller, see the CSS); two across from 4
     var lay = gridLayout(n);
     grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
-    grid.style.gridTemplateRows = lay.cols === 1 ? rows.join(' ') : '';
+    grid.style.gridTemplateRows = '';
     grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
     area.classList.toggle('wp-has-video', !floatMode && n > 0 && !collapsed);
     renderBadge();

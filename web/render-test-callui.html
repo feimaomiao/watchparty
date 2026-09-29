@@ -124,7 +124,8 @@
       ck('6 one camera: one section', L.tiles.length === 1 && vis(area));
       ck('6 video takes about half the chat column', L.grid.height > p.clientHeight * 0.3 && L.grid.height < p.clientHeight * 0.6, Math.round(L.grid.height) + '/' + p.clientHeight);
       L = secs(3);
-      ck('6 three cameras: stacked sections', L.tiles.length === 3 && L.rects.every(function (r) { return Math.abs(r.left - L.rects[0].left) < 1; }) && L.rects[2].top >= L.rects[1].bottom - 1);
+      ck('6 three cameras: stacked sections', L.tiles.length === 3 && L.rects.every(function (r) { return Math.abs(r.left - L.rects[0].left) < 1; }) && L.rects[2].top >= L.rects[1].bottom - 1,
+         JSON.stringify(L.rects.map(function (r) { return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })));
       L = secs(4);
       ck('6 four cameras: 2x2', L.tiles.length === 4 && Math.abs(L.rects[0].top - L.rects[1].top) < 1 && L.rects[2].top >= L.rects[0].bottom - 1);
       L = secs(7);
@@ -225,6 +226,15 @@
       openSettings(true);
       var qp = $('[data-wp="callqpanel"]');
       ck('13 settings show call quality while in a call', vis(qp));
+      var sr = $('.wp-setpanel').getBoundingClientRect(), gb = $('[data-wp="settings"]').getBoundingClientRect();
+      var over = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2);
+      ck('13 the open settings never cover the dock\'s ⚙ (it closes them)', over === $('[data-wp="settings"]'), over ? over.className : 'null');
+      // a row appearing while open (the background slider with floating chat) must not grow it over the dock
+      seg('setchat', 'float');
+      gb = $('[data-wp="settings"]').getBoundingClientRect();
+      over = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2);
+      ck('13 ...not even after a row appears while open', over === $('[data-wp="settings"]'), over ? over.className : 'null');
+      seg('setchat', 'sidebar');
       var upv = $('[data-wp="cap-up-v"]');
       ck('13 upload video offers off..high (720p max)', [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high');
       upv.value = 'low'; upv.dispatchEvent(new Event('change', { bubbles: true }));

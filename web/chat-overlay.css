@@ -254,7 +254,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 /* ---- floating button ---- */
 .wp-btn {
   position: fixed; right: 18px; top: 50%; transform: translateY(-50%);
-  z-index: 2147482000; width: 48px; height: 48px; border-radius: 50%;
+  z-index: 2147483002; width: 48px; height: 48px; border-radius: 50%;   /* above the chat: always clickable */
   border: 1px solid var(--wp-line); cursor: pointer;
   background: linear-gradient(180deg, #23232c, #16161c); color: var(--wp-text);
   display: flex; align-items: center; justify-content: center;
@@ -399,14 +399,23 @@ body.wp-open .skinHeader {
   left: 0 !important;
   right: auto !important;
 }
-/* Column on the left: the same layers start after it. */
+/* Column on the left: the same layers start after it. The positioned ones move with `left`;
+   .mainAnimatedPages is static in jellyfin-web 10.11 (checked in the real client 2026-09-28),
+   where `left` does nothing, so it takes a margin instead. */
 body.wp-open.wp-side-left .videoPlayerContainer,
 body.wp-open.wp-side-left video.htmlvideoplayer,
 body.wp-open.wp-side-left .videoOsdBottom,
-body.wp-open.wp-side-left .mainAnimatedPages,
 body.wp-open.wp-side-left .skinHeader {
   left: var(--wp-w) !important;
 }
+body.wp-open.wp-side-left .mainAnimatedPages { margin-left: var(--wp-w) !important; }
+/* Themes pin parts of a page with position: fixed at pixel offsets (the details page's poster,
+   title and buttons): a no-op transform makes each page their anchor, so they move over with
+   it. Not the player's page: its control bar is placed against the window by the rules above. */
+body.wp-open.wp-side-left .mainAnimatedPages > .page:not(:has(.videoOsdBottom)) { transform: translateZ(0); }
+/* The player's control bar carries a 0.9em (14.4 px) margin on top of the forced width, which
+   pushed it 14 px under the column (either side): take both margins off its width. */
+body.wp-open .videoOsdBottom { width: calc(100vw - var(--wp-w) - 1.8em) !important; }
 
 /* ---- voice/video call (call.js; plan 2026-09-27) ---- */
 .wp-callbtn {
@@ -433,11 +442,16 @@ body.wp-open.wp-side-left .skinHeader {
 }
 
 .wp-call { display: none; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--wp-line); background: #0b0b0f; }
-.wp-call.wp-has-video { display: flex; flex: 0 0 50%; }   /* the top half of the chat column */
+.wp-call.wp-has-video { display: flex; flex: 0 1 auto; max-height: 62%; }   /* above the chat, sized to the pictures */
+/* Sidebar video: each section is its 16:9 picture, stacked from the top; people full width,
+   you smaller at the side (the other person's face matters more in a two-person call). */
 .wp-call-grid {
-  display: grid; gap: 4px; padding: 4px; flex: 1 1 auto; min-height: 0; box-sizing: border-box;
-  overflow: hidden;
+  display: grid; gap: 4px; padding: 4px; flex: 0 1 auto; min-height: 0; box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: contain; align-content: start;
+  grid-auto-rows: max-content;   /* rows are the pictures' height; too many → the section scrolls */
 }
+.wp-call-grid .wp-tile { aspect-ratio: 16 / 9; }
+.wp-call-grid .wp-tile--self { width: 60%; justify-self: end; }
 .wp-call-grid--scroll { overflow-y: auto; overscroll-behavior: contain; grid-auto-rows: auto; align-content: start; }
 .wp-tile { position: relative; min-width: 0; min-height: 0; background: #000; border-radius: 6px; overflow: hidden; }
 .wp-call-grid--scroll .wp-tile { aspect-ratio: 16 / 9; }
@@ -561,10 +575,11 @@ body.wp-open.wp-side-left .skinHeader {
   position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box; display: none;
   flex-direction: column; z-index: 2147483000; border-left: 1px solid var(--wp-line);
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%); box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
+  color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-side-left .wp-camcol { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--wp-line); box-shadow: 14px 0 34px rgba(0, 0, 0, .55); }
 body.wp-open .wp-camcol.wp-in-call { display: flex; }
-.wp-camcol .wp-call.wp-has-video { flex: 1 1 auto; border-bottom: 0; }
+.wp-camcol .wp-call.wp-has-video { flex: 1 1 auto; max-height: none; border-bottom: 0; justify-content: center; }
 
 /* video windows: one per camera (Floating video) */
 .wp-vbox {
