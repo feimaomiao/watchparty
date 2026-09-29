@@ -487,7 +487,9 @@ console.log('overlay logic OK');
 {
   const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('./chat-overlay.js');
   // outside a call: always the classic sidebar with chat, whatever was chosen
-  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, false), { layout: 'sidebar', chat: true, chatFloat: false });
+  // outside a call the chat can still float (the switch is global); layout/chat-off don't apply
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false, chatFloat: true }, false), { layout: 'sidebar', chat: true, chatFloat: true });
+  assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, false), { layout: 'sidebar', chat: true, chatFloat: false });
   assert.deepStrictEqual(effectiveLayout({ layout: 'theater', chat: false }, true), { layout: 'theater', chat: false, chatFloat: false });
   assert.deepStrictEqual(effectiveLayout({ layout: 'split', chat: true }, true), { layout: 'split', chat: true, chatFloat: false });
   // floating chat: only with chat on, in any layout

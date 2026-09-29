@@ -38,48 +38,55 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return p;
   }
   const A = await open('Alice'), B = await open('Bob');
-  await A.click('[data-wp="callbtn"]'); await sleep(800);
-  await B.click('[data-wp="callbtn"]'); await sleep(1500);
-  await A.click('[data-wp="callcam"]'); await B.click('[data-wp="callcam"]');
-  await A.waitForFunction(() => { const v = document.querySelector('.wp-tile video'); return v && v.videoWidth > 0; }, null, { timeout: 20000 });
-  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'this part is so good'; i.form.requestSubmit(); });
-  await sleep(300);
-  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'wait for the twist'; i.form.requestSubmit(); });
-  await sleep(1200);
   const shot = async (name) => { await A.mouse.move(700, 450); await sleep(700); await A.screenshot({ path: `${OUT}/${name}.png` }); console.log('shot', name); };
-  const pick = async (lay) => { await A.click('[data-wp="calllay"]'); await sleep(150); await A.click(`[data-wp-lay="${lay}"]`); await sleep(150); await A.click('[data-wp="calllay"]'); await sleep(500); };
+  const settings = async () => { await A.click('.wp-panel [data-wp="settings"]'); await sleep(250); };
+  const pick = async (lay) => { await settings(); await A.click(`[data-wp-lay="${lay}"]`); await sleep(150); await settings(); await sleep(300); };
+  const say = (t) => B.evaluate(t => { const i = document.querySelector('[data-wp="input"]'); i.value = t; i.form.requestSubmit(); }, t);
+  // Bob starts a call; Alice sees it in her header (Join + video button at the widest), then from the pill
+  await B.click('[data-wp="callbtn"]'); await sleep(1500);
+  const head = await (await A.$('.wp-head')).boundingBox();
+  await A.screenshot({ path: `${OUT}/0a-header-live.png`, clip: { x: head.x, y: head.y, width: head.width, height: head.height } });
+  console.log('header fits:', JSON.stringify(await A.evaluate(() => { const h = document.querySelector('.wp-head'); const out = [];
+    h.querySelectorAll(':scope > *').forEach(el => { if (el.hidden || getComputedStyle(el).display === 'none') return; const r = el.getBoundingClientRect();
+      out.push([el.dataset.wp || el.className, Math.round(r.width), el.scrollWidth > el.clientWidth + 1 ? 'CLIPPED' : 'ok']); });
+    return { overflow: h.scrollWidth > h.clientWidth + 1, items: out }; })));
+  await A.click('.wp-panel [data-wp="close"]'); await sleep(400);
+  await A.screenshot({ path: `${OUT}/0b-join-pill.png` }); console.log('shot 0b-join-pill');
+  await A.click('.wp-joinpill [data-wp="pillvideo"]');
+  await B.click('[data-wp="callcam"]');
+  await A.waitForFunction(() => { const v = document.querySelector('.wp-tile video'); return v && v.videoWidth > 0; }, null, { timeout: 20000 });
+  console.log('pill video join:', JSON.stringify(await A.evaluate(() => ({ camOn: __wpCall.snapshot().local.cam, panelOpen: document.body.classList.contains('wp-open') }))));
+  await say('this part is so good'); await sleep(300); await say('wait for the twist'); await sleep(1200);
   await shot('1-sidebar');
-  await A.click('[data-wp="calllay"]'); await sleep(300); await A.screenshot({ path: `${OUT}/1b-menu.png` }); await A.click('[data-wp="calllay"]');
+  await settings(); await A.screenshot({ path: `${OUT}/1b-settings.png` }); console.log('shot 1b-settings'); await settings();
   await pick('split'); await shot('2-split');
   await A.click('[data-wp="callchat"]'); await sleep(500); await shot('3-split-chatoff');
   await A.click('[data-wp="callchat"]'); await sleep(300);
-  await pick('theater'); await shot('4-theater');
-  // the chat box must fade after 8 s even though call.js re-emits ~1/s (the fake mic beeps)
+  await pick('theater'); await shot('4-theater-docked-chat');
+  await settings(); await A.check('[data-wp="laychatfloat"]'); await sleep(150); await settings(); await sleep(400);
+  await shot('4a-theater-float-chat');
+  // the floating chat must go see-through after 8 s even though call.js re-emits ~1/s (fake mic)
   await A.evaluate(() => document.activeElement && document.activeElement.blur());
   await A.mouse.move(400, 300); await sleep(9500);
   const idle = await A.evaluate(() => document.body.classList.contains('wp-chat-idle'));
-  console.log((idle ? 'ok  ' : 'FAIL') + ' theater chat went see-through after 9.5 s idle in a live call');
+  console.log((idle ? 'ok  ' : 'FAIL') + ' floating chat went see-through after 9.5 s idle in a live call');
   await A.screenshot({ path: `${OUT}/4b-theater-idle.png` });
   const f = await A.$('.wp-float'); const r = await f.boundingBox();
   await A.mouse.move(r.x + r.width / 2, r.y + r.height / 3); await sleep(400);
   await A.screenshot({ path: `${OUT}/5-theater-hover.png` }); console.log('shot 5-theater-hover');
-  // drag it to the bottom-left
+  // drag the camera to the bottom-left, then chat off from the floater
   await A.mouse.down(); await A.mouse.move(r.x - 300, r.y + 200, { steps: 8 }); await A.mouse.move(60, 560, { steps: 8 }); await A.mouse.up();
-  await A.click('[data-wp="callchat"]', { force: true }).catch(() => {});   // chat off from the floater
+  await A.click('.wp-float [data-wp="callchat"]', { force: true });
   await sleep(500);
   await shot('6-theater-dragged-chatoff');
-  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'you there?'; i.form.requestSubmit(); });
-  await sleep(800);
+  await say('you there?'); await sleep(800);
   const r2 = await (await A.$('.wp-float')).boundingBox();
   await A.mouse.move(r2.x + r2.width / 2, r2.y + r2.height / 3); await sleep(400);
   await A.screenshot({ path: `${OUT}/7-theater-unread.png` }); console.log('shot 7-theater-unread');
-  // floating see-through chat in Sidebar: camera column of its own, chat floats beside it
-  await A.click('.wp-float [data-wp="callchat"]', { force: true });
-  await A.click('.wp-float [data-wp="calllay"]', { force: true }); await sleep(150);
-  await A.click('[data-wp-lay="sidebar"]'); await sleep(150);
-  await A.check('[data-wp="laychatfloat"]'); await sleep(150);
-  await A.click('[data-wp="calllay"]'); await sleep(400);
-  await B.evaluate(() => { const i = document.querySelector('[data-wp="input"]'); i.value = 'floating now'; i.form.requestSubmit(); });
+  // chat back on; Sidebar with the (global) floating chat: camera column + chat beside it
+  await A.click('.wp-float [data-wp="callchat"]', { force: true }); await sleep(300);
+  await pick('sidebar');
+  await say('floating now');
   await A.mouse.move(300, 300); await sleep(900); await A.screenshot({ path: `${OUT}/9-sidebar-floatchat.png` }); console.log('shot 9-sidebar-floatchat');
   await A.evaluate(() => document.activeElement && document.activeElement.blur());
   await sleep(9000); await A.screenshot({ path: `${OUT}/9b-sidebar-floatchat-idle.png` }); console.log('shot 9b-sidebar-floatchat-idle');
@@ -87,14 +94,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const hb = await (await A.$('.wp-panel .wp-title')).boundingBox();
   await A.mouse.move(hb.x + 10, hb.y + 8); await A.mouse.down();
   await A.mouse.move(300, 200, { steps: 6 }); await A.mouse.move(40, 30, { steps: 6 }); await A.mouse.up();
-  await A.click('[data-wp="calllay"]'); await sleep(150);
+  await settings();
   await A.$eval('[data-wp="layalpha"]', el => { el.value = '20'; el.dispatchEvent(new Event('input', { bubbles: true })); });
-  await A.click('[data-wp="calllay"]'); await A.mouse.move(600, 700); await sleep(600);
+  await settings(); await A.mouse.move(600, 700); await sleep(600);
   await A.screenshot({ path: `${OUT}/9c-chat-dragged-20pct.png` }); console.log('shot 9c-chat-dragged-20pct',
     JSON.stringify(await A.evaluate(() => { const r = document.querySelector('.wp-panel').getBoundingClientRect(); return [r.left, r.top].map(Math.round); })));
-  // back to Theater (floating chat) for the fullscreen check
-  await A.click('[data-wp="calllay"]'); await sleep(150); await A.click('[data-wp-lay="theater"]'); await sleep(150);
-  await A.click('[data-wp="calllay"]'); await sleep(400);
+  // back to Theater for the fullscreen check
+  await pick('theater');
   // true fullscreen the way Jellyfin does it (whole page), from a real click
   await A.evaluate(() => document.addEventListener('click', e => { if (e.target.id === 'movie' || e.target === document.body) document.documentElement.requestFullscreen(); }, { once: true }));
   await A.mouse.click(900, 200); await sleep(1200);

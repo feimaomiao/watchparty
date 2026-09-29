@@ -63,18 +63,12 @@ body.wp-open .wp-panel { transform: translateX(0); }
   cursor: pointer; padding: 2px 4px; border-radius: 6px; transition: color .12s, background .12s;
 }
 .wp-close:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
-.wp-popbtn {
+.wp-setbtn {
   background: none; border: 0; color: var(--wp-faint); font-size: 15px; line-height: 1;
   cursor: pointer; padding: 3px 5px; margin: 0 -4px 0 -5px; border-radius: 6px; transition: color .12s, background .12s;
 }
-.wp-popbtn:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
-
-/* ---- popout window: the same panel, filling a window of its own ---- */
-body.wp-popout { margin: 0; background: var(--wp-bg); }
-body.wp-popout .wp-panel {
-  position: static; width: 100%; height: 100vh; transform: none; transition: none;
-  border-left: 0; box-shadow: none;
-}
+.wp-setbtn:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+.wp-setbtn--on { color: var(--wp-accent); background: var(--wp-accent-soft); }
 
 /* ---- message log ---- */
 .wp-msgs {
@@ -506,7 +500,45 @@ body.wp-open .skinHeader {
   background: var(--wp-alert); box-shadow: 0 0 0 2px #0b0b0f; display: none;
 }
 .wp-cb--unread .wp-cb-dot { display: block; }
-.wp-lay-menu { padding: 4px 8px 8px; display: grid; gap: 8px; font-size: 12px; }
+.wp-lay-menu {
+  padding: 8px 12px 10px; display: grid; gap: 8px; font-size: 12px;
+  border-bottom: 1px solid var(--wp-line); background: rgba(0, 0, 0, .18);
+}
+.wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); }
+.wp-set-call { display: grid; gap: 8px; padding-top: 2px; }
+.wp-set-call--idle { opacity: .55; }
+.wp-set-note { font-size: 11px; color: var(--wp-faint); margin-top: -2px; }
+/* join with the camera on: sits right after the header's Join / Call button */
+.wp-callcam {
+  flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; padding: 3px 6px;
+  border-radius: 999px; color: var(--wp-dim); background: rgba(255, 255, 255, .03); border: 1px solid var(--wp-line);
+  margin-left: -3px;
+}
+.wp-callcam:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
+.wp-callbtn[data-state="live"] + .wp-callcam { border-color: rgba(255, 180, 84, .6); background: var(--wp-accent-soft); }
+.wp-callcam:not([hidden]) + .wp-status { margin-left: 0; }
+.wp-head:has(.wp-callcam:not([hidden])) .wp-status-word { display: none; }   /* names stay in the tooltip */
+.wp-callcam:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
+/* join pill beside the floating chat button */
+.wp-joinpill {
+  position: fixed; right: 76px; top: 50%; transform: translateY(-50%); z-index: 2147482000;
+  display: none; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px;
+  background: linear-gradient(180deg, #23232c, #16161c); border: 1px solid rgba(255, 180, 84, .5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .55); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 12.5px; line-height: 1;
+}
+.wp-joinpill--on { display: flex; }
+.wp-joinpill-t { color: var(--wp-accent); font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wp-joinpill--note .wp-joinpill-t { color: var(--wp-text); font-weight: 500; max-width: 240px; white-space: normal; line-height: 1.3; }
+.wp-joinpill--note button { display: none; }
+.wp-joinpill button {
+  font: inherit; font-size: 12px; cursor: pointer; padding: 6px 10px; border-radius: 999px; white-space: nowrap;
+  color: #1a1206; background: var(--wp-accent); border: 0; font-weight: 650;
+}
+.wp-joinpill button + button { color: var(--wp-text); background: rgba(255, 255, 255, .08); border: 1px solid var(--wp-line); font-weight: 500; }
+.wp-joinpill button:hover { filter: brightness(1.1); }
+.wp-joinpill button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 2px; }
+.wp-joinpill--busy button { opacity: .5; pointer-events: none; }
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }
 .wp-lay-seg button {
   flex: 1 1 0; font: inherit; font-size: 12px; padding: 5px 4px; cursor: pointer; border: 0;
