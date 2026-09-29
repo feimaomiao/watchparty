@@ -23,7 +23,10 @@ fs.writeFileSync(path.join(TMP, 'livekit.yaml'), [
   'rtc:', '  tcp_port: 7891', '  udp_port: 7892', '  use_external_ip: false', '  node_ip: 127.0.0.1',
   'keys:', `  ${KEY}: ${SECRET}`, 'room:', '  empty_timeout: 20', 'logging:', '  level: warn', ''].join('\n'));
 const ENV = Object.assign({}, process.env, { WP_E2E_SFU: '1', WP_E2E_TEL: path.join(TMP, 'telemetry.jsonl'),
-  WATCHPARTY_LIVEKIT_URL: 'http://127.0.0.1:7890', WATCHPARTY_LIVEKIT_KEY: KEY, WATCHPARTY_LIVEKIT_SECRET: SECRET });
+  WATCHPARTY_LIVEKIT_URL: 'http://127.0.0.1:7890', WATCHPARTY_LIVEKIT_KEY: KEY, WATCHPARTY_LIVEKIT_SECRET: SECRET,
+  // tokens expire 30 s after issue: case 3 restarts the server well past that, so the call only
+  // survives if LiveKit refreshes a connected client's token (production: 10 min)
+  WATCHPARTY_SFU_TOKEN_TTL: '30' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let srv, shells, lk;
 const startServer = () => { srv = spawn(PY, [SRV], { stdio: 'ignore', env: ENV }); return sleep(1500); };
@@ -73,6 +76,7 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     const all = [A, B, C];
     // ---- 1 routed call ----
     for (const p of all) { await joinWithCam(p); await sleep(800); }
+    const joinedAt = Date.now();
     let r = await waitAll(all, x => x.v.mode === 'sfu' && live(2)(x), 25000);
     ck('1 all three routed through LiveKit, each sees 2 live cameras', r.ok, r.last.map(x => [x.v.mode, x.v.peers, x.t]));
     ck('1 every peer entry is routed (no browser-to-browser pairs)', r.last.every(x => x.v.peers.length === 2 && x.v.peers.every(s => s.startsWith('sfu:'))));
@@ -100,9 +104,21 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     await setMax('0');
     r = await waitAll([A], live(2), 10000);
     ck('2 back to All: both cameras live on A', r.ok, r.last.map(x => x.t));
-    // ---- 3 watchparty restart mid-call ----
+    // ---- 2b C loses LiveKit AND its report can't reach the server (chat socket down too) ----
+    const cid = await C.evaluate(() => __wpCall.snapshot().id);
+    await C.evaluate(() => { const S = __wpCall._debug.S; window.__keepSend = S.send; S.send = function () { return false; }; S.lk.room.disconnect(false); });
+    await sleep(4000);
+    ck('2b C waits routed (never goes mesh on its own)', (await view(C)).mode === 'sfu' && (await view(A)).mode === 'sfu', [(await view(C)).mode, (await view(A)).mode]);
+    await C.evaluate(() => { __wpCall._debug.S.send = window.__keepSend; window.__WATCHPARTY_TEST__.state.ws.close(); });
+    r = await waitAll(all, x => x.v.mode === 'sfu' && live(2)(x) && x.v.peers.every(s => s.startsWith('sfu:')), 25000);
+    ck('2b chat back -> C rejoins the routed call; all three agree, no stray pairs', r.ok, r.last.map(x => [x.v.mode, x.v.peers, x.t]));
+    cj = await calls();
+    ck('2b no fall-back', !cj.events.some(e => e.ev === 'sfu-fallback'), cj.events.map(e => e.user + ':' + e.ev));
+    // ---- 3 watchparty restart mid-call, with every token issued at join long expired ----
+    while (Date.now() - joinedAt < 45000) await sleep(1000);
     const t1 = await Promise.all(all.map(tiles));
-    srv.kill('SIGKILL'); await sleep(2500); await startServer(); await sleep(12000);
+    // down 14 s: past SFU_RECONNECT_MS, so this also proves media still flowing = no give-up
+    srv.kill('SIGKILL'); await sleep(14000); await startServer(); await sleep(12000);
     r = await waitAll(all, x => x.v.mode === 'sfu' && live(2)(x), 8000);
     const t2 = await Promise.all(all.map(tiles));
     ck('3 after a server restart: still routed, cameras advancing', r.ok && t2.every((x, i) => x.every((v, j) => v.t > (t1[i][j] || { t: 0 }).t)), r.last.map(x => [x.v.mode, x.t]));
@@ -111,8 +127,18 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     ck('3 no fall-back recorded', !cj.events.some(e => e.ev === 'sfu-fallback' || e.ev === 'sfu-fail'), cj.events.map(e => e.ev));
     // ---- 4 LiveKit dies mid-call: back to the mesh ----
     lk.kill('SIGKILL');
+    const killedAt = Date.now();
+    if (process.env.WP_E2E_TRACE) for (let i = 0; i < 60; i++) {
+      const st = await A.evaluate(() => { const S = __wpCall._debug.S; return S.mode + '/' + (S.lk ? (S.lk.reconnecting ? 'reconnecting' : S.lk.connected ? 'connected' : 'connecting') : 'none') + '/' + (S.lk && S.lk.room ? S.lk.room.state : '-'); });
+      console.log('     t+' + ((Date.now() - killedAt) / 1000).toFixed(1) + ' A ' + st);
+      if (st.startsWith('mesh')) break;
+      await sleep(1000);
+    }
+    r = await waitAll(all, x => x.v.mode === 'mesh', 60000);
+    const toMesh = Date.now() - killedAt;
     r = await waitAll(all, x => x.v.mode === 'mesh' && live(2)(x) && x.v.peers.every(s => s.startsWith('pair:')), 60000);
     ck('4 LiveKit gone: everyone on the mesh, cameras live again', r.ok, r.last.map(x => [x.v.mode, x.v.peers, x.t]));
+    console.log('     time: LiveKit killed -> room on mesh ' + (toMesh / 1000).toFixed(1) + ' s, -> cameras live ' + ((Date.now() - killedAt) / 1000).toFixed(1) + ' s');
     cj = await calls();
     ck('4 the fall-back is recorded', cj.events.some(e => e.ev === 'sfu-fallback'), cj.events.map(e => e.user + ':' + e.ev));
     // ---- 5 new call while LiveKit is down: mesh from the start ----

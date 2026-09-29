@@ -260,3 +260,24 @@ def test_call_sfu_config_default_validation_and_admin_keep():
             assert app["config"]["callSfu"] is False
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_routed_member_asking_again_while_livekit_is_down_moves_the_room_to_the_mesh():
+    async def scenario():
+        up = {"ok": True}
+        runner, _, url, app = await _start(sfu=_sfu(healthy=lambda: up["ok"]))
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _call_join(a, A, sfu=True); await _call_join(b, B, sfu=True)
+            # healthy: asking again just returns a fresh token
+            ok = await _call_join(a, A, sfu=True, mode="sfu")
+            assert ok["mode"] == "sfu" and ok["sfu"]["token"]
+            up["ok"] = False
+            ok = await _call_join(a, A, sfu=True, mode="sfu")
+            assert ok["mode"] == "mesh" and "sfu" not in ok
+            st = await _state_where(b, lambda s: s["mode"] == "mesh")
+            assert len(st["members"]) == 2
+            ev = [e for e in app["hub"].calllog.events if e["ev"] == "sfu-fallback"]
+            assert ev and ev[-1]["detail"] == "LiveKit unreachable"
+        await runner.cleanup()
+    asyncio.run(scenario())

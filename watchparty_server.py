@@ -74,7 +74,9 @@ LIVEKIT_URL = os.environ.get("WATCHPARTY_LIVEKIT_URL", "http://127.0.0.1:7880").
 LIVEKIT_KEY = os.environ.get("WATCHPARTY_LIVEKIT_KEY", "")
 LIVEKIT_SECRET = os.environ.get("WATCHPARTY_LIVEKIT_SECRET", "")
 SFU_PATH = "/sfu"
-SFU_TOKEN_TTL_S = 6 * 3600   # join/reconnect only; LiveKit refreshes a connected client's token itself
+# Join/reconnect only: LiveKit refreshes a connected client's token itself. Short, because in
+# SFU mode the token is the only gate -- someone who left keeps theirs until it expires.
+SFU_TOKEN_TTL_S = int(os.environ.get("WATCHPARTY_SFU_TOKEN_TTL", "600"))
 SFU_HEALTH_TIMEOUT_S = 1.0
 LIVE_ACTIVE_S = 60           # telemetry this fresh keeps the wire sampler running (solo viewers
                              # never open a chat WebSocket, the sampler's original trigger)
@@ -531,8 +533,9 @@ def _b64u(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
 
 
-def livekit_token(key, secret, identity, name, room, ttl=SFU_TOKEN_TTL_S, now=None):
+def livekit_token(key, secret, identity, name, room, ttl=None, now=None):
     """A LiveKit access token (HS256 JWT): join `room` as `identity`, publish + subscribe."""
+    ttl = SFU_TOKEN_TTL_S if ttl is None else ttl
     now = int(time.time() if now is None else now)
     head = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
     body = _b64u(json.dumps({"iss": key, "sub": identity, "name": name, "nbf": now - 10, "exp": now + ttl,
@@ -637,7 +640,9 @@ class Hub:
             members.append({"id": cid, "user": m["user"], "nick": nick,
                             "cam": m["cam"], "mic": m["mic"], "grace": m["grace"]})
         return {"members": members, "limit": self.config.get("callMaxMembers"),
-                "mode": room.call_mode or "mesh"}
+                "mode": room.call_mode or "mesh",
+                # routing is on here: clients warm the SDK on Join only then
+                "sfu": bool(self.config.get("callSfu") and self.sfu is not None and self.sfu.configured)}
 
     async def _call_state(self, room):
         await self._broadcast(room, dict({"type": "call-state"}, **self._call_view(room)))
@@ -690,6 +695,10 @@ class Hub:
             await self._send(room, ws, json.dumps({"type": "call-error", "reason": "bad-id"}))
             return
         if mine == cid:                                      # already in with this id
+            # A routed member asking again (its LiveKit connection was lost): if LiveKit itself is
+            # gone, move the room to the mesh now instead of letting everyone time out.
+            if room.call_mode == "sfu" and m.get("mode") == "sfu" and not await self.sfu.healthy():
+                await self._call_fallback(room, rec["user"], "LiveKit unreachable")
             await self._send(room, ws, json.dumps(self._call_ok(room, cid, rec)))
             return
         existing = room.call.get(cid)
@@ -745,7 +754,13 @@ class Hub:
             hint = m.get("mode")
             use = (can and hint != "mesh" and self.sfu is not None and bool(self.config.get("callSfu"))
                    and await self.sfu.healthy())
-            room.call_mode = "sfu" if use else "mesh"
+            # several first joins can race through the health check (everyone resuming after a
+            # restart): the first to finish decides, the others follow it
+            if room.call_mode is None:
+                room.call_mode = "sfu" if use else "mesh"
+            if room.call_mode == "sfu" and not can:
+                room.call_mode = "mesh"
+                return True
             return False
         if room.call_mode == "sfu" and not can and not takeover:
             room.call_mode = "mesh"

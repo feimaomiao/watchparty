@@ -64,7 +64,7 @@ def test_joined_carries_empty_call():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a:
             ja = await _join(a, "G", "Alice")
-            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh"}
+            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh", "sfu": False}
         await runner.cleanup()
     asyncio.run(scenario())
 

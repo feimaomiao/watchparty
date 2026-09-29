@@ -222,6 +222,7 @@
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
   var SFU_CONNECT_MS = 8000;     // LiveKit signaling + first media path, else the room goes mesh
   var SFU_STATS_MS = 5000;
+  var SFU_RECONNECT_MS = 10000;  // LiveKit's own reconnecting this long -> give up on it (fresh token / fall back)
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -245,7 +246,7 @@
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
     // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
-    mode: null, lk: null, lkGen: 0,
+    mode: null, lk: null, lkGen: 0, sfuAvail: false, lkRetry: 0, pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
     // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
     vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null }
@@ -326,10 +327,11 @@
 
   function incoming(id, kind, g, data) {
     if (!S.inCall || typeof id !== 'string' || id === S.id) return;
-    // Only mesh rooms carry peer signaling: one arriving while we're joining (or still routed,
-    // in the moment before the fall-back's call-state lands) says the room is on the mesh.
-    if (S.mode === null) S.mode = 'mesh';
-    else if (S.mode === 'sfu') sfuToMesh('peer signaling');
+    // Only the server changes the mode (call-ok / call-state). Peer signaling that arrives while
+    // the server hasn't said yet waits (a mesh room's members offer as soon as we're on the
+    // roster); in a routed room it's stale and dropped.
+    if (S.mode === 'sfu') return;
+    if (S.mode === null) { if (S.pendingRtc.length < 200) S.pendingRtc.push([id, kind, g, data]); return; }
     var peer = S.peers[id];
     if (kind === 'restart') {
       // The answerer rebuilt its pc and needs a fresh offer (only offerers make them).
@@ -887,7 +889,7 @@
   }
   function sfuStart(info) {
     var gen = ++S.lkGen;
-    var timer = setTimeout(function () { if (gen === S.lkGen && !(S.lk && S.lk.connected)) sfuFail('connect timeout'); }, SFU_CONNECT_MS + 2000);
+    var timer = setTimeout(function () { if (gen === S.lkGen && !(S.lk && S.lk.connected)) sfuLost('connect timeout', false); }, SFU_CONNECT_MS + 2000);
     loadLk().then(function (L) {
       if (gen !== S.lkGen || !S.inCall) return;
       var room = new L.Room({
@@ -901,11 +903,15 @@
       room.on(E.ParticipantConnected, sync).on(E.ParticipantDisconnected, sync)
         .on(E.TrackSubscribed, sync).on(E.TrackUnsubscribed, sync)
         .on(E.TrackMuted, sync).on(E.TrackUnmuted, sync).on(E.TrackPublished, sync).on(E.TrackUnpublished, sync)
-        .on(E.Reconnecting, function () { if (gen === S.lkGen) { lk.reconnecting = true; emit(); } })
-        .on(E.Reconnected, function () { if (gen === S.lkGen) { lk.reconnecting = false; emit(); } })
+        // The SDK retries for ~45 s before giving up: too long to sit through with no voices. But
+        // signaling alone also drops whenever watchparty restarts (it's proxied) while media
+        // keeps flowing -- so after SFU_RECONNECT_MS only give up if media has stopped too.
+        .on(E.SignalReconnecting, function () { if (gen === S.lkGen) sfuWatchReconnect(lk, gen, false); })
+        .on(E.Reconnecting, function () { if (gen === S.lkGen) sfuWatchReconnect(lk, gen, true); })
+        .on(E.Reconnected, function () { if (gen === S.lkGen) { lk.reconnecting = false; clearTimeout(lk.rcTimer); emit(); } })
         .on(E.Disconnected, function (reason) {
           if (gen !== S.lkGen || !S.inCall) return;
-          sfuFail('disconnected' + (reason !== undefined ? ' (' + reason + ')' : ''));
+          sfuLost('disconnected' + (reason !== undefined ? ' (' + reason + ')' : ''), lk.everConnected);
         });
       // window.__wpSfuRtc: TEST hook (e2e_sfu.js) to make one client's media path unusable
       return room.connect(sfuUrl(info.path), info.token, { autoSubscribe: true, maxRetries: 1,
@@ -914,6 +920,8 @@
         clearTimeout(timer);
         if (gen !== S.lkGen || !S.inCall) { room.disconnect(false); return; }
         lk.connected = true;
+        lk.everConnected = true;
+        S.lkRetry = 0;
         wsSend({ type: 'call-event', data: { ev: 'sfu-ok' } });
         sfuPublish();
         sfuSync();
@@ -921,24 +929,69 @@
       });
     }).then(null, function (e) {
       clearTimeout(timer);
-      if (gen === S.lkGen) sfuFail('connect: ' + ((e && (e.message || e.name)) || e));
+      if (gen === S.lkGen) sfuLost('connect: ' + ((e && (e.message || e.name)) || e), false);
     });
+  }
+  function sfuWatchReconnect(lk, gen, media) {
+    if (media && !lk.reconnecting) { lk.reconnecting = true; emit(); }
+    clearTimeout(lk.rcTimer);
+    var check = function () {
+      if (gen !== S.lkGen || !lk.room || lk.room.state === 'connected') return;
+      sfuRxBytes(lk).then(function (b0) {
+        setTimeout(function () {
+          if (gen !== S.lkGen || !lk.room || lk.room.state === 'connected') return;
+          sfuRxBytes(lk).then(function (b1) {
+            if (gen !== S.lkGen) return;
+            if (b1 > b0) { lk.rcTimer = setTimeout(check, SFU_RECONNECT_MS / 2); return; }   // media still arriving
+            sfuLost('no media, reconnecting > ' + SFU_RECONNECT_MS / 1000 + ' s', true);
+          });
+        }, 1500);
+      });
+    };
+    lk.rcTimer = setTimeout(check, SFU_RECONNECT_MS);
+  }
+  // Bytes received so far over every remote track (does media still arrive through server?).
+  function sfuRxBytes(lk) {
+    var ps = [];
+    lk.room.remoteParticipants.forEach(function (rp) {
+      rp.trackPublications.forEach(function (pub) { if (pub.track && pub.track.getRTCStatsReport) ps.push(pub.track.getRTCStatsReport()); });
+    });
+    return Promise.all(ps).then(function (reps) {
+      var n = 0;
+      reps.forEach(function (r) { if (r) r.forEach(function (x) { if (x.type === 'inbound-rtp') n += x.bytesReceived || 0; }); });
+      return n;
+    }, function () { return 0; });
   }
   function sfuStop() {
     S.lkGen++;
     var lk = S.lk;
     S.lk = null;
+    if (lk) clearTimeout(lk.rcTimer);
     if (lk && lk.room) { try { lk.room.disconnect(false); } catch (e) {} }   // false: keep OUR tracks
     for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu) closePeer(id, 'sfu stop');
   }
-  // Tell the server (it moves the whole room to the mesh and says so in call-state), and go
-  // mesh here at once rather than wait for that.
-  function sfuFail(reason) {
+  // LiveKit dropped us or never let us in. Only the SERVER changes the room's mode, so:
+  //  - lost after having been connected (phone locked, a Wi-Fi blip, LiveKit restarted): ask for
+  //    a fresh token and try once more (resending call-join returns call-ok with one; a lost
+  //    chat socket does the same on its own when it comes back);
+  //  - never connected, or the retry failed too: tell the server, which moves the whole room to
+  //    the mesh and says so in call-state (sfuToMesh runs from there).
+  // While this plays out we stay 'sfu' with nobody shown, never half on the mesh.
+  function sfuLost(reason, wasConnected) {
     if (S.mode !== 'sfu' || !S.inCall) return;
-    log('sfu fail', reason);
+    log('sfu lost', reason);
+    sfuStop();
+    emit();
+    if (wasConnected && S.lkRetry < 1) {
+      S.lkRetry++;
+      wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: ('retrying: ' + reason).slice(0, 180) } });
+      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, mode: 'sfu' });
+      return;
+    }
     wsSend({ type: 'call-sfu-fail', reason: String(reason).slice(0, 180) });
     wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: String(reason).slice(0, 180) } });
-    sfuToMesh(reason);
+    // if that report is lost (chat socket down too), the resume call-join on reconnect gets a
+    // call-ok: routed -> a fresh attempt; the room fell back meanwhile -> mesh
   }
   function sfuToMesh(why) {
     if (S.mode !== 'sfu') return;
@@ -958,6 +1011,7 @@
       if (!id || id === S.id) return;
       seen[id] = true;
       var p = S.peers[id];
+      if (p && !p.sfu) { closePeer(id, 'now routed'); p = null; }
       if (!p) {
         p = S.peers[id] = { id: id, sfu: true, part: rp, state: 'connected', remote: new MediaStream(), audioEl: null,
                             applied: { v: -1, a: -1 }, inTier: null, level: 0, displayV: S.displayV,
@@ -1117,22 +1171,30 @@
       S.full = false; S.members = [];
       if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; onRoster(f.call.members); }
       // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
+      if (f.call) S.sfuAvail = !!f.call.sfu;
       if (S.inCall) wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, mode: S.mode });
       emit();
     } else if (f.type === 'call-state') {
       S.limit = f.limit === undefined ? null : f.limit;
+      if (f.sfu !== undefined) S.sfuAvail = !!f.sfu;
       if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
       onRoster(f.members);
     } else if (f.type === 'call-ok') {
       S.full = false;
       if (S.joining) { var j = S.joining; S.joining = null; j.resolve(); }
       if (f.mode === 'sfu' && f.sfu) {
-        if (S.mode !== 'sfu') { S.mode = 'sfu'; sfuStart(f.sfu); }        // else: already routed (a resume)
+        S.pendingRtc = [];
+        // a routed room has no browser-to-browser pairs: drop any (e.g. from before a fall-back)
+        for (var k in S.peers) if (S.peers.hasOwnProperty(k) && !S.peers[k].sfu) closePeer(k, 'room is routed');
+        S.mode = 'sfu';
+        if (!S.lk) sfuStart(f.sfu);            // else already routed/connecting: LiveKit refreshes its own token
       } else {
         if (S.mode === 'sfu') sfuToMesh('server said mesh');
         S.mode = 'mesh';
         for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
         onRoster(S.members);
+        var q = S.pendingRtc; S.pendingRtc = [];
+        for (var n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
       }
       emit();
     } else if (f.type === 'call-full' || f.type === 'call-error') {
@@ -1159,11 +1221,12 @@
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
       S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {}; S.mode = null;
+      S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
       wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true });
-      loadLk().then(null, function () {});             // warm the SDK while the server decides
+      if (S.sfuAvail) loadLk().then(null, function () {});   // routing is on: warm the SDK while the server decides
       onRoster(S.members);
       return p;
     });
@@ -1176,7 +1239,7 @@
     S.vi.gen++; S.vi.state = 'off';
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
-    S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null;
+    S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   function leave() { teardown(true); emit(); }
