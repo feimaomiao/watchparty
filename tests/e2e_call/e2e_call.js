@@ -13,6 +13,9 @@ const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;
 const BASE = 'http://127.0.0.1:8797';
+// call telemetry lands here and survives the mid-call server restart (servers.py reads it)
+process.env.WP_E2E_TEL = path.join(require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'wp-e2e-')), 'telemetry.jsonl');
+const calls = () => fetch(BASE + '/admin/calls.json', { headers: { Authorization: 'Basic ' + Buffer.from('admin:e2e').toString('base64') } }).then(r => r.json());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let srv;
 function startServer() { srv = spawn(SRV[0], SRV[1], { stdio: 'ignore' }); return sleep(1500); }
@@ -66,6 +69,23 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s; });
   ck('self-view inset visible on top of the tiles', selfTop);
   ck('button says In call', (await btnState(A)) === 'in "In call"', await btnState(A));
+  // call telemetry: the first per-pair reports come 30 s after each pair's first stats sample
+  const users = C ? ['Alice', 'Bob', 'Cara'] : ['Alice', 'Bob'];
+  let cj = null, pairs = [];
+  for (let i = 0; i < 25; i++) {
+    await sleep(2000);
+    cj = await calls();
+    pairs = (cj.live[0] && cj.live[0].pairs) || [];
+    if (users.every(u => users.every(v => u === v || pairs.some(p => p.user === u && p.peer === v)))) break;
+  }
+  const brief = pairs.map(p => p.user + '>' + p.peer + ' rtt' + p.rttMs + ' chat' + p.chatRttMs + ' in' + p.inKbps + ' ' + p.cand);
+  ck('telemetry: every person reports on every other person', users.every(u => users.every(v => u === v || pairs.some(p => p.user === u && p.peer === v))), brief);
+  ck('telemetry: each report stamped with the server-measured chat round trip', pairs.length && pairs.every(p => typeof p.chatRttMs === 'number'), brief);
+  const chromePairs = pairs.filter(p => p.user !== 'Cara');
+  ck('telemetry: Chrome reports call round trip, traffic and the path', chromePairs.length && chromePairs.every(p => typeof p.rttMs === 'number' && p.inKbps > 0 && p.cand), brief);
+  ck('telemetry: layout travels with the stats', pairs.every(p => p.chat && p.video), pairs.map(p => p.chat + '/' + p.video));
+  ck('telemetry: joins recorded as a live session', cj.live.length === 1 && cj.live[0].joins === users.length && cj.events.filter(e => e.ev === 'join-ok').length === users.length,
+     { joins: cj.live[0] && cj.live[0].joins, events: cj.events.map(e => e.user + ':' + e.ev) });
   // server restart mid-call
   srv.kill('SIGKILL'); await sleep(3000); await startServer();   // same port, all state gone
   await sleep(12000);                                  // overlay backoff reconnect + call-join resume
@@ -73,6 +93,11 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   ck('tiles still live after a server restart', t2.every((x, i) => x.length === want && x.every((v, j) => v.w > 0 && v.t > t1[i][j].t)), t2);
   ck('button back to In call after restart', (await btnState(B)) === 'in "In call"', await btnState(B));
   ck('no duplicate peers after restart', (await Promise.all(all.map(peers))).every(x => x.length === want), await Promise.all(all.map(peers)));
+  const cj2 = await calls();
+  ck('telemetry after restart: the cut session was rebuilt from the file and labelled', cj2.recent.some(s => s.cut && s.joins === users.length),
+     cj2.recent.map(s => [s.cut, s.joins]));
+  ck('telemetry after restart: the resumed call is flagged as starting right after a restart', cj2.live.length === 1 && cj2.live[0].afterRestart === true,
+     cj2.live.map(s => s.afterRestart));
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
   if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });
   await cr.close(); if (wk) await wk.close(); srv.kill(); shells.kill();

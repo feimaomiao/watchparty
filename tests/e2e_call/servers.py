@@ -24,7 +24,11 @@ async def main():
         a2 = web.Application(); a2.router.add_get("/", shell)
         r2 = web.AppRunner(a2); await r2.setup(); await web.TCPSite(r2, "127.0.0.1", 8810).start()
         await asyncio.Event().wait()
-    r1 = web.AppRunner(create_app(c.validate_config({})[0], os.path.join(d, "config.json"), ""))
+    # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
+    # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
+    tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
+    r1 = web.AppRunner(create_app(c.validate_config({})[0], os.path.join(d, "config.json"),
+                                  os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel))
     await r1.setup(); await web.TCPSite(r1, "127.0.0.1", 8797).start()
     await asyncio.Event().wait()
 asyncio.run(main())
