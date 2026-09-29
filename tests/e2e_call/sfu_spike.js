@@ -11,6 +11,12 @@ const http = require('http'), crypto = require('crypto'), fs = require('fs'), pa
 const N = +(process.argv[2] || 3);
 // SFU_SIGNAL=wss://watchparty.<tailnet>/sfu : signaling through the PRODUCTION proxy instead of an ssh tunnel
 const SIGNAL = process.env.SFU_SIGNAL || 'ws://127.0.0.1:17880';
+// SFU_REMOTE_PORT: server-side signaling port the ssh tunnel targets (e.g. a side-by-side container)
+const REMOTE_PORT = process.env.SFU_REMOTE_PORT || '7880';
+// SFU_CPU_CMD: server command printing "cpu% rssKB" (default: the native livekit-server process)
+const CPU_CMD = process.env.SFU_CPU_CMD || 'ps -o %cpu=,rss= -p $(pgrep livekit-server | head -1)';
+// SFU_HOLD_S: after the checks, keep the call up this long and re-check everyone still receives (NAT/proxy idle expiry)
+const HOLD_S = +(process.env.SFU_HOLD_S || 0);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const UMD = path.join(__dirname, '..', '..', 'node_modules', 'livekit-client', 'dist', 'livekit-client.umd.js');
 
@@ -66,7 +72,7 @@ window.setLow = (who) => { const L = LivekitClient;
   const lk = fs.readFileSync(UMD);
   const web = http.createServer((q, r) => { if (q.url === '/lk.js') { r.setHeader('content-type', 'text/javascript'); r.end(lk); } else { r.setHeader('content-type', 'text/html'); r.end(PAGE); } });
   await new Promise(r => web.listen(8795, '127.0.0.1', r));
-  const tun = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-L', '17880:127.0.0.1:7880', 'user@server'], { stdio: 'ignore' });
+  const tun = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-L', '17880:127.0.0.1:' + REMOTE_PORT, 'user@server'], { stdio: 'ignore' });
   await sleep(2000);
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
   const room = 'spike-' + Date.now(), pages = [];
@@ -88,7 +94,7 @@ window.setLow = (who) => { const L = LivekitClient;
       if (got !== N - 1) { ok = false; console.log('  FAIL: receives', got, 'of', N - 1); }
       if (!/100\.115\.213\.91|fd7a:/.test(s.path || '')) { ok = false; console.log('  FAIL: path not tailnet'); }
     }
-    const cpu = execFileSync('ssh', ['user@server', 'ps -o %cpu=,rss= -p $(pgrep livekit-server | head -1)']).toString().trim();
+    const cpu = execFileSync('ssh', ['user@server', CPU_CMD]).toString().trim();
     console.log('livekit-server cpu%% rssKB:', cpu);
     // LOW subscription: p0 asks for p1 at the lowest layer
     const before = (await pages[0].evaluate(() => stats())).remote.p1;
@@ -97,6 +103,17 @@ window.setLow = (who) => { const L = LivekitClient;
     const after = (await pages[0].evaluate(() => stats())).remote.p1;
     console.log('p0 sees p1: before', before.h + 'p', 'after LOW', after.h + 'p');
     if (!(after.h < before.h)) { ok = false; console.log('  FAIL: LOW did not drop the layer'); }
+    if (HOLD_S) {
+      const dec0 = await Promise.all(pages.map(pg => pg.evaluate(() => stats())));
+      await sleep(HOLD_S * 1000);
+      for (let i = 0; i < N; i++) {
+        const s = await pages[i].evaluate(() => stats());
+        const grew = Object.keys(s.remote).filter(k => s.remote[k].dec > ((dec0[i].remote[k] || {}).dec || 0) + 50).length;
+        console.log('p' + i, 'after hold', HOLD_S + 's:', grew, 'of', N - 1, 'still decoding;', s.path);
+        if (grew !== N - 1) { ok = false; console.log('  FAIL: media stopped during hold'); }
+      }
+      console.log('cpu%% rssKB after hold:', execFileSync('ssh', ['user@server', CPU_CMD]).toString().trim());
+    }
     console.log(ok ? 'SPIKE OK' : 'SPIKE FAIL');
   } finally {
     await browser.close(); tun.kill(); web.close();
