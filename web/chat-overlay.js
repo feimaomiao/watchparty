@@ -507,6 +507,7 @@
   // edge) of the area over the movie (x0 = where it starts, past a left column), so a box
   // keeps its corner through window resizes, fullscreen and the column moving sides.
   var FLOAT_MARGIN = 8;
+  var DOCK_GROW_GUARD_MS = 600;   // clicks the freshly grown dock ignores (renderDockLook)
   function floatPlace(fx, fy, w, h, vw, vh, x0) {
     var M = FLOAT_MARGIN, cl = function (v) { return Math.min(1, Math.max(0, +v || 0)); };
     return { left: Math.round((x0 || 0) + M + cl(fx) * Math.max(0, vw - w - 2 * M)),
@@ -2132,6 +2133,9 @@
     var d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
     var v = floatView(), pos = savedPos('wp_dock_pos') || savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
+    // Measure at the left edge: a fixed box shrinks to the room right of it, so measured where the
+    // small pill sat near the right edge, the full dock wrapped into rows and was placed that way.
+    d.style.left = '0px';
     var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
@@ -2157,9 +2161,22 @@
     if (!d) return;
     var look = !dockIdleMs() || dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
     if (look !== 'gone' && !state.dockAwake) wakeDock();     // busy: count down again once it's done
+    var pill = d.querySelector('.wp-btn'), grow = look === 'full' && d.classList.contains('wp-dock--mini') && state.dockHover;
+    var pillX = grow && pill ? pill.getBoundingClientRect().left : null;
     d.classList.toggle('wp-dock--mini', look !== 'full');   // fades out as the small pill, never the full one
     d.classList.toggle('wp-dock--gone', look === 'gone');
-    if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
+    if (grow) {
+      // Hovering the small pill opened the full dock. Keep the pill (its first button) where it
+      // was, under the mouse: placed by fraction, the full dock grew sideways and put whatever sat
+      // there (Leave, at ~3/4 of the width) under the pointer, so the click aimed at the pill or
+      // at the page under it left the call. Near an edge it can't stay put, so for a moment only
+      // the pill itself takes a click.
+      placeDock();
+      var v = floatView(), M = FLOAT_MARGIN, left = parseFloat(d.style.left) + pillX - pill.getBoundingClientRect().left;
+      d.style.left = Math.round(Math.max(v.x0 + M, Math.min(v.x0 + v.w - d.offsetWidth - M, left))) + 'px';
+      state.dockGrewAt = Date.now();
+      placeSettings();
+    } else if (d.offsetWidth !== state.dockW || look !== 'full') { placeDock(); placeSettings(); }
   }
   function wakeDock() {
     var now = Date.now();
@@ -2186,7 +2203,12 @@
       wakeDock(); renderDockLook();
     }, true);
     d.addEventListener('click', function (e) {
-      if (state.dockEatClick) { state.dockEatClick = false; e.preventDefault(); e.stopPropagation(); }
+      if (state.dockEatClick) { state.dockEatClick = false; e.preventDefault(); e.stopPropagation(); return; }
+      // just grown under a mouse (renderDockLook): anything but the pill waits until it can be seen
+      // (mouse clicks only: detail 0 = keyboard or script, which aim at a control they can see)
+      if (e.detail > 0 && Date.now() - (state.dockGrewAt || 0) < DOCK_GROW_GUARD_MS && !(e.target.closest && e.target.closest('.wp-btn'))) {
+        e.preventDefault(); e.stopPropagation();
+      }
     }, true);
     if (!state.dockWakeWired) {                        // once per page: the dock may be rebuilt
       state.dockWakeWired = true;

@@ -30,6 +30,9 @@ if [ "${1:-}" != "--no-browser" ]; then
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
   node web/run-realtime.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+  # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events).
+  node web/run-dock-hover.js; rc=$?
+  if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }dock hover (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
 fi
 if [ $fail = 0 ]; then echo "ALL TESTS PASSED${skipped:+ — SKIPPED: $skipped}"; else echo "SOME TESTS FAILED"; fi
 exit $fail
