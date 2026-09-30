@@ -82,5 +82,11 @@ eq('inBuffered: inside', a.inBuffered(ranges([[0, 30]]), 10), true);
 eq('inBuffered: outside', a.inBuffered(ranges([[0, 30]]), 31), false);
 eq('bufferAhead: 20 s', a.bufferAhead(ranges([[0, 30]]), 10), 20);
 
+// a switch restarts the stream: never while paused in a SyncPlay group (group wedges in Waiting)
+eq('mayRestart: solo paused', a.mayRestart(false, true), true);
+eq('mayRestart: solo playing', a.mayRestart(false, false), true);
+eq('mayRestart: group playing', a.mayRestart(true, false), true);
+eq('mayRestart: group paused', a.mayRestart(true, true), false);
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all abr-lite logic tests passed');

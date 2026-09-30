@@ -98,6 +98,12 @@
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
   // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
+  // A quality switch restarts the stream. In a SyncPlay group jellyfin-web reports the restart as
+  // Buffer and only sends Ready from the player's 'playing' event, so a restart while PAUSED leaves
+  // the whole group stuck in Waiting until someone forces Play (09-29: both paused up-switches in a
+  // group wedged it; the mid-play down-switch recovered in 2 s). Outside a group, anything goes.
+  function mayRestart(syncplay, paused) { return !(syncplay && paused); }
+
   // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
@@ -108,7 +114,8 @@
   }
 
   var helpers = { median: median, movieVideo: movieVideo, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
-                  stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, P: P, LADDER: LADDER };
+                  stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, mayRestart: mayRestart,
+                  P: P, LADDER: LADDER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_ABR_TEST__ = helpers;
@@ -174,6 +181,8 @@
 
   function applyBitrate(bps, why, extra) {
     if (cur.switching) return false;
+    var mv = movieVideo();
+    if (!mayRestart(inSyncPlay(), !!(mv && mv.paused))) return false;   // would wedge the group
     var from = currentBps();
     var lineage = loadLineage();
     if (why === 'down' && !lineage) { lineage = { origBps: from, origAuto: isAuto(), loweredAt: Date.now() }; saveLineage(lineage); }
@@ -224,7 +233,8 @@
   }
 
   function onSeeking() {
-    var v = cur.v; if (!v || !cur.recommended || cur.switching || cur.hold) return;
+    // a group seek already sends everyone through Waiting; don't stack a stream restart on it
+    var v = cur.v; if (!v || !cur.recommended || cur.switching || cur.hold || inSyncPlay()) return;
     if (inBuffered(v.buffered, v.currentTime)) { log('seek inside bank, keep rung'); return; }
     applyBitrate(cur.recommended.targetBps, 'up', { reason: 'up-on-seek', pos: Math.round(v.currentTime) });
   }
@@ -248,7 +258,9 @@
     var curBps = currentBps(), lineage = loadLineage();
     var capBps = lineage ? lineage.origBps : curBps;      // upgrades only back to where the viewer had it
     // start of a new item while a recommendation from the last one is pending → apply once, early (cheap)
-    if (!cur.appliedAtStart && lineage && lineage.recommended && lineage.recommended > curBps && t - cur.startT < P.startApplyWithin) {
+    // (in a group only once the item is actually playing; while paused the rung waits for the next item)
+    if (!cur.appliedAtStart && lineage && lineage.recommended && lineage.recommended > curBps && t - cur.startT < P.startApplyWithin &&
+        mayRestart(inSyncPlay(), !!v.paused)) {
       cur.appliedAtStart = true; var rec = lineage.recommended; lineage.recommended = null; saveLineage(lineage);
       applyBitrate(rec, 'up', { reason: 'up-at-start' }); return;
     }
@@ -268,7 +280,8 @@
         if (lineage) { lineage.recommended = d.targetBps; saveLineage(lineage); }
         post('recommend', { toKbps: Math.round(d.targetBps / 1000), fromKbps: Math.round(curBps / 1000), pipeKbps: Math.round(d.extra.p25 / 1000), ahead: Math.round(a) });
       }
-      if (v.paused) applyBitrate(d.targetBps, 'up', { reason: 'up-paused', pos: Math.round(v.currentTime) });
+      // in a group the rung is kept in the lineage and applied at the start of the next item instead
+      if (v.paused && !inSyncPlay()) applyBitrate(d.targetBps, 'up', { reason: 'up-paused', pos: Math.round(v.currentTime) });
     }
   }
   setInterval(tick, 2000);
