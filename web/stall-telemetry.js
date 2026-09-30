@@ -93,9 +93,57 @@
     return null;
   }
 
+  // ---- startup trace helpers ----
+  // Where an item change spends its time, per viewer: one "startup" record from the trigger
+  // (SyncPlay NextItem / NewPlaylist, or a PlaybackInfo request when solo) until the item
+  // plays. Requests come from Resource Timing (passive: nothing of Jellyfin's is wrapped).
+  // A request URL as a short, id-free path: no origin, no query (api_key), ids -> ":id".
+  function normPath(url) {
+    var p = String(url || '').split('?')[0].replace(/^[a-z]+:\/\/[^\/]*/i, '');
+    p = p.replace(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/gi, ':id');
+    return p.slice(0, 60);
+  }
+  // The mark a request stands for, '' for a request worth listing but unnamed, null for noise.
+  var RES_RULES = [
+    [/\/PlaybackInfo$/i, 'pbinfo'], [/\/SyncPlay\/Ready$/i, 'ready'], [/\/SyncPlay\/Buffering$/i, 'buffer'],
+    [/\/Sessions\/Playing\/Stopped$/i, 'stopped'], [/\/Sessions\/Playing\/Progress$/i, null],
+    [/\/Sessions\/Playing$/i, 'started'], [/\/Videos\/ActiveEncodings/i, 'encdel'],
+    [/\/master\.m3u8$/i, 'master'], [/\/main\.m3u8$/i, 'main'], [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
+    [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'], [/\/MediaSegments\//i, 'mseg'], [/\/Intros$/i, 'intros'],
+    [/\/Subtitles\//i, 'subs'], [/\/Images\//i, null], [/\/(telemetry|healthz)$/i, null]
+  ];
+  function resMark(path) {
+    for (var i = 0; i < RES_RULES.length; i++) if (RES_RULES[i][0].test(path)) return RES_RULES[i][1];
+    return '';
+  }
+  // First occurrence wins: "when did this FIRST happen" is the question.
+  function addMark(marks, name, ms) {
+    if (!(name in marks) && ms >= 0 && ms === ms) marks[name] = Math.round(ms);
+    return marks;
+  }
+  var TRACE_MAX_MS = 60000;
+  // Solo: done once playing. SyncPlay: done once this viewer said Ready AND played after the
+  // group's Unpause. A group that never starts (a wedge) posts at the 60 s cap.
+  function traceDone(tr, nowMs) {
+    if (nowMs - tr.t0 > TRACE_MAX_MS) return 'timeout';
+    var m = tr.marks;
+    if (tr.syncplay ? ('ready_e' in m && 'vplay_u' in m) : ('vplay' in m)) return 'done';
+    return '';
+  }
+  function resString(list) {
+    var out = '';
+    for (var i = 0; i < list.length; i++) {
+      var piece = list[i].p + '@' + list[i].s + '+' + list[i].d;
+      if (out.length + piece.length + 1 > 1800) break;
+      out += (out ? ';' : '') + piece;
+    }
+    return out;
+  }
+
   var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
-                  itemLabel: itemLabel };
+                  itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
+                  traceDone: traceDone, resString: resString };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_TELEMETRY_TEST__ = helpers;
@@ -365,7 +413,83 @@
     if (cur.samples.length > RING_MAX) cur.samples.shift();
   }
 
-  function flush() { finishStall(false); }
+  // ---- startup trace (see the helpers) ----
+  var trace = null, tracesSent = 0, TRACE_MAX = 30, RES_LIST_MAX = 40;
+  function perfNow() { try { return performance.now(); } catch (e) { return Date.now(); } }
+  function startTrace(trigger, syncplay, t0) {
+    if (trace) finishTrace('superseded');
+    trace = { t0: t0, trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0 };
+  }
+  function mark(name, tAbs) {
+    if (!trace || tAbs < trace.t0 - 50) return;
+    addMark(trace.marks, name, Math.max(0, tAbs - trace.t0));
+  }
+  function finishTrace(reason) {
+    var tr = trace; trace = null;
+    if (!tr || tracesSent >= TRACE_MAX) return;
+    tracesSent++;
+    var rec = baseRecord('startup', movieVideo());
+    rec.trigger = tr.trigger; rec.syncplay = tr.syncplay; rec.reason = reason;
+    rec.durationMs = Math.round(perfNow() - tr.t0);
+    rec.marks = tr.marks; rec.res = resString(tr.res);
+    send(rec);
+  }
+  function onResource(e) {
+    var path = normPath(e.name), m = resMark(path);
+    if (m === null || e.initiatorType === 'img') return;
+    if (!trace && m === 'pbinfo') startTrace('pbinfo', !!window.__wpSyncGroup, e.startTime);
+    if (!trace || e.startTime < trace.t0 - 50) return;
+    if (m) { mark(m + '_s', e.startTime); mark(m + '_e', e.responseEnd || e.startTime); }
+    if (m === 'seg' && ++trace.segs > 3) return;         // the first few segments tell the story
+    if (trace.res.length < RES_LIST_MAX) {
+      trace.res.push({ p: m || path, s: Math.round(e.startTime - trace.t0),
+                       d: Math.round((e.responseEnd || e.startTime) - e.startTime) });
+    }
+  }
+  try {
+    var po = new PerformanceObserver(function (list) {
+      var es = list.getEntries();
+      for (var i = 0; i < es.length; i++) { try { onResource(es[i]); } catch (e) {} }
+    });
+    try { po.observe({ type: 'resource' }); } catch (e1) { po.observe({ entryTypes: ['resource'] }); }
+  } catch (e) {}
+  // The Jellyfin socket: SyncPlay's queue change starts the clock; the group's state changes
+  // and Unpause land as marks. A second listener only — Jellyfin's own handler is untouched.
+  var QUEUE_REASONS = { NextItem: 1, PreviousItem: 1, NewPlaylist: 1, SetCurrentItem: 1 };
+  function onSocketMessage(ev) {
+    var t = perfNow(), msg = null;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (!msg || !msg.Data) return;
+    if (msg.MessageType === 'SyncPlayGroupUpdate') {
+      var d = msg.Data, inner = d.Data || {};
+      if (d.Type === 'PlayQueue' && QUEUE_REASONS[inner.Reason]) startTrace(inner.Reason, true, t);
+      else if (d.Type === 'StateUpdate' && inner.State) mark('st_' + String(inner.State).toLowerCase().slice(0, 12), t);
+    } else if (msg.MessageType === 'SyncPlayCommand' && msg.Data.Command === 'Unpause' && trace && !trace.unpaused) {
+      trace.unpaused = true; mark('unpause', t);
+    }
+  }
+  function hookSocket() {
+    try {
+      var a = window.ApiClient, ws = a && a._webSocket;
+      if (ws && !ws.__wpTrHooked) { ws.__wpTrHooked = true; ws.addEventListener('message', onSocketMessage); }
+    } catch (e) {}
+  }
+  function hookTraceVideo(v) {
+    function on(evName, markName) { v.addEventListener(evName, function () { mark(markName, perfNow()); }); }
+    on('loadstart', 'vload'); on('loadedmetadata', 'vmeta'); on('canplay', 'vcan'); on('waiting', 'vwait');
+    v.addEventListener('playing', function () {
+      var t = perfNow(); mark('vplay', t); if (trace && trace.unpaused) mark('vplay_u', t);
+    });
+  }
+  function traceTick() {
+    hookSocket();
+    var v = movieVideo();
+    if (v && !v.dataset.wpTrHooked) { v.dataset.wpTrHooked = '1'; hookTraceVideo(v); }
+    if (trace) { var r = traceDone(trace, perfNow()); if (r) finishTrace(r); }
+  }
+  setInterval(traceTick, 250);
+
+  function flush() { finishStall(false); if (trace) finishTrace('pagehide'); }
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush();

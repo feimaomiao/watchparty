@@ -60,5 +60,29 @@ eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
 eq('kind: plain url is progressive', t.srcKind('http://x/v/stream.mp4'), 'progressive');
 eq('kind: empty is none', t.srcKind(''), 'none');
 
+// startup trace: request paths -> id-free, query-free; marks named from the path
+const ID = 'a04c1a6c35cb7f639241123b542991ab';
+eq('normPath: origin, query and id stripped',
+  t.normPath(`https://jf.example/Items/${ID}/PlaybackInfo?UserId=x&api_key=SECRET`), '/Items/:id/PlaybackInfo');
+eq('normPath: dashed uuid', t.normPath('/Sessions/0a35041b-7f09-286e-a6d0-f899d7c1c713/x'), '/Sessions/:id/x');
+eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
+[[`/Items/:id/PlaybackInfo`, 'pbinfo'], ['/SyncPlay/Ready', 'ready'], ['/SyncPlay/Buffering', 'buffer'],
+ ['/Sessions/Playing/Stopped', 'stopped'], ['/Sessions/Playing/Progress', null], ['/Sessions/Playing', 'started'],
+ ['/Videos/ActiveEncodings', 'encdel'], ['/videos/:id/master.m3u8', 'master'], ['/videos/:id/main.m3u8', 'main'],
+ ['/videos/:id/hls1/main/0.mp4', 'seg'], ['/videos/:id/hls1/main/-1.mp4', 'seg'], ['/Videos/:id/stream.mp4', 'stream'],
+ ['/Videos/:id/stream', 'stream'], ['/Items/:id/Images/Primary', null], ['/telemetry', null], ['/Users/:id/Items/:id', '']
+].forEach(([p, want]) => eq(`resMark ${p}`, t.resMark(p), want));
+eq('addMark: first occurrence wins', t.addMark(t.addMark({}, 'ready_e', 900.4), 'ready_e', 2000), { ready_e: 900 });
+eq('addMark: negative/NaN ignored', t.addMark(t.addMark({}, 'a', -1), 'b', NaN), {});
+eq('traceDone: solo waits for playing', t.traceDone({ t0: 0, syncplay: false, marks: { pbinfo_s: 1 } }, 5000), '');
+eq('traceDone: solo done on vplay', t.traceDone({ t0: 0, syncplay: false, marks: { vplay: 900 } }, 5000), 'done');
+eq('traceDone: group needs ready AND play-after-unpause',
+  t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay: 2 } }, 5000), '');
+eq('traceDone: group done', t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay_u: 9 } }, 5000), 'done');
+eq('traceDone: wedge posts at the cap', t.traceDone({ t0: 1000, syncplay: true, marks: { ready_e: 1 } }, 61001), 'timeout');
+eq('resString: compact', t.resString([{ p: 'pbinfo', s: 310, d: 95 }, { p: 'seg', s: 2040, d: 310 }]), 'pbinfo@310+95;seg@2040+310');
+eq('resString: capped under the server limit',
+  t.resString(Array.from({ length: 200 }, () => ({ p: '/x'.repeat(25), s: 1, d: 1 }))).length <= 1800, true);
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all telemetry logic tests passed');

@@ -321,3 +321,25 @@ def test_sanitize_caps_abr_strings_and_keeps_120mbps_inside_bounds():
     # 120 Mbps as bps (1.2e8) would be dropped by the 1e7 bound; the client sends kbps for that reason
     rec2, _ = sanitize_telemetry(dict(ABR, fromKbps=120000000))
     assert "fromKbps" not in rec2
+
+
+def test_sanitize_startup_trace_keeps_valid_marks_only():
+    rec, err = sanitize_telemetry({
+        "type": "startup", "trigger": "NextItem", "syncplay": True, "reason": "done",
+        "durationMs": 9120, "res": "pbinfo@310+95;seg@2040+310",
+        "marks": {"pbinfo_s": 310.4, "ready_e": 8900, "vplay_u": 9120,
+                  "BadKey": 5, "neg": -1, "huge": 700000, "nan": float("nan"),
+                  "flag": True, "str": "12", "x" * 30: 1}})
+    assert err is None
+    assert rec["type"] == "startup" and rec["trigger"] == "NextItem" and rec["syncplay"] is True
+    assert rec["res"] == "pbinfo@310+95;seg@2040+310"
+    assert rec["marks"] == {"pbinfo_s": 310, "ready_e": 8900, "vplay_u": 9120, "str": 12}
+
+
+def test_sanitize_startup_caps_marks_and_ignores_marks_elsewhere():
+    rec, _ = sanitize_telemetry({"type": "startup", "marks": {"m%d" % i: i for i in range(100)}})
+    assert len(rec["marks"]) == srv._MARKS_MAX
+    rec, _ = sanitize_telemetry({"type": "stall", "marks": {"a": 1}})
+    assert "marks" not in rec
+    rec, _ = sanitize_telemetry({"type": "startup", "marks": [1, 2]})
+    assert "marks" not in rec

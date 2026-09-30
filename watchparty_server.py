@@ -182,14 +182,17 @@ def reply_wire(room, mid):
 # Telemetry field contract. Anything not listed here is dropped; every string is
 # ctrl-stripped and truncated; every number is clamped. The client is untrusted by
 # construction (the endpoint is as soft-access as the chat WS).
-_TEL_TYPES = {"stall", "error", "sample", "abr"}   # "net" is server-generated, never accepted here
+_TEL_TYPES = {"stall", "error", "sample", "abr", "startup"}   # "net" is server-generated, never accepted here
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
             # between a telemetry row and a dashboard session card.
             "deviceId": 256,
             # abr-lite (web/abr-lite.js): what the client-side bitrate controller did and why
-            "action": 12, "reason": 16}
+            "action": 12, "reason": 16,
+            # startup trace (stall-telemetry.js): what started the clock, and the requests seen
+            # during it as "name@startMs+durMs;..." (paths are id-stripped, never carry a query)
+            "trigger": 16, "res": 2000}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
@@ -198,6 +201,10 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
             # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
             "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto")
+# startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
+_MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
+_MARKS_MAX = 48
+_MARK_MS_MAX = 600000
 
 
 def sanitize_telemetry(data):
@@ -231,6 +238,21 @@ def sanitize_telemetry(data):
     for key in _TEL_BOOL:
         if key in data:
             rec[key] = bool(data[key])
+    marks = data.get("marks")
+    if rec["type"] == "startup" and isinstance(marks, dict):
+        clean = {}
+        for k, v in marks.items():
+            if len(clean) >= _MARKS_MAX:
+                break
+            if not isinstance(k, str) or not _MARK_KEY.match(k) or isinstance(v, bool):
+                continue
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                continue
+            if n == n and 0 <= n <= _MARK_MS_MAX:
+                clean[k] = int(round(n))
+        rec["marks"] = clean
     return rec, None
 
 

@@ -46,7 +46,7 @@
     if (movie.dataset.wpAbrHooked !== '1') fails.push('abr-lite did not hook the movie');
     if (movie.dataset.wpHooked !== '1') fails.push('overlay playback lines did not hook the movie');
     [].forEach.call(document.querySelectorAll('.wp-panel video, .wp-float video'), function (v) {
-      if (v.dataset.wpTelHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel/floater <video> was taken for the movie');
+      if (v.dataset.wpTelHooked || v.dataset.wpTrHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel/floater <video> was taken for the movie');
     });
     document.title = fails.length ? 'MOVIEPICK_FAIL: ' + fails.join('; ') : 'MOVIEPICK_OK';
   }, 6500);
