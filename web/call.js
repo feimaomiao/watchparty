@@ -1253,7 +1253,11 @@
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
-  function leave() { teardown(true); emit(); }
+  // why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
+  function leave(why) {
+    if (S.inCall) wsSend({ type: 'call-event', data: { ev: 'leave', detail: String(why || 'api') } });
+    teardown(true); emit();
+  }
 
   function setMic(on) {
     S.mic = !!on;
@@ -1345,7 +1349,7 @@
     return function () { var i = S.listeners.indexOf(fn); if (i !== -1) S.listeners.splice(i, 1); };
   }
 
-  window.addEventListener('pagehide', function () { if (S.inCall) teardown(true); });
+  window.addEventListener('pagehide', function () { if (S.inCall) leave('pagehide'); });
 
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,

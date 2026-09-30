@@ -40,7 +40,7 @@ _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host
                "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"}}
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
-                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback"}
+                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

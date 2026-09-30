@@ -2463,7 +2463,7 @@
         callNotify('Camera unavailable (permission denied or in use).');
       });
     });
-    callEl(p, 'callleave').addEventListener('click', function () { var c = C(); if (c) c.leave(); });
+    callEl(p, 'callleave').addEventListener('click', function (e) { var c = C(); if (c) c.leave(leaveWhy(e)); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     var sp = state.setPanel;
     sp.querySelector('[data-wp="setdockhide"]').addEventListener('click', function (e) {
@@ -3060,9 +3060,22 @@
   }
   // A deliberate SyncPlay leave or group switch ends the call (a reconnect does not — call.js
   // keeps the call across a new `joined` for the same room).
-  function callLeave() {
+  function callLeave(why) {
     var C = callBridge();
-    if (C) C.leave();
+    if (C) C.leave(why);
+  }
+  // A Leave click, described for the call telemetry: a real mouse (trusted, detail > 0, where),
+  // or a script/keyboard (detail 0) -- then the stack names who clicked it.
+  function leaveWhy(e) {
+    var d = state.dock, look = d ? (d.classList.contains('wp-dock--gone') ? 'gone' : d.classList.contains('wp-dock--mini') ? 'mini' : 'full') : '-';
+    var st = '';
+    try {
+      st = String(new Error().stack || '').split('\n').slice(2, 6).map(function (l) {
+        return l.replace(/^\s*at\s*/, '').replace(/https?:\/\/[^\s)]*\//g, '').replace(/\?[^:\s)]*/g, '');
+      }).join(' < ');
+    } catch (x) {}
+    return 'button t=' + (e && e.isTrusted ? 1 : 0) + ' d=' + (e ? e.detail : '-') + ' xy=' + (e ? Math.round(e.clientX) + ',' + Math.round(e.clientY) : '-') +
+      ' dock=' + look + ' grew=' + (state.dockGrewAt ? Date.now() - state.dockGrewAt : '-') + ' | ' + st;
   }
 
   // ---- WS lifecycle ----
@@ -3160,7 +3173,7 @@
           callBridge();      // subscribes the call UI once call.js has loaded
           refreshNowPlaying();
           if (gid !== state.groupId) {
-            if (state.groupId) callLeave();
+            if (state.groupId) callLeave('group switch');
             disconnect();
             state.groupId = gid;
             window.__wpSyncGroup = gid;
@@ -3171,7 +3184,7 @@
         } else {
           removeButton();
           if (state.open) toggle();
-          if (state.groupId) callLeave();
+          if (state.groupId) callLeave('no group');
           disconnect();
         }
       });
