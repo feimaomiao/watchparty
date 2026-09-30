@@ -2119,6 +2119,7 @@
     document.body.appendChild(d);
     state.dock = d;
     ensureSettings();
+    refreshDevices();              // ready before Settings first opens (enumerateDevices can be slow)
     wireDock();
     wireDockHide(d);
     renderDock(state.callSnap);
@@ -2283,6 +2284,17 @@
       left = r.left + r.width / 2 > vw / 2 ? r.left - w - G : r.right + G;
       left = Math.min(vw - w - M, Math.max(M, left));
       top = Math.min(vh - h - M, Math.max(M, r.bottom - h));
+    }
+    // Never over the floating chat: the Background slider's effect must stay visible (the chat's
+    // default spot is right under the dock). Beside the chat instead, on whichever side fits.
+    var p = state.panel;
+    if (p && document.body.classList.contains('wp-chat-float')) {
+      var c = p.getBoundingClientRect();
+      if (left < c.right && left + w > c.left && top < c.bottom && top + h > c.top) {
+        var toLeft = c.left - G - w, toRight = c.right + G;
+        if (toLeft >= M && (r.left + r.width / 2 > vw / 2 || toRight + w > vw - M)) left = toLeft;
+        else if (toRight + w <= vw - M) left = toRight;
+      }
     }
     s.style.left = left + 'px';
     s.style.top = top + 'px';
@@ -2490,6 +2502,8 @@
         if (kind === 'mic' && state.micTest) startMicTest();               // test the newly chosen mic
         relayout();
       });
+      // a list that changed while it was open is applied once it closes (see fillDevices)
+      sp.querySelector('[data-wp="dev' + kind + '"]').addEventListener('blur', function () { renderSettings(); });
     });
     ['ns', 'ec', 'agc'].forEach(function (k) {
       sp.querySelector('[data-wp="proc' + k + '"]').addEventListener('change', function (e) {
@@ -2645,12 +2659,14 @@
     return p.then(function (d) { state.devices = d; renderSettings(); }, function () {});
   }
   var DEV_NAMES = { mic: 'Microphone', cam: 'Camera', spk: 'Speaker' };
-  // Options rebuilt only when the list changed (an open <select> must not be reset under the
-  // user); "System default" first; a chosen device that's gone stays listed as missing.
+  // Options rebuilt only when the list changed, and never while the <select> has focus: replacing
+  // the options closes an open dropdown under the user (the first click after opening Settings,
+  // while enumerateDevices was still answering). The blur/change handlers re-render.
+  // "System default" first; a chosen device that's gone stays listed as missing.
   function fillDevices(sel, kind, list, cur) {
     var ids = list.filter(function (d) { return d.id !== 'default' && d.id !== 'communications'; });
     var sig = kind + '|' + cur + '|' + ids.map(function (d) { return d.id + ':' + d.label; }).join(',');
-    if (sel.getAttribute('data-sig') !== sig) {
+    if (sel.getAttribute('data-sig') !== sig && (document.activeElement !== sel || !sel.options.length)) {
       sel.setAttribute('data-sig', sig);
       sel.textContent = '';
       var add = function (v, text) { var o = document.createElement('option'); o.value = v; o.textContent = text; sel.appendChild(o); };
