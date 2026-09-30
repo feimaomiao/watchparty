@@ -70,7 +70,7 @@ eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
  ['/Sessions/Playing/Stopped', 'stopped'], ['/Sessions/Playing/Progress', null], ['/Sessions/Playing', 'started'],
  ['/Videos/ActiveEncodings', 'encdel'], ['/videos/:id/master.m3u8', 'master'], ['/videos/:id/main.m3u8', 'main'],
  ['/videos/:id/hls1/main/0.mp4', 'seg'], ['/videos/:id/hls1/main/-1.mp4', 'seg'], ['/Videos/:id/stream.mp4', 'stream'],
- ['/Videos/:id/stream', 'stream'], ['/Items/:id/Images/Primary', null], ['/telemetry', null], ['/Users/:id/Items/:id', '']
+ ['/Videos/:id/stream', 'stream'], ['/Items/:id/Images/Primary', null], ['/telemetry', null], ['/web/playback-video.75fef68e.chunk.js', null], ['/Users/:id/Items/:id', '']
 ].forEach(([p, want]) => eq(`resMark ${p}`, t.resMark(p), want));
 eq('addMark: first occurrence wins', t.addMark(t.addMark({}, 'ready_e', 900.4), 'ready_e', 2000), { ready_e: 900 });
 eq('addMark: negative/NaN ignored', t.addMark(t.addMark({}, 'a', -1), 'b', NaN), {});

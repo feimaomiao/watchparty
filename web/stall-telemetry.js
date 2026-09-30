@@ -110,7 +110,8 @@
     [/\/Sessions\/Playing$/i, 'started'], [/\/Videos\/ActiveEncodings/i, 'encdel'],
     [/\/master\.m3u8$/i, 'master'], [/\/main\.m3u8$/i, 'main'], [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
     [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'], [/\/MediaSegments\//i, 'mseg'], [/\/Intros$/i, 'intros'],
-    [/\/Subtitles\//i, 'subs'], [/\/Images\//i, null], [/\/(telemetry|healthz)$/i, null]
+    [/\/Subtitles\//i, 'subs'], [/\/Images\//i, null], [/\/(telemetry|healthz)$/i, null],
+    [/^\/web\//i, null]                                   // jellyfin-web's own static chunks
   ];
   function resMark(path) {
     for (var i = 0; i < RES_RULES.length; i++) if (RES_RULES[i][0].test(path)) return RES_RULES[i][1];
@@ -490,7 +491,12 @@
   setInterval(traceTick, 250);
 
   function flush() { finishStall(false); if (trace) finishTrace('pagehide'); }
-  window.addEventListener('pagehide', flush);
+  // Only the browser's own pagehide (a PageTransitionEvent at the document): jellyfin-web fires
+  // its own bubbling "pagehide" at every in-app navigation (same guard as call.js).
+  window.addEventListener('pagehide', function (e) {
+    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    flush();
+  });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush();
   });
