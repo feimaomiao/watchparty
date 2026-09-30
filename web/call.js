@@ -1349,7 +1349,13 @@
     return function () { var i = S.listeners.indexOf(fn); if (i !== -1) S.listeners.splice(i, 1); };
   }
 
-  window.addEventListener('pagehide', function () { if (S.inCall) leave('pagehide'); });
+  // Only the browser's own pagehide (a PageTransitionEvent at the document). jellyfin-web fires
+  // its own bubbling "pagehide" on the old view at every in-app navigation (Back, any link), and
+  // that reaches window too: it ended the call on every click (telemetry 2026-09-29).
+  window.addEventListener('pagehide', function (e) {
+    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    if (S.inCall) leave('pagehide');
+  });
 
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,

@@ -56,6 +56,16 @@
         // chat frames still go to the chat, not only to call.js
         deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
         ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));
+        // jellyfin-web fires its own bubbling "pagehide" on the old view at every in-app
+        // navigation (Back, any link); only the browser's own page transition may end the call
+        var S = C._debug.S, wasIn = S.inCall, n1 = window.__wpSocket.sent.length;
+        S.inCall = true;
+        var view = document.createElement('div'); document.body.appendChild(view);
+        view.dispatchEvent(new CustomEvent('pagehide', { bubbles: true }));
+        window.dispatchEvent(new Event('pagehide'));
+        ck('a Jellyfin view pagehide does not leave the call', S.inCall &&
+          !window.__wpSocket.sent.slice(n1).some(function (d) { return JSON.parse(d).type === 'call-leave'; }));
+        S.inCall = wasIn; view.remove();
         // deliberate group leave -> __wpCall.leave()
         var leaves = 0, orig = C.leave;
         C.leave = function () { leaves++; return orig.apply(C, arguments); };
