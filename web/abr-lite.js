@@ -155,7 +155,7 @@
 
   var pm = null;
   var cur = { h: null, itemId: null, itemName: '', startT: 0, lastSwitch: -1e9, downCount: 0, tp: [], frags: [], aheadHist: [],
-              lastWait: -1e9, switching: false, recommended: null, hold: null, appliedAtStart: false, v: null };
+              lastWait: -1e9, switching: false, recommended: null, hold: null, appliedAtStart: false, v: null, playT: null };
 
   function currentBps() { try { return pm.getMaxStreamingBitrate() || 0; } catch (e) { return 0; } }
   // playbackManager.currentMediaSource(player) THROWS without the player argument ("player cannot be null") —
@@ -248,19 +248,22 @@
     var itemId = null; try { var it = pm.currentItem(p); itemId = it && it.Id; cur.itemName = it ? String(it.Name || '') : ''; } catch (e) {}
     if (h !== cur.h) {                                      // new hls instance: our switch, a seek-restart, or a new item
       var newItem = itemId !== cur.itemId;
-      cur.h = h; cur.tp = []; cur.frags = []; cur.aheadHist = []; cur.startT = nowS(); cur.recommended = null;
+      cur.h = h; cur.tp = []; cur.frags = []; cur.aheadHist = []; cur.startT = nowS(); cur.recommended = null; cur.playT = null;
       if (newItem) { cur.itemId = itemId; cur.downCount = 0; cur.appliedAtStart = false; cur.lastSwitch = -1e9; }
       bindHls(h);
     }
     var t = nowS(), a = bufferAhead(v.buffered, v.currentTime);
+    if (cur.playT === null && !v.paused) cur.playT = t;
     cur.aheadHist.push({ t: t, ahead: a }); if (cur.aheadHist.length > 200) cur.aheadHist.shift();
     if (cur.switching || cur.hold) return;
     var curBps = currentBps(), lineage = loadLineage();
     var capBps = lineage ? lineage.origBps : curBps;      // upgrades only back to where the viewer had it
     // start of a new item while a recommendation from the last one is pending → apply once, early (cheap)
-    // (in a group only once the item is actually playing; while paused the rung waits for the next item)
-    if (!cur.appliedAtStart && lineage && lineage.recommended && lineage.recommended > curBps && t - cur.startT < P.startApplyWithin &&
-        mayRestart(inSyncPlay(), !!v.paused)) {
+    // (in a group the window opens when the item actually starts PLAYING: a group start sits paused or
+    // Waiting for 5-19 s, and a restart while paused would wedge it)
+    var startRef = inSyncPlay() ? cur.playT : cur.startT;
+    if (!cur.appliedAtStart && lineage && lineage.recommended && lineage.recommended > curBps && startRef !== null &&
+        t - startRef < P.startApplyWithin && mayRestart(inSyncPlay(), !!v.paused)) {
       cur.appliedAtStart = true; var rec = lineage.recommended; lineage.recommended = null; saveLineage(lineage);
       applyBitrate(rec, 'up', { reason: 'up-at-start' }); return;
     }
