@@ -3,7 +3,8 @@
 //   1. it never changes size or moves: reappearing, hovered, or dragged through all four corners
 //      (it used to be a small pill that grew on hover -- left/up at the right/bottom edges, so the
 //      pill jumped out from under the mouse),
-//   2. it is one row (a fixed box measured near the right edge shrank to the room left and wrapped),
+//   2. it is one row, even with everything in it and in a narrow window (it wrapped past a 520 px cap;
+//      a fixed box measured near the right edge shrank to the room left and wrapped),
 //   3. a click in the first moments after it reappears under the mouse never reaches Leave (the
 //      click was aimed at the Jellyfin page under the hidden dock),
 //   4. Leave still works when clicked on purpose.
@@ -68,6 +69,27 @@ srv.on('listening', async () => {
       await p.mouse.up(); await p.waitForTimeout(100);
       const b3 = await dockBox(p); sizes.add(b3.w + 'x' + b3.h);
       if (sizes.size !== 1 || !sizes.has(b0.w + 'x' + b0.h)) fails.push(tag + 'size changed while dragged: ' + [...sizes].join(' '));
+      await p.close();
+    }
+    // everything in it at once (voice chips, bandwidth note, Enable call audio), at both edges and in a
+    // narrow window: still ONE row, inside the window (it wrapped past its old 520 px cap)
+    for (const [vw, fx] of [[1400, 0], [1400, 1], [500, 0], [500, 1]]) {
+      const tag = 'full contents vw=' + vw + ' fx=' + fx + ': ';
+      const p = await browser.newPage({ viewport: { width: vw, height: 900 } });
+      await p.goto(base + '?pos=' + fx + ',0.5');
+      await p.waitForSelector('.wp-dock');
+      await p.mouse.move(vw / 2, 450);
+      await p.evaluate(() => emit({ pressure: 2, audioBlocked: true, members: [{ id: 'me', user: 'Alice', cam: false, mic: true }]
+        .concat(['Bob', 'Carol', 'Dave', 'Eve'].map((n, i) => ({ id: 'x' + i, user: n, cam: false, mic: true }))) }));
+      await p.waitForTimeout(150);
+      const r = await p.evaluate(() => {
+        const d = document.querySelector('.wp-dock'), b = d.getBoundingClientRect();
+        const tops = new Set([...d.querySelectorAll('button, .wp-dk-grip')].filter(e => e.getBoundingClientRect().width)
+          .map(e => Math.round(e.getBoundingClientRect().top / 10)));
+        return { rows: tops.size, h: Math.round(b.height), l: Math.round(b.left), r: Math.round(b.right) };
+      });
+      if (r.rows !== 1 || r.h > 50) fails.push(tag + 'not one row ' + JSON.stringify(r));
+      if (r.l < 0 || r.r > vw) fails.push(tag + 'off screen ' + JSON.stringify(r));
       await p.close();
     }
   } catch (e) { fails.push('RUNNER_ERROR: ' + e.message); }

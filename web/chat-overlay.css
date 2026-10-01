@@ -568,8 +568,11 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 
 /* control dock: settings + call controls, draggable, always on screen */
 .wp-dock {
-  position: fixed; left: 0; top: 0; z-index: 2147483002; display: flex; align-items: center; flex-wrap: wrap;
-  gap: 4px; max-width: min(92vw, 520px); padding: 5px 6px; border-radius: 999px;
+  /* always ONE row, its width set by its contents alone (not by where it sits): out of room, the
+     note and the voice chips shrink, never wrap */
+  position: fixed; left: 0; top: 0; z-index: 2147483002; display: flex; align-items: center; flex-wrap: nowrap;
+  width: max-content; box-sizing: border-box; white-space: nowrap;
+  gap: 4px; max-width: calc(100vw - 16px); padding: 5px 6px; border-radius: 999px;
   background: linear-gradient(180deg, var(--wp-raised), var(--wp-bg-2)); border: 1px solid var(--wp-line);
   box-shadow: 0 6px 20px rgba(0, 0, 0, .55); color: var(--wp-text);
   font-family: var(--wp-sans); font-size: 12.5px; line-height: 1.2;
@@ -582,9 +585,10 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-dk-grip { color: var(--wp-faint); font-size: 11px; letter-spacing: -2px; padding: 0 3px 0 2px; }
 .wp-dk-incall { display: inline-flex; align-items: center; gap: 4px; }
 .wp-dock .wp-callbtn { margin-left: 0; font-size: 12px; padding: 5px 10px; }
-.wp-dock .wp-call-chips { padding: 0; }
-.wp-dock .wp-call-audio { margin: 0; padding: 5px 9px; border-radius: 999px; }
-.wp-dock .wp-call-note { flex: 0 1 auto; max-width: 180px; }
+.wp-dock > * { flex-shrink: 0; }
+.wp-dock .wp-call-chips { padding: 0; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.wp-dock .wp-call-audio { margin: 0; padding: 5px 9px; border-radius: 999px; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
 .wp-callcam {
   flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; padding: 5px 8px;
