@@ -97,6 +97,20 @@ ADMIN_CACHE_MAX = 64
 WS_RTT_PING_S = 10
 WS_RTT_KEEP = 6              # rolling window the median / jitter are taken over
 WS_RTT_PENDING_MAX_S = 30    # an unanswered ping older than this is forgotten
+# Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
+# Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
+# (1x = 10% of its height), so cost = scale^2 is the area in "normal stickers".
+STICKER_TTL_S = 15.0
+STICKER_BUDGET = 5.0         # per room, in area units
+STICKER_FLOOR = 1.0          # each person's newest stickers up to this much can't be evicted by others
+STICKER_S_MIN, STICKER_S_MAX, STICKER_S_STEP = 0.5, 2.0, 0.25
+STICKER_RATE_N = 3           # drops allowed in any STICKER_RATE_WIN_S ...
+STICKER_RATE_WIN_S = 10.0
+STICKER_COOLDOWN_S = 10.0    # ... and the next one starts this long a cooldown (per user)
+# The emoticon glyphs the picker can send. Copied from EMOTICONS in web/chat-overlay.js:
+# EDIT BOTH. The client sends the glyph, never the ASCII emoticon.
+EMOTICON_GLYPHS = frozenset(["🙂", "🙁", "😄", "😆", "😉", "😛", "😜", "😮", "😕", "😐",
+                             "😢", "😧", "😠", "😎", "😳", "❤️", "💔"])
 EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
 EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -511,6 +525,98 @@ async def net_sample_once(state, run_status, path, now=None, live=None):
     return written
 
 
+def sticker_ok(e, emote_names=(), reaction_set=()):
+    """Only what the sticker tray can produce: a 7TV name, a reactionSet entry, an emoticon
+    glyph. A looser "looks like emoji" test let free text be pinned over everyone's movie."""
+    if not isinstance(e, str) or not e or len(e) > 64:
+        return False
+    return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names
+
+
+def snap_scale(s):
+    """Client scale -> the 0.25 grid in [STICKER_S_MIN, STICKER_S_MAX]; None if not a number."""
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return None
+    if v != v or v in (float("inf"), float("-inf")):
+        return None
+    v = round(v / STICKER_S_STEP) * STICKER_S_STEP
+    return min(STICKER_S_MAX, max(STICKER_S_MIN, v))
+
+
+def clamp01(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return 0.5
+    if v != v:
+        return 0.5
+    return min(1.0, max(0.0, v))
+
+
+def prune_stickers(board, now, ttl=STICKER_TTL_S):
+    """Drops expired stickers in place; board is oldest first."""
+    board[:] = [st for st in board if now - st["t"] < ttl]
+    return board
+
+
+def plan_sticker(board, user, cost, budget=STICKER_BUDGET, floor=STICKER_FLOOR):
+    """Where a new sticker of `cost` fits on a live `board` (oldest first) -> (ok, evict_ids).
+
+    Full board: the dropper's own stickers go first (oldest first), then other people's,
+    oldest first -- except each other person's NEWEST stickers up to `floor` area, which are
+    protected, so nobody can wipe everyone else. Nothing is evicted unless the drop fits."""
+    eps = 1e-9
+    used = sum(st["cost"] for st in board)
+    need = used + cost - budget
+    if need <= eps:
+        return True, []
+    protected, kept = set(), {}
+    for st in reversed(board):                       # newest first
+        u = st["user"]
+        if u == user:
+            continue
+        if kept.get(u, 0.0) + st["cost"] <= floor + eps:
+            kept[u] = kept.get(u, 0.0) + st["cost"]
+            protected.add(st["id"])
+    order = [st for st in board if st["user"] == user] + \
+            [st for st in board if st["user"] != user and st["id"] not in protected]
+    evict = []
+    for st in order:
+        if need <= eps:
+            break
+        evict.append(st["id"])
+        need -= st["cost"]
+    if need > eps:
+        return False, []
+    return True, evict
+
+
+def sticker_gate(rate, now):
+    """Per-user cooldown check -> 0 if a drop may go ahead, else ms until it may. `rate` is
+    {"times": [drop times], "until": cooldown end}; a refused attempt past the limit starts
+    the cooldown. Only sticker_note() records a drop (a "screen full" refusal is free)."""
+    if now < rate["until"]:
+        return int((rate["until"] - now) * 1000) + 1
+    rate["times"] = [t for t in rate["times"] if now - t < STICKER_RATE_WIN_S]
+    if len(rate["times"]) >= STICKER_RATE_N:
+        rate["until"] = now + STICKER_COOLDOWN_S
+        rate["times"] = []
+        return int(STICKER_COOLDOWN_S * 1000)
+    return 0
+
+
+def sticker_note(rate, now):
+    rate["times"].append(now)
+
+
+def sticker_wire(st, now, ttl=STICKER_TTL_S):
+    return {"id": st["id"], "e": st["e"], "x": st["x"], "y": st["y"], "s": st["s"],
+            "user": st["user"], "nick": st["nick"], "color": st["color"],
+            "ttl_ms": max(0, int((ttl - (now - st["t"])) * 1000))}
+
+
 def toggle_reaction(reactions, emoji, user):
     """Toggle `user` in reactions[emoji] (dict[str, set]); empty sets are removed. Returns reactions."""
     users = reactions.setdefault(emoji, set())
@@ -550,6 +656,8 @@ class Room:
         self.call_mode = None      # None (no call) | 'mesh' | 'sfu', decided by the first join
         self.group = ""                # set by Hub.room(); call telemetry is keyed by it
         self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
+        self.stickers = []             # live stickers, oldest first (see plan_sticker)
+        self._sticker_seq = 0
 
     def next_id(self):
         self._seq += 1
@@ -669,6 +777,8 @@ class Hub:
         # whole reason this exists.
         self.profiles = profiles if profiles is not None else profilesmod.ProfileStore(None)
         self._profile_warned_unpersisted = False  # mirrors config_state.warned_unpersisted below
+        self.emotes = None               # EmoteCache (set by make_app): sticker names are checked against it
+        self.sticker_rate = {}           # user -> sticker_gate state; per USER so extra tabs don't help
 
     def _note_profile_persist(self, user):
         """Warn once on the transition into a failing profiles.json -- not on every nick/color
@@ -735,6 +845,42 @@ class Hub:
                 self.rooms.pop(group, None)
                 self.save_history()
         room.expire = asyncio.get_running_loop().call_later(ROOM_EMPTY_GRACE_S, expire)
+
+    async def _sticker_frame(self, room, ws, user, mtype, m):
+        now = time.monotonic()
+        prune_stickers(room.stickers, now)
+        if mtype == "unsticker":
+            sid = str(m.get("id") or "")
+            st = next((x for x in room.stickers if x["id"] == sid), None)
+            if st is not None and st["user"] == user:
+                room.stickers.remove(st)
+                await self._broadcast(room, {"type": "unsticker", "id": sid})
+            return
+        names = self.emotes.merged if self.emotes is not None else {}
+        e = m.get("e")
+        scale = snap_scale(m.get("s"))
+
+        async def no(reason, retry_ms=0):
+            await self._send(room, ws, json.dumps({"type": "sticker-no", "reason": reason,
+                                                   "retry_ms": retry_ms}))
+        if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", [])):
+            return await no("bad")
+        rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
+        wait = sticker_gate(rate, now)
+        if wait:
+            return await no("cooldown", wait)
+        ok, evict = plan_sticker(room.stickers, user, scale * scale)
+        if not ok:
+            return await no("full")
+        sticker_note(rate, now)
+        room.stickers = [x for x in room.stickers if x["id"] not in evict]
+        room._sticker_seq += 1
+        rec = room.clients.get(ws) or {}
+        st = {"id": "s%d" % room._sticker_seq, "e": e, "x": clamp01(m.get("x")),
+              "y": clamp01(m.get("y")), "s": scale, "cost": scale * scale, "user": user,
+              "nick": rec.get("nick", ""), "color": rec.get("color", ""), "t": now}
+        room.stickers.append(st)
+        await self._broadcast(room, dict(sticker_wire(st, now), type="sticker", evicted=evict))
 
     def room(self, group):
         r = self.rooms.get(group)
@@ -1026,6 +1172,8 @@ class Hub:
                 "reactionSet": list(self.config.get("reactionSet", [])),
                 "emoteRev": self.config.get("emoteRev", 0),
                 "call": self._call_view(room),
+                "stickers": [sticker_wire(st, time.monotonic())
+                             for st in prune_stickers(room.stickers, time.monotonic())],
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -1044,6 +1192,9 @@ class Hub:
                 except Exception:
                     continue
                 mtype = m.get("type")
+                if mtype in ("sticker", "unsticker"):
+                    await self._sticker_frame(room, ws, user, mtype, m)
+                    continue
                 if mtype == "react":
                     emoji = m.get("emoji")
                     mid = str(m.get("id") or "")
@@ -1881,6 +2032,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     # after a restart always looks like a change and bumps it once — accepted, since a
     # restart already drops every WS client.
     app["emotes"] = emotesmod.EmoteCache(rev=cfg.get("emoteRev", 0))
+    app["hub"].emotes = app["emotes"]
     app["emote_fetch"] = emote_fetcher
     app["emote_poll"] = emote_poll
     app.cleanup_ctx.append(_emote_ctx)
