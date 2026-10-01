@@ -242,45 +242,46 @@
           inCall(true);
           ck('10 next call: windows again', $$('.wp-vbox').length === 2 && $$('.wp-vbox').every(vis));
 
-          // ---- 11 the dock hides itself: small pill off hover, full on hover, gone when the mouse stops ----
-          var setBtn = $('[data-wp="settings"]', dock), mini = function () { return dock.classList.contains('wp-dock--mini'); },
-              gone = function () { return dock.classList.contains('wp-dock--gone'); };
+          // ---- 11 the dock hides itself: gone when the mouse stops, back (same size) when it moves ----
+          var setBtn = $('[data-wp="settings"]', dock), gone = function () { return dock.classList.contains('wp-dock--gone'); },
+              full = function () { return !gone() && vis(btn) && vis(grip) && vis(setBtn); };
+          var r0 = R(dock);
           dock.dispatchEvent(new MouseEvent('mouseleave'));
-          ck('11 mouse off the dock: the small pill, chat icon alone', mini() && !gone() && vis(btn) && !vis(grip) && !vis(setBtn) && !vis($('.wp-btn-label', btn)));
-          var mr = R(dock);
+          var r1 = R(dock);
+          ck('11 mouse off the dock: still the full dock, same box', full() && !dock.className.match(/mini/) &&
+             r1.left === r0.left && r1.top === r0.top && r1.width === r0.width && r1.height === r0.height, JSON.stringify([r0, r1]));
           dock.dispatchEvent(new MouseEvent('mouseenter'));
-          var fr = R(dock);
-          ck('11 hover: the full dock, covering where the pill was', !mini() && vis(setBtn) && vis(grip) &&
-             fr.left <= mr.left + 1 && fr.right >= mr.right - 1 && fr.top <= mr.top + 1 && fr.bottom >= mr.bottom - 1, JSON.stringify([mr, fr]));
+          var r2 = R(dock);
+          ck('11 hover: nothing grows or moves', full() && r2.left === r0.left && r2.top === r0.top && r2.width === r0.width && r2.height === r0.height, JSON.stringify([r0, r2]));
           dock.dispatchEvent(new MouseEvent('mouseleave'));
         } catch (e) { fails.push('threw (6-11): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); return done(); }
         setTimeout(function () { try {
-          ck('11 3 s without the mouse: gone (fading out as the small pill), not clickable', gone() && mini() && getComputedStyle(dock).pointerEvents === 'none');
+          ck('11 3 s without the mouse: gone, not clickable', gone() && getComputedStyle(dock).pointerEvents === 'none');
           document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-          ck('11 the mouse moves: the small pill is back', mini() && !gone());
+          ck('11 the mouse moves: the full dock is back, same box', full() && R(dock).width === r0.width && R(dock).height === r0.height);
           settings(true);
-          ck('11 settings open: full dock', !mini() && vis(setBtn));
+          ck('11 settings open: full dock', full());
         } catch (e) { fails.push('threw (11a): ' + e.message); return done(); }
         setTimeout(function () { try {
-          ck('11 ...and it stays up while settings are open', !gone() && !mini() && vis(setBtn));
+          ck('11 ...and it stays up while settings are open', full());
           settings(false);
           document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-          ck('11 settings closed: back to the small pill', mini() && !gone());
+          ck('11 settings closed: still shown', full());
           if (T.state.open) btn.click();                                     // chat closed: a message counts as unread
           T.state.dockAwake = false; dock.classList.add('wp-dock--gone');   // as if hidden
           T.addMessage({ id: 'x11', user: 'dan', nick: 'Dan', text: 'hi', ts: Date.now() });
-          ck('11 a message wakes it (small pill, badge on)', !T.state.open && T.state.unread > 0 && mini() && !gone(), [T.state.open, T.state.unread, dock.className].join());
+          ck('11 a message wakes it (badge on)', !T.state.open && T.state.unread > 0 && full(), [T.state.open, T.state.unread, dock.className].join());
           // Settings > Hide these controls
           var hide = function (v) { settings(true); $('[data-wp="setdockhide"] [data-mode="' + v + '"]').click(); settings(false); };
           hide('0');
-          ck('11 "Never": the full dock, stored', !mini() && !gone() && vis(setBtn) && pref('wp_dock_hide') === '0');
+          ck('11 "Never": the full dock, stored', full() && pref('wp_dock_hide') === '0');
           dock.dispatchEvent(new MouseEvent('mouseleave'));
-          ck('11 "Never": off hover it stays full', !mini() && !gone());
+          ck('11 "Never": off hover it stays full', full());
         } catch (e) { fails.push('threw (11b): ' + e.message); return done(); }
         setTimeout(function () { try {
-          ck('11 "Never": still full after the mouse stops', !mini() && !gone());
+          ck('11 "Never": still full after the mouse stops', full());
           hide('10');
-          ck('11 "After 10 s": back to the small pill off hover', mini() && !gone() && pref('wp_dock_hide') === '10');
+          ck('11 "After 10 s": stored, shown until then', full() && pref('wp_dock_hide') === '10');
         } catch (e) { fails.push('threw (11c): ' + e.message); }
         done();
         }, 3500);

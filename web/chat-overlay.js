@@ -507,7 +507,7 @@
   // edge) of the area over the movie (x0 = where it starts, past a left column), so a box
   // keeps its corner through window resizes, fullscreen and the column moving sides.
   var FLOAT_MARGIN = 8;
-  var DOCK_GROW_GUARD_MS = 600;   // clicks the freshly grown dock ignores (renderDockLook)
+  var DOCK_SHOW_GUARD_MS = 600;   // clicks the dock ignores right after reappearing (renderDockLook)
   function floatPlace(fx, fy, w, h, vw, vh, x0) {
     var M = FLOAT_MARGIN, cl = function (v) { return Math.min(1, Math.max(0, +v || 0)); };
     return { left: Math.round((x0 || 0) + M + cl(fx) * Math.max(0, vw - w - 2 * M)),
@@ -2133,20 +2133,20 @@
     var d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
     var v = floatView(), pos = savedPos('wp_dock_pos') || savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
-    // Measure at the left edge: a fixed box shrinks to the room right of it, so measured where the
-    // small pill sat near the right edge, the full dock wrapped into rows and was placed that way.
+    // Measure at the left edge: a fixed box shrinks to the room right of it, so measured where it
+    // sat near the right edge, the dock wrapped into rows and was placed that way.
     d.style.left = '0px';
     var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px'; d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
   }
-  // The dock keeps out of the movie: gone dockIdleMs() after the mouse stops, back as a small
-  // pill (the chat icon alone) when it moves or a message arrives, the full dock on hover.
+  // The dock keeps out of the movie: gone dockIdleMs() after the mouse stops, back when it moves or
+  // a message arrives. One size whenever it shows (no small pill that grows on hover: at the right
+  // and bottom edges the growth had to go left/up and pulled the pill out from under the mouse).
   // The delay (or never) is the viewer's pick in Settings > Hide these controls.
-  // Held full while it's in use (settings / Call menu open, keyboard focus in it, dragging, or the
-  // browser wants a click to enable call audio). placeDock places by fraction, so the small
-  // pill always sits inside the full dock's box: expanding never pulls it from under the mouse.
-  // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = always the full dock
+  // Held up while it's in use (hovered, settings / Call menu open, keyboard focus in it, dragging,
+  // or the browser wants a click to enable call audio).
+  // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = never
   function dockIdleMs() { var v = prefGet('wp_dock_hide', '3'); return v === '0' ? 0 : v === '10' ? 10000 : 3000; }
   function dockBusy() {
     var d = state.dock, s = state.setPanel, m = d && d.querySelector('[data-wp="callmenu"]');
@@ -2159,24 +2159,13 @@
   function renderDockLook() {
     var d = state.dock;
     if (!d) return;
-    var look = !dockIdleMs() || dockBusy() || state.dockHover || state.dockTouchFull ? 'full' : state.dockAwake ? 'mini' : 'gone';
-    if (look !== 'gone' && !state.dockAwake) wakeDock();     // busy: count down again once it's done
-    var pill = d.querySelector('.wp-btn'), grow = look === 'full' && d.classList.contains('wp-dock--mini') && state.dockHover;
-    var pillX = grow && pill ? pill.getBoundingClientRect().left : null;
-    d.classList.toggle('wp-dock--mini', look !== 'full');   // fades out as the small pill, never the full one
-    d.classList.toggle('wp-dock--gone', look === 'gone');
-    if (grow) {
-      // Hovering the small pill opened the full dock. Keep the pill (its first button) where it
-      // was, under the mouse: placed by fraction, the full dock grew sideways and put whatever sat
-      // there (Leave, at ~3/4 of the width) under the pointer, so the click aimed at the pill or
-      // at the page under it left the call. Near an edge it can't stay put, so for a moment only
-      // the pill itself takes a click.
-      placeDock();
-      var v = floatView(), M = FLOAT_MARGIN, left = parseFloat(d.style.left) + pillX - pill.getBoundingClientRect().left;
-      d.style.left = Math.round(Math.max(v.x0 + M, Math.min(v.x0 + v.w - d.offsetWidth - M, left))) + 'px';
-      state.dockGrewAt = Date.now();
-      placeSettings();
-    } else if (d.offsetWidth !== state.dockW || look !== 'full') { placeDock(); placeSettings(); }
+    var shown = !dockIdleMs() || dockBusy() || state.dockHover || state.dockAwake;
+    if (shown && !state.dockAwake) wakeDock();     // busy: count down again once it's done
+    // Reappearing under a still-moving mouse: the click aimed at the Jellyfin page beneath it
+    // must not land on Leave, so for a moment only the chat button takes a click.
+    if (shown && d.classList.contains('wp-dock--gone')) state.dockShownAt = Date.now();
+    d.classList.toggle('wp-dock--gone', !shown);
+    if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
   }
   function wakeDock() {
     var now = Date.now();
@@ -2186,7 +2175,7 @@
     state.dockIdleTimer = null;
     if (dockIdleMs()) state.dockIdleTimer = setTimeout(function () {
       state.dockIdleTimer = null;
-      state.dockAwake = state.dockTouchFull = false;
+      state.dockAwake = false;
       renderDockLook();
     }, dockIdleMs());
     if (!state.dockAwake) { state.dockAwake = true; renderDockLook(); }
@@ -2195,18 +2184,10 @@
     d.addEventListener('mouseenter', function () { state.dockHover = true; renderDockLook(); });
     d.addEventListener('mouseleave', function () { state.dockHover = false; wakeDock(); renderDockLook(); });
     d.addEventListener('focusout', function () { setTimeout(renderDockLook, 0); });
-    // no hover on touch: the first tap on the small pill opens the full dock, nothing else
-    d.addEventListener('pointerdown', function (e) {
-      if ((e.pointerType !== 'touch' && e.pointerType !== 'pen') || !d.classList.contains('wp-dock--mini')) return;
-      e.preventDefault(); e.stopPropagation();
-      state.dockTouchFull = state.dockEatClick = true;
-      wakeDock(); renderDockLook();
-    }, true);
     d.addEventListener('click', function (e) {
-      if (state.dockEatClick) { state.dockEatClick = false; e.preventDefault(); e.stopPropagation(); return; }
-      // just grown under a mouse (renderDockLook): anything but the pill waits until it can be seen
+      // just reappeared (renderDockLook): anything but the chat button waits until it can be seen
       // (mouse clicks only: detail 0 = keyboard or script, which aim at a control they can see)
-      if (e.detail > 0 && Date.now() - (state.dockGrewAt || 0) < DOCK_GROW_GUARD_MS && !(e.target.closest && e.target.closest('.wp-btn'))) {
+      if (e.detail > 0 && Date.now() - (state.dockShownAt || 0) < DOCK_SHOW_GUARD_MS && !(e.target.closest && e.target.closest('.wp-btn'))) {
         e.preventDefault(); e.stopPropagation();
       }
     }, true);
@@ -3087,7 +3068,7 @@
   // A Leave click, described for the call telemetry: a real mouse (trusted, detail > 0, where),
   // or a script/keyboard (detail 0) -- then the stack names who clicked it.
   function leaveWhy(e) {
-    var d = state.dock, look = d ? (d.classList.contains('wp-dock--gone') ? 'gone' : d.classList.contains('wp-dock--mini') ? 'mini' : 'full') : '-';
+    var d = state.dock, look = d ? (d.classList.contains('wp-dock--gone') ? 'gone' : 'shown') : '-';
     var st = '';
     try {
       st = String(new Error().stack || '').split('\n').slice(2, 6).map(function (l) {
@@ -3095,7 +3076,7 @@
       }).join(' < ');
     } catch (x) {}
     return 'button t=' + (e && e.isTrusted ? 1 : 0) + ' d=' + (e ? e.detail : '-') + ' xy=' + (e ? Math.round(e.clientX) + ',' + Math.round(e.clientY) : '-') +
-      ' dock=' + look + ' grew=' + (state.dockGrewAt ? Date.now() - state.dockGrewAt : '-') + ' | ' + st;
+      ' dock=' + look + ' shown=' + (state.dockShownAt ? Date.now() - state.dockShownAt : '-') + ' | ' + st;
   }
 
   // ---- WS lifecycle ----
