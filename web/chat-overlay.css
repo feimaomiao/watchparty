@@ -749,3 +749,88 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   color: var(--wp-text); background: transparent; border: 0; white-space: nowrap;
 }
 .wp-callmenu button:hover, .wp-callmenu button:focus-visible { background: rgba(255, 255, 255, .08); outline: none; }
+
+/* ---- over the movie: stickers + message pop-ups (chat-overlay.js "over the movie") ----
+   One layer fitted to the picture, under every box of ours, above the player. */
+.wp-fx {
+  position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482990;
+  pointer-events: none; overflow: hidden; font-family: var(--wp-sans);
+}
+.wp-stickers { position: absolute; inset: 0; }
+.wp-stk {
+  position: absolute; display: flex; align-items: center; justify-content: center;
+  line-height: 1; opacity: 1; transition-property: opacity, transform; transition-timing-function: ease-in;
+  animation: wp-stk-in 150ms ease-out;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .55));
+}
+.wp-stk--mine { pointer-events: auto; cursor: pointer; }
+.wp-stk--fade { opacity: 0; }
+.wp-stk-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.wp-stk-glyph { font-size: inherit; line-height: 1; }
+.wp-stk-who {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 3px #000;
+  animation: wp-stk-who 2.6s forwards;
+}
+@keyframes wp-stk-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes wp-stk-who { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+
+.wp-stk-ghost {
+  position: fixed; z-index: 2147483004; pointer-events: none; display: flex;
+  align-items: center; justify-content: center; line-height: 1; opacity: .85;
+  outline: 1px dashed rgba(255, 255, 255, .6); outline-offset: 2px; border-radius: 4px;
+}
+.wp-stk-ghost--over { outline-color: var(--wp-accent); }
+.wp-stk-ghost--cool { opacity: .35; filter: grayscale(1); }
+.wp-stk-cost {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px;
+  font: 600 11px var(--wp-sans); color: #fff; white-space: nowrap; padding: 2px 6px;
+  border-radius: 4px; background: rgba(0, 0, 0, .72);
+}
+.wp-stk-ghost--over .wp-stk-cost { color: var(--wp-accent); }
+.wp-stk-note {
+  position: fixed; z-index: 2147483004; pointer-events: none; padding: 6px 10px; border-radius: 6px;
+  background: rgba(0, 0, 0, .8); color: #fff; font: 600 12px var(--wp-sans);
+  animation: wp-stk-who 2.2s forwards;
+}
+.wp-stktray {
+  position: fixed; left: 0; top: 0; z-index: 2147483003; width: 300px; height: 300px;
+  box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text); font: 12px var(--wp-sans);
+}
+.wp-stktray .wp-emote-pick { touch-action: none; cursor: grab; }
+.wp-stk-hint { color: var(--wp-dim); font-size: 11px; }
+.wp-dk-stk.wp-stk-cool { position: relative; opacity: .55; }
+.wp-dk-stk.wp-stk-cool::after {
+  content: attr(data-cool); position: absolute; right: -2px; bottom: -2px; min-width: 14px;
+  font: 700 10px/14px var(--wp-sans); color: var(--wp-on-accent); background: var(--wp-accent);
+  border-radius: 7px; text-align: center;
+}
+
+/* Message pop-ups: Jellyfin's .toast look, bottom-left of the picture. */
+.wp-toasts {
+  position: absolute; left: 16px; bottom: 16px; width: min(32%, 420px); min-width: 220px;
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+}
+.wp-toast {
+  box-sizing: border-box; max-width: 100%; padding: 8px 12px; border-radius: 4px;
+  background: rgba(0, 0, 0, .72); color: #fff; font-size: 14px; line-height: 1.35;
+  box-shadow: 0 .0725em .29em 0 rgba(0, 0, 0, .37); border-left: 3px solid transparent;
+  animation: wp-toast-in 220ms ease-out; transition: opacity 300ms, transform 300ms;
+}
+.wp-toast--mention { border-left-color: var(--wp-accent); }
+.wp-toast--out { opacity: 0; transform: translateX(-12px); }
+.wp-toast-re { font-size: 11px; opacity: .7; margin-bottom: 2px; }
+.wp-toast-body {
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.wp-toast-who { font-weight: 700; }
+.wp-toast .wp-emote { height: 1.6em; width: auto; max-width: 4.8em; vertical-align: middle; }
+.wp-toast .wp-emoji { font-size: 1.2em; }
+@keyframes wp-toast-in { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wp-stk, .wp-toast { animation: none; }
+  .wp-toast--out { transform: none; }
+}

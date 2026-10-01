@@ -639,3 +639,39 @@ const tv = themeVars([purple, purple], [[17, 14, 30]], base);
 assert.strictEqual(tv['--wp-accent-rgb'], '133, 100, 255');
 assert.strictEqual(tv['--wp-base-rgb'], '17, 14, 30');
 assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] === '#fff');
+
+// ---- stickers + message pop-ups (spec 2026-09-30) ----
+{
+  const { snapScale, stickerCost, contentRect, stickerBox, stickerFrac,
+          toastDurationMs, toastShouldShow } = require('./chat-overlay.js');
+  assert.strictEqual(snapScale(1.13), 1.25);
+  assert.strictEqual(snapScale(0.1), 0.5);
+  assert.strictEqual(snapScale(7), 2);
+  assert.strictEqual(snapScale('x'), 1);
+  assert.strictEqual(stickerCost(2), 4);
+  assert.strictEqual(stickerCost(0.5), 0.25);
+  // 16:9 picture letterboxed in a 16:10 box
+  assert.deepStrictEqual(contentRect({ left: 0, top: 0, width: 1920, height: 1200 }, 1920, 1080),
+                         { left: 0, top: 60, width: 1920, height: 1080 });
+  // not loaded yet: the box itself
+  assert.deepStrictEqual(contentRect({ left: 5, top: 6, width: 100, height: 50 }, 0, 0),
+                         { left: 5, top: 6, width: 100, height: 50 });
+  const pic = { left: 100, top: 50, width: 1000, height: 500 };
+  let b = stickerBox(pic, 0.5, 0.5, 1);
+  assert.deepStrictEqual(b, { left: 575, top: 275, size: 50 });
+  b = stickerBox(pic, 1, 1, 2);                      // corner: kept inside
+  assert.deepStrictEqual(b, { left: 1000, top: 450, size: 100 });
+  b = stickerBox(pic, 0, 0, 1);
+  assert.deepStrictEqual(b, { left: 100, top: 50, size: 50 });
+  assert.deepStrictEqual(stickerFrac(pic, 600, 300), { x: 0.5, y: 0.5 });
+  assert.strictEqual(stickerFrac(pic, 50, 300), null);   // left of the picture
+  assert.strictEqual(stickerFrac(null, 1, 1), null);
+  assert.strictEqual(toastDurationMs(''), 4000);
+  assert.strictEqual(toastDurationMs('x'.repeat(50)), 6000);
+  assert.strictEqual(toastDurationMs('x'.repeat(500)), 9000);
+  const m = { user: 'Bob', text: 'hi' };
+  assert.strictEqual(toastShouldShow(m, 'Alice', false), true);
+  assert.strictEqual(toastShouldShow(m, 'Bob', false), false);     // own
+  assert.strictEqual(toastShouldShow(m, 'Alice', true), false);    // history replay
+  assert.strictEqual(toastShouldShow({ user: 'Bob', text: '  ' }, 'Alice', false), false);
+}

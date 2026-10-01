@@ -620,6 +620,45 @@
     return vars;
   }
 
+  // ---- stickers + message pop-ups over the movie (pure parts) ----
+  // Mirrors the server's numbers (watchparty_server.py STICKER_*): the server decides, these
+  // only drive the drag preview.
+  var STICKER_BUDGET = 5, STICKER_S_MIN = 0.5, STICKER_S_MAX = 2, STICKER_S_STEP = 0.25;
+  var STICKER_BASE = 0.10;       // a 1x sticker is this fraction of the picture's height
+  function snapScale(s) {
+    var v = Number(s);
+    if (!isFinite(v)) return 1;
+    v = Math.round(v / STICKER_S_STEP) * STICKER_S_STEP;
+    return Math.min(STICKER_S_MAX, Math.max(STICKER_S_MIN, v));
+  }
+  function stickerCost(s) { return s * s; }
+  // The picture inside a <video> box (object-fit: contain letterboxes it), so a sticker sits
+  // on the same spot of the PICTURE on every screen shape. vw/vh 0 (not loaded) = the box.
+  function contentRect(r, vw, vh) {
+    if (!(vw > 0 && vh > 0 && r.width > 0 && r.height > 0)) return { left: r.left, top: r.top, width: r.width, height: r.height };
+    var k = Math.min(r.width / vw, r.height / vh), w = vw * k, h = vh * k;
+    return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+  }
+  // Sticker centre (x, y in 0..1 of the picture) and scale -> its square box, kept inside.
+  function stickerBox(rect, x, y, s) {
+    var size = Math.max(8, rect.height * STICKER_BASE * s);
+    var left = rect.left + x * rect.width - size / 2, top = rect.top + y * rect.height - size / 2;
+    left = Math.min(rect.left + rect.width - size, Math.max(rect.left, left));
+    top = Math.min(rect.top + rect.height - size, Math.max(rect.top, top));
+    return { left: left, top: top, size: size };
+  }
+  // A drop point (viewport px) -> {x, y} in 0..1 of the picture, or null when outside it.
+  function stickerFrac(rect, cx, cy) {
+    if (!rect || !(rect.width > 0 && rect.height > 0)) return null;
+    var x = (cx - rect.left) / rect.width, y = (cy - rect.top) / rect.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+  }
+  function toastDurationMs(text) { return Math.min(9000, 4000 + 40 * String(text || '').length); }
+  function toastShouldShow(m, me, replay) {
+    return !replay && !!m && !!m.user && m.user !== me && !!String(m.text || '').trim();
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
@@ -642,7 +681,10 @@
                        parseColor: parseColor, validColor: validColor,
                        replyExcerpt: replyExcerpt,
                        formatEpisode: formatEpisode, typingLabel: typingLabel,
-                       isDashboardRoute: isDashboardRoute };
+                       isDashboardRoute: isDashboardRoute,
+                       snapScale: snapScale, stickerCost: stickerCost, contentRect: contentRect,
+                       stickerBox: stickerBox, stickerFrac: stickerFrac,
+                       toastDurationMs: toastDurationMs, toastShouldShow: toastShouldShow };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -687,7 +729,8 @@
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
                 lastMsgMeta: null, dividerShown: false, replyTo: null,
-                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null };
+                typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null,
+                stickers: {}, fx: null, tray: null, stkDrag: null };
 
   function api() { return window.ApiClient; }
 
@@ -1598,6 +1641,7 @@
     }
     if (!chatVisible()) { state.unread++; renderBadge(); if (!replay) wakeDock(); }
     else wakeChat(true);
+    maybeToast(m, replay);
   }
 
   // live=false dims the status dot, so "reconnecting…" doesn't sit behind a green light.
@@ -2096,6 +2140,7 @@
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
+      '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false">😀</button>' +
       '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
       '<span class="wp-call-chips" data-wp="callchips"></span>' +
       '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Enable call audio</button>' +
@@ -2153,6 +2198,8 @@
     // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
     var f = d && d.contains(document.activeElement) && document.activeElement;
     try { f = f && f.matches(':focus-visible'); } catch (e) {}
+    var t = state.tray;
+    if (state.stkDrag || (t && t.style.display !== 'none')) return true;
     return !!(d && (d.classList.contains('wp-box--drag') || f ||
       (s && s.style.display !== 'none') || (m && !m.hidden) || (state.callSnap && state.callSnap.audioBlocked)));
   }
@@ -2201,6 +2248,404 @@
     wakeDock();
   }
 
+  // ---- over the movie: stickers (drag an emote onto the picture) + message pop-ups ----
+  // One layer fitted to the PICTURE (contentRect of the movie <video>), under all our boxes.
+  // The server owns the sticker board (watchparty_server.py plan_sticker): budget, eviction,
+  // cooldown; this side only draws it and previews a drop.
+  function fxPref(k) { return prefGet(k, '1') !== '0'; }
+  function ensureFx() {
+    if (state.fx && document.body.contains(state.fx)) return state.fx;
+    var f = document.createElement('div');
+    f.className = 'wp-fx';
+    f.setAttribute('aria-hidden', 'true');
+    f.innerHTML = '<div class="wp-stickers"></div><div class="wp-toasts"></div>';
+    document.body.appendChild(f);
+    state.fx = f;
+    return f;
+  }
+  function pictureRect() {
+    var v = movieVideo();
+    if (!v) return null;
+    var r = v.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return null;
+    return contentRect(r, v.videoWidth, v.videoHeight);
+  }
+  function fxBusy() {
+    return !!(state.stickers && Object.keys(state.stickers).length) ||
+           !!(state.fx && state.fx.querySelector('.wp-toast'));
+  }
+  // Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
+  // 500 ms while anything is showing (the player moves/resizes the video on its own).
+  function placeFx() {
+    var f = state.fx;
+    if (!f) return;
+    var r = pictureRect();
+    if (!r) { f.style.display = 'none'; return; }
+    f.style.display = '';
+    f.style.left = r.left + 'px'; f.style.top = r.top + 'px';
+    f.style.width = r.width + 'px'; f.style.height = r.height + 'px';
+    var local = { left: 0, top: 0, width: r.width, height: r.height };
+    Object.keys(state.stickers || {}).forEach(function (id) {
+      var st = state.stickers[id], b = stickerBox(local, st.x, st.y, st.s);
+      st.el.style.left = b.left + 'px'; st.el.style.top = b.top + 'px';
+      st.el.style.width = st.el.style.height = b.size + 'px';
+      st.el.style.fontSize = (b.size * 0.8) + 'px';
+    });
+    placeToasts(r);
+  }
+  function fxLoop() {
+    if (state.fxTimer) return;
+    state.fxTimer = setInterval(function () {
+      if (!fxBusy()) { clearInterval(state.fxTimer); state.fxTimer = null; return; }
+      placeFx();
+    }, 500);
+  }
+  // An emote name (7TV) or a glyph -> the element that draws it.
+  function stickerFace(e) {
+    var m = state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, e) && state.emoteMap[e];
+    if (m) { var img = mkEmoteImg({ name: e, url: m.url, srcset: m.srcset }); img.className = 'wp-stk-img'; img.alt = ''; return img; }
+    var sp = document.createElement('span');
+    sp.className = 'wp-stk-glyph';
+    sp.textContent = e;                // textContent — XSS-safe
+    return sp;
+  }
+  function addSticker(m) {
+    if (!m || !m.id) return;
+    (m.evicted || []).forEach(function (id) { removeSticker(id, true); });
+    var mine = !!(state.user && m.user === state.user);
+    if (!mine && !fxPref('wp_fx_stickers')) return;
+    if (state.stickers[m.id]) removeSticker(m.id, true);
+    var f = ensureFx(), el = document.createElement('div');
+    el.className = 'wp-stk' + (mine ? ' wp-stk--mine' : '');
+    el.appendChild(stickerFace(m.e));
+    var who = document.createElement('span');
+    who.className = 'wp-stk-who';
+    who.textContent = displayName(m.nick, m.user);
+    who.style.color = validColor(m.color) || colorForUser(m.user);
+    el.appendChild(who);
+    if (mine) {
+      el.title = 'Click to remove';
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify({ type: 'unsticker', id: m.id }));
+      });
+    }
+    var ttl = Math.max(0, Number(m.ttl_ms) || 0), FADE = 4000;
+    var st = { x: Number(m.x) || 0, y: Number(m.y) || 0, s: snapScale(m.s), el: el, user: m.user,
+               cost: stickerCost(snapScale(m.s)), timers: [] };
+    state.stickers[m.id] = st;
+    f.querySelector('.wp-stickers').appendChild(el);
+    st.timers.push(setTimeout(function () {
+      el.style.transitionDuration = Math.min(FADE, ttl) + 'ms';
+      el.classList.add('wp-stk--fade');
+    }, Math.max(0, ttl - FADE)));
+    st.timers.push(setTimeout(function () { removeSticker(m.id, false); }, ttl));
+    if (mine && !m.replayed) noteOwnDrop();
+    placeFx(); fxLoop();
+  }
+  function removeSticker(id, quick) {
+    var st = state.stickers && state.stickers[id];
+    if (!st) return;
+    delete state.stickers[id];
+    st.timers.forEach(clearTimeout);
+    if (!quick) { if (st.el.parentNode) st.el.parentNode.removeChild(st.el); return; }
+    st.el.style.transitionDuration = '300ms';
+    st.el.classList.add('wp-stk--fade');
+    setTimeout(function () { if (st.el.parentNode) st.el.parentNode.removeChild(st.el); }, 320);
+  }
+  function clearStickers() {
+    Object.keys(state.stickers || {}).forEach(function (id) { removeSticker(id, false); });
+    state.stickers = {};
+  }
+  function stickersUsed() {
+    var u = 0;
+    Object.keys(state.stickers || {}).forEach(function (id) { u += state.stickers[id].cost; });
+    return u;
+  }
+
+  // Message pop-ups: Jellyfin's toast look, bottom-LEFT (Jellyfin's subtitles are bottom-centre),
+  // lifted over the player controls and over any subtitle line that reaches them.
+  function maybeToast(m, replay) {
+    if (!fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
+    var f = ensureFx(), box = f.querySelector('.wp-toasts');
+    var t = document.createElement('div');
+    var names = myNames();
+    var mention = !!((m.replyTo && state.user && m.replyTo.user === state.user) || mentionsMe(m.text, names));
+    t.className = 'wp-toast' + (mention ? ' wp-toast--mention' : '');
+    if (m.replyTo) {
+      var q = document.createElement('div');
+      q.className = 'wp-toast-re';
+      q.textContent = '↩ ' + displayName(m.replyTo.nick, m.replyTo.user);
+      t.appendChild(q);
+    }
+    var body = document.createElement('div');
+    body.className = 'wp-toast-body';
+    var who = document.createElement('span');
+    who.className = 'wp-toast-who';
+    who.textContent = displayName(m.nick, m.user);
+    who.style.color = validColor(m.color) || colorForUser(m.user);
+    body.appendChild(who);
+    body.appendChild(document.createTextNode(': '));
+    appendTokens(body, tokenizeEmotes(m.text, state.emoteMap), names);
+    t.appendChild(body);
+    box.appendChild(t);
+    var all = box.querySelectorAll('.wp-toast:not(.wp-toast--out)');
+    for (var i = 0; i < all.length - 3; i++) dropToast(all[i]);
+    setTimeout(function () { dropToast(t); }, toastDurationMs(m.text));
+    placeFx(); fxLoop();
+  }
+  function dropToast(t) {
+    if (!t || t.classList.contains('wp-toast--out')) return;
+    t.classList.add('wp-toast--out');
+    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 320);
+  }
+  function shown(el) {
+    if (!el) return false;
+    var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05 && r.height > 0;
+  }
+  function placeToasts(pic) {
+    var box = state.fx && state.fx.querySelector('.wp-toasts');
+    if (!box || !box.firstChild) return;
+    var bottom = 16, picBottom = pic.top + pic.height;
+    var tb = box.getBoundingClientRect();
+    var osd = document.querySelector('.videoOsdBottom');
+    if (osd && !osd.classList.contains('hide') && !osd.classList.contains('videoOsdBottom-hidden') && shown(osd)) {
+      bottom = Math.max(bottom, picBottom - osd.getBoundingClientRect().top + 8);
+    }
+    var subs = document.querySelectorAll('.videoSubtitlesInner');
+    for (var i = 0; i < subs.length; i++) {
+      var sr = subs[i].getBoundingClientRect();
+      if (!String(subs[i].textContent || '').trim() || !shown(subs[i])) continue;
+      if (sr.left < tb.right && sr.right > tb.left) bottom = Math.max(bottom, picBottom - sr.top + 8);
+    }
+    box.style.bottom = Math.min(bottom, pic.height * 0.7) + 'px';
+  }
+
+  // ---- the sticker tray (😀 in the dock) and drag-and-drop ----
+  function ensureTray() {
+    if (state.tray && document.body.contains(state.tray)) return state.tray;
+    var t = document.createElement('div');
+    t.className = 'wp-stktray';
+    t.style.display = 'none';
+    t.innerHTML = '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search emotes" aria-label="Search emotes">' +
+      '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
+      '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
+    contain(t, '[data-wp="stkscroll"]');
+    t.querySelector('[data-wp="stksearch"]').addEventListener('input', function (e) { renderTray(e.target.value); });
+    t.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleTray(false); });
+    document.body.appendChild(t);
+    state.tray = t;
+    if (!state.trayOutside) {
+      state.trayOutside = true;
+      document.addEventListener('mousedown', function (e) {
+        var tr = state.tray, b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
+        if (tr && tr.style.display !== 'none' && !state.stkDrag && !tr.contains(e.target) && !(b && b.contains(e.target))) toggleTray(false);
+      });
+    }
+    return t;
+  }
+  function toggleTray(force) {
+    var t = ensureTray(), open = typeof force === 'boolean' ? force : t.style.display === 'none';
+    t.style.display = open ? '' : 'none';
+    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
+    if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.classList.toggle('wp-cb--on', open); }
+    if (open) {
+      toggleSettings(false); toggleCallMenu(false);
+      var q = t.querySelector('[data-wp="stksearch"]'); q.value = '';
+      renderTray(''); placeTray(); q.focus();
+    }
+    renderDockLook();
+  }
+  function placeTray() {
+    var s = state.tray, d = state.dock;
+    if (!s || !d || s.style.display === 'none') return;
+    var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, G = 8, vw = window.innerWidth, vh = window.innerHeight;
+    var w = s.offsetWidth, h = s.offsetHeight, left, top;
+    var above = r.top - G - M >= h, below = vh - r.bottom - G - M >= h;
+    if (above || below) {
+      left = Math.min(vw - w - M, Math.max(M, r.right - w));
+      top = above && (r.top > vh / 2 || !below) ? r.top - h - G : r.bottom + G;
+    } else {
+      left = r.left + r.width / 2 > vw / 2 ? r.left - w - G : r.right + G;
+      left = Math.min(vw - w - M, Math.max(M, left));
+      top = Math.min(vh - h - M, Math.max(M, r.bottom - h));
+    }
+    s.style.left = left + 'px'; s.style.top = top + 'px';
+  }
+  // Tray items: {name: what goes on the wire, url/srcset for 7TV, char for a glyph, title}.
+  function trayItems(q) {
+    var out = [], seen = {}, add = function (sec, it) { if (seen[it.name]) return; seen[it.name] = 1; sec.items.push(it); };
+    var map = state.emoteMap || {};
+    var mk7 = function (n) { return { name: n, url: map[n].url, srcset: map[n].srcset, title: n }; };
+    if (!q) {
+      var rec = { head: 'Recent', items: [] };
+      state.recentEmotes.forEach(function (n) {
+        if (Object.prototype.hasOwnProperty.call(map, n)) add(rec, mk7(n));
+        else if (state.reactionSet.indexOf(n) !== -1) add(rec, { name: n, char: n, title: n });
+      });
+      if (rec.items.length) out.push(rec);
+      var rs = { head: 'Reactions', items: [] };
+      state.reactionSet.forEach(function (c) { add(rs, { name: c, char: c, title: c }); });
+      if (rs.items.length) out.push(rs);
+    }
+    var ic = { head: 'Emoticons', items: [] };
+    emoticonList(q || '', 0).forEach(function (e) { add(ic, { name: e.char, char: e.char, title: e.name + ' · ' + e.label }); });
+    if (ic.items.length) out.push(ic);
+    var all = { head: q ? '' : 'All emotes', items: [] };
+    filterEmotes(map, q || '').forEach(function (e) { add(all, { name: e.name, url: e.url, srcset: e.srcset, title: e.name }); });
+    if (all.items.length) out.push(all);
+    return out;
+  }
+  function renderTray(q) {
+    var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
+    if (!sc) return;
+    sc.innerHTML = '';
+    var secs = trayItems(String(q || ''));
+    if (!secs.length) {
+      var e = document.createElement('div'); e.className = 'wp-emote-empty';
+      e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
+      sc.appendChild(e); return;
+    }
+    secs.forEach(function (sec) {
+      if (sec.head) sc.appendChild(mkEmoteHead(sec.head));
+      var grid = document.createElement('div');
+      grid.className = 'wp-emote-grid';
+      sec.items.forEach(function (it) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'wp-emote-pick'; b.title = it.title;
+        if (it.url) {
+          var img = document.createElement('img');
+          img.className = 'wp-emote'; img.src = it.url; img.alt = it.name; img.loading = 'lazy';
+          if (it.srcset) img.srcset = it.srcset;
+          img.draggable = false;
+          b.appendChild(img);
+        } else {
+          var sp = document.createElement('span'); sp.className = 'wp-emoji'; sp.textContent = it.char;
+          b.appendChild(sp);
+        }
+        b.addEventListener('pointerdown', function (ev) { startStickDrag(ev, it.name, b); });
+        b.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); dropSticker(it.name, 0.5, 0.5, 1, null); }
+        });
+        grid.appendChild(b);
+      });
+      sc.appendChild(grid);
+    });
+  }
+  // Cooldown as the server will judge it: 3 drops in 10 s, then 10 s off (a refusal from the
+  // server sets the real end; this just greys the preview early).
+  function noteOwnDrop() {
+    var now = Date.now();
+    state.stkDrops = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
+    state.stkDrops.push(now);
+  }
+  function coolLeftMs() {
+    var now = Date.now(), until = state.stkCoolUntil || 0;
+    var d = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
+    if (d.length >= 3) until = Math.max(until, d[0] + 10000);
+    return Math.max(0, until - now);
+  }
+  function renderCoolBtn() {
+    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
+    if (!b) return;
+    var left = Math.ceil((state.stkCoolUntil || 0) - Date.now());
+    b.classList.toggle('wp-stk-cool', left > 0);
+    b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
+    if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
+  }
+  function startStickDrag(e, name, btn) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    var x0 = e.clientX, y0 = e.clientY, ghost = null, scale = 1;
+    var drag = state.stkDrag = { name: name, scale: 1 };
+    function size() { var r = pictureRect(); return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale); }
+    function paint(cx, cy) {
+      var sz = size(), cost = stickerCost(scale), used = stickersUsed();
+      ghost.style.width = ghost.style.height = sz + 'px';
+      ghost.style.fontSize = (sz * 0.8) + 'px';
+      ghost.style.left = (cx - sz / 2) + 'px'; ghost.style.top = (cy - sz / 2) + 'px';
+      var cool = coolLeftMs(), over = used + cost > STICKER_BUDGET + 1e-9;
+      ghost.classList.toggle('wp-stk-ghost--cool', cool > 0);
+      ghost.classList.toggle('wp-stk-ghost--over', !cool && over);
+      ghost.querySelector('.wp-stk-cost').textContent = cool > 0 ? 'wait ' + Math.ceil(cool / 1000) + ' s'
+        : (scale + '× · ' + (Math.round(Math.min(used + cost, 99) * 100) / 100) + '/' + STICKER_BUDGET + (over ? ' · bumps oldest' : ''));
+      drag.cx = cx; drag.cy = cy;
+    }
+    function move(ev) {
+      if (!ghost) {
+        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
+        ghost = document.createElement('div');
+        ghost.className = 'wp-stk-ghost';
+        ghost.appendChild(stickerFace(name));
+        var c = document.createElement('span'); c.className = 'wp-stk-cost'; ghost.appendChild(c);
+        document.body.appendChild(ghost);
+      }
+      paint(ev.clientX, ev.clientY);
+    }
+    function wheel(ev) {
+      if (!ghost) return;
+      ev.preventDefault(); ev.stopPropagation();
+      scale = snapScale(scale + (ev.deltaY < 0 ? STICKER_S_STEP : -STICKER_S_STEP));
+      drag.scale = scale; paint(drag.cx, drag.cy);
+    }
+    function key(ev) {
+      if (!ghost) return;
+      if (ev.key === '+' || ev.key === '=' || ev.key === '-' || ev.key === '−') {
+        ev.preventDefault(); ev.stopPropagation();
+        scale = snapScale(scale + (ev.key === '-' || ev.key === '−' ? -STICKER_S_STEP : STICKER_S_STEP));
+        drag.scale = scale; paint(drag.cx, drag.cy);
+      } else if (ev.key === 'Escape') { ev.stopPropagation(); end(null); }
+    }
+    function end(ev) {
+      btn.removeEventListener('pointermove', move);
+      btn.removeEventListener('pointerup', end);
+      btn.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('wheel', wheel, true);
+      document.removeEventListener('keydown', key, true);
+      if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      state.stkDrag = null;
+      if (!ev) return;
+      if (!ghost) { dropSticker(name, 0.5, 0.5, 1, null); return; }    // a plain click: centre, 1x
+      var at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
+      if (at) dropSticker(name, at.x, at.y, scale, { x: ev.clientX, y: ev.clientY });
+    }
+    function cancel() { end(null); }
+    try { btn.setPointerCapture(e.pointerId); } catch (x) {}
+    btn.addEventListener('pointermove', move);
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', cancel);
+    document.addEventListener('wheel', wheel, { capture: true, passive: false });
+    document.addEventListener('keydown', key, true);
+    e.preventDefault();
+  }
+  function dropSticker(name, x, y, s, at) {
+    if (!pictureRect()) { stickNote('Nothing playing to stick it on', at); return; }
+    if (!(state.ws && state.ws.readyState === 1)) { stickNote('Not connected', at); return; }
+    if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, name)) noteRecent(name);
+    state.stkLastAt = at;
+    state.ws.send(JSON.stringify({ type: 'sticker', e: name, x: x, y: y, s: snapScale(s) }));
+  }
+  function stickNote(text, at) {
+    var n = document.createElement('div');
+    n.className = 'wp-stk-note';
+    n.textContent = text;
+    document.body.appendChild(n);
+    var r = pictureRect(), x = at ? at.x : (r ? r.left + r.width / 2 : window.innerWidth / 2),
+        y = at ? at.y : (r ? r.top + r.height / 2 : window.innerHeight / 2);
+    n.style.left = Math.max(8, Math.min(window.innerWidth - n.offsetWidth - 8, x - n.offsetWidth / 2)) + 'px';
+    n.style.top = Math.max(8, y - n.offsetHeight / 2) + 'px';
+    setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2200);
+  }
+  function onStickerNo(m) {
+    if (m.reason === 'cooldown') {
+      state.stkCoolUntil = Date.now() + (Number(m.retry_ms) || 0);
+      renderCoolBtn();
+      stickNote('Cooling down — ' + Math.ceil((Number(m.retry_ms) || 0) / 1000) + ' s', state.stkLastAt);
+    } else if (m.reason === 'full') stickNote('Screen full — try smaller', state.stkLastAt);
+    else stickNote('Can\'t stick that', state.stkLastAt);
+  }
+
   // ---- settings panel (⚙ in the dock): every setting in one place ----
   function ensureSettings() {
     if (state.setPanel && document.body.contains(state.setPanel)) return state.setPanel;
@@ -2214,6 +2659,9 @@
       '<button type="button" role="radio" data-mode="0" title="Always show the full controls">Never</button>' +
       '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
       '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
+      '<div class="wp-set-sec">Over the video</div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
       '<div class="wp-set-sec">Chat</div>' +
       '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
@@ -2306,7 +2754,7 @@
     var s = state.setPanel;
     if (!s) return;
     var open = typeof force === 'boolean' ? force : s.style.display === 'none';
-    if (open) toggleCallMenu(false);
+    if (open) { toggleCallMenu(false); if (state.tray) toggleTray(false); }
     s.style.display = open ? '' : 'none';
     if (open) { refreshDevices(); renderSettings(); placeSettings(); }
     else { stopMicTest(); stopMicMeter(); renderSettings(); }
@@ -2326,6 +2774,8 @@
       for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-checked', bs[i].getAttribute('data-mode') === cur ? 'true' : 'false');
     };
     seg('setdockhide', String(dockIdleMs() / 1000));
+    s.querySelector('[data-wp="setfxstk"]').checked = fxPref('wp_fx_stickers');
+    s.querySelector('[data-wp="setfxtoast"]').checked = fxPref('wp_fx_toasts');
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
     seg('setview', prefs.view);
@@ -2418,6 +2868,7 @@
   function wireDock() {
     var p = state.panel, C = function () { return window.__wpCall; };
     callEl(p, 'settings').addEventListener('click', function () { toggleSettings(); });
+    callEl(p, 'stickbtn').addEventListener('click', function () { toggleTray(); });
     // Call / Join opens the voice-or-video menu; picking one joins (inside that click, which
     // voice isolation's AudioContext needs)
     callEl(p, 'callbtn').addEventListener('click', function () { toggleCallMenu(); });
@@ -2453,6 +2904,16 @@
       prefSet('wp_dock_hide', b.getAttribute('data-mode'));
       state.dockWokeAt = 0;                            // restart the countdown with the new delay
       wakeDock(); renderDockLook(); renderSettings();
+    });
+    sp.querySelector('[data-wp="setfxstk"]').addEventListener('change', function (e) {
+      prefSet('wp_fx_stickers', e.target.checked ? '1' : '0');
+      if (!e.target.checked) Object.keys(state.stickers).forEach(function (id) {
+        if (state.stickers[id].user !== state.user) removeSticker(id, true);
+      });
+    });
+    sp.querySelector('[data-wp="setfxtoast"]').addEventListener('change', function (e) {
+      prefSet('wp_fx_toasts', e.target.checked ? '1' : '0');
+      if (!e.target.checked && state.fx) { var ts = state.fx.querySelectorAll('.wp-toast'); for (var i = 0; i < ts.length; i++) dropToast(ts[i]); }
     });
     sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-mode]');
@@ -3114,12 +3575,17 @@
         clearNewbar(state.panel);
         if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
         toCall({ type: 'joined', room: m.room, call: m.call });
+        clearStickers();
+        (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
       } else if (CALL_FRAMES[m.type]) { toCall(m); }
       else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setPresence(m.users || []); }
       else if (m.type === 'typing') { renderTyping(m.users || []); }
       else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
       else if (m.type === 'profile') { applyProfile(m, true); }
+      else if (m.type === 'sticker') { addSticker(m); }
+      else if (m.type === 'unsticker') { removeSticker(m.id, true); }
+      else if (m.type === 'sticker-no') { onStickerNo(m); }
       else if (m.type === 'react') {
         var rrow = state.rowsById[String(m.id)];
         if (rrow) {
@@ -3141,6 +3607,7 @@
   }
 
   function disconnect() {
+    clearStickers();
     state.typingActive = false;
     if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
     state.groupId = null;
@@ -3408,7 +3875,7 @@
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
-    var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); };
+    var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); placeFx(); placeTray(); };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
     tick();
