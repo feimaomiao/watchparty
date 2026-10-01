@@ -654,6 +654,19 @@
     if (x < 0 || x > 1 || y < 0 || y > 1) return null;
     return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   }
+  // Chrome with Jellyfin's default subtitle setting draws text subs as NATIVE cues (the custom
+  // .videoSubtitles element is only used on Safari/Firefox/Edge or with "Custom" styling;
+  // jellyfin-web 10.11 htmlVideoPlayer), and a cue's box can't be measured. While one shows,
+  // the pop-ups keep above the bottom NATIVE_CUE_LIFT of the picture instead.
+  var NATIVE_CUE_LIFT = 0.22;
+  function nativeCueShowing(video) {
+    var tt = video && video.textTracks;
+    if (!tt) return false;
+    for (var i = 0; i < tt.length; i++) {
+      if (tt[i] && tt[i].mode === 'showing' && tt[i].activeCues && tt[i].activeCues.length) return true;
+    }
+    return false;
+  }
   function toastDurationMs(text) { return Math.min(9000, 4000 + 40 * String(text || '').length); }
   function toastShouldShow(m, me, replay) {
     return !replay && !!m && !!m.user && m.user !== me && !!String(m.text || '').trim();
@@ -684,7 +697,8 @@
                        isDashboardRoute: isDashboardRoute,
                        snapScale: snapScale, stickerCost: stickerCost, contentRect: contentRect,
                        stickerBox: stickerBox, stickerFrac: stickerFrac,
-                       toastDurationMs: toastDurationMs, toastShouldShow: toastShouldShow };
+                       toastDurationMs: toastDurationMs, toastShouldShow: toastShouldShow,
+                       nativeCueShowing: nativeCueShowing };
   }
   if (typeof window === 'undefined') return; // node import stops here
 
@@ -2271,7 +2285,7 @@
     return contentRect(r, v.videoWidth, v.videoHeight);
   }
   function fxBusy() {
-    return !!(state.stickers && Object.keys(state.stickers).length) ||
+    return Object.keys(state.stickers || {}).some(function (id) { return !!state.stickers[id].el; }) ||
            !!(state.fx && state.fx.querySelector('.wp-toast'));
   }
   // Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
@@ -2286,7 +2300,9 @@
     f.style.width = r.width + 'px'; f.style.height = r.height + 'px';
     var local = { left: 0, top: 0, width: r.width, height: r.height };
     Object.keys(state.stickers || {}).forEach(function (id) {
-      var st = state.stickers[id], b = stickerBox(local, st.x, st.y, st.s);
+      var st = state.stickers[id];
+      if (!st.el) return;
+      var b = stickerBox(local, st.x, st.y, st.s);
       st.el.style.left = b.left + 'px'; st.el.style.top = b.top + 'px';
       st.el.style.width = st.el.style.height = b.size + 'px';
       st.el.style.fontSize = (b.size * 0.8) + 'px';
@@ -2313,8 +2329,15 @@
     if (!m || !m.id) return;
     (m.evicted || []).forEach(function (id) { removeSticker(id, true); });
     var mine = !!(state.user && m.user === state.user);
-    if (!mine && !fxPref('wp_fx_stickers')) return;
     if (state.stickers[m.id]) removeSticker(m.id, true);
+    var ttl0 = Math.max(0, Number(m.ttl_ms) || 0);
+    if (!mine && !fxPref('wp_fx_stickers')) {
+      // not drawn, but still on the board: the drop preview's budget must count it
+      var hid = { cost: stickerCost(snapScale(m.s)), user: m.user, el: null, timers: [] };
+      hid.timers.push(setTimeout(function () { removeSticker(m.id, false); }, ttl0));
+      state.stickers[m.id] = hid;
+      return;
+    }
     var f = ensureFx(), el = document.createElement('div');
     el.className = 'wp-stk' + (mine ? ' wp-stk--mine' : '');
     el.appendChild(stickerFace(m.e));
@@ -2348,6 +2371,7 @@
     if (!st) return;
     delete state.stickers[id];
     st.timers.forEach(clearTimeout);
+    if (!st.el) return;
     if (!quick) { if (st.el.parentNode) st.el.parentNode.removeChild(st.el); return; }
     st.el.style.transitionDuration = '300ms';
     st.el.classList.add('wp-stk--fade');
@@ -2419,6 +2443,7 @@
       if (!String(subs[i].textContent || '').trim() || !shown(subs[i])) continue;
       if (sr.left < tb.right && sr.right > tb.left) bottom = Math.max(bottom, picBottom - sr.top + 8);
     }
+    if (nativeCueShowing(movieVideo())) bottom = Math.max(bottom, pic.height * NATIVE_CUE_LIFT);
     box.style.bottom = Math.min(bottom, pic.height * 0.7) + 'px';
   }
 
@@ -2908,7 +2933,12 @@
     sp.querySelector('[data-wp="setfxstk"]').addEventListener('change', function (e) {
       prefSet('wp_fx_stickers', e.target.checked ? '1' : '0');
       if (!e.target.checked) Object.keys(state.stickers).forEach(function (id) {
-        if (state.stickers[id].user !== state.user) removeSticker(id, true);
+        var st = state.stickers[id];
+        if (st.user === state.user || !st.el) return;
+        var el = st.el;              // keep counting it for the budget, just stop drawing it
+        st.el = null;
+        el.style.transitionDuration = '300ms'; el.classList.add('wp-stk--fade');
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
       });
     });
     sp.querySelector('[data-wp="setfxtoast"]').addEventListener('change', function (e) {

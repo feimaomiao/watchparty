@@ -166,7 +166,8 @@
         localStorage.setItem('wp_fx_stickers', '0');
         frame({ type: 'sticker', id: 's5', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Bob', nick: 'Bob', color: '', ttl_ms: 15000, evicted: [] });
         frame({ type: 'sticker', id: 's6', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Alice', nick: '', color: '', ttl_ms: 15000, evicted: [] });
-        check('others hidden when off', !stk('s5'));
+        check('others hidden when off', !!stk('s5') && !stk('s5').el);
+        check('hidden still counts toward the budget', stk('s5') && stk('s5').cost === 1);
         check('own shown when off', !!stk('s6'));
         localStorage.removeItem('wp_fx_stickers');
       },

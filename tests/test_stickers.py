@@ -201,3 +201,14 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
             assert app["hub"].rooms["G"].stickers == []
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_emoticon_glyphs_match_the_overlay():
+    """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js -- a drifted glyph (e.g.
+    a heart without U+FE0F) would have its sticker refused as "bad"."""
+    import os, re
+    from watchparty_server import EMOTICON_GLYPHS
+    src = open(os.path.join(os.path.dirname(__file__), "..", "web", "chat-overlay.js"), encoding="utf-8").read()
+    table = src[src.index("var EMOTICONS = ["):src.index("];", src.index("var EMOTICONS = ["))]
+    js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", table)}
+    assert js and js == set(EMOTICON_GLYPHS)

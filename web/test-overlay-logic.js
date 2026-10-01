@@ -675,3 +675,12 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(toastShouldShow(m, 'Alice', true), false);    // history replay
   assert.strictEqual(toastShouldShow({ user: 'Bob', text: '  ' }, 'Alice', false), false);
 }
+{
+  const { nativeCueShowing } = require('./chat-overlay.js');
+  const tr = (mode, n) => ({ mode, activeCues: { length: n } });
+  assert.strictEqual(nativeCueShowing({ textTracks: [tr('showing', 1)] }), true);
+  assert.strictEqual(nativeCueShowing({ textTracks: [tr('showing', 0)] }), false);   // between lines
+  assert.strictEqual(nativeCueShowing({ textTracks: [tr('hidden', 1)] }), false);    // Jellyfin's custom-element mode
+  assert.strictEqual(nativeCueShowing({ textTracks: [] }), false);
+  assert.strictEqual(nativeCueShowing(null), false);
+}
