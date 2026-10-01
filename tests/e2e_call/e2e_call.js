@@ -27,6 +27,9 @@ async function open(browser, user, i) {
   await ctx.addInitScript(() => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
+    // the dock auto-hides 3 s after the mouse stops (977bffe) and a headless mouse never moves:
+    // "never hide" keeps the Call/camera buttons clickable
+    try { localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
   });
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log(user, 'pageerror', e.message));
@@ -98,6 +101,45 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
      cj2.recent.map(s => [s.cut, s.joins]));
   ck('telemetry after restart: the resumed call is flagged as starting right after a restart', cj2.live.length === 1 && cj2.live[0].afterRestart === true,
      cj2.live.map(s => s.afterRestart));
+  // a reload mid-call rejoins by itself (no click: the page has no user activation), camera kept
+  await B.reload();
+  await B.waitForFunction(() => window.__wpCall && __wpCall.snapshot().inCall, null, { timeout: 20000 }).catch(() => {});
+  ck('reload: B is back in the call without clicking', await B.evaluate(() => !!(window.__wpCall && __wpCall.snapshot().inCall)));
+  ck('reload: B rejoined with its camera on', await B.evaluate(() => !!(window.__wpCall && __wpCall.snapshot().local.cam)));
+  let rj = false;
+  for (let i = 0; i < 40 && !rj; i++) { await sleep(500); const t = await Promise.all(all.map(tiles)); rj = t.every(x => x.length === want && x.every(v => v.w > 0)); }
+  ck('reload: every page shows live camera tiles again', rj, await Promise.all(all.map(tiles)));
+  ck('reload: the rejoin is in the call telemetry', (await calls()).events.some(e => e.user === 'Bob' && e.ev === 'rejoin'), (await calls()).events.map(e => e.user + ':' + e.ev).slice(-6));
+  // a deliberate Leave spends the mark: the next reload stays out
+  await B.click('.wp-btn').catch(() => {});
+  await B.evaluate(() => __wpCall.leave('e2e')); await B.reload(); await sleep(5000);
+  ck('reload after a deliberate leave: B stays out', await B.evaluate(() => !!(window.__wpCall && !__wpCall.snapshot().inCall)));
+  await B.waitForFunction(() => { const b = document.querySelector('.wp-btn'); return !!b; }, null, { timeout: 15000 });
+  if (!(await B.$('[data-wp="callbtn"]:not([hidden])'))) await B.click('.wp-btn');
+  await B.waitForFunction(() => { const b = document.querySelector('[data-wp="callbtn"]'); return b && !b.hidden; }, null, { timeout: 15000 });
+  await B.click('[data-wp="callbtn"]'); await B.click('[data-wp="callbtncam"]');
+  for (let i = 0; i < 40; i++) { await sleep(500); const t = await Promise.all(all.map(tiles)); if (t.every(x => x.length === want && x.every(v => v.w > 0))) break; }
+  // an insecure (http://) page has no navigator.mediaDevices: Join must say so, not do nothing
+  {
+    const ctx = await cr.newContext({ viewport: { width: 1100, height: 760 } });
+    await ctx.addInitScript(() => {
+      Object.defineProperty(window, 'isSecureContext', { get: () => false });
+      Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined, configurable: true });
+      try { localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
+    });
+    const D = await ctx.newPage();
+    await D.goto('http://127.0.0.1:8810/?u=Dan');
+    await D.waitForFunction(() => !!document.querySelector('.wp-btn'), null, { timeout: 15000 });
+    await D.click('.wp-btn');
+    await D.waitForFunction(() => { const b = document.querySelector('[data-wp="callbtn"]'); return b && !b.hidden; }, null, { timeout: 15000 });
+    await D.click('[data-wp="callbtn"]'); await D.click('[data-wp="callbtnvoice"]');
+    await sleep(1500);
+    const said = await D.evaluate(() => [].map.call(document.querySelectorAll('.wp-panel *'), e => e.textContent).filter(t => /secure page/.test(t)).length > 0);
+    ck('insecure page: Join explains the https:// requirement in chat', said);
+    ck('insecure page: the failed join is reported', (await calls()).events.some(e => e.user === 'Dan' && e.ev === 'join-fail' && /InsecureContext/.test(e.err || '')),
+       (await calls()).events.filter(e => e.user === 'Dan'));
+    await ctx.close();
+  }
   // camera rotation over real WebRTC: A shows 1 camera -> the hidden person's sender stops
   // sending video to A (tier 0 on THAT pair only); back to All -> both send again
   if (C) {

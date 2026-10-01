@@ -81,6 +81,11 @@
     var netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
     if (netStall && (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS))) return 3;
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
+    // DirectPlay (a plain <video src>) paces its own download: a byte-sized read-ahead that a
+    // high-bitrate scene shrinks to a few seconds while ingest reads 0.75-1.0x — healthy, and it
+    // held alice's calls at 360p ~40% of the time (telemetry 2026-09-30: healthy DirectPlay sat
+    // < 5 s ahead 67 times, < 2 s twice). There only a nearly-dry, still-draining buffer counts.
+    if (h.srcKind === 'progressive') return h.ahead < 2 && h.ingestRate < 1.0 ? 2 : 0;
     if (h.ingestRate < 1.0) return h.ahead < 60 ? 2 : (h.ahead < 120 ? 1 : 0);
     if (h.ahead < 20 && h.ingestRate < 1.5) return 1;
     return 0;
@@ -107,6 +112,15 @@
     if (now - since < CALM_MS) return { v: v, a: a, calmSince: since };
     if (a < ceil.a) a = ceil.a; else v++;
     return { v: v, a: a, calmSince: now };
+  }
+
+  // A reload drops the call (pagehide leaves); the reloaded tab rejoins the SAME room if the
+  // page went away in a call no more than REJOIN_MS ago. mark = {room, cam, t} from pagehide.
+  var REJOIN_MS = 120000;
+  function rejoinPlan(mark, room, now) {
+    if (!mark || !room || mark.room !== room || typeof mark.t !== 'number') return null;
+    if (now < mark.t || now - mark.t > REJOIN_MS) return null;
+    return { cam: !!mark.cam };
   }
 
   function newCallId() {
@@ -204,7 +218,7 @@
                   effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
-                  parseCaps: parseCaps, capsIdx: capsIdx };
+                  parseCaps: parseCaps, capsIdx: capsIdx, rejoinPlan: rejoinPlan };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -226,6 +240,20 @@
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  // the rejoin mark is per TAB (sessionStorage): a reload keeps it, another tab never sees it
+  var REJOIN_KEY = 'wp_call_rejoin';
+  function rejoinMark(v) {
+    try { if (v) sessionStorage.setItem(REJOIN_KEY, JSON.stringify(v)); else sessionStorage.removeItem(REJOIN_KEY); } catch (e) {}
+  }
+  // One shot, once the room is known: the plan (and the mark is spent either way).
+  function takeRejoin() {
+    if (S.rejoinChecked || !S.lastRoom) return null;
+    S.rejoinChecked = true;
+    var mark = null;
+    try { mark = JSON.parse(sessionStorage.getItem(REJOIN_KEY) || 'null'); } catch (e) {}
+    rejoinMark(null);
+    return S.inCall ? null : rejoinPlan(mark, S.lastRoom, Date.now());
+  }
   function log() { try { if (window.__wpCallDebug) console.debug.apply(console, ['[call]'].concat([].slice.call(arguments))); } catch (e) {} }
 
   var S = {
@@ -622,6 +650,14 @@
   // stale id) falls back to the system default. The choice is KEPT (plugging it back in and
   // picking again works); devMiss says what happened.
   function getMedia(audio, video) {
+    // An http:// page (not localhost) is an insecure context: no navigator.mediaDevices at all.
+    // Calling through it threw out of join() before any promise, so the Join button did nothing
+    // and reported nothing on a plain-http address.
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      var ie = new Error(window.isSecureContext === false ? 'insecure page' : 'no media devices');
+      ie.name = window.isSecureContext === false ? 'InsecureContextError' : 'NotSupportedError';
+      return Promise.reject(ie);
+    }
     var want = { audio: audio ? audioConstraints(true) : false, video: video ? videoConstraints(true) : false };
     return navigator.mediaDevices.getUserMedia(want).then(function (st) {
       if (audio) S.devMiss.mic = false;
@@ -853,6 +889,14 @@
     v.state = 'off';
     if (had) setAudioSend();
     emit();
+  }
+  // Start voice isolation from the next click/key anywhere on the page (a join without one).
+  function viOnGesture() {
+    var go = function () {
+      document.removeEventListener('pointerdown', go, true); document.removeEventListener('keydown', go, true);
+      if (S.inCall && S.vi.want && S.vi.state !== 'on' && S.vi.state !== 'starting') startVoiceIso(viContext());
+    };
+    document.addEventListener('pointerdown', go, true); document.addEventListener('keydown', go, true);
   }
   function setVoiceIso(on) {
     S.vi.want = !!on;
@@ -1222,7 +1266,11 @@
   function join(opts) {
     if (S.inCall) return Promise.resolve();
     var wantCam = !!(opts && opts.cam);
-    var viAc = S.vi.want ? viContext() : null;          // inside the click (see startVoiceIso)
+    rejoinMark(null);
+    // inside the click (see startVoiceIso). With no user activation (the automatic rejoin after a
+    // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
+    var gesture = !navigator.userActivation || navigator.userActivation.isActive;
+    var viAc = S.vi.want && gesture ? viContext() : null;
     return getMedia(true, wantCam).then(null, function (e) {
       if (viAc) viAc.close().then(null, function () {});
       throw e;
@@ -1234,6 +1282,7 @@
       S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {}; S.mode = null;
       S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
+      else if (S.vi.want) viOnGesture();
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
       wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true });
@@ -1256,6 +1305,7 @@
   // why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
   function leave(why) {
     if (S.inCall) wsSend({ type: 'call-event', data: { ev: 'leave', detail: String(why || 'api') } });
+    if (why !== 'pagehide') rejoinMark(null);
     teardown(true); emit();
   }
 
@@ -1354,6 +1404,7 @@
   // that reaches window too: it ended the call on every click (telemetry 2026-09-29).
   window.addEventListener('pagehide', function (e) {
     if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    if (S.inCall && S.room) rejoinMark({ room: S.room, cam: !!S.cam, t: Date.now() });   // a reload rejoins
     if (S.inCall) leave('pagehide');
   });
 
@@ -1369,7 +1420,7 @@
     setDisplayHeights: setDisplayHeights,
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
-    snapshot: snapshot, resumeAudio: resumeAudio,
+    snapshot: snapshot, resumeAudio: resumeAudio, takeRejoin: takeRejoin,
     _debug: { peers: function () { return S.peers; }, tick: tick, S: S,
               closePeer: function (id) { closePeer(id, 'debug'); },
               forceNextId: function (id) { S.forceId = id; } }

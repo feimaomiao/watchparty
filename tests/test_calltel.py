@@ -64,6 +64,9 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
     assert calltel.sanitize_event({"ev": "nope"}) is None
     ev = calltel.sanitize_event({"ev": "join-fail", "err": "NotAllowedError" * 10, "method": "video", "x": 1})
     assert ev["ev"] == "join-fail" and len(ev["err"]) == 64 and "x" not in ev
+    # the automatic rejoin after a reload, and the insecure-page join failure, both get through
+    assert calltel.sanitize_event({"ev": "rejoin", "method": "video"}) == {"ev": "rejoin", "method": "video"}
+    assert calltel.sanitize_event({"ev": "join-fail", "err": "InsecureContextError"})["err"] == "InsecureContextError"
 
 
 def test_stats_rate_limited_per_socket_and_peer():

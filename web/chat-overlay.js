@@ -2608,10 +2608,17 @@
     };
     var fail = function (e) {
       tell('join-fail', e);
-      callNotify(e && e.message === 'full' ? 'The call is full.' : 'Couldn\'t join the call — the microphone permission is needed.');
+      callNotify(e && e.message === 'full' ? 'The call is full.'
+        : e && e.name === 'InsecureContextError' ? 'Calls need a secure page — open Jellyfin at its https:// address (browsers block the microphone on ' + location.protocol + '//' + location.host + ').'
+        : e && e.name === 'NotSupportedError' ? 'Couldn\'t join the call — this browser has no microphone access.'
+        : 'Couldn\'t join the call — the microphone permission is needed.');
       return false;
     };
-    return c.join({ cam: !!cam }).then(function () { tell('join-ok'); return true; }, function (e) {
+    // join() runs synchronously inside the click (call.js creates its AudioContext there); a
+    // synchronous throw still lands in fail() (reported + a chat line), never a dead button
+    var first;
+    try { first = c.join({ cam: !!cam }); } catch (e) { first = Promise.reject(e); }
+    return first.then(function () { tell('join-ok'); return true; }, function (e) {
       if (!cam || !e || !MEDIA_ERRORS[e.name]) return fail(e);
       return c.join({ cam: false }).then(function () {
         tell('join-fallback', e);
@@ -2827,8 +2834,21 @@
     if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
   }
 
+  // After a reload mid-call: call.js says (once, when the room is known) whether this tab left a
+  // call in this room moments ago; if so join again the same way (camera on/off).
+  function maybeRejoin(snap) {
+    var c = window.__wpCall;
+    if (!c || !c.takeRejoin || !snap || snap.inCall) return;
+    var plan = c.takeRejoin();
+    if (!plan) return;
+    setTimeout(function () {
+      if (c.reportEvent) c.reportEvent({ ev: 'rejoin', method: plan.cam ? 'video' : 'voice' });
+      joinCall(plan.cam).then(function (ok) { if (ok) callNotify('Rejoined the call after the page reloaded.'); });
+    }, 0);
+  }
   function renderCall(snap) {
     state.callSnap = snap;
+    maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;
     applyLayout();                 // moves the call area first, so everything below renders in place

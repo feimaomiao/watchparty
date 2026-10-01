@@ -48,6 +48,14 @@ eq('p: draining, ahead 90 -> 1', c.pressureFromHealth(H({ ahead: 90, ingestRate:
 eq('p: draining, deep bank 400 -> 0', c.pressureFromHealth(H({ ahead: 400, ingestRate: 0.8 }), NOW), 0);
 eq('p: DirectPlay full-and-steady (30 s @ 1.0x) -> 0', c.pressureFromHealth(H({ ahead: 30, ingestRate: 1.0 }), NOW), 0);
 eq('p: thin and barely building (10 s @ 1.2x) -> 1', c.pressureFromHealth(H({ ahead: 10, ingestRate: 1.2 }), NOW), 1);
+// DirectPlay paces its own download: thin + ~1x is normal there; only nearly dry AND draining counts
+eq('p: DirectPlay 4 s ahead @ 0.75x -> 0', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 4, ingestRate: 0.75 }), NOW), 0);
+eq('p: DirectPlay 40 s ahead @ 0.8x -> 0', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 40, ingestRate: 0.8 }), NOW), 0);
+eq('p: DirectPlay 10 s ahead @ 1.2x -> 0', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 10, ingestRate: 1.2 }), NOW), 0);
+eq('p: DirectPlay 1.5 s ahead and draining -> 2', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 0.6 }), NOW), 2);
+eq('p: DirectPlay 1.5 s ahead but filling -> 0', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 1.4 }), NOW), 0);
+eq('p: DirectPlay network stall still -> 3', c.pressureFromHealth(H({ srcKind: 'progressive', stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 3);
+eq('p: HLS keeps the drain rule (40 s @ 0.8x) -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW), 2);
 eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
 
 // ---- shedOrder: camera goes first, audio keeps a floor ----
@@ -144,6 +152,16 @@ eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, 
 eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
 eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);
 eq('per-person tier: picture-in-picture -> high', c.displayTier(Infinity), 3);
+
+// ---- rejoinPlan: a reload rejoins the same room within 2 min ----
+const RJ = 5e6;
+eq('rejoin: same room, 10 s later, camera on', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 10000 }, 'g1', RJ), { cam: true });
+eq('rejoin: voice only stays voice only', c.rejoinPlan({ room: 'g1', cam: false, t: RJ - 1000 }, 'g1', RJ), { cam: false });
+eq('rejoin: another room -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 1000 }, 'g2', RJ), null);
+eq('rejoin: over 2 min -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 121000 }, 'g1', RJ), null);
+eq('rejoin: mark from the future (clock change) -> no', c.rejoinPlan({ room: 'g1', t: RJ + 5000 }, 'g1', RJ), null);
+eq('rejoin: no mark / no room -> no', [c.rejoinPlan(null, 'g1', RJ), c.rejoinPlan({ room: 'g1', t: RJ }, null, RJ)], [null, null]);
+eq('rejoin: malformed mark -> no', c.rejoinPlan({ room: 'g1', t: 'x' }, 'g1', RJ), null);
 
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

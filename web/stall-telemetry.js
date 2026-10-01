@@ -314,6 +314,7 @@
         // corrections seek everyone at once), else classifyStall's verdict.
         stallKind: cur.lastStallKind,
         playing: !!(v && !v.paused),
+        srcKind: srcKind(v && v.currentSrc),   // call.js reads DirectPlay's buffer differently
         t: Date.now()
       };
     } catch (e) {}
