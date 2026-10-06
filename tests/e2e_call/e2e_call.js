@@ -111,6 +111,23 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   let healEv = null;
   for (let i = 0; i < 10 && !healEv; i++) { await sleep(500); healEv = (await calls()).events.find(e => e.ev === 'tile-heal' && e.user === 'Alice'); }
   ck('camera watchdog: the heal is in the call telemetry', !!healEv && /paused/.test(healEv.detail || ''), healEv);
+  // ...and in the Floating layout (what both real viewers use): a healthy call heals nothing,
+  // a paused tile is healed. Then back to the sidebar for the rest of the run.
+  const healsBefore = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
+  await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="float"]').click());
+  await sleep(13000);
+  const fl = await A.evaluate(() => [...document.querySelectorAll('.wp-tile:not(.wp-tile--self)')].map(t => {
+    const r = t.getBoundingClientRect(); return { box: !!t.closest('.wp-vbox'), h: Math.round(r.height), inView: r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight };
+  }));
+  ck('float: remote tiles live in their own windows, on screen', fl.length === want && fl.every(x => x.box && x.h > 0 && x.inView), fl);
+  ck('float: a healthy call heals nothing', (await calls()).events.filter(e => e.ev === 'tile-heal').length === healsBefore,
+     (await calls()).events.filter(e => e.ev === 'tile-heal').map(e => e.user + ': ' + e.detail));
+  await A.evaluate(() => { const v = document.querySelector('.wp-vbox .wp-tile video'); v.pause(); });
+  let fhealed = false;
+  for (let i = 0; i < 30 && !fhealed; i++) { await sleep(500); fhealed = await A.evaluate(() => { const v = document.querySelector('.wp-vbox .wp-tile video'); return !!v && !v.paused; }); }
+  ck('float: a paused tile plays again by itself', fhealed);
+  await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="sidebar"]').click());
+  await sleep(1500);
   // priority: Cameras first is per viewer, persisted, and reaches the snapshot
   ck('priority: Cameras first', await A.evaluate(() => { __wpCall.setPrio('cams'); const ok = __wpCall.snapshot().prio === 'cams' && localStorage.getItem('wp_call_prio') === 'cams';
                                                          __wpCall.setPrio('movie'); return ok && __wpCall.snapshot().prio === 'movie'; }));

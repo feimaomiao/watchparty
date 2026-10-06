@@ -2768,8 +2768,8 @@
       '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
       '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
       '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
-      '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (movie quality steps down)</option></select></div>' +
-      '<div class="wp-set-note">Cameras always keep full quality while the movie is paused or an episode is starting.</div></div>';
+      '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (the movie may drop quality or pause to buffer)</option></select></div>' +
+      '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>';
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleSettings(false); });
     document.body.appendChild(s);
