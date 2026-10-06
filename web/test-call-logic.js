@@ -57,37 +57,70 @@ eq('p: DirectPlay 1.5 s ahead but filling -> 0', c.pressureFromHealth(H({ srcKin
 eq('p: DirectPlay network stall still -> 3', c.pressureFromHealth(H({ srcKind: 'progressive', stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 3);
 eq('p: HLS keeps the drain rule (40 s @ 0.8x) -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW), 2);
 eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
+// an item starting up (stall-telemetry 'starting': new src / SyncPlay queue change, until it has
+// played 8 s) is never pressure, whatever its stall or drain looks like (2026-10-05 22:51: the new
+// episode's first stall read network-starved off the OLD episode's ingest history -> p3)
+eq('p: starting + network-starved stall -> 0', c.pressureFromHealth(H({ starting: true, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 0);
+eq('p: starting + draining thin buffer -> 0', c.pressureFromHealth(H({ starting: true, srcKind: 'mse-hls', ahead: 10, ingestRate: 0.5 }), NOW), 0);
+eq('p: not starting, same stall -> 3', c.pressureFromHealth(H({ starting: false, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 3);
+eq('p: a startup-kind stall after the window -> 0', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'startup' }), NOW), 0);
 
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq('shed 0..3', [0, 1, 2, 3].map(p => c.shedOrder(p)), [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }]);
 
-// ---- nextTier: down at once; after 10 s of room audio returns in ONE step, then video one rung per 10 s ----
+// ---- nextTier: down at once. A long squeeze climbs back (after 10 s of room audio returns in
+// ONE step, then video one rung per 10 s); a short one (< 30 s) comes straight back ----
 let s = c.initialAdapt();
-eq('adapt starts at max', s, { v: 3, a: 2, calmSince: null });
+eq('adapt starts at max', s, { v: 3, a: 2, calmSince: null, downAt: null });
 s = c.nextTier(s, 2, 0);
-eq('down at once to the p2 ceiling', s, { v: 1, a: 1, calmSince: null });
+eq('down at once to the p2 ceiling; the squeeze starts', s, { v: 1, a: 1, calmSince: null, downAt: 0 });
 s = c.nextTier(s, 3, 1000);
-eq('further down on p3', s, { v: 0, a: 0, calmSince: null });
-s = c.nextTier(s, 0, 2000);
-eq('room to rise starts the calm clock, no step yet', s, { v: 0, a: 0, calmSince: 2000 });
-s = c.nextTier(s, 0, 11000);
-eq('9 s calm: still no step', s, { v: 0, a: 0, calmSince: 2000 });
-s = c.nextTier(s, 0, 12000);
-eq('10 s calm: audio straight back to full (it is cheap), video untouched', s, { v: 0, a: 2, calmSince: 12000 });
-s = c.nextTier(s, 0, 22000);
-eq('then video one rung', s, { v: 1, a: 2, calmSince: 22000 });
-s = c.nextTier(s, 1, 25000);
-eq('p1 ceiling (v med) above current: clock keeps running', s, { v: 1, a: 2, calmSince: 22000 });
-s = c.nextTier(s, 1, 32000);
-eq('rise to the p1 ceiling only', s, { v: 2, a: 2, calmSince: 32000 });
-s = c.nextTier(s, 1, 60000);
-eq('at the ceiling: clock stops', s, { v: 2, a: 2, calmSince: null });
-s = c.nextTier(s, 2, 61000);
-eq('a drop resets the clock', s, { v: 1, a: 1, calmSince: null });
-// full recovery from the floor at pressure 0: audio + 3 video rungs = 4 steps x 10 s
-let r = { v: 0, a: 0, calmSince: null }, t = 0;
+eq('further down on p3 (same squeeze)', s, { v: 0, a: 0, calmSince: null, downAt: 0 });
+s = c.nextTier(s, 3, 40000);
+eq('still squeezed 40 s later', s, { v: 0, a: 0, calmSince: null, downAt: 0 });
+s = c.nextTier(s, 0, 42000);
+eq('room to rise starts the calm clock, no step yet', s, { v: 0, a: 0, calmSince: 42000, downAt: 0 });
+s = c.nextTier(s, 0, 51000);
+eq('9 s calm: still no step', s, { v: 0, a: 0, calmSince: 42000, downAt: 0 });
+s = c.nextTier(s, 0, 52000);
+eq('long squeeze, 10 s calm: audio straight back to full (it is cheap), video untouched', s, { v: 0, a: 2, calmSince: 52000, downAt: 0 });
+s = c.nextTier(s, 0, 62000);
+eq('then video one rung', s, { v: 1, a: 2, calmSince: 62000, downAt: 0 });
+s = c.nextTier(s, 1, 65000);
+eq('p1 ceiling (v med) above current: clock keeps running', s, { v: 1, a: 2, calmSince: 62000, downAt: 0 });
+s = c.nextTier(s, 1, 72000);
+eq('rise to the p1 ceiling only', s, { v: 2, a: 2, calmSince: 72000, downAt: 0 });
+s = c.nextTier(s, 1, 100000);
+eq('at the ceiling: clock stops', s, { v: 2, a: 2, calmSince: null, downAt: 0 });
+s = c.nextTier(s, 2, 101000);
+eq('a drop resets the clock', s, { v: 1, a: 1, calmSince: null, downAt: 0 });
+// a short squeeze (one startup stall: p3 held 10 s) is back at FULL 10 s after it ends
+let b2 = c.nextTier(c.initialAdapt(), 3, 0);
+b2 = c.nextTier(b2, 3, 10000);
+b2 = c.nextTier(b2, 0, 11000);
+eq('blip: calm clock starts', b2, { v: 0, a: 0, calmSince: 11000, downAt: 0 });
+b2 = c.nextTier(b2, 0, 21000);
+eq('blip: 10 s calm -> straight back to full, squeeze over', b2, { v: 3, a: 2, calmSince: null, downAt: null });
+// short squeeze that eases to p1 (not to 0): back to the p1 ceiling in one step, squeeze still on
+let b3 = c.nextTier(c.initialAdapt(), 3, 0);
+b3 = c.nextTier(b3, 1, 5000);
+b3 = c.nextTier(b3, 1, 15000);
+eq('blip to p1: straight to the p1 ceiling', b3, { v: 2, a: 2, calmSince: null, downAt: 0 });
+b3 = c.nextTier(b3, 0, 16000);
+b3 = c.nextTier(b3, 0, 26000);
+eq('then from p1 to 0 within 30 s of the start: full', b3, { v: 3, a: 2, calmSince: null, downAt: null });
+// a squeeze that clears and a NEW one later counts from the new drop
+let b4 = c.nextTier(c.initialAdapt(), 2, 0);
+b4 = c.nextTier(b4, 0, 1000); b4 = c.nextTier(b4, 0, 11000);
+eq('first blip over', b4.downAt, null);
+b4 = c.nextTier(b4, 2, 500000);
+eq('new squeeze starts its own clock', b4.downAt, 500000);
+// full recovery from the floor at pressure 0 after a LONG squeeze: audio + 3 video rungs = 4 x 10 s
+let r = { v: 0, a: 0, calmSince: null, downAt: -60000 }, t = 0;
 while ((r.v < 3 || r.a < 2) && t < 600000) { r = c.nextTier(r, 0, t); t += 1000; }
-eq('full recovery from the floor takes ~40 s, not minutes', t <= 42000, true);
+eq('full recovery after a long squeeze takes ~40 s, not minutes', t <= 42000, true);
+// state from before downAt existed (no field) behaves as a long squeeze, never throws
+eq('legacy state without downAt', c.nextTier({ v: 1, a: 2, calmSince: 0 }, 0, 10000), { v: 2, a: 2, calmSince: 10000, downAt: null });
 
 // ---- ids / politeness ----
 const ids = Array.from({ length: 50 }, () => c.newCallId());

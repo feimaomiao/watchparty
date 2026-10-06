@@ -55,6 +55,20 @@
     return 'transient';                          // buffer ran dry but ingest had been keeping up
   }
 
+  // A new item is still starting: the SyncPlay queue changed / a stream (re)started (traceAt)
+  // or the element began loading a new src (loadAt), and it hasn't played SETTLE_MS since that
+  // load. Capped at MAX_MS so a real outage at startup still counts eventually. Jellyfin REUSES
+  // the <video> across episodes, so without this the new item's first stall inherited the old
+  // item's ingest history and read as 'network-starved' (call.js then shed every camera at
+  // every episode change; telemetry 2026-10-05 22:51, 22:54, 23:16).
+  var STARTUP_SETTLE_MS = 8000, STARTUP_MAX_MS = 60000;
+  function inStartup(now, loadAt, playedAt, traceAt) {
+    var fresh = function (t) { return !!t && now - t >= 0 && now - t < STARTUP_MAX_MS; };
+    if (fresh(traceAt) && !(playedAt > traceAt && now - playedAt >= STARTUP_SETTLE_MS)) return true;
+    if (!fresh(loadAt)) return false;
+    return !(playedAt >= loadAt) || now - playedAt < STARTUP_SETTLE_MS;
+  }
+
   // Stream URLs carry api_key — the query string must never leave the page.
   function stripQuery(src) {
     return String(src || '').split('?')[0].slice(0, 200);
@@ -144,7 +158,7 @@
   var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
                   itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
-                  traceDone: traceDone, resString: resString };
+                  traceDone: traceDone, resString: resString, inStartup: inStartup };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_TELEMETRY_TEST__ = helpers;
@@ -298,7 +312,15 @@
   // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
   var cur = { v: null, samples: [], stall: null, lastSeekAt: 0,
-              lastSample: null, seekSinceSample: false, lastStallAt: 0, lastStallKind: '' };
+              lastSample: null, seekSinceSample: false, lastStallAt: 0, lastStallKind: '',
+              loadAt: 0, playedAt: 0 };
+  function starting(now) { return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0); }
+  // A new src on the same element (next episode, quality change, abr-lite restart): its ingest
+  // history and stall verdict belong to the old stream.
+  function newLoad() {
+    cur.samples = []; cur.lastStallAt = 0; cur.lastStallKind = '';
+    cur.loadAt = Date.now(); cur.playedAt = 0;
+  }
 
   // Movie health for call.js, which sheds call quality before the movie has to (plan
   // 2026-09-27 Task 4). A plain snapshot, rewritten every tick and on stall edges; nothing in
@@ -313,6 +335,7 @@
         // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (SyncPlay scrubs and
         // corrections seek everyone at once), else classifyStall's verdict.
         stallKind: cur.lastStallKind,
+        starting: starting(Date.now()),        // call.js: an item starting up is not a network verdict
         playing: !!(v && !v.paused),
         srcKind: srcKind(v && v.currentSrc),   // call.js reads DirectPlay's buffer differently
         t: Date.now()
@@ -341,14 +364,18 @@
       var sinceSeek = cur.lastSeekAt ? Date.now() - cur.lastSeekAt : null;
       rec.sinceSeekMs = (sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS) ? sinceSeek : null;
       rec.hint = classifyStall(ahead, rate);
+      if (cur.loadAt) rec.sinceLoadMs = Date.now() - cur.loadAt;
       cur.stall = { at: Date.now(), rec: rec };
       cur.lastStallAt = cur.stall.at;
-      cur.lastStallKind = rec.sinceSeekMs !== null ? 'seek' : rec.hint;
+      cur.lastStallKind = rec.sinceSeekMs !== null ? 'seek' : (starting(cur.stall.at) ? 'startup' : rec.hint);
       publishHealth(v);
     });
     v.addEventListener('playing', function () {
-      if (cur.v === v) { finishStall(true); publishHealth(v); }
+      if (cur.v !== v) return;
+      if (!cur.playedAt) cur.playedAt = Date.now();
+      finishStall(true); publishHealth(v);
     });
+    v.addEventListener('loadstart', function () { if (cur.v === v) { finishStall(false); newLoad(); publishHealth(v); } });
     v.addEventListener('seeking', function () {
       if (cur.v === v) { cur.lastSeekAt = Date.now(); cur.seekSinceSample = true; }
     });
@@ -403,6 +430,7 @@
       finishStall(false);                        // old element died mid-stall
       cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0; cur.lastStallKind = '';
       cur.lastSample = null; cur.seekSinceSample = false;
+      cur.loadAt = v ? Date.now() : 0; cur.playedAt = v && !v.paused ? Date.now() : 0;
       if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
     }
     if (v) refreshItem();                         // throttled inside (1/min)
@@ -420,7 +448,7 @@
   function perfNow() { try { return performance.now(); } catch (e) { return Date.now(); } }
   function startTrace(trigger, syncplay, t0) {
     if (trace) finishTrace('superseded');
-    trace = { t0: t0, trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0 };
+    trace = { t0: t0, wall: Date.now(), trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0 };
   }
   function mark(name, tAbs) {
     if (!trace || tAbs < trace.t0 - 50) return;

@@ -69,6 +69,18 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
     assert calltel.sanitize_event({"ev": "join-fail", "err": "InsecureContextError"})["err"] == "InsecureContextError"
 
 
+def test_sanitize_stats_tier_breakdown_priority_and_tile_heal():
+    # which limit holds a link's video tier, the viewer's priority, and the camera watchdog
+    got = calltel.sanitize_stats({"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0,
+                                  "dispV": 2, "tiles": 1, "prio": "cams"})
+    assert got == {"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0, "dispV": 2,
+                   "tiles": 1, "prio": "cams"}
+    bad = calltel.sanitize_stats({"peer": "Bob", "tierV": 9, "peerP": -1, "prio": "popcorn"})
+    assert bad == {"peer": "Bob"}
+    ev = calltel.sanitize_event({"ev": "tile-heal", "detail": "offscreen,stuck view=everyone/float"})
+    assert ev == {"ev": "tile-heal", "detail": "offscreen,stuck view=everyone/float"}
+
+
 def test_stats_rate_limited_per_socket_and_peer():
     c = Clock()
     log = calltel.CallLog(None, now=c)

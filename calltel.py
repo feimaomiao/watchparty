@@ -34,13 +34,18 @@ _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 # ctrl-stripped and cut, numbers clamped, enums checked.
 _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "jitterMs": 60000,
               "inH": 10000, "inFps": 240, "outH": 10000, "outFps": 240, "pressure": 3,
-              "inAudioKbps": 1e5, "outAudioKbps": 1e5, "camMax": 20}
+              "inAudioKbps": 1e5, "outAudioKbps": 1e5, "camMax": 20,
+              # which limit holds the link's video tier (0..3, see call.js maybeReport) and how
+              # many remote camera tiles are actually on this viewer's screen
+              "tierV": 3, "adaptV": 3, "peerDownV": 3, "peerP": 3, "dispV": 3, "tiles": 50}
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
                "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float"},
-               "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"}}
+               "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"},
+               "prio": {"movie", "cams"}}
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
-                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin"}
+                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
+                "tile-heal"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

@@ -89,6 +89,31 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   ck('telemetry: layout travels with the stats', pairs.every(p => p.chat && p.video), pairs.map(p => p.chat + '/' + p.video));
   ck('telemetry: joins recorded as a live session', cj.live.length === 1 && cj.live[0].joins === users.length && cj.events.filter(e => e.ev === 'join-ok').length === users.length,
      { joins: cj.live[0] && cj.live[0].joins, events: cj.events.map(e => e.user + ':' + e.ev) });
+  ck('telemetry: each report says which limit holds the video tier', pairs.every(p => [p.tierV, p.adaptV, p.peerDownV, p.peerP, p.dispV].every(x => typeof x === 'number') && p.prio === 'movie'),
+     pairs.map(p => [p.tierV, p.adaptV, p.peerDownV, p.peerP, p.dispV, p.prio].join('/')));
+  ck('camera watchdog: a healthy call heals nothing', !cj.events.some(e => e.ev === 'tile-heal'), cj.events.filter(e => e.ev === 'tile-heal'));
+  // camera watchdog: a remote tile whose <video> stops playing is put right (and reported)
+  await A.evaluate(() => { const v = document.querySelector('.wp-tile:not(.wp-tile--self) video'); v.pause(); });
+  let healed = false;
+  for (let i = 0; i < 30 && !healed; i++) {
+    await sleep(500);
+    healed = await A.evaluate(() => { const v = document.querySelector('.wp-tile:not(.wp-tile--self) video'); return !!v && !v.paused; });
+  }
+  ck('camera watchdog: a paused remote tile plays again by itself', healed, healed || await A.evaluate(() => {
+    const T = window.__WATCHPARTY_TEST__, sn = __wpCall.snapshot();
+    let err = null; try { T.checkTiles(); } catch (e) { err = String(e && e.stack || e); }
+    const tv = document.querySelector('.wp-tile:not(.wp-tile--self)');
+    const rr = tv && tv.getClientRects().length; const bc = document.body.className;
+    return { rr, bc, open: T.state.open, err, snapIn: !!(T.state.callSnap && T.state.callSnap.inCall), bad: T && T.state && T.state.tileBad, hidden: document.hidden,
+             peers: Object.keys(sn.peers).map(k => [k, sn.peers[k].state, sn.peers[k].hasVideo, sn.peers[k].remoteCam, JSON.stringify(sn.peers[k].inTier)]),
+             tiles: T && T.state && Object.keys(T.state.callTiles || {}) };
+  }));
+  let healEv = null;
+  for (let i = 0; i < 10 && !healEv; i++) { await sleep(500); healEv = (await calls()).events.find(e => e.ev === 'tile-heal' && e.user === 'Alice'); }
+  ck('camera watchdog: the heal is in the call telemetry', !!healEv && /paused/.test(healEv.detail || ''), healEv);
+  // priority: Cameras first is per viewer, persisted, and reaches the snapshot
+  ck('priority: Cameras first', await A.evaluate(() => { __wpCall.setPrio('cams'); const ok = __wpCall.snapshot().prio === 'cams' && localStorage.getItem('wp_call_prio') === 'cams';
+                                                         __wpCall.setPrio('movie'); return ok && __wpCall.snapshot().prio === 'movie'; }));
   // server restart mid-call
   srv.kill('SIGKILL'); await sleep(3000); await startServer();   // same port, all state gone
   await sleep(12000);                                  // overlay backoff reconnect + call-join resume

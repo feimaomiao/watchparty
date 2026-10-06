@@ -25,6 +25,8 @@
   var CALM_MS = 10000;                                      // one step up per 10 s of room (~40 s floor->full)
   var STALE_MS = 5000;
   var STALL_HOLD_MS = 10000;
+  var BLIP_MS = 30000;          // a squeeze shorter than this comes straight back after CALM_MS
+  var REFRESH_MS = 5000;        // pressure + receive caps are re-sent this often (soft state)
 
   function tierIndex(kind, value) {
     if (kind === 'v') {
@@ -74,6 +76,10 @@
   // which is healthy. A thin buffer that is barely building (< 20 s at < 1.5x) is mild pressure.
   function pressureFromHealth(h, now) {
     if (!h || typeof h.t !== 'number' || now - h.t > STALE_MS) return 0;
+    // A new item / stream starting up (stall-telemetry's window: until it has played 8 s, at
+    // most 60 s) is not a verdict on the link, and nobody is watching the movie yet: the
+    // cameras keep their quality through every episode change.
+    if (h.starting) return 0;
     // Only a network-shaped stall counts. A stall right after a seek (SyncPlay scrubs and
     // corrections seek everyone at once), at startup ('unknown': no ingest history yet) or with
     // data in hand ('not-network') says nothing about the link, and would otherwise turn every
@@ -97,21 +103,28 @@
     return [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }][Math.max(0, Math.min(3, p))];
   }
 
-  function initialAdapt() { return { v: MAX.v, a: MAX.a, calmSince: null }; }
+  function initialAdapt() { return { v: MAX.v, a: MAX.a, calmSince: null, downAt: null }; }
 
-  // Down: straight to the ceiling. Up: after CALM_MS of continuous room under the ceiling,
-  // audio returns in ONE step (it is tiny next to video), then video one rung per CALM_MS.
-  // Any drop restarts the clock. Pressure only comes from a draining movie buffer, so a
-  // momentary blip can't make this flap.
+  // Down: straight to the ceiling. Up: after CALM_MS of continuous room under the ceiling.
+  // A short squeeze (the first drop came < BLIP_MS before the room did) returns to the ceiling
+  // in ONE step: one stall must not cost minutes of camera. A long one climbs back: audio in
+  // one step (it is tiny next to video), then video one rung per CALM_MS. Any drop restarts
+  // the clock. downAt = when this squeeze began (cleared back at full).
   function nextTier(state, pressure, now) {
     var ceil = shedOrder(pressure);
     var v = Math.min(state.v, ceil.v), a = Math.min(state.a, ceil.a);
-    if (v < state.v || a < state.a) return { v: v, a: a, calmSince: null };
-    if (v >= ceil.v && a >= ceil.a) return { v: v, a: a, calmSince: null };
+    var downAt = state.downAt === undefined ? null : state.downAt;
+    if (v < state.v || a < state.a) return { v: v, a: a, calmSince: null, downAt: downAt === null ? now : downAt };
+    if (v >= ceil.v && a >= ceil.a) {
+      return { v: v, a: a, calmSince: null, downAt: v >= MAX.v && a >= MAX.a ? null : downAt };
+    }
     var since = state.calmSince === null ? now : state.calmSince;
-    if (now - since < CALM_MS) return { v: v, a: a, calmSince: since };
+    if (now - since < CALM_MS) return { v: v, a: a, calmSince: since, downAt: downAt };
+    if (downAt !== null && since - downAt <= BLIP_MS) {
+      return { v: ceil.v, a: ceil.a, calmSince: null, downAt: ceil.v >= MAX.v && ceil.a >= MAX.a ? null : downAt };
+    }
     if (a < ceil.a) a = ceil.a; else v++;
-    return { v: v, a: a, calmSince: now };
+    return { v: v, a: a, calmSince: now, downAt: downAt };
   }
 
   // A reload drops the call (pagehide leaves); the reloaded tab rejoins the SAME room if the
@@ -268,6 +281,9 @@
     // per-person playback on THIS side only, by user name: { user: { v: 0..1, m: muted } }
     vol: parseVol(lsGet('wp_call_vol')),
     caps: parseCaps(lsGet('wp_call_caps')),
+    // what wins on THIS viewer's link when the movie's buffer drains: 'movie' (the call sheds)
+    // or 'cams' (the call never sheds for the movie; the movie's own quality still adapts)
+    prio: lsGet('wp_call_prio') === 'cams' ? 'cams' : 'movie', refreshedAt: 0,
     headphones: false,
     displayV: MAX.v,             // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [], limit: null, full: false,
@@ -322,6 +338,7 @@
       var vt = p.remote.getVideoTracks()[0];
       peers[id] = { stream: p.remote, state: p.sfu ? p.state : p.pc.connectionState, name: (p.nick || p.user || ''),
                     user: p.user || '', hasVideo: !!(p.remoteCam && vt && !vt.muted),
+                    flowing: !!(vt && !vt.muted && vt.readyState === 'live'),
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
                     vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m) };
@@ -333,7 +350,7 @@
                       dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
                       devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
                       proc: { ns: S.proc.ns, ec: S.proc.ec, agc: S.proc.agc }, canSink: CAN_SINK },
-             caps: JSON.parse(JSON.stringify(S.caps)), pressure: S.myPressure, peers: peers };
+             caps: JSON.parse(JSON.stringify(S.caps)), prio: S.prio, pressure: S.myPressure, peers: peers };
   }
   function emit() {
     var snap = snapshot();
@@ -557,10 +574,17 @@
   function tick() {
     if (!S.inCall) return;
     var now = Date.now();
-    S.myPressure = pressureFromHealth(window.__wpPlayHealth, now);
+    S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
     if (S.mode === 'sfu') { sfuTick(now); return; }
     if (S.mode !== 'mesh') return;
     var id;
+    // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
+    // mis-ordered message can't pin a link low for the rest of the night.
+    if (now - S.refreshedAt >= REFRESH_MS) {
+      S.refreshedAt = now; S.sentPressure = -1;
+      for (id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].sentDown = null;
+      sendDownCaps();
+    }
     if (S.myPressure !== S.sentPressure) {
       S.sentPressure = S.myPressure;
       for (id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
@@ -618,6 +642,15 @@
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
     data.pressure = S.myPressure; data.hp = !!S.headphones; data.cam = !!S.cam; data.mic = !!S.mic;
+    // which limit holds this link's video tier (0 off .. 3 high): what I send (tierV) =
+    // min(my upload cap, their receive cap peerDownV, adaptation adaptV from max(my pressure,
+    // their pressure peerP)); dispV = the tier their picture on MY screen asks for
+    data.prio = S.prio;
+    if (peer.applied) data.tierV = peer.applied.v;
+    if (peer.adapt) data.adaptV = peer.adapt.v;
+    if (peer.peerDown) data.peerDownV = peer.peerDown.v;
+    if (typeof peer.peerP === 'number') data.peerP = peer.peerP;
+    if (typeof peer.displayV === 'number') data.dispV = peer.displayV;
     data.ns = !!S.proc.ns; data.ec = !!S.proc.ec; data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
     data.mode = S.mode || 'mesh';
@@ -1382,6 +1415,13 @@
     if (S.mode === 'sfu') sfuApplySubs(Date.now(), false); else sendDownCaps();
   }
 
+  function setPrio(p) {
+    S.prio = p === 'cams' ? 'cams' : 'movie';
+    lsSet('wp_call_prio', S.prio);
+    tick();
+    emit();
+  }
+
   function setCaps(caps) {
     S.caps = parseCaps(JSON.stringify(caps));
     lsSet('wp_call_caps', JSON.stringify(S.caps));
@@ -1410,7 +1450,7 @@
 
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,
-    setMic: setMic, setCam: setCam, setCaps: setCaps, setHeadphones: setHeadphones, on: on,
+    setMic: setMic, setCam: setCam, setCaps: setCaps, setPrio: setPrio, setHeadphones: setHeadphones, on: on,
     // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
     // and reports its own events (join outcomes) through the same pipe
     setContext: function (fn) { S.context = fn; },

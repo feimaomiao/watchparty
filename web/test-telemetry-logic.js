@@ -84,5 +84,16 @@ eq('resString: compact', t.resString([{ p: 'pbinfo', s: 310, d: 95 }, { p: 'seg'
 eq('resString: capped under the server limit',
   t.resString(Array.from({ length: 200 }, () => ({ p: '/x'.repeat(25), s: 1, d: 1 }))).length <= 1800, true);
 
+// inStartup(now, loadAt, playedAt, traceAt): a new item / stream is still starting
+eq('startup: new src loading, not played yet', t.inStartup(10000, 5000, 0, 0), true);
+eq('startup: played 3 s ago (< 8 s settle)', t.inStartup(10000, 5000, 7000, 0), true);
+eq('startup: played 8 s ago -> settled', t.inStartup(15000, 5000, 7000, 0), false);
+eq('startup: never played but 60 s since load -> real problem, not startup', t.inStartup(65000, 5000, 0, 0), false);
+eq('startup: nothing loaded, no trace', t.inStartup(10000, 0, 0, 0), false);
+eq('startup: SyncPlay queue changed, old stream still the one playing', t.inStartup(10000, 1000, 2000, 9000), true);
+eq('startup: trace, then the new item played 8 s', t.inStartup(30000, 12000, 20000, 9000), false);
+eq('startup: trace 60 s old (wedged) -> not startup any more', t.inStartup(70000, 0, 0, 9000), false);
+eq('startup: mid-episode, played long ago, old trace', t.inStartup(900000, 5000, 7000, 3000), false);
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all telemetry logic tests passed');

@@ -14,6 +14,27 @@
     }
     return null;
   }
+  // The SyncPlay group list came back without us. One poll is not proof: SyncPlay/List fails or
+  // lags around item changes, and people leave + rejoin the group to unstick it (2026-10-05:
+  // 22:28 a failed poll and 22:52 a 36 s leave/rejoin each ended a call). In a call we wait out
+  // a minute; otherwise two polls.
+  var NO_GROUP_CALL_GRACE_MS = 60000, NO_GROUP_GRACE_MS = 7000;
+  function noGroupPlan(since, now, inCall) {
+    return now - since < (inCall ? NO_GROUP_CALL_GRACE_MS : NO_GROUP_GRACE_MS) ? 'wait' : 'leave';
+  }
+  // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
+  // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
+  function tileTrouble(i) {
+    var out = [];
+    if (!i.connected) out.push('detached');
+    else if (i.hidden) out.push('hidden');
+    else if (!(i.w > 0 && i.h > 0)) out.push('zero-size');
+    else if (i.right <= 0 || i.bottom <= 0 || i.left >= i.vw || i.top >= i.vh) out.push('offscreen');
+    if (!i.srcOk) out.push('no-stream');
+    if (i.paused) out.push('paused');
+    else if (i.frames !== null && i.lastFrames !== null && i.frames === i.lastFrames) out.push('stuck');
+    return out;
+  }
   function newMsgLabel(n) { return n + ' new message' + (n === 1 ? '' : 's') + ' ↓'; }
   function reactionView(users, me) {
     var list = Array.isArray(users) ? users : [];
@@ -675,7 +696,7 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
-                       pickGroupId: pickGroupId, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
@@ -765,8 +786,10 @@
     var a = api();
     if (!a) return Promise.resolve([]);
     try {
-      return a.getJSON(a.getUrl('SyncPlay/List')).catch(function () { return []; });
-    } catch (e) { return Promise.resolve([]); }
+      // null = we couldn't ask (NOT "no group": that would end the call on a network blip)
+      return a.getJSON(a.getUrl('SyncPlay/List')).then(function (g) { return Array.isArray(g) ? g : null; },
+                                                       function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
   }
   // What's playing, for the episode label on a sent message. From the local player
   // (window.__jfPM, the patched jellyfin-web's playbackManager): no network at all. Only
@@ -1577,6 +1600,7 @@
   window.__WATCHPARTY_TEST__ = window.__WATCHPARTY_TEST__ || {};
   window.__WATCHPARTY_TEST__.appendEmoteRun = appendEmoteRun;
   window.__WATCHPARTY_TEST__.addMessage = addMessage;
+  window.__WATCHPARTY_TEST__.checkTiles = checkTiles;
   window.__WATCHPARTY_TEST__.addSystemLine = function (t) { return addSystemLine(state.panel, t); };
   window.__WATCHPARTY_TEST__.state = state;
 
@@ -2018,7 +2042,9 @@
     var label = d.createElement('span'); label.className = 'wp-tile-name';
     var note = d.createElement('span'); note.className = 'wp-tile-note';
     el.appendChild(v); el.appendChild(label); el.appendChild(note);
-    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0 };
+    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0,
+              frames: null, rvfcGen: 0 };
+    armFrames(t);
     if (!self) {
       // pin (always in this viewer's rotation) and, in Speaker view, keep-large
       var pin = d.createElement('button');
@@ -2052,6 +2078,16 @@
     v.addEventListener('enterpictureinpicture', function () { t.pip = true; relayout(); });
     v.addEventListener('leavepictureinpicture', function () { t.pip = false; relayout(); });
     return t;
+  }
+  // Painted-frame counter for the watchdog (null where requestVideoFrameCallback is missing:
+  // then "stuck" is never judged). Re-arming starts a new chain; an old chain stops itself.
+  function armFrames(t) {
+    var v = t.video;
+    if (!v.requestVideoFrameCallback) { t.frames = null; return; }
+    var gen = ++t.rvfcGen;
+    if (t.frames === null) t.frames = 0;
+    var cb = function () { if (gen !== t.rvfcGen) return; t.frames++; v.requestVideoFrameCallback(cb); };
+    v.requestVideoFrameCallback(cb);
   }
   function dropTile(key) {
     var t = state.callTiles && state.callTiles[key];
@@ -2730,7 +2766,10 @@
       '<div class="wp-call-q" data-wp="callqpanel">' +
       '<div class="wp-set-sec">Call quality</div>' +
       '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
-      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div></div>';
+      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
+      '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
+      '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (movie quality steps down)</option></select></div>' +
+      '<div class="wp-set-note">Cameras always keep full quality while the movie is paused or an episode is starting.</div></div>';
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleSettings(false); });
     document.body.appendChild(s);
@@ -3037,6 +3076,7 @@
     sp.querySelector('[data-wp="callqpanel"]').addEventListener('change', function (e) {
       var c = C();
       if (!c) return;
+      if (e.target && e.target.getAttribute('data-wp') === 'prio') { if (c.setPrio) c.setPrio(e.target.value); return; }
       c.setCaps(callSelectedCaps());
     });
   }
@@ -3106,6 +3146,8 @@
     fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
     fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
     fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, null, snap.caps.down.a);
+    var pr = callEl(p, 'prio');
+    if (pr && snap.prio && pr.value !== snap.prio) pr.value = snap.prio;
   }
   var meter = null;
   // Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
@@ -3318,6 +3360,65 @@
       joinCall(plan.cam).then(function (ok) { if (ok) callNotify('Rejoined the call after the page reloaded.'); });
     }, 0);
   }
+  // Video plainly arriving (track unmuted, frames decoding) — mesh only: SFU keeps the last
+  // inTier after a camera unpublishes. Telemetry for "the roster says camera off but its
+  // picture is arriving" (one candidate for 2026-10-05 22:25, no cameras on screen).
+  function videoArriving(pr, mode) { return mode === 'mesh' && !!(pr && pr.flowing && pr.inTier && pr.inTier.fps > 0); }
+  // ---- camera watchdog: a tile that should be showing a live picture, but isn't ----
+  // Every POLL_MS in a call: each remote tile with a live camera is checked on screen (attached,
+  // visible, inside the window, playing, frames advancing). Two bad checks in a row heal it
+  // (re-render, re-place its window, re-attach the stream) and report what was wrong, so the
+  // cause shows up in telemetry instead of as "toggle your camera".
+  function checkTiles() {
+    // fresh: the cached snapshot only refreshes on an emit, and inbound stats (inTier) don't emit
+    var C = window.__wpCall, snap = C && C.snapshot && state.callSnap ? C.snapshot() : state.callSnap;
+    if (!snap || !snap.inCall || document.hidden) { state.tileBad = {}; return; }
+    state.tileBad = state.tileBad || {};
+    var heal = [], seen = {}, nowMs = Date.now(), floatMode = currentLayout().videoMode === 'float';
+    for (var id in snap.peers) {
+      if (!snap.peers.hasOwnProperty(id)) continue;
+      var pr = snap.peers[id];
+      if (!pr.remoteCam && videoArriving(pr, snap.mode)) reportTileHeal(id, ['roster-cam'], nowMs);
+      if (!pr.hasVideo || pr.state !== 'connected' || !(pr.inTier && pr.inTier.fps > 0)) continue;
+      var t = state.callTiles && state.callTiles[id];
+      if (!t) continue;                       // outside this viewer's rotation: by choice
+      if (t.pip) continue;
+      // in the sidebar a tile with no box on screen is tucked away on purpose (column closed);
+      // a floating window is never hidden except for picture-in-picture
+      if (!floatMode && !(t.el.isConnected && t.el.getClientRects().length)) continue;
+      seen[id] = true;
+      var v = t.video, r = t.el.getBoundingClientRect(), bx = state.boxes && state.boxes[id];
+      var frames = t.frames, prev = state.tileBad[id] || { frames: null, n: 0 };
+      var flags = tileTrouble({ connected: t.el.isConnected, hidden: !!(bx && bx.el.classList.contains('wp-box--hidden')) || !t.el.getClientRects().length,
+                                w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+                                vw: window.innerWidth, vh: window.innerHeight,
+                                srcOk: v.srcObject === pr.stream, paused: v.paused, frames: frames, lastFrames: prev.frames });
+      var n = flags.length ? prev.n + 1 : 0;
+      state.tileBad[id] = { frames: frames, n: n };
+      if (n >= 2) { heal.push(id); reportTileHeal(id, flags, nowMs); state.tileBad[id].n = 0; }
+    }
+    for (var k in state.tileBad) if (state.tileBad.hasOwnProperty(k) && !seen[k]) delete state.tileBad[k];
+    if (!heal.length) return;
+    relayout();
+    for (var j = 0; j < heal.length; j++) {
+      var ht = state.callTiles[heal[j]], hb = state.boxes && state.boxes[heal[j]];
+      if (!ht) continue;
+      if (hb) hb.place();
+      reattach(ht.video);
+      armFrames(ht);
+    }
+  }
+  function reportTileHeal(id, flags, nowMs) {
+    state.tileHealAt = state.tileHealAt || {};
+    var key = id + ':' + flags.join(',');
+    if (state.tileHealAt[key] && nowMs - state.tileHealAt[key] < 60000) return;
+    state.tileHealAt[key] = nowMs;
+    var C = window.__wpCall;
+    if (C && C.reportEvent) {
+      var vis = document.fullscreenElement ? ' fs=' + (document.fullscreenElement.tagName || '?').toLowerCase() : '';
+      C.reportEvent({ ev: 'tile-heal', detail: flags.join(',') + vis + ' view=' + layoutPrefs().view + '/' + currentLayout().videoMode });
+    }
+  }
   function renderCall(snap) {
     state.callSnap = snap;
     maybeRejoin(snap);
@@ -3365,8 +3466,9 @@
       t.label.textContent = pr.name || pr.user || 'guest';
       attachStream(t.video, pr.stream);
       // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
+      var showing = pr.hasVideo;
       t.note.textContent = pr.state !== 'connected' ? 'Connecting…'
-        : (pr.hasVideo || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie');
+        : (showing || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie');
       var who = t.user || order[i], pinned = prefs.pick[who] === 'pin';
       t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
       t.pin.title = pinned ? 'Unpin' : 'Pin (always show this camera)';
@@ -3375,7 +3477,7 @@
       t.spot.textContent = spotOn ? '⤡' : '⤢';
       t.spot.title = spotOn ? 'Back to whoever is talking' : 'Keep this camera large';
       t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
-      t.el.classList.toggle('wp-tile--quiet', !pr.hasVideo);
+      t.el.classList.toggle('wp-tile--quiet', !showing);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
     }
     if (mine) {
@@ -3538,7 +3640,14 @@
       // owns those settings; call.js only relays them)
       if (C.setContext) C.setContext(function () {
         var e = currentLayout(), p = layoutPrefs();
-        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax };
+        var shown = 0;
+        for (var tk in state.callTiles) {
+          if (!state.callTiles.hasOwnProperty(tk) || tk === SELF) continue;
+          var te = state.callTiles[tk].el;
+          if (te.isConnected && te.getClientRects().length) shown++;
+        }
+        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax,
+                 tiles: shown };
       });
     }
     while (callQueue.length) C.onFrame(callQueue.shift());
@@ -3664,7 +3773,15 @@
     currentUser().then(function (name) {
       state.user = name;
       return fetchGroups().then(function (groups) {
+        if (groups === null) return;           // the poll failed: change nothing
         var gid = pickGroupId(groups, name);
+        if (gid) state.noGroupSince = 0;
+        else if (state.groupId) {
+          var nowMs = Date.now();
+          if (!state.noGroupSince) state.noGroupSince = nowMs;
+          if (noGroupPlan(state.noGroupSince, nowMs, !!(state.callSnap && state.callSnap.inCall)) === 'wait') return;
+          state.noGroupSince = 0;
+        }
         if (gid) {
           buildPanel();
           ensureButton();
@@ -3901,6 +4018,7 @@
     purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
+    setInterval(checkTiles, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });   // back in front: check now
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes

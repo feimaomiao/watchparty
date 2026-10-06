@@ -684,3 +684,31 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(nativeCueShowing({ textTracks: [] }), false);
   assert.strictEqual(nativeCueShowing(null), false);
 }
+
+{
+  // a group poll without us: wait it out (a minute in a call, two polls otherwise)
+  const { noGroupPlan } = require('./chat-overlay.js');
+  assert.strictEqual(noGroupPlan(1000, 1000, true), 'wait');
+  assert.strictEqual(noGroupPlan(1000, 40000, true), 'wait');      // 2026-10-05 22:52: 36 s leave/rejoin
+  assert.strictEqual(noGroupPlan(1000, 61000, true), 'leave');
+  assert.strictEqual(noGroupPlan(1000, 5000, false), 'wait');
+  assert.strictEqual(noGroupPlan(1000, 9000, false), 'leave');
+}
+{
+  // camera tile trouble: [] when it's on screen and painting
+  const { tileTrouble } = require('./chat-overlay.js');
+  const ok = { connected: true, hidden: false, w: 320, h: 180, left: 900, top: 72, right: 1220, bottom: 252,
+               vw: 1280, vh: 720, srcOk: true, paused: false, frames: 120, lastFrames: 60 };
+  const T = (o) => tileTrouble(Object.assign({}, ok, o));
+  assert.deepStrictEqual(T({}), []);
+  assert.deepStrictEqual(T({ connected: false }), ['detached']);
+  assert.deepStrictEqual(T({ hidden: true }), ['hidden']);
+  assert.deepStrictEqual(T({ w: 0, h: 0 }), ['zero-size']);
+  assert.deepStrictEqual(T({ left: 1300, right: 1620 }), ['offscreen']);
+  assert.deepStrictEqual(T({ top: -300, bottom: -120 }), ['offscreen']);
+  assert.deepStrictEqual(T({ srcOk: false }), ['no-stream']);
+  assert.deepStrictEqual(T({ paused: true }), ['paused']);
+  assert.deepStrictEqual(T({ frames: 60, lastFrames: 60 }), ['stuck']);
+  assert.deepStrictEqual(T({ frames: null, lastFrames: null }), []);   // no rVFC: never judged stuck
+  assert.deepStrictEqual(T({ frames: 5, lastFrames: null }), []);      // first sample
+}

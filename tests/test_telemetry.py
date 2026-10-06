@@ -26,6 +26,12 @@ def test_sanitize_passes_known_fields_and_stamps_nothing():
     assert "sv_ts" not in rec and "ip" not in rec   # server stamps those, never the client
 
 
+def test_sanitize_keeps_since_load_ms():
+    # stall-telemetry stamps how long after the src started loading a stall began
+    rec, err = sanitize_telemetry(dict(VALID, sinceLoadMs=1234))
+    assert err is None and rec["sinceLoadMs"] == 1234
+
+
 def test_sanitize_rejects_non_object_and_bad_type():
     assert sanitize_telemetry([1, 2])[0] is None
     assert sanitize_telemetry({"type": "chat"})[0] is None

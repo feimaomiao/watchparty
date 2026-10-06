@@ -207,7 +207,7 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             # startup trace (stall-telemetry.js): what started the clock, and the requests seen
             # during it as "name@startMs+durMs;..." (paths are id-stripped, never carry a query)
             "trigger": 16, "res": 2000}
-_TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs",
+_TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
             "droppedFrames", "totalFrames",

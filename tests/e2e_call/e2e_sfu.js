@@ -40,6 +40,9 @@ async function open(browser, user, init) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
   try { await ctx.grantPermissions(['camera', 'microphone']); } catch (e) {}
   await ctx.addInitScript(() => {
+    // the dock auto-hides 3 s after the mouse stops (977bffe) and a headless mouse never moves:
+    // "never hide" keeps the Call/camera buttons clickable (same as e2e_call.js)
+    try { localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
   });
@@ -157,6 +160,7 @@ const live = n => x => x.t.length === n && x.t.every(v => v.w > 0);
     console.log('     time: LiveKit killed -> room on mesh ' + (toMesh / 1000).toFixed(1) + ' s, -> cameras live ' + ((Date.now() - killedAt) / 1000).toFixed(1) + ' s');
     cj = await calls();
     ck('4 the fall-back is recorded', cj.events.some(e => e.ev === 'sfu-fallback'), cj.events.map(e => e.user + ':' + e.ev));
+    console.log('info tile-heal events:', JSON.stringify(cj.events.filter(e => e.ev === 'tile-heal').map(e => e.user + ': ' + e.detail)));
     // ---- 5 new call while LiveKit is down: mesh from the start ----
     for (const p of all) await p.click('[data-wp="callleave"]');
     await sleep(2000);
