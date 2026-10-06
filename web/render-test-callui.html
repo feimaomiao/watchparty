@@ -60,6 +60,9 @@
   var playCalls = 0, pipCalls = 0;
   HTMLMediaElement.prototype.play = function () { playCalls++; return Promise.resolve(); };
   HTMLVideoElement.prototype.requestPictureInPicture = function () { pipCalls++; return Promise.resolve({}); };
+  // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
+  var fakePip = null;
+  Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
 </script>
 <script src="chat-overlay.js"></script>
 <script>
@@ -185,11 +188,11 @@
       ck('9 PiP button requests picture-in-picture', pipCalls === 1);
       ck('9 self has no PiP button', !$('.wp-tile--self [data-wp="pip"]'));
       var v0 = $('video', t0);
-      v0.dispatchEvent(new Event('enterpictureinpicture'));
+      fakePip = v0; v0.dispatchEvent(new Event('enterpictureinpicture'));
       ck('9 in PiP: its section hides', !vis(t0) && vis($('.wp-tile--self', grid)));
       emit({ pressure: 0 });
       ck('9 ...and stays where it is across snapshots (never moved: that would end PiP)', t0.parentNode === grid && !vis(t0));
-      v0.dispatchEvent(new Event('leavepictureinpicture'));
+      fakePip = null; v0.dispatchEvent(new Event('leavepictureinpicture'));
       ck('9 PiP closed: section back', vis(t0));
 
       // ---- 10 Floating video: one window per camera ----
@@ -212,9 +215,9 @@
       ck('10 a window drags', Math.abs(b0.getBoundingClientRect().left - (r0.left - 90)) <= 2, Math.round(b0.getBoundingClientRect().left) + ' from ' + Math.round(r0.left));
       ck('10 ...and is remembered per person', !!localStorage.getItem('wp_box_peer:P0'));
       var pb = $('video', $('.wp-tile:not(.wp-tile--self)', b0));
-      pb.dispatchEvent(new Event('enterpictureinpicture'));
+      fakePip = pb; pb.dispatchEvent(new Event('enterpictureinpicture'));
       ck('10 in PiP: the whole window hides', !vis(b0));
-      pb.dispatchEvent(new Event('leavepictureinpicture'));
+      fakePip = null; pb.dispatchEvent(new Event('leavepictureinpicture'));
       ck('10 PiP closed: window back', vis(b0));
       ck('10 dock Join stays hidden across snapshots in floating mode too', (function () {
         for (var k = 0; k < 5; k++) { emit({ pressure: 0 }); if (vis(btn)) return false; } return true; })());

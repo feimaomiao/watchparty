@@ -126,6 +126,16 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   let fhealed = false;
   for (let i = 0; i < 30 && !fhealed; i++) { await sleep(500); fhealed = await A.evaluate(() => { const v = document.querySelector('.wp-vbox .wp-tile video'); return !!v && !v.paused; }); }
   ck('float: a paused tile plays again by itself', fhealed);
+  // a pop-out (picture-in-picture) whose "leave" never arrived: the window must come back
+  await A.evaluate(() => document.querySelector('.wp-vbox .wp-tile video').dispatchEvent(new Event('enterpictureinpicture')));
+  await sleep(300);
+  const pipHidden = await A.evaluate(() => document.querySelectorAll('.wp-vbox.wp-box--hidden').length);
+  let pipBack = false;
+  for (let i = 0; i < 20 && !pipBack; i++) { await sleep(500); pipBack = await A.evaluate(() => document.querySelectorAll('.wp-vbox.wp-box--hidden').length === 0); }
+  ck('float: a stale pop-out (no leave event) gets its window back', pipBack, { pipHidden, pipBack });
+  let pipEv = null;
+  for (let i = 0; i < 10 && !pipEv; i++) { await sleep(500); pipEv = (await calls()).events.find(e => e.ev === 'tile-heal' && /pip-stale/.test(e.detail || '')); }
+  ck('float: the stale pop-out is in the call telemetry', !!pipEv, pipEv);
   await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="sidebar"]').click());
   await sleep(1500);
   // priority: Cameras first is per viewer, persisted, and reaches the snapshot

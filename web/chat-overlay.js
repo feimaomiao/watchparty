@@ -3374,6 +3374,11 @@
     var C = window.__wpCall, snap = C && C.snapshot && state.callSnap ? C.snapshot() : state.callSnap;
     if (!snap || !snap.inCall || document.hidden) { state.tileBad = {}; return; }
     state.tileBad = state.tileBad || {};
+    var stale = syncPip();
+    if (stale.length) {
+      for (var si = 0; si < stale.length; si++) reportTileHeal(stale[si], ['pip-stale'], Date.now());
+      relayout();
+    }
     var heal = [], seen = {}, nowMs = Date.now(), floatMode = currentLayout().videoMode === 'float';
     for (var id in snap.peers) {
       if (!snap.peers.hasOwnProperty(id)) continue;
@@ -3408,6 +3413,20 @@
       armFrames(ht);
     }
   }
+  // The browser's own picture-in-picture element is the truth; t.pip only mirrors it from the
+  // enter/leave events. A missed leave left t.pip stuck true: the tile's window stayed hidden
+  // and never re-homed while its "size" read as full screen (top tier still sent) — "no cameras
+  // on screen" with healthy stats until the other person toggled their camera (2026-10-05 22:25,
+  // right after a pop-out). Returns the keys that were wrong.
+  function syncPip() {
+    var real = document.pictureInPictureElement || null, fixed = [];
+    for (var k in state.callTiles) {
+      if (!state.callTiles.hasOwnProperty(k)) continue;
+      var t = state.callTiles[k], is = !!real && t.video === real;
+      if (!!t.pip !== is) { t.pip = is; fixed.push(k); }
+    }
+    return fixed;
+  }
   function reportTileHeal(id, flags, nowMs) {
     state.tileHealAt = state.tileHealAt || {};
     var key = id + ':' + flags.join(',');
@@ -3440,6 +3459,8 @@
     }
     var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
     var now = Date.now();
+    var pipFixed = syncPip();
+    for (var pf = 0; pf < pipFixed.length; pf++) reportTileHeal(pipFixed[pf], ['pip-stale'], now);
     // tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting
     // camera shows a note), then you. In Speaker view the large one comes first.
     var cams = [];
