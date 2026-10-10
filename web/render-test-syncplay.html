@@ -1,0 +1,128 @@
+<!doctype html><html><head>
+<meta name="virtual-time-budget" content="240000"><meta charset="utf-8">
+<title>SYNCPLAY_PENDING</title>
+<link rel="stylesheet" href="chat-overlay.css"></head>
+<body>
+<!-- Harness: the party (pill, chat room, call) is offered only to a page that is itself in the
+     SyncPlay group, not to every page signed in as a listed account. SyncPlay/List always lists
+     Alice in g1; what differs is what THIS page's jellyfin-web socket said (GroupJoined /
+     GroupLeft, through a jellyfin-style Events on a stub ApiClient). ApiClients are swapped in
+     to replay page loads: hooked before the socket opened (sees everything), after (unknown ->
+     by account), with the group carried across a reload, and a hook that never hears a frame.
+     Title: SYNCPLAY_OK / SYNCPLAY_FAIL: <reasons>. -->
+<script>
+  try { sessionStorage.removeItem('wp_sp_group'); } catch (e) {}
+  window.Events = {
+    on: function (o, t, f) { o._cb = o._cb || {}; (o._cb[t] = o._cb[t] || []).push(f); },
+    off: function (o, t, f) { var l = o._cb && o._cb[t], i = l ? l.indexOf(f) : -1; if (i >= 0) l.splice(i, 1); },
+    trigger: function (o, t, a) { ((o._cb && o._cb[t]) || []).slice().forEach(function (f) { f.apply(o, [{ type: t }].concat(a || [])); }); }
+  };
+  var listPolls = 0;
+  function apiClient(socketOpen) {
+    return {
+      _currentUser: { Name: 'Alice' },
+      isWebSocketOpen: function () { return socketOpen; },
+      getUrl: function (p) { return '/' + p; },
+      getJSON: function () { listPolls++; return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice', 'Bob'] }]); }
+    };
+  }
+  window.ApiClient = apiClient(false);
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  var sockets = 0;
+  window.WebSocket = function () { sockets++; this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+  // ---- __wpCall stub (the real call.js sees __wpCallStarted and stays inert) ----
+  window.__wpCallStarted = true;
+  var leaves = [], listeners = [];
+  var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false }, peers: {} };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function (why) { leaves.push(why); }
+  };
+</script>
+<script src="chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { document.title = fails.length ? 'SYNCPLAY_FAIL: ' + fails.join('; ') : 'SYNCPLAY_OK'; }
+  var S = window.__WATCHPARTY_TEST__.state;
+  function pill() { return !!document.querySelector('.wp-dock'); }
+  function frame(api, msg) { window.Events.trigger(api, 'message', [msg]); }
+  function update(api, Type, gid) {
+    frame(api, { MessageType: 'SyncPlayGroupUpdate', Data: { GroupId: gid, Type: Type, Data: Type === 'GroupJoined' ? { GroupId: gid, Participants: ['Alice', 'Bob'] } : gid } });
+  }
+  function stored() { try { return sessionStorage.getItem('wp_sp_group'); } catch (e) { return 'ERR'; } }
+  var steps = [], at = 0;
+  function step(ms, fn) { at += ms; steps.push([at, fn]); }
+  var a1 = window.ApiClient, a2, a3, a4;
+
+  // 1. Alice's second device: listed by account, but this page never joined
+  step(5000, function () {
+    ck('1 hooked before the socket opened', S.spApi === a1 && S.spGroup === null, String(S.spGroup));
+    ck('1 the list was polled', listPolls > 0, listPolls);
+    ck('1 no pill on a page that never joined', !pill());
+    ck('1 not in the chat room', S.groupId === null && sockets === 0, S.groupId + '/' + sockets);
+    frame(a1, { MessageType: 'ForceKeepAlive', Data: 60 });
+  });
+  step(35000, function () {
+    ck('1 a live hook stays authoritative past the proving window', !pill() && S.groupId === null);
+  });
+  // 2. this page joins from Jellyfin's SyncPlay menu: the pill comes at once (no 4 s poll wait)
+  step(100, function () { update(a1, 'GroupJoined', 'g1'); });
+  step(400, function () {
+    ck('2 pill right after GroupJoined', pill() && S.groupId === 'g1', S.groupId);
+    ck('2 group carried for a reload', stored() === 'g1', stored());
+    // 3. in a call, a leave never ends the call through this path (by account + the old grace)
+    emit({ inCall: true });
+    update(a1, 'GroupLeft', 'g1');
+    ck('3 leave forgets the carried group', stored() === null, stored());
+  });
+  step(70000, function () {
+    ck('3 in a call: still in the room 70 s after the page left SyncPlay', S.groupId === 'g1' && pill(), S.groupId);
+    ck('3 the call was not left', leaves.length === 0, leaves.join(','));
+    emit({ inCall: false });
+  });
+  // ...out of the call, the page that left loses the party after the usual grace
+  step(13000, function () {
+    ck('3 out of the call: pill gone after the grace', !pill() && S.groupId === null, S.groupId);
+  });
+  // 4. a reload in the group: the new page carries the tab's group (the server kept it)
+  step(100, function () {
+    try { sessionStorage.setItem('wp_sp_group', 'g1'); } catch (e) {}
+    window.ApiClient = a2 = apiClient(false);
+  });
+  step(5000, function () {
+    ck('4 carried group: pill after the reload', S.spApi === a2 && pill() && S.groupId === 'g1', S.groupId);
+  });
+  // 5. a page whose overlay came after its socket opened: unknown -> by account, as before
+  step(100, function () {
+    try { sessionStorage.removeItem('wp_sp_group'); } catch (e) {}
+    window.ApiClient = a3 = apiClient(true);
+  });
+  step(5000, function () {
+    ck('5 late hook: unknown', S.spApi === a3 && S.spGroup === undefined, String(S.spGroup));
+    ck('5 late hook: by account (pill stays)', pill() && S.groupId === 'g1', S.groupId);
+    // ...until a leave says otherwise
+    update(a3, 'GroupLeft', 'g1');
+  });
+  step(13000, function () {
+    ck('5 late hook + GroupLeft: pill gone', !pill() && S.groupId === null, S.groupId);
+  });
+  // 6. a hook nothing reaches (a jellyfin-web that changed): by account after the proving window
+  step(100, function () { window.ApiClient = a4 = apiClient(false); });
+  step(10000, function () { ck('6 unproven hook: no pill at first', S.spApi === a4 && !pill()); });
+  step(25000, function () {
+    ck('6 unproven hook after 30 s: by account', pill() && S.groupId === 'g1', S.groupId);
+    ck('6 the old client was unhooked', !(a1._cb && a1._cb.message && a1._cb.message.length), a1._cb && a1._cb.message && a1._cb.message.length);
+    done();
+  });
+  steps.forEach(function (s) { setTimeout(s[1], s[0]); });
+})();
+</script>
+</body></html>

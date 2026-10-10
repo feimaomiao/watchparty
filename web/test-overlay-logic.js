@@ -698,6 +698,45 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(noGroupPlan(1000, 9000, false), 'leave');
 }
 {
+  // this page's group: the account must be listed in it AND this page must have joined it
+  const { pageGroupId } = require('./chat-overlay.js');
+  const gs = [
+    { GroupId: '0f8fad5bd9cb469fa16570867728950e', Participants: ['Bob', 'Carol'] },
+    { GroupId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90', Participants: ['Alice', 'Dave'] },
+  ];
+  // not known (hooked too late / never fed): by account, as before
+  assert.strictEqual(pageGroupId(gs, 'Alice', undefined, false), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  // a second device / tab signed in as Alice that never joined: no party
+  assert.strictEqual(pageGroupId(gs, 'Alice', null, false), null);
+  // ...but "in no group" never ends a call: in one, it's by account
+  assert.strictEqual(pageGroupId(gs, 'Alice', null, true), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  // the page's own group, matched dash-/case-blind, returned the way the list spells it
+  assert.strictEqual(pageGroupId(gs, 'Alice', 'A1B2C3D4-E5F6-0718-293A-4B5C6D7E8F90', false), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  // Bob's TV is in g1, this page of Bob's joined g2's id where Bob isn't listed: no party (not g1)
+  assert.strictEqual(pageGroupId(gs, 'Bob', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
+  assert.strictEqual(pageGroupId(gs, 'Bob', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', true), null);   // noGroupPlan's grace applies
+  // the joined group is gone from the list
+  assert.strictEqual(pageGroupId(gs, 'Alice', 'ffffffffffffffffffffffffffffffff', false), null);
+  assert.strictEqual(pageGroupId(null, 'Alice', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
+  assert.strictEqual(pageGroupId(gs, null, 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
+}
+{
+  // what a jellyfin-web socket message says about this page's group
+  const { syncPlayUpdate } = require('./chat-overlay.js');
+  const up = (Type, Data, GroupId) => ({ MessageType: 'SyncPlayGroupUpdate', Data: { GroupId, Type, Data } });
+  assert.strictEqual(syncPlayUpdate(up('GroupJoined', { GroupId: 'g9', Participants: ['Alice'] }, 'g9')), 'g9');
+  assert.strictEqual(syncPlayUpdate(up('GroupJoined', null, 'g9')), 'g9');
+  assert.strictEqual(syncPlayUpdate(up('GroupLeft', 'g9', 'g9')), null);
+  assert.strictEqual(syncPlayUpdate(up('NotInGroup', null, '00000000000000000000000000000000')), null);
+  // a failed join leaves the page where it was
+  assert.strictEqual(syncPlayUpdate(up('GroupDoesNotExist', null, 'g9')), undefined);
+  assert.strictEqual(syncPlayUpdate(up('UserJoined', 'Bob', 'g9')), undefined);
+  assert.strictEqual(syncPlayUpdate(up('StateUpdate', { State: 'Playing' }, 'g9')), undefined);
+  assert.strictEqual(syncPlayUpdate({ MessageType: 'ForceKeepAlive', Data: 60 }), undefined);
+  assert.strictEqual(syncPlayUpdate({ MessageType: 'SyncPlayCommand', Data: { GroupId: 'g9', Command: 'Unpause' } }), undefined);
+  assert.strictEqual(syncPlayUpdate(null), undefined);
+}
+{
   // camera tile trouble: [] when it's on screen and painting
   const { tileTrouble } = require('./chat-overlay.js');
   const ok = { connected: true, hidden: false, w: 320, h: 180, left: 900, top: 72, right: 1220, bottom: 252,

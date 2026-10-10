@@ -113,7 +113,7 @@ than blanking it.
 
 ## Usage
 
-The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes and the built-in emoticons. Unread messages are counted on the button badge when the panel is closed.
+The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. It goes by the page you're on, not just your account: another device or browser signed in as you (or a shared login), or a tab opened after you joined, gets no chat button, chat or call unless it joins the group itself. A reloaded tab keeps its group. When the overlay can't tell (it loaded after Jellyfin's socket opened, or the Jellyfin web client no longer reports SyncPlay messages), it falls back to the account. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes and the built-in emoticons. Unread messages are counted on the button badge when the panel is closed.
 
 Each message is stamped with your local time at the moment it was sent; hover the timestamp to see the season/episode (e.g. `S01E05 · The Reveal`) when playing a series. Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); it is display-only and, like `/color` below, stored on the server rather than per-browser. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
 
@@ -371,6 +371,7 @@ watchparty/
     call.js                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
     test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
     render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)
+    render-test-syncplay.html   # browser harness: the party only on a page that itself joined the SyncPlay group
     render-test-callwire.html   # browser harness: overlay <-> call.js seam (frames, sends, group leave)
     realtime-test-call.html     # REAL-TIME harness: 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      # one peer for realtime-test-call.html (not a harness itself)

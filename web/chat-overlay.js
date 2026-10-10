@@ -22,6 +22,31 @@
   function noGroupPlan(since, now, inCall) {
     return now - since < (inCall ? NO_GROUP_CALL_GRACE_MS : NO_GROUP_GRACE_MS) ? 'wait' : 'leave';
   }
+  // The group THIS page is in. SyncPlay/List names participants by account, so on its own it
+  // also hands the party (pill, chat, call) to every other device or browser signed in as a
+  // member, or a tab opened after the join (it never got GroupJoined).
+  // page = what jellyfin-web's own SyncPlay messages say about this page (see hookSyncPlay): the
+  // GroupId it joined, null = it's in no group, undefined = not known -> by account, as before.
+  // "In no group" never ends a call (a call is left only the old way, with noGroupPlan's grace).
+  function pageGroupId(groups, username, page, inCall) {
+    if (page === undefined || (page === null && inCall)) return pickGroupId(groups, username);
+    if (!page || !Array.isArray(groups) || !username) return null;
+    var want = String(page).replace(/-/g, '').toLowerCase();
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i], p = (g && g.Participants) || [];
+      if (g && String(g.GroupId).replace(/-/g, '').toLowerCase() === want && Array.isArray(p) && p.indexOf(username) !== -1) return g.GroupId;
+    }
+    return null;
+  }
+  // What one jellyfin-web socket message says about this page's group: the GroupId it joined,
+  // null = it left (or the server says it's in none), undefined = nothing about that.
+  function syncPlayUpdate(msg) {
+    var d = msg && msg.MessageType === 'SyncPlayGroupUpdate' ? msg.Data : null;
+    if (!d) return undefined;
+    if (d.Type === 'GroupJoined') return (d.Data && d.Data.GroupId) || d.GroupId || undefined;
+    if (d.Type === 'GroupLeft' || d.Type === 'NotInGroup') return null;
+    return undefined;
+  }
   // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
   // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
   function tileTrouble(i) {
@@ -757,7 +782,7 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
-                       pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
@@ -852,6 +877,41 @@
       return a.getJSON(a.getUrl('SyncPlay/List')).then(function (g) { return Array.isArray(g) ? g : null; },
                                                        function () { return null; });
     } catch (e) { return Promise.resolve(null); }
+  }
+  // ---- this page's own SyncPlay group (see pageGroupId) ----
+  // jellyfin-web 10.11 joins a group only from its menu, and the server never re-sends GroupJoined
+  // to a page that connects (its SyncPlayManager has no such handler), so a page is outside
+  // SyncPlay until a GroupJoined comes over its own socket: ApiClient's 'message' event, the feed
+  // jellyfin-web's ServerNotifications hands to its SyncPlay manager. Hooked before that socket
+  // opened (measured 2026-10-10: the overlay starts ~150 ms before it), nothing was missed; hooked
+  // later, the page stays unknown (by account) until a join or leave comes. A reload keeps the
+  // server-side membership (real call rejoins 4-10 s after reloads), so the tab's group is carried
+  // in sessionStorage, like call.js's rejoin mark. A hook that hears nothing (not even the
+  // ForceKeepAlive every socket starts with) in SP_PROVE_MS vouches for nothing: by account.
+  var SP_KEY = 'wp_sp_group', SP_PROVE_MS = 30000;
+  function hookSyncPlay() {
+    var a = api(), ev = window.Events;
+    if (!a || a === state.spApi || !ev || typeof ev.on !== 'function') return;
+    if (state.spApi && state.spOnMsg && typeof ev.off === 'function') { try { ev.off(state.spApi, 'message', state.spOnMsg); } catch (e) {} }
+    var early = false, carried = null;
+    try { early = typeof a.isWebSocketOpen === 'function' && !a.isWebSocketOpen(); } catch (e) {}
+    try { carried = sessionStorage.getItem(SP_KEY); } catch (e) {}
+    state.spApi = a; state.spAt = Date.now(); state.spLive = false;
+    state.spGroup = early ? (carried || null) : undefined;
+    state.spOnMsg = function (e, msg) {
+      state.spLive = true;
+      var g = syncPlayUpdate(msg);
+      if (g === undefined) return;
+      state.spGroup = g;
+      try { if (g) sessionStorage.setItem(SP_KEY, g); else sessionStorage.removeItem(SP_KEY); } catch (x) {}
+      tick();   // show / hide the party now, not at the next poll
+    };
+    try { ev.on(a, 'message', state.spOnMsg); } catch (e) { state.spApi = null; }
+  }
+  function pageGroup() {
+    hookSyncPlay();
+    if (!state.spApi || (!state.spLive && Date.now() - state.spAt > SP_PROVE_MS)) return undefined;
+    return state.spGroup;
   }
   // What's playing, for the episode label on a sent message. From the local player
   // (window.__jfPM, the patched jellyfin-web's playbackManager): no network at all. Only
@@ -4084,6 +4144,7 @@
 
   // ---- main poll loop ----
   function tick() {
+    hookSyncPlay();     // even in a hidden tab: a hook that comes late can't vouch for this page
     checkHostTheme();
     // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
     // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
@@ -4096,12 +4157,13 @@
       state.user = name;
       return fetchGroups().then(function (groups) {
         if (groups === null) return;           // the poll failed: change nothing
-        var gid = pickGroupId(groups, name);
+        var inCall = !!(state.callSnap && state.callSnap.inCall);
+        var gid = pageGroupId(groups, name, pageGroup(), inCall);
         if (gid) state.noGroupSince = 0;
         else if (state.groupId) {
           var nowMs = Date.now();
           if (!state.noGroupSince) state.noGroupSince = nowMs;
-          if (noGroupPlan(state.noGroupSince, nowMs, !!(state.callSnap && state.callSnap.inCall)) === 'wait') return;
+          if (noGroupPlan(state.noGroupSince, nowMs, inCall) === 'wait') return;
           state.noGroupSince = 0;
         }
         if (gid) {
@@ -4328,6 +4390,11 @@
   function start() {
     if (started) return;
     started = true;
+    // jellyfin-web's ApiClient opens its socket soon after it exists: hook it before that
+    (function hookSoon(n) {
+      hookSyncPlay();
+      if (!state.spApi && n > 0) setTimeout(function () { hookSoon(n - 1); }, 50);
+    })(200);
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     state.recentEmotes = loadRecent();
