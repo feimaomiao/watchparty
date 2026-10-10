@@ -274,3 +274,15 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
         assert h2.get("Content-Encoding") in (None, "identity") and body2 == raw
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_pure_call_and_photo_fields_pass_the_sanitizer():
+    # spec 2026-10-10: 1080p is tier 4, the pure-call stage reports video "pure", the capture height
+    # and a photo event (never any image data) go through
+    s = calltel.sanitize_stats({"peer": "bob", "tierV": 4, "adaptV": 4, "peerDownV": 4, "dispV": 4,
+                                "video": "pure", "pure": True, "capH": 1080})
+    assert (s["tierV"], s["adaptV"], s["peerDownV"], s["dispV"]) == (4, 4, 4, 4)
+    assert (s["video"], s["pure"], s["capH"]) == ("pure", True, 1080)
+    assert "tierV" not in calltel.sanitize_stats({"peer": "bob", "tierV": 5})
+    e = calltel.sanitize_event({"ev": "photo", "detail": "taken 1920x1080", "data": "AAAA"})
+    assert e == {"ev": "photo", "detail": "taken 1920x1080"}

@@ -18,10 +18,14 @@
     { name: 'off', h: 0, fps: 0, bps: 0 },
     { name: 'low', h: 360, fps: 15, bps: 150000 },
     { name: 'med', h: 540, fps: 24, bps: 500000 },
-    { name: 'high', h: 720, fps: 30, bps: 1200000 }       // 720p is the ceiling (user, 09-27)
+    { name: 'high', h: 720, fps: 30, bps: 1200000 },      // the ceiling whenever a movie may be on (user, 09-27)
+    // pure call only: the call IS the main screen (user, 10-10). 3.5 Mbps is the least that held
+    // 1080 lines at 30 fps from a noisy webcam-like 1080p source (3.0 Mbps stayed at 720; 10-10)
+    { name: 'full', h: 1080, fps: 30, bps: 3500000 }
   ];
   var AUDIO = [24000, 32000, 64000];                        // Opus; index 0 is the floor
   var MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
+  var MOVIE_V = 3;              // what a viewer receives at most outside pure call: 720p
   var CALM_MS = 10000;                                      // one step up per 10 s of room (~40 s floor->full)
   var STALE_MS = 5000;
   var STALL_HOLD_MS = 10000;
@@ -55,21 +59,29 @@
   // encoder shrinks the picture to keep its frame rate), 'med' ramps to 540, 'high' gives 720.
   // So a 330 px sidebar tile (~181 px tall) gets 'low' on a regular screen and 'med' on Retina
   // (362 device px) — never 720p, which is what every call used to send.
-  var DELIVERS = [0, 200, 600];                              // per tier index: lines it really gives
-  function tierForDisplay(devicePx) {
+  // 'high' gives the 720 lines it is named for; past 720 device px only 'full' (1080) is sharper.
+  // ceil = the viewer's receive ceiling (receiveCeil): MOVIE_V, or MAX.v in pure call; anything
+  // else (missing, or an array index from .map) reads as MOVIE_V.
+  var DELIVERS = [0, 200, 600, 720];                         // per tier index: lines it really gives
+  function ceilOf(ceil) { return ceil > MOVIE_V ? Math.min(ceil, MAX.v) : MOVIE_V; }
+  function tierForDisplay(devicePx, ceil) {
+    var top = ceilOf(ceil);
     if (!(devicePx > 0)) return 1;                           // nothing shown: the smallest live tier
-    for (var i = 1; i < DELIVERS.length; i++) if (DELIVERS[i] >= devicePx) return i;
-    return MAX.v;
+    for (var i = 1; i < DELIVERS.length && i < top; i++) if (DELIVERS[i] >= devicePx) return i;
+    return top;
   }
   // Per person (setDisplayHeights): a camera that is NOT on this screen at all (outside the
   // viewer's rotation, 0 / missing) is not sent — tier 'off'. One that is on screen but tucked
   // away (video area collapsed) reports a small positive height and keeps the smallest live tier,
-  // so showing it again is instant. Picture-in-picture (Infinity) gets the top tier.
-  function displayTier(devicePx) {
-    if (devicePx === Infinity) return MAX.v;
+  // so showing it again is instant. Picture-in-picture (Infinity) gets the viewer's ceiling.
+  function displayTier(devicePx, ceil) {
+    if (devicePx === Infinity) return ceilOf(ceil);
     if (!(devicePx > 0)) return 0;
-    return tierForDisplay(devicePx);
+    return tierForDisplay(devicePx, ceil);
   }
+  // What a viewer may receive at most: 720p, or 1080p while they are in pure call (the call is
+  // their main screen; outside it a movie may be on, and 720p is the rule there).
+  function receiveCeil(pure) { return pure ? MAX.v : MOVIE_V; }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -100,10 +112,14 @@
   // The adaptation ceiling for a pressure level: the camera sheds first, audio last and never
   // below the floor.
   function shedOrder(p) {
-    return [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }][Math.max(0, Math.min(3, p))];
+    return [{ v: MAX.v, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }][Math.max(0, Math.min(3, p))];
   }
 
   function initialAdapt() { return { v: MAX.v, a: MAX.a, calmSince: null, downAt: null }; }
+  // What a new link assumes its receiver wants until their first caps arrive: the 720p movie
+  // ceiling. Assuming 1080p made every join and reconnect send 'full' and raise the camera for
+  // CAPTURE_HOLD_MS before the real ask came in.
+  function initialPeerDown() { return { v: MOVIE_V, a: MAX.a }; }
 
   // Down: straight to the ceiling. Up: after CALM_MS of continuous room under the ceiling.
   // A short squeeze (the first drop came < BLIP_MS before the room did) returns to the ceiling
@@ -147,18 +163,47 @@
   function sigRoute(ctlState, connState) { return ctlState === 'open' && connState === 'connected' ? 'ctl' : 'ws'; }
   function isPolite(myId, peerId) { return myId < peerId; }
 
-  var DEFAULT_CAPS = { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } };
+  var DEFAULT_CAPS = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
+  var CAPS_VER = 2;             // saved since 'full' exists; before it, 'high' was the top on offer
   function parseCaps(json) {
     var raw = null;
     try { raw = JSON.parse(json); } catch (e) { raw = null; }
     var out = { up: {}, down: {} };
-    var dirs = ['up', 'down'];
+    var dirs = ['up', 'down'], old = !(raw && typeof raw === 'object' && raw.ver === CAPS_VER);
     for (var i = 0; i < dirs.length; i++) {
       var d = dirs[i], src = (raw && typeof raw === 'object' && raw[d] && typeof raw[d] === 'object') ? raw[d] : {};
       out[d].v = tierIndex('v', src.v) >= 0 ? src.v : DEFAULT_CAPS[d].v;
+      // a 'high' picked before 1080p existed meant "the most there is", not "720p, no more"
+      if (old && out[d].v === 'high') out[d].v = 'full';
       out[d].a = tierIndex('a', src.a) >= 0 ? src.a : DEFAULT_CAPS[d].a;
     }
     return out;
+  }
+  function capsJson(caps) { return JSON.stringify({ ver: CAPS_VER, up: caps.up, down: caps.down }); }
+
+  // The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
+  // dropped back CAPTURE_HOLD_MS after the last one (a pure-call viewer resizing a window or
+  // rotating speakers doesn't make the camera flap). fullAt = when a link last wanted 'full'.
+  var CAPTURE_HOLD_MS = 30000;
+  function captureTarget(anyFull, fullAt, now) {
+    if (anyFull) return { h: 1080, fullAt: now };
+    return { h: fullAt !== null && fullAt !== undefined && now - fullAt < CAPTURE_HOLD_MS ? 1080 : 720, fullAt: fullAt === undefined ? null : fullAt };
+  }
+
+  // A photo's size: the biggest picture the camera offers at the stream's CURRENT aspect ratio
+  // (so the call's picture doesn't flip to 4:3 for a moment), at most max (4K). null when the
+  // camera can't do meaningfully better than what it's already sending (or doesn't say).
+  // cur = track.getSettings(); caps = track.getCapabilities().
+  function photoSize(cur, caps, max) {
+    if (!cur || !(cur.width > 0) || !(cur.height > 0)) return null;
+    var cw = caps && caps.width && caps.width.max, ch = caps && caps.height && caps.height.max;
+    if (!(cw > 0) || !(ch > 0)) return null;
+    var aspect = cur.width / cur.height;
+    var h = Math.min(ch, max.h, cw / aspect, max.w / aspect);
+    h = Math.floor(h / 2) * 2;
+    var w = Math.floor(h * aspect / 2) * 2;
+    if (h <= cur.height * 1.05) return null;
+    return { w: w, h: h };
   }
   function capsIdx(caps) {
     return { up: { v: tierIndex('v', caps.up.v), a: tierIndex('a', caps.up.a) },
@@ -226,12 +271,20 @@
              lossPct: recv + lost > 0 ? Math.round(lost * 1000 / (recv + lost)) / 10 : 0 };
   }
 
-  var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, tierIndex: tierIndex, encodingFor: encodingFor,
+  // Everyone in the call (at least two people, grace included) has call photos on.
+  function photosAllOn(members) {
+    if (!members || members.length < 2) return false;
+    for (var i = 0; i < members.length; i++) if (members[i].photos !== true) return false;
+    return true;
+  }
+
+  var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, tierForDisplay: tierForDisplay, displayTier: displayTier,
-                  effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
-                  shedOrder: shedOrder, initialAdapt: initialAdapt, nextTier: nextTier,
+                  receiveCeil: receiveCeil, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
+                  shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
-                  parseCaps: parseCaps, capsIdx: capsIdx, rejoinPlan: rejoinPlan };
+                  parseCaps: parseCaps, capsJson: capsJson, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
+                  captureTarget: captureTarget, photoSize: photoSize, photosAllOn: photosAllOn };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -247,6 +300,11 @@
   var TICK_MS = 1000;
   var REPORT_MS = 30000;         // one call-stats report per pair this often
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  var CAM_FULL = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+  // call photos (spec 2026-10-10): relayed by the server in base64 parts, never stored there
+  var PHOTO_MAX = { w: 3840, h: 2160 };
+  var PHOTO_PART = 192 * 1024;   // base64 chars per call-photo-part frame (server cap 256 KB)
+  var PHOTO_WAIT_MS = 20000;     // a photo that hasn't arrived by then has failed
   var SFU_CONNECT_MS = 8000;     // LiveKit signaling + first media path, else the room goes mesh
   var SFU_STATS_MS = 5000;
   var SFU_RECONNECT_MS = 10000;  // LiveKit's own reconnecting this long -> give up on it (fresh token / fall back)
@@ -284,8 +342,17 @@
     // what wins on THIS viewer's link when the movie's buffer drains: 'movie' (the call sheds)
     // or 'cams' (the call never sheds for the movie; the movie's own quality still adapts)
     prio: lsGet('wp_call_prio') === 'cams' ? 'cams' : 'movie', refreshedAt: 0,
+    // pure call (the overlay owns the setting and says so: setPure): this viewer's receive
+    // ceiling goes from 720p to 1080p. capH = the camera's capture height (captureTarget).
+    pure: false, capH: 720, fullAt: null, capBusy: false,
+    // the CALL's pure mode (server-owned: anyone in the call switches it for everyone), who
+    // switched it last and whether that paused the movie -- from call-state / joined
+    roomPure: { on: false, by: '', paused: false, live: false },
+    // call photos: my setting (off by default; everyone in the call must have it on), photos I
+    // asked for (by request id), whether my camera is busy taking one
+    photos: lsGet('wp_call_photos') === '1', photoReq: {}, photoBusy: false, photoListeners: [],
     headphones: false,
-    displayV: MAX.v,             // receive cap from how big the pictures are shown (setDisplayHeight)
+    displayV: MOVIE_V,           // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [], limit: null, full: false,
     peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
@@ -322,6 +389,15 @@
     }
   }
   function wsSend(obj) { try { if (S.send) S.send(obj); } catch (e) { log('send failed', e); } }
+  // What the server keeps about me in the roster: camera, mic, and whether I allow call photos.
+  function mediaFrame() { return { type: 'call-media', cam: S.cam, mic: S.mic, photos: S.photos }; }
+  function joinFrame(mode) {
+    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, photos: S.photos };
+    // a resume (mode given) also says whether the call was in pure mode: after a server restart
+    // the first one back restores it, as it restores the routing mode
+    if (mode !== undefined) { f.mode = mode; f.pure = !!S.roomPure.on; }
+    return f;
+  }
   function memberOf(id) {
     for (var i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i];
     return null;
@@ -333,7 +409,7 @@
     for (var id in S.peers) {
       if (!S.peers.hasOwnProperty(id)) continue;
       var p = S.peers[id], m = memberOf(id);
-      if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; }
+      if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; p.photos = m.photos === true; }
       if (p.audioEl) applyVol(p);                    // the name (the volume's key) may be new
       var vt = p.remote.getVideoTracks()[0];
       peers[id] = { stream: p.remote, state: p.sfu ? p.state : p.pc.connectionState, name: (p.nick || p.user || ''),
@@ -341,8 +417,11 @@
                     flowing: !!(vt && !vt.muted && vt.readyState === 'live'),
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
-                    vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m) };
+                    vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
+                    photos: !!p.photos, shooting: photoPending(id) };
     }
+    var off = [];
+    for (var i = 0; i < S.members.length; i++) if (S.members[i].photos !== true && S.members[i].id !== S.id) off.push(S.members[i].nick || S.members[i].user || 'guest');
     return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full, mode: S.mode,
              audioBlocked: S.audioBlocked,
              local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones,
@@ -350,7 +429,11 @@
                       dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
                       devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
                       proc: { ns: S.proc.ns, ec: S.proc.ec, agc: S.proc.agc }, canSink: CAN_SINK },
-             caps: JSON.parse(JSON.stringify(S.caps)), prio: S.prio, pressure: S.myPressure, peers: peers };
+             caps: JSON.parse(JSON.stringify(S.caps)), prio: S.prio, pressure: S.myPressure, peers: peers,
+             pure: S.pure, capH: S.capH,
+             roomPure: { on: S.roomPure.on, by: S.roomPure.by, paused: S.roomPure.paused, live: !!S.roomPure.live },
+             // off = the OTHER people who haven't turned photos on (I can see my own setting)
+             photos: { mine: S.photos, allOn: photosAllOn(S.members), off: off } };
   }
   function emit() {
     var snap = snapshot();
@@ -442,7 +525,7 @@
     var pc = new RTCPeerConnection(window.__wpCallIce || { iceServers: [] });
     var peer = { id: id, pc: pc, ctl: null, polite: isPolite(S.id, id), makingOffer: false, negotiated: false,
                  ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
-                 peerDown: { v: MAX.v, a: MAX.a }, peerP: 0, adapt: initialAdapt(),
+                 peerDown: initialPeerDown(), peerP: 0, adapt: initialAdapt(),
                  applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0,
                  displayV: S.displayV, sentDown: null,
                  gen: newCallId(), remoteGen: null, createdAt: Date.now(), everConnected: false };
@@ -589,7 +672,7 @@
       S.sentPressure = S.myPressure;
       for (id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
     }
-    var up = capsIdx(S.caps).up;
+    var up = capsIdx(S.caps).up, anyFull = false;
     for (id in S.peers) {
       if (!S.peers.hasOwnProperty(id)) continue;
       var peer = S.peers[id];
@@ -598,11 +681,36 @@
       // my pressure throttles my upload; theirs throttles what I send into their downlink
       peer.adapt = nextTier(peer.adapt, Math.max(S.myPressure, peer.peerP), now);
       var eff = effectiveCap(up, peer.peerDown, peer.adapt);
+      if (eff.v >= MAX.v) anyFull = true;
       if (eff.v !== peer.applied.v) applyEnc(peer, 'video', eff.v);
       if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
       sampleStats(peer);
     }
+    manageCapture(anyFull, now);
     reconcile(now);
+  }
+
+  // The camera runs at 720p unless someone is being sent 1080p (a pure-call viewer showing me
+  // big): then at 1080p, until CAPTURE_HOLD_MS after the last such link. The live track is
+  // re-sized in place; a camera opened later (toggle, device switch) opens at S.capH.
+  function manageCapture(anyFull, now) {
+    var tg = captureTarget(anyFull, S.fullAt, now);
+    S.fullAt = tg.fullAt;
+    if (tg.h === S.capH || S.capBusy || S.photoBusy) return;
+    var vt = track('video');
+    if (!vt || !S.cam || !vt.applyConstraints) { S.capH = tg.h; return; }
+    S.capBusy = true;
+    var want = tg.h;
+    vt.applyConstraints(sizeConstraints(want)).then(null, function (e) { reportError('capture size', e); }).then(function () {
+      S.capBusy = false;
+      S.capH = want;
+      reapplyVideo();
+      emit();
+    });
+  }
+  // Every link's video encoding again: its scale-down depends on the camera's current height.
+  function reapplyVideo() {
+    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].applied) S.peers[id].applied.v = -1;
   }
 
   // Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
@@ -654,6 +762,10 @@
     data.ns = !!S.proc.ns; data.ec = !!S.proc.ec; data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
     data.mode = S.mode || 'mesh';
+    // the camera's real height (a camera another page also holds can't be raised: capH says 1080, this 720)
+    var cvt = track('video'), ch = 0;
+    try { ch = cvt ? cvt.getSettings().height || 0 : 0; } catch (e) {}
+    data.pure = !!S.pure; data.capH = ch || S.capH;
     try { var ctx = S.context && S.context(); for (var k in ctx) if (ctx.hasOwnProperty(k)) data[k] = ctx[k]; } catch (e) {}
     wsSend({ type: 'call-stats', data: data });
   }
@@ -673,8 +785,12 @@
     if (exact && S.dev.mic) a.deviceId = { exact: S.dev.mic };
     return a;
   }
+  function sizeConstraints(h) {
+    var c = h >= 1080 ? CAM_FULL : CAM;
+    return { width: c.width, height: c.height, frameRate: c.frameRate };
+  }
   function videoConstraints(exact) {
-    var v = { width: CAM.width, height: CAM.height, frameRate: CAM.frameRate };
+    var v = sizeConstraints(S.capH);
     if (exact && S.dev.cam) v.deviceId = { exact: S.dev.cam };
     return v;
   }
@@ -750,7 +866,7 @@
       S.local.addTrack(nt);
       watchEnded(nt, 'cam');
       setVideoTrack(nt);
-      for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].applied.v = -1;   // re-apply caps
+      reapplyVideo();
       emit();
     });
   }
@@ -973,7 +1089,8 @@
         adaptiveStream: false,               // the overlay owns the <video>s: it reports sizes itself
         dynacast: true, stopLocalTrackOnUnpublish: false, disconnectOnPageLeave: false,
         publishDefaults: { simulcast: true, videoSimulcastLayers: [L.VideoPresets.h180, L.VideoPresets.h360],
-                           videoEncoding: { maxBitrate: VIDEO[MAX.v].bps, maxFramerate: 30 }, dtx: true, red: true }
+                           // routed calls stay 720p at most (pure call's 1080p is mesh-only in v1)
+                           videoEncoding: { maxBitrate: VIDEO[MOVIE_V].bps, maxFramerate: 30 }, dtx: true, red: true }
       });
       var lk = S.lk = { L: L, room: room, gen: gen, connected: false, pub: {}, busy: {}, upV: -1, upA: -1, statsAt: 0 };
       var E = L.RoomEvent, sync = function () { if (gen === S.lkGen) { sfuSync(); emit(); } };
@@ -1062,7 +1179,7 @@
     if (wasConnected && S.lkRetry < 1) {
       S.lkRetry++;
       wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: ('retrying: ' + reason).slice(0, 180) } });
-      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, mode: 'sfu' });
+      wsSend(joinFrame('sfu'));
       return;
     }
     wsSend({ type: 'call-sfu-fail', reason: String(reason).slice(0, 180) });
@@ -1143,7 +1260,7 @@
   // The highest layer I send, as our tier (0 = none): my upload setting, lowered while my own
   // movie is under pressure. Dynacast (LiveKit turning off layers nobody watches) calls
   // setPublishingLayers; the wrapper keeps anything above this cap off.
-  function sfuUpV() { return Math.min(capsIdx(S.caps).up.v, shedOrder(S.myPressure).v); }
+  function sfuUpV() { return Math.min(capsIdx(S.caps).up.v, shedOrder(S.myPressure).v, MOVIE_V); }
   function clampPublishing(t) {
     if (!t || t.__wpClamp || typeof t.setPublishingLayers !== 'function') return;
     var orig = t.setPublishingLayers;
@@ -1167,7 +1284,7 @@
       if (!S.peers.hasOwnProperty(id) || !S.peers[id].sfu) continue;
       var p = S.peers[id];
       if (adapt) p.adapt = nextTier(p.adapt, S.myPressure, now);
-      var v = Math.min(down.v, p.displayV, p.adapt.v), vp = null;
+      var v = Math.min(down.v, p.displayV, p.adapt.v, MOVIE_V), vp = null;   // routed: 720p top (v1)
       p.applied.a = down.a;
       if (v === p.applied.v) continue;
       p.part.trackPublications.forEach(function (pub) { if (pub.kind === 'video') vp = pub; });
@@ -1202,7 +1319,7 @@
         if (last) {
           last.qs.forEach(function (x) { if (x.q) x.q.enabled = x.en; });
           vt.setPublishingLayers(last.isSvc, last.qs.map(function (x) { return x.q; }));
-        } else if (up < MAX.v || was !== -1) vt.setPublishingQuality(up - 1);
+        } else if (up < MOVIE_V || was !== -1) vt.setPublishingQuality(up - 1);   // routed top = 720p
       } catch (e) { reportError('sfu up', e); }
     }
     var upA = Math.min(capsIdx(S.caps).up.a, shedOrder(S.myPressure).a);
@@ -1226,6 +1343,176 @@
       p.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
       maybeReport(p, c, Date.now());
     }, function () {});
+  }
+
+  // ---- call photos (spec 2026-10-10 §3): like FaceTime's, taken by the SUBJECT's browser ----
+  // Everyone in the call must have photos on. I ask (call-photo-req); the server checks the room
+  // and forwards to the subject, whose browser takes a still from its own camera at the camera's
+  // biggest size and sends it back in base64 parts, relayed (never stored) to me only.
+  function photoPending(id) {
+    for (var r in S.photoReq) if (S.photoReq.hasOwnProperty(r) && S.photoReq[r].id === id) return true;
+    return false;
+  }
+  function photoEvent(ev) {
+    for (var i = 0; i < S.photoListeners.length; i++) { try { S.photoListeners[i](ev); } catch (e) { log('photo listener', e); } }
+  }
+  function photoErr(reason) { var e = new Error(reason); e.reason = reason; return e; }
+  function takePhoto(id) {
+    if (!S.inCall || !S.peers[id]) return Promise.reject(photoErr('not-in-call'));
+    if (!photosAllOn(S.members)) return Promise.reject(photoErr('not-everyone'));
+    if (photoPending(id)) return Promise.reject(photoErr('busy'));
+    var rid = 'ph-' + newCallId().slice(1, 24);
+    return new Promise(function (resolve, reject) {
+      var rq = S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject };
+      rq.timer = setTimeout(function () { endPhotoReq(rid, null, 'timeout'); }, PHOTO_WAIT_MS);
+      wsSend({ type: 'call-photo-req', to: id, rid: rid });
+      emit();
+    });
+  }
+  // Settle one of my requests: with the photo, or failed (reason).
+  function endPhotoReq(rid, shot, reason) {
+    var rq = S.photoReq[rid];
+    if (!rq) return;
+    delete S.photoReq[rid];
+    clearTimeout(rq.timer);
+    if (shot) rq.resolve(shot);
+    else rq.reject(photoErr(reason || 'failed'));
+    wsSend({ type: 'call-event', data: { ev: 'photo', detail: shot ? 'taken ' + shot.w + 'x' + shot.h : 'no:' + (reason || 'failed') } });
+    emit();
+  }
+  function onPhotoFrame(f) {
+    var rq = typeof f.rid === 'string' ? S.photoReq[f.rid] : null;
+    if (f.type === 'call-photo-req') { answerPhoto(f); return; }
+    if (!rq || f.from !== rq.id) return;
+    if (f.type === 'call-photo-no') { endPhotoReq(f.rid, null, String(f.reason || 'declined').slice(0, 40)); return; }
+    if (f.type === 'call-photo-part') {
+      if (f.seq !== rq.parts.length || typeof f.data !== 'string') { endPhotoReq(f.rid, null, 'garbled'); return; }
+      rq.parts.push(f.data);
+      return;
+    }
+    if (f.type === 'call-photo-end') {
+      var blob = null;
+      try {
+        var bin = atob(rq.parts.join('')), bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        blob = new Blob([bytes], { type: 'image/jpeg' });
+      } catch (e) { endPhotoReq(f.rid, null, 'garbled'); return; }
+      var m = memberOf(rq.id), p = S.peers[rq.id] || {};
+      endPhotoReq(f.rid, { blob: blob, w: f.w | 0, h: f.h | 0, id: rq.id,
+                           user: (m && m.user) || p.user || '', name: (m && (m.nick || m.user)) || p.nick || p.user || '' });
+    }
+  }
+  // Someone asked for a photo of me. My own setting, the room's and my camera decide; the photo
+  // comes from my raw camera track (never what anyone receives), and I'm shown what was taken.
+  function answerPhoto(f) {
+    var rid = typeof f.rid === 'string' ? f.rid : '';
+    var no = function (reason) { wsSend({ type: 'call-photo-no', rid: rid, reason: reason }); };
+    if (!rid || !S.inCall) return;
+    if (!S.photos) { no('off'); return; }
+    if (!photosAllOn(S.members)) { no('not-everyone'); return; }
+    if (!S.cam || !track('video')) { no('camera-off'); return; }
+    if (S.photoBusy) { no('busy'); return; }
+    capturePhoto().then(function (shot) {
+      return blobBase64(shot.blob).then(function (b64) {
+        for (var i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++) wsSend({ type: 'call-photo-part', rid: rid, seq: seq, data: b64.slice(i, i + PHOTO_PART) });
+        wsSend({ type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h });
+        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h } });
+        photoEvent({ kind: 'of-me', by: String(f.nick || f.user || 'Someone').slice(0, 64), user: String(f.user || ''),
+                     blob: shot.blob, w: shot.w, h: shot.h });
+      });
+    }).then(null, function (e) { no('failed'); reportError('photo', e); });
+  }
+  function blobBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { var s = String(r.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
+      r.onerror = function () { reject(r.error || new Error('read')); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // A still at the camera's biggest picture (photoSize): the live track is raised there, one frame
+  // of the new size is taken, then it goes back to the call's capture size (S.capH) and every
+  // link's encoding is re-applied. Resolves {blob (JPEG), w, h}.
+  function capturePhoto() {
+    var vt = track('video');
+    if (!vt) return Promise.reject(new Error('no camera'));
+    S.photoBusy = true;
+    var cur = {}, caps = {};
+    try { cur = vt.getSettings() || {}; } catch (e) {}
+    try { caps = vt.getCapabilities ? vt.getCapabilities() || {} : {}; } catch (e) {}
+    var big = vt.applyConstraints ? photoSize(cur, caps, PHOTO_MAX) : null, raised = false, want = null;
+    // Chrome restarts the camera at the bigger size only when no other page holds it (checked
+    // 2026-10-10: shared, the track just stays as it was) -- so trust the track, not the promise
+    var up = big ? vt.applyConstraints({ width: { ideal: big.w }, height: { ideal: big.h }, frameRate: { ideal: 30 } })
+      .then(function () {
+        var got = {};
+        try { got = vt.getSettings() || {}; } catch (e) {}
+        raised = got.height > cur.height;
+        if (raised) want = { w: got.width, h: got.height };
+      }, function (e) { log('photo size', e); }) : Promise.resolve();
+    var fin = function () {
+      var back = raised && track('video') === vt ? vt.applyConstraints(sizeConstraints(S.capH)).then(null, function () {}) : Promise.resolve();
+      return back.then(function () { S.photoBusy = false; if (raised) reapplyVideo(); });
+    };
+    return up.then(function () { return grabStill(vt, want); })
+      .then(function (shot) { return fin().then(function () { return shot; }); },
+            function (e) { return fin().then(function () { throw e; }); });
+  }
+  // One frame of the track (of at least ~want's height when given: the camera takes a moment to
+  // switch size) -> JPEG. ImageCapture where there is one (Chrome); else an offscreen <video>
+  // (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
+  function grabStill(vt, want) {
+    var bigEnough = function (h) { return !want || h >= want.h * 0.95; };
+    var viaVideo = function () {
+      var box = document.createElement('div');
+      box.className = 'wp-float';
+      box.style.cssText = 'position:fixed;left:-10000px;top:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none';
+      var v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.autoplay = true;
+      box.appendChild(v); document.body.appendChild(box);
+      v.srcObject = new MediaStream([vt]);
+      var pr = v.play(); if (pr && pr.then) pr.then(null, function () {});
+      var t0 = Date.now();
+      var wait = function () {
+        if (v.videoWidth > 0 && (bigEnough(v.videoHeight) || Date.now() - t0 > 2500)) return Promise.resolve();
+        if (Date.now() - t0 > 4000) return Promise.reject(new Error('no frame'));
+        return delay(60).then(wait);
+      };
+      return wait().then(function () { return delay(60); }).then(function () {
+        return encodeStill(v, v.videoWidth, v.videoHeight);
+      }).then(function (shot) { box.remove(); return shot; }, function (e) { box.remove(); throw e; });
+    };
+    if (typeof ImageCapture === 'function') {
+      var ic = null;
+      try { ic = new ImageCapture(vt); } catch (e) { ic = null; }
+      if (ic && ic.grabFrame) {
+        var tries = 0;
+        var once = function () {
+          return ic.grabFrame().then(function (bmp) {
+            tries++;
+            if (!bigEnough(bmp.height) && tries < 15) { if (bmp.close) bmp.close(); return delay(80).then(once); }
+            return encodeStill(bmp, bmp.width, bmp.height).then(function (shot) { if (bmp.close) bmp.close(); return shot; });
+          });
+        };
+        return once().then(null, viaVideo);
+      }
+    }
+    return viaVideo();
+  }
+  function encodeStill(src, w, h) {
+    return new Promise(function (resolve, reject) {
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(src, 0, 0, w, h);
+      c.toBlob(function (b) { if (b) resolve({ blob: b, w: w, h: h }); else reject(new Error('encode')); }, 'image/jpeg', 0.92);
+    });
+  }
+  function setPhotos(on) {
+    S.photos = !!on;
+    lsSet('wp_call_photos', S.photos ? '1' : '0');
+    if (S.inCall) wsSend(mediaFrame());
+    emit();
   }
 
   // ---- roster ----
@@ -1257,15 +1544,16 @@
       // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
       // the call: same id, peer connections, tracks, caps.
       S.full = false; S.members = [];
-      if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; onRoster(f.call.members); }
+      if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; notePure(f.call); onRoster(f.call.members); }
       // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
       if (f.call) S.sfuAvail = !!f.call.sfu;
-      if (S.inCall) wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, mode: S.mode });
+      if (S.inCall) wsSend(joinFrame(S.mode));
       emit();
     } else if (f.type === 'call-state') {
       S.limit = f.limit === undefined ? null : f.limit;
       if (f.sfu !== undefined) S.sfuAvail = !!f.sfu;
       if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
+      notePure(f, true);
       onRoster(f.members);
     } else if (f.type === 'call-ok') {
       S.full = false;
@@ -1293,7 +1581,21 @@
     } else if (f.type === 'rtc' && S.inCall && typeof f.from === 'string') {
       var d = f.data || {};
       incoming(f.from, f.kind, d.g, d.d);
+    } else if (PHOTO_FRAMES[f.type] && S.inCall) {
+      onPhotoFrame(f);
     }
+  }
+  var PHOTO_FRAMES = { 'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
+  // pure call is the whole call's mode (user, 10-10): kept by the server, in every call-state
+  // live: from a call-state (a switch just happened), not a joined (the state as found)
+  function notePure(v, live) {
+    if (!v || v.pure === undefined) return;               // an older server: never pure
+    S.roomPure = { on: !!v.pure, by: String(v.pureBy || ''), paused: !!v.purePaused, live: !!live };
+  }
+  // Switch it for everyone in the call; paused = this page just paused the group's playback.
+  function setRoomPure(on, paused) {
+    if (!S.inCall) return;
+    wsSend({ type: 'call-pure', on: !!on, paused: !!paused });
   }
 
   function join(opts) {
@@ -1318,7 +1620,7 @@
       else if (S.vi.want) viOnGesture();
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
-      wsSend({ type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true });
+      wsSend(joinFrame());
       if (S.sfuAvail) loadLk().then(null, function () {});   // routing is on: warm the SDK while the server decides
       onRoster(S.members);
       return p;
@@ -1333,6 +1635,8 @@
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
+    S.dispPx = null; S.fullAt = null;
+    for (var rid in S.photoReq) if (S.photoReq.hasOwnProperty(rid)) endPhotoReq(rid, null, 'left');
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   // why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
@@ -1347,7 +1651,7 @@
     var t = track('audio');
     if (t) t.enabled = S.mic;
     if (S.vi.track) S.vi.track.enabled = S.mic;
-    if (S.inCall) wsSend({ type: 'call-media', cam: S.cam, mic: S.mic });
+    if (S.inCall) wsSend(mediaFrame());
     emit();
   }
 
@@ -1366,7 +1670,7 @@
       var old = track('video');
       if (old) { S.local.removeTrack(old); old.stop(); }
       S.cam = false; setVideoTrack(null);
-      wsSend({ type: 'call-media', cam: false, mic: S.mic });
+      wsSend(mediaFrame());
       emit();
       return Promise.resolve();
     }
@@ -1375,8 +1679,8 @@
       if (!S.inCall) { t.stop(); return; }
       S.local.addTrack(t); S.cam = true; setVideoTrack(t);
       watchEnded(t, 'cam');
-      for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].applied.v = -1;   // re-apply caps
-      wsSend({ type: 'call-media', cam: true, mic: S.mic });
+      reapplyVideo();
+      wsSend(mediaFrame());
       emit();
     });
   }
@@ -1384,7 +1688,7 @@
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
   function downCaps(peer) {
     var d = capsIdx(S.caps).down;
-    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV), a: d.a };
+    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV, receiveCeil(S.pure)), a: d.a };
   }
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
@@ -1399,7 +1703,7 @@
   // Old form: one height for everybody (the biggest remote picture; 0 = none showing keeps the
   // smallest live tier).
   function setDisplayHeight(devicePx) {
-    var v = devicePx === Infinity ? MAX.v : tierForDisplay(devicePx);
+    var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure));
     S.displayV = v;
     for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].displayV = v;
     sendDownCaps();
@@ -1408,11 +1712,21 @@
   // map aren't on this screen. New peers start at S.displayV until the next report.
   function setDisplayHeights(map) {
     map = map || {};
+    S.dispPx = map;
     for (var id in S.peers) {
       if (!S.peers.hasOwnProperty(id)) continue;
-      S.peers[id].displayV = displayTier(map[id]);
+      S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure));
     }
     if (S.mode === 'sfu') sfuApplySubs(Date.now(), false); else sendDownCaps();
+  }
+  // Pure call on/off for THIS viewer (the overlay owns the setting): moves the receive ceiling
+  // between 720p and 1080p and re-asks everyone with the sizes last reported.
+  function setPure(on) {
+    on = !!on;
+    if (on === S.pure) return;
+    S.pure = on;
+    if (S.dispPx) setDisplayHeights(S.dispPx); else sendDownCaps();
+    emit();
   }
 
   function setPrio(p) {
@@ -1424,7 +1738,7 @@
 
   function setCaps(caps) {
     S.caps = parseCaps(JSON.stringify(caps));
-    lsSet('wp_call_caps', JSON.stringify(S.caps));
+    lsSet('wp_call_caps', capsJson(S.caps));
     sendDownCaps();
     tick();
     emit();
@@ -1457,7 +1771,11 @@
     setVoiceIso: setVoiceIso,
     listDevices: listDevices, setDevice: setDevice, setMicProcessing: setMicProcessing,
     setPeerVolume: setPeerVolume, testSpeaker: testSpeaker, setDisplayHeight: setDisplayHeight,
-    setDisplayHeights: setDisplayHeights,
+    setDisplayHeights: setDisplayHeights, setPure: setPure, setRoomPure: setRoomPure,
+    // call photos: the setting, a photo of one person (resolves {blob, w, h, id, user, name}),
+    // and events for the overlay ({kind: 'of-me', by, user, blob, w, h} when someone took mine)
+    setPhotos: setPhotos, takePhoto: takePhoto,
+    onPhoto: function (fn) { S.photoListeners.push(fn); return function () { var i = S.photoListeners.indexOf(fn); if (i !== -1) S.photoListeners.splice(i, 1); }; },
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio, takeRejoin: takeRejoin,

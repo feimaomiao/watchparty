@@ -487,7 +487,7 @@ console.log('overlay logic OK');
 // ---- per-viewer layouts ----
 {
   const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('./chat-overlay.js');
-  const L = (chat, chatMode, videoMode) => ({ chat, chatMode, videoMode, chatFloat: chat && chatMode === 'float' });
+  const L = (chat, chatMode, videoMode, pure) => ({ chat, chatMode, videoMode, chatFloat: chat && chatMode === 'float', pure: !!pure });
   // chat and video pick Sidebar/Floating independently
   assert.deepStrictEqual(effectiveLayout({ chatMode: 'float', videoMode: 'sidebar', chat: true }, true), L(true, 'float', 'sidebar'));
   assert.deepStrictEqual(effectiveLayout({ chatMode: 'sidebar', videoMode: 'float', chat: true }, true), L(true, 'sidebar', 'float'));
@@ -497,6 +497,9 @@ console.log('overlay logic OK');
   // unknown / missing prefs fall back to the sidebar
   assert.deepStrictEqual(effectiveLayout({ chatMode: 'theater', videoMode: 'split' }, true), L(true, 'sidebar', 'sidebar'));
   assert.deepStrictEqual(effectiveLayout(null, true), L(true, 'sidebar', 'sidebar'));
+  // pure call: only in a call; the video layout is kept underneath for when it's switched off
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'float', videoMode: 'float', chat: true, pure: true }, true), L(true, 'float', 'float', true));
+  assert.deepStrictEqual(effectiveLayout({ chatMode: 'sidebar', videoMode: 'sidebar', pure: true }, false), L(true, 'sidebar', 'sidebar', false));
   // placement: fractions of the free space inside an 8 px margin
   assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 1280, 800), { left: 8, top: 8 });
   assert.deepStrictEqual(floatPlace(1, 1, 320, 200, 1280, 800), { left: 952, top: 592 });
@@ -711,4 +714,48 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.deepStrictEqual(T({ frames: 60, lastFrames: 60 }), ['stuck']);
   assert.deepStrictEqual(T({ frames: null, lastFrames: null }), []);   // no rVFC: never judged stuck
   assert.deepStrictEqual(T({ frames: 5, lastFrames: null }), []);      // first sample
+}
+
+// ---- pure call stage (spec 2026-10-10) ----
+{
+  const { stageRects, moviePlaying, photoFileName, photoStatus } = require('./chat-overlay.js');
+  const inside = (r, W, H) => r.left >= 0 && r.top >= 0 && r.left + r.width <= W && r.top + r.height <= H;
+  const overlap = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+  const ok169 = r => Math.abs(r.width / r.height - 16 / 9) < 0.02;
+  assert.deepStrictEqual(stageRects(0, 1600, 900, false), []);
+  assert.deepStrictEqual(stageRects(2, 0, 900, false), []);
+  // one person fills the stage (height-bound on a 16:9 window: 900 - 2 x 12 pad = 876 tall)
+  const one = stageRects(1, 1600, 900, false);
+  assert.strictEqual(one.length, 1);
+  assert.strictEqual(one[0].height, 876);
+  assert.ok(Math.abs(one[0].left + one[0].width / 2 - 800) <= 1, 'centred');
+  // everyone view: two side by side, four in a 2x2, three = 2 + a centred 1; all 16:9, inside, apart
+  for (const [n, W, H] of [[2, 1600, 900], [3, 1600, 900], [4, 1600, 900], [6, 1280, 720], [5, 800, 1000]]) {
+    const rs = stageRects(n, W, H, false);
+    assert.strictEqual(rs.length, n);
+    rs.forEach((r, i) => { assert.ok(inside(r, W, H), 'inside ' + n); assert.ok(ok169(r), '16:9 ' + n); rs.slice(i + 1).forEach(q => assert.ok(!overlap(r, q), 'apart ' + n)); });
+  }
+  const two = stageRects(2, 1600, 900, false);
+  assert.strictEqual(two[0].top, two[1].top, 'two side by side');
+  const three = stageRects(3, 1600, 900, false);
+  assert.ok(Math.abs(three[2].left + three[2].width / 2 - 800) <= 1, 'short last row centred');
+  // speaker view: the first one large above a strip of the rest, all on the stage, apart
+  const sp = stageRects(4, 1600, 900, true);
+  assert.strictEqual(sp.length, 4);
+  assert.ok(sp[0].height > sp[1].height * 3, 'large picture');
+  assert.ok(sp.slice(1).every(r => r.top >= sp[0].top + sp[0].height && r.top === sp[1].top), 'strip below, one row');
+  sp.forEach((r, i) => { assert.ok(inside(r, 1600, 900)); sp.slice(i + 1).forEach(q => assert.ok(!overlap(r, q))); });
+  assert.deepStrictEqual(stageRects(1, 1600, 900, true), one, 'speaker view of one = just them');
+  // a playing movie (pure call pauses it); paused / ended / none are not
+  assert.deepStrictEqual([{ paused: false, ended: false }, { paused: true, ended: false }, { paused: false, ended: true }, null].map(moviePlaying), [true, false, false, false]);
+  // photo file names: local time, a safe name
+  assert.strictEqual(photoFileName('Bob', new Date(2026, 9, 10, 22, 15, 2)), 'watchparty-Bob-20261010-221502.jpg');
+  assert.strictEqual(photoFileName('../a b?', new Date(2026, 0, 2, 3, 4, 5)), 'watchparty-a-b-20260102-030405.jpg');
+  assert.strictEqual(photoFileName('', new Date(2026, 0, 2, 3, 4, 5)), 'watchparty-call-20260102-030405.jpg');
+  // the settings line: what the room still needs, by name
+  assert.strictEqual(photoStatus({ mine: true, allOn: true, off: [] }, true, true), 'On for everyone — hover a camera and press 📸.');
+  assert.strictEqual(photoStatus({ mine: true, allOn: false, off: ['Bob', 'Cara'] }, true, true), 'Waiting for: Bob, Cara.');
+  assert.strictEqual(photoStatus({ mine: false, allOn: false, off: ['Bob'] }, true, false), 'Off for you (also off: Bob).');
+  assert.strictEqual(photoStatus({ mine: true, allOn: false, off: [] }, true, true), 'Needs at least two people in the call.');
+  assert.strictEqual(photoStatus(null, false, false), '');
 }

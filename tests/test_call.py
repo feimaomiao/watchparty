@@ -64,7 +64,8 @@ def test_joined_carries_empty_call():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a:
             ja = await _join(a, "G", "Alice")
-            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh", "sfu": False}
+            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh", "sfu": False,
+                                  "pure": False, "pureBy": "", "purePaused": False}
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -200,7 +201,7 @@ def test_call_media_updates_roster():
             await a.send(json.dumps({"type": "call-media", "cam": 1, "mic": False}))
             st = await _state_where(b, lambda s: s["members"] and s["members"][0]["cam"] is True)
             assert st["members"][0] == {"id": A, "user": "Alice", "nick": "", "cam": True,
-                                        "mic": False, "grace": False}
+                                        "mic": False, "grace": False, "photos": False}
         await runner.cleanup()
     asyncio.run(scenario())
 

@@ -37,15 +37,17 @@ _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "ji
               "inAudioKbps": 1e5, "outAudioKbps": 1e5, "camMax": 20,
               # which limit holds the link's video tier (0..3, see call.js maybeReport) and how
               # many remote camera tiles are actually on this viewer's screen
-              "tierV": 3, "adaptV": 3, "peerDownV": 3, "peerP": 3, "dispV": 3, "tiles": 50}
+              "tierV": 4, "adaptV": 4, "peerDownV": 4, "peerP": 3, "dispV": 4, "tiles": 50,
+              # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
+              "capH": 10000}
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
-               "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float"},
+               "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float", "pure"},
                "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"},
                "prio": {"movie", "cams"}}
-_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc")
+_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
                 "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
-                "tile-heal"}
+                "tile-heal", "photo", "pure"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

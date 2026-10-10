@@ -511,6 +511,65 @@
   // Speaker view grid: the large picture across the top, the strip in up to 3 columns under it.
   function speakerCols(n) { return Math.max(1, Math.min(3, n - 1)); }
 
+  // ---- pure call (spec 2026-10-10): the call takes the main screen ----
+  // Where each camera goes on the stage, as rects inside it (W x H). Everyone: the grid whose
+  // 16:9 pictures come out biggest, centred, a short last row centred too. Speaker: the first
+  // camera as large as fits above a one-row strip of the others.
+  var STAGE_PAD = 12, STAGE_GAP = 8;
+  function fitGrid(n, W, H, gap) {
+    var best = null;
+    for (var cols = 1; cols <= n; cols++) {
+      var rows = Math.ceil(n / cols);
+      var w = Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) * 16 / 9);
+      if (w > 0 && (!best || w > best.w + 0.5)) best = { cols: cols, rows: rows, w: w, h: w * 9 / 16 };
+    }
+    return best;
+  }
+  function stageRects(n, W, H, speaker) {
+    var out = [], P = STAGE_PAD, G = STAGE_GAP, iw = W - 2 * P, ih = H - 2 * P, i;
+    if (!(n > 0) || iw <= 0 || ih <= 0) return out;
+    var R = Math.round;
+    var grid = function (count, x0, y0, aw, ah) {
+      var g = fitGrid(count, aw, ah, G);
+      if (!g) return;
+      var tw = g.cols * g.w + (g.cols - 1) * G, th = g.rows * g.h + (g.rows - 1) * G;
+      var left = x0 + (aw - tw) / 2, top = y0 + (ah - th) / 2;
+      for (var k = 0; k < count; k++) {
+        var r = Math.floor(k / g.cols), c = k % g.cols;
+        var inRow = r === g.rows - 1 ? count - r * g.cols : g.cols;
+        var rowLeft = left + (tw - (inRow * g.w + (inRow - 1) * G)) / 2;
+        out.push({ left: R(rowLeft + c * (g.w + G)), top: R(top + r * (g.h + G)), width: R(g.w), height: R(g.h) });
+      }
+    };
+    if (!speaker || n === 1) { grid(n, P, P, iw, ih); return out; }
+    var stripH = Math.max(72, Math.min(200, R(ih * 0.2)));
+    grid(1, P, P, iw, ih - stripH - G);
+    var sw = Math.min(stripH * 16 / 9, (iw - G * (n - 2)) / (n - 1)), sh = sw * 9 / 16;
+    var x = P + (iw - ((n - 1) * sw + (n - 2) * G)) / 2, y = P + ih - stripH + (stripH - sh) / 2;
+    for (i = 1; i < n; i++) out.push({ left: R(x + (i - 1) * (sw + G)), top: R(y), width: R(sw), height: R(sh) });
+    return out;
+  }
+  // The movie is playing right now (pure call pauses it when switched on).
+  function moviePlaying(v) { return !!v && !v.paused && !v.ended; }
+
+  // ---- call photos (spec 2026-10-10 §3) ----
+  // "watchparty-Bob-20261010-221502.jpg" (local time; the name keeps letters, digits, - and _)
+  function photoFileName(name, d) {
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    var who = String(name || 'call').replace(/[^0-9A-Za-z_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'call';
+    return 'watchparty-' + who + '-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' +
+      p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds()) + '.jpg';
+  }
+  // The settings line under "Allow call photos": what the room needs, by name (everyone sees it).
+  // photos = call.js snapshot.photos {mine, allOn, off: other people with it off} (or null).
+  function photoStatus(photos, inCall, mine) {
+    if (!inCall || !photos) return mine ? 'On. Photos work once everyone in the call has this on.' : '';
+    if (photos.allOn) return 'On for everyone — hover a camera and press 📸.';
+    var off = (photos.off || []).slice(0, 6).join(', ') + ((photos.off || []).length > 6 ? '…' : '');
+    if (!photos.mine) return 'Off for you' + (off ? ' (also off: ' + off + ')' : '') + '.';
+    return off ? 'Waiting for: ' + off + '.' : 'Needs at least two people in the call.';
+  }
+
   // ---- per-viewer layout (localStorage; never synced to the other viewers) ----
   // Chat and video each pick Sidebar or Floating, independently:
   //   chat  sidebar = the docked panel; float = a see-through box over the movie (in and out
@@ -522,7 +581,9 @@
     var cm = prefs && MODES.indexOf(prefs.chatMode) !== -1 ? prefs.chatMode : 'sidebar';
     var vm = prefs && MODES.indexOf(prefs.videoMode) !== -1 ? prefs.videoMode : 'sidebar';
     var chat = !inCall || !(prefs && prefs.chat === false);   // chat can only be off in a call
-    return { chat: chat, chatMode: cm, videoMode: vm, chatFloat: chat && cm === 'float' };
+    // pure call: the cameras take the main screen (the stage) instead of the video layout, which
+    // is kept for when it's switched off
+    return { chat: chat, chatMode: cm, videoMode: vm, chatFloat: chat && cm === 'float', pure: !!(inCall && prefs && prefs.pure) };
   }
   // Positions are stored as fractions of the free space (0 = left/top edge, 1 = right/bottom
   // edge) of the area over the movie (x0 = where it starts, past a left column), so a box
@@ -697,6 +758,7 @@
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
                        newMsgLabel: newMsgLabel, reactionView: reactionView,
@@ -1721,7 +1783,9 @@
     return { chatMode: cm, videoMode: vm, chat: prefGet('wp_chat', '1') !== '0',
              self: prefGet('wp_selfview', '1') !== '0',
              view: prefGet('wp_video_view', 'everyone') === 'speaker' ? 'speaker' : 'everyone',
-             camMax: CAM_MAX.indexOf(mx) !== -1 ? mx : 4, pick: camPicks() };
+             camMax: CAM_MAX.indexOf(mx) !== -1 ? mx : 4, pick: camPicks(),
+             // pure call is the CALL's mode, not a per-viewer setting (user, 10-10)
+             pure: !!(state.callSnap && state.callSnap.roomPure && state.callSnap.roomPure.on) };
   }
   // How many cameras the rotation shows (0 = all) and per-person Pin / Hide, by user name.
   var CAM_MAX = [1, 2, 3, 4, 6, 0];
@@ -1755,7 +1819,7 @@
     // The column: the chat panel when the chat is docked and open (cameras on top of it with
     // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
     var panelDocked = eff.chat && !eff.chatFloat && state.open;
-    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked;
+    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure;
     // Switching sides moves the HIDDEN panel from off-screen right to off-screen left (or back);
     // with its slide transition it would sweep across the screen. No animation for that jump.
     var left = sidePref() === 'left';
@@ -1767,7 +1831,13 @@
     }
     b.classList.toggle('wp-chat-off', !eff.chat);
     b.classList.toggle('wp-chatfloat', eff.chatFloat);
-    b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float');
+    b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float' && !eff.pure);
+    // pure call: the stage covers the area over the movie (shown/hidden by this class, never
+    // removed: a picture-in-picture tile inside it must not be detached)
+    b.classList.toggle('wp-pure', eff.pure);
+    if (eff.pure) ensureStage();
+    var C = window.__wpCall;
+    if (C && C.setPure && state.pureSent !== eff.pure) { state.pureSent = eff.pure; C.setPure(eff.pure); }
     var call = state.callRoot;
     if (call) {
       var home = camColumn ? ensureCamCol() : p;
@@ -1783,7 +1853,7 @@
     b.classList.toggle('wp-chat-float', eff.chatFloat && state.open);
     // Everything floating is placed relative to the area over the movie: re-place it all when
     // that area (or the floating chat's presence) changes, not on every snapshot.
-    var sig = [sidePref(), window.innerWidth, window.innerHeight, columnWidth(), b.classList.contains('wp-chat-float')].join();
+    var sig = [sidePref(), window.innerWidth, window.innerHeight, columnWidth(), b.classList.contains('wp-chat-float'), eff.pure].join();
     if (sig !== state.viewSig) { state.viewSig = sig; placeAll(); }
     applyChatAlpha();
     armChatIdle();
@@ -1793,6 +1863,7 @@
   function placeAll() {
     if (document.body.classList.contains('wp-chat-float')) placeChat(); else unplaceChat();
     for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
+    placeStage();
     placeDock();
     placeSettings();
   }
@@ -1947,6 +2018,69 @@
     return c;
   }
 
+  // ---- pure call: the stage (the call on the main screen, spec 2026-10-10) ----
+  // .wp-float: movieVideo() skips the call's <video>s inside it. Sized to the area over the movie
+  // (the docked chat column stays beside it); everything else of ours stays on top of it.
+  function ensureStage() {
+    if (state.stage && document.body.contains(state.stage)) return state.stage;
+    var s = document.createElement('div');
+    s.className = 'wp-float wp-stage';
+    s.setAttribute('data-wp', 'stage');
+    s.innerHTML = '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
+      '<div class="wp-stage-note" data-wp="stagemovie" hidden>▶ The movie is still playing behind the call</div>';
+    contain(s);
+    document.body.appendChild(s);
+    state.stage = s;
+    placeStage();
+    return s;
+  }
+  function placeStage() {
+    var s = state.stage;
+    if (!s) return;
+    var v = floatView(), key = v.x0 + ',' + v.w + ',' + v.h;
+    s.style.left = v.x0 + 'px'; s.style.top = '0px';
+    s.style.width = v.w + 'px'; s.style.height = v.h + 'px';
+    // the pictures are laid out for the stage's size (renderCall): a new size lays them out again
+    if (key !== state.stageKey) {
+      state.stageKey = key;
+      if (!state.stageRelayout) state.stageRelayout = setTimeout(function () {
+        state.stageRelayout = null;
+        if (state.callSnap && state.callSnap.inCall && currentLayout().pure) { relayout(); reportDisplaySize(); }
+      }, 0);
+    }
+  }
+  // A tile leaving the stage drops the geometry the stage gave it.
+  function unstage(t) {
+    if (!t.el.classList.contains('wp-tile--staged')) return;
+    t.el.classList.remove('wp-tile--staged');
+    t.el.style.left = t.el.style.top = t.el.style.width = t.el.style.height = '';
+  }
+  // Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
+  function renderStagePeople(snap, show) {
+    var box = state.stage && state.stage.querySelector('[data-wp="stagepeople"]');
+    if (!box) return;
+    var want = {}, id;
+    if (show) for (id in snap.peers) if (snap.peers.hasOwnProperty(id)) want[id] = snap.peers[id];
+    [].slice.call(box.children).forEach(function (c) { if (!want[c.getAttribute('data-id')]) c.remove(); });
+    for (id in want) {
+      var pr = want[id], card = box.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+      if (!card) {
+        card = document.createElement('div'); card.className = 'wp-stage-card'; card.setAttribute('data-id', id);
+        card.innerHTML = '<span class="wp-stage-initial"></span><span class="wp-stage-name"></span>';
+        box.appendChild(card);
+      }
+      var nm = pr.name || pr.user || 'guest';
+      card.querySelector('.wp-stage-initial').textContent = nm.charAt(0).toUpperCase();
+      card.querySelector('.wp-stage-name').textContent = nm + (pr.remoteMic ? '' : ' 🔇');
+      card.classList.toggle('wp-speaking', pr.level > 0.05);
+    }
+    box.hidden = !show;
+  }
+  function renderStageNote() {
+    var n = state.stage && state.stage.querySelector('[data-wp="stagemovie"]');
+    if (n) n.hidden = !(document.body.classList.contains('wp-pure') && moviePlaying(movieVideo()));
+  }
+
   // ---- video windows (Floating video): one per camera, remembered per person ----
   // A reusable box: drag from anywhere but its controls, resize from the corner grip, placed
   // by fractions of the area over the movie. o.defaultAt(w, h, view) places a first-timer.
@@ -2064,6 +2198,13 @@
       });
       el.appendChild(spot); el.appendChild(pin);
       t.pin = pin; t.spot = spot;
+      // call photos: shown only while everyone in the call allows them (renderCall)
+      var shot = d.createElement('button');
+      shot.type = 'button'; shot.className = 'wp-tile-pip wp-tile-shot'; shot.setAttribute('data-wp', 'shot'); shot.hidden = true;
+      shot.textContent = '📸'; shot.title = 'Take a photo'; shot.setAttribute('aria-label', 'Take a photo');
+      shot.addEventListener('click', function () { shootTile(t); });
+      el.appendChild(shot);
+      t.shot = shot;
       var pip = d.createElement('button');
       pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
       pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
@@ -2188,6 +2329,7 @@
       '<span class="wp-dk-incall" data-wp="dkcall" hidden>' +
       '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
+      '<button type="button" class="wp-cb" data-wp="callpure" title="Pure call: the call fills the screen" aria-label="Pure call" aria-pressed="false">⛶</button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
       '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false">😀</button>' +
@@ -2743,6 +2885,8 @@
       '<div class="wp-set-note">Speaker: whoever is talking large, the others in a strip. Everyone: a picture each. ' +
       'Past the number shown, people rotate in when they talk — pin or hide them below or on their picture.</div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+      '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call — the call fills everyone\'s screen, up to 1080p</label>' +
+      '<div class="wp-set-note">For everyone in the call (also the ⛶ button). Turning it on pauses whatever is playing.</div></div>' +
       '<div class="wp-set-row"><span class="wp-set-lbl">Camera</span>' +
       '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select></div>' +
       '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
@@ -2761,6 +2905,11 @@
       '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
       '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
       '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
+      '<div class="wp-set-sec">Call photos</div>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="setphotos"> Allow call photos</label>' +
+      '<div class="wp-set-note" data-wp="photonote"></div>' +
+      '<div class="wp-set-note">Like FaceTime photos: the other person\'s browser takes the photo with their camera at its best quality. ' +
+      'Works only when everyone in the call has this on, and you always see when someone takes yours.</div>' +
       '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
       '<div class="wp-set-note" data-wp="devnote"></div>' +
       '<div class="wp-call-q" data-wp="callqpanel">' +
@@ -2853,6 +3002,13 @@
     if (al.value !== pct && document.activeElement !== al) al.value = pct;
     s.querySelector('[data-wp="layalphaval"]').textContent = al.value + '%';
     s.querySelector('[data-wp="layself"]').checked = prefs.self;
+    s.querySelector('[data-wp="setpure"]').checked = prefs.pure;
+    s.querySelector('[data-wp="setpuresec"]').style.display = inCall ? '' : 'none';
+    var ph = state.callSnap && state.callSnap.photos, phMine = ph ? !!ph.mine : prefGet('wp_call_photos', '0') === '1';
+    s.querySelector('[data-wp="setphotos"]').checked = phMine;
+    var phNote = photoStatus(ph, inCall, phMine), phEl = s.querySelector('[data-wp="photonote"]');
+    phEl.textContent = phNote;
+    phEl.style.display = phNote ? '' : 'none';
     // voice isolation: the setting, and in a call what actually happened
     var vi = state.callSnap && state.callSnap.local && state.callSnap.local.voiceIso;
     s.querySelector('[data-wp="setvoiceiso"]').checked = vi ? !!vi.want : prefGet('wp_voiceiso', '0') === '1';
@@ -2876,8 +3032,8 @@
   }
 
   // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
-  var VIDEO_TIERS = ['off', 'low', 'med', 'high'];            // 720p is the ceiling
-  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p' };
+  var VIDEO_TIERS = ['off', 'low', 'med', 'high', 'full'];    // 1080p only in pure call
+  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p', full: 'Full HD 1080p (pure call)' };
   var AUDIO_TIERS = [24000, 32000, 64000];
   // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
   function callEl(p, name) {
@@ -2959,6 +3115,7 @@
         callNotify('Camera unavailable (permission denied or in use).');
       });
     });
+    callEl(p, 'callpure').addEventListener('click', function () { setPureCall(!layoutPrefs().pure); });
     callEl(p, 'callleave').addEventListener('click', function (e) { var c = C(); if (c) c.leave(leaveWhy(e)); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     var sp = state.setPanel;
@@ -3025,6 +3182,13 @@
     });
     sp.querySelector('[data-wp="layself"]').addEventListener('change', function (e) {
       prefSet('wp_selfview', e.target.checked ? '1' : '0');
+      relayout();
+    });
+    sp.querySelector('[data-wp="setpure"]').addEventListener('change', function (e) { setPureCall(!!e.target.checked); });
+    sp.querySelector('[data-wp="setphotos"]').addEventListener('change', function (e) {
+      var c = C();
+      if (c && c.setPhotos) c.setPhotos(!!e.target.checked);
+      else prefSet('wp_call_photos', e.target.checked ? '1' : '0');
       relayout();
     });
     ['mic', 'cam', 'spk'].forEach(function (kind) {
@@ -3139,6 +3303,108 @@
       }, fail);
     });
   }
+  // ---- pure call on/off (dock ⛶ or Settings; spec 2026-10-10 §2) ----
+  // It's the whole call's mode: the switch goes to the server, and everyone's stage follows the
+  // call-state that comes back. On while something plays: this page pauses the group's playback
+  // (SyncPlay, so everyone stays in step) and leaves a player fullscreen that would hide the
+  // stage. Off never resumes the movie.
+  function setPureCall(on) {
+    var c = window.__wpCall;
+    if (!c || !c.setRoomPure || !(state.callSnap && state.callSnap.inCall)) return;
+    var paused = on ? pauseForPure() : false;
+    c.setRoomPure(on, paused);
+    if (c.reportEvent) c.reportEvent({ ev: 'pure', detail: (on ? 'on' : 'off') + (paused ? ' paused' : '') });
+  }
+  // Everyone in the room (in the call or not) is told who switched it, and whether that paused
+  // the movie; the state as found on (re)connect is applied silently.
+  function notePureSwitch(snap) {
+    var rp = snap && snap.roomPure;
+    if (!rp) return;
+    var was = state.pureSeen;
+    state.pureSeen = rp.on;
+    if (was === undefined || was === rp.on || !rp.live || !rp.by || !state.panel) return;
+    addSystemLine(state.panel, rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
+                                     : '📺 ' + rp.by + ' ended pure call');
+  }
+  function pauseForPure() {
+    var v = movieVideo();
+    if (!moviePlaying(v)) return false;
+    var fs = document.fullscreenElement;
+    if (fs && fs !== document.documentElement && document.exitFullscreen) document.exitFullscreen().then(null, function () {});
+    var local = function () {
+      try { var pm = window.__jfPM; if (pm && pm.pause) { pm.pause(); return; } } catch (e) {}
+      try { v.pause(); } catch (e) {}
+    };
+    // jellyfin-apiclient's own requestSyncPlayPause is exactly this POST (checked in the 10.11 bundle)
+    var a = api();
+    if (state.groupId && a && (a.requestSyncPlayPause || (a.ajax && a.getUrl))) {
+      var r;
+      try { r = a.requestSyncPlayPause ? a.requestSyncPlayPause() : a.ajax({ type: 'POST', url: a.getUrl('SyncPlay/Pause') }); } catch (e) { r = null; }
+      if (r && r.then) r.then(null, local); else local();
+    } else local();
+    return true;
+  }
+
+  // ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
+  var PHOTO_REASONS = { off: 'they have call photos off', 'not-everyone': 'not everyone in the call has photos on',
+                        'camera-off': 'their camera is off', busy: 'their camera is busy', 'slow-down': 'one at a time',
+                        timeout: 'no answer', gone: 'they left the call', failed: 'their camera couldn\'t take it' };
+  function shootTile(t) {
+    var c = window.__wpCall;
+    if (!c || !c.takePhoto || t.shot.disabled) return;
+    t.el.classList.remove('wp-tile--flash'); void t.el.offsetWidth; t.el.classList.add('wp-tile--flash');
+    setTimeout(function () { t.el.classList.remove('wp-tile--flash'); }, 450);
+    var who = t.label.textContent || 'them';
+    c.takePhoto(t.key).then(function (shot) {
+      var name = shot.name || who, url = savePhoto(shot.blob, photoFileName(name, new Date()));
+      photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
+      callNotify('📸 Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')');
+    }, function (e) {
+      callNotify('📸 Couldn\'t take a photo of ' + who + ' — ' + (PHOTO_REASONS[e && e.reason] || (e && e.reason) || 'it failed') + '.');
+    });
+  }
+  // Someone took a photo of me: I see what they got (the subject always knows).
+  function onPhotoEvent(ev) {
+    if (!ev || ev.kind !== 'of-me' || !ev.blob) return;
+    photoCard(keepUrl(URL.createObjectURL(ev.blob)), '📸 ' + ev.by + ' took a photo of you', ev.w + '×' + ev.h);
+    callNotify('📸 ' + ev.by + ' took a photo of you');
+  }
+  // blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
+  function keepUrl(url) {
+    state.shotUrls = state.shotUrls || [];
+    state.shotUrls.push(url);
+    while (state.shotUrls.length > 12) URL.revokeObjectURL(state.shotUrls.shift());
+    return url;
+  }
+  function savePhoto(blob, filename) {
+    var url = keepUrl(URL.createObjectURL(blob)), a = document.createElement('a');
+    a.href = url; a.download = filename; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    return url;
+  }
+  function photoCard(url, text, sub) {
+    var box = state.shotBox;
+    if (!box || !document.body.contains(box)) {
+      box = state.shotBox = document.createElement('div');
+      box.className = 'wp-shots'; box.setAttribute('aria-live', 'polite');
+      document.body.appendChild(box);
+    }
+    var card = document.createElement('div'), img = document.createElement('img'), txt = document.createElement('div');
+    card.className = 'wp-shot';
+    img.src = url; img.alt = text; img.title = 'Open the photo';
+    img.addEventListener('click', function () { window.open(url, '_blank'); });
+    txt.className = 'wp-shot-text'; txt.textContent = text;
+    var s2 = document.createElement('div'); s2.className = 'wp-shot-sub'; s2.textContent = sub || '';
+    txt.appendChild(s2);
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'wp-shot-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Dismiss');
+    x.addEventListener('click', function () { card.remove(); });
+    card.appendChild(img); card.appendChild(txt); card.appendChild(x);
+    box.appendChild(card);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(function () { card.remove(); }, 8000);
+  }
+
   function renderCallQuality() {
     var snap = state.callSnap, p = state.panel;
     if (!snap || !snap.caps) return;
@@ -3340,6 +3606,10 @@
       mic.title = snap.local.mic ? 'Mute' : 'Unmute';
       cam.classList.toggle('wp-cb--on', !!snap.local.cam);
       cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
+      var pureOn = !!eff.pure, pb = callEl(p, 'callpure');
+      pb.classList.toggle('wp-cb--on', pureOn);
+      pb.setAttribute('aria-pressed', pureOn ? 'true' : 'false');
+      pb.title = pureOn ? 'End pure call (for everyone)' : 'Pure call for everyone: the call fills the screen (pauses what\'s playing)';
     }
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
@@ -3379,7 +3649,8 @@
       for (var si = 0; si < stale.length; si++) reportTileHeal(stale[si], ['pip-stale'], Date.now());
       relayout();
     }
-    var heal = [], seen = {}, nowMs = Date.now(), floatMode = currentLayout().videoMode === 'float';
+    var lay = currentLayout(), heal = [], seen = {}, nowMs = Date.now(), floatMode = lay.videoMode === 'float' || lay.pure;
+    renderStageNote();
     for (var id in snap.peers) {
       if (!snap.peers.hasOwnProperty(id)) continue;
       var pr = snap.peers[id];
@@ -3440,6 +3711,7 @@
   }
   function renderCall(snap) {
     state.callSnap = snap;
+    notePureSwitch(snap);
     maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;
@@ -3500,6 +3772,8 @@
       t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
       t.el.classList.toggle('wp-tile--quiet', !showing);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
+      t.shot.hidden = !(snap.photos && snap.photos.allOn && showing);
+      t.shot.disabled = !!pr.shooting;
     }
     if (mine) {
       var st = state.callTiles[SELF];
@@ -3511,8 +3785,33 @@
     if (state.callTiles[SELF]) state.callTiles[SELF].el.classList.remove('wp-tile--large');
     // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
     // window each (Floating) or a section each in the column (Sidebar)
-    var n = 0, spk = speaker && order.length > 0;
-    if (!(spk && floatMode)) dropBox(SPK);
+    var n = 0, spk = speaker && order.length > 0, pure = eff.pure;
+    if (!(spk && floatMode) || pure) dropBox(SPK);
+    if (pure) {
+      // the stage: every camera in it (rects from stageRects), you as a corner inset
+      var stg = ensureStage(), vis = [];
+      for (i = 0; i < order.length; i++) {
+        var pk = order[i], pt = state.callTiles[pk];
+        dropBox(pk);
+        pt.el.classList.toggle('wp-tile--pip', !!pt.pip);
+        if (pk !== SELF && !pt.pip) vis.push(pk);
+      }
+      var rects = stageRects(vis.length, stg.clientWidth, stg.clientHeight, speaker && vis.length > 1);
+      for (i = 0; i < vis.length; i++) {
+        var vt = state.callTiles[vis[i]], rc = rects[i];
+        homeTile(vt, stg);                    // positioned absolutely: DOM order doesn't matter
+        vt.el.classList.add('wp-tile--staged');
+        if (rc) { vt.el.style.left = rc.left + 'px'; vt.el.style.top = rc.top + 'px'; vt.el.style.width = rc.width + 'px'; vt.el.style.height = rc.height + 'px'; }
+      }
+      if (state.callTiles[SELF]) { homeTile(state.callTiles[SELF], stg); unstage(state.callTiles[SELF]); }
+      renderStagePeople(snap, cams.length === 0);
+      renderStageNote();
+      spk = false;
+      order = [];                            // nothing for the column or the windows
+    } else {
+      for (var uk in state.callTiles) if (state.callTiles.hasOwnProperty(uk)) unstage(state.callTiles[uk]);
+      renderStagePeople(snap, false);
+    }
     if (spk) {
       var home = grid, sb = null;
       if (floatMode) {
@@ -3646,7 +3945,8 @@
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
   // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
   // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
-  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-full': 1, 'call-error': 1, 'rtc': 1 };
+  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-full': 1, 'call-error': 1, 'rtc': 1,
+                      'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
   var callQueue = [], callAttached = false;
   function callSend(obj) {
     if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
@@ -3657,6 +3957,7 @@
     if (!C) return null;
     if (!callAttached) {
       C.attach(callSend); callAttached = true; C.on(renderCall);
+      if (C.onPhoto) C.onPhoto(onPhotoEvent);
       // call telemetry: the stats reports carry the layout this viewer is using (the overlay
       // owns those settings; call.js only relays them)
       if (C.setContext) C.setContext(function () {
@@ -3667,7 +3968,7 @@
           var te = state.callTiles[tk].el;
           if (te.isConnected && te.getClientRects().length) shown++;
         }
-        return { chat: e.chat ? e.chatMode : 'off', video: e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax,
+        return { chat: e.chat ? e.chatMode : 'off', video: e.pure ? 'pure' : e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax,
                  tiles: shown };
       });
     }

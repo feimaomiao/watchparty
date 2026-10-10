@@ -258,7 +258,8 @@
       ck('13 ...not even after a row appears while open', over === $('[data-wp="settings"]'), over ? over.className : 'null');
       seg('setchat', 'sidebar');
       var upv = $('[data-wp="cap-up-v"]');
-      ck('13 upload video offers off..high (720p max)', [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high');
+      // 1080p ('full') is offered; it only takes effect in pure call (720p max otherwise)
+      ck('13 upload video offers off..full', [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high,full');
       upv.value = 'low'; upv.dispatchEvent(new Event('change', { bubbles: true }));
       var last = calls.setCaps[calls.setCaps.length - 1];
       ck('13 changing a select -> setCaps', !!last && last.up.v === 'low' && last.down.v === 'high' && last.up.a === 64000);

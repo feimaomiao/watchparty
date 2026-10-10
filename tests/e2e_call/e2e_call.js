@@ -44,13 +44,22 @@ const tiles = p => p.$$eval('.wp-tile:not(.wp-tile--self) video', vs => vs.map(v
 const peers = p => p.evaluate(() => { const s = window.__wpCall && __wpCall.snapshot(); return s ? Object.values(s.peers).map(x => x.state + (x.hasVideo ? '+v' : '')) : null; });
 let fails = [];
 const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
+// A server left over from an earlier run would answer instead of ours (ours can't bind and exits
+// silently), and the checks then run against its stale rooms and telemetry: refuse to start.
+const portTaken = port => new Promise(res => { const c = require('net').connect(port, '127.0.0.1');
+  c.on('connect', () => { c.destroy(); res(true); }); c.on('error', () => res(false)); });
 (async () => {
+  for (const port of [8797, 8810]) if (await portTaken(port)) { console.error(`port ${port} is in use (a leftover e2e server? lsof -nP -iTCP:${port})`); process.exit(2); }
   await startServer(); await startShells();
   // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
   const cr = await chromium.launch({ channel: 'chrome', args: flags });
+  // Bob gets his own Chrome: like real people, his own camera. Two pages of ONE browser share its
+  // fake camera, and Chrome won't restart a shared camera at a bigger size (pure call's 1080p,
+  // a photo at the camera's best) -- checked 2026-10-10.
+  const cr2 = await chromium.launch({ channel: 'chrome', args: flags });
   let wk = null; try { wk = await webkit.launch(); } catch (e) { console.log('webkit unavailable:', e.message.split('\n')[0]); }
-  const A = await open(cr, 'Alice', 0), B = await open(cr, 'Bob', 1);
+  const A = await open(cr, 'Alice', 0), B = await open(cr2, 'Bob', 1);
   const C = wk ? await open(wk, 'Cara', 2) : null;
   if (!wk) { console.log('SKIP WebKit (npx playwright install webkit) — running with 2 peers'); }
   const all = [A, B].concat(C ? [C] : []), n = all.length;
@@ -71,6 +80,12 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   const selfTop = await A.evaluate(() => { const s = document.querySelector('[data-wp="callself"]'); const r = s.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s; });
   ck('self-view inset visible on top of the tiles', selfTop);
+  // an ordinary call never raises a camera past 720p: not even for a moment while new links start
+  // up (before the receiver's first caps arrive, a link must assume the 720p movie ceiling)
+  const camState = p => p.evaluate(() => { const t = __wpCall._debug.S.local && __wpCall._debug.S.local.getVideoTracks()[0];
+    return { fullAt: __wpCall._debug.S.fullAt, capH: __wpCall.snapshot().capH, camH: t ? t.getSettings().height : null }; });
+  const cs0 = await Promise.all([A, B].map(camState));
+  ck('no pure call: cameras stay at 720p from the start', cs0.every(c => c.fullAt === null && c.capH === 720 && c.camH === 720), cs0);
   ck('button says In call', (await btnState(A)).startsWith('in '), await btnState(A));
   // call telemetry: the first per-pair reports come 30 s after each pair's first stats sample
   const users = C ? ['Alice', 'Bob', 'Cara'] : ['Alice', 'Bob'];
@@ -210,9 +225,102 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
     for (let i = 0; i < 20 && !back; i++) { await sleep(500); const t = await tiles(A); back = t.length === 2 && t.every(v => v.w > 0); }
     ck('rotation: All -> both send to A again and both tiles are live', tv.every(v => v > 0) && back, [tv, await tiles(A)]);
   }
+  // ---- pure call (spec 2026-10-10): A puts Bob alone on a 1080p stage -> Bob's camera goes to
+  // 1080p and sends A 1080 lines; off again -> back under 720p, the camera back to 720p ----
+  {
+    const aId = await A.evaluate(() => __wpCall.snapshot().id);
+    const toA = () => B.evaluate(id => { const pr = __wpCall._debug.peers()[id]; const t = __wpCall._debug.S.local && __wpCall._debug.S.local.getVideoTracks()[0];
+      return { tier: pr ? pr.applied.v : null, capH: __wpCall.snapshot().capH, camH: t ? t.getSettings().height : null }; }, aId);
+    const bId = await B.evaluate(() => __wpCall.snapshot().id);
+    const inFromB = () => A.evaluate(id => { const pr = __wpCall._debug.peers()[id]; return pr && pr.inTier ? pr.inTier.height : 0; }, bId);
+    await A.setViewportSize({ width: 1920, height: 1080 });
+    if (await A.evaluate(() => document.body.classList.contains('wp-chat-docked'))) await A.click('[data-wp="close"]');
+    await A.click('[data-wp="settings"]');
+    await A.selectOption('[data-wp="setcammax"]', '1');
+    await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', 'pin');
+    await A.click('[data-wp="settings"]');
+    const healsPure = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
+    await A.click('[data-wp="callpure"]');
+    await sleep(500);
+    const stage = await A.evaluate(() => { const s = document.querySelector('.wp-stage'), t = s && s.querySelector('.wp-tile--staged');
+      return { on: document.body.classList.contains('wp-pure'), w: s && s.getBoundingClientRect().width, tileH: t ? Math.round(t.getBoundingClientRect().height) : 0,
+               name: t && t.querySelector('.wp-tile-name').textContent }; });
+    ck('pure: A\'s stage fills the window with Bob large', stage.on && stage.w === 1920 && stage.tileH > 900 && stage.name === 'Bob', stage);
+    ck('pure: no movie playing -> no pause request', !(await calls()).events.some(e => e.user === 'Alice' && e.ev === 'pure' && /paused/.test(e.detail || '')));
+    // it's the whole call's mode: Bob (Chrome) and Cara (WebKit) switch with Alice, and are told
+    const purePages = () => Promise.all(all.slice(1).map(p => p.evaluate(() => document.body.classList.contains('wp-pure') &&
+      document.querySelectorAll('.wp-stage .wp-tile--staged').length > 0)));
+    let others = [];
+    for (let i = 0; i < 20; i++) { await sleep(300); others = await purePages(); if (others.every(Boolean)) break; }
+    ck('pure: everyone in the call switches with Alice', others.every(Boolean), others);
+    const told = await B.evaluate(() => [].map.call(document.querySelectorAll('.wp-sys'), e => e.textContent).join(' | '));
+    ck('pure: the others are told who switched', /Alice switched the call to pure call/.test(told), told.slice(-160));
+    let s1 = null, inH = 0;
+    for (let i = 0; i < 90; i++) { await sleep(1000); s1 = await toA(); inH = await inFromB(); if (s1.tier === 4 && s1.capH === 1080 && inH >= 1000) break; }
+    ck('pure: Bob sends A the 1080p tier', s1.tier === 4, s1);
+    ck('pure: Bob\'s camera raised to 1080p for it', s1.capH === 1080 && s1.camH === 1080, s1);
+    ck('pure: 1080 lines arrive at A', inH >= 1000, inH);
+    const pureHeals = (await calls()).events.filter(e => e.ev === 'tile-heal');
+    ck('pure: the camera watchdog leaves the stage alone (no heals)', pureHeals.length === healsPure, pureHeals.map(e => e.user + ': ' + e.detail));
+    await A.click('[data-wp="callpure"]');
+    let s2 = null;
+    for (let i = 0; i < 20; i++) { await sleep(500); s2 = await toA(); if (s2.tier !== null && s2.tier <= 3) break; }
+    ck('pure off: Bob back to at most 720p for A', s2.tier !== null && s2.tier <= 3, s2);
+    for (let i = 0; i < 20; i++) { await sleep(300); others = await purePages(); if (!others.some(Boolean)) break; }
+    ck('pure off: everyone back to their own layout', !others.some(Boolean), others);
+    for (let i = 0; i < 45; i++) { await sleep(1000); s2 = await toA(); if (s2.capH === 720 && s2.camH === 720) break; }
+    ck('pure off: Bob\'s camera back to 720p after the hold', s2.capH === 720 && s2.camH === 720, s2);
+    await A.click('[data-wp="settings"]');
+    await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', '');
+    await A.selectOption('[data-wp="setcammax"]', '0');
+    await A.click('[data-wp="settings"]');
+    await A.setViewportSize({ width: 1100, height: 760 });
+  }
+  // ---- call photos: off by default; everyone on -> A photographs Bob (Chrome) and Cara (WebKit)
+  // at their cameras' best, saved as a file; the subject sees it; one person off -> no shutter ----
+  {
+    const jpegSize = buf => { for (let i = 2; i < buf.length - 9;) { if (buf[i] !== 0xff) { i++; continue; } const m = buf[i + 1];
+      if (m >= 0xc0 && m <= 0xc2) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) }; i += 2 + buf.readUInt16BE(i + 2); } return null; };
+    const shutters = () => A.$$eval('.wp-tile:not(.wp-tile--self)', ts => ts.map(t => ({ name: t.querySelector('.wp-tile-name').textContent, shown: !t.querySelector('[data-wp="shot"]').hidden })));
+    ck('photos: off by default -> no shutter', (await shutters()).every(s => !s.shown), await shutters());
+    await A.click('[data-wp="settings"]'); await A.check('[data-wp="setphotos"]'); await A.click('[data-wp="settings"]');
+    for (const p of all.slice(1)) await p.evaluate(() => __wpCall.setPhotos(true));
+    let sh = [];
+    for (let i = 0; i < 20; i++) { await sleep(300); sh = await shutters(); if (sh.length === want && sh.every(s => s.shown)) break; }
+    ck('photos: everyone on -> a shutter on every camera', sh.length === want && sh.every(s => s.shown), sh);
+    const shoot = async (name) => {
+      const btn = await A.$(`.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`);
+      const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), btn.click()]);
+      const file = await dl.path();
+      return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)) };
+    };
+    const camB = await B.evaluate(() => { const t = __wpCall._debug.S.local.getVideoTracks()[0], c = t.getCapabilities ? t.getCapabilities() : {};
+      return { max: c.height && c.height.max, cur: t.getSettings().height }; });
+    const pb = await shoot('Bob').catch(e => ({ err: e.message }));
+    ck('photos: A\'s photo of Bob saved as a JPEG named for him', /^watchparty-Bob-\d{8}-\d{6}\.jpg$/.test(pb.name || '') && !!pb.size, pb);
+    ck('photos: taken at Bob\'s camera\'s best, not the stream\'s 720p', !!pb.size && pb.size.h > camB.cur && pb.size.h >= Math.min(camB.max || 0, 2160) - 2, { photo: pb.size, cam: camB });
+    const bSaw = await B.evaluate(() => [].map.call(document.querySelectorAll('.wp-shot'), e => e.textContent).join(' | '));
+    ck('photos: Bob is shown the photo A took of him', /Alice took a photo of you/.test(bSaw), bSaw);
+    const bVideo = await B.evaluate(() => { const t = __wpCall._debug.S.local.getVideoTracks()[0]; return t.getSettings().height; });
+    ck('photos: Bob\'s camera back at the call size afterwards', bVideo === camB.cur, [bVideo, camB.cur]);
+    if (C) {
+      await sleep(2200);                                 // one request per photographer every 2 s
+      const pc = await shoot('Cara').catch(e => ({ err: e.message }));
+      ck('photos: WebKit subject (no ImageCapture) answers with a JPEG', !!pc.size && pc.size.w > 0, pc);
+    }
+    let pev = [];
+    for (let i = 0; i < 10; i++) { await sleep(500); pev = (await calls()).events.filter(e => e.ev === 'photo'); if (pev.some(e => e.user === 'Bob' && /^of-me/.test(e.detail))) break; }
+    ck('photos: telemetry has the photo, both sides, no image data', pev.some(e => e.user === 'Alice' && /^taken \d+x\d+$/.test(e.detail)) &&
+       pev.some(e => e.user === 'Bob' && /^of-me/.test(e.detail)) && pev.every(e => (e.detail || '').length < 60), pev.map(e => e.user + ':' + e.detail));
+    await B.evaluate(() => __wpCall.setPhotos(false));
+    for (let i = 0; i < 20; i++) { await sleep(300); sh = await shutters(); if (sh.every(s => !s.shown)) break; }
+    ck('photos: one person off -> nobody\'s shutter', sh.every(s => !s.shown), sh);
+    const forced = await A.evaluate(() => { const id = Object.keys(__wpCall.snapshot().peers)[0]; return __wpCall.takePhoto(id).then(() => 'taken', e => e.reason); });
+    ck('photos: and a forced request is refused', forced === 'not-everyone', forced);
+  }
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
   if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });
-  await cr.close(); if (wk) await wk.close(); srv.kill(); shells.kill();
+  await cr.close(); await cr2.close(); if (wk) await wk.close(); srv.kill(); shells.kill();
   console.log(fails.length ? 'E2E FAIL: ' + fails.join('; ') : 'E2E OK');
   process.exit(fails.length ? 1 : 0);
 })().catch(e => { console.error('ERR', e.message); try { srv.kill(); shells.kill(); } catch (x) {} process.exit(1); });

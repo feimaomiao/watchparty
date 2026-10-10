@@ -185,7 +185,21 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
   - Every tile has a picture-in-picture button for watching a camera over a full-screen movie.
   - The ⌃ button hides the video.
 - **Quality:** ⚙ sets what you **send** and the most you'll **receive**, for video (Off / 360p /
-  540p / 720p, the maximum) and audio (24 / 32 / 64 kbps). Settings are stored per device.
+  540p / 720p / 1080p) and audio (24 / 32 / 64 kbps). Settings are stored per device. 720p is
+  the most you receive unless you're in pure call.
+- **Pure call** (the dock's ⛶, or ⚙ → Video during a call): the call takes the main screen,
+  where the movie plays, and can go up to **1080p**. It's the whole call's mode: when anyone
+  switches it, **everyone in the call switches**, and the room gets a chat line saying who did.
+  It stays on until someone turns it off, or the call empties. Switching it on while something
+  plays pauses the group's playback (SyncPlay); switching it off never resumes it. Cameras follow your Speaker / Everyone view, you're an inset in the corner,
+  and voice-only people show as name cards. The 1080p tier is 3.5 Mbps, the least that held
+  1080 lines in testing, and each sender's camera goes to 1080p only while someone is shown it
+  that big. Calls routed through LiveKit stay at 720p for now.
+- **Call photos** (⚙ → Call photos, **off by default**): like FaceTime photos. When *everyone*
+  in the call has it on, each camera gets a 📸 button. The photo is taken by the other person's
+  browser, from their camera at its **maximum resolution** (up to 4K, at the stream's aspect
+  ratio), not from the video you receive. It's saved to your Downloads. The subject always sees
+  a pop-up with the photo that was taken. Photos pass through the server and are never stored.
   - Each link runs at the lowest of the sender's upload cap, the receiver's download cap, and
     automatic adaptation.
   - Adaptation watches **the movie's own buffer** (from `stall-telemetry.js`). When the movie

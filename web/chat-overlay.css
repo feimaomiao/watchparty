@@ -834,3 +834,73 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   .wp-stk, .wp-toast { animation: none; }
   .wp-toast--out { transform: none; }
 }
+
+/* ---- pure call: the call on the main screen (spec 2026-10-10) ----
+   One stage over the area the movie plays in (JS sizes it to that area: a docked column stays
+   beside it), above Jellyfin and its player, under our chat, dock, settings and pop-ups. JS
+   places each picture (stageRects); you are a mirrored inset in the top-right corner. */
+.wp-stage {
+  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 2147482999; display: none;
+  overflow: hidden; box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 38%, var(--wp-elev) 0%, var(--wp-deep) 72%);
+  color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
+}
+body.wp-pure .wp-stage { display: block; }
+.wp-stage .wp-tile--staged { position: absolute; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.wp-stage .wp-tile--staged.wp-speaking { box-shadow: inset 0 0 0 3px var(--wp-live), 0 10px 30px rgba(0, 0, 0, .45); }
+.wp-stage .wp-tile-name { left: 10px; bottom: 8px; font-size: 13px; padding: 2px 8px; }
+.wp-stage .wp-tile--self {
+  position: absolute; top: 16px; right: 16px; width: clamp(150px, 17%, 300px); aspect-ratio: 16 / 9; z-index: 3;
+  border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 8px 24px rgba(0, 0, 0, .6);
+}
+.wp-stage-people {
+  position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  align-content: center; gap: 36px; padding: 48px; box-sizing: border-box;
+}
+.wp-stage-people[hidden] { display: none; }
+.wp-stage-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.wp-stage-initial {
+  width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 52px/1 var(--wp-serif); color: var(--wp-text); background: var(--wp-raised-hi);
+  box-shadow: 0 0 0 3px transparent, 0 10px 30px rgba(0, 0, 0, .45); transition: box-shadow .15s;
+}
+.wp-stage-card.wp-speaking .wp-stage-initial { box-shadow: 0 0 0 3px var(--wp-live), 0 10px 30px rgba(0, 0, 0, .45); }
+.wp-stage-name { font-size: 15px; color: var(--wp-dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-stage-note {
+  position: absolute; left: 16px; bottom: 14px; z-index: 3; font-size: 12px; padding: 4px 11px; border-radius: 999px;
+  background: rgba(0, 0, 0, .6); color: var(--wp-dim);
+}
+.wp-stage-note[hidden] { display: none; }
+
+/* ---- call photos: the shutter (top-left of a camera, apart from pin / keep large / pop out),
+   its flash, and the pop-ups (yours, and the photo someone took of you) ---- */
+.wp-tile-shot { right: auto; left: 4px; }
+.wp-tile-shot:disabled { opacity: .45; cursor: progress; }
+.wp-tile--flash::after {
+  content: ''; position: absolute; inset: 0; z-index: 5; background: #fff; pointer-events: none;
+  animation: wp-flash .45s ease-out forwards;
+}
+@keyframes wp-flash { from { opacity: .85; } to { opacity: 0; } }
+.wp-shots {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483004;
+  display: grid; gap: 8px; pointer-events: none;
+}
+.wp-shot {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 32px)); padding: 8px 8px 8px 8px; border-radius: 12px;
+  background: linear-gradient(180deg, var(--wp-raised), var(--wp-bg-2)); border: 1px solid var(--wp-line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55); color: var(--wp-text);
+  font-family: var(--wp-sans); font-size: 12.5px; line-height: 1.35; animation: wp-shot-in .2s ease-out;
+}
+.wp-shot img { flex: 0 0 auto; width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; cursor: zoom-in; }
+.wp-shot-text { flex: 1 1 auto; min-width: 0; }
+.wp-shot-sub { color: var(--wp-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wp-shot-x { flex: 0 0 auto; border: 0; background: none; color: var(--wp-dim); font-size: 16px; line-height: 1; padding: 2px 5px; cursor: pointer; }
+.wp-shot-x:hover { color: var(--wp-text); }
+.wp-shot-x:focus-visible, .wp-tile-shot:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
+@keyframes wp-shot-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wp-tile--flash::after { animation-duration: .01s; }
+  .wp-shot { animation: none; }
+  .wp-stage-initial { transition: none; }
+}

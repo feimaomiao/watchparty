@@ -9,9 +9,11 @@ function eq(name, got, want) {
 }
 
 // ---- tiers ----
-eq('video tier names', c.VIDEO.map(t => t.name), ['off', 'low', 'med', 'high']);
+eq('video tier names', c.VIDEO.map(t => t.name), ['off', 'low', 'med', 'high', 'full']);
+eq('the movie-safe ceiling is 720p', [c.MOVIE_V, c.VIDEO[c.MOVIE_V].h], [3, 720]);
+eq('full = 1080p30', [c.VIDEO[4].h, c.VIDEO[4].fps], [1080, 30]);
 eq('audio tiers', c.AUDIO, [24000, 32000, 64000]);
-eq('tierIndex video', ['off', 'low', 'med', 'high', 'ultra'].map(n => c.tierIndex('v', n)), [0, 1, 2, 3, -1]);
+eq('tierIndex video', ['off', 'low', 'med', 'high', 'full', 'ultra'].map(n => c.tierIndex('v', n)), [0, 1, 2, 3, 4, -1]);
 eq('tierIndex audio', [24000, 32000, 64000, 128000].map(n => c.tierIndex('a', n)), [0, 1, 2, -1]);
 
 // ---- encodingFor ----
@@ -20,6 +22,9 @@ eq('enc video low from 720p', c.encodingFor('v', 1, 720), { active: true, maxBit
 eq('enc video med from 720p', c.encodingFor('v', 2, 720), { active: true, maxBitrate: 500000, maxFramerate: 24, scaleResolutionDownBy: 720 / 540 });
 eq('enc video high from 720p', c.encodingFor('v', 3, 720), { active: true, maxBitrate: 1200000, maxFramerate: 30, scaleResolutionDownBy: 1 });
 eq('enc video never upscales (360p camera at high)', c.encodingFor('v', 3, 360).scaleResolutionDownBy, 1);
+eq('enc full from a 1080p camera', c.encodingFor('v', 4, 1080), { active: true, maxBitrate: c.VIDEO[4].bps, maxFramerate: 30, scaleResolutionDownBy: 1 });
+eq('enc high from a 1080p camera scales to 720', c.encodingFor('v', 3, 1080).scaleResolutionDownBy, 1.5);
+eq('enc full from a 720p-only camera sends 720 (never upscales)', c.encodingFor('v', 4, 720).scaleResolutionDownBy, 1);
 eq('enc video unknown source height = 720', c.encodingFor('v', 1, 0).scaleResolutionDownBy, 2);
 eq('enc audio', [0, 1, 2].map(i => c.encodingFor('a', i)), [{ active: true, maxBitrate: 24000 }, { active: true, maxBitrate: 32000 }, { active: true, maxBitrate: 64000 }]);
 
@@ -66,12 +71,16 @@ eq('p: not starting, same stall -> 3', c.pressureFromHealth(H({ starting: false,
 eq('p: a startup-kind stall after the window -> 0', c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'startup' }), NOW), 0);
 
 // ---- shedOrder: camera goes first, audio keeps a floor ----
-eq('shed 0..3', [0, 1, 2, 3].map(p => c.shedOrder(p)), [{ v: 3, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }]);
+eq('shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)', [0, 1, 2, 3].map(p => c.shedOrder(p)), [{ v: 4, a: 2 }, { v: 2, a: 2 }, { v: 1, a: 1 }, { v: 0, a: 0 }]);
 
 // ---- nextTier: down at once. A long squeeze climbs back (after 10 s of room audio returns in
 // ONE step, then video one rung per 10 s); a short one (< 30 s) comes straight back ----
 let s = c.initialAdapt();
-eq('adapt starts at max', s, { v: 3, a: 2, calmSince: null, downAt: null });
+eq('adapt starts at max', s, { v: 4, a: 2, calmSince: null, downAt: null });
+// a new link knows nothing of its receiver yet: it must assume the 720p ceiling, not 1080p --
+// else every join/reconnect sends 'full' and raises the camera for 30 s before the first caps
+eq('a new link assumes the 720p ceiling until its receiver asks', c.initialPeerDown(), { v: 3, a: 2 });
+eq('...so a fresh link sends at most 720p', c.effectiveCap({ v: 4, a: 2 }, c.initialPeerDown(), c.initialAdapt()).v, 3);
 s = c.nextTier(s, 2, 0);
 eq('down at once to the p2 ceiling; the squeeze starts', s, { v: 1, a: 1, calmSince: null, downAt: 0 });
 s = c.nextTier(s, 3, 1000);
@@ -100,7 +109,7 @@ b2 = c.nextTier(b2, 3, 10000);
 b2 = c.nextTier(b2, 0, 11000);
 eq('blip: calm clock starts', b2, { v: 0, a: 0, calmSince: 11000, downAt: 0 });
 b2 = c.nextTier(b2, 0, 21000);
-eq('blip: 10 s calm -> straight back to full, squeeze over', b2, { v: 3, a: 2, calmSince: null, downAt: null });
+eq('blip: 10 s calm -> straight back to full, squeeze over', b2, { v: 4, a: 2, calmSince: null, downAt: null });
 // short squeeze that eases to p1 (not to 0): back to the p1 ceiling in one step, squeeze still on
 let b3 = c.nextTier(c.initialAdapt(), 3, 0);
 b3 = c.nextTier(b3, 1, 5000);
@@ -108,17 +117,20 @@ b3 = c.nextTier(b3, 1, 15000);
 eq('blip to p1: straight to the p1 ceiling', b3, { v: 2, a: 2, calmSince: null, downAt: 0 });
 b3 = c.nextTier(b3, 0, 16000);
 b3 = c.nextTier(b3, 0, 26000);
-eq('then from p1 to 0 within 30 s of the start: full', b3, { v: 3, a: 2, calmSince: null, downAt: null });
+eq('then from p1 to 0 within 30 s of the start: full', b3, { v: 4, a: 2, calmSince: null, downAt: null });
 // a squeeze that clears and a NEW one later counts from the new drop
 let b4 = c.nextTier(c.initialAdapt(), 2, 0);
 b4 = c.nextTier(b4, 0, 1000); b4 = c.nextTier(b4, 0, 11000);
 eq('first blip over', b4.downAt, null);
 b4 = c.nextTier(b4, 2, 500000);
 eq('new squeeze starts its own clock', b4.downAt, 500000);
-// full recovery from the floor at pressure 0 after a LONG squeeze: audio + 3 video rungs = 4 x 10 s
+// full recovery from the floor at pressure 0 after a LONG squeeze: audio + 3 video rungs to 720p
+// = 4 x 10 s; the 1080p rung (pure call only) is one more
 let r = { v: 0, a: 0, calmSince: null, downAt: -60000 }, t = 0;
 while ((r.v < 3 || r.a < 2) && t < 600000) { r = c.nextTier(r, 0, t); t += 1000; }
-eq('full recovery after a long squeeze takes ~40 s, not minutes', t <= 42000, true);
+eq('recovery to 720p after a long squeeze takes ~40 s, not minutes', t <= 42000, true);
+while (r.v < 4 && t < 600000) { r = c.nextTier(r, 0, t); t += 1000; }
+eq('and to 1080p ~10 s later', t <= 52000, true);
 // state from before downAt existed (no field) behaves as a long squeeze, never throws
 eq('legacy state without downAt', c.nextTier({ v: 1, a: 2, calmSince: 0 }, 0, 10000), { v: 2, a: 2, calmSince: 10000, downAt: null });
 
@@ -137,10 +149,14 @@ eq('route connecting -> ws', c.sigRoute('connecting', 'new'), 'ws');
 eq('route no channel -> ws', c.sigRoute(undefined, 'connected'), 'ws');
 
 // ---- parseCaps / capsIdx ----
-const DEF = { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } };
+const DEF = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
 eq('parseCaps garbage -> defaults', ['', 'nope', '{"up":7}', null, '[]'].map(x => c.parseCaps(x)), [DEF, DEF, DEF, DEF, DEF]);
 eq('parseCaps valid', c.parseCaps('{"up":{"v":"low","a":24000},"down":{"v":"off","a":32000}}'), { up: { v: 'low', a: 24000 }, down: { v: 'off', a: 32000 } });
-eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"down":{"v":"med"}}'), { up: { v: 'high', a: 24000 }, down: { v: 'med', a: 64000 } });
+eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"down":{"v":"med"}}'), { up: { v: 'full', a: 24000 }, down: { v: 'med', a: 64000 } });
+// 'high' saved before 1080p existed was "the most there is"; saved since (ver 2) it means 720p
+eq('parseCaps: an old saved high = the top', c.parseCaps('{"up":{"v":"high","a":32000},"down":{"v":"high","a":64000}}'), { up: { v: 'full', a: 32000 }, down: { v: 'full', a: 64000 } });
+eq('parseCaps: a new saved high stays 720p', c.parseCaps(c.capsJson({ up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } })), { up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } });
+eq('capsJson carries the version', JSON.parse(c.capsJson(DEF)).ver, 2);
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), { up: { v: 1, a: 0 }, down: { v: 2, a: 2 } });
 
 // ---- call telemetry: stats collection + deltas ----
@@ -181,10 +197,37 @@ eq('display tier: same tile on Retina (362 device px) -> med (540)', c.tierForDi
 eq('display tier: big floating window 486 px (1x) -> med', c.tierForDisplay(486), 2);
 eq('display tier: 600 device px -> med', c.tierForDisplay(600), 2);
 eq('display tier: 601+ device px -> high (720)', [601, 972, 5000].map(c.tierForDisplay), [3, 3, 3]);
+// pure call lifts the ceiling to 1080p: only a picture taller than what 720p gives asks for it
+eq('pure: up to 720 device px -> high', [601, 720].map(px => c.tierForDisplay(px, 4)), [3, 3]);
+eq('pure: past 720 device px -> full', [721, 1080, 2000].map(px => c.tierForDisplay(px, 4)), [4, 4, 4]);
+eq('pure: small pictures unchanged', [181, 362].map(px => c.tierForDisplay(px, 4)), [1, 2]);
+eq('receive ceiling: 720p unless pure call', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
 eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, null, -1, NaN].map(c.displayTier), [0, 0, 0, 0, 0]);
 eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
 eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);
 eq('per-person tier: picture-in-picture -> high', c.displayTier(Infinity), 3);
+eq('per-person tier: picture-in-picture outside pure call stays 720p', c.displayTier(Infinity, 3), 3);
+eq('per-person tier: pure call, picture-in-picture -> full; big stage tile -> full; off stays off', [c.displayTier(Infinity, 4), c.displayTier(1000, 4), c.displayTier(0, 4)], [4, 4, 0]);
+
+// ---- captureTarget: the camera goes to 1080p only while a link is sent 1080p, +30 s ----
+eq('capture: nobody wants full -> 720', c.captureTarget(false, null, 1000), { h: 720, fullAt: null });
+eq('capture: a link at full -> 1080, remembered', c.captureTarget(true, null, 1000), { h: 1080, fullAt: 1000 });
+eq('capture: 29 s after the last full link -> still 1080', c.captureTarget(false, 1000, 30000), { h: 1080, fullAt: 1000 });
+eq('capture: 30 s after -> back to 720', c.captureTarget(false, 1000, 31000), { h: 720, fullAt: 1000 });
+
+// ---- photoSize: the camera's biggest picture at the stream's aspect ratio, at most 4K ----
+const MAX4K = { w: 3840, h: 2160 };
+eq('photo: 1080p webcam streaming 720p -> 1920x1080', c.photoSize({ width: 1280, height: 720 }, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K), { w: 1920, h: 1080 });
+eq('photo: 4K webcam -> 3840x2160', c.photoSize({ width: 1280, height: 720 }, { width: { max: 4096 }, height: { max: 2160 } }, MAX4K), { w: 3840, h: 2160 });
+eq('photo: 4:3 sensor keeps the 16:9 stream shape', c.photoSize({ width: 1280, height: 720 }, { width: { max: 2592 }, height: { max: 1944 } }, MAX4K), { w: 2592, h: 1458 });
+eq('photo: already at its biggest -> null (take the frame as is)', c.photoSize({ width: 1920, height: 1080 }, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K), null);
+eq('photo: no capabilities (some browsers) -> null', [c.photoSize({ width: 1280, height: 720 }, {}, MAX4K), c.photoSize({}, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K)], [null, null]);
+eq('photo: portrait phone stream keeps portrait', c.photoSize({ width: 720, height: 1280 }, { width: { max: 1920 }, height: { max: 1920 } }, MAX4K), { w: 1080, h: 1920 });
+
+// ---- photosAllOn: everyone in the call, at least two ----
+eq('photos: everyone on', c.photosAllOn([{ photos: true }, { photos: true }]), true);
+eq('photos: one off / one old client (no flag) -> no', [c.photosAllOn([{ photos: true }, { photos: false }]), c.photosAllOn([{ photos: true }, {}])], [false, false]);
+eq('photos: alone or empty -> no', [c.photosAllOn([{ photos: true }]), c.photosAllOn([]), c.photosAllOn(null)], [false, false, false]);
 
 // ---- rejoinPlan: a reload rejoins the same room within 2 min ----
 const RJ = 5e6;
