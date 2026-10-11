@@ -2,11 +2,18 @@ Voice isolation (RNNoise) — vendored files in this directory:
   rnnoise-worklet.js  = @sapphi-red/web-noise-suppressor 0.4.1 dist/rnnoise/workletProcessor.js
   rnnoise.wasm        = @sapphi-red/web-noise-suppressor 0.4.1 dist/rnnoise.wasm
   rnnoise_simd.wasm   = @sapphi-red/web-noise-suppressor 0.4.1 dist/rnnoise_simd.wasm
-  (npm; copied unmodified 2026-09-28; sha256 below)
+  (npm; copied 2026-09-28; sha256 below)
 
-  1e06facbb3d7459b89769aa4247cd4b71263e6662e4da0c54763f3bf06f5893b  rnnoise-worklet.js
+  1e06facbb3d7459b89769aa4247cd4b71263e6662e4da0c54763f3bf06f5893b  rnnoise-worklet.js (as published)
   8b60a2ab88fdae2d1a9f940249d0eb072f28ba8e796f7304347b4e07839c8853  rnnoise.wasm
   378fd17c294db15ee4e818ba5ef072242a21c8ad7445b483f7f46d7dc4f2c253  rnnoise_simd.wasm
+
+  rnnoise-worklet.js is MODIFIED since 2026-10-11: a gate after RNNoise, opened by RNNoise's
+  voice probability or by level over its output's noise floor (the block marked "watchparty
+  patch"), active only with processorOptions.gate; f(), p() and the processor constructor pass
+  it through, and the processor posts "ready" once its wasm is loaded. Patched file:
+  d7fc39846422b5e4afb87b1a23dd1a1dd38be2e05cb8e0ded170d5e1ccd98dfa  rnnoise-worklet.js
+  Measured by tests/e2e_call/voicegate_check.js.
 
 Components and licenses:
   - @sapphi-red/web-noise-suppressor — MIT (full text below).

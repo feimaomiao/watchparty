@@ -3251,7 +3251,7 @@
       '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation (turn off with headphones)</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise)</label>' +
+      '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise, quiet between words)</label>' +
       '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
       '<div data-wp="spksec"><div class="wp-set-sec">Speaker</div>' +
       '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +

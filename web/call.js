@@ -1002,7 +1002,9 @@
       })
     ]).then(function (res) {
       if (gen !== S.vi.gen) return;                     // turned off / restarted meanwhile
-      var node = new AudioWorkletNode(ac, VI_ID, { processorOptions: { maxChannels: 1, wasmBinary: res[1] } });
+      // gate: also turn down what RNNoise leaves between words, on its own voice probability
+      // (our patch to the vendored worklet; an older cached worklet ignores it)
+      var node = new AudioWorkletNode(ac, VI_ID, { processorOptions: { maxChannels: 1, wasmBinary: res[1], gate: true } });
       var cur = track('audio') || raw;                    // the mic may have been swapped meanwhile
       var src = ac.createMediaStreamSource(new MediaStream([cur]));
       var dst = ac.createMediaStreamDestination();
