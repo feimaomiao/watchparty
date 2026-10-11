@@ -67,6 +67,10 @@
     return c.captureStream(5);
   }
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+  // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
+  var fakePip = null;
+  Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
+  Document.prototype.exitPictureInPicture = function () { fakePip = null; return Promise.resolve(); };
 </script>
 <script src="chat-overlay.js"></script>
 <script>
@@ -256,6 +260,22 @@
                 ck('12 the pure call switch is for calls only', !vis($('[data-wp="setpuresec"]')));
                 settings(false);
                 ck('12 no stray staged tiles', $$('.wp-tile', document).length === 0);
+                // ---- 13 a camera popped out (picture-in-picture) on the stage, closed after pure call
+                // ended, video Floating: back in its window (2026-10-10 21:29-21:33, it stayed invisible
+                // until its owner turned their camera off and on) ----
+                emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
+                call(true);
+                settings(true); $('[data-wp="setvideo"] [data-mode="float"]').click(); settings(false);
+                var ft = T().state.callTiles.p0;
+                ck('13 Floating: a window per camera', !!ft && !!ft.el.closest('.wp-vbox') && vis(ft.el));
+                emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
+                ck('13 on the stage', !!ft.el.closest('.wp-stage') && vis(ft.el));
+                fakePip = ft.video; ft.video.dispatchEvent(new Event('enterpictureinpicture'));
+                ck('13 popped out: off the stage', !vis(ft.el));
+                emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
+                ck('13 still popped out after pure call', !has('wp-pure') && !vis(ft.el));
+                fakePip = null; ft.video.dispatchEvent(new Event('leavepictureinpicture'));
+                ck('13 the same tile, back in its window and shown', T().state.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
               } catch (e) { fails.push('E threw: ' + e.message); }
               done();
             }, 'image/jpeg');

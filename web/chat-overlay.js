@@ -3940,6 +3940,9 @@
       if (floatMode) {
         var bx = tileBox(key, tt, i);
         bx.el.classList.toggle('wp-box--hidden', !!tt.pip);
+        // the stage or the column set this while it was popped out; left on, the tile came back
+        // into its window invisible until it was rebuilt (2026-10-10, pop-out across pure call)
+        tt.el.classList.toggle('wp-tile--pip', !!tt.pip);
         var fresh = tt.el.parentNode !== bx.el;
         homeTile(tt, bx.el, bx.grip);
         if (fresh && !tt.pip) bx.place();
