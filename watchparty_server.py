@@ -259,13 +259,15 @@ def reply_wire(room, mid):
 # Telemetry field contract. Anything not listed here is dropped; every string is
 # ctrl-stripped and truncated; every number is clamped. The client is untrusted by
 # construction (the endpoint is as soft-access as the chat WS).
-_TEL_TYPES = {"stall", "error", "sample", "abr", "startup"}   # "net" is server-generated, never accepted here
+_TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-generated, never accepted here
+              "syncplay"}   # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
             # between a telemetry row and a dashboard session card.
             "deviceId": 256,
-            # abr-lite (web/abr-lite.js): what the client-side bitrate controller did and why
+            # abr-lite (web/abr-lite.js): what the client-side bitrate controller did and why;
+            # syncplay: the rejoin's outcome and "how it started/what the queue needed"
             "action": 12, "reason": 16,
             # startup trace (stall-telemetry.js): what started the clock, and the requests seen
             # during it as "name@startMs+durMs;..." (paths are id-stripped, never carry a query)
@@ -1838,6 +1840,9 @@ async def telemetry_post(request):
         log.info("telemetry abr user=%s item=%s action=%s reason=%s %s->%s kbps pipe=%s ahead=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("fromKbps"), rec.get("toKbps"), rec.get("pipeKbps"), rec.get("ahead"))
+    if rec["type"] == "syncplay":
+        log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
+                 rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))
     if rec["type"] == "stall":
         log.info("telemetry stall user=%s item=%s pos=%s ahead=%s rate=%s dur=%sms hint=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("pos"),

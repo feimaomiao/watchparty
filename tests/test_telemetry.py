@@ -385,3 +385,37 @@ def test_an_app_without_a_telemetry_path_writes_nothing():
         after = os.path.getsize(root) if os.path.exists(root) else None
         assert after == before
     asyncio.run(scenario())
+
+
+# ---- SyncPlay rejoin outcomes (chat-overlay.js rjReport) ----
+
+SYNCPLAY = {"type": "syncplay", "action": "synced", "reason": "socket/ready",
+            "durationMs": 93000, "user": "bob"}
+
+
+def test_sanitize_accepts_syncplay_rejoin_outcome():
+    rec, err = sanitize_telemetry(dict(SYNCPLAY))
+    assert err is None
+    assert rec == {"type": "syncplay", "action": "synced", "reason": "socket/ready",
+                   "durationMs": 93000, "user": "bob"}
+    # the longest outcomes the overlay sends fit the caps
+    rec, _ = sanitize_telemetry(dict(SYNCPLAY, action="still-in", reason="socket/reload"))
+    assert rec["action"] == "still-in" and rec["reason"] == "socket/reload"
+
+
+def test_syncplay_outcome_is_stored_and_logged(caplog):
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            runner, base = await _start(path)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(SYNCPLAY))
+                    assert r.status == 204
+            with open(path) as f:
+                row = json.loads(f.readline())
+            assert row["type"] == "syncplay" and row["action"] == "synced"
+            assert any("telemetry syncplay user=bob action=synced reason=socket/ready after=93000ms"
+                       in rec.getMessage() for rec in caplog.records)
+            await runner.cleanup()
+    asyncio.run(scenario())
