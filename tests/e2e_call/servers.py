@@ -13,6 +13,7 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 <video id="movie" muted></video>
 <script>
   window.ApiClient = { _currentUser: { Name: %(uj)s }, getUrl: function (p) { return '/' + p; },
+    accessToken: function () { return 'e2etok-' + %(uj)s; },
     getJSON: function () { return Promise.resolve([{ GroupId: 'e2e-group', Participants: ['Alice', 'Bob', 'Cara', 'Dan', 'Eve'] }]); } };
   // the app lives on the same host as this page (127.0.0.1 locally; the laptop's address when a
   // browser on another machine loads it — relay_bench.js)
@@ -22,6 +23,10 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 async def shell(req):
     u = req.query.get("u", "guest")
     return web.Response(text=SHELL % {"u": u, "uj": json.dumps(u)}, content_type="text/html")
+# The hello's Jellyfin token, checked the production way (identity_check) by a stand-in for
+# Jellyfin's /Users/Me: each shell page's token is "e2etok-<its user>".
+async def whoami(token):
+    return token[len("e2etok-"):] if token.startswith("e2etok-") else ""
 async def main():
     d = tempfile.mkdtemp()
     if "shells" in sys.argv:
@@ -33,7 +38,7 @@ async def main():
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
     # WP_E2E_SFU=1: calls routed through LiveKit (WATCHPARTY_LIVEKIT_* in the environment; e2e_sfu.js)
     r1 = web.AppRunner(create_app(c.validate_config({"callSfu": os.environ.get("WP_E2E_SFU") == "1"})[0], os.path.join(d, "config.json"),
-                                  os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel))
+                                  os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel, identity_check=whoami))
     await r1.setup(); await web.TCPSite(r1, HOST, 8797).start()
     await asyncio.Event().wait()
 asyncio.run(main())

@@ -59,7 +59,8 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
 | `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net rows). |
-| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens for `/live.json` (the dashboard widget). |
+| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and admins for `/live.json` (the dashboard widget). |
+| `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
 | `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
 | `WATCHPARTY_NET_SAMPLER` | `on` (compose: `off`) | `off` disables the wire sampler entirely. |
 | `WATCHPARTY_TS_PROOF_GLOB` | macOS Group Containers path (compose: `/tailscale/sameuserproof-*`) | Where to find Tailscale's LocalAPI `sameuserproof-<port>-<token>` file. |
@@ -276,16 +277,21 @@ shipped module was re-validated there against a playbackManager shim.
 
 ## Security
 
-The server trusts the username supplied at join time; no Jellyfin token reaches it. This is a soft / client-driven access model — there is no server-side authentication of chat participants.
+**Who a chat socket is comes from Jellyfin.** The overlay's hello carries the page's own
+Jellyfin access token; the server asks Jellyfin `/Users/Me` (at `WATCHPARTY_JELLYFIN_URL`) whose
+it is and pins that account name for the socket — its messages, reactions, call slot and
+`profiles.json` entry — whatever user name the hello asserts. No token, a token Jellyfin
+rejects, or Jellyfin unreachable: the hello is refused (`{"type":"error","reason":"auth"}` /
+`"auth-unavailable"`) and the overlay says so in the chat. A verdict is cached for a minute per
+token (by its hash; tokens are never logged or stored). People who share one Jellyfin login are
+one identity to the server.
 
-Nicknames and colors are stored per username in `profiles.json`. Since that username is
-client-asserted and unauthenticated, anyone who joins under someone else's name inherits
-their nickname and color — and can overwrite them too: a `/nickname` or `/color` sent under
-that name is pushed live into every session the real user already has open, via the same
-`profile` frame that answers the command — their displayed name/color changes, a system line
-prints in their chat, and their browser's localStorage copy is rewritten to match. This has
-always been true of nicknames (the server has always remembered them per identity);
-persistence only makes it durable. It is display state, never a permission.
+With `WATCHPARTY_JELLYFIN_AUTH=off` the server trusts the user name supplied at join time instead
+(the older soft, client-driven model): anyone could join under someone else's name, inherit
+their nickname and color, overwrite them, and take over their call slot.
+
+Nicknames and colors are stored per user in `profiles.json`; they are display state, never a
+permission.
 
 **Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
 

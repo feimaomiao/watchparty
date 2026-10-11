@@ -16,8 +16,10 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       WATCHPARTY_ADMIN_PASSWORD: "${WATCHPARTY_ADMIN_PASSWORD:-}"
-      # Jellyfin on the Docker host (for the /live.json admin check).
+      # Jellyfin on the Docker host: who each chat socket is (its sign-in), and the /live.json
+      # admin check. WATCHPARTY_JELLYFIN_AUTH=off (in .env) trusts the browser's user name instead.
       WATCHPARTY_JELLYFIN_URL: "${WATCHPARTY_JELLYFIN_URL:-http://host.docker.internal:8096}"
+      WATCHPARTY_JELLYFIN_AUTH: "${WATCHPARTY_JELLYFIN_AUTH:-on}"
       # Wire-truth sampler (tailscale per-peer bytes). Off by default in the container:
       # it needs tailscale's LocalAPI proof mounted (see README "Docker on macOS").
       WATCHPARTY_NET_SAMPLER: "${WATCHPARTY_NET_SAMPLER:-off}"
