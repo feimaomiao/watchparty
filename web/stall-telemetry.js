@@ -231,12 +231,24 @@
     return '';
   }
 
-  // Item name: mediaSession metadata when the client set it, else what Jellyfin's own
-  // Sessions API says this device is playing, refreshed at most once a minute. (Every
-  // sample row 08-26..09-03 carried item:"" — Chrome never had mediaSession metadata.)
+  // Item name: mediaSession metadata when the client set it; else the patched player's own
+  // playbackManager (window.__jfPM, no network); else what Jellyfin's Sessions API says this
+  // device is playing, at most once a minute -- only without __jfPM: a playing session in
+  // /Sessions is ~670 KB to build (2026-09-28). (Every sample row 08-26..09-03 carried item:""
+  // -- Chrome never had mediaSession metadata.)
   var itemCache = { name: '', at: 0, pending: false };
+  function localItem() {
+    var pm = window.__jfPM;
+    if (!pm) return null;
+    try { var it = pm.currentItem(pm.getCurrentPlayer()); return it ? itemLabel(it) : null; } catch (e) { return null; }
+  }
   function refreshItem() {
     var now = Date.now();
+    if (window.__jfPM) {
+      var local = localItem();
+      if (local !== null) { itemCache.name = local; itemCache.at = now; }
+      return;
+    }
     if (itemCache.pending || now - itemCache.at < 60000) return;
     var a = window.ApiClient;
     if (!a || typeof a.getSessions !== 'function' || typeof a.deviceId !== 'function') return;
@@ -316,10 +328,14 @@
               loadAt: 0, playedAt: 0 };
   function starting(now) { return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0); }
   // A new src on the same element (next episode, quality change, abr-lite restart): its ingest
-  // history and stall verdict belong to the old stream.
+  // history, stall verdict, last sample, seek and item name belong to the old stream -- as on an
+  // element swap (tick). The first sample after an episode change used to compute its rate
+  // across the two streams (-134x), and the old item's name rode the new one's first minute.
   function newLoad() {
     cur.samples = []; cur.lastStallAt = 0; cur.lastStallKind = '';
+    cur.lastSample = null; cur.seekSinceSample = false; cur.lastSeekAt = 0;
     cur.loadAt = Date.now(); cur.playedAt = 0;
+    itemCache.name = ''; itemCache.at = 0;
   }
 
   // Movie health for call.js, which sheds call quality before the movie has to (plan
@@ -377,7 +393,12 @@
     });
     v.addEventListener('loadstart', function () { if (cur.v === v) { finishStall(false); newLoad(); publishHealth(v); } });
     v.addEventListener('seeking', function () {
-      if (cur.v === v) { cur.lastSeekAt = Date.now(); cur.seekSinceSample = true; }
+      if (cur.v !== v) return;
+      cur.lastSeekAt = Date.now(); cur.seekSinceSample = true;
+      // the ring's frontier is pos+ahead: across a backward seek past what's buffered behind the
+      // playhead it read about -12x for the next 30 s, and call.js shed every member's call
+      // video and audio for a SyncPlay rewind (review 2026-10-10). Ingest restarts from here.
+      cur.samples = [];
     });
     v.addEventListener('error', function () {
       if (cur.v !== v) return;

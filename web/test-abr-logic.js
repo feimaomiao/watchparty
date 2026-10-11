@@ -88,5 +88,41 @@ eq('mayRestart: solo playing', a.mayRestart(false, false), true);
 eq('mayRestart: group playing', a.mayRestart(true, false), true);
 eq('mayRestart: group paused', a.mayRestart(true, true), false);
 
+// ---- after a quality restart: re-pause only a viewer who was paused, never in SyncPlay ----
+eq('pauseAfterRestart: solo, was paused', a.pauseAfterRestart(true, false), true);
+eq('pauseAfterRestart: solo, was playing', a.pauseAfterRestart(false, false), false);
+eq('pauseAfterRestart: group, never', [a.pauseAfterRestart(true, true), a.pauseAfterRestart(false, true)], [false, false]);
+// The real browser half in a vm, a fake playbackManager: an up-at-start (a pending upgrade from
+// the last item) must not call pm.pause() on a PLAYING movie -- in a group that is the group's
+// pause request and stopped the whole party a few seconds into the episode (review 2026-10-10).
+function upAtStart(syncplay, paused) {
+  const vm = require('vm'), src = require('fs').readFileSync(require('path').join(__dirname, 'abr-lite.js'), 'utf8');
+  const calls = [], intervals = [];
+  const video = { paused, currentTime: 5, dataset: {}, addEventListener() {},
+                  buffered: { length: 1, start: () => 0, end: () => 300 } };
+  let hls = { on() {} };
+  const player = { get _hlsPlayer() { return hls; } };
+  const pm = { getCurrentPlayer: () => player, currentItem: () => ({ Id: 'ep2', Name: 'Ep 2' }),
+               getMaxStreamingBitrate: () => 6e6, currentMediaSource: () => ({ Bitrate: 20e6 }),
+               enableAutomaticBitrateDetection: () => false,
+               setMaxStreamingBitrate: (o) => calls.push('set ' + (o.maxBitrate || 'auto')),
+               pause: () => calls.push('pause'), unpause: () => calls.push('unpause') };
+  const store = { wp_abr: JSON.stringify({ origBps: 20e6, origAuto: false, loweredAt: 1, recommended: 20e6 }) };
+  const win = { __jfPM: pm, __wpSyncGroup: syncplay ? 'g1' : null };
+  vm.runInNewContext(src, {
+    window: win, navigator: {}, Date, JSON, Math, console,
+    document: { getElementsByTagName: () => [video], querySelectorAll: () => [], currentScript: null },
+    localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
+    setInterval: (fn) => intervals.push(fn), clearInterval: (id) => { intervals[id - 1] = null; }, setTimeout: () => 0
+  });
+  intervals[0]();                         // tick: a new item, a pending upgrade -> up-at-start
+  hls = { on() {} };                      // the restarted stream's new hls instance appears
+  for (let i = 1; i < intervals.length; i++) if (intervals[i]) intervals[i]();
+  return calls;
+}
+eq('up-at-start, group, playing: upgraded, never paused', upAtStart(true, false), ['set 20000000']);
+eq('up-at-start, solo, playing: upgraded, never paused', upAtStart(false, false), ['set 20000000']);
+eq('up-at-start, solo, paused: stays paused', upAtStart(false, true), ['set 20000000', 'pause']);
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all abr-lite logic tests passed');

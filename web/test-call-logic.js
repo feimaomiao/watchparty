@@ -157,6 +157,11 @@ eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"
 eq('parseCaps: an old saved high = the top', c.parseCaps('{"up":{"v":"high","a":32000},"down":{"v":"high","a":64000}}'), { up: { v: 'full', a: 32000 }, down: { v: 'full', a: 64000 } });
 eq('parseCaps: a new saved high stays 720p', c.parseCaps(c.capsJson({ up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } })), { up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } });
 eq('capsJson carries the version', JSON.parse(c.capsJson(DEF)).ver, 2);
+// Settings hands over a choice with no version on it: 'High 720p' must stay 720p (review 2026-10-10)
+eq('capsFromUi: a high picked in Settings stays 720p',
+   c.capsFromUi({ up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } }), { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } });
+eq('capsFromUi: still validated', c.capsFromUi({ up: { v: 'ultra' }, down: null }), DEF);
+eq('capsFromUi: nothing -> defaults', c.capsFromUi(undefined), DEF);
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), { up: { v: 1, a: 0 }, down: { v: 2, a: 2 } });
 
 // ---- call telemetry: stats collection + deltas ----

@@ -4,6 +4,12 @@
 
   var POLL_MS = 4000;
 
+  // Maps keyed by what other people choose (call ids, user names) are prototype-free, and are
+  // iterated with own(): a key like "hasOwnProperty" must not shadow the method every loop calls
+  // (review 2026-10-10; call.js snapshots come this way).
+  function dict() { return Object.create(null); }
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
   // ---- pure helpers (exported for node tests) ----
   function pickGroupId(groups, username) {
     if (!Array.isArray(groups) || !username) return null;
@@ -335,7 +341,9 @@
     return { op: 'append' };
   }
 
-  function isWordChar(ch) { return ch !== '' && /[0-9A-Za-z_]/.test(ch); }
+  // ASCII word characters, plus any letter that has case (é, ß, ж, ω): "Jos" must not match
+  // "José", and "José!" must still tint. Scripts without case (CJK) match as substrings, as before.
+  function isWordChar(ch) { return ch !== '' && (/[0-9A-Za-z_]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase()); }
   // Does this message address me? Substring scan with word-boundary checks rather than a
   // built regex, so a username containing regex metacharacters can't blow up or over-match.
   function mentionsMe(text, names) {
@@ -357,8 +365,9 @@
   // One whitespace-delimited token that names me — "@Alice", "Alice:", "alice". Used to tint
   // the word itself; multi-word nicknames still light the row up via mentionsMe.
   function mentionToken(word, names) {
-    var core = String(word == null ? '' : word)
-      .replace(/^[@]+/, '').replace(/[^0-9A-Za-z_]+$/, '').toLowerCase();
+    var core = String(word == null ? '' : word).replace(/^[@]+/, '');
+    while (core && !isWordChar(core.charAt(core.length - 1))) core = core.slice(0, -1);   // "Alice:" "José!"
+    core = core.toLowerCase();
     if (!core) return false;
     var list = Array.isArray(names) ? names : [];
     for (var i = 0; i < list.length; i++) {
@@ -388,6 +397,13 @@
     var cp = s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
     if (cp.length <= REPLY_EXCERPT_MAX) return s;
     return cp.slice(0, REPLY_EXCERPT_MAX - 1).join('').replace(/ $/, '') + '…';
+  }
+  // The first n code points of s, as the server counts them. A plain .slice(0, n) counts UTF-16
+  // units and can cut an emoji in half: the lone surrogate left over wedged profiles.json
+  // server-side (a 63-character /nick plus an emoji; review 2026-10-10).
+  function cutCodePoints(s, n) {
+    var cp = String(s == null ? '' : s).match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    return cp.slice(0, n).join('');
   }
 
   // Consecutive messages from one author inside the gap render as a single block (the
@@ -800,7 +816,7 @@
                        pushRecent: pushRecent, isEmoteOnly: isEmoteOnly,
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
-                       replyExcerpt: replyExcerpt,
+                       replyExcerpt: replyExcerpt, cutCodePoints: cutCodePoints,
                        formatEpisode: formatEpisode, typingLabel: typingLabel,
                        isDashboardRoute: isDashboardRoute,
                        snapScale: snapScale, stickerCost: stickerCost, contentRect: contentRect,
@@ -843,6 +859,7 @@
   var RECENT_CAP = 16;           // emotes remembered for the picker's "Recent" row
   var PAUSE_HOLD_MS = 1200;      // a pause undone this fast is churn, not an event
   var SEEK_SETTLE_MS = 800;      // scrub debounce before a jump is announced
+  var SYNC_SEEK_MS = 1500;       // a seek this close to a pause/play is SyncPlay lining everyone up
   var COALESCE_MS = 12000;       // same-kind playback lines inside this window fold into one
 
   // ---- browser state ----
@@ -994,7 +1011,7 @@
     if (!v || v.dataset.wpHooked) return;
     v.dataset.wpHooked = '1';
     var pb = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null,
-               row: null, pauseTimer: null, seekTimer: null };
+               row: null, pauseTimer: null, seekTimer: null, toggleAt: 0, loading: false };
     function announce(kind, pos) {
       if (!state.groupId || !state.panel) return;
       var now = Date.now();
@@ -1016,8 +1033,17 @@
       pb.lastAnnounceKind = kind;
       pb.lastAnnounceAt = now;
     }
+    // Jellyfin reuses this <video> for the next episode: what was pending belongs to the old item
+    // (it printed "paused at 0:00" at every episode change), and the new item's first play is its
+    // start, not a resume ("resumed at 0:00").
+    v.addEventListener('loadstart', function () {
+      if (pb.pauseTimer) { clearTimeout(pb.pauseTimer); pb.pauseTimer = null; }
+      if (pb.seekTimer) { clearTimeout(pb.seekTimer); pb.seekTimer = null; }
+      pb.loading = true;
+    });
     v.addEventListener('pause', function () {
-      if (!state.groupId || !state.panel) return;
+      if (!state.groupId || !state.panel || pb.loading) return;
+      pb.toggleAt = Date.now();
       if (pb.pauseTimer) clearTimeout(pb.pauseTimer);
       pb.pauseTimer = setTimeout(function () {
         pb.pauseTimer = null;
@@ -1026,6 +1052,10 @@
     });
     v.addEventListener('play', function () {
       if (!state.groupId || !state.panel) return;
+      if (pb.loading) { pb.loading = false; return; }
+      pb.toggleAt = Date.now();
+      // SyncPlay's unpause seeks everyone to the same spot, then plays: one event, the resume
+      if (pb.seekTimer) { clearTimeout(pb.seekTimer); pb.seekTimer = null; }
       if (pb.pauseTimer) {                           // pause/play churn — say nothing at all
         clearTimeout(pb.pauseTimer);
         pb.pauseTimer = null;
@@ -1034,7 +1064,11 @@
       announce('play', v.currentTime);
     });
     v.addEventListener('seeked', function () {
-      if (!state.groupId || !state.panel) return;
+      if (!state.groupId || !state.panel || pb.loading) return;
+      // ...and its pause seeks right after pausing. A seek next to a pause or a play is that
+      // correction, not a jump anyone made. (playbackEventLine's 300 ms combo window never sees
+      // it: the pause hold and the seek debounce sit between the two announcements.)
+      if (pb.pauseTimer || Date.now() - pb.toggleAt < SYNC_SEEK_MS) return;
       if (pb.seekTimer) clearTimeout(pb.seekTimer);
       pb.seekTimer = setTimeout(function () {
         pb.seekTimer = null;
@@ -1046,7 +1080,7 @@
   // arrives as a `profile` frame (which also carries the server's legibility-corrected
   // color, so what you see is what everyone else sees).
   function applyNick(p, arg) {
-    var n = String(arg || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64);
+    var n = cutCodePoints(String(arg || '').replace(/[\u0000-\u001f\u007f]/g, '').trim(), 64);
     if (!sendControl({ type: 'nick', nick: n })) {
       addSystemLine(p, '— not connected; nickname not changed —');
     }
@@ -1414,6 +1448,9 @@
       sendTyping(false);
     });
     input.addEventListener('keydown', function (e) {
+      // Enter (and the arrows) while an IME is composing belong to the IME: that Enter accepts a
+      // Japanese/Chinese/Korean conversion, and sending there sent the half-typed text
+      if (e.isComposing || e.keyCode === 229) return;
       if (acOpen(p)) {
         if (e.key === 'ArrowDown') { e.preventDefault(); moveAc(p, 1); return; }
         if (e.key === 'ArrowUp') { e.preventDefault(); moveAc(p, -1); return; }
@@ -1449,6 +1486,7 @@
     var emotesearch = p.querySelector('[data-wp="emotesearch"]');
     emotesearch.addEventListener('input', function () { renderEmoteGrid(p, emotesearch.value); });
     emotesearch.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;          // the IME's Enter (see the input's)
       if (e.key === 'Enter') {
         e.preventDefault();
         // Follows the grid's own order (Emoticons render above All emotes), so Enter always
@@ -2119,8 +2157,8 @@
   function renderStagePeople(snap, show) {
     var box = state.stage && state.stage.querySelector('[data-wp="stagepeople"]');
     if (!box) return;
-    var want = {}, id;
-    if (show) for (id in snap.peers) if (snap.peers.hasOwnProperty(id)) want[id] = snap.peers[id];
+    var want = dict(), id;
+    if (show) for (id in snap.peers) if (own(snap.peers, id)) want[id] = snap.peers[id];
     [].slice.call(box.children).forEach(function (c) { if (!want[c.getAttribute('data-id')]) c.remove(); });
     for (id in want) {
       var pr = want[id], card = box.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
@@ -2237,7 +2275,7 @@
     var note = d.createElement('span'); note.className = 'wp-tile-note';
     el.appendChild(v); el.appendChild(label); el.appendChild(note);
     var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0,
-              frames: null, rvfcGen: 0 };
+              frames: null, rvfc: 0 };
     armFrames(t);
     if (!self) {
       // pin (always in this viewer's rotation) and, in Speaker view, keep-large
@@ -2281,14 +2319,15 @@
     return t;
   }
   // Painted-frame counter for the watchdog (null where requestVideoFrameCallback is missing:
-  // then "stuck" is never judged). Re-arming starts a new chain; an old chain stops itself.
+  // then "stuck" is never judged). ONE callback per arm: it counts the next painted frame and
+  // stops; checkTiles re-arms every check. A callback re-armed on every frame of every tile (self
+  // view included) cost ~5x the main-thread time, for a number read once per POLL_MS.
   function armFrames(t) {
     var v = t.video;
     if (!v.requestVideoFrameCallback) { t.frames = null; return; }
-    var gen = ++t.rvfcGen;
     if (t.frames === null) t.frames = 0;
-    var cb = function () { if (gen !== t.rvfcGen) return; t.frames++; v.requestVideoFrameCallback(cb); };
-    v.requestVideoFrameCallback(cb);
+    if (t.rvfc && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(t.rvfc);
+    t.rvfc = v.requestVideoFrameCallback(function () { t.rvfc = 0; t.frames++; });
   }
   function dropTile(key) {
     var t = state.callTiles && state.callTiles[key];
@@ -3565,11 +3604,11 @@
   // Rows keyed by person, updated in place (this runs ~1/s in a call; a rebuild would make a
   // slider jump while it's dragged).
   function renderPeople(s, inCall) {
-    var box = s.querySelector('[data-wp="people"]'), snap = state.callSnap, seen = {};
+    var box = s.querySelector('[data-wp="people"]'), snap = state.callSnap, seen = dict();
     s.querySelector('[data-wp="peoplesec"]').style.display = inCall ? '' : 'none';
     if (inCall && snap) {
       for (var id in snap.peers) {
-        if (!snap.peers.hasOwnProperty(id)) continue;
+        if (!own(snap.peers, id)) continue;
         var pr = snap.peers[id], user = pr.user || id;
         if (seen[user]) continue;
         seen[user] = true;
@@ -3651,7 +3690,7 @@
     if (inCall) {
       var eff = currentLayout(), id;
       for (id in snap.peers) {
-        if (!snap.peers.hasOwnProperty(id)) continue;
+        if (!own(snap.peers, id)) continue;
         var vp = snap.peers[id];
         if (vp.remoteCam) continue;
         // voice-only people (names via textContent)
@@ -3712,7 +3751,7 @@
     var lay = currentLayout(), heal = [], seen = {}, nowMs = Date.now(), floatMode = lay.videoMode === 'float' || lay.pure;
     renderStageNote();
     for (var id in snap.peers) {
-      if (!snap.peers.hasOwnProperty(id)) continue;
+      if (!own(snap.peers, id)) continue;
       var pr = snap.peers[id];
       if (!pr.remoteCam && videoArriving(pr, snap.mode)) reportTileHeal(id, ['roster-cam'], nowMs);
       if (!pr.hasVideo || pr.state !== 'connected' || !(pr.inTier && pr.inTier.fps > 0)) continue;
@@ -3732,6 +3771,7 @@
       var n = flags.length ? prev.n + 1 : 0;
       state.tileBad[id] = { frames: frames, n: n };
       if (n >= 2) { heal.push(id); reportTileHeal(id, flags, nowMs); state.tileBad[id].n = 0; }
+      if (!t.rvfc) armFrames(t);              // it counted a frame since the last check: next one
     }
     for (var k in state.tileBad) if (state.tileBad.hasOwnProperty(k) && !seen[k]) delete state.tileBad[k];
     if (!heal.length) return;
@@ -3797,7 +3837,7 @@
     // camera shows a note), then you. In Speaker view the large one comes first.
     var cams = [];
     for (id in snap.peers) {
-      if (!snap.peers.hasOwnProperty(id) || !snap.peers[id].remoteCam) continue;
+      if (!own(snap.peers, id) || !snap.peers[id].remoteCam) continue;
       var cp = snap.peers[id];
       cams.push({ id: id, user: cp.user || cp.name || id, speaking: cp.level > 0.05 });
     }
@@ -4062,19 +4102,49 @@
   }
 
   // ---- WS lifecycle ----
+  // The page's Jellyfin access token. The server asks Jellyfin whose it is, and THAT account is
+  // who this socket is, whatever `user` says (review 2026-10-10: any name could be typed there).
+  function accessToken() {
+    try {
+      var a = api(), t = a && typeof a.accessToken === 'function' ? a.accessToken() : null;
+      if (t) return String(t);
+    } catch (e) {}
+    try {
+      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+      var srv = (creds.Servers || [])[0] || {};
+      return srv.AccessToken ? String(srv.AccessToken) : '';
+    } catch (e2) { return ''; }
+  }
+  // The server's refusal of a hello: it couldn't confirm who this is.
+  var AUTH_TEXT = {
+    auth: 'Couldn\'t confirm your Jellyfin sign-in. Reload the page (sign in again if it keeps happening).',
+    'auth-unavailable': 'Can\'t reach Jellyfin to confirm your sign-in. Retrying…'
+  };
+  function connStatus(fallback) {
+    return state.authFail === 'auth' ? 'not signed in' : state.authFail ? 'waiting for Jellyfin…' : fallback;
+  }
   function connect() {
     if (state.ws || !state.groupId) return;
-    setStatus('connecting…');
+    setStatus(connStatus('connecting…'));
     var ws = new WebSocket(WS_URL);
     state.ws = ws;
     ws.onopen = function () {
-      state.backoff = 1000;
+      if (!state.authFail) state.backoff = 1000;
       ws.send(JSON.stringify({ type: 'hello', groupId: state.groupId, user: state.user || 'guest',
-                               nick: state.nick || '', color: state.color || '' }));
+                               nick: state.nick || '', color: state.color || '', token: accessToken() }));
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.type === 'error' && AUTH_TEXT[m.reason]) {
+        // said once per episode, not per retry; the socket closes and retries with backoff
+        if (state.authFail !== m.reason && state.panel) addSystemLine(state.panel, '— ' + AUTH_TEXT[m.reason] + ' —');
+        state.authFail = m.reason;
+        state.backoff = Math.max(state.backoff, 8000);
+        return;
+      }
       if (m.type === 'joined') {
+        state.authFail = null;
+        renderTyping([]);
         setPresence(m.present || []);
         applyProfile(m, false);
         state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
@@ -4118,7 +4188,7 @@
       }
     };
     ws.onclose = function () {
-      state.ws = null; setStatus('reconnecting…');
+      state.ws = null; setStatus(connStatus('reconnecting…'));
       state.typingActive = false;
       if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       renderTyping([]);
@@ -4131,6 +4201,7 @@
     clearStickers();
     state.typingActive = false;
     if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
+    renderTyping([]);              // onclose is unhooked below: "X is typing" would ride into the next room
     state.groupId = null;
     window.__wpSyncGroup = null;
     if (state.ws) {
@@ -4155,10 +4226,13 @@
     ensureDashLive();   // no-op off the dashboard route or once loaded
     currentUser().then(function (name) {
       state.user = name;
-      return fetchGroups().then(function (groups) {
+      var inCall = !!(state.callSnap && state.callSnap.inCall), page = pageGroup();
+      // This page is in no group and not in a call: the answer is "none" whatever SyncPlay/List
+      // says, so don't ask (every 4 s, on every page of every open tab).
+      var listed = page === null && !inCall ? Promise.resolve([]) : fetchGroups();
+      return listed.then(function (groups) {
         if (groups === null) return;           // the poll failed: change nothing
-        var inCall = !!(state.callSnap && state.callSnap.inCall);
-        var gid = pageGroupId(groups, name, pageGroup(), inCall);
+        var gid = pageGroupId(groups, name, page, inCall);
         if (gid) state.noGroupSince = 0;
         else if (state.groupId) {
           var nowMs = Date.now();

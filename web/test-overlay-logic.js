@@ -798,3 +798,27 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(photoStatus({ mine: true, allOn: false, off: [] }, true, true), 'Needs at least two people in the call.');
   assert.strictEqual(photoStatus(null, false, false), '');
 }
+
+// ---- review 2026-10-10 ----
+// a /nick cut by UTF-16 units could leave half an emoji; cut by code points as the server counts
+{
+  const { cutCodePoints } = require('./chat-overlay.js');
+  const emoji = String.fromCodePoint(0x1F600);
+  const cut = cutCodePoints('x'.repeat(63) + emoji + 'tail', 64);
+  assert.strictEqual(cut, 'x'.repeat(63) + emoji);                     // the emoji stays whole
+  assert.ok(!/[\uD800-\uDBFF]$/.test(cutCodePoints('x'.repeat(63) + emoji, 63)));  // never half of one
+  assert.strictEqual(cutCodePoints('abc', 64), 'abc');
+  assert.strictEqual(cutCodePoints(null, 4), '');
+}
+// mentions: letters with case beyond ASCII are word characters
+{
+  const { mentionsMe, mentionToken } = require('./chat-overlay.js');
+  assert.strictEqual(mentionToken('José', ['José']), true);
+  assert.strictEqual(mentionToken('@josé!', ['José']), true);
+  assert.strictEqual(mentionsMe('hola José', ['Jos']), false);        // "Jos" is not "José"
+  assert.strictEqual(mentionsMe('hola José!', ['José']), true);
+  assert.strictEqual(mentionsMe('Привет Иван', ['иван']), true);
+  assert.strictEqual(mentionsMe('Иванов', ['Иван']), false);
+  assert.strictEqual(mentionToken('Alice:', ['Alice']), true);          // ASCII unchanged
+}
+console.log('review 2026-10-10 overlay helpers ok');

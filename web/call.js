@@ -180,6 +180,9 @@
     return out;
   }
   function capsJson(caps) { return JSON.stringify({ ver: CAPS_VER, up: caps.up, down: caps.down }); }
+  // A choice made in Settings now (no version on it): validated, but never a legacy one -- read
+  // as legacy, every 'high' (720p) was "migrated" to 'full' (1080p).
+  function capsFromUi(caps) { return parseCaps(capsJson(caps || {})); }
 
   // The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
   // dropped back CAPTURE_HOLD_MS after the last one (a pure-call viewer resizing a window or
@@ -283,7 +286,7 @@
                   receiveCeil: receiveCeil, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
-                  parseCaps: parseCaps, capsJson: capsJson, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
+                  parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
                   captureTarget: captureTarget, photoSize: photoSize, photosAllOn: photosAllOn };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -311,6 +314,11 @@
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  // Maps keyed by what other people choose (call ids, user names) have no prototype: a peer
+  // called "constructor" or "hasOwnProperty" read Object's built-ins out of a plain {} and froze
+  // every other member's call (review 2026-10-10). Iterate them with own(), never .hasOwnProperty.
+  function dict() { return Object.create(null); }
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   // the rejoin mark is per TAB (sessionStorage): a reload keeps it, another tab never sees it
   var REJOIN_KEY = 'wp_call_rejoin';
   function rejoinMark(v) {
@@ -354,8 +362,8 @@
     headphones: false,
     displayV: MOVIE_V,           // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [], limit: null, full: false,
-    peers: {}, myPressure: 0, sentPressure: -1, listeners: [], timer: null,
-    room: null, lastRoom: null, closedAt: {}, audioBlocked: false, forceId: null,
+    peers: dict(), myPressure: 0, sentPressure: -1, listeners: [], timer: null,
+    room: null, lastRoom: null, closedAt: dict(), audioBlocked: false, forceId: null,
     // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
     mode: null, lk: null, lkGen: 0, sfuAvail: false, lkRetry: 0, pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
@@ -365,7 +373,10 @@
 
   S.headphones = !S.proc.ec;
   function parseVol(json) {
-    try { var o = JSON.parse(json || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+    var out = dict(), o = null;
+    try { o = JSON.parse(json || '{}'); } catch (e) {}
+    if (o && typeof o === 'object') for (var k in o) if (own(o, k) && o[k] && typeof o[k] === 'object') out[k] = o[k];
+    return out;
   }
   function track(kind) {
     if (!S.local) return null;
@@ -383,7 +394,7 @@
     if (S.mode === 'sfu') { sfuPublish(); return; }
     var t = sendTrack('audio');
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       var tr = S.peers[id].tx.audio;
       if (tr && tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); reportError('audio', e); });
     }
@@ -405,9 +416,9 @@
 
   // ---- snapshot for the UI ----
   function snapshot() {
-    var peers = {};
+    var peers = dict();
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       var p = S.peers[id], m = memberOf(id);
       if (m) { p.user = m.user; p.nick = m.nick; p.remoteCam = !!m.cam; p.remoteMic = !!m.mic; p.grace = !!m.grace; p.photos = m.photos === true; }
       if (p.audioEl) applyVol(p);                    // the name (the volume's key) may be new
@@ -595,13 +606,13 @@
   }
   function refreshAudioBlocked() {
     var b = false;
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].audioBlocked && S.peers[id].audioEl && S.peers[id].audioEl.paused) b = true;
+    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].audioBlocked && S.peers[id].audioEl && S.peers[id].audioEl.paused) b = true;
     if (b !== S.audioBlocked) { S.audioBlocked = b; emit(); }
   }
   // From a click ("tap to enable audio"): a user gesture lets the blocked elements play.
   function resumeAudio() {
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       var p = S.peers[id];
       if (p.audioEl) { p.audioBlocked = false; playAudio(p); }
     }
@@ -665,16 +676,16 @@
     // mis-ordered message can't pin a link low for the rest of the night.
     if (now - S.refreshedAt >= REFRESH_MS) {
       S.refreshedAt = now; S.sentPressure = -1;
-      for (id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].sentDown = null;
+      for (id in S.peers) if (own(S.peers, id)) S.peers[id].sentDown = null;
       sendDownCaps();
     }
     if (S.myPressure !== S.sentPressure) {
       S.sentPressure = S.myPressure;
-      for (id in S.peers) if (S.peers.hasOwnProperty(id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
+      for (id in S.peers) if (own(S.peers, id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
     }
     var up = capsIdx(S.caps).up, anyFull = false;
     for (id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       var peer = S.peers[id];
       if (peer.badSince !== null && now - peer.badSince > GRACE_MS) { closePeer(id, 'ice gone'); continue; }
       if (!peer.everConnected && now - peer.createdAt > CONNECT_MS) { closePeer(id, 'connect timeout'); continue; }
@@ -710,7 +721,7 @@
   }
   // Every link's video encoding again: its scale-down depends on the camera's current height.
   function reapplyVideo() {
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].applied) S.peers[id].applied.v = -1;
+    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].applied) S.peers[id].applied.v = -1;
   }
 
   // Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
@@ -766,7 +777,7 @@
     var cvt = track('video'), ch = 0;
     try { ch = cvt ? cvt.getSettings().height || 0 : 0; } catch (e) {}
     data.pure = !!S.pure; data.capH = ch || S.capH;
-    try { var ctx = S.context && S.context(); for (var k in ctx) if (ctx.hasOwnProperty(k)) data[k] = ctx[k]; } catch (e) {}
+    try { var ctx = S.context && S.context(); for (var k in ctx) if (own(ctx, k)) data[k] = ctx[k]; } catch (e) {}
     wsSend({ type: 'call-stats', data: data });
   }
   // Errors the call code would otherwise swallow, as call-events (at most one per message a
@@ -876,7 +887,7 @@
     S.devMiss[kind] = false;
     lsSet('wp_dev_' + kind, S.dev[kind]);
     wsSend({ type: 'call-event', data: { ev: 'device-switch', detail: kind } });
-    if (kind === 'spk') { for (var p in S.peers) if (S.peers.hasOwnProperty(p)) applySink(S.peers[p]); emit(); return Promise.resolve(); }
+    if (kind === 'spk') { for (var p in S.peers) if (own(S.peers, p)) applySink(S.peers[p]); emit(); return Promise.resolve(); }
     emit();
     return kind === 'mic' ? reacquireMic() : reacquireCam();
   }
@@ -918,7 +929,8 @@
   function applyVol(peer) {
     if (!peer || !peer.audioEl) return;
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
-    peer.audioEl.volume = pv ? (pv.m ? 0 : Math.max(0, Math.min(1, pv.v))) : 1;
+    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(1, pv.v)) : 1;
+    peer.audioEl.volume = pv && pv.m ? 0 : v;           // a NaN volume throws, and froze emit()
   }
   function setPeerVolume(user, v, muted) {
     if (!user) return;
@@ -926,7 +938,7 @@
     S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(1, +v)), m: muted === undefined ? cur.m : !!muted };
     if (S.vol[user].v === 1 && !S.vol[user].m) delete S.vol[user];
     lsSet('wp_call_vol', JSON.stringify(S.vol));
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) applyVol(S.peers[id]);
+    for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     emit();
   }
   // A short tone through the chosen speaker, from the user's click.
@@ -1162,7 +1174,7 @@
     S.lk = null;
     if (lk) clearTimeout(lk.rcTimer);
     if (lk && lk.room) { try { lk.room.disconnect(false); } catch (e) {} }   // false: keep OUR tracks
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu) closePeer(id, 'sfu stop');
+    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].sfu) closePeer(id, 'sfu stop');
   }
   // LiveKit dropped us or never let us in. Only the SERVER changes the room's mode, so:
   //  - lost after having been connected (phone locked, a Wi-Fi blip, LiveKit restarted): ask for
@@ -1192,7 +1204,7 @@
     log('to mesh', why);
     sfuStop();
     S.mode = 'mesh';
-    S.closedAt = {};
+    S.closedAt = dict();
     onRoster(S.members);
   }
   // Remote participants -> S.peers entries (identity = their call id).
@@ -1224,7 +1236,7 @@
       want.forEach(function (t) { if (p.remote.getTracks().indexOf(t) === -1) p.remote.addTrack(t); });
       if (p.remote.getAudioTracks().length) playAudio(p);
     });
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu && !seen[id]) closePeer(id, 'left the sfu room');
+    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].sfu && !seen[id]) closePeer(id, 'left the sfu room');
     sfuApplySubs(Date.now(), false);
   }
   // Publish (or swap, or withdraw) the mic and camera to match S.local / voice isolation.
@@ -1281,7 +1293,7 @@
     if (!lk || !lk.connected) return;
     var Q = lk.L.VideoQuality, down = capsIdx(S.caps).down;
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id) || !S.peers[id].sfu) continue;
+      if (!own(S.peers, id) || !S.peers[id].sfu) continue;
       var p = S.peers[id];
       if (adapt) p.adapt = nextTier(p.adapt, S.myPressure, now);
       var v = Math.min(down.v, p.displayV, p.adapt.v, MOVIE_V), vp = null;   // routed: 720p top (v1)
@@ -1301,7 +1313,7 @@
     if (!lk || !lk.connected) return;
     var changed = false, id;
     for (id in S.peers) {
-      if (!S.peers.hasOwnProperty(id) || !S.peers[id].sfu) continue;
+      if (!own(S.peers, id) || !S.peers[id].sfu) continue;
       var p = S.peers[id], lv = p.part ? (p.part.audioLevel || 0) : 0;
       if (Math.abs(lv - p.level) > 0.02) { p.level = lv; changed = true; }
       var st = lk.reconnecting ? 'connecting' : 'connected';
@@ -1328,7 +1340,7 @@
       var snd = apub.track.sender, prm = snd.getParameters();
       if (prm.encodings && prm.encodings.length) { prm.encodings[0].maxBitrate = AUDIO[upA]; snd.setParameters(prm).then(null, function () {}); }
     }
-    if (now - lk.statsAt >= SFU_STATS_MS) { lk.statsAt = now; for (id in S.peers) if (S.peers.hasOwnProperty(id) && S.peers[id].sfu) sfuStats(S.peers[id]); }
+    if (now - lk.statsAt >= SFU_STATS_MS) { lk.statsAt = now; for (id in S.peers) if (own(S.peers, id) && S.peers[id].sfu) sfuStats(S.peers[id]); }
     if (changed) emit();
   }
   // Per remote person: their audio + video receivers' stats (what reaches me through server).
@@ -1350,7 +1362,7 @@
   // and forwards to the subject, whose browser takes a still from its own camera at the camera's
   // biggest size and sends it back in base64 parts, relayed (never stored) to me only.
   function photoPending(id) {
-    for (var r in S.photoReq) if (S.photoReq.hasOwnProperty(r) && S.photoReq[r].id === id) return true;
+    for (var r in S.photoReq) if (own(S.photoReq, r) && S.photoReq[r].id === id) return true;
     return false;
   }
   function photoEvent(ev) {
@@ -1561,7 +1573,7 @@
       if (f.mode === 'sfu' && f.sfu) {
         S.pendingRtc = [];
         // a routed room has no browser-to-browser pairs: drop any (e.g. from before a fall-back)
-        for (var k in S.peers) if (S.peers.hasOwnProperty(k) && !S.peers[k].sfu) closePeer(k, 'room is routed');
+        for (var k in S.peers) if (own(S.peers, k) && !S.peers[k].sfu) closePeer(k, 'room is routed');
         S.mode = 'sfu';
         if (!S.lk) sfuStart(f.sfu);            // else already routed/connecting: LiveKit refreshes its own token
       } else {
@@ -1614,7 +1626,7 @@
       stream.getAudioTracks().forEach(function (t) { watchEnded(t, 'mic'); });
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
-      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = {}; S.mode = null;
+      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.mode = null;
       S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       else if (S.vi.want) viOnGesture();
@@ -1629,14 +1641,14 @@
 
   function teardown(tellServer) {
     sfuStop();
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
+    for (var id in S.peers) if (own(S.peers, id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
     stopVoiceIso(true);
     S.vi.gen++; S.vi.state = 'off';
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
     S.dispPx = null; S.fullAt = null;
-    for (var rid in S.photoReq) if (S.photoReq.hasOwnProperty(rid)) endPhotoReq(rid, null, 'left');
+    for (var rid in S.photoReq) if (own(S.photoReq, rid)) endPhotoReq(rid, null, 'left');
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   // why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
@@ -1658,7 +1670,7 @@
   function setVideoTrack(t) {
     if (S.mode === 'sfu') { sfuPublish(); return; }
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       var tr = S.peers[id].tx.video;
       if (tr) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
     }
@@ -1693,7 +1705,7 @@
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id) || (only && S.peers[id] !== only)) continue;
+      if (!own(S.peers, id) || (only && S.peers[id] !== only)) continue;
       var peer = S.peers[id], down = downCaps(peer), key = down.v + '/' + down.a;
       if (peer.sentDown === key || !peer.ctl || peer.ctl.readyState !== 'open') continue;
       peer.sentDown = key;
@@ -1705,7 +1717,7 @@
   function setDisplayHeight(devicePx) {
     var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure));
     S.displayV = v;
-    for (var id in S.peers) if (S.peers.hasOwnProperty(id)) S.peers[id].displayV = v;
+    for (var id in S.peers) if (own(S.peers, id)) S.peers[id].displayV = v;
     sendDownCaps();
   }
   // Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
@@ -1714,7 +1726,7 @@
     map = map || {};
     S.dispPx = map;
     for (var id in S.peers) {
-      if (!S.peers.hasOwnProperty(id)) continue;
+      if (!own(S.peers, id)) continue;
       S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure));
     }
     if (S.mode === 'sfu') sfuApplySubs(Date.now(), false); else sendDownCaps();
@@ -1737,7 +1749,7 @@
   }
 
   function setCaps(caps) {
-    S.caps = parseCaps(JSON.stringify(caps));
+    S.caps = capsFromUi(caps);
     lsSet('wp_call_caps', capsJson(S.caps));
     sendDownCaps();
     tick();

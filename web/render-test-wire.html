@@ -10,6 +10,7 @@
   // reviews -- see the `joined` handler's cancelReply() call and its comment.
   window.ApiClient = {
     _currentUser: { Name: 'Alice' },
+    accessToken: function () { return 'tok-wire-0001'; },   // jellyfin-apiclient: null when signed out
     getUrl: function (p) { return '/' + p; },
     getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
   };
@@ -68,6 +69,7 @@
       res.helloType = hello && hello.type;
       res.helloNick = hello && hello.nick;
       res.helloColor = hello && hello.color;
+      res.helloToken = hello && hello.token;          // the server asks Jellyfin whose it is
 
       // 2. A `profile` frame updates identity from the server's values, not the seed.
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Ali', color: '#7fd1c0' }) });
@@ -80,6 +82,12 @@
       document.querySelectorAll('.wp-reply-add')[0].click();
       res.repliedM1 = !!T.state.replyTo && T.state.replyTo.id === 'm1';
       var inp = document.querySelector('[data-wp="input"]');
+      // an Enter that accepts an IME conversion belongs to the IME: nothing is sent
+      inp.value = 'nihon';
+      var beforeIme = sock.sent.length;
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }));
+      res.imeEnterSentNothing = sock.sent.length === beforeIme && inp.value === 'nihon';
       inp.value = 'replying to bob';
       var beforeSend = sock.sent.length;
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
@@ -96,11 +104,14 @@
                      color: '#ff8fc7', reactions: {} }, true);
       document.querySelectorAll('.wp-reply-add')[1].click();
       res.repliedM2 = !!T.state.replyTo && T.state.replyTo.id === 'm2';
+      sock.onmessage({ data: JSON.stringify({ type: 'typing', users: [{ user: 'bob', name: 'Bob' }] }) });
+      res.typingShown = /Bob is typing/.test(document.querySelector('[data-wp="typing"]').textContent);
       sock.onmessage({ data: JSON.stringify({
         type: 'joined', room: 'g1', you: 'Alice', nick: T.state.nick, color: T.state.color,
         history: [], present: ['Alice'], reactionSet: [], emoteRev: T.state.emoteRev }) });
       res.joinedClearsReply = T.state.replyTo === null;
       res.joinedClearsChip = document.querySelector('[data-wp="replychip"]').style.display === 'none';
+      res.joinedClearsTyping = document.querySelector('[data-wp="typing"]').textContent === '';
 
       // 5. A `msg` frame with no replyTo still renders as an ordinary message (the `joined`
       // dispatch above wiped the box, so this is the only row).
@@ -111,6 +122,15 @@
       res.plainRowNoQuote = plainRows[0] && plainRows[0].querySelector('.wp-quote') === null;
       res.plainRowText = plainRows[0] ? plainRows[0].textContent : '';
 
+      // 6. The server refused the hello (no confirmed Jellyfin sign-in): said once, in the log,
+      // and the status says why instead of "reconnecting…".
+      sock.onmessage({ data: JSON.stringify({ type: 'error', reason: 'auth' }) });
+      sock.onmessage({ data: JSON.stringify({ type: 'error', reason: 'auth' }) });
+      var authLines = [].filter.call(document.querySelectorAll('.wp-sys'), function (r) { return /Jellyfin sign-in/.test(r.textContent); });
+      res.authSaidOnce = authLines.length === 1;
+      sock.close();
+      res.authStatus = document.querySelector('[data-wp="status"]').textContent;
+
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
            res.helloNick === SEED_NICK && res.helloColor === SEED_COLOR &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
@@ -119,7 +139,10 @@
            res.repliedM2 === true &&
            res.joinedClearsReply === true && res.joinedClearsChip === true &&
            res.plainRowCount === 1 && res.plainRowNoQuote === true &&
-           /no reply here/.test(res.plainRowText);
+           /no reply here/.test(res.plainRowText) &&
+           res.helloToken === 'tok-wire-0001' && res.imeEnterSentNothing === true &&
+           res.typingShown === true && res.joinedClearsTyping === true &&
+           res.authSaidOnce === true && res.authStatus === 'not signed in';
     } catch (e) {
       res.err = String(e);
     }

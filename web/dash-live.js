@@ -137,8 +137,10 @@
       if (!used[c.key] && !c.deviceId && c.user === s.UserName && ep && c.ip === ep) return c;
     }
     if (!s.NowPlayingItem || playingByUser[s.UserName] !== 1) return null;
+    // only rows that DON'T name their device: one that does belongs to that device (the user's
+    // web tab), never to this session (their TV app, which posts no telemetry)
     var mine = [];
-    for (i = 0; i < cs.length; i++) { if (!used[cs[i].key] && cs[i].user === s.UserName) mine.push(cs[i]); }
+    for (i = 0; i < cs.length; i++) { if (!used[cs[i].key] && !cs[i].deviceId && cs[i].user === s.UserName) mine.push(cs[i]); }
     return mine.length === 1 ? mine[0] : null;
   }
   function rowStatus(s, c) {

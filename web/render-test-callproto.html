@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>CALLPROTO_PENDING</title></head>
+<body>
+<!-- Peer-chosen keys that are also Object.prototype names (review 2026-10-10 #2): a person called
+     "constructor" made every other member's emit() throw (a NaN volume), and a call id
+     "hasOwnProperty" shadowed the method every peer loop called. Real call.js, no overlay.
+     Title: CALLPROTO_OK / CALLPROTO_FAIL: <reasons>. -->
+<script>
+  try { localStorage.setItem('wp_call_vol', JSON.stringify({ Bob: { v: 0.5, m: false }, Cara: { v: 'loud' } })); } catch (e) {}
+</script>
+<script src="call.js"></script>
+<script>
+  (function () {
+    var fails = [], C = window.__wpCall, S = C && C._debug.S;
+    function ck(n, c) { if (!c) fails.push(n); }
+    function peer(id, user) {
+      return { id: id, user: user, audioEl: document.createElement('audio'), remote: new MediaStream(),
+               applied: { v: 0, a: 0 }, pc: { connectionState: 'connected' }, tx: {}, sfu: false };
+    }
+    function attempt(name, fn) { try { fn(); } catch (e) { fails.push(name + ' threw ' + (e && e.name)); } }
+    if (!C) { document.title = 'CALLPROTO_FAIL: call.js did not load'; return; }
+    var snaps = 0;
+    C.on(function () { snaps++; });
+    S.inCall = true; S.mode = 'mesh';
+    S.peers['cbob-0001'] = peer('cbob-0001', 'Bob');
+    S.peers['cctor-0001'] = peer('cctor-0001', 'constructor');
+    S.peers['ccara-0001'] = peer('ccara-0001', 'Cara');
+    S.peers.hasOwnProperty = peer('hasOwnProperty', 'Mallory');      // an SFU identity
+    S.members = [{ id: 'cbob-0001', user: 'Bob' }, { id: 'cctor-0001', user: 'constructor' },
+                 { id: 'ccara-0001', user: 'Cara' }, { id: 'hasOwnProperty', user: 'Mallory' },
+                 { id: 'toString', user: 'valueOf' }];
+    var n0 = snaps, snap = null;
+    attempt('snapshot', function () { snap = C.snapshot(); });
+    ck('snapshot lists the four peers', snap && Object.keys(snap.peers).length === 4);
+    attempt('setMic', function () { C.setMic(false); });
+    ck('listeners got the emit', snaps > n0);
+    attempt('setPeerVolume', function () { C.setPeerVolume('constructor', 0.25); });
+    ck('"constructor" has its own volume', Math.abs(S.peers['cctor-0001'].audioEl.volume - 0.25) < 1e-6);
+    ck('Bob keeps his saved volume', Math.abs(S.peers['cbob-0001'].audioEl.volume - 0.5) < 1e-6);
+    ck('a junk saved volume plays at full', S.peers['ccara-0001'].audioEl.volume === 1);
+    attempt('setDisplayHeights', function () { C.setDisplayHeights({ 'cbob-0001': 300 }); });
+    attempt('leave', function () { C.leave('test'); });
+    ck('leave closed every peer', Object.keys(S.peers).length === 0);
+    document.title = fails.length ? 'CALLPROTO_FAIL: ' + fails.join('; ') : 'CALLPROTO_OK';
+  })();
+</script>
+</body></html>

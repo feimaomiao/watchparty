@@ -98,6 +98,11 @@ eq('join: ambiguous user never guesses', amb.map(r => r.client), [null, null]);
 const uniq = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-x' })],
   { clients: [Object.assign({}, rowOld, { ip: '9.9.9.9', key: 'u:alice|9.9.9.9' })], peers: {} });
 eq('join: single playing session + single row does join', uniq[0].client && uniq[0].client.key, 'u:alice|9.9.9.9');
+// a row that names its device belongs to THAT device: the TV app (no telemetry) playing while the
+// same user's web tab has a row must not borrow the tab's numbers (review 2026-10-10)
+const tv = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-tv', DeviceName: 'TV', Client: 'Jellyfin Android TV' })],
+  { clients: [Object.assign({}, rowA, { deviceId: 'dev-web', key: 'd:dev-web' })], peers: {} });
+eq('join: a device-named row never pairs with another device', tv[0].client, null);
 
 // status ladder
 eq('status: stale', d.rowStatus(sessA, Object.assign({}, rowA, { ageS: 120 })), 'stale');

@@ -65,7 +65,8 @@
   // 1. Alice's second device: listed by account, but this page never joined
   step(5000, function () {
     ck('1 hooked before the socket opened', S.spApi === a1 && S.spGroup === null, String(S.spGroup));
-    ck('1 the list was polled', listPolls > 0, listPolls);
+    // nothing to ask: this page is in no group and not in a call, whatever the list says
+    ck('1 SyncPlay/List not polled while this page is in no group', listPolls === 0, listPolls);
     ck('1 no pill on a page that never joined', !pill());
     ck('1 not in the chat room', S.groupId === null && sockets === 0, S.groupId + '/' + sockets);
     frame(a1, { MessageType: 'ForceKeepAlive', Data: 60 });
@@ -77,6 +78,7 @@
   step(100, function () { update(a1, 'GroupJoined', 'g1'); });
   step(400, function () {
     ck('2 pill right after GroupJoined', pill() && S.groupId === 'g1', S.groupId);
+    ck('2 the list is polled once this page is in a group', listPolls > 0, listPolls);
     ck('2 group carried for a reload', stored() === 'g1', stored());
     // 3. in a call, a leave never ends the call through this path (by account + the old grace)
     emit({ inCall: true });

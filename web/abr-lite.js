@@ -103,6 +103,11 @@
   // the whole group stuck in Waiting until someone forces Play (09-29: both paused up-switches in a
   // group wedged it; the mid-play down-switch recovered in 2 s). Outside a group, anything goes.
   function mayRestart(syncplay, paused) { return !(syncplay && paused); }
+  // After the restart the new stream plays. Re-pause only a viewer who WAS paused -- the old guess
+  // from the switch's direction paused every up-switch, including up-on-seek mid-movie -- and
+  // never in a SyncPlay group, where pm.pause() is the GROUP's pause (an up-at-start, which fires
+  // while playing, paused the whole party a few seconds into the episode).
+  function pauseAfterRestart(wasPaused, syncplay) { return !!wasPaused && !syncplay; }
 
   // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
   function movieVideo(doc) {
@@ -115,6 +120,7 @@
 
   var helpers = { median: median, movieVideo: movieVideo, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
                   stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, mayRestart: mayRestart,
+                  pauseAfterRestart: pauseAfterRestart,
                   P: P, LADDER: LADDER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -198,7 +204,8 @@
     } catch (e) { cur.switching = false; log('switch failed', e); return false; }
     if (why !== 'down' && lineage && bps >= lineage.origBps) saveLineage(null);   // back where the viewer had it
     if (why === 'down') cur.downCount++;
-    var prevH = cur.h, wantHold = why === 'down' && !inSyncPlay(), wasPaused = why !== 'down';
+    var prevH = cur.h, wantHold = why === 'down' && !inSyncPlay();
+    var rePause = pauseAfterRestart(!!(mv && mv.paused), inSyncPlay());
     // the new hls instance appears asynchronously (PlaybackInfo → new stream); watch for it
     var t0 = nowS(), iv = setInterval(function () {
       var p = null, h = null; try { p = pm.getCurrentPlayer(); h = p && p._hlsPlayer; } catch (e) {}
@@ -206,7 +213,7 @@
         clearInterval(iv); cur.switching = false;
         if (h && h !== prevH) {
           if (wantHold) startHold(h, t0);
-          else if (wasPaused && cur.hold === null) { try { pm.pause(); } catch (e) {} }   // an upgrade applied while paused stays paused
+          else if (rePause && cur.hold === null) { try { pm.pause(); } catch (e) {} }   // an upgrade applied while paused stays paused
         }
       }
     }, 200);
