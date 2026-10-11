@@ -114,7 +114,7 @@ than blanking it.
 
 ## Usage
 
-The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. It goes by the page you're on, not just your account: another device or browser signed in as you (or a shared login), or a tab opened after you joined, gets no chat button, chat or call unless it joins the group itself. A reloaded tab keeps its group. When the overlay can't tell (it loaded after Jellyfin's socket opened, or the Jellyfin web client no longer reports SyncPlay messages), it falls back to the account. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes and the built-in emoticons. Unread messages are counted on the button badge when the panel is closed.
+The chat button appears on the right edge of the Jellyfin window when you are in a SyncPlay group, and disappears when you leave. It goes by the page you're on, not just your account: another device or browser signed in as you (or a shared login), or a tab opened after you joined, gets no chat button, chat or call unless it joins the group itself. A reloaded tab keeps its group. Jellyfin drops a page from its SyncPlay group whenever that page's connection to Jellyfin closes (a network blip, or a reload), and its web client never rejoins; the overlay puts the page back: it reopens the connection, checks the group is still there and the page really is out, joins, and gets the server the Ready it waits for, so everyone pauses briefly instead of one viewer playing on out of sync. A deliberate **Leave group** is never undone. Each rejoin is reported to `/telemetry` as a `syncplay` row (logged as `telemetry syncplay ...`). When the overlay can't tell (it loaded after Jellyfin's socket opened, or the Jellyfin web client no longer reports SyncPlay messages), it falls back to the account. While the panel is open the video, controls, and page content shrink to sit side-by-side with the chat (nothing is covered; player controls stay clickable). Hover a message to react. Use the emote picker button to browse 7TV emotes and the built-in emoticons. Unread messages are counted on the button badge when the panel is closed.
 
 Each message is stamped with your local time at the moment it was sent; hover the timestamp to see the season/episode (e.g. `S01E05 · The Reveal`) when playing a series. Type `/nickname <name>` to set a display name separate from your Jellyfin account (`/nickname` with no argument resets it); it is display-only and, like `/color` below, stored on the server rather than per-browser. When the emote autocomplete dropdown is open, press **Tab** to accept the highlighted emote and **Enter** to send.
 
@@ -349,6 +349,15 @@ harness stubs one side):
 
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
+Two more manual checks, for what no harness can fake:
+- `node tests/e2e_syncplay/rejoin.js`: the SyncPlay rejoin against the **real** jellyfin-web and
+  a real Jellyfin, a throwaway one from `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its
+  header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
+  the group moving on meanwhile, a reload, and a deliberate leave. About 2 minutes.
+- `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
+  (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
+  words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
+
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
 asserts the results. It is not collected by pytest.
@@ -402,6 +411,7 @@ watchparty/
     helpers.py                  # shared test plumbing
     deploy_smoke.py             # manual post-deploy check against a LIVE server (not run by pytest)
     e2e_call/                   # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
+    e2e_syncplay/               # manual SyncPlay rejoin end-to-end: real jellyfin-web + a throwaway Jellyfin
   docs/                         # design notes and plans
   deploy/
     macos/

@@ -737,6 +737,37 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(syncPlayUpdate(null), undefined);
 }
 {
+  // back in the group (2026-10-10 23:22): what the queue a rejoining page is sent means for it.
+  // jellyfin-web's QueueCore drops an update that isn't newer than the last it applied.
+  const { rejoinQueuePlan, rejoinReady } = require('./chat-overlay.js');
+  const T1 = '2026-10-11T06:20:00.000Z', t1 = Date.parse(T1);
+  const q = (o) => Object.assign({ Reason: 'NewPlaylist', LastUpdate: T1, PlayingItemIndex: 1, StartPositionTicks: 0,
+                                   Playlist: [{ ItemId: 'e16', PlaylistItemId: 'p16' }, { ItemId: 'e17', PlaylistItemId: 'p17' }] }, o);
+  // a blip with no queue change: jellyfin-web ignores it -> report Ready for a loaded movie
+  assert.strictEqual(rejoinQueuePlan(q({}), t1, true), 'ready');
+  // ...and with nothing loaded only a fresh page brings the item back
+  assert.strictEqual(rejoinQueuePlan(q({}), t1, false), 'reload');
+  // the group moved on while we were out (NextItem): jellyfin-web restarts the item itself
+  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:23:56.258Z' }), t1, true), 'jf');
+  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:23:56.258Z' }), t1, false), 'jf');
+  // a page that never saw a queue (fresh after a reload): jellyfin-web applies anything
+  assert.strictEqual(rejoinQueuePlan(q({}), 0, false), 'jf');
+  // an older queue than the one held is ignored too
+  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:00:00Z' }), t1, true), 'ready');
+  // unparseable: jellyfin-web's own compare is false, so it applies it
+  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: 'garbage' }), t1, true), 'jf');
+  // nothing playing in the group: nobody waits for us
+  assert.strictEqual(rejoinQueuePlan(q({ Playlist: [], PlayingItemIndex: -1 }), t1, true), 'none');
+  assert.strictEqual(rejoinQueuePlan(q({ PlayingItemIndex: -1 }), t1, true), 'none');
+  assert.strictEqual(rejoinQueuePlan(q({ PlayingItemIndex: 5 }), t1, true), 'none');
+  assert.strictEqual(rejoinQueuePlan(null, t1, true), 'none');
+  // the Ready jellyfin-web would send: paused, at the movie's position, for the playing item
+  assert.deepStrictEqual(rejoinReady(q({}), 1268.4, Date.parse('2026-10-11T06:24:30Z')),
+    { When: '2026-10-11T06:24:30.000Z', PositionTicks: 12684000000, IsPlaying: false, PlaylistItemId: 'p17' });
+  assert.strictEqual(rejoinReady(q({}), NaN, 0).PositionTicks, 0);
+  assert.strictEqual(rejoinReady(q({}), -3, 0).PositionTicks, 0);
+}
+{
   // camera tile trouble: [] when it's on screen and painting
   const { tileTrouble } = require('./chat-overlay.js');
   const ok = { connected: true, hidden: false, w: 320, h: 180, left: 900, top: 72, right: 1220, bottom: 252,

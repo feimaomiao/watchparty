@@ -53,6 +53,29 @@
     if (d.Type === 'GroupLeft' || d.Type === 'NotInGroup') return null;
     return undefined;
   }
+  // A page that re-joins its group (see rjStart) is sent the group's queue as a PlayQueue update.
+  // jellyfin-web's QueueCore drops one whose LastUpdate isn't newer than the last it applied, and
+  // that state outlives a dropped socket, a NotInGroup and a leave: after a blip in which the
+  // queue didn't change it never restarts playback, never reports Ready, and the server's Waiting
+  // state holds everyone paused. q = the update's Data; baseline = the newest LastUpdate (ms) this
+  // page has seen; live = this page's movie is loaded.
+  //   'none'   the group plays nothing: nobody waits for this page
+  //   'jf'     jellyfin-web applies it: restarts the item and reports Ready itself
+  //   'ready'  it won't, and the movie is loaded: report Ready for it (rejoinReady)
+  //   'reload' it won't, and nothing is loaded: only a fresh page (a QueueCore that never saw
+  //            this queue) starts the item
+  function rejoinQueuePlan(q, baseline, live) {
+    if (!q || !Array.isArray(q.Playlist) || !q.Playlist[q.PlayingItemIndex]) return 'none';
+    if (!(Date.parse(q.LastUpdate) <= baseline)) return 'jf';
+    return live ? 'ready' : 'reload';
+  }
+  // The Ready jellyfin-web would have sent: paused, at the movie's position. Reporting it paused
+  // makes the server check that position: within its tolerance the group resumes; otherwise it
+  // sends a Seek, which jellyfin-web carries out and answers with a Ready of its own.
+  function rejoinReady(q, posSec, now) {
+    return { When: new Date(now).toISOString(), PositionTicks: Math.max(0, Math.round((Number(posSec) || 0) * 1e7)),
+             IsPlaying: false, PlaylistItemId: q.Playlist[q.PlayingItemIndex].PlaylistItemId };
+  }
   // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
   // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
   function tileTrouble(i) {
@@ -798,7 +821,8 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
-                       pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate,
+                       rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
@@ -869,7 +893,9 @@
                 emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
                 lastMsgMeta: null, dividerShown: false, replyTo: null,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null,
-                stickers: {}, fx: null, tray: null, stkDrag: null };
+                stickers: {}, fx: null, tray: null, stkDrag: null,
+                rj: null, spQueueAt: 0, unloading: false,
+                reloadPage: function () { location.reload(); } };     // a seam for the harness
 
   function api() { return window.ApiClient; }
 
@@ -901,30 +927,258 @@
   // SyncPlay until a GroupJoined comes over its own socket: ApiClient's 'message' event, the feed
   // jellyfin-web's ServerNotifications hands to its SyncPlay manager. Hooked before that socket
   // opened (measured 2026-10-10: the overlay starts ~150 ms before it), nothing was missed; hooked
-  // later, the page stays unknown (by account) until a join or leave comes. A reload keeps the
-  // server-side membership (real call rejoins 4-10 s after reloads), so the tab's group is carried
-  // in sessionStorage, like call.js's rejoin mark. A hook that hears nothing (not even the
-  // ForceKeepAlive every socket starts with) in SP_PROVE_MS vouches for nothing: by account.
+  // later, the page stays unknown (by account) until a join or leave comes. The tab's group is
+  // carried in sessionStorage so a reload keeps the party (the call rejoins 4-10 s after it),
+  // like call.js's rejoin mark; Jellyfin itself drops the page out of the group on a reload,
+  // and rjStart puts it back. A hook that hears nothing (not even the ForceKeepAlive every
+  // socket starts with) in SP_PROVE_MS vouches for nothing: by account.
   var SP_KEY = 'wp_sp_group', SP_PROVE_MS = 30000;
+  var SP_EVENTS = ['message', 'websocketclose', 'websocketopen'];
   function hookSyncPlay() {
     var a = api(), ev = window.Events;
     if (!a || a === state.spApi || !ev || typeof ev.on !== 'function') return;
-    if (state.spApi && state.spOnMsg && typeof ev.off === 'function') { try { ev.off(state.spApi, 'message', state.spOnMsg); } catch (e) {} }
+    if (state.spApi && state.spOn && typeof ev.off === 'function') {
+      SP_EVENTS.forEach(function (t) { try { ev.off(state.spApi, t, state.spOn[t]); } catch (e) {} });
+    }
     var early = false, carried = null;
     try { early = typeof a.isWebSocketOpen === 'function' && !a.isWebSocketOpen(); } catch (e) {}
     try { carried = sessionStorage.getItem(SP_KEY); } catch (e) {}
     state.spApi = a; state.spAt = Date.now(); state.spLive = false;
     state.spGroup = early ? (carried || null) : undefined;
-    state.spOnMsg = function (e, msg) {
-      state.spLive = true;
-      var g = syncPlayUpdate(msg);
-      if (g === undefined) return;
-      state.spGroup = g;
-      try { if (g) sessionStorage.setItem(SP_KEY, g); else sessionStorage.removeItem(SP_KEY); } catch (x) {}
-      tick();   // show / hide the party now, not at the next poll
+    state.spOn = {
+      message: function (e, msg) {
+        state.spLive = true;
+        rjOnMessage(msg);
+        var g = syncPlayUpdate(msg);
+        if (g === undefined) return;
+        // the answer a page that is on its way back gets (rjStart): not a leave
+        if (g === null && state.rj && msg.Data.Type === 'NotInGroup') return;
+        state.spGroup = g;
+        try { if (g) sessionStorage.setItem(SP_KEY, g); else sessionStorage.removeItem(SP_KEY); } catch (x) {}
+        tick();   // show / hide the party now, not at the next poll
+      },
+      websocketclose: function () {
+        if (state.unloading) return;                       // a reload or a closed tab: rjResume's mark
+        if (state.rj) { state.rj.step = 'socket'; rjLater(state.rj.backoff); return; }
+        if (state.spGroup) rjStart(state.spGroup, 'socket');
+      },
+      websocketopen: function () {
+        var r = state.rj;
+        if (r && r.step === 'socket') { r.step = 'check'; rjLater(RJ_SETTLE_SOCKET_MS); }
+      }
     };
-    try { ev.on(a, 'message', state.spOnMsg); } catch (e) { state.spApi = null; }
+    try { SP_EVENTS.forEach(function (t) { ev.on(a, t, state.spOn[t]); }); } catch (e) { state.spApi = null; return; }
+    rjWrapApi(a);
+    rjResume();
   }
+
+  // ---- back into the SyncPlay group after the page drops out of it ----
+  // Jellyfin 10.11 ends a session the moment its socket closes, and that takes it out of its
+  // SyncPlay group ("X has left the group" for everyone else). jellyfin-web never reopens a
+  // dropped socket (only at sign-in, or when a hidden tab comes back) and never rejoins, so a
+  // ~90 s network blip left a viewer playing on, unsynced, until they reloaded and picked the
+  // group again (2026-10-10 23:22); a reload drops the page out the same way. The page's group is
+  // the target: reopen the socket, make sure the server really dropped us, join, and get the
+  // server its Ready even when jellyfin-web ignores the queue it is sent (rejoinQueuePlan).
+  // state.rj = {group, why: 'socket'|'reload', since, step, backoff, tries, out, plan, baseline}.
+  //   socket -> (open) check -> [probe ->] join -> joined -> (queue) settle -> done
+  var RJ_KEY = 'wp_sp_rejoin', RJ_RELOAD_KEY = 'wp_sp_rejoin_reload';
+  var RJ_MARK_MS = 120000;          // a reload rejoins only if the page went away this recently
+  var RJ_MAX_MS = 300000;           // then give up and say so
+  var RJ_SETTLE_SOCKET_MS = 1500;   // after the socket opens, before asking (the server attaches it)
+  var RJ_JOIN_MS = 8000;            // per join attempt (3 attempts)
+  var RJ_PROBE_MS = 4000;           // for the NotInGroup a session outside any group gets
+  var RJ_QUEUE_MS = 5000;           // GroupJoined -> its PlayQueue
+  var RJ_SETTLE_MS = 45000;         // the queue -> a Ready or the group's next command; jellyfin-web
+                                    // gives its own start 30 s before it halts
+  var RJ_RELOAD_GAP_MS = 600000;    // at most one rescue reload per tab per 10 min
+  var RJ_HALT_LINE = 'Jellyfin stopped your player because the episode took too long to load. To catch up, ' +
+                     'open the SyncPlay menu and choose “Resume local playback”.';
+  var RJ_FAIL_LINE = 'Couldn’t get back into the SyncPlay group. Pick it again from Jellyfin’s SyncPlay menu.';
+  function sameGroup(a, b) { return !!a && !!b && String(a).replace(/-/g, '').toLowerCase() === String(b).replace(/-/g, '').toLowerCase(); }
+  function findGroup(groups, id) {
+    for (var i = 0; Array.isArray(groups) && i < groups.length; i++) if (groups[i] && sameGroup(groups[i].GroupId, id)) return groups[i];
+    return null;
+  }
+  function rjStart(group, why) {
+    if (!group || (state.rj && sameGroup(state.rj.group, group))) return;
+    rjEnd(null);
+    state.rj = { group: group, why: why, since: Date.now(), step: 'socket', backoff: 1000, tries: 0,
+                 out: false, plan: '', baseline: 0, timer: null, own: false };
+    rjLater(1000);
+  }
+  function rjLater(ms) {
+    var r = state.rj;
+    if (!r) return;
+    clearTimeout(r.timer);
+    r.timer = setTimeout(rjStep, ms);
+  }
+  function rjEnd(outcome, line) {
+    var r = state.rj;
+    if (!r) return;
+    clearTimeout(r.timer);
+    state.rj = null;
+    if (outcome) rjReport(r, outcome);
+    if (line && state.panel) addSystemLine(state.panel, line);
+  }
+  function rjStep() {
+    var r = state.rj, a = api();
+    if (!r) return;
+    if (Date.now() - r.since > RJ_MAX_MS) { rjEnd('gave-up', RJ_FAIL_LINE); return; }
+    if (!a) { rjLater(1000); return; }
+    if (r.step === 'socket') {
+      var open = false;
+      try { open = a.isWebSocketOpen(); } catch (e) {}
+      if (open) { r.step = 'check'; rjLater(r.why === 'reload' ? 3000 : RJ_SETTLE_SOCKET_MS); return; }
+      // a reloaded page opens its own once signed in; before that there may be no token yet
+      if (r.why !== 'reload' || Date.now() - r.since > 10000) { try { a.ensureWebSocket(); } catch (e) {} }
+      // a failed attempt is one refused connection: try every 5 s at most, so a viewer is
+      // back within seconds of their network (a 15 s cap cost ~12 s in rejoin.js)
+      r.backoff = Math.min(r.backoff * 2, 5000);
+      rjLater(r.backoff);
+    } else if (r.step === 'check') {
+      r.step = 'asking';
+      fetchGroups().then(function (groups) {
+        if (state.rj !== r || r.step !== 'asking') return;
+        r.step = 'check';
+        if (groups === null) { rjLater(3000); return; }
+        var g = findGroup(groups, r.group);
+        if (!g) { rjEnd('gone'); return; }
+        // Listed under our account: another tab on this device may have kept the session (and
+        // its membership). Ask: a session in no group answers a ping with NotInGroup. A Join
+        // from a session still in the group would pause everyone for nothing.
+        if (!r.out && Array.isArray(g.Participants) && state.user && g.Participants.indexOf(state.user) !== -1) {
+          r.step = 'probe';
+          try { a.sendSyncPlayPing({ Ping: 100 }); } catch (e) {}
+          rjLater(RJ_PROBE_MS);
+        } else rjJoin(r, a);
+      });
+    } else if (r.step === 'probe') {
+      rjEnd('still-in');
+    } else if (r.step === 'join') {
+      if (r.tries < 3) rjJoin(r, a); else rjEnd('gave-up', RJ_FAIL_LINE);
+    } else if (r.step === 'joined') {
+      rjEnd('synced');          // joined, and no queue came: the group plays nothing
+    } else if (r.step === 'settle') {
+      rjReload(r, 'stuck');
+    }
+  }
+  function rjJoin(r, a) {
+    r.step = 'join'; r.tries++;
+    r.baseline = state.spQueueAt || 0;
+    try { a.joinSyncPlayGroup({ GroupId: r.group }); } catch (e) {}
+    rjLater(RJ_JOIN_MS);
+  }
+  // Every SyncPlay frame on the page's socket, before jellyfin-web's own handling matters.
+  function rjOnMessage(msg) {
+    var d = msg && msg.Data, r = state.rj;
+    if (!d) return;
+    if (msg.MessageType === 'SyncPlayGroupUpdate') {
+      if (d.Type === 'PlayQueue' && d.Data) {
+        if (r && r.step === 'joined') rjQueue(r, d.Data);
+        var t = Date.parse(d.Data.LastUpdate);
+        if (t > (state.spQueueAt || 0)) state.spQueueAt = t;      // what jellyfin-web's QueueCore holds
+        return;
+      }
+      if (!r) return;
+      if (d.Type === 'NotInGroup') {
+        r.out = true;
+        if (r.step === 'probe') rjJoin(r, api());
+      } else if (d.Type === 'GroupJoined') {
+        var gid = (d.Data && d.Data.GroupId) || d.GroupId;
+        if (!sameGroup(gid, r.group)) { rjEnd('other'); return; }      // they picked another group
+        r.step = 'joined';
+        rjLater(RJ_QUEUE_MS);
+        if (state.panel) addSystemLine(state.panel, 'Rejoined the SyncPlay group after ' +
+          (r.why === 'reload' ? 'the page reloaded.' : 'the connection dropped.'));
+      } else if (d.Type === 'GroupLeft') {
+        rjEnd('left');
+      } else if (d.Type === 'GroupDoesNotExist') {
+        rjEnd('gone');
+      } else if (d.Type === 'JoinGroupDenied' || d.Type === 'LibraryAccessDenied') {
+        rjEnd('denied', RJ_FAIL_LINE);
+      }
+    } else if (msg.MessageType === 'SyncPlayCommand' && r && r.step === 'settle' &&
+               (d.Command === 'Unpause' || d.Command === 'Pause')) {
+      rjEnd('synced');          // the group moved on with this page in it
+    }
+  }
+  // The queue a fresh member is sent: who brings this page's player along (rejoinQueuePlan)
+  function rjQueue(r, q) {
+    var v = movieVideo(), live = !!(v && v.currentSrc && !v.ended && v.readyState >= 1);
+    r.plan = rejoinQueuePlan(q, r.baseline, live);
+    if (r.plan === 'none') { rjEnd('synced'); return; }
+    if (r.plan === 'reload') { rjReload(r, 'idle'); return; }
+    if (r.plan === 'ready') {
+      try { v.pause(); } catch (e) {}           // local: only jellyfin-web's own calls become group requests
+      r.own = true;
+      try { api().requestSyncPlayReady(rejoinReady(q, v.currentTime, Date.now())); } catch (e) {}
+      r.own = false;
+    }
+    r.step = 'settle';
+    rjLater(RJ_SETTLE_MS);
+  }
+  // A fresh page has a QueueCore that never saw this queue: reload and let rjResume rejoin.
+  function rjReload(r, why) {
+    var last = 0;
+    try { last = Number(sessionStorage.getItem(RJ_RELOAD_KEY)) || 0; } catch (e) {}
+    if (Date.now() - last < RJ_RELOAD_GAP_MS) { rjEnd('gave-up', RJ_FAIL_LINE); return; }
+    try {
+      sessionStorage.setItem(RJ_RELOAD_KEY, String(Date.now()));
+      sessionStorage.setItem(RJ_KEY, JSON.stringify({ group: r.group, t: Date.now() }));
+    } catch (e) { rjEnd('gave-up', RJ_FAIL_LINE); return; }
+    if (!r.plan) r.plan = why;
+    rjEnd('reload');
+    state.reloadPage();
+  }
+  // jellyfin-web's own SyncPlay calls, seen on the way out: a deliberate leave (its GroupLeft can
+  // be lost with the socket), its Ready (it brought its player along), and a halt (its start
+  // timed out: it stopped the player and stopped following the group).
+  function rjWrapApi(a) {
+    if (a.__wpRj) return;
+    a.__wpRj = true;
+    function wrap(name, see) {
+      var f = a[name];
+      if (typeof f !== 'function') return;
+      a[name] = function () { try { see.apply(null, arguments); } catch (e) {} return f.apply(this, arguments); };
+    }
+    wrap('leaveSyncPlayGroup', function () {                 // the menu's "Leave group"
+      rjEnd('left');
+      state.spGroup = null;
+      try { sessionStorage.removeItem(SP_KEY); } catch (e) {}
+    });
+    wrap('requestSyncPlayReady', function () {
+      var r = state.rj;
+      if (r && !r.own && r.step === 'settle') rjEnd('synced');
+    });
+    wrap('requestSyncPlaySetIgnoreWait', function (req) {
+      var r = state.rj;
+      if (r && req && req.IgnoreWait === true && (r.step === 'settle' || r.step === 'joined')) rjEnd('halt', RJ_HALT_LINE);
+    });
+  }
+  // A page that went away in a group (pagehide mark, or a rescue reload) rejoins it.
+  function rjResume() {
+    var mark = null;
+    try { mark = JSON.parse(sessionStorage.getItem(RJ_KEY) || 'null'); sessionStorage.removeItem(RJ_KEY); } catch (e) {}
+    var age = mark && typeof mark.t === 'number' ? Date.now() - mark.t : -1;
+    if (mark && mark.group && age >= 0 && age <= RJ_MARK_MS) rjStart(mark.group, 'reload');
+  }
+  function rjReport(r, outcome) {
+    var body = JSON.stringify({ type: 'syncplay', action: outcome, reason: r.why + (r.plan ? '/' + r.plan : ''),
+                                durationMs: Date.now() - r.since, user: state.user || '' });
+    try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return; } catch (e) {}
+    try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }); } catch (e) {}
+  }
+  // Only the browser's own pagehide (see call.js: jellyfin-web fires a bubbling one at every
+  // in-app navigation). The page's sockets close right after it: not a drop to chase here,
+  // but a page that was in a group leaves a mark for the reloaded one.
+  window.addEventListener('pagehide', function (e) {
+    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    state.unloading = true;
+    var g = (state.rj && state.rj.group) || state.spGroup;
+    if (g) { try { sessionStorage.setItem(RJ_KEY, JSON.stringify({ group: g, t: Date.now() })); } catch (x) {} }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.target === document) state.unloading = false; });
   function pageGroup() {
     hookSyncPlay();
     if (!state.spApi || (!state.spLive && Date.now() - state.spAt > SP_PROVE_MS)) return undefined;
@@ -4232,10 +4486,13 @@
       var inCall = !!(state.callSnap && state.callSnap.inCall), page = pageGroup();
       // This page is in no group and not in a call: the answer is "none" whatever SyncPlay/List
       // says, so don't ask (every 4 s, on every page of every open tab).
-      var listed = page === null && !inCall ? Promise.resolve([]) : fetchGroups();
+      var listed = page === null && !inCall && !state.rj ? Promise.resolve([]) : fetchGroups();
       return listed.then(function (groups) {
         if (groups === null) return;           // the poll failed: change nothing
         var gid = pageGroupId(groups, name, page, inCall);
+        // on its way back into the group (rjStart): keep the party while the group is there
+        var back = !gid && state.rj && findGroup(groups, state.rj.group);
+        if (back) gid = back.GroupId;
         if (gid) state.noGroupSince = 0;
         else if (state.groupId) {
           var nowMs = Date.now();
