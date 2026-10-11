@@ -95,7 +95,8 @@ def test_bad_ids_are_refused():
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "G", "Alice")
-            for bad in (None, "", "short", "x" * 65, "has space!", 12345678):
+            for bad in (None, "", "short", "x" * 65, "has space!", 12345678,
+                        "hasOwnProperty", "constructor", "toLocaleString"):   # no "-": a JS built-in
                 r = await _call_join(a, bad)
                 assert r == {"type": "call-error", "reason": "bad-id"}, bad
             assert app["hub"].rooms["G"].call == {}

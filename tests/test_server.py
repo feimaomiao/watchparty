@@ -988,3 +988,154 @@ def test_profile_save_failure_warns_once_per_transition(caplog):
                     and "cannot persist profile" in r.getMessage()]
         assert len(warnings) == 1
     asyncio.run(scenario())
+
+
+# ---- review 2026-10-10 ----
+LONE = chr(0xD83D)          # half an emoji: what a UTF-16 .slice() leaves behind
+
+
+def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
+    # JSON can carry an unpaired surrogate ("\ud83d"); written with ensure_ascii=False into a UTF-8
+    # file it raised UnicodeEncodeError (not OSError), dropped the socket, and every later profile
+    # save by ANYONE raised too. Client strings are cleaned of them on the way in.
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            ppath, hpath = os.path.join(d, "profiles.json"), os.path.join(d, "history.json")
+            app = create_app(default_cfg(), scratch_path(), "", history_path=hpath)
+            app["profiles"] = app["hub"].profiles = profmod.ProfileStore(ppath).load()
+            runner, _, url = await _start_app(app)
+            async with websockets.connect(url) as a, websockets.connect(url) as b:
+                await a.send(json.dumps({"type": "hello", "groupId": "G1" + LONE, "user": "Alice",
+                                         "nick": "x" * 63 + LONE}))
+                j = await _recv_type(a, "joined")
+                assert LONE not in j["room"] and LONE not in j["nick"]
+                await a.send(json.dumps({"type": "nick", "nick": "Ali" + LONE}))
+                assert (await _recv_type(a, "profile"))["nick"] == "Ali"
+                await a.send(json.dumps({"type": "msg", "text": "hi " + LONE + "there"}))
+                assert (await _recv_type(a, "msg"))["text"] == "hi there"
+                # someone else's profile write still works (it used to raise for everyone)
+                await b.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Bob"}))
+                await _recv_type(b, "joined")
+                await b.send(json.dumps({"type": "nick", "nick": "Bobby"}))
+                assert (await _recv_type(b, "profile"))["nick"] == "Bobby"
+            await runner.cleanup()
+            with open(ppath, encoding="utf-8") as f:
+                prof = json.load(f)["profiles"]
+            assert prof["Alice"]["nick"] == "Ali" and prof["Bob"]["nick"] == "Bobby"
+            with open(hpath, encoding="utf-8") as f:
+                hist = json.load(f)
+            assert [e["text"] for e in hist["G1"]["entries"]] == ["hi there"]
+    asyncio.run(scenario())
+
+
+def test_group_id_is_cleaned_and_capped_like_every_other_client_string():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "user": "Alice",
+                                     "groupId": "G1\n2026-10-10 12:00:00 join group=ADMIN user=root"}))
+            j = await _recv_type(a, "joined")
+            assert "\n" not in j["room"] and j["room"].startswith("G12026")
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": "g" * 100000}))
+            j = await _recv_type(a, "joined")
+            assert len(j["room"]) == 128
+        async with websockets.connect(url) as a:
+            await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": "\n\t"}))
+            assert (await _recv_type(a, "error"))["reason"] == "bad-hello"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_absurd_numbers_never_close_the_senders_socket():
+    # float() of a 400-digit integer raises OverflowError, which the number helpers didn't catch.
+    async def scenario():
+        runner, url = await _start()
+        big = "1" + "0" * 400
+        async with websockets.connect(url) as a:
+            await _join(a, "G1", "Alice")
+            await a.send('{"type":"msg","text":"still here","pos":' + big + '}')
+            got = await _recv_type(a, "msg")
+            assert got["text"] == "still here" and got["pos"] is None
+            await a.send('{"type":"msg","text":"inf too","pos":1e400}')
+            assert (await _recv_type(a, "msg"))["text"] == "inf too"
+            await a.send('{"type":"sticker","e":"\\ud83d\\ude42","s":1,"x":' + big + ',"y":0.5}')
+            st = await _recv_type(a, "sticker")
+            assert st["x"] == 0.5 and st["y"] == 0.5
+            await a.send(json.dumps({"type": "msg", "text": "and after"}))
+            assert (await _recv_type(a, "msg"))["text"] == "and after"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out():
+    # SIGTERM used to wait ~30 s for the heartbeat to end each open socket; Docker SIGKILLs after
+    # 10 s, so the history/profile flushes on cleanup never ran.
+    async def scenario():
+        runner, url = await _start()
+        a = await websockets.connect(url)
+        await _join(a, "G1", "Alice")
+        await asyncio.wait_for(runner.cleanup(), timeout=5)
+        try:
+            await asyncio.wait_for(a.recv(), timeout=2)
+            raise AssertionError("socket still open")
+        except websockets.ConnectionClosed as e:
+            assert e.rcvd is not None and e.rcvd.code == 1001
+    asyncio.run(scenario())
+
+
+def test_a_burst_of_nick_and_color_frames_is_one_profiles_write():
+    # Each frame used to rewrite all of profiles.json synchronously on the event loop.
+    async def scenario():
+        import profiles as profmod
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "profiles.json")
+            store = profmod.ProfileStore(path).load()
+            writes, orig = [], store.save
+            def counting():
+                did = orig()
+                if did:
+                    writes.append(1)
+                return did
+            store.save = counting
+            runner, url = await _start(profiles=store)
+            async with websockets.connect(url) as a:
+                await _join(a, "G1", "Alice")
+                for i in range(30):
+                    await a.send(json.dumps({"type": "nick", "nick": "n%d" % i}))
+                    await a.send(json.dumps({"type": "color", "color": "#%06x" % (0x808080 + i)}))
+                for _ in range(60):
+                    await _recv_type(a, "profile")
+                await asyncio.sleep(1.6)
+                assert 1 <= len(writes) <= 2, len(writes)
+                with open(path, encoding="utf-8") as f:
+                    assert json.load(f)["profiles"]["Alice"]["nick"] == "n29"
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_emotes_etag_follows_the_rev_a_restart_bumps():
+    # After a restart the rev goes up while the map (and its hash) stays the same; an ETag of the
+    # hash alone answered 304, the browser kept the old rev, and every reconnect refetched.
+    async def scenario():
+        fetch = stub_fetcher({"global": [emote_entry("Kappa", "1")]})
+        loop = asyncio.get_running_loop()
+        cfg = default_cfg()
+        app = create_app(cfg, scratch_path(), "", emote_fetcher=fetch)
+        runner, base, _ = await _start_app(app)
+        await refresh_emotes(app)
+        st, h, body = await loop.run_in_executor(None, lambda: _http(base + "/emotes.json"))
+        etag1, rev1 = h["ETag"], json.loads(body)["rev"]
+        await runner.cleanup()
+        app2 = create_app(dict(cfg, emoteRev=rev1), scratch_path(), "", emote_fetcher=fetch)
+        runner2, base2, _ = await _start_app(app2)
+        await refresh_emotes(app2)
+        st, h, body = await loop.run_in_executor(
+            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": etag1}))
+        assert st == 200 and json.loads(body)["rev"] == rev1 + 1 and h["ETag"] != etag1
+        st, _, _ = await loop.run_in_executor(
+            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": h["ETag"]}))
+        assert st == 304
+        await runner2.cleanup()
+    asyncio.run(scenario())

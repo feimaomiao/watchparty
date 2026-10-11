@@ -349,3 +349,39 @@ def test_sanitize_startup_caps_marks_and_ignores_marks_elsewhere():
     assert "marks" not in rec
     rec, _ = sanitize_telemetry({"type": "startup", "marks": [1, 2]})
     assert "marks" not in rec
+
+
+def test_absurd_numbers_are_dropped_not_a_500():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            runner, base = await _start(path)
+            body = '{"type":"sample","ahead":1' + "0" * 400 + ',"pos":12.5}'
+            async with aiohttp.ClientSession() as s:
+                r = await s.post(base + "/telemetry", data=body, headers={"Content-Type": "text/plain"})
+                assert r.status == 204
+            with open(path) as f:
+                row = json.loads(f.readline())
+            assert "ahead" not in row and row["pos"] == 12.5
+            await runner.cleanup()
+    asyncio.run(scenario())
+    rec, err = sanitize_telemetry({"type": "startup", "marks": {"vplay": 10 ** 400}})
+    assert err is None and rec["marks"] == {}
+
+
+def test_an_app_without_a_telemetry_path_writes_nothing():
+    # Tests (and any embedder) used to fall back to the repo's own telemetry.jsonl.
+    async def scenario():
+        root = srv.TELEMETRY_PATH
+        before = os.path.getsize(root) if os.path.exists(root) else None
+        app = create_app(default_cfg(), os.path.join(tempfile.mkdtemp(), "config.json"), "")
+        assert app["telemetry_path"] is None
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
+            assert r.status == 204
+        app["hub"].calllog.joined("G", "Alice", False, True, 1)
+        await runner.cleanup()
+        after = os.path.getsize(root) if os.path.exists(root) else None
+        assert after == before
+    asyncio.run(scenario())

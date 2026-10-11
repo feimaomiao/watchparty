@@ -70,7 +70,7 @@ def sanitize_stats(data):
             continue
         try:
             n = float(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):   # Overflow: a 400-digit JSON integer
             continue
         if n != n or n < 0 or n > cap:
             continue

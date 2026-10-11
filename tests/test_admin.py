@@ -372,3 +372,38 @@ def test_admin_post_call_limit_set_clear_reject_keep():
             assert json.loads((await pub())[1])["callMaxMembers"] is None
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
+    # hmac.compare_digest raises TypeError on non-ASCII str: every attempt was a 500.
+    async def scenario():
+        _, runner = _serve(admin_pw="pässwörd")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pässwörd")))[0] == 200
+        assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wröng")))[0] == 401
+        assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wrong")))[0] == 401
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_refresh_emotes_needs_the_json_content_type_like_save():
+    # Same CSRF barrier as POST /admin: a cross-site form can't send application/json without a
+    # preflight, and /admin answers no CORS.
+    async def scenario():
+        _, runner = _serve(admin_pw="pw", emote_fetcher=None)
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        st, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw",
+                                                               content_type="application/x-www-form-urlencoded"))
+        assert st == 415
+        st, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
+        assert st == 200
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_the_admin_page_sends_json_on_refresh():
+    page = __import__("watchparty_server").render_admin(default_cfg(), __import__("emotes").EmoteCache())
+    i = page.index("/refresh-emotes'")
+    assert "application/json" in page[i:i + 200]

@@ -314,3 +314,18 @@ def test_live_json_carries_chat_rtt_and_sampler_flag(monkeypatch):
                 await ws.close()
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_the_live_view_stays_bounded_without_anyone_reading_it():
+    # /telemetry is unauthenticated; only live_snapshot (admin-gated) used to expire clients.
+    live = {"clients": {}, "peers": {}}
+    for i in range(3000):
+        live_note(live, dict(SAMPLE, deviceId="dev-%d" % i), now=1000.0 + i * 0.01)
+    assert len(live["clients"]) <= srv.LIVE_CLIENTS_MAX
+    assert "d:dev-2999" in live["clients"]               # the newest are the ones kept
+    # idle ones go first, before any fresh one
+    live = {"clients": {}, "peers": {}}
+    live_note(live, dict(SAMPLE, deviceId="old"), now=0.0)
+    for i in range(srv.LIVE_CLIENTS_MAX):
+        live_note(live, dict(SAMPLE, deviceId="dev-%d" % i), now=10000.0)
+    assert "d:old" not in live["clients"] and len(live["clients"]) == srv.LIVE_CLIENTS_MAX

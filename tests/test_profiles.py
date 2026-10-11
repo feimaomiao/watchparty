@@ -142,3 +142,26 @@ def test_unwritable_path_records_an_error_instead_of_raising():
         s = p.ProfileStore(os.path.join(bad, "profiles.json")).load()
         s.set_nick("alice", "Ali")                      # must not raise
         assert s.last_error and s.get("alice")["nick"] == "Ali"
+
+
+def test_setting_the_same_value_again_does_not_write():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        s.set_color("alice", "#7fd1c0")
+        os.remove(_path(d))
+        s.set_nick("alice", "Ali")
+        s.set_color("alice", "#7fd1c0")
+        assert not os.path.exists(_path(d))
+
+
+def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back():
+    # Defence in depth behind the server's input cleaning: a lone surrogate can't be written as
+    # UTF-8, and that used to escape save() as UnicodeEncodeError -- on every save after it.
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        s.set_nick("bob", "B" + chr(0xD83D))
+        assert s.last_error == ""
+        again = p.ProfileStore(_path(d)).load()
+        assert again.get("alice")["nick"] == "Ali" and again.get("bob")["nick"] == "B" + chr(0xD83D)

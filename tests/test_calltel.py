@@ -286,3 +286,8 @@ def test_pure_call_and_photo_fields_pass_the_sanitizer():
     assert "tierV" not in calltel.sanitize_stats({"peer": "bob", "tierV": 5})
     e = calltel.sanitize_event({"ev": "photo", "detail": "taken 1920x1080", "data": "AAAA"})
     assert e == {"ev": "photo", "detail": "taken 1920x1080"}
+
+
+def test_absurd_numbers_in_stats_are_dropped_not_raised():
+    clean = calltel.sanitize_stats({"peer": "Bob", "rttMs": 10 ** 400, "inKbps": 300})
+    assert clean == {"peer": "Bob", "inKbps": 300}

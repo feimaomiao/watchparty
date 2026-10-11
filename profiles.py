@@ -1,7 +1,7 @@
 """Per-user chat profiles (nickname + color), persisted beside config.json.
 
-The store is keyed on the username the client asserts at join. That name is not
-authenticated -- same trust model as the rest of the server (see README Security) -- so a
+The store is keyed on the user a chat socket is: its Jellyfin account, verified at join (or,
+with WATCHPARTY_JELLYFIN_AUTH=off, the name the client asserts -- see README Security). A
 profile is display state, never a permission.
 """
 import json, os, re, time
@@ -116,16 +116,23 @@ class ProfileStore:
             rec = self.profiles[user] = {"seen": int(time.time())}
         return rec
 
-    def set_nick(self, user, nick):
-        self._rec(user)["nick"] = str(nick or "")[:NICK_MAX]
-        self._dirty = True
-        self.save()
+    def set_nick(self, user, nick, save=True):
+        """save=False leaves the write to the caller's next save()/flush() (the server
+        debounces them); setting the value a record already has writes nothing."""
+        self._set(user, "nick", str(nick or "")[:NICK_MAX], save)
 
-    def set_color(self, user, color):
+    def set_color(self, user, color, save=True):
         c = str(color or "")
-        self._rec(user)["color"] = c if _HEX.match(c) else ""
+        self._set(user, "color", c if _HEX.match(c) else "", save)
+
+    def _set(self, user, field, value, save):
+        rec = self._rec(user)
+        if field in rec and rec[field] == value:
+            return
+        rec[field] = value
         self._dirty = True
-        self.save()
+        if save:
+            self.save()
 
     def touch(self, user):
         """Mark this user seen. Marks dirty but does NOT write -- joins (and reconnect
@@ -152,11 +159,13 @@ class ProfileStore:
         try:
             d = os.path.dirname(os.path.abspath(self.path))
             os.makedirs(d, exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
+            # backslashreplace: a lone surrogate (UTF-8 can't encode one) is written as its JSON
+            # escape and loads back as the same string; it used to raise, on every later save
+            with open(tmp, "w", encoding="utf-8", errors="backslashreplace") as f:
                 json.dump({"version": 1, "profiles": self.profiles}, f, indent=2,
                           ensure_ascii=False)
             os.replace(tmp, self.path)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             self.last_error = str(e)
             try:
                 os.unlink(tmp)

@@ -281,3 +281,122 @@ def test_a_routed_member_asking_again_while_livekit_is_down_moves_the_room_to_th
             assert ev and ev[-1]["detail"] == "LiveKit unreachable"
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- review 2026-10-10: proxy failures, the SDK's probe, tokens in logs, the limit race ----
+async def _refusing_livekit(status):
+    """A LiveKit that refuses the signaling WebSocket the way the real one does (an HTTP error,
+    never an upgrade): 401 for a bad token, 404 for an unknown path."""
+    async def rtc(request):
+        return web.Response(status=status, text="no")
+    app = web.Application()
+    app.add_routes([web.get("/rtc/v1", rtc), web.get("/", lambda r: web.Response(text="OK"))])
+    return await serve(app)
+
+
+def test_proxy_answers_an_upstream_refusal_with_its_status_not_a_clean_close():
+    # Upgrading the browser first turned LiveKit's 401/404 into a successful handshake and a
+    # close 1000, so the SDK never saw NotAllowed (and never fell back from /rtc/v1 to /rtc).
+    async def scenario():
+        for status in (401, 404):
+            lk_runner, lk_base = await _refusing_livekit(status)
+            runner, base, _, _ = await _start(sfu=Sfu(url=lk_base, key=KEY, secret=SECRET))
+            async with aiohttp.ClientSession() as s:
+                try:
+                    async with s.ws_connect(base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=T0K"):
+                        raise AssertionError("the browser side was upgraded")
+                except aiohttp.WSServerHandshakeError as e:
+                    assert e.status == status
+            await runner.cleanup(); await lk_runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_proxy_gives_up_on_a_livekit_that_never_answers(monkeypatch):
+    import watchparty_server as wps
+    monkeypatch.setattr(wps, "SFU_HANDSHAKE_TIMEOUT_S", 0.5)
+
+    async def scenario():
+        async def hang(reader, writer):
+            await asyncio.sleep(30)
+        srv = await asyncio.start_server(hang, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        runner, base, _, _ = await _start(sfu=Sfu(url="http://127.0.0.1:%d" % port, key=KEY, secret=SECRET))
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        async with aiohttp.ClientSession() as s:
+            try:
+                async with s.ws_connect(base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=T0K",
+                                        timeout=aiohttp.ClientWSTimeout(ws_receive=10)):
+                    raise AssertionError("the browser side was upgraded")
+            except aiohttp.WSServerHandshakeError as e:
+                assert e.status == 504
+        assert loop.time() - t0 < 5
+        srv.close()
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_head_on_the_sfu_root_answers_the_sdks_online_probe():
+    # livekit-client HEADs the signaling URL's http form (/sfu) to decide "back online" before a
+    # fast reconnect; a 404 there meant it never tried one.
+    async def scenario():
+        runner, base, _, _ = await _start(sfu=Sfu(url="http://127.0.0.1:9", key=KEY, secret=SECRET))
+        async with aiohttp.ClientSession() as s:
+            async with s.head(base + "/sfu") as r:
+                assert r.status == 200 and r.headers["Access-Control-Allow-Origin"] == "*"
+        await runner.cleanup()
+        runner, base, _, _ = await _start(sfu=Sfu(url="http://127.0.0.1:9", key="", secret=""))
+        async with aiohttp.ClientSession() as s:
+            async with s.head(base + "/sfu") as r:
+                assert r.status == 404
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_livekit_tokens_never_reach_the_log(caplog):
+    import logging
+    async def scenario():
+        lk_runner, lk_base = await _refusing_livekit(401)
+        runner, base, _, _ = await _start(sfu=Sfu(url=lk_base, key=KEY, secret=SECRET))
+        with caplog.at_level(logging.INFO):
+            async with aiohttp.ClientSession() as s:
+                async with s.get(base + "/sfu/rtc/v1/validate?access_token=SECRETJWT.abc.def") as r:
+                    await r.read()
+                try:
+                    async with s.ws_connect(base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=SECRETJWT.abc.def"):
+                        pass
+                except aiohttp.WSServerHandshakeError:
+                    pass
+            await asyncio.sleep(0.1)
+        await runner.cleanup(); await lk_runner.cleanup()
+    asyncio.run(scenario())
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "/sfu/rtc/v1" in text                  # the access log lines were captured at all
+    assert "SECRETJWT" not in text
+
+
+def test_simultaneous_first_joins_cannot_exceed_the_limit():
+    # The limit was checked before the (awaited) LiveKit health probe a first join makes, so joins
+    # racing into an empty routed call all passed it.
+    async def scenario():
+        async def slow_health():
+            await asyncio.sleep(0.3)
+            return True
+        cfg = default_cfg()
+        cfg["callSfu"] = True
+        cfg["callMaxMembers"] = 2
+        app = create_app(cfg, scratch_path(), "pw", sfu=Sfu(url="http://127.0.0.1:9", key=KEY, secret=SECRET,
+                                                               health=slow_health),
+                         telemetry_path=scratch_path("telemetry.jsonl"))
+        runner, base = await serve(app)
+        url = base.replace("http://", "ws://", 1) + "/ws"
+        async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
+            for ws, u in ((a, "Alice"), (b, "Bob"), (c, "Cara")):
+                await _join(ws, "G", u)
+            got = await asyncio.gather(_call_join(a, A, sfu=True), _call_join(b, B, sfu=True),
+                                       _call_join(c, C, sfu=True))
+            kinds = sorted(m["type"] for m in got)
+            assert kinds == ["call-full", "call-ok", "call-ok"], kinds
+            assert len(app["hub"].rooms["G"].call) == 2
+        await runner.cleanup()
+    asyncio.run(scenario())

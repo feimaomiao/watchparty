@@ -107,3 +107,22 @@ def test_unreadable_history_file_starts_empty():
             assert (await _join(a, "G", "Alice"))["history"] == []
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_an_unencodable_entry_does_not_freeze_history_for_every_room():
+    # The debounced writer runs in a timer callback: an exception there is invisible, and it used
+    # to fire on every save until the bad entry aged out.
+    path = scratch_path("history.json")
+    store = wps.HistoryStore(path)
+
+    class R:
+        _seq = 2
+        def __init__(self, entries):
+            self.history = entries
+    good = {"id": "1", "user": "Alice", "text": "fine", "ts": 1, "reactions": {}}
+    bad = {"id": "2", "user": "Bob", "text": "half " + chr(0xD83D), "ts": 2, "reactions": {}}
+    store.write({"G1": R([good]), "G2": R([bad])})          # must not raise
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["G1"]["entries"][0]["text"] == "fine"
+    assert data["G2"]["entries"][0]["text"] == "half " + chr(0xD83D)   # its JSON escape, loaded back
