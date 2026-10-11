@@ -14,9 +14,11 @@ def st(sid, user, cost, t=0.0):
 # ---- pure helpers ----
 
 def test_sticker_ok_whitelist():
-    names = {"KEKW": {}, "PETPET": {}}
+    camp = "owosittingcomfortablyaroundanowocampfirewiththeirowofriendsallowoingtogethertomakealovelyowogroup"
+    names = {"KEKW": {}, "PETPET": {}, camp: {}}
     rs = ["👍", "🔥"]
     assert sticker_ok("KEKW", names, rs)
+    assert sticker_ok(camp, names, rs)            # a real 97-character 7TV name in the set
     assert sticker_ok("🔥", names, rs)
     assert sticker_ok("🙂", names, rs)            # emoticon glyph
     assert sticker_ok("❤️", names, rs)
