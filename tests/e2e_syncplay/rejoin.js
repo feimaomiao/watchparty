@@ -6,8 +6,10 @@
 // Two headless Chromes are signed in as wp-alice (A) and wp-bob (B). B reaches Jellyfin through
 // a TCP proxy on :18097 that the test cuts and restores: to both ends that is a network blip.
 //   1. a blip with nothing changing in the queue (tonight's case)   2. the group moves to the
-//   next item while B is out   3. B reloads   4. B leaves on purpose: it must stay out
-// Manual, not in run-tests.sh (needs the throwaway server and ~5 min).
+//   next item while B is out   2b. a 90 s stall: bytes stop both ways, nothing closes (measured
+//   2026-10-11: Jellyfin keeps such a member, so no rejoin, and B is back in sync after ~50 s of
+//   jellyfin-web's own recovery)   3. B reloads   4. B leaves on purpose: it must stay out
+// Manual, not in run-tests.sh (needs the throwaway server and ~4 min).
 // Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
 //   ssh user@server bash wp-sptest.sh;  ssh -N -L 18096:127.0.0.1:18096 user@server &
 //   node tests/e2e_syncplay/rejoin.js;     afterwards: ssh user@server bash wp-sptest.sh down
@@ -30,22 +32,30 @@ const fails = [];
 const pageErrors = new Map();
 const ck = (n, c, info) => { log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
 
-// B's network: a TCP proxy that can drop every connection it carries and refuse new ones
+// B's network: a TCP proxy that can drop every connection it carries and refuse new ones (cut),
+// or stop passing bytes either way while every connection stays open (stall): what a network
+// outage looks like when nothing gets to send a reset, and a FIN waits in the queue with the rest
 function cuttableProxy(port, target) {
-  const socks = new Set();
-  let up = true;
+  const pairs = new Set();
+  let up = true, stalled = false;
+  const flow = (p, on) => {
+    if (on) { p.c.pipe(p.t); p.t.pipe(p.c); }
+    else { p.c.unpipe(p.t); p.t.unpipe(p.c); p.c.pause(); p.t.pause(); }
+  };
   const srv = net.createServer(c => {
     if (!up) { c.destroy(); return; }
-    const t = net.connect(target, '127.0.0.1');
-    socks.add(c); socks.add(t);
-    const end = () => { socks.delete(c); socks.delete(t); c.destroy(); t.destroy(); };
-    c.on('error', end); t.on('error', end); c.on('close', end); t.on('close', end);
-    c.pipe(t); t.pipe(c);
+    const p = { c, t: net.connect(target, '127.0.0.1') };
+    pairs.add(p);
+    const end = () => { pairs.delete(p); p.c.destroy(); p.t.destroy(); };
+    c.on('error', end); p.t.on('error', end); c.on('close', end); p.t.on('close', end);
+    flow(p, !stalled);
   });
   srv.listen(port, '127.0.0.1');
   return {
-    cut() { up = false; for (const s of socks) s.destroy(); socks.clear(); },
+    cut() { up = false; for (const p of pairs) { p.c.destroy(); p.t.destroy(); } pairs.clear(); },
     restore() { up = true; },
+    stall() { stalled = true; for (const p of pairs) flow(p, false); },
+    unstall() { stalled = false; for (const p of pairs) flow(p, true); },
     close() { srv.close(); }
   };
 }
@@ -187,6 +197,25 @@ const portTaken = port => new Promise(res => { const c = net.connect(port, '127.
     rows = syncplayRows();
     ck('2 B reported a synced rejoin', rows.length === 2 && rows[1].action === 'synced', rows.slice(1));
 
+    // ---- 2b. a 90 s stall (tonight's outage was ~100 s of silence, not a reset) ----
+    px.stall();
+    log('B stalled');
+    const tStall = Date.now();
+    const out2b = await waitFor('Jellyfin drops B during the stall', async () => { const m = await members(A); return m && m.who.indexOf('wp-bob') === -1 ? m : null; }, 88000, 1000);
+    log('Jellyfin dropped B after', out2b ? ((Date.now() - tStall) / 1000).toFixed(0) + ' s' : 'never (within 88 s)');
+    await sleep(Math.max(0, 90000 - (Date.now() - tStall)));
+    log('B rj during the stall:', await rj(B));
+    px.unstall();
+    log('B unstalled');
+    const tBack = Date.now();
+    const back2b = await waitFor('B back in the group', async () => { const m = await members(A); return m && m.who.indexOf('wp-bob') !== -1 ? m : null; }, 60000);
+    const s2b = await waitFor('in sync after the stall', () => inSync(A, B, idB), 60000);
+    const took = ((Date.now() - tBack) / 1000).toFixed(1);
+    ck('2b after a 90 s stall B is back in the group and in sync', !!back2b && !!s2b, { s2b, secondsAfterTheNetwork: took });
+    await waitFor('B rejoin settled', async () => (await rj(B)) === null, 60000);
+    rows = syncplayRows();
+    log('2b telemetry', JSON.stringify(rows.slice(2)));
+
     // ---- 3. B reloads: Jellyfin drops it, the reloaded page rejoins ----
     await B.reload();
     log('B reloaded');
@@ -196,7 +225,9 @@ const portTaken = port => new Promise(res => { const c = net.connect(port, '127.
     ck('3 after a reload both play movie B in sync', !!s3, s3);
     await waitFor('B rejoin settled', async () => (await rj(B)) === null, 60000);
     rows = syncplayRows();
-    ck('3 B reported a synced rejoin after the reload', rows.length === 3 && rows[2].action === 'synced' && /^reload\//.test(rows[2].reason), rows.slice(2));
+    const r3 = rows[rows.length - 1];
+    ck('3 B reported a synced rejoin after the reload', !!r3 && r3.action === 'synced' && /^reload\//.test(r3.reason), rows.slice(2));
+    const n3 = rows.length;
 
     // ---- 4. B leaves on purpose, then blips: it stays out ----
     await B.evaluate(() => ApiClient.leaveSyncPlayGroup());
@@ -206,7 +237,7 @@ const portTaken = port => new Promise(res => { const c = net.connect(port, '127.
     const m4 = await members(A);
     ck('4 a deliberate leave is not undone', !!m4 && m4.who.indexOf('wp-bob') === -1 && (await rj(B)) === null, { m4, rj: await rj(B) });
     rows = syncplayRows();
-    ck('4 no rejoin reported', rows.length === 3, rows.slice(3));
+    ck('4 no rejoin reported', rows.length === n3, rows.slice(n3));
     log('telemetry', JSON.stringify(rows));
   } catch (e) {
     fails.push('crashed: ' + e.message);
