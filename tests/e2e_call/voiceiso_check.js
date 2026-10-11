@@ -49,7 +49,12 @@ async function run(wav, label) {
   async function open(user, vi) {
     const ctx = await cr.newContext({ viewport: { width: 1100, height: 760 } });
     await ctx.grantPermissions(['camera', 'microphone']);
-    await ctx.addInitScript(v => { try { localStorage.setItem('wp_voiceiso', v ? '1' : '0'); } catch (e) {} }, vi);
+    await ctx.addInitScript(v => {
+      try { localStorage.setItem('wp_voiceiso', v ? '1' : '0'); } catch (e) {}
+      // the dock auto-hides 3 s after the mouse stops (977bffe) and a headless mouse never
+      // moves: "never hide" keeps the Call buttons clickable (as in e2e_call.js)
+      try { localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
+    }, vi);
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(user, 'pageerror', e.message));
     await p.goto('http://127.0.0.1:8810/?u=' + user);
