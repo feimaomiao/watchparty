@@ -40,6 +40,9 @@ _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "ji
               "tierV": 4, "adaptV": 4, "peerDownV": 4, "peerP": 3, "dispV": 4, "tiles": 50,
               # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
               "capH": 10000}
+# signed, |value| <= cap: lip sync (2026-10-12), how far the peer's voice plays ahead (+) or
+# behind (-) their picture here, latest sample with a moving picture
+_STATS_SIGNED = {"avSkewMs": 60000}
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
                "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float", "pure"},
                "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"},
@@ -47,7 +50,7 @@ _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
                 "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
-                "tile-heal", "photo", "pure"}
+                "tile-heal", "photo", "pure", "av-heal"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 
@@ -64,7 +67,7 @@ def sanitize_stats(data):
     if not peer:
         return None
     out: dict = {"peer": peer}
-    for k, cap in _STATS_NUM.items():
+    for k, cap in list(_STATS_NUM.items()) + list(_STATS_SIGNED.items()):
         v = data.get(k)
         if v is None or isinstance(v, bool):
             continue
@@ -72,7 +75,7 @@ def sanitize_stats(data):
             n = float(v)
         except (TypeError, ValueError, OverflowError):   # Overflow: a 400-digit JSON integer
             continue
-        if n != n or n < 0 or n > cap:
+        if n != n or n < (-cap if k in _STATS_SIGNED else 0) or n > cap:
             continue
         out[k] = int(n) if n == int(n) else round(n, 2)
     for k, allowed in _STATS_ENUM.items():

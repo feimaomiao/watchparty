@@ -188,6 +188,12 @@
   // dropped back CAPTURE_HOLD_MS after the last one (a pure-call viewer resizing a window or
   // rotating speakers doesn't make the camera flap). fullAt = when a link last wanted 'full'.
   var CAPTURE_HOLD_MS = 30000;
+  // ...and while call photos are on for everyone (2026-10-13): a photo is then a frame the camera
+  // already delivers -- no restart, so no black frames to wait out and no flash when it goes back.
+  // Every link still gets its own tier (encodingFor scales down from the camera's height), so only
+  // this machine pays for it -- not while its movie is under pressure. A camera that goes beyond
+  // 1080p is still raised for the photo itself (capturePhoto).
+  function holdForPhotos(photos, members, pressure) { return !!photos && photosAllOn(members) && !(pressure > 0); }
   function captureTarget(anyFull, fullAt, now) {
     if (anyFull) return { h: 1080, fullAt: now };
     return { h: fullAt !== null && fullAt !== undefined && now - fullAt < CAPTURE_HOLD_MS ? 1080 : 720, fullAt: fullAt === undefined ? null : fullAt };
@@ -208,6 +214,26 @@
     if (h <= cur.height * 1.05) return null;
     return { w: w, h: h };
   }
+  // Which frame becomes the photo (2026-10-12: photos came out all black). A camera restarted at
+  // a bigger size first sends black frames, then dark ones while its exposure settles, and the
+  // first frame of the new size used to be taken. Now: a frame of about the wanted size (sized)
+  // that isn't black, once its brightness has settled (within STILL.steady of the frame before)
+  // or STILL.settleMs after the size arrived; past STILL.maxMs, whatever the camera gives.
+  // luma: the frame's mean brightness 0..255, null where it can't be measured (taken as fine).
+  var STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 };
+  function stillPick(st, sized, luma, now) {
+    st = st || { t0: now, sizedAt: null, luma: null };
+    var next = { t0: st.t0, sizedAt: st.sizedAt === null && sized ? now : st.sizedAt, luma: luma };
+    var take = now - st.t0 >= STILL.maxMs;
+    if (!take && sized) {
+      if (luma === null) take = true;
+      else if (luma >= STILL.black) {
+        take = (st.luma !== null && Math.abs(luma - st.luma) <= Math.max(3, STILL.steady * st.luma)) ||
+               now - next.sizedAt >= STILL.settleMs;
+      }
+    }
+    return { st: next, take: take };
+  }
   function capsIdx(caps) {
     return { up: { v: tierIndex('v', caps.up.v), a: tierIndex('a', caps.up.a) },
              down: { v: tierIndex('v', caps.down.v), a: tierIndex('a', caps.down.a) } };
@@ -217,11 +243,14 @@
   // Cumulative counters for one pair out of an RTCStatsReport's values (an array). The
   // connection in use comes from transport.selectedCandidatePairId, falling back to the
   // nominated succeeded pair (WebKit may not expose the former). Candidate TYPES only —
-  // never addresses.
+  // never addresses. avSkewMs: how far this person's voice plays ahead (+) or behind (-) their
+  // picture here, from each receiver's estimatedPlayoutTimestamp (sender time now playing; Chrome
+  // reports it only for an audio+video pair that shares a stream, i.e. one it lip-syncs).
   function collectStats(list) {
-    var byId = {}, i, s, pairId = null, pair = null;
+    var byId = {}, i, s, pairId = null, pair = null, aPlay = null, vPlay = null;
     var c = { inV: 0, inA: 0, outV: 0, outA: 0, recv: 0, lost: 0, jitterMs: null, level: 0,
-              inH: null, inFps: null, outH: null, outFps: null, rttMs: null, cand: null, candRemote: null };
+              inH: null, inFps: null, outH: null, outFps: null, rttMs: null, cand: null, candRemote: null,
+              avSkewMs: null, vFrames: null };
     for (i = 0; i < list.length; i++) byId[list[i].id] = list[i];
     for (i = 0; i < list.length; i++) {
       s = list[i];
@@ -232,10 +261,13 @@
           c.inV += s.bytesReceived || 0;
           if (s.frameHeight) c.inH = s.frameHeight;
           if (s.framesPerSecond) c.inFps = s.framesPerSecond;
+          if (typeof s.framesDecoded === 'number') c.vFrames = s.framesDecoded;
+          if (s.estimatedPlayoutTimestamp > 0) vPlay = s.estimatedPlayoutTimestamp;
         } else if (s.kind === 'audio') {
           c.inA += s.bytesReceived || 0;
           if (typeof s.jitter === 'number') c.jitterMs = Math.round(s.jitter * 1000);
           if (typeof s.audioLevel === 'number') c.level = s.audioLevel;
+          if (s.estimatedPlayoutTimestamp > 0) aPlay = s.estimatedPlayoutTimestamp;
         }
       } else if (s.type === 'outbound-rtp') {
         if (s.kind === 'video') {
@@ -261,6 +293,7 @@
       c.cand = (lc && lc.candidateType) || null;
       c.candRemote = (rc && rc.candidateType) || null;
     }
+    if (aPlay !== null && vPlay !== null) c.avSkewMs = Math.round(aPlay - vPlay);
     return c;
   }
   // Rates between two collectStats() samples dtMs apart. A counter that went DOWN means the
@@ -274,6 +307,20 @@
              lossPct: recv + lost > 0 ? Math.round(lost * 1000 / (recv + lost)) / 10 : 0 };
   }
 
+  // Lip sync backstop (2026-10-12). Once a person's audio and video share a stream (attachLocal),
+  // the browser re-aligns them every second by itself; this is for when that still fails. One
+  // stats sample a second; only samples with a skew and a MOVING picture count (a camera that's
+  // off or frozen reads as no answer, not as drift). AV.n bad samples in a row -> rebuild that
+  // pair (a reload, for just that one person), at most once per AV.gapMs.
+  var AV = { badMs: 400, n: 30, gapMs: 300000 };
+  function avWatch(st, skewMs, moving, now) {
+    var healAt = st ? st.healAt : null;
+    if (!moving || typeof skewMs !== 'number') return { n: 0, healAt: healAt, heal: false };
+    var n = Math.abs(skewMs) > AV.badMs ? (st ? st.n : 0) + 1 : 0;
+    if (n >= AV.n && (healAt === null || now - healAt >= AV.gapMs)) return { n: 0, healAt: now, heal: true };
+    return { n: n, healAt: healAt, heal: false };
+  }
+
   // Everyone in the call (at least two people, grace included) has call photos on.
   function photosAllOn(members) {
     if (!members || members.length < 2) return false;
@@ -282,12 +329,12 @@
   }
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
-                  collectStats: collectStats, statsDelta: statsDelta, tierForDisplay: tierForDisplay, displayTier: displayTier,
+                  collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
                   receiveCeil: receiveCeil, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
-                  captureTarget: captureTarget, photoSize: photoSize, photosAllOn: photosAllOn };
+                  captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -363,7 +410,7 @@
     displayV: MOVIE_V,           // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [], limit: null, full: false,
     peers: dict(), myPressure: 0, sentPressure: -1, listeners: [], timer: null,
-    room: null, lastRoom: null, closedAt: dict(), audioBlocked: false, forceId: null,
+    room: null, lastRoom: null, closedAt: dict(), avWatch: dict(), audioBlocked: false, forceId: null,
     // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
     mode: null, lk: null, lkGen: 0, sfuAvail: false, lkRetry: 0, pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
@@ -515,6 +562,10 @@
   // Put our tracks on the (audio, video) transceivers. Offerer: at creation. Answerer: once the
   // offer created them. The video transceiver exists even with the camera off, so a camera
   // toggle is replaceTrack — never a renegotiation.
+  // Both senders go in ONE stream (S.local, the same object all call long), before the answer is
+  // made: a browser lip-syncs a person's audio and video only when they share a stream. The
+  // answerer's used to go out in none ("a=msid:-"), so whoever joined first got the later
+  // joiner's voice and picture drifting apart until a reload (2026-10-12).
   function attachLocal(peer) {
     var ts = peer.pc.getTransceivers();
     for (var i = 0; i < ts.length; i++) {
@@ -522,6 +573,9 @@
       if (!kind || tr.stopped) continue;
       if (tr.direction !== 'sendrecv') { try { tr.direction = 'sendrecv'; } catch (e) {} }
       if (!peer.tx[kind]) peer.tx[kind] = tr;
+      if (!peer.grouped[kind] && S.local && typeof tr.sender.setStreams === 'function') {
+        try { tr.sender.setStreams(S.local); peer.grouped[kind] = true; } catch (e) { log('setStreams', e); }
+      }
       var t = sendTrack(kind);
       if (tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
     }
@@ -535,8 +589,8 @@
     // relayed benchmark, tests/e2e_call/relay_bench.js): {iceServers, iceTransportPolicy}.
     var pc = new RTCPeerConnection(window.__wpCallIce || { iceServers: [] });
     var peer = { id: id, pc: pc, ctl: null, polite: isPolite(S.id, id), makingOffer: false, negotiated: false,
-                 ignoreOffer: false, remote: new MediaStream(), tx: {}, audioEl: null,
-                 peerDown: initialPeerDown(), peerP: 0, adapt: initialAdapt(),
+                 ignoreOffer: false, remote: new MediaStream(), tx: {}, grouped: {}, audioEl: null,
+                 peerDown: initialPeerDown(), peerP: 0, adapt: initialAdapt(), avFrames: null, avLast: null,
                  applied: { v: -1, a: -1 }, badSince: null, inTier: null, level: 0,
                  displayV: S.displayV, sentDown: null,
                  gen: newCallId(), remoteGen: null, createdAt: Date.now(), everConnected: false };
@@ -580,6 +634,7 @@
       // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
       peer.tx.audio = pc.addTransceiver(sendTrack('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
       peer.tx.video = pc.addTransceiver(track('video') || 'video', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+      if (S.local) peer.grouped = { audio: true, video: true };
     } else if (announce !== false) {
       sig(peer, 'restart', null);
     }
@@ -697,12 +752,13 @@
       if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
       sampleStats(peer);
     }
-    manageCapture(anyFull, now);
+    manageCapture(anyFull || holdForPhotos(S.photos, S.members, S.myPressure), now);
     reconcile(now);
   }
 
   // The camera runs at 720p unless someone is being sent 1080p (a pure-call viewer showing me
-  // big): then at 1080p, until CAPTURE_HOLD_MS after the last such link. The live track is
+  // big) or call photos are on for everyone (holdForPhotos): then at 1080p, until
+  // CAPTURE_HOLD_MS after the last such reason. The live track is
   // re-sized in place; a camera opened later (toggle, device switch) opens at S.capH.
   function manageCapture(anyFull, now) {
     var tg = captureTarget(anyFull, S.fullAt, now);
@@ -739,13 +795,33 @@
     peer.pc.getStats().then(function (r) {
       var list = [];
       r.forEach(function (s) { list.push(s); });
-      var c = collectStats(list);
+      var c = collectStats(list), now = Date.now();
       var changed = Math.abs(c.level - peer.level) > 0.02;
       peer.level = c.level;
       peer.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
-      maybeReport(peer, c, Date.now());
+      var moving = noteAv(peer, c);
+      maybeReport(peer, c, now);
       if (changed) emit();
+      if (S.peers[peer.id] !== peer) return;               // closed while getStats ran
+      var w = S.avWatch[peer.id] = avWatch(S.avWatch[peer.id], c.avSkewMs, moving, now);
+      if (w.heal) healAv(peer, c.avSkewMs);
     }, function () {});
+  }
+  // Whether the picture moved since the last sample, keeping its skew for the next report (the
+  // latest, not the worst: the first seconds of every pair are off while the browser lines up).
+  function noteAv(peer, c) {
+    var moving = c.vFrames !== null && peer.avFrames !== null && c.vFrames > peer.avFrames;
+    peer.avFrames = c.vFrames;
+    if (moving && typeof c.avSkewMs === 'number') peer.avLast = c.avSkewMs;
+    return moving;
+  }
+  // The pair has been out of lip sync for AV.n s: rebuild it, as a reload would. The bye closes
+  // their side at once; both rosters then put the pair back (reconcile) in a few seconds.
+  function healAv(peer, skewMs) {
+    log('lip sync off', peer.id, skewMs, 'ms: rebuilding the pair');
+    wsSend({ type: 'call-event', data: { ev: 'av-heal', detail: 'skew ' + skewMs + ' ms' } });
+    ctlSend(peer, { t: 'bye' });
+    closePeer(peer.id, 'lip sync');
   }
   // Every REPORT_MS per pair: rates since the last report + what this viewer has set up.
   // Layout fields come from the overlay (S.context), which owns those settings.
@@ -755,8 +831,11 @@
     var m = memberOf(peer.id), who = (m && m.user) || peer.user;
     var data = statsDelta(peer.rep.c, c, now - peer.rep.t);
     peer.rep = { c: c, t: now };
+    var skew = peer.avLast;
+    peer.avLast = null;
     if (!who) return;
     data.peer = who;
+    if (typeof skew === 'number') data.avSkewMs = skew;
     ['rttMs', 'jitterMs', 'inH', 'inFps', 'outH', 'outFps', 'cand', 'candRemote'].forEach(function (k) {
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
@@ -1222,7 +1301,7 @@
       if (p && !p.sfu) { closePeer(id, 'now routed'); p = null; }
       if (!p) {
         p = S.peers[id] = { id: id, sfu: true, part: rp, state: 'connected', remote: new MediaStream(), audioEl: null,
-                            applied: { v: -1, a: -1 }, inTier: null, level: 0, displayV: S.displayV,
+                            applied: { v: -1, a: -1 }, inTier: null, level: 0, displayV: S.displayV, avFrames: null, avLast: null,
                             adapt: initialAdapt(), videoSid: null };
       }
       p.part = rp;
@@ -1355,6 +1434,7 @@
       reps.forEach(function (r) { if (r) r.forEach(function (s) { list.push(s); }); });
       var c = collectStats(list);
       p.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
+      noteAv(p, c);
       maybeReport(p, c, Date.now());
     }, function () {});
   }
@@ -1377,7 +1457,7 @@
     if (photoPending(id)) return Promise.reject(photoErr('busy'));
     var rid = 'ph-' + newCallId().slice(1, 24);
     return new Promise(function (resolve, reject) {
-      var rq = S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject };
+      var rq = S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject, t0: Date.now() };
       rq.timer = setTimeout(function () { endPhotoReq(rid, null, 'timeout'); }, PHOTO_WAIT_MS);
       wsSend({ type: 'call-photo-req', to: id, rid: rid });
       emit();
@@ -1391,7 +1471,8 @@
     clearTimeout(rq.timer);
     if (shot) rq.resolve(shot);
     else rq.reject(photoErr(reason || 'failed'));
-    wsSend({ type: 'call-event', data: { ev: 'photo', detail: shot ? 'taken ' + shot.w + 'x' + shot.h : 'no:' + (reason || 'failed') } });
+    // + how long from the click until the photo was here (its capture + both transfers)
+    wsSend({ type: 'call-event', data: { ev: 'photo', detail: (shot ? 'taken ' + shot.w + 'x' + shot.h : 'no:' + (reason || 'failed')) + ' ' + (Date.now() - rq.t0) + 'ms' } });
     emit();
   }
   function onPhotoFrame(f) {
@@ -1426,11 +1507,13 @@
     if (!photosAllOn(S.members)) { no('not-everyone'); return; }
     if (!S.cam || !track('video')) { no('camera-off'); return; }
     if (S.photoBusy) { no('busy'); return; }
+    var t0 = Date.now();
     capturePhoto().then(function (shot) {
+      var took = Date.now() - t0;
       return blobBase64(shot.blob).then(function (b64) {
         for (var i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++) wsSend({ type: 'call-photo-part', rid: rid, seq: seq, data: b64.slice(i, i + PHOTO_PART) });
         wsSend({ type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h });
-        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h } });
+        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h + ' ' + took + 'ms' + (shot.dark ? ' dark' : '') } });
         photoEvent({ kind: 'of-me', by: String(f.nick || f.user || 'Someone').slice(0, 64), user: String(f.user || ''),
                      blob: shot.blob, w: shot.w, h: shot.h });
       });
@@ -1445,9 +1528,9 @@
     });
   }
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  // A still at the camera's biggest picture (photoSize): the live track is raised there, one frame
-  // of the new size is taken, then it goes back to the call's capture size (S.capH) and every
-  // link's encoding is re-applied. Resolves {blob (JPEG), w, h}.
+  // A still at the camera's biggest picture (photoSize): the live track is raised there, a settled
+  // frame of the new size is taken (grabStill), then it goes back to the call's capture size
+  // (S.capH) and every link's encoding is re-applied. Resolves {blob (JPEG), w, h, dark}.
   function capturePhoto() {
     var vt = track('video');
     if (!vt) return Promise.reject(new Error('no camera'));
@@ -1473,11 +1556,20 @@
       .then(function (shot) { return fin().then(function () { return shot; }); },
             function (e) { return fin().then(function () { throw e; }); });
   }
-  // One frame of the track (of at least ~want's height when given: the camera takes a moment to
-  // switch size) -> JPEG. ImageCapture where there is one (Chrome); else an offscreen <video>
-  // (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
+  // One frame of the track -> JPEG, the first one stillPick takes (want: the size the camera was
+  // just raised to, if it was). ImageCapture where there is one (Chrome); else an offscreen
+  // <video> (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
+  // A dark ImageCapture result gets one more try through the <video> (grabFrame itself may be what
+  // hands back black), and the brighter of the two is kept.
+  // Resolves {blob, w, h, dark}: dark = the camera never gave a lit frame in time.
   function grabStill(vt, want) {
-    var bigEnough = function (h) { return !want || h >= want.h * 0.95; };
+    var pick = null;
+    var take = function (h, src) {
+      var r = stillPick(pick, !want || h >= want.h * 0.95, frameLuma(src), Date.now());
+      pick = r.st;
+      return r.take;
+    };
+    var done = function (shot) { shot.dark = pick.luma !== null && pick.luma < STILL.black; return shot; };
     var viaVideo = function () {
       var box = document.createElement('div');
       box.className = 'wp-float';
@@ -1488,31 +1580,46 @@
       v.srcObject = new MediaStream([vt]);
       var pr = v.play(); if (pr && pr.then) pr.then(null, function () {});
       var t0 = Date.now();
+      pick = null;
       var wait = function () {
-        if (v.videoWidth > 0 && (bigEnough(v.videoHeight) || Date.now() - t0 > 2500)) return Promise.resolve();
-        if (Date.now() - t0 > 4000) return Promise.reject(new Error('no frame'));
-        return delay(60).then(wait);
+        if (v.videoWidth > 0 && take(v.videoHeight, v)) return Promise.resolve();
+        if (!(v.videoWidth > 0) && Date.now() - t0 > STILL.maxMs) return Promise.reject(new Error('no frame'));
+        return delay(80).then(wait);
       };
-      return wait().then(function () { return delay(60); }).then(function () {
+      return wait().then(function () {
         return encodeStill(v, v.videoWidth, v.videoHeight);
-      }).then(function (shot) { box.remove(); return shot; }, function (e) { box.remove(); throw e; });
+      }).then(function (shot) { box.remove(); return done(shot); }, function (e) { box.remove(); throw e; });
     };
     if (typeof ImageCapture === 'function') {
       var ic = null;
       try { ic = new ImageCapture(vt); } catch (e) { ic = null; }
       if (ic && ic.grabFrame) {
-        var tries = 0;
         var once = function () {
           return ic.grabFrame().then(function (bmp) {
-            tries++;
-            if (!bigEnough(bmp.height) && tries < 15) { if (bmp.close) bmp.close(); return delay(80).then(once); }
-            return encodeStill(bmp, bmp.width, bmp.height).then(function (shot) { if (bmp.close) bmp.close(); return shot; });
+            if (!take(bmp.height, bmp)) { if (bmp.close) bmp.close(); return delay(80).then(once); }
+            return encodeStill(bmp, bmp.width, bmp.height).then(function (shot) { if (bmp.close) bmp.close(); return done(shot); });
           });
         };
-        return once().then(null, viaVideo);
+        return once().then(function (shot) {
+          if (!shot.dark) return shot;
+          var luma = pick.luma;
+          return viaVideo().then(function (v) { return !v.dark || pick.luma > luma ? v : shot; }, function () { return shot; });
+        }, viaVideo);
       }
     }
     return viaVideo();
+  }
+  // Mean brightness (0..255) of a frame, from a 32x18 copy; null if it can't be read.
+  var lumaCanvas = null;
+  function frameLuma(src) {
+    try {
+      if (!lumaCanvas) { lumaCanvas = document.createElement('canvas'); lumaCanvas.width = 32; lumaCanvas.height = 18; }
+      var g = lumaCanvas.getContext('2d', { willReadFrequently: true });
+      g.drawImage(src, 0, 0, 32, 18);
+      var d = g.getImageData(0, 0, 32, 18).data, sum = 0;
+      for (var i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      return sum / (d.length / 4);
+    } catch (e) { return null; }
   }
   function encodeStill(src, w, h) {
     return new Promise(function (resolve, reject) {
@@ -1628,7 +1735,7 @@
       stream.getAudioTracks().forEach(function (t) { watchEnded(t, 'mic'); });
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
-      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.mode = null;
+      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.avWatch = dict(); S.mode = null;
       S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       else if (S.vi.want) viOnGesture();

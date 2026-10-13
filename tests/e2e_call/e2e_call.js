@@ -107,6 +107,28 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
   ck('telemetry: each report says which limit holds the video tier', pairs.every(p => [p.tierV, p.adaptV, p.peerDownV, p.peerP, p.dispV].every(x => typeof x === 'number') && p.prio === 'movie'),
      pairs.map(p => [p.tierV, p.adaptV, p.peerDownV, p.peerP, p.dispV, p.prio].join('/')));
   ck('camera watchdog: a healthy call heals nothing', !cj.events.some(e => e.ev === 'tile-heal'), cj.events.filter(e => e.ev === 'tile-heal'));
+  // ---- lip sync (2026-10-12): each person's audio and video arrive in ONE stream, in both
+  // directions of every pair (the answerer's used to arrive in none, "a=msid:-": unsynced) ----
+  const msids = p => p.evaluate(() => Object.values(__wpCall._debug.peers()).map(pr => {
+    const by = {};
+    (pr.pc && pr.pc.remoteDescription ? pr.pc.remoteDescription.sdp : '').split(/\r?\nm=/).slice(1).forEach(sec => {
+      const k = sec.split(' ')[0], m = sec.match(/^a=msid:(\S+)/m);
+      if (k === 'audio' || k === 'video') by[k] = m ? m[1] : null;
+    });
+    return by;
+  }));
+  const grouped = ms => ms.every(x => x.length === want && x.every(b => b.audio && b.audio !== '-' && b.audio === b.video));
+  const ms1 = await Promise.all(all.map(msids));
+  ck('lip sync: every pair receives voice + camera in one stream, both directions', grouped(ms1), ms1);
+  ck('lip sync: every report says how far voice and picture are apart (WebKit too)', pairs.every(p => typeof p.avSkewMs === 'number'),
+     pairs.map(p => p.user + '>' + p.peer + ' ' + p.avSkewMs));
+  // ...and right now they're under the backstop's threshold everywhere
+  const skewNow = p => p.evaluate(() => Promise.all(Object.values(__wpCall._debug.peers()).map(pr => pr.pc.getStats().then(r => {
+    const l = []; r.forEach(x => l.push(x)); return window.__WP_CALL_TEST__.collectStats(l).avSkewMs; }))));
+  const sk = await Promise.all(all.map(skewNow));
+  const badMs = await A.evaluate(() => window.__WP_CALL_TEST__.AV.badMs);
+  ck('lip sync: every pair is in sync now (under the backstop threshold)', sk.every(x => x.every(v => typeof v === 'number' && Math.abs(v) <= badMs)), sk);
+  ck('lip sync: a healthy call rebuilds nothing', !cj.events.some(e => e.ev === 'av-heal'), cj.events.filter(e => e.ev === 'av-heal'));
   // camera watchdog: a remote tile whose <video> stops playing is put right (and reported)
   await A.evaluate(() => { const v = document.querySelector('.wp-tile:not(.wp-tile--self) video'); v.pause(); });
   let healed = false;
@@ -168,6 +190,21 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
      cj2.recent.map(s => [s.cut, s.joins]));
   ck('telemetry after restart: the resumed call is flagged as starting right after a restart', cj2.live.length === 1 && cj2.live[0].afterRestart === true,
      cj2.live.map(s => s.afterRestart));
+  // lip sync backstop: a pair that stays out of sync is rebuilt by itself (forced: with these
+  // settings every sample counts as off), reported, and the cameras come back in one stream
+  await A.evaluate(() => { const AV = window.__WP_CALL_TEST__.AV; AV.saved = [AV.badMs, AV.n]; AV.badMs = -1; AV.n = 3; });
+  let avEv = null;
+  for (let i = 0; i < 20 && !avEv; i++) { await sleep(500); avEv = (await calls()).events.find(e => e.ev === 'av-heal' && e.user === 'Alice'); }
+  await A.evaluate(() => { const AV = window.__WP_CALL_TEST__.AV; AV.badMs = AV.saved[0]; AV.n = AV.saved[1]; });
+  ck('lip sync backstop: the off pair is rebuilt and reported', !!avEv && /^skew -?\d+ ms$/.test(avEv.detail || ''), avEv);
+  let avBack = false;
+  for (let i = 0; i < 40 && !avBack; i++) { await sleep(500); const t = await Promise.all(all.map(tiles)); avBack = t.every(x => x.length === want && x.every(v => v.w > 0)); }
+  ck('lip sync backstop: every page shows live camera tiles again', avBack, await Promise.all(all.map(tiles)));
+  const ms2 = await Promise.all(all.map(msids));
+  ck('lip sync backstop: the rebuilt pairs are in one stream too', grouped(ms2), ms2);
+  await sleep(4000);
+  const avHeals = (await calls()).events.filter(e => e.ev === 'av-heal');
+  ck('lip sync backstop: once per pair (then it waits AV.gapMs)', avHeals.length >= 1 && avHeals.length <= want, avHeals.map(e => e.user + ': ' + e.detail));
   // a reload mid-call rejoins by itself (no click: the page has no user activation), camera kept
   await B.reload();
   await B.waitForFunction(() => window.__wpCall && __wpCall.snapshot().inCall, null, { timeout: 20000 }).catch(() => {});
@@ -288,6 +325,18 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     let sh = [];
     for (let i = 0; i < 20; i++) { await sleep(300); sh = await shutters(); if (sh.length === want && sh.every(s => s.shown)) break; }
     ck('photos: everyone on -> a shutter on every camera', sh.length === want && sh.every(s => s.shown), sh);
+    // ...and every camera is held at 1080p (a photo of a 1080p camera is then a frame already there)
+    // while every link still gets its own tier
+    const camH = p => p.evaluate(() => { const t = __wpCall._debug.S.local.getVideoTracks()[0]; return { capH: __wpCall.snapshot().capH, camH: t.getSettings().height }; });
+    let held = [];
+    for (let i = 0; i < 20; i++) { await sleep(500); held = await Promise.all([A, B].map(camH)); if (held.every(h => h.capH === 1080 && h.camH === 1080)) break; }
+    ck('photos on: the cameras are held at 1080p', held.every(h => h.capH === 1080 && h.camH === 1080), held);
+    // what goes out on each link: its tier re-applied for the bigger camera, at most 720 lines
+    const sent = p => p.evaluate(() => Promise.all(Object.values(__wpCall._debug.peers()).map(pr => pr.pc.getStats().then(r => {
+      const l = []; r.forEach(x => l.push(x)); return { tier: pr.applied.v, outH: window.__WP_CALL_TEST__.collectStats(l).outH }; }))));
+    let out = [];
+    for (let i = 0; i < 20; i++) { await sleep(500); out = await Promise.all([A, B].map(sent)); if (out.every(x => x.every(o => o.tier >= 0 && o.tier <= 3 && o.outH > 0 && o.outH <= 720))) break; }
+    ck('photos on: every link still gets its own tier, at most 720p (nobody shows a camera big)', out.every(x => x.every(o => o.tier >= 0 && o.tier <= 3 && o.outH > 0 && o.outH <= 720)), out);
     const shoot = async (name) => {
       const btn = await A.$(`.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`);
       const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), btn.click()]);
@@ -310,13 +359,16 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     }
     let pev = [];
     for (let i = 0; i < 10; i++) { await sleep(500); pev = (await calls()).events.filter(e => e.ev === 'photo'); if (pev.some(e => e.user === 'Bob' && /^of-me/.test(e.detail))) break; }
-    ck('photos: telemetry has the photo, both sides, no image data', pev.some(e => e.user === 'Alice' && /^taken \d+x\d+$/.test(e.detail)) &&
-       pev.some(e => e.user === 'Bob' && /^of-me/.test(e.detail)) && pev.every(e => (e.detail || '').length < 60), pev.map(e => e.user + ':' + e.detail));
+    ck('photos: telemetry has the photo and how long it took, both sides, no image data', pev.some(e => e.user === 'Alice' && /^taken \d+x\d+ \d+ms$/.test(e.detail)) &&
+       pev.some(e => e.user === 'Bob' && /^of-me \d+x\d+ \d+ms$/.test(e.detail)) && pev.every(e => (e.detail || '').length < 60), pev.map(e => e.user + ':' + e.detail));
+    ck('photos: none came out dark (the subject waits for a lit, settled frame)', !pev.some(e => / dark$/.test(e.detail || '')), pev.map(e => e.user + ':' + e.detail));
     await B.evaluate(() => __wpCall.setPhotos(false));
     for (let i = 0; i < 20; i++) { await sleep(300); sh = await shutters(); if (sh.every(s => !s.shown)) break; }
     ck('photos: one person off -> nobody\'s shutter', sh.every(s => !s.shown), sh);
     const forced = await A.evaluate(() => { const id = Object.keys(__wpCall.snapshot().peers)[0]; return __wpCall.takePhoto(id).then(() => 'taken', e => e.reason); });
     ck('photos: and a forced request is refused', forced === 'not-everyone', forced);
+    for (let i = 0; i < 45; i++) { await sleep(1000); held = await Promise.all([A, B].map(camH)); if (held.every(h => h.capH === 720 && h.camH === 720)) break; }
+    ck('photos off: the cameras go back to 720p after the hold', held.every(h => h.capH === 720 && h.camH === 720), held);
   }
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
   if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });

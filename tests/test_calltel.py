@@ -288,6 +288,18 @@ def test_pure_call_and_photo_fields_pass_the_sanitizer():
     assert e == {"ev": "photo", "detail": "taken 1920x1080"}
 
 
+def test_lip_sync_skew_is_signed_and_its_heal_is_an_event():
+    # 2026-10-12: avSkewMs is the one signed stat (+ = voice ahead of the picture)
+    s = calltel.sanitize_stats({"peer": "bob", "avSkewMs": -412})
+    assert s["avSkewMs"] == -412
+    assert calltel.sanitize_stats({"peer": "bob", "avSkewMs": 87.6})["avSkewMs"] == 87.6
+    for bad in (60001, -60001, True, "x", float("nan"), 10 ** 400):
+        assert "avSkewMs" not in calltel.sanitize_stats({"peer": "bob", "avSkewMs": bad})
+    # every other number stays non-negative
+    assert "rttMs" not in calltel.sanitize_stats({"peer": "bob", "rttMs": -5})
+    assert calltel.sanitize_event({"ev": "av-heal", "detail": "skew -912 ms"}) == {"ev": "av-heal", "detail": "skew -912 ms"}
+
+
 def test_absurd_numbers_in_stats_are_dropped_not_raised():
     clean = calltel.sanitize_stats({"peer": "Bob", "rttMs": 10 ** 400, "inKbps": 300})
     assert clean == {"peer": "Bob", "inKbps": 300}

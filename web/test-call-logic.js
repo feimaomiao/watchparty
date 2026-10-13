@@ -192,6 +192,59 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
   const reset = Object.assign({}, c1, { inV: 300000, inA: 75000, outV: 0, outA: 0, recv: 10, lost: 0 });
   eq('delta: rebuilt pair counts from zero', c.statsDelta(c1, reset, 30000), { inKbps: 100, outKbps: 0, inAudioKbps: 20, outAudioKbps: 0, lossPct: 0 });
   eq('delta: first report without a previous sample', c.statsDelta(null, c1, 30000).inKbps, 320);
+  eq('lip sync: no playout estimates -> no skew', [c1.avSkewMs, c1.vFrames], [null, null]);
+  // voice playing sender time ...200.4, picture ...080.1: the voice is 120 ms ahead
+  const synced = list.map(s => s.id === 'iv' ? Object.assign({}, s, { framesDecoded: 4500, estimatedPlayoutTimestamp: 4000862466080.1 })
+                       : s.id === 'ia' ? Object.assign({}, s, { estimatedPlayoutTimestamp: 4000862466200.4 }) : s);
+  eq('lip sync: skew = audio - video playout (+ = voice ahead)', [c.collectStats(synced).avSkewMs, c.collectStats(synced).vFrames], [120, 4500]);
+  // Chrome leaves estimatedPlayoutTimestamp out for a pair it doesn't sync (no shared stream)
+  const half = synced.map(s => s.id === 'iv' ? Object.assign({}, s, { estimatedPlayoutTimestamp: undefined }) : s);
+  eq('lip sync: one side without an estimate -> no skew', c.collectStats(half).avSkewMs, null);
+}
+
+// ---- call photos: the camera is held at 1080p while they're on for everyone ----
+{
+  const on = [{ photos: true }, { photos: true }], one = [{ photos: true }, { photos: false }];
+  eq('hold: photos on for everyone -> held', c.holdForPhotos(true, on, 0), true);
+  eq('hold: my own setting off -> not held', c.holdForPhotos(false, on, 0), false);
+  eq('hold: someone else off -> not held', c.holdForPhotos(true, one, 0), false);
+  eq('hold: alone -> not held', c.holdForPhotos(true, [{ photos: true }], 0), false);
+  eq('hold: my movie under pressure -> not held (the photo raises the camera instead)', [1, 2, 3].map(p => c.holdForPhotos(true, on, p)), [false, false, false]);
+  // the hold is captureTarget's "any full" input: 1080p while held, 720p CAPTURE_HOLD_MS after
+  eq('hold: as a capture reason', [c.captureTarget(c.holdForPhotos(true, on, 0), null, 1000).h, c.captureTarget(false, 1000, 1000 + 29000).h, c.captureTarget(false, 1000, 1000 + 31000).h], [1080, 1080, 720]);
+}
+
+// ---- call photos: which frame is taken (2026-10-12: all-black photos) ----
+{
+  // frames every 100 ms: [sized, luma] -> the index taken
+  const pickAt = frames => { let st = null; for (let i = 0; i < frames.length; i++) { const r = c.stillPick(st, frames[i][0], frames[i][1], i * 100); st = r.st; if (r.take) return i; } return -1; };
+  eq('still: a restarted camera: black, then dark while exposure settles -> the first settled frame',
+     pickAt([[false, 90], [true, 0], [true, 0], [true, 9], [true, 30], [true, 60], [true, 78], [true, 84], [true, 86]]), 7);
+  eq('still: a camera already at its size and lit -> the second frame (brightness confirmed)', pickAt([[true, 100], [true, 101]]), 1);
+  eq('still: never steady -> taken STILL.settleMs after the size arrived',
+     pickAt(Array.from({ length: 40 }, (_, i) => [i >= 2, i % 2 ? 40 : 90])), 2 + c.STILL.settleMs / 100);
+  eq('still: black for good (lens covered) -> whatever comes at STILL.maxMs', pickAt(Array.from({ length: 60 }, () => [true, 0])), c.STILL.maxMs / 100);
+  eq('still: never reaches the wanted size -> taken at STILL.maxMs', pickAt(Array.from({ length: 60 }, () => [false, 100])), c.STILL.maxMs / 100);
+  eq('still: brightness unreadable -> the first frame of the size', pickAt([[false, null], [true, null]]), 1);
+}
+
+// ---- lip sync backstop ----
+{
+  const run = (samples, st, t0) => { let s = st || null, t = t0 || 0, heals = [];
+    samples.forEach(([skew, moving]) => { s = c.avWatch(s, skew, moving, t); if (s.heal) heals.push(t); t += 1000; }); return { s, heals }; };
+  const bad = n => Array.from({ length: n }, () => [-900, true]);
+  eq('av: in sync never heals', run(Array.from({ length: 100 }, () => [60, true])).heals, []);
+  eq('av: AV.n bad samples in a row heal once', run(bad(c.AV.n)).heals, [(c.AV.n - 1) * 1000]);
+  eq('av: one short of AV.n does not', run(bad(c.AV.n - 1)).heals, []);
+  eq('av: a good sample restarts the count', run(bad(c.AV.n - 1).concat([[100, true]], bad(c.AV.n - 1))).heals, []);
+  eq('av: a still picture (camera off / frozen) restarts the count', run(bad(10).concat([[-900, false]], bad(c.AV.n - 1))).heals, []);
+  eq('av: no estimate restarts the count', run(bad(10).concat([[null, true]], bad(c.AV.n - 1))).heals, []);
+  eq('av: the threshold is strict', run(Array.from({ length: c.AV.n }, () => [c.AV.badMs, true])).heals, []);
+  // still off after the rebuild: the next heal waits out AV.gapMs
+  const r1 = run(bad(c.AV.n * 3));
+  eq('av: at most one heal per AV.gapMs', r1.heals.length, 1);
+  const r2 = run(bad(c.AV.n), r1.s, r1.heals[0] + c.AV.gapMs);
+  eq('av: a heal again once AV.gapMs has passed', r2.heals.length, 1);
 }
 
 // ---- receive resolution from the displayed size (by what each tier really delivers) ----
