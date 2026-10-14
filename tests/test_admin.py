@@ -386,17 +386,17 @@ def test_admin_party_copies_checkbox_set_keep_clear():
             post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
             pub = lambda: loop.run_in_executor(None, lambda: _get(base + "/config.json"))
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'id="partyCopies"' in page and "checked" not in page.split('id="partyCopies"')[1][:20]
+            assert 'id="partyCopies"' in page and "checked" in page.split('id="partyCopies"')[1].split(">", 1)[0]   # on by default
             assert "partyCopies:" in page                                 # the Save handler submits it
-            assert json.loads((await pub())[1])["partyCopies"] is False
-            assert (await post({"partyCopies": True}))[0] == 200
-            assert app["config"]["partyCopies"] is True and json.load(open(p))["partyCopies"] is True
             assert json.loads((await pub())[1])["partyCopies"] is True     # what local-copy.js reads
-            # a form from before the switch existed keeps it on
-            assert (await post({"instanceName": "Friday"}))[0] == 200
-            assert app["config"]["partyCopies"] is True
             assert (await post({"partyCopies": False}))[0] == 200
+            assert app["config"]["partyCopies"] is False and json.load(open(p))["partyCopies"] is False
             assert json.loads((await pub())[1])["partyCopies"] is False
+            # a form from before the switch existed keeps it off
+            assert (await post({"instanceName": "Friday"}))[0] == 200
+            assert app["config"]["partyCopies"] is False
+            assert (await post({"partyCopies": True}))[0] == 200
+            assert json.loads((await pub())[1])["partyCopies"] is True
             await runner.cleanup()
     asyncio.run(scenario())
 

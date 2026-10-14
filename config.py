@@ -9,7 +9,7 @@ DEFAULTS = {
     "emoteRev": 0,
     "callMaxMembers": None,        # voice/video call participant limit; None = no limit
     "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
-    "partyCopies": False,          # viewers may play a party from a copy downloaded ahead (local-copy.js)
+    "partyCopies": True,           # viewers may play a party from a copy downloaded ahead (local-copy.js)
 }
 
 

@@ -32,7 +32,7 @@ def test_public_subset():
     pub = c.public_subset(cfg)
     assert pub == {"instanceName": "X",
                    "sevenTv": {"enabled": True, "setIds": ["global"]},
-                   "emoteRev": 0, "callMaxMembers": None, "partyCopies": False}
+                   "emoteRev": 0, "callMaxMembers": None, "partyCopies": True}
     assert "reactionSet" not in pub  # reactions arrive via the joined frame
 
 def test_load_missing_returns_defaults_and_save_roundtrip():
@@ -150,13 +150,15 @@ def test_callmax_survives_save_load_roundtrip():
         assert c.load_config(p)["callMaxMembers"] == 5
 
 
-# ---- partyCopies (viewers may play a party from a copy downloaded ahead; off by default) ----
+# ---- partyCopies (viewers may play a party from a copy downloaded ahead; on by default) ----
 
-def test_party_copies_default_off_validated_and_public():
-    assert c.validate_config({})[0]["partyCopies"] is False
-    cfg, err = c.validate_config({"partyCopies": True})
-    assert err is None and cfg["partyCopies"] is True
-    assert c.public_subset(cfg)["partyCopies"] is True
+def test_party_copies_default_on_validated_and_public():
+    # on by default (2026-10-13): a config.json from before the switch existed gets it too
+    assert c.validate_config({})[0]["partyCopies"] is True
+    assert c.validate_config({"instanceName": "Old"})[0]["partyCopies"] is True
+    cfg, err = c.validate_config({"partyCopies": False})
+    assert err is None and cfg["partyCopies"] is False
+    assert c.public_subset(cfg)["partyCopies"] is False
     for bad in ("yes", 1, None):
         cfg, err = c.validate_config({"partyCopies": bad})
         assert cfg is None and "partyCopies" in err, bad

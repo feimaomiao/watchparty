@@ -2001,7 +2001,7 @@ async def admin_post(request):
     if isinstance(data, dict) and "callSfu" not in data:          # same for the routing switch
         data["callSfu"] = request.app["config"].get("callSfu", False)
     if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
-        data["partyCopies"] = request.app["config"].get("partyCopies", False)
+        data["partyCopies"] = request.app["config"].get("partyCopies", True)
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)

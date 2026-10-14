@@ -24,7 +24,7 @@
  * part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
  * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
- * (wp_lc_play). Off unless the server's config.json says partyCopies. Spike + measurements:
+ * (wp_lc_play). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
  * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
 (function () {
   'use strict';

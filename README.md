@@ -230,7 +230,7 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 
 ## Party copies (download ahead, play your own copy)
 
-Off by default: tick **Party copies** in `/admin`. Then every movie and episode page gets a
+On by default (untick **Party copies** in `/admin` to turn it off). Every movie and episode page gets a
 **Party copy** button next to Play (an outlined pill with the "offline" icon — deliberately unlike
 Jellyfin's own ⋯ → Download, which saves the original file to the Downloads folder for other players
 and is never used by Jellyfin's player). A viewer downloads the movie before the party; during the party their
