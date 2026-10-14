@@ -16,18 +16,22 @@ const a=async()=>WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1
    - the frame's level against the noise floor of RNNoise's own output: a frame `loud` (15 dB)
      above it. That catches those consonants as far as RNNoise lets them through at all.
    It stays open while p >= keep or the level is `warm` (9 dB) above the floor, and for `hold`
-   frames after. The output is read 1664 samples behind the input instead of upstream's 640
-   (+21 ms; a multiple of the 128-sample block, and frames are processed up to 128 samples after
-   they complete), so when a frame opens the gate the `pre` frames before it are still unread
-   and open too: the rise into a word gets through. The gain moves per sample (attack/release
-   time constants) between 1 and `floor` (-30 dB), never to silence. The noise floor falls fast
-   to a quieter frame (fall) and rises slowly (rise, +6 dB/s), so speech can't drag it up but a
-   louder room gets learned in a few seconds; digital silence (a muted mic) doesn't move it.
+   frames after. The output is read 512 samples further behind the input per `pre` frame than
+   upstream's 640 (a multiple of the 128-sample block, and frames are processed up to 128 samples
+   after they complete), so when a frame opens the gate the `pre` frames before it are still
+   unread and open too: the rise into a word gets through. pre 1 = +10.7 ms; 2 cost twice that
+   for nothing voicegate_check could hear, 0 cut 25% of the first 10 ms of "Check" (2026-10-13:
+   every ms here is a ms the voice trails the picture, which the browser can't lip-sync away).
+   The gain moves per sample (attack/release time constants) between 1 and `floor` (-30 dB),
+   never to silence. The noise floor falls fast to a quieter frame (fall) and rises slowly (rise,
+   +6 dB/s), so speech can't drag it up but a louder room gets learned in a few seconds; digital
+   silence (a muted mic) doesn't move it.
    processorOptions.gate: true (these defaults) or an object overriding some; absent = upstream. */
-const wpGateDefaults = { open: 0.6, keep: 0.3, loudDb: 15, warmDb: 9, hold: 25, pre: 2, floor: 0.0316,
+const wpGateDefaults = { open: 0.6, keep: 0.3, loudDb: 15, warmDb: 9, hold: 25, pre: 1, floor: 0.0316,
                          attackMs: 2, releaseMs: 80, fall: 0.2, riseDbPerS: 6 };
 const wpGate = (opts) => {
   const c = Object.assign({}, wpGateDefaults, typeof opts === 'object' && opts ? opts : {});
+  const pre = Math.max(0, Math.min(2, c.pre | 0));      // the 4-frame ring holds at most 2 unread
   const attack = 1 - Math.exp(-1 / (c.attackMs * 48)), release = 1 - Math.exp(-1 / (c.releaseMs * 48));
   const loud = Math.pow(10, c.loudDb / 20), warm = Math.pow(10, c.warmDb / 20), rise = Math.pow(10, c.riseDbPerS / 2000);
   const target = new Float32Array(4).fill(c.floor);     // per frame slot of the 1920-sample ring
@@ -41,8 +45,10 @@ const wpGate = (opts) => {
       else if (hold > 0) hold--;
       else open = false;
       target[slot] = open ? 1 : c.floor;
-      if (start) for (let k = 1; k <= c.pre; k++) target[(slot + 4 - k) % 4] = 1;
+      if (start) for (let k = 1; k <= pre; k++) target[(slot + 4 - k) % 4] = 1;
     },
+    // how far behind the write position the output is read, in samples
+    lag: 640 + 512 * pre,
     // 128 samples from ring position s (a multiple of 128, so never past the ring's end) into out
     out: (ring, s, out) => {
       for (let j = 0; j < 128; j++) {
@@ -53,5 +59,5 @@ const wpGate = (opts) => {
     }
   };
 };
-const u=e=>{for(let[t,n]of e.entries())e[t]=n*32767},d=e=>{for(let[t,n]of e.entries())e[t]=n/32767},f=(e,G)=>{let t=e.createDenoiseState(),n=e=>{u(e);let v=t.processFrame(e);return d(e),v},r=1920,i=new Float32Array(r),a=0,o=960;G=G?wpGate(G):null;return{process:(e,t)=>{if(i.set(e,a),a=(a+128)%r,a===128||a===512||a===1024||a===1536){o=(o+480)%r;let e=i.subarray(o,o+480),v=n(e);if(G){let q=0;for(let j=0;j<480;j++)q+=e[j]*e[j];G.frame(o/480,v,Math.sqrt(q/480))}}if(G){G.out(i,(a+256)%r,t);return}let s=(a+1280)%r;t.set(i.subarray(s,s+128))},destroy:()=>{t.destroy()}}},p=(e,{bufferSize:t,maxChannels:n,gate:g})=>{if(e.frameSize!==480)throw Error(`rnnoise frameSize must be 480. (was ${e.frameSize})`);if(t!==128)throw Error(`bufferSize must be 128. (was ${t}).`);let r=Array.from({length:n},()=>f(e,g));return{process:(e,t)=>{let i=Math.min(e.length,n);for(let n=0;n<i;n++)r[n].process(e[n],t[n])},destroy:()=>{for(let e of r)e.destroy()}}};var m=class extends AudioWorkletProcessor{constructor(e){super(),this.destroyed=!1,this.port.addEventListener(`message`,e=>{e.data===`destroy`&&this.destroy()}),(async()=>{let t=await s.loadBinary(e.processorOptions.wasmBinary);this.processor=p(t,{bufferSize:128,maxChannels:e.processorOptions.maxChannels,gate:e.processorOptions.gate}),this.port.postMessage(`ready`),this.destroyed&&this.destroy()})()}process(e,t,n){return!this.destroyed&&(e.length===0||!e[0]||e[0]?.length===0||!this.processor||this.processor.process(e[0],t[0]),!0)}destroy(){this.destroyed=!0,this.processor?.destroy(),this.processor=void 0}};registerProcessor(`@sapphi-red/web-noise-suppressor/rnnoise`,m);
+const u=e=>{for(let[t,n]of e.entries())e[t]=n*32767},d=e=>{for(let[t,n]of e.entries())e[t]=n/32767},f=(e,G)=>{let t=e.createDenoiseState(),n=e=>{u(e);let v=t.processFrame(e);return d(e),v},r=1920,i=new Float32Array(r),a=0,o=960;G=G?wpGate(G):null;return{process:(e,t)=>{if(i.set(e,a),a=(a+128)%r,a===128||a===512||a===1024||a===1536){o=(o+480)%r;let e=i.subarray(o,o+480),v=n(e);if(G){let q=0;for(let j=0;j<480;j++)q+=e[j]*e[j];G.frame(o/480,v,Math.sqrt(q/480))}}if(G){G.out(i,(a+r-G.lag)%r,t);return}let s=(a+1280)%r;t.set(i.subarray(s,s+128))},destroy:()=>{t.destroy()}}},p=(e,{bufferSize:t,maxChannels:n,gate:g})=>{if(e.frameSize!==480)throw Error(`rnnoise frameSize must be 480. (was ${e.frameSize})`);if(t!==128)throw Error(`bufferSize must be 128. (was ${t}).`);let r=Array.from({length:n},()=>f(e,g));return{process:(e,t)=>{let i=Math.min(e.length,n);for(let n=0;n<i;n++)r[n].process(e[n],t[n])},destroy:()=>{for(let e of r)e.destroy()}}};var m=class extends AudioWorkletProcessor{constructor(e){super(),this.destroyed=!1,this.port.addEventListener(`message`,e=>{e.data===`destroy`&&this.destroy()}),(async()=>{let t=await s.loadBinary(e.processorOptions.wasmBinary);this.processor=p(t,{bufferSize:128,maxChannels:e.processorOptions.maxChannels,gate:e.processorOptions.gate}),this.port.postMessage(`ready`),this.destroyed&&this.destroy()})()}process(e,t,n){return!this.destroyed&&(e.length===0||!e[0]||e[0]?.length===0||!this.processor||this.processor.process(e[0],t[0]),!0)}destroy(){this.destroyed=!0,this.processor?.destroy(),this.processor=void 0}};registerProcessor(`@sapphi-red/web-noise-suppressor/rnnoise`,m);
 //# sourceMappingURL=workletProcessor.js.map

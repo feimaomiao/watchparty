@@ -349,7 +349,7 @@ harness stubs one side):
 
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
-Two more manual checks, for what no harness can fake:
+More manual checks, for what no harness can fake:
 - `node tests/e2e_syncplay/rejoin.js`: the SyncPlay rejoin against the **real** jellyfin-web and
   a real Jellyfin, a throwaway one from `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its
   header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
@@ -358,6 +358,10 @@ Two more manual checks, for what no harness can fake:
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
+- `node tests/e2e_call/lipsync_check.js`: how much later voice isolation makes a person's voice
+  play against their picture, in a real 2-person call (a flash and a spoken "ba" on one clock,
+  voice isolation toggled on and off). The browser can't lip-sync that delay away: it happens
+  before the audio reaches WebRTC. About 2.5 minutes; `LS_WINDOWS=20` for 10.
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and

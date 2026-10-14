@@ -144,9 +144,10 @@ const db = r => 20 * Math.log10(r);
     let ao = w.start - ms(50);
     while (ao < w.end && rms(off, ao, ao + ms(5), lagOff) < floor * Math.pow(10, 10 / 20)) ao += ms(5);
     const first = rms(on, ao - ms(5), ao + ms(30), lagOn) / rms(off, ao - ms(5), ao + ms(30), lagOff);
+    const first10 = rms(on, ao, ao + ms(10), lagOn) / rms(off, ao, ao + ms(10), lagOff);
     const body = rms(on, w.start, w.end, lagOn) / rms(off, w.start, w.end, lagOff);
     const tail = rms(on, w.end - ms(100), w.end, lagOn) / rms(off, w.end - ms(100), w.end, lagOff);
-    rows.push({ text: w.text, audibleAfterMs: Math.round((ao - w.start) / 48), first30ms: +first.toFixed(2),
+    rows.push({ text: w.text, audibleAfterMs: Math.round((ao - w.start) / 48), first10ms: +first10.toFixed(2), first30ms: +first.toFixed(2),
                 whole: +body.toFixed(2), last100ms: +tail.toFixed(2) });
   });
   if (process.env.VG_TABLE) console.table(rows);
@@ -158,7 +159,10 @@ const db = r => 20 * Math.log10(r);
   let fails = 0;
   const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails++; };
   ck('renders are repeatable (the comparison means something)', same);
-  ck('the gate adds at most 25 ms of delay', lagOn - lagOff <= ms(25) && lagOn >= lagOff, { lagOff, lagOn });
+  // the gate reads 512 samples further behind per pre-open frame (default 1: +10.7 ms); every
+  // ms of it is ms the voice trails the picture (lipsync_check.js), so hold it to exactly that
+  const pre = GATE && GATE.pre !== undefined ? GATE.pre : 1;
+  ck(`the gate adds exactly ${(512 * pre / 48).toFixed(1)} ms of delay (pre ${pre})`, Math.abs(lagOn - lagOff - 512 * pre) <= 16, { lagOff, lagOn });
   ck('every gap between phrases drops by >= 20 dB below RNNoise alone', gdb[gdb.length - 1] <= -20, gdb.map(x => +x.toFixed(1)));
   ck('each phrase keeps >= 70% of its first 30 ms (median >= 85%)', rows.every(r => r.first30ms >= 0.7) && med(rows.map(r => r.first30ms)) >= 0.85, rows.map(r => r.first30ms));
   ck('each phrase keeps >= 90% of its level overall', rows.every(r => r.whole >= 0.9), rows.map(r => r.whole));
