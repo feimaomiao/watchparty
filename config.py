@@ -9,6 +9,7 @@ DEFAULTS = {
     "emoteRev": 0,
     "callMaxMembers": None,        # voice/video call participant limit; None = no limit
     "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
+    "partyCopies": False,          # viewers may play a party from a copy downloaded ahead (local-copy.js)
 }
 
 
@@ -83,6 +84,8 @@ def validate_config(data):
         return None, "callMaxMembers must be empty or an integer 2-20"
     if not isinstance(cfg["callSfu"], bool):
         return None, "callSfu must be true or false"
+    if not isinstance(cfg["partyCopies"], bool):
+        return None, "partyCopies must be true or false"
     return cfg, None
 
 
@@ -92,7 +95,8 @@ def public_subset(cfg):
             "sevenTv": {"enabled": cfg["sevenTv"]["enabled"],
                         "setIds": list(cfg["sevenTv"]["setIds"])},
             "emoteRev": cfg["emoteRev"],
-            "callMaxMembers": cfg["callMaxMembers"]}
+            "callMaxMembers": cfg["callMaxMembers"],
+            "partyCopies": cfg["partyCopies"]}
 
 
 def load_config(path):

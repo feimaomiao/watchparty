@@ -374,6 +374,33 @@ def test_admin_post_call_limit_set_clear_reject_keep():
     asyncio.run(scenario())
 
 
+# ---- party copies switch (partyCopies) ----
+
+def test_admin_party_copies_checkbox_set_keep_clear():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
+            pub = lambda: loop.run_in_executor(None, lambda: _get(base + "/config.json"))
+            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
+            assert 'id="partyCopies"' in page and "checked" not in page.split('id="partyCopies"')[1][:20]
+            assert "partyCopies:" in page                                 # the Save handler submits it
+            assert json.loads((await pub())[1])["partyCopies"] is False
+            assert (await post({"partyCopies": True}))[0] == 200
+            assert app["config"]["partyCopies"] is True and json.load(open(p))["partyCopies"] is True
+            assert json.loads((await pub())[1])["partyCopies"] is True     # what local-copy.js reads
+            # a form from before the switch existed keeps it on
+            assert (await post({"instanceName": "Friday"}))[0] == 200
+            assert app["config"]["partyCopies"] is True
+            assert (await post({"partyCopies": False}))[0] == 200
+            assert json.loads((await pub())[1])["partyCopies"] is False
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
     # hmac.compare_digest raises TypeError on non-ASCII str: every attempt was a 500.
     async def scenario():

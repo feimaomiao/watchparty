@@ -228,6 +228,47 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 - Browser only; the native Jellyfin apps run no injected script. Switching SyncPlay group ends
   your call.
 
+## Party copies (download ahead, play your own copy)
+
+Off by default: tick **Party copies** in `/admin`. Then every movie and episode page gets a
+**Party copy** button next to Play (an outlined pill with the "offline" icon — deliberately unlike
+Jellyfin's own ⋯ → Download, which saves the original file to the Downloads folder for other players
+and is never used by Jellyfin's player). A viewer downloads the movie before the party; during the party their
+player reads that copy from disk while SyncPlay keeps them with everyone else. Nothing streams to
+them, so a slow or flaky connection stops mattering once the copy is there.
+
+- **Why it stays in sync:** SyncPlay only sends commands (play, pause, seek, with a position);
+  each player fetches its own video. With a copy, one player reads it from disk instead. The
+  server sees that viewer as *Direct playing*; seeks are instant.
+- **What gets downloaded is Jellyfin's own decision for that browser.** A file the browser plays
+  as is comes down byte for byte (`/Items/{id}/Download`, so the account's *Allow media
+  downloading* permission applies; resumes after a stop). Anything else gets one converted file:
+  the picture copied untouched, the sound converted to AAC stereo (most movies are mkv with
+  AC3/EAC3/DTS/TrueHD, which no browser plays). A conversion runs at ~80x real time on the
+  server and can't resume: stopping it starts over. Dolby Vision with an HDR10 base layer is
+  copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
+  (slower, lower quality; the dialog says so first).
+- **Where copies go** (per browser, in the Party copy dialog): this browser's private storage (no
+  prompts; the dialog shows the free space), or a folder you pick (desktop Chrome/Edge; files you
+  can see, the browser may ask for access again after a restart). Copies are stored as 256 MiB
+  parts, so closing the tab mid-download loses at most one part.
+- **Whether they're used** (per browser): *Play my copy* (default) or *Stream from the server
+  anyway*. A copy whose library file has since changed is marked outdated and not used.
+- Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
+  *Party copies* row (status + *Manage…*).
+- **Server disk while converting:** Jellyfin writes a conversion whole into its transcode cache
+  (ffmpeg runs ahead at ~80x) and serves the download from there, so each conversion in progress
+  holds about the movie's size on the server — a 4K movie is 50–80 GB — until that viewer's
+  download ends. Several guests converting at once add up. Once a download ends (saved, failed or
+  stopped) the overlay stops the encoding, which deletes the server's file (Jellyfin itself would
+  keep it until its daily *Clean Transcode Directory*); a download cut off by a closed tab is
+  cleaned up on that viewer's next visit. Originals (`/Download`) never touch the cache.
+- **Needs the HTTPS address** (e.g. Tailscale Serve): browser storage and folder access only exist
+  on secure pages, so on a plain `http://host:8096` the button simply doesn't appear.
+- Prototype limits: desktop Chrome/Edge; one download at a time; the copy has one audio track
+  (the one the server picked for you); image subtitles (PGS) aren't available from a copy, text
+  subtitles still come from the server.
+
 ## Playback telemetry and the admin dashboard widget
 
 The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
@@ -355,6 +396,11 @@ More manual checks, for what no harness can fake:
   header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
   the group moving on meanwhile, a 90 s stall (bytes stop, nothing closes: Jellyfin keeps the
   member and no rejoin is needed), a reload, and a deliberate leave. About 4 minutes.
+- `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
+  downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
+  stopped and resumed, checked byte for byte), then plays the party from its copies while the
+  other streams: Direct playing on the server, no video fetched, pause/seek both ways, subtitles,
+  next item, a reload, *stream anyway*, delete, and a picked folder. About 2 minutes.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
@@ -389,6 +435,8 @@ watchparty/
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
     dash-live.js                # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
     call.js                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
+    local-copy.js               # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
+    test-localcopy-logic.js     # Node unit tests for local-copy.js (download plan, PlaybackInfo rewrite, part writer)
     test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
     render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)
     render-test-syncplay.html   # browser harness: the party only on a page that itself joined the SyncPlay group
@@ -416,7 +464,7 @@ watchparty/
     helpers.py                  # shared test plumbing
     deploy_smoke.py             # manual post-deploy check against a LIVE server (not run by pytest)
     e2e_call/                   # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
-    e2e_syncplay/               # manual SyncPlay rejoin end-to-end: real jellyfin-web + a throwaway Jellyfin
+    e2e_syncplay/               # manual SyncPlay rejoin + party copies end-to-end: real jellyfin-web + a throwaway Jellyfin
   docs/                         # design notes and plans
   deploy/
     macos/

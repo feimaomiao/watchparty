@@ -1,0 +1,977 @@
+/* Party copies — watch a party from a copy downloaded ahead of time instead of streaming it.
+ * SyncPlay only ever sends commands (play, pause, seek, with a position); every viewer's player
+ * fetches its own video. So a viewer who downloaded the movie can play it from disk and stay in
+ * the group: nothing about the sync changes, only where that one player reads its bytes.
+ *
+ * How the player is pointed at the file: jellyfin-web asks the server how to play an item
+ * (POST /Items/{id}/PlaybackInfo, an XHR from its SDK). When this browser holds a complete copy,
+ * the answer is rewritten into a plain "direct play from this URL" source whose URL is a blob of
+ * the copy. jellyfin-web 10.11 then plays it like any direct-play file (no hls.js, no server
+ * stream; the server's session shows DirectPlay), and group seeks are plain currentTime sets.
+ * The rewritten source must be the "only way to play it" (SupportsDirectStream and
+ * SupportsTranscoding false): otherwise supportsDirectPlay() asks /System/Endpoint whether the
+ * host is reachable and an out-of-network viewer (Tailscale) falls back to streaming.
+ *
+ * What gets downloaded is the server's decision for THIS browser: jellyfin-web's own device
+ * profile (captured from its PlaybackInfo requests) with its HLS video targets swapped for one
+ * progressive mp4. A file the browser plays as is → the original bytes (/Items/{id}/Download,
+ * which honours the account's download permission, and resumes with Range). Anything else
+ * (2026-10-13: 39 of 43 movies, mkv with AC3/EAC3/DTS/TrueHD) → Jellyfin's own one-file
+ * conversion: picture copied, sound to AAC stereo, fragmented mp4, ~80x real time. That can't
+ * resume, so it starts over if interrupted.
+ *
+ * Copies are kept in 256 MiB parts (each committed when full — a closed tab loses at most one
+ * part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
+ * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
+ * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
+ * (wp_lc_play). Off unless the server's config.json says partyCopies. Spike + measurements:
+ * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
+(function () {
+  'use strict';
+
+  var PART = 256 * 1024 * 1024;            // bytes per committed part
+  var FLUSH = 4 * 1024 * 1024;             // write to disk in chunks of this size
+  var PI_RE = /\/Items\/([0-9a-f]{32})\/PlaybackInfo(\?|$)/i;
+  // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged)
+  var VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced)/;
+
+  // ---- pure helpers (node-tested in test-localcopy-logic.js) ----
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // jellyfin-web's device profile, with the HLS video target(s) swapped for ONE progressive mp4
+  // (same codecs), so the server answers "direct play" or gives a single-file conversion URL.
+  // Context must stay Streaming: PlaybackInfo ignores Static transcoding profiles.
+  function downloadProfile(profile) {
+    var p = clone(profile || {}), tps = p.TranscodingProfiles || [], src = null, i;
+    for (i = 0; i < tps.length; i++) if (tps[i].Type === 'Video' && tps[i].Container === 'mp4') { src = tps[i]; break; }
+    for (i = 0; !src && i < tps.length; i++) if (tps[i].Type === 'Video') src = tps[i];
+    src = src || { VideoCodec: 'h264', AudioCodec: 'aac', MaxAudioChannels: '2' };
+    p.TranscodingProfiles = tps.filter(function (t) { return t.Type !== 'Video'; }).concat([{
+      Container: 'mp4', Type: 'Video', Context: 'Streaming', Protocol: 'http',
+      VideoCodec: src.VideoCodec, AudioCodec: src.AudioCodec, MaxAudioChannels: src.MaxAudioChannels || '2'
+    }]);
+    p.MaxStreamingBitrate = p.MaxStaticBitrate = 1e9;    // never shrink the picture for bitrate
+    return p;
+  }
+
+  // A profile for a browser that hasn't played anything yet (nothing captured): what it can
+  // decode, per canPlayType. Keeps HEVC to the ranges a browser shows right.
+  function fallbackProfile(can) {
+    var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
+    var a = 'aac,mp3,opus,flac', dp = [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: v, AudioCodec: a }];
+    if (can.mkv) dp.push({ Container: 'mkv', Type: 'Video', VideoCodec: v, AudioCodec: a });
+    dp.push({ Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
+    return {
+      MaxStreamingBitrate: 1e9, MaxStaticBitrate: 1e9, DirectPlayProfiles: dp,
+      TranscodingProfiles: [{ Container: 'mp4', Type: 'Video', Context: 'Streaming', Protocol: 'hls', VideoCodec: v, AudioCodec: 'aac', MaxAudioChannels: '2' }],
+      ContainerProfiles: [], ResponseProfiles: [],
+      CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [{ Condition: 'EqualsAny', Property: 'VideoRangeType', IsRequired: false,
+        Value: 'SDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG|DOVIWithSDR|DOVIWithEL' }] }],
+      SubtitleProfiles: [{ Format: 'vtt', Method: 'External' }, { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' }]
+    };
+  }
+
+  function query(url) {
+    var out = {}, q = String(url || '').split('?')[1] || '';
+    q.split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('='), k = i < 0 ? kv : kv.slice(0, i), v = i < 0 ? '' : kv.slice(i + 1);
+      try { out[decodeURIComponent(k)] = decodeURIComponent(v); } catch (e) { out[k] = v; }
+    });
+    return out;
+  }
+  // set (or add) query parameters, case-insensitively on the name
+  function setParams(url, params) {
+    var u = String(url || '');
+    Object.keys(params).forEach(function (k) {
+      var re = new RegExp('([?&])' + k + '=[^&]*', 'i'), v = encodeURIComponent(params[k]);
+      u = re.test(u) ? u.replace(re, '$1' + k + '=' + v) : u + (u.indexOf('?') < 0 ? '?' : '&') + k + '=' + v;
+    });
+    return u;
+  }
+  function normContainer(c) {
+    c = String(c || '').toLowerCase();
+    if (/mp4|m4v|mov/.test(c)) return 'mp4';
+    if (/webm/.test(c) && !/mkv|matroska/.test(c)) return 'webm';
+    if (/mkv|matroska/.test(c)) return 'mkv';
+    return c.split(',')[0] || 'mp4';
+  }
+  function mimeOf(container) {
+    return container === 'mkv' ? 'video/x-matroska' : container === 'webm' ? 'video/webm' : 'video/mp4';
+  }
+  function streamsOf(ms, type) { return (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
+
+  // What to download, from the server's answer to a downloadProfile() PlaybackInfo.
+  // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
+  //  estimate (bytes or null), container, audio {index, codec, channels} (the one track the copy
+  //  plays), reencode (picture re-encoded), reasons, msId, sourceSize, why}
+  function planDownload(itemId, ms, opt) {
+    opt = opt || {};
+    if (!ms) return { how: 'refuse', why: 'nosource' };
+    var audios = streamsOf(ms, 'Audio'), video = streamsOf(ms, 'Video')[0] || null, a;
+    var secs = (opt.runTicks || ms.RunTimeTicks || 0) / 1e7;
+    if (ms.SupportsDirectPlay) {
+      // a file plays its default-flagged track (else the first), whatever the account prefers
+      a = audios.filter(function (s) { return s.IsDefault; })[0] || audios[0] || null;
+      return { how: 'original', url: '/Items/' + itemId + '/Download', expected: ms.Size || null, estimate: ms.Size || null,
+               container: normContainer(ms.Container), audio: a ? { index: a.Index, codec: a.Codec, channels: a.Channels || 2 } : null,
+               reencode: false, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
+    }
+    if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
+      return { how: 'refuse', why: 'noconvert', msId: ms.Id };
+    }
+    var q = query(ms.TranscodingUrl);
+    var reasons = String(q.TranscodeReasons || '').split(',').filter(Boolean);
+    // DV with an HDR10/SDR/HLG base layer is copied with the DV part dropped (measured: Sample Film!,
+    // DOVIWithHDR10 → HEVC Main 10 PQ, -codec:v copy); only a range with no fallback re-encodes
+    var fallback = /^DOVIWith/.test(video && video.VideoRangeType || '');
+    var reencode = reasons.some(function (r) { return VIDEO_REASON.test(r) && !(r === 'VideoRangeTypeNotSupported' && fallback); });
+    var audioConv = reasons.some(function (r) { return /^Audio/.test(r); });
+    var ai = q.AudioStreamIndex != null && q.AudioStreamIndex !== '' ? +q.AudioStreamIndex : ms.DefaultAudioStreamIndex;
+    a = audios.filter(function (s) { return s.Index === ai; })[0] || audios[0] || null;
+    var maxCh = +(q.TranscodingMaxAudioChannels || q.MaxAudioChannels || 2);
+    var audio = a ? { index: a.Index, codec: audioConv ? String(q.AudioCodec || 'aac').split(',')[0] : a.Codec,
+                      channels: audioConv ? Math.min(a.Channels || 2, maxCh) : (a.Channels || 2) } : null;
+    var abps = audioConv ? 128000 * (audio ? audio.channels : 2) : (a && a.BitRate) || 256000;
+    // the video stream's own bitrate, unless the file's minus its audio is lower (an mkv without
+    // per-stream tags reports the whole file's bitrate on the video stream)
+    var rest = (ms.Bitrate || 0) - audios.reduce(function (n, s) { return n + (s.BitRate || 0); }, 0);
+    var vbps = Math.min((video && video.BitRate) || Infinity, rest > 0 ? rest : Infinity);
+    if (!isFinite(vbps)) vbps = 0;
+    var estimate = reencode || !vbps || !secs ? null : Math.round((vbps + abps) / 8 * secs);
+    var dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
+    var url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
+    return { how: 'convert', url: url, expected: null, estimate: estimate, container: 'mp4', audio: audio,
+             reencode: reencode, reasons: reasons, msId: ms.Id, sourceSize: ms.Size || null, dl: dl };
+  }
+
+  // jellyfin-web's PlaybackInfo answer → "direct play this blob URL" for the copied source.
+  // stale: the library file changed since the copy was made (positions may no longer match).
+  function rewritePlaybackInfo(pi, rec, url) {
+    var used = false, stale = false;
+    (pi && pi.MediaSources || []).forEach(function (ms) {
+      if (ms.Id !== rec.msId) return;
+      if (rec.sourceSize && ms.Size && ms.Size !== rec.sourceSize) { stale = true; return; }
+      ms.Path = url;
+      ms.Protocol = 'Http';
+      ms.IsRemote = false;
+      ms.Container = rec.container;
+      ms.Size = rec.bytes;
+      ms.SupportsDirectPlay = true;
+      ms.SupportsDirectStream = false;      // the "only way to play it": no reachability probe
+      ms.SupportsTranscoding = false;
+      ms.RequiredHttpHeaders = {};
+      delete ms.TranscodingUrl; delete ms.TranscodingSubProtocol; delete ms.TranscodingContainer;
+      if (rec.audio) {
+        // The copy has one audio track: offer only it (picking another would only reload the
+        // copy). The others are retyped, not removed — jellyfin-web looks streams up by ARRAY
+        // POSITION (htmlVideoPlayer: MediaStreams[DefaultSubtitleStreamIndex]), so a removed
+        // track shifts the subtitles and a server-chosen subtitle silently never shows.
+        ms.MediaStreams = (ms.MediaStreams || []).map(function (s) {
+          if (s.Type !== 'Audio') return s;
+          var c = clone(s);
+          if (s.Index === rec.audio.index) { c.Codec = rec.audio.codec; c.Channels = rec.audio.channels; }
+          else c.Type = 'Data';
+          return c;
+        });
+        ms.DefaultAudioStreamIndex = rec.audio.index;
+      }
+      used = true;
+    });
+    return { json: pi, used: used, stale: stale };
+  }
+
+  function pad3(n) { return ('00' + n).slice(-3); }
+  function partName(i) { return 'part-' + pad3(i) + '.bin'; }
+  // the copy's folder name: readable in a folder store, unique by the item id
+  function dirName(item) {
+    var n = item.Type === 'Episode' && item.SeriesName
+      ? item.SeriesName + ' - S' + ('0' + (item.ParentIndexNumber || 0)).slice(-2) + 'E' + ('0' + (item.IndexNumber || 0)).slice(-2) + ' - ' + (item.Name || '')
+      : (item.Name || 'Item') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
+    n = n.replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 110);
+    return (n || 'Item') + ' [' + String(item.Id).slice(0, 8) + ']';
+  }
+  function fmtBytes(n) {
+    if (n == null || isNaN(n)) return '?';
+    if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
+    if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
+    return Math.max(0, Math.round(n / 1e3)) + ' KB';
+  }
+  function fmtEta(s) {
+    if (!(s > 0) || !isFinite(s)) return '';
+    if (s < 90) return Math.round(s) + ' s';
+    if (s < 5400) return Math.round(s / 60) + ' min';
+    return (s / 3600).toFixed(1) + ' h';
+  }
+  // the record's state for the UI: none | partial | done | stale
+  function recState(rec) {
+    if (!rec) return 'none';
+    if (rec.stale) return 'stale';
+    return rec.complete ? 'done' : 'partial';
+  }
+  // the plan in a sentence
+  function planText(plan) {
+    if (!plan) return '';
+    if (plan.how === 'refuse') return 'Jellyfin has no single-file version of this for this browser.';
+    if (plan.how === 'original') return 'The original file — this browser plays it as is.';
+    if (plan.reencode) return 'This browser can\'t play the picture as is, so the server re-encodes it: slower, lower quality, size unknown.';
+    var a = plan.audio && plan.reasons.some(function (r) { return /^Audio/.test(r); });
+    return a ? 'The picture as is; the sound converted to ' + String(plan.audio.codec).toUpperCase() + ' ' +
+               (plan.audio.channels > 2 ? plan.audio.channels + 'ch' : 'stereo') + ' so this browser can play it.'
+             : 'Repackaged as one MP4 file; picture and sound as is.';
+  }
+
+  // Writes a byte stream into committed parts: each full part is closed (committed) and recorded
+  // in rec.parts / rec.bytes before onCommit runs. dir is a FileSystemDirectoryHandle (or a fake).
+  function PartSink(dir, rec, onCommit, partSize) {
+    this.dir = dir; this.rec = rec; this.onCommit = onCommit; this.part = partSize || PART;
+    this.buf = []; this.bufLen = 0; this.partLen = 0; this.w = null;
+  }
+  PartSink.prototype.bytes = function () { return this.rec.bytes + this.partLen + this.bufLen; };
+  PartSink.prototype.writer = function () {
+    var self = this;
+    if (self.w) return Promise.resolve(self.w);
+    return self.dir.getFileHandle(partName(self.rec.parts.length), { create: true })
+      .then(function (h) { return h.createWritable(); }).then(function (w) { self.w = w; return w; });
+  };
+  PartSink.prototype.flush = function () {
+    var self = this;
+    if (!self.bufLen) return Promise.resolve();
+    var blob = new Blob(self.buf), n = self.bufLen;
+    self.buf = []; self.bufLen = 0;
+    return self.writer().then(function (w) { return w.write(blob); }).then(function () { self.partLen += n; });
+  };
+  PartSink.prototype.commit = function () {
+    var self = this;
+    return self.flush().then(function () {
+      if (!self.w) return null;
+      return self.w.close().then(function () {
+        self.rec.parts.push(self.partLen); self.rec.bytes += self.partLen;
+        self.w = null; self.partLen = 0;
+        return self.onCommit();
+      });
+    });
+  };
+  PartSink.prototype.push = function (chunk) {
+    var self = this, room = self.part - self.partLen - self.bufLen;
+    if (chunk.length < room) {
+      self.buf.push(chunk); self.bufLen += chunk.length;
+      return self.bufLen >= FLUSH ? self.flush() : Promise.resolve();
+    }
+    self.buf.push(chunk.subarray(0, room)); self.bufLen += room;
+    return self.commit().then(function () { return chunk.length > room ? self.push(chunk.subarray(room)) : null; });
+  };
+  PartSink.prototype.end = function () { return this.partLen || this.bufLen ? this.commit() : Promise.resolve(); };
+  PartSink.prototype.abort = function () {
+    var w = this.w; this.w = null; this.buf = []; this.bufLen = 0; this.partLen = 0;
+    return w ? w.abort().catch(function () {}) : Promise.resolve();
+  };
+
+  // The details-page button. Deliberately unlike jellyfin-web's own Download (⋯ menu,
+  // file_download icon, saves the original to the Downloads folder): the "offline" icon family and
+  // a "Party copy" label, so nobody looks for the copy in Downloads.
+  // state: none | downloading | partial | done | stale; pct only while downloading (or null)
+  function buttonLook(state, pct) {
+    var not = ' Kept in this browser (or your copies folder), not in Downloads — that is Jellyfin\'s ⋯ → Download.';
+    if (state === 'downloading') return { icon: 'downloading', label: 'Party copy' + (pct != null ? ' ' + pct + '%' : ' …'),
+      title: 'Party copy: downloading — click to see progress or stop it.' };
+    if (state === 'done') return { icon: 'offline_pin', label: 'Party copy ✓',
+      title: 'Party copy saved: playing this, alone or in a watch party, uses your copy — nothing streams.' + not };
+    if (state === 'partial') return { icon: 'download_for_offline', label: 'Party copy · stopped',
+      title: 'Party copy stopped part-way — click to resume or delete it.' };
+    if (state === 'stale') return { icon: 'sync_problem', label: 'Party copy · outdated',
+      title: 'Party copy outdated: the library file changed, so it isn\'t used — click to download it again.' };
+    return { icon: 'download_for_offline', label: 'Party copy',
+      title: 'Party copy: download this ahead and play your own copy in watch parties, in sync, with nothing streaming.' + not };
+  }
+
+  var helpers = { downloadProfile: downloadProfile, fallbackProfile: fallbackProfile, query: query, setParams: setParams,
+                  normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
+                  partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
+                  buttonLook: buttonLook, PartSink: PartSink, PART: PART };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
+  if (typeof window === 'undefined') return;   // node import stops here
+  if (window.__wpLcStarted) return;
+  window.__wpLcStarted = true;
+
+  // ---- browser half ----
+  function ownScriptBase() {
+    try {
+      var s = document.currentScript, src = (s && s.src) || '';
+      if (!src) { var all = document.querySelectorAll('script[src]'); for (var i = 0; i < all.length; i++) { if (/local-copy\.js(\?|$)/.test(all[i].src)) { src = all[i].src; break; } } }
+      return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
+    } catch (e) { return ''; }
+  }
+  var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || '').replace(/\/+$/, '');
+  function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function storeKind() { return pref('wp_lc_store', 'browser') === 'folder' ? 'folder' : 'browser'; }
+  function playCopies() { return pref('wp_lc_play', 'copy') !== 'stream'; }
+  // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
+  function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
+  function api() { return window.ApiClient || null; }
+  function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+  function resolved(v) { return Promise.resolve(v); }
+
+  var st = {
+    enabled: null,           // null until config.json answers
+    idx: null,               // { v, copies: { itemId: rec } } of the current store, or null
+    idxErr: null,            // why the store can't be read (permission, unsupported)
+    job: null,               // the download in progress
+    urls: {},                // itemId → { url, sig } blob URLs for playback
+    plans: {},               // itemId → plan (or {how:'refuse', ...}); cleared on download
+    items: {},               // itemId → item (details page)
+    itemAsk: {},             // itemId → a lookup was started
+    lastItem: null,          // the item jellyfin-web last asked PlaybackInfo for
+    playing: null,           // itemId currently playing from a copy
+    note: ''                 // a one-off message for the manager
+  };
+  window.__WP_LC_TEST__ = { helpers: helpers, st: st };
+
+  // -- the PlaybackInfo hook: installed at once, decides per request once ready --
+  var RT = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
+  var RESP = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
+  var nOpen = XMLHttpRequest.prototype.open, nSend = XMLHttpRequest.prototype.send;
+  var readyResolve, ready = new Promise(function (r) { readyResolve = r; });
+  setTimeout(function () { readyResolve(); }, 4000);          // never hold playback up for long
+  XMLHttpRequest.prototype.open = function (m, u) { this.__wpLcUrl = String(u || ''); return nOpen.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (body) {
+    var xhr = this, args = arguments, m = st.enabled === false ? null : PI_RE.exec(xhr.__wpLcUrl || '');
+    if (!m) return nSend.apply(xhr, args);
+    var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
+    ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
+      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url); go(); }, go);
+  };
+
+  function decide(xhr, itemId, body) {
+    if (!st.enabled) return null;
+    var req = null;
+    try { req = JSON.parse(body || 'null'); } catch (e) {}
+    if (req && req.DeviceProfile) saveProfile(req.DeviceProfile);
+    st.lastItem = itemId;
+    st.playing = null;
+    if (!st.idx && st.idxErr === 'permission' && playCopies()) {
+      toast('Your copies folder needs permission again — open Party copies to allow it.');
+      return null;
+    }
+    var rec = st.idx && st.idx.copies[itemId];
+    if (!playCopies() || !rec || !rec.complete || rec.stale) return null;
+    if (req && req.MediaSourceId && String(req.MediaSourceId).toLowerCase() !== String(rec.msId).toLowerCase()) return null;
+    return Promise.race([copyUrl(rec), new Promise(function (r, j) { setTimeout(function () { j(err('slow')); }, 4000); })])
+      .then(function (url) { return { rec: rec, url: url }; }, function (e) {
+        if (e && e.code === 'permission') toast('Your copies folder needs permission again — open Party copies to allow it.');
+        return null;
+      });
+  }
+
+  function hookResponse(xhr, rec, url) {
+    var memo, done = false;
+    function apply(pi) {
+      var out = rewritePlaybackInfo(pi, rec, url);
+      if (out.stale) markStale(rec);
+      if (out.used) { st.playing = rec.itemId; toast('▶ Playing your downloaded copy'); emit(); }
+      return out.json;
+    }
+    function text() {
+      var raw = RT.get.call(xhr);
+      if (xhr.readyState !== 4) return raw;
+      if (done) return memo;
+      done = true; memo = raw;
+      if (xhr.status === 200) { try { memo = JSON.stringify(apply(JSON.parse(raw))); } catch (e) { memo = raw; } }
+      return memo;
+    }
+    try {
+      Object.defineProperty(xhr, 'responseText', { configurable: true, get: text });
+      Object.defineProperty(xhr, 'response', { configurable: true, get: function () {
+        var t = xhr.responseType;
+        if (t === '' || t === 'text') return text();
+        if (t === 'json' && xhr.readyState === 4 && xhr.status === 200) {
+          if (!done) { done = true; var o = RESP.get.call(xhr); try { memo = apply(o); } catch (e) { memo = o; } }
+          return memo;
+        }
+        return RESP.get.call(xhr);
+      } });
+    } catch (e) {}
+  }
+
+  function saveProfile(p) {
+    try { var s = JSON.stringify(p); if (s.length < 200000 && pref('wp_lc_profile', '') !== s) setPref('wp_lc_profile', s); } catch (e) {}
+  }
+  function probeCan() {
+    var v = document.createElement('video'), c = function (t) { try { return !!v.canPlayType(t).replace(/no/, ''); } catch (e) { return false; } };
+    return { hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'), vp9: c('video/webm; codecs="vp9"'), av1: c('video/mp4; codecs="av01.0.08M.08"'),
+             mkv: c('video/x-matroska') || c('video/mkv') };
+  }
+  function deviceProfile() {
+    try { var p = JSON.parse(pref('wp_lc_profile', '') || 'null'); if (p && p.TranscodingProfiles) return p; } catch (e) {}
+    return fallbackProfile(probeCan());
+  }
+
+  // -- storage: this browser's private storage (OPFS) or a picked folder --
+  function idb() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open('wp-local-copy', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function idbDo(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('kv', mode), out = fn(tx.objectStore('kv'));
+        tx.oncomplete = function () { db.close(); res(out && 'result' in out ? out.result : undefined); };
+        tx.onerror = function () { db.close(); rej(tx.error); };
+      });
+    });
+  }
+  function folderHandle() { return idbDo('readonly', function (s) { return s.get('folder'); }); }
+  function supports(kind) {
+    return kind === 'folder' ? typeof window.showDirectoryPicker === 'function'
+                             : !!(navigator.storage && navigator.storage.getDirectory);
+  }
+  // the store's root directory; interactive (a click) may ask for folder permission
+  function root(interactive, kind) {
+    kind = kind || storeKind();
+    if (!supports(kind)) return Promise.reject(err('unsupported'));
+    if (kind === 'browser') return navigator.storage.getDirectory().then(function (d) { return d.getDirectoryHandle('watchparty-copies', { create: true }); });
+    return folderHandle().then(function (h) {
+      if (!h) throw err('nofolder');
+      return h.queryPermission({ mode: 'readwrite' }).then(function (p) {
+        if (p === 'granted') return h;
+        if (!interactive) throw err('permission');
+        return h.requestPermission({ mode: 'readwrite' }).then(function (p2) { if (p2 !== 'granted') throw err('permission'); return h; });
+      });
+    });
+  }
+  function readIndex(dir) {
+    return dir.getFileHandle('index.json').then(function (h) { return h.getFile(); }).then(function (f) { return f.text(); })
+      .then(function (t) { var j = JSON.parse(t); return j && j.copies ? j : { v: 1, copies: {} }; },
+            function () { return { v: 1, copies: {} }; });
+  }
+  var idxWrites = resolved();
+  function saveIndex() {
+    var snap = JSON.stringify(st.idx || { v: 1, copies: {} }), kind = storeKind();
+    idxWrites = idxWrites.then(function () {
+      return root(false, kind).then(function (dir) { return dir.getFileHandle('index.json', { create: true }); })
+        .then(function (h) { return h.createWritable(); })
+        .then(function (w) { return w.write(snap).then(function () { return w.close(); }); });
+    }).catch(function () {});
+    return idxWrites;
+  }
+  function loadIndex(interactive) {
+    return root(interactive).then(readIndex).then(function (j) {
+      st.idx = j; st.idxErr = null;
+      // a download that was running when the tab closed is a partial now; a conversion cut off
+      // that way still holds its file in the server's transcode cache
+      Object.keys(j.copies).forEach(function (k) {
+        var r = j.copies[k];
+        if (r.active) delete r.active;
+        if (r.dl && !(st.job && st.job.itemId === k)) waitApi(function () { freeServerCopy(r); });
+      });
+    }, function (e) { st.idx = null; st.idxErr = e.code || 'error'; })
+      .then(emit);
+  }
+  function markStale(rec) {
+    if (rec.stale) return;
+    rec.stale = true;
+    revoke(rec.itemId);
+    saveIndex(); emit();
+  }
+
+  // -- playback: one Blob stitched from the part files --
+  function revoke(itemId) {
+    var u = st.urls[itemId];
+    if (u) { try { URL.revokeObjectURL(u.url); } catch (e) {} delete st.urls[itemId]; }
+  }
+  function copyUrl(rec) {
+    var sig = storeKind() + ':' + rec.parts.join(',');
+    var have = st.urls[rec.itemId];
+    if (have && have.sig === sig) return resolved(have.url);
+    return root(false).then(function (dir) { return dir.getDirectoryHandle(rec.dir); }).then(function (d) {
+      return Promise.all(rec.parts.map(function (n, i) {
+        return d.getFileHandle(partName(i)).then(function (h) { return h.getFile(); }).then(function (f) {
+          if (f.size !== n) throw err('damaged', partName(i) + ' is ' + f.size + ' bytes, expected ' + n);
+          return f;
+        });
+      }));
+    }).then(function (files) {
+      revoke(rec.itemId);
+      var url = URL.createObjectURL(new Blob(files, { type: mimeOf(rec.container) }));
+      st.urls[rec.itemId] = { url: url, sig: sig };
+      return url;
+    });
+  }
+
+  // -- downloading --
+  function token() { var a = api(); return a ? a.accessToken() : ''; }
+  function waitApi(fn, n) {
+    var a = api();
+    if (a && a.accessToken && a.accessToken()) return fn();
+    if ((n || 0) < 120) setTimeout(function () { waitApi(fn, (n || 0) + 1); }, 500);
+  }
+  function serverUrl(path) { var a = api(); return a.getUrl(String(path).replace(/^\//, '')); }
+  function getItem(itemId) {
+    if (st.items[itemId]) return resolved(st.items[itemId]);
+    var a = api();
+    return a.getItem(a.getCurrentUserId(), itemId).then(function (it) { st.items[itemId] = it; return it; });
+  }
+  function getPlan(itemId) {
+    if (st.plans[itemId]) return resolved(st.plans[itemId]);
+    var a = api();
+    return getItem(itemId).then(function (item) {
+      var ms0 = (item.MediaSources || [])[0];
+      return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': token() },
+        body: JSON.stringify({ UserId: a.getCurrentUserId(), StartTimeTicks: 0, IsPlayback: false, AutoOpenLiveStream: false,
+          MaxStreamingBitrate: 1e9, EnableDirectStream: false, SubtitleStreamIndex: -1, MediaSourceId: ms0 ? ms0.Id : undefined,
+          DeviceProfile: downloadProfile(deviceProfile()) })
+      }).then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); }).then(function (pi) {
+        var ms = (pi.MediaSources || []).filter(function (s) { return !ms0 || s.Id === ms0.Id; })[0] || (pi.MediaSources || [])[0];
+        var plan = planDownload(itemId, ms, { runTicks: item.RunTimeTicks, deviceId: a.deviceId(), playSessionId: 'wpcopy' + Date.now().toString(36) });
+        plan.item = item;
+        st.plans[itemId] = plan;
+        return plan;
+      });
+    });
+  }
+  function freeSpace() {
+    if (storeKind() !== 'browser' || !navigator.storage || !navigator.storage.estimate) return resolved(null);
+    return navigator.storage.estimate().then(function (e) { return Math.max(0, (e.quota || 0) - (e.usage || 0)); }, function () { return null; });
+  }
+
+  function pump(reader, sink, job) {
+    return reader.read().then(function (r) {
+      if (r.done) return null;
+      return sink.push(r.value).then(function () { tickSpeed(job); return pump(reader, sink, job); });
+    });
+  }
+  function tickSpeed(job) {
+    var now = Date.now(), b = job.sink ? job.sink.bytes() : job.rec.bytes;
+    job.samples.push([now, b]);
+    while (job.samples.length > 2 && now - job.samples[0][0] > 8000) job.samples.shift();
+    var s0 = job.samples[0];
+    job.speed = now > s0[0] + 500 ? (b - s0[1]) / ((now - s0[0]) / 1000) : job.speed;
+    if (now - (job.lastEmit || 0) > 500) { job.lastEmit = now; emit(); }
+  }
+  // an empty folder for the copy (whatever an earlier attempt left there goes)
+  function freshDir(job) {
+    var rec = job.rec;
+    rec.parts = []; rec.bytes = 0;
+    return job.root.removeEntry(rec.dir, { recursive: true }).catch(function () {})
+      .then(function () { return job.root.getDirectoryHandle(rec.dir, { create: true }); })
+      .then(function (d) { job.dir = d; return d; });
+  }
+  function transfer(job) {
+    var rec = job.rec, ranged = rec.kind === 'original' && rec.bytes > 0;
+    if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved();   // all there (closed before the check)
+    var headers = { 'X-Emby-Token': token() };
+    if (ranged) headers.Range = 'bytes=' + rec.bytes + '-';
+    return fetch(job.url, { headers: headers, signal: job.ctrl.signal, cache: 'no-store' }).then(function (res) {
+      if (res.status === 403 || res.status === 401) throw err('forbidden');
+      if (ranged && res.status !== 206) throw err('norange');
+      if (!res.ok) throw err('http' + res.status);
+      if (!res.body) throw err('nostream');
+      var sink = job.sink = new PartSink(job.dir, rec, function () { return saveIndex(); }, partSize());
+      return pump(res.body.getReader(), sink, job).then(function () { return sink.end(); })
+        .catch(function (e) { return sink.abort().then(function () { throw e; }); });
+    });
+  }
+  // the copy really is the movie: exact size, or (a conversion, size unknown) the right length
+  function verify(rec, runTicks) {
+    if (rec.expected) return rec.bytes === rec.expected ? resolved() : Promise.reject(err('short'));
+    var want = (runTicks || 0) / 1e7;
+    return copyUrl(rec).then(function (url) {
+      return new Promise(function (res, rej) {
+        var v = document.createElement('video'), t = setTimeout(function () { done(err('probe')); }, 30000);
+        function done(e) { clearTimeout(t); v.removeAttribute('src'); try { v.load(); } catch (x) {} if (e) rej(e); else res(); }
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = function () { done(!want || Math.abs(v.duration - want) <= Math.max(5, want * 0.01) ? null : err('short', 'copy is ' + Math.round(v.duration) + ' s, the movie ' + Math.round(want) + ' s')); };
+        v.onerror = function () { done(err('probe')); };
+        v.src = url;
+      });
+    });
+  }
+
+  // Start (or resume) a download. Call from a click: a folder store may need permission.
+  function download(itemId) {
+    if (st.job) return Promise.reject(err('busy'));
+    var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning' };
+    st.job = job; st.note = ''; emit();
+    var plan, dir, attempt = 0;
+    return root(true).then(function (r) {
+      job.root = r;
+      if (!st.idx) return readIndex(r).then(function (j) { st.idx = j; st.idxErr = null; });
+    }).then(function () {
+      delete st.plans[itemId];
+      return getPlan(itemId);
+    }).then(function (p) {
+      plan = p;
+      if (plan.how === 'refuse') throw err('refuse');
+      var prev = st.idx.copies[itemId];
+      return freeSpace().then(function (free) {
+        var have = prev && prev.kind === plan.how && prev.msId === plan.msId && !prev.stale ? prev.bytes : 0;
+        var need = (plan.expected || plan.estimate || 0) - have;
+        if (free != null && need > free * 0.95) throw err('space', 'needs ' + fmtBytes(need) + ', this browser\'s storage has ' + fmtBytes(free) + ' free');
+        if (navigator.storage && navigator.storage.persist) return navigator.storage.persist().catch(function () {});
+      });
+    }).then(function () {
+      var item = plan.item, prev = st.idx.copies[itemId];
+      var keep = prev && prev.kind === 'original' && plan.how === 'original' && prev.msId === plan.msId && !prev.stale && !prev.complete;
+      var rec = keep ? prev : {
+        itemId: itemId, msId: plan.msId, name: item.Type === 'Episode' && item.SeriesName ? item.SeriesName + ' — ' + item.Name : item.Name,
+        kind: plan.how, reencode: plan.reencode, container: plan.container, audio: plan.audio,
+        expected: plan.expected, estimate: plan.estimate, bytes: 0, parts: [], complete: false,
+        sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null
+      };
+      rec.active = true;
+      job.rec = rec; job.url = serverUrl(plan.url);
+      st.idx.copies[itemId] = rec;
+      return (rec.bytes ? job.root.getDirectoryHandle(rec.dir, { create: true }).then(function (d) { job.dir = d; }) : freshDir(job))
+        .then(function () { dir = job.dir; return saveIndex(); });
+    }).then(function () {
+      job.state = 'downloading'; emit();
+      var go = function () {
+        return transfer(job).catch(function (e) {
+          if (job.ctrl.signal.aborted) throw err('stopped');
+          if (e && e.code === 'norange') return freshDir(job).then(saveIndex).then(go);   // server ignored Range: from the top
+          var net = !e || !e.code || /^http5/.test(e.code);
+          if (job.rec.kind === 'original' && net && ++attempt <= 6) {          // resumes from the last committed part
+            job.state = 'retrying'; emit();
+            return new Promise(function (r) { setTimeout(r, 3000 * attempt); }).then(function () { job.state = 'downloading'; emit(); return go(); });
+          }
+          throw e;
+        });
+      };
+      return go();
+    }).then(function () {
+      job.state = 'verifying'; emit();
+      freeServerCopy(job.rec);
+      return verify(job.rec, job.rec.runTicks);
+    }).then(function () {
+      var rec = job.rec;
+      rec.complete = true; rec.done = Date.now(); delete rec.active; delete rec.stale;
+      st.job = null; st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
+      return saveIndex().then(emit);
+    }).catch(function (e) {
+      var rec = job.rec, code = e && e.code;
+      st.job = null;
+      if (rec) {
+        delete rec.active;
+        freeServerCopy(rec);
+        // a conversion can't resume: drop what there is; an original keeps its committed parts
+        if (rec.kind !== 'original' || code === 'short') {
+          delete st.idx.copies[rec.itemId];
+          (dir ? job.root.removeEntry(rec.dir, { recursive: true }).catch(function () {}) : resolved()).then(saveIndex);
+        } else saveIndex();
+      }
+      st.note = code === 'stopped' ? 'Stopped.' : 'Download failed: ' + explain(e);
+      emit();
+    });
+  }
+  // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
+  // stays there after the download until the daily cleanup — measured 2026-10-13, 13 finished
+  // copies still cached. Stopping the encoding by the download's own device + play session deletes
+  // it (204, file gone). Best effort; a record keeps the ids until it worked.
+  function freeServerCopy(rec) {
+    var dl = rec && rec.dl;
+    if (!dl || !api()) return;
+    fetch(serverUrl('Videos/ActiveEncodings?deviceId=' + encodeURIComponent(dl.device) + '&playSessionId=' + encodeURIComponent(dl.session)),
+      { method: 'DELETE', headers: { 'X-Emby-Token': token() } })
+      .then(function (r) { if (r.ok && rec.dl === dl) { delete rec.dl; saveIndex(); } }, function () {});
+  }
+  function explain(e) {
+    var c = e && e.code;
+    if (c === 'forbidden') return 'your Jellyfin account isn\'t allowed to download (ask the server owner to turn on "Allow media downloading").';
+    if (c === 'space') return e.message + '.';
+    if (c === 'refuse') return 'Jellyfin has no single-file version of this for this browser.';
+    if (c === 'permission') return 'no permission for the copies folder.';
+    if (c === 'nofolder') return 'pick a folder first.';
+    if (c === 'unsupported') return 'this browser can\'t store copies there.';
+    if (c === 'short') return 'the copy came out incomplete (' + (e.message || 'size mismatch') + ').';
+    if (e && e.name === 'QuotaExceededError') return 'out of storage space.';
+    return (e && (e.message || e.code)) || 'unknown error';
+  }
+  function stop() { if (st.job) st.job.ctrl.abort(); }
+  function remove(itemId) {
+    var rec = st.idx && st.idx.copies[itemId];
+    if (!rec) return resolved();
+    if (st.job && st.job.itemId === itemId) stop();
+    revoke(itemId);
+    delete st.idx.copies[itemId];
+    return root(true).then(function (r) { return r.removeEntry(rec.dir, { recursive: true }).catch(function () {}); })
+      .then(saveIndex).then(emit, emit);
+  }
+
+  // ---- UI ----
+  var listeners = [];
+  function emit() {
+    renderManager(); renderButton();
+    listeners.forEach(function (f) { try { f(); } catch (e) {} });
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function ensureStyles() {
+    if (document.getElementById('wp-lc-style')) return;
+    var s = el('style'); s.id = 'wp-lc-style';
+    s.textContent =
+      '.wp-lc-back{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font:14px/1.45 system-ui,-apple-system,sans-serif}' +
+      '.wp-lc-dlg{background:#1f2023;color:#e8e8e8;border:1px solid #3a3b3f;border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5)}' +
+      '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.wp-lc-head b{font-size:17px}' +
+      '.wp-lc-x{background:none;border:0;color:#aaa;font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}' +
+      '.wp-lc-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#9a9ca3;margin:16px 0 6px}' +
+      '.wp-lc-card{background:#2a2b2f;border-radius:9px;padding:12px 14px}.wp-lc-name{font-weight:600;margin-bottom:4px}' +
+      '.wp-lc-note{font-size:12.5px;color:#a9abb2;margin-top:4px}.wp-lc-warn{color:#f5b04c}.wp-lc-ok{color:#5fd38d}' +
+      '.wp-lc-bar{height:6px;background:#3a3b3f;border-radius:3px;overflow:hidden;margin:8px 0 4px}.wp-lc-bar i{display:block;height:100%;background:#00a4dc;width:0}' +
+      '.wp-lc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}' +
+      '.wp-lc-b{background:#3a3b3f;color:#eee;border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit}.wp-lc-b:hover{background:#4a4b50}' +
+      '.wp-lc-b.wp-lc-pri{background:#00a4dc;color:#fff}.wp-lc-b.wp-lc-pri:hover{background:#1db4ea}.wp-lc-b:disabled{opacity:.5;cursor:default}' +
+      '.wp-lc-opt{display:flex;gap:8px;align-items:flex-start;margin:5px 0;cursor:pointer}.wp-lc-opt input{margin-top:3px}' +
+      '.wp-lc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #34353a}.wp-lc-row:first-child{border-top:0}' +
+      '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:#9a9ca3;white-space:nowrap}' +
+      '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:100001;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}' +
+      // the details-page pill: an outlined icon + label, unlike jellyfin-web's round icon buttons
+      '.wp-lc-btn.detailButton{width:auto;border-radius:2em;border:1px solid rgba(255,255,255,.3);padding:.3em .95em .3em .6em}' +
+      '.wp-lc-btn.detailButton:hover{border-color:rgba(255,255,255,.6)}' +
+      // jellyfin-web stacks a detail button's content in a column: ours is one line
+      '.wp-lc-btn .detailButton-content{display:flex;flex-direction:row;align-items:center;gap:.4em;height:auto}' +
+      '.wp-lc-btn .wp-lc-lbl{font-size:.85em;font-weight:500;white-space:nowrap}' +
+      '.wp-lc-btn.wp-lc-done{border-color:rgba(95,211,141,.6)}.wp-lc-btn.wp-lc-done .detailButton-icon{color:#5fd38d}';
+    document.head.appendChild(s);
+  }
+  var toastT = null;
+  function toast(msg) {
+    ensureStyles();
+    var t = document.querySelector('.wp-lc-toast') || document.body.appendChild(el('div', 'wp-lc-toast'));
+    t.textContent = msg; t.style.opacity = '1';
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { t.style.opacity = '0'; }, 5000);
+  }
+
+  // -- the manager (one dialog: this item, settings, all copies) --
+  var dlg = null, dlgItem = null;
+  function open(itemId) {
+    ensureStyles();
+    dlgItem = itemId || dlgItem || st.lastItem;
+    if (!dlg) {
+      dlg = el('div', 'wp-lc-back');
+      dlg.setAttribute('data-wp-lc', 'manager');
+      dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) close(); });
+      ['keydown', 'keyup', 'keypress'].forEach(function (k) { dlg.addEventListener(k, function (e) { if (k === 'keydown' && e.key === 'Escape') close(); e.stopPropagation(); }); });
+      dlg.addEventListener('click', onClick);
+      dlg.addEventListener('change', onChange);
+      document.body.appendChild(dlg);
+    }
+    if (dlgItem && !st.plans[dlgItem] && !(st.idx && st.idx.copies[dlgItem] && st.idx.copies[dlgItem].complete)) {
+      getPlan(dlgItem).then(renderManager, function (e) { st.plans[dlgItem] = { how: 'refuse', why: explain(e) }; renderManager(); });
+    }
+    if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
+    renderManager();
+  }
+  function close() { if (dlg) { dlg.remove(); dlg = null; } }
+  function onClick(e) {
+    var b = e.target.closest('[data-lc]');
+    if (!b) return;
+    var a = b.getAttribute('data-lc'), id = b.getAttribute('data-id');
+    if (a === 'close') close();
+    else if (a === 'download') download(id);
+    else if (a === 'stop') stop();
+    else if (a === 'delete') remove(id);
+    else if (a === 'allow') loadIndex(true);
+    else if (a === 'pick') pickFolder();
+  }
+  function onChange(e) {
+    var t = e.target;
+    if (t.name === 'wp-lc-store') {
+      if (t.value === 'folder') {
+        folderHandle().then(function (h) { if (h) { setPref('wp_lc_store', 'folder'); switchStore(); } else pickFolder(); }, pickFolder);
+      } else { setPref('wp_lc_store', 'browser'); switchStore(); }
+    } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
+  }
+  function pickFolder() {
+    if (!supports('folder')) return;
+    window.showDirectoryPicker({ id: 'wp-copies', mode: 'readwrite' }).then(function (h) {
+      return idbDo('readwrite', function (s) { return s.put(h, 'folder'); }).then(function () { setPref('wp_lc_store', 'folder'); st.folderName = h.name; switchStore(true); });
+    }, function () { renderManager(); });
+  }
+  function switchStore(interactive) {
+    if (st.job) stop();
+    Object.keys(st.urls).forEach(revoke);
+    st.idx = null; st.idxErr = null;
+    return loadIndex(!!interactive);
+  }
+
+  function renderManager() {
+    if (!dlg) return;
+    var focus = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
+    dlg.innerHTML = '';
+    var box = dlg.appendChild(el('div', 'wp-lc-dlg'));
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Party copies');
+    var head = box.appendChild(el('div', 'wp-lc-head'));
+    head.appendChild(el('b', null, 'Party copies'));
+    var x = head.appendChild(el('button', 'wp-lc-x', '×')); x.setAttribute('data-lc', 'close'); x.setAttribute('aria-label', 'Close');
+    box.appendChild(el('div', 'wp-lc-note', 'Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads — moving around Jellyfin in it is fine.'));
+    box.appendChild(el('div', 'wp-lc-note', 'Not the same as Jellyfin\'s own ⋯ → Download, which saves the original file to your Downloads folder for other players. A party copy stays here and only Jellyfin\'s player uses it.'));
+
+    if (dlgItem) renderItem(box, dlgItem);
+    if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Save copies in'));
+    var kind = storeKind();
+    radio(box, 'wp-lc-store', 'browser', kind === 'browser', 'This browser\'s private storage', supports('browser') ? '' : 'Not available in this browser.', !supports('browser'));
+    var fl = radio(box, 'wp-lc-store', 'folder', kind === 'folder', 'A folder on this computer' + (st.folderName && kind === 'folder' ? ': ' + st.folderName : ''),
+      supports('folder') ? 'You see the files in Finder/Explorer. The browser may ask again for access after a restart.' : 'Needs desktop Chrome or Edge.', !supports('folder'));
+    if (supports('folder') && kind === 'folder') { var pk = fl.appendChild(el('button', 'wp-lc-b', 'Choose folder…')); pk.setAttribute('data-lc', 'pick'); pk.style.marginLeft = '8px'; }
+    if (st.idxErr === 'permission') {
+      var al = box.appendChild(el('button', 'wp-lc-b wp-lc-pri', 'Allow access to the folder')); al.setAttribute('data-lc', 'allow');
+    }
+    var free = box.appendChild(el('div', 'wp-lc-note'));
+    freeSpace().then(function (f) { if (f != null) free.textContent = fmtBytes(f) + ' free for copies in this browser.'; });
+
+    box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
+    radio(box, 'wp-lc-play', 'copy', playCopies(), 'Play my copy', 'Nothing streams from the server; the group stays in sync.');
+    radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
+    var list = box.appendChild(el('div', 'wp-lc-card'));
+    var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
+    copies.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+    if (!copies.length) list.appendChild(el('div', 'wp-lc-note', st.idx ? 'None yet. Open a movie or episode and press its Party copy button.' : st.idxErr ? 'Can\'t read the copies: ' + explain({ code: st.idxErr }) : 'Loading…'));
+    var total = 0;
+    copies.forEach(function (rec) {
+      total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes;
+      var row = list.appendChild(el('div', 'wp-lc-row'));
+      row.appendChild(el('span', null, rec.name));
+      var s = recState(rec), live = st.job && st.job.itemId === rec.itemId;
+      row.appendChild(el('small', null, live ? 'downloading' : s === 'done' ? fmtBytes(rec.bytes) : s === 'stale' ? 'outdated' :
+        'stopped at ' + fmtBytes(rec.bytes)));
+      var d = row.appendChild(el('button', 'wp-lc-b', 'Delete')); d.setAttribute('data-lc', 'delete'); d.setAttribute('data-id', rec.itemId);
+    });
+    if (copies.length) list.appendChild(el('div', 'wp-lc-note', copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) + '.'));
+    if (focus) { var f = dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus(); }
+  }
+  function radio(box, name, value, on, label, note, disabled) {
+    var l = box.appendChild(el('label', 'wp-lc-opt'));
+    var i = l.appendChild(el('input')); i.type = 'radio'; i.name = name; i.value = value; i.checked = !!on; i.disabled = !!disabled;
+    i.setAttribute('data-focus', name + '-' + value);
+    var t = l.appendChild(el('div'));
+    t.appendChild(el('div', null, label));
+    if (note) t.appendChild(el('div', 'wp-lc-note', note));
+    return t;
+  }
+  function renderItem(box, itemId) {
+    var rec = st.idx && st.idx.copies[itemId], plan = st.plans[itemId], job = st.job && st.job.itemId === itemId ? st.job : null;
+    var item = st.items[itemId] || (plan && plan.item);
+    box.appendChild(el('div', 'wp-lc-sec', 'This ' + (item && item.Type === 'Episode' ? 'episode' : 'movie')));
+    var c = box.appendChild(el('div', 'wp-lc-card'));
+    c.appendChild(el('div', 'wp-lc-name', rec ? rec.name : item ? (item.SeriesName ? item.SeriesName + ' — ' : '') + item.Name : '…'));
+    var btns = el('div', 'wp-lc-btns');
+    var btn = function (label, act, pri) { var b = btns.appendChild(el('button', 'wp-lc-b' + (pri ? ' wp-lc-pri' : ''), label)); b.setAttribute('data-lc', act); b.setAttribute('data-id', itemId); b.setAttribute('data-focus', act); return b; };
+    if (job) {
+      var target = job.rec ? (job.rec.expected || job.rec.estimate) : 0, got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
+      var pct = target ? Math.min(99, Math.floor(got / target * 100)) : null;
+      var bar = c.appendChild(el('div', 'wp-lc-bar')).appendChild(el('i'));
+      bar.style.width = (pct || 0) + '%';
+      var eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
+      c.appendChild(el('div', 'wp-lc-note', job.state === 'planning' ? 'Asking Jellyfin…' : job.state === 'verifying' ? 'Checking the copy…' :
+        job.state === 'retrying' ? 'Connection lost — retrying from ' + fmtBytes(job.rec.bytes) + '…' :
+        (pct != null ? pct + '% · ' : '') + fmtBytes(got) + (target ? ' of ' + (job.rec.expected ? '' : '~') + fmtBytes(target) : '') +
+        (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') + (eta ? ' · ' + eta + ' left' : '')));
+      if (job.rec && job.rec.kind !== 'original') c.appendChild(el('div', 'wp-lc-note', 'A converted copy can\'t resume: stopping (or closing the tab) starts it over.'));
+      btn('Stop', 'stop');
+    } else if (rec && recState(rec) === 'done') {
+      c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Saved · ' + fmtBytes(rec.bytes) + ' · ' + (rec.kind === 'original' ? 'the original file' : rec.reencode ? 're-encoded by the server' : 'converted for this browser') +
+        (st.playing === itemId ? ' · playing now' : '')));
+      if (!playCopies()) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'Not used: "Stream from the server anyway" is on.'));
+      btn('Delete', 'delete');
+    } else if (rec && recState(rec) === 'stale') {
+      c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'The library file changed since this copy was made, so it isn\'t used.'));
+      btn('Download again', 'download', true); btn('Delete', 'delete');
+    } else {
+      if (rec) c.appendChild(el('div', 'wp-lc-note', rec.kind === 'original' ? 'Stopped at ' + fmtBytes(rec.bytes) + (rec.expected ? ' of ' + fmtBytes(rec.expected) : '') + '.' : 'Stopped.'));
+      if (!plan) c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
+      else if (plan.how === 'refuse') c.appendChild(el('div', 'wp-lc-note wp-lc-warn', plan.why && plan.why.length > 12 ? plan.why : planText(plan)));
+      else {
+        c.appendChild(el('div', 'wp-lc-note' + (plan.reencode ? ' wp-lc-warn' : ''), planText(plan)));
+        var size = plan.expected || plan.estimate;
+        c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) + '.' : 'Size unknown.'));
+        btn(rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download', 'download', true).disabled = !!st.job;
+        if (st.job) c.appendChild(el('div', 'wp-lc-note', 'Another download is running.'));
+      }
+      if (rec) btn('Delete', 'delete');
+    }
+    c.appendChild(btns);
+  }
+
+  // -- the details page button (next to Play) --
+  function detailsId() {
+    var m = /^#\/details\?(?:.*&)?id=([0-9a-f]{32})/i.exec(location.hash || '');
+    return m ? m[1].toLowerCase() : null;
+  }
+  function renderButton() {
+    var id = detailsId();
+    var row = id && document.querySelector('.itemDetailPage:not(.hide) .mainDetailButtons');
+    var b = row && row.querySelector('.wp-lc-btn');
+    if (!row || !st.enabled) { if (b) b.remove(); return; }
+    var item = st.items[id];
+    if (!item) {
+      if (!st.itemAsk[id]) {                  // once per item; a failed lookup just shows no button
+        st.itemAsk[id] = true;
+        getItem(id).then(renderButton, function () { st.items[id] = { MediaType: null }; });
+      }
+      if (b) b.style.display = 'none';
+      return;
+    }
+    var ok = item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual';
+    if (!ok) { if (b) b.remove(); return; }
+    if (!b) {
+      b = el('button', 'button-flat detailButton emby-button wp-lc-btn');
+      b.type = 'button';
+      b.innerHTML = '<div class="detailButton-content"><span class="material-icons detailButton-icon" aria-hidden="true"></span><span class="wp-lc-lbl"></span></div>';
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); open(b.getAttribute('data-id')); });
+      var after = row.querySelector('.btnPlaystate');
+      row.insertBefore(b, after || null);
+    }
+    b.style.display = '';
+    b.setAttribute('data-id', id);
+    var rec = st.idx && st.idx.copies[id], job = st.job && st.job.itemId === id ? st.job : null;
+    var target = job && job.rec ? (job.rec.expected || job.rec.estimate) : 0;
+    var look = buttonLook(job ? 'downloading' : recState(rec),
+      job && target ? Math.min(99, Math.floor((job.sink ? job.sink.bytes() : 0) / target * 100)) : null);
+    var ic = b.querySelector('.material-icons'), cls = 'material-icons detailButton-icon ' + look.icon;
+    if (ic.className !== cls) ic.className = cls;
+    var lbl = b.querySelector('.wp-lc-lbl');
+    if (lbl.textContent !== look.label) lbl.textContent = look.label;
+    b.title = look.title;
+    b.setAttribute('aria-label', look.label);
+    b.classList.toggle('wp-lc-done', look.icon === 'offline_pin');
+  }
+
+  // for the dock's settings panel (chat-overlay.js)
+  window.__wpLocalCopy = {
+    enabled: function () { return !!st.enabled; },
+    open: open,
+    summary: function () {
+      if (!st.enabled) return '';
+      if (st.job) return 'Downloading ' + ((st.job.rec && st.job.rec.name) || '…') + '.';
+      if (st.playing) return 'Playing your downloaded copy.';
+      var n = st.idx ? Object.keys(st.idx.copies).filter(function (k) { return st.idx.copies[k].complete; }).length : 0;
+      return n ? n + ' downloaded cop' + (n === 1 ? 'y' : 'ies') + (playCopies() ? '.' : ' (not used: streaming anyway).') : 'Download a movie ahead to play your own copy.';
+    },
+    onChange: function (f) { listeners.push(f); }
+  };
+
+  function start() {
+    fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) {
+      st.enabled = !!(c && c.partyCopies) && supports('browser');
+    }, function () { st.enabled = false; }).then(function () {
+      if (!st.enabled) { readyResolve(); return; }
+      ensureStyles();
+      if (storeKind() === 'folder') folderHandle().then(function (h) { if (h) st.folderName = h.name; }, function () {});
+      loadIndex(false).then(readyResolve, readyResolve);
+      window.addEventListener('hashchange', renderButton);
+      setInterval(renderButton, 800);              // jellyfin-web renders the details page late
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

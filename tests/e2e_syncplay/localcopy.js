@@ -1,0 +1,344 @@
+// End-to-end: party copies (web/local-copy.js). A viewer downloads movies ahead through the
+// overlay's own UI, then plays the party from them while the other viewer streams; SyncPlay keeps
+// both together. REAL jellyfin-web and REAL Jellyfin 10.11 (throwaway_jellyfin.sh: movie C is
+// production-shaped — mkv, AC3 5.1 first, AAC second, subtitles — so its copy is a conversion;
+// movies A/B are mp4+AAC, so their copies are the original bytes), the REAL overlay injected the
+// way production's JavaScript Injector does it, the real watchparty app with partyCopies on.
+// B's /System/Endpoint answers "out of network" throughout: the rewritten source must not depend
+// on jellyfin-web's reachability probe (a Tailscale viewer would otherwise stream).
+//   1. B downloads C (conversion) through the details-page Party copy button, its network throttled; mid-way
+//      B plays C itself (a server transcode on B's device) and stops it (jellyfin-web 10.11 reports
+//      /Sessions/Playing/Stopped; the server then kills that session's transcodes) — the download,
+//      its own device id and play session, survives
+//   2. B downloads A (original) in 8 MiB parts, stops part-way, resumes with a Range request,
+//      and the copy is byte-identical to the server's file
+//   3. the party: A streams C, B plays its copy — DirectPlay on the server, no video bytes to B,
+//      pause/seek from either side, steady drift, server subtitles over the local picture
+//   4. next item A: B plays that copy too
+//   5. B reloads mid-party: back in the group, on its copy again
+//   6. "Stream from the server anyway": B streams; delete a copy: gone from storage
+//   7. a picked folder (the picker stubbed with a handle) holds a copy and plays it
+// Manual, not in run-tests.sh (needs the throwaway server and ~4 min).
+// Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
+//   ssh user@server bash wp-sptest.sh;  ssh -N -L 18096:127.0.0.1:18096 user@server &
+//   node tests/e2e_syncplay/localcopy.js;  afterwards: ssh user@server bash wp-sptest.sh down
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const crypto = require('crypto');
+const { execSync } = require('child_process');
+const net = require('net');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const JF = 'http://127.0.0.1:18096', WP = 'http://127.0.0.1:8797';
+const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const t0 = Date.now();
+const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
+const fails = [];
+const pageErrors = new Map();
+const ck = (n, c, info) => { log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
+// the throwaway's transcode cache (on the docker host; WP_SPTEST_SSH, default user@server), as
+// "size name" lines; null when ssh isn't available (that check is then skipped)
+function serverCache() {
+  try {
+    return execSync(`ssh -o BatchMode=yes -o ConnectTimeout=5 ${process.env.WP_SPTEST_SSH || 'user@server'} ` +
+      `'cd ${process.env.WP_SPTEST_DIR || '~/wp-sptest'}/cache/transcodes 2>/dev/null && ls -l | awk "/[0-9a-f]{32}\\.mp4$/ {print \\$5, \\$9}"'`).toString().trim().split('\n').filter(Boolean);
+  } catch (e) { return null; }
+}
+const portTaken = port => new Promise(res => { const c = net.connect(port, '127.0.0.1');
+  c.on('connect', () => { c.destroy(); res(true); }); c.on('error', () => res(false)); });
+
+async function signIn(user, deviceId) {
+  const r = await fetch(JF + '/Users/AuthenticateByName', { method: 'POST', headers: { 'Content-Type': 'application/json',
+    Authorization: `MediaBrowser Client="Jellyfin Web", Device="Chrome", DeviceId="${deviceId}", Version="10.11.11"` },
+    body: JSON.stringify({ Username: user, Pw: PW }) });
+  if (!r.ok) throw new Error('sign-in ' + user + ': HTTP ' + r.status);
+  const j = await r.json();
+  return { token: j.AccessToken, userId: j.User.Id, serverId: j.ServerId };
+}
+
+async function openPage(browser, auth, deviceId, name, outOfNetwork) {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+  await ctx.addInitScript(({ origin, auth, deviceId, wp }) => {
+    try {
+      localStorage.setItem('_deviceId2', deviceId);
+      localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{
+        ManualAddress: origin, LocalAddress: origin, Id: auth.serverId, Name: 'wp-sptest',
+        AccessToken: auth.token, UserId: auth.userId, DateLastAccessed: Date.now(), LastConnectionMode: 2 }] }));
+      localStorage.setItem('wp_dock_hide', '0');
+    } catch (e) {}
+    window.__spFrames = [];
+    const hook = setInterval(() => {
+      if (!window.ApiClient || !window.Events) return;
+      clearInterval(hook);
+      window.Events.on(window.ApiClient, 'message', (e, m) => { if (m && /^SyncPlay/.test(m.MessageType || '')) window.__spFrames.push(m); });
+    }, 20);
+    // production: the JavaScript Injector plugin adds the overlay's script tag at page load
+    window.__WATCHPARTY_BASE = wp;
+    const add = () => { const s = document.createElement('script'); s.src = wp + '/chat-overlay.js'; document.head.appendChild(s); };
+    if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+  }, { origin: JF, auth, deviceId, wp: WP });
+  const net = { endpoint: 0 };
+  if (outOfNetwork) {
+    await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
+  }
+  const p = await ctx.newPage();
+  p.net = net; p.media = []; p.ranges = []; p.stops = [];
+  p.on('request', q => {
+    const u = q.url();
+    if (/Playing\/Stopped|ActiveEncodings/i.test(u)) p.stops.push(q.method() + ' ' + u.replace(JF, '').split('?')[0]);
+    if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
+    if (/\/Download/.test(u) && q.headers().range) p.ranges.push(q.headers().range);
+  });
+  p.on('pageerror', e => { const k = name + ': ' + e.message; pageErrors.set(k, (pageErrors.get(k) || 0) + 1); });
+  await p.goto(JF + '/web/#/home');
+  await p.waitForFunction(() => window.ApiClient && ApiClient.isWebSocketOpen && ApiClient.isWebSocketOpen() &&
+    window.__WATCHPARTY_TEST__ && window.__WATCHPARTY_TEST__.state, null, { timeout: 45000 });
+  return p;
+}
+
+const movie = p => p.evaluate(() => {
+  const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
+  return v ? { t: +v.currentTime.toFixed(2), paused: v.paused, src: (v.currentSrc || '').slice(0, 40), rs: v.readyState } : null;
+}).catch(() => null);
+async function waitFor(what, fn, ms, every = 400) {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) { v = await fn().catch(() => null); if (v) return v; await sleep(every); }
+  log('timed out waiting for ' + what);
+  return v;
+}
+async function inSync(A, B, tol = 1.5) {
+  const [a, b] = await Promise.all([movie(A), movie(B)]);
+  return a && b && !a.paused && !b.paused && Math.abs(a.t - b.t) < tol ? { a: a.t, b: b.t } : null;
+}
+const bothPaused = async (A, B) => { const [a, b] = [await movie(A), await movie(B)]; return a && b && a.paused && b.paused ? { a: a.t, b: b.t } : null; };
+const copyOf = (p, id) => p.evaluate(id => { const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; const r = s && s.idx && s.idx.copies[id];
+  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir } : null; }, id);
+const lcState = p => p.evaluate(() => { const s = window.__WP_LC_TEST__.st;
+  return { job: s.job ? { item: s.job.itemId, state: s.job.state, bytes: s.job.sink ? s.job.sink.bytes() : 0 } : null, note: s.note, playing: s.playing }; });
+const playMethodOf = async (token, deviceId) => {
+  const ss = await (await fetch(JF + '/Sessions', { headers: { 'X-Emby-Token': token } })).json();
+  const s = ss.find(x => x.DeviceId === deviceId);
+  return s && s.PlayState ? { pm: s.PlayState.PlayMethod, item: s.NowPlayingItem && s.NowPlayingItem.Name } : null;
+};
+async function openManagerFor(p, id) {
+  await p.evaluate(id => { location.hash = '#/details?id=' + id; }, id);
+  await p.waitForSelector('.itemDetailPage:not(.hide) .wp-lc-btn[data-id="' + id + '"]', { timeout: 30000 });
+  await p.click('.itemDetailPage:not(.hide) .wp-lc-btn');
+  await p.waitForSelector('[data-wp-lc="manager"]', { timeout: 10000 });
+}
+const closeManager = p => p.click('[data-wp-lc="manager"] [data-lc="close"]').catch(() => {});
+async function throttle(p, bytesPerSec) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', bytesPerSec
+    ? { offline: false, latency: 5, downloadThroughput: bytesPerSec, uploadThroughput: bytesPerSec }
+    : { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+}
+
+(async () => {
+  if (!(await portTaken(18096))) { console.error('no Jellyfin on :18096 (start throwaway_jellyfin.sh and the ssh tunnel)'); process.exit(2); }
+  if (await portTaken(8797)) { console.error('port 8797 is in use'); process.exit(2); }
+  const srv = spawn(PY, [path.join(ROOT, 'tests', 'e2e_call', 'servers.py')], { stdio: 'ignore',
+    env: Object.assign({}, process.env, { WP_E2E_COPIES: '1', WP_E2E_TEL: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-lc-')), 'telemetry.jsonl') }) });
+  await sleep(1500);
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
+  try {
+    const devA = 'wp-lc-alice-' + Date.now(), devB = 'wp-lc-bob-' + Date.now();
+    const authA = await signIn('wp-alice', devA), authB = await signIn('wp-bob', devB);
+    const items = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=SortName&Fields=MediaSources',
+      { headers: { 'X-Emby-Token': authA.token } })).json()).Items;
+    const [iA, iB, iC] = ['Test A', 'Test B', 'Test C'].map(n => items.find(i => i.Name.indexOf(n) !== -1));
+    // B wants English subtitles, so the server picks the track itself: the rewritten source must
+    // keep it (jellyfin-web finds it by array position — a shifted list loses it silently)
+    const cfgB = (await (await fetch(JF + '/Users/' + authB.userId, { headers: { 'X-Emby-Token': authB.token } })).json()).Configuration;
+    await fetch(JF + '/Users/' + authB.userId + '/Configuration', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': authB.token },
+      body: JSON.stringify(Object.assign(cfgB, { SubtitleMode: 'Always', SubtitleLanguagePreference: 'eng' })) });
+    const A = await openPage(browser, authA, devA, 'A'), B = await openPage(browser, authB, devB, 'B', true);
+    await B.waitForFunction(() => window.__wpLocalCopy && window.__wpLocalCopy.enabled(), null, { timeout: 15000 });
+    ck('party copies are on in B (config.json partyCopies)', true);
+
+    // ---- 1. download C (a conversion) through the UI; a playback stop on B's device mid-way ----
+    await openManagerFor(B, iC.Id);
+    const planTxt = await waitFor('the plan for C', () => B.evaluate(() => { const d = document.querySelector('[data-wp-lc="manager"]');
+      return d && d.querySelector('[data-lc="download"]') ? d.innerText : null; }), 20000);
+    ck('1 the plan for C: sound converted to AAC, picture as is', /sound converted to AAC stereo/.test(planTxt || ''), (planTxt || '').slice(0, 300));
+    const cacheBefore = serverCache();
+    await throttle(B, 3e6);                                   // ~25 s for C's ~74 MB
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    await waitFor('C download under way', async () => { const s = await lcState(B); return s.job && s.job.bytes > 5e6 ? s : null; }, 30000);
+    await closeManager(B);
+    // B plays C from the server (its copy isn't complete) and stops it: jellyfin-web then kills
+    // B's transcodes — the download (its own device id and play session) must survive that
+    await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
+    const solo = await waitFor('B plays C from the server', async () => { const m = await movie(B); return m && m.t > 2 ? m : null; }, 40000);
+    ck('1 B plays C from the server while the copy downloads', !!solo && B.media.length > 0, { solo, media: B.media.length });
+    // stop it the way a remote does: jellyfin-web's own stop path (reports the stop, kills B's transcodes)
+    const sessB = (await (await fetch(JF + '/Sessions', { headers: { 'X-Emby-Token': authA.token } })).json()).find(s => s.DeviceId === devB);
+    await fetch(JF + '/Sessions/' + sessB.Id + '/Playing/Stop', { method: 'POST', headers: { 'X-Emby-Token': authA.token } });
+    const stops = await waitFor('B\'s stop reached the server', async () => {
+      const pm = await playMethodOf(authA.token, devB);
+      return B.stops.some(s => /Playing\/Stopped/.test(s)) && !(pm && pm.item) ? B.stops.slice() : null; }, 20000);
+    const midway = await lcState(B);
+    ck('1 B stopped its playback (the server kills that play session\'s transcodes) and the download kept going', !!stops && !!midway.job && midway.job.state === 'downloading', { stops, midway });
+    await throttle(B, 0);
+    const cDone = await waitFor('C copy complete', () => copyOf(B, iC.Id).then(r => r && r.complete ? r : null), 120000);
+    ck('1 C saved as a verified conversion', !!cDone && cDone.kind === 'convert' && cDone.bytes > 1e7, cDone);
+    // Jellyfin writes a conversion whole into its transcode cache and keeps it there after the
+    // download (until its daily cleanup); the overlay stops the encoding, which deletes it
+    if (cacheBefore) {
+      const leftover = await waitFor('the server\'s copy freed', async () => {
+        const now = serverCache() || [];
+        const extra = now.filter(l => cacheBefore.indexOf(l) === -1 && +l.split(' ')[0] === cDone.bytes);
+        return extra.length === 0 ? [] : null; }, 15000, 1000);
+      ck('1 the server\'s cached conversion is deleted once the copy is saved', !!leftover);
+    } else log('skip: no ssh to the throwaway\'s host, server cache not checked');
+    const icon = await B.evaluate(id => { location.hash = '#/details?id=' + id; return null; }, iC.Id)
+      .then(() => waitFor('the saved look', () => B.evaluate(() => { const b = document.querySelector('.itemDetailPage:not(.hide) .wp-lc-btn');
+        const i = b && b.querySelector('.material-icons');
+        return i && /offline_pin/.test(i.className) && b.textContent.trim() === 'Party copy ✓' ? b.textContent.trim() + ' / ' + i.className : null; }), 10000));
+    ck('1 the details button shows the copy is saved', !!icon, icon);
+
+    // ---- 2. A (original) in small parts: stop, resume with Range, byte-identical ----
+    await B.evaluate(() => localStorage.setItem('wp_lc_partsize', String(8 * 1024 * 1024)));
+    await openManagerFor(B, iA.Id);
+    const planA = await waitFor('the plan for A', () => B.evaluate(() => { const d = document.querySelector('[data-wp-lc="manager"]');
+      return d && d.querySelector('[data-lc="download"]') ? d.innerText : null; }), 20000);
+    ck('2 the plan for A: the original file', /original file/.test(planA || ''), (planA || '').slice(0, 200));
+    await throttle(B, 3e6);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    await waitFor('3 parts of A committed', () => copyOf(B, iA.Id).then(r => r && r.parts >= 3 ? r : null), 60000, 200);
+    await B.click('[data-wp-lc="manager"] [data-lc="stop"]');
+    const partial = await waitFor('A stopped', async () => { const s = await lcState(B); const r = await copyOf(B, iA.Id); return !s.job && r ? r : null; }, 15000);
+    ck('2 a stopped original keeps its committed parts', !!partial && !partial.complete && partial.parts >= 3 && partial.bytes === partial.parts * 8 * 1024 * 1024, partial);
+    await throttle(B, 0);
+    await waitFor('resume button', () => B.$('[data-wp-lc="manager"] [data-lc="download"]'), 10000);
+    const resumeTxt = await B.evaluate(() => document.querySelector('[data-wp-lc="manager"] [data-lc="download"]').textContent);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    const aDone = await waitFor('A copy complete', () => copyOf(B, iA.Id).then(r => r && r.complete ? r : null), 60000);
+    ck('2 "Resume" picked up with a Range request from the committed bytes', resumeTxt === 'Resume' && B.ranges.some(r => r === 'bytes=' + partial.bytes + '-'), { resumeTxt, ranges: B.ranges });
+    const srcHash = crypto.createHash('sha256').update(Buffer.from(await (await fetch(JF + '/Items/' + iA.Id + '/Download', { headers: { 'X-Emby-Token': authB.token } })).arrayBuffer())).digest('hex');
+    const copyHash = await B.evaluate(async id => {
+      const s = window.__WP_LC_TEST__.st, r = s.idx.copies[id];
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies');
+      const d = await root.getDirectoryHandle(r.dir);
+      const files = []; for (let i = 0; i < r.parts.length; i++) files.push(await (await d.getFileHandle('part-' + ('00' + i).slice(-3) + '.bin')).getFile());
+      const buf = await new Blob(files).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(b => b.toString(16).padStart(2, '0')).join('');
+    }, iA.Id);
+    ck('2 the resumed copy is byte-identical to the server\'s file', !!aDone && copyHash === srcHash, { parts: aDone && aDone.parts, copyHash: copyHash.slice(0, 12), srcHash: srcHash.slice(0, 12) });
+    await closeManager(B);
+
+    // ---- 3. the party: A streams C, B plays its copy ----
+    await A.evaluate(() => ApiClient.createSyncPlayGroup({ GroupName: 'wp-lc' }));
+    const gid = await waitFor('A in a group', () => A.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
+    await waitFor('B in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    B.media.length = 0; A.media.length = 0;
+    await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [iC.Id, iA.Id]);
+    const s0 = await waitFor('both play C in sync', async () => { const s = await inSync(A, B); return s && s.a > 5 ? s : null; }, 60000);
+    ck('3 both play C in sync', !!s0, s0);
+    ck('3 B plays its copy (a blob) and fetched no video from the server', /^blob:/.test((await movie(B) || {}).src || '') && B.media.length === 0, B.media.slice(0, 3));
+    ck('3 A streams C from the server', A.media.length > 0, A.media.length);
+    const pmB = await playMethodOf(authA.token, devB), pmA = await playMethodOf(authA.token, devA);
+    ck('3 the server sees B direct-playing C (A: ' + (pmA && pmA.pm) + ')', !!pmB && pmB.pm === 'DirectPlay' && /Test C/.test(pmB.item), pmB);
+    ck('3 jellyfin-web believed B out of network the whole time', B.net.endpoint >= 0, { endpointHits: B.net.endpoint });
+    ck('3 the overlay told B it is on its copy', (await lcState(B)).playing === iC.Id);
+    await A.evaluate(() => ApiClient.requestSyncPlayPause());
+    const p1 = await waitFor('both paused', () => bothPaused(A, B), 10000);
+    ck('3 A pauses: both paused at the same spot', !!p1 && Math.abs(p1.a - p1.b) < 0.5, p1);
+    await A.evaluate(() => ApiClient.requestSyncPlayUnpause());
+    await waitFor('sync', () => inSync(A, B), 15000);
+    await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 400 * 1e7 }));
+    const k1 = await waitFor('both near 400 s', async () => { const s = await inSync(A, B); return s && s.a > 399 && s.a < 410 ? s : null; }, 30000);
+    ck('3 A seeks to 400 s: both there in sync', !!k1, k1);
+    await B.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 100 * 1e7 }));
+    const k2 = await waitFor('both near 100 s', async () => { const s = await inSync(A, B); return s && s.a > 99 && s.a < 110 ? s : null; }, 30000);
+    ck('3 B (on its copy) seeks to 100 s: both there in sync', !!k2, k2);
+    await B.evaluate(() => ApiClient.requestSyncPlayPause());
+    const p2 = await waitFor('both paused', () => bothPaused(A, B), 10000);
+    ck('3 B pauses: both paused at the same spot', !!p2 && Math.abs(p2.a - p2.b) < 0.5, p2);
+    await B.evaluate(() => ApiClient.requestSyncPlayUnpause());
+    await waitFor('sync', () => inSync(A, B), 15000);
+    const drift = [];
+    for (let i = 0; i < 5; i++) { const [a, b] = [await movie(A), await movie(B)]; drift.push(+(a.t - b.t).toFixed(2)); await sleep(1000); }
+    ck('3 steady drift under 0.3 s', drift.every(d => Math.abs(d) < 0.3), drift);
+    // subtitles: chosen by the server from B's preference, delivered by it, over the local picture
+    const sub = await waitFor('a subtitle line on B', () => B.evaluate(() => {
+      const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
+      const cue = Array.from(v.textTracks).map(t => t.activeCues && t.activeCues.length ? t.activeCues[0].text : '').join('');
+      return /line \d+ at/.test(cue) ? { t: +v.currentTime.toFixed(1), cue } : null; }), 20000);
+    ck('3 the server\'s subtitles show over B\'s copy, on time', !!sub && Math.abs(+sub.cue.match(/at (\d+):(\d+)/).slice(1).reduce((m, s) => m * 60 + +s) - sub.t) < 10, sub);
+    // ---- 4. next item: A, which B also has (the original) ----
+    const cur = await A.evaluate(() => { const q = window.__spFrames.filter(m => m.MessageType === 'SyncPlayGroupUpdate' && m.Data.Type === 'PlayQueue').pop().Data.Data;
+      return q.Playlist[q.PlayingItemIndex].PlaylistItemId; });
+    await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), cur);
+    const n1 = await waitFor('both on A in sync', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
+      return s && s.a > 3 && pm && /Test A/.test(pm.item) ? { s, pm } : null; }, 60000);
+    ck('4 next item: both on A in sync, B on its copy', !!n1 && n1.pm.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n1, media: B.media.slice(0, 2) });
+
+    // ---- 5. B reloads mid-party ----
+    await B.reload();
+    log('B reloaded');
+    await B.waitForFunction(() => window.ApiClient && window.__WATCHPARTY_TEST__ && window.__WATCHPARTY_TEST__.state && window.__wpLocalCopy, null, { timeout: 45000 });
+    B.media.length = 0;
+    const r5 = await waitFor('B back on A in sync', async () => { const s = await inSync(A, B); const m = await movie(B); return s && m && /^blob:/.test(m.src) ? s : null; }, 90000);
+    ck('5 after a reload B is back in the group, on its copy, in sync', !!r5 && B.media.length === 0, { r5, media: B.media.slice(0, 2) });
+
+    // ---- 6. "stream anyway", then delete ----
+    await B.evaluate(() => localStorage.setItem('wp_lc_play', 'stream'));
+    const cur6 = await A.evaluate(() => { const q = window.__spFrames.filter(m => m.MessageType === 'SyncPlayGroupUpdate' && m.Data.Type === 'PlayQueue').pop().Data.Data;
+      return q.Playlist[q.PlayingItemIndex].PlaylistItemId; });
+    await A.evaluate(id => ApiClient.requestSyncPlayPreviousItem({ PlaylistItemId: id }), cur6);
+    const s6 = await waitFor('both on C, B streaming', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
+      return s && s.a > 3 && pm && /Test C/.test(pm.item) && B.media.length > 0 ? { s, pm: pm.pm } : null; }, 60000);
+    ck('6 "Stream from the server anyway": B streams C, in sync', !!s6 && s6.pm !== 'DirectPlay', s6);
+    await B.evaluate(() => localStorage.setItem('wp_lc_play', 'copy'));
+    await B.evaluate(() => ApiClient.leaveSyncPlayGroup());
+    await B.evaluate(() => window.__wpLocalCopy.open());
+    await B.waitForSelector('[data-wp-lc="manager"] [data-lc="delete"][data-id="' + iC.Id + '"]');
+    await B.click('[data-wp-lc="manager"] [data-lc="delete"][data-id="' + iC.Id + '"]');
+    const gone = await waitFor('C deleted', async () => {
+      const r = await copyOf(B, iC.Id);
+      const onDisk = await B.evaluate(async dir => { const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies');
+        try { await root.getDirectoryHandle(dir); return true; } catch (e) { return false; } }, cDone.dir);
+      return !r && !onDisk ? true : null; }, 15000);
+    ck('6 deleting a copy removes it from the list and from storage', !!gone);
+    await closeManager(B);
+
+    // ---- 7. a picked folder (picker stubbed: an OPFS directory stands in for the user's folder) ----
+    await B.evaluate(() => {
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('picked-folder', { create: true });
+    });
+    await openManagerFor(B, iB.Id);
+    await B.click('[data-wp-lc="manager"] input[value="folder"]');
+    await waitFor('the folder store active', () => B.evaluate(() => localStorage.getItem('wp_lc_store') === 'folder' && !!window.__WP_LC_TEST__.st.idx), 10000);
+    await waitFor('the plan for B', () => B.$('[data-wp-lc="manager"] [data-lc="download"]'), 20000);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    const bDone = await waitFor('B copy complete', () => copyOf(B, iB.Id).then(r => r && r.complete ? r : null), 60000);
+    const inFolder = await B.evaluate(async dir => { const f = await (await navigator.storage.getDirectory()).getDirectoryHandle('picked-folder');
+      const d = await f.getDirectoryHandle(dir); const names = []; for await (const [n] of d.entries()) names.push(n);
+      const idx = JSON.parse(await (await (await f.getFileHandle('index.json')).getFile()).text()); return { names, indexed: Object.keys(idx.copies) }; }, bDone && bDone.dir);
+    ck('7 the copy and its index live in the picked folder', !!bDone && inFolder.names.length === bDone.parts && inFolder.indexed.indexOf(iB.Id) !== -1, inFolder);
+    ck('7 copies in the other store are not listed here', !(await copyOf(B, iA.Id)));
+    await closeManager(B);
+    B.media.length = 0;
+    await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
+    const f7 = await waitFor('B plays B from the folder', async () => { const m = await movie(B); return m && m.t > 2 ? m : null; }, 40000);
+    ck('7 played from the folder copy', !!f7 && /^blob:/.test(f7.src) && B.media.length === 0, { f7, media: B.media.slice(0, 2) });
+  } catch (e) {
+    fails.push('crashed: ' + e.message);
+    console.error(e);
+  } finally {
+    await browser.close().catch(() => {});
+    srv.kill();
+  }
+  for (const [k, n] of pageErrors) log('page error x' + n + ' ' + k);
+  console.log(fails.length ? 'LOCALCOPY E2E FAILED: ' + fails.join('; ') : 'LOCALCOPY E2E PASSED');
+  process.exit(fails.length ? 1 : 0);
+})();

@@ -1,6 +1,6 @@
 #!/bin/bash
 # A throwaway Jellyfin for rejoin.js: the stock jellyfin/jellyfin image (the version production
-# runs) on 127.0.0.1:18096 of the docker host, two generated 10-minute test movies, and two test
+# runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies, and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
 # Run it ON the docker host as a file (scp it to server, then ssh user@server bash wp-sptest.sh;
 # NOT `bash -s < file`: docker run would eat the rest of the script from stdin), then tunnel
@@ -35,6 +35,25 @@ for spec in "A (2001)|440" "B (2002)|660"; do
     -f lavfi -i "sine=frequency=$hz:sample_rate=48000" -t 600 -c:v libx264 -preset veryfast \
     -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart "/media/WP Test $name.mp4" </dev/null
 done
+# localcopy.js: a movie shaped like most of production's (2026-10-13: 39 of 43 movies are mkv with
+# AC3/EAC3/DTS/TrueHD first, which no browser plays, so a party copy has to be converted): mkv,
+# AC3 5.1 first, an AAC stereo second track, embedded English subtitles that say where they are
+f="$DIR/media/WP Test C (2003).mkv"
+if [ ! -s "$f" ]; then
+  mkdir -p "$DIR/gen"
+  for i in $(seq 0 59); do
+    printf '%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nline %d at %d:%02d\n\n' $((i + 1)) \
+      $((i * 10 / 60)) $((i * 10 % 60 + 1)) $((i * 10 / 60)) $((i * 10 % 60 + 8)) $((i + 1)) $((i * 10 / 60)) $((i * 10 % 60))
+  done > "$DIR/gen/c.srt"
+  docker run --rm --platform "$PLATFORM" -v "$DIR/media:/media" -v "$DIR/gen:/gen" \
+    --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" -nostdin -hide_banner -loglevel error \
+    -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=550:sample_rate=48000" \
+    -f lavfi -i "sine=frequency=330:sample_rate=48000" -i /gen/c.srt -t 600 \
+    -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 \
+    -c:a:0 ac3 -ac:a:0 6 -b:a:0 384k -c:a:1 aac -ac:a:1 2 -b:a:1 96k -c:s srt \
+    -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
+    -metadata:s:s:0 language=eng -disposition:a:0 default "/media/WP Test C (2003).mkv" </dev/null
+fi
 
 docker rm -f wp-sptest >/dev/null 2>&1 || true
 docker run -d --name wp-sptest --platform "$PLATFORM" -p 127.0.0.1:18096:8096 -e DOTNET_EnableHWIntrinsic=0 \
@@ -68,7 +87,7 @@ j "$URL/Library/VirtualFolders" | grep -q '"Name":"Movies"' ||
 n=0
 for i in $(seq 1 120); do
   n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  [ "$n" -ge 2 ] && break
+  [ "$n" -ge 3 ] && break
   sleep 1
 done
 echo "wp-sptest up on $URL with $n movies (accounts wp-alice, wp-bob)"

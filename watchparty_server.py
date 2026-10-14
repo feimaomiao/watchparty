@@ -1683,7 +1683,7 @@ _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": 
 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
 _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "dash-live.js",
-               "abr-lite.js", "call.js",
+               "abr-lite.js", "call.js", "local-copy.js",
                # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
                "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm",
                # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
@@ -2000,6 +2000,8 @@ async def admin_post(request):
         data["callMaxMembers"] = request.app["config"].get("callMaxMembers")
     if isinstance(data, dict) and "callSfu" not in data:          # same for the routing switch
         data["callSfu"] = request.app["config"].get("callSfu", False)
+    if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
+        data["partyCopies"] = request.app["config"].get("partyCopies", False)
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
@@ -2171,6 +2173,9 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Call routing</label>
 <div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
+<label>Party copies</label>
+<div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB); it is deleted when their download ends.</div>
 <button id="save" type="button">Save</button>
 </form>
 <div id="msg"></div>
@@ -2197,7 +2202,8 @@ def render_admin(cfg, cache, sfu_status=""):
      sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
      historySize:parseInt($('historySize').value,10),
      callMaxMembers:($('callMaxMembers').value.trim()===''?null:Number($('callMaxMembers').value)),
-     callSfu:$('callSfu').checked}};
+     callSfu:$('callSfu').checked,
+     partyCopies:$('partyCopies').checked}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
      .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
@@ -2216,6 +2222,7 @@ def render_admin(cfg, cache, sfu_status=""):
         history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
         call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])),
         sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
+        copies_checked=("checked" if cfg.get("partyCopies") else ""),
         calls=_ADMIN_CALLS)
 
 

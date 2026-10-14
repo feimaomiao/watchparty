@@ -3218,6 +3218,9 @@
       '<div class="wp-set-sec">Over the video</div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
+      '<div data-wp="setcopysec" style="display:none"><div class="wp-set-sec">Party copies</div>' +
+      '<div class="wp-set-row"><span class="wp-set-note" data-wp="setcopynote"></span>' +
+      '<button type="button" class="wp-cb wp-set-btn" data-wp="setcopies">Manage…</button></div></div>' +
       '<div class="wp-set-sec">Chat</div>' +
       '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
       '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
@@ -3342,6 +3345,10 @@
     seg('setdockhide', String(dockIdleMs() / 1000));
     s.querySelector('[data-wp="setfxstk"]').checked = fxPref('wp_fx_stickers');
     s.querySelector('[data-wp="setfxtoast"]').checked = fxPref('wp_fx_toasts');
+    // party copies (local-copy.js): only when the server allows them
+    var lc = window.__wpLocalCopy, lcOn = !!(lc && lc.enabled());
+    s.querySelector('[data-wp="setcopysec"]').style.display = lcOn ? '' : 'none';
+    if (lcOn) s.querySelector('[data-wp="setcopynote"]').textContent = lc.summary();
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
     seg('setview', prefs.view);
@@ -3567,6 +3574,9 @@
     });
     sp.querySelector('[data-wp="mictest"]').addEventListener('click', function () {
       if (state.micTest) { stopMicTest(); renderSettings(); } else startMicTest();
+    });
+    sp.querySelector('[data-wp="setcopies"]').addEventListener('click', function () {
+      if (window.__wpLocalCopy) { toggleSettings(false); window.__wpLocalCopy.open(); }
     });
     sp.querySelector('[data-wp="spktest"]').addEventListener('click', function () {
       var c = C();
@@ -4705,6 +4715,10 @@
   // Voice/video call: loaded on every page, inert until someone clicks Join — see call.js.
   function ensureCall() { loadScriptOnce('__wpCallLoaded', 'call.js'); }
 
+  // Party copies: loaded on every page (its PlaybackInfo hook must be in place before the first
+  // play), inert unless config.json says partyCopies — see local-copy.js.
+  function ensureLocalCopy() { loadScriptOnce('__wpLcLoaded', 'local-copy.js'); }
+
   // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
   // telemetry the players post). Fetched only once the SPA is on the dashboard route —
   // every other page, every non-admin viewer, never loads it. Own lifecycle in
@@ -4737,6 +4751,7 @@
     ensureTelemetry();
     ensureAbr();
     ensureCall();
+    ensureLocalCopy();
     window.addEventListener('wp-call-ready', function () { callBridge(); });
     purgeLegacyEmoteCache();
     loadEmotes();

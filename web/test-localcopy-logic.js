@@ -1,0 +1,224 @@
+// Pure-helper tests for local-copy.js (party copies). Run: node web/test-localcopy-logic.js
+'use strict';
+const h = require('./local-copy.js');
+let failures = 0;
+function eq(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else console.log(`ok  ${name}`);
+}
+const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.stringify(info) : ''), !!c, true);
+
+// ---- the device profile jellyfin-web 10.11 sends from Chrome (trimmed; captured 2026-10-13) ----
+const PROFILE = {
+  MaxStreamingBitrate: 120000000, MaxStaticBitrate: 100000000, MusicStreamingTranscodingBitrate: 384000,
+  DirectPlayProfiles: [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: 'h264,hevc,vp9,av1', AudioCodec: 'aac,mp3,mp2,opus,flac,vorbis' },
+                       { Container: 'mkv', Type: 'Video', VideoCodec: 'h264,hevc,vp9,av1', AudioCodec: 'aac,mp3,mp2,opus,flac,vorbis' }],
+  TranscodingProfiles: [
+    { Container: 'mp4', Type: 'Audio', AudioCodec: 'aac', Context: 'Streaming', Protocol: 'hls', MaxAudioChannels: '2' },
+    { Container: 'mp3', Type: 'Audio', AudioCodec: 'mp3', Context: 'Static', Protocol: 'http', MaxAudioChannels: '2' },
+    { Container: 'mp4', Type: 'Video', AudioCodec: 'aac,mp2,opus,flac', VideoCodec: 'av1,hevc,h264,vp9', Context: 'Streaming', Protocol: 'hls', MaxAudioChannels: '2', MinSegments: '2', BreakOnNonKeyFrames: true },
+    { Container: 'ts', Type: 'Video', AudioCodec: 'aac,mp3,mp2', VideoCodec: 'h264', Context: 'Streaming', Protocol: 'hls', MaxAudioChannels: '2', MinSegments: '2', BreakOnNonKeyFrames: true }],
+  ContainerProfiles: [], CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [] }],
+  SubtitleProfiles: [{ Format: 'vtt', Method: 'External' }]
+};
+
+// ---- downloadProfile: one progressive mp4 instead of the HLS video targets ----
+{
+  const before = JSON.stringify(PROFILE);
+  const p = h.downloadProfile(PROFILE);
+  eq('downloadProfile leaves the captured profile alone', JSON.stringify(PROFILE), before);
+  const vids = p.TranscodingProfiles.filter(t => t.Type === 'Video');
+  eq('downloadProfile: exactly one video target, progressive mp4 in the Streaming context', vids,
+     [{ Container: 'mp4', Type: 'Video', Context: 'Streaming', Protocol: 'http', VideoCodec: 'av1,hevc,h264,vp9', AudioCodec: 'aac,mp2,opus,flac', MaxAudioChannels: '2' }]);
+  eq('downloadProfile keeps the audio targets', p.TranscodingProfiles.filter(t => t.Type === 'Audio').length, 2);
+  eq('downloadProfile never shrinks the picture for bitrate', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [1e9, 1e9]);
+  eq('downloadProfile keeps direct play and codec rules', [p.DirectPlayProfiles.length, p.CodecProfiles.length], [2, 1]);
+  const ts = h.downloadProfile({ TranscodingProfiles: [{ Container: 'ts', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac', Protocol: 'hls' }] });
+  eq('downloadProfile from a ts-only HLS profile (Safari-like) keeps its codecs', ts.TranscodingProfiles[0].VideoCodec + '/' + ts.TranscodingProfiles[0].Protocol, 'h264/http');
+}
+{
+  const f = h.fallbackProfile({ hevc: true, mkv: false });
+  ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));
+  ok('fallbackProfile: no mkv direct play when the browser says no', !f.DirectPlayProfiles.some(d => d.Container === 'mkv'));
+  ok('fallbackProfile: no hevc when the browser can\'t', !/hevc/.test(h.fallbackProfile({}).DirectPlayProfiles[0].VideoCodec));
+  eq('fallbackProfile → downloadProfile gives a progressive target', h.downloadProfile(f).TranscodingProfiles[0].Protocol, 'http');
+}
+
+// ---- planDownload ----
+const ID = '85bf5a793047af6ad04258be4ff9ffb2';
+const streams = (vr, a1, extra) => [{ Index: 0, Type: 'Video', Codec: vr ? 'hevc' : 'h264', BitRate: 5000000, VideoRangeType: vr || 'SDR' },
+  { Index: 1, Type: 'Audio', Codec: a1 || 'ac3', Channels: 6, BitRate: 384000, IsDefault: true },
+  { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 2, BitRate: 96000 },
+  { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryMethod: 'External' }].concat(extra || []);
+const convertUrl = reasons => `/videos/85bf5a79-3047-af6a-d042-58be4ff9ffb2/stream.mp4?&DeviceId=browser-dev&MediaSourceId=${ID}&VideoCodec=av1,hevc,h264,vp9&AudioCodec=aac,mp2,opus,flac&AudioStreamIndex=1&VideoBitrate=999616000&AudioBitrate=384000&PlaySessionId=abc&ApiKey=tok&TranscodingMaxAudioChannels=2&TranscodeReasons=${encodeURIComponent(reasons)}`;
+const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpcopy1' };
+{
+  const pl = h.planDownload(ID, { Id: ID, SupportsDirectPlay: true, Size: 61816438, Container: 'mov,mp4,m4a,3gp,3g2,mj2',
+    MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }, { Index: 1, Type: 'Audio', Codec: 'aac', Channels: 2 }, { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 6, IsDefault: true }] }, OPT);
+  eq('plan: direct play → the original bytes from /Download', [pl.how, pl.url, pl.expected, pl.container], ['original', `/Items/${ID}/Download`, 61816438, 'mp4']);
+  eq('plan: an original plays its default-flagged track', pl.audio, { index: 2, codec: 'aac', channels: 6 });
+  eq('plan: originals are never re-encoded', pl.reencode, false);
+}
+{
+  const ms = { Id: ID, SupportsDirectPlay: false, Size: 90606732, RunTimeTicks: 600 * 1e7, MediaStreams: streams(),
+               TranscodingUrl: convertUrl('AudioCodecNotSupported'), TranscodingSubProtocol: 'http' };
+  const pl = h.planDownload(ID, ms, OPT);
+  eq('plan: AC3 in mkv → convert', [pl.how, pl.reencode, pl.container, pl.expected], ['convert', false, 'mp4', null]);
+  eq('plan: the converted track is the one the server picked, as AAC stereo', pl.audio, { index: 1, codec: 'aac', channels: 2 });
+  const q = h.query(pl.url);
+  eq('plan: the download is its own device and play session (a stop elsewhere can\'t kill it)', [q.DeviceId, q.PlaySessionId], ['browser-dev-wpcopy', 'wpcopy1']);
+  eq('plan: those ids are kept to free the server\'s cached conversion afterwards', pl.dl, { device: 'browser-dev-wpcopy', session: 'wpcopy1' });
+  ok('plan: the rest of the server URL is kept', q.VideoCodec === 'av1,hevc,h264,vp9' && q.ApiKey === 'tok' && q.MediaSourceId === ID, q);
+  eq('plan: size estimate = video bitrate + AAC stereo over the runtime', pl.estimate, Math.round((5000000 + 256000) / 8 * 600));
+  // the throwaway mkv (2026-10-13): no per-stream tags, so the video stream carries the file's
+  // 1.2 Mbps; the estimate said 110 MB for a 74 MB copy. File bitrate minus the audio is the truth.
+  const mkv = h.planDownload(ID, Object.assign({}, ms, { Bitrate: 1208090, MediaStreams: streams().map(s => s.Type === 'Video' ? Object.assign({}, s, { BitRate: 1208090 }) : s) }), OPT);
+  eq('plan: an mkv\'s whole-file bitrate on the video stream doesn\'t inflate the estimate', mkv.estimate, Math.round((1208090 - 384000 - 96000 + 256000) / 8 * 600));
+  eq('plan text for a sound conversion', h.planText(pl), 'The picture as is; the sound converted to AAC stereo so this browser can play it.');
+}
+{
+  const dv = r => h.planDownload(ID, { Id: ID, SupportsDirectPlay: false, MediaStreams: streams(r),
+    TranscodingUrl: convertUrl('AudioCodecNotSupported,VideoRangeTypeNotSupported') }, OPT);
+  // measured on production 2026-10-13: Sample Film! (DOVIWithHDR10) came out HEVC Main 10 PQ, -codec:v copy
+  eq('plan: DV with an HDR10 base layer is copied (not a re-encode)', dv('DOVIWithHDR10').reencode, false);
+  eq('plan: DV profile 7 (with EL) too', dv('DOVIWithEL').reencode, false);
+  eq('plan: DV with no fallback (profile 5) is a re-encode', dv('DOVI').reencode, true);
+  eq('plan: a re-encode has no size estimate', dv('DOVI').estimate, null);
+  ok('plan text warns about a re-encode', /re-encodes/.test(h.planText(dv('DOVI'))));
+  const vc = h.planDownload(ID, { Id: ID, MediaStreams: streams(), TranscodingUrl: convertUrl('VideoCodecNotSupported,AudioCodecNotSupported') }, OPT);
+  eq('plan: an unplayable picture codec is a re-encode', vc.reencode, true);
+  const remux = h.planDownload(ID, { Id: ID, MediaStreams: streams(null, 'aac'), TranscodingUrl: convertUrl('ContainerNotSupported') }, OPT);
+  eq('plan: container only → picture and sound as is', [remux.reencode, remux.audio.codec, remux.audio.channels], [false, 'aac', 6]);
+  eq('plan text for a repackage', h.planText(remux), 'Repackaged as one MP4 file; picture and sound as is.');
+}
+{
+  eq('plan: an HLS-only answer is refused (that is a stream, not a file)',
+     h.planDownload(ID, { Id: ID, MediaStreams: streams(), TranscodingUrl: '/videos/x/master.m3u8?a=1', TranscodingSubProtocol: 'hls' }, OPT).how, 'refuse');
+  eq('plan: no way to play it at all → refused', h.planDownload(ID, { Id: ID, MediaStreams: streams() }, OPT).how, 'refuse');
+  eq('plan: no media source → refused', h.planDownload(ID, null, OPT).how, 'refuse');
+}
+
+// ---- rewritePlaybackInfo: what jellyfin-web is told ----
+const REC = { itemId: ID, msId: ID, container: 'mp4', bytes: 73641513, sourceSize: 90606732, audio: { index: 1, codec: 'aac', channels: 2 } };
+const piAnswer = () => ({ PlaySessionId: 'p1', MediaSources: [
+  { Id: ID, Protocol: 'File', Path: '/media/WP Test C (2003).mkv', Container: 'mkv', Size: 90606732, IsRemote: false,
+    SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: true, RequiredHttpHeaders: {},
+    TranscodingUrl: '/videos/x/master.m3u8?x=1', TranscodingSubProtocol: 'hls', TranscodingContainer: 'mp4',
+    DefaultAudioStreamIndex: 2, DefaultSubtitleStreamIndex: -1, MediaStreams: streams() },
+  { Id: 'other0000000000000000000000000000', Protocol: 'File', Size: 5, SupportsDirectPlay: false, SupportsTranscoding: true, MediaStreams: [] }] });
+{
+  const out = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:http://jf/1234');
+  const ms = out.json.MediaSources[0];
+  eq('rewrite: used, not stale', [out.used, out.stale], [true, false]);
+  eq('rewrite: a direct-play http source at the blob URL',
+     [ms.Path, ms.Protocol, ms.IsRemote, ms.SupportsDirectPlay, ms.SupportsDirectStream, ms.SupportsTranscoding, ms.Container, ms.Size],
+     ['blob:http://jf/1234', 'Http', false, true, false, false, 'mp4', 73641513]);
+  eq('rewrite: no transcoding left for jellyfin-web to pick', [ms.TranscodingUrl, ms.TranscodingSubProtocol, ms.TranscodingContainer], [undefined, undefined, undefined]);
+  eq('rewrite: only the copy\'s audio track is offered, as it is in the copy',
+     ms.MediaStreams.filter(s => s.Type === 'Audio').map(s => [s.Index, s.Codec, s.Channels]), [[1, 'aac', 2]]);
+  // jellyfin-web 10.11 htmlVideoPlayer: options.mediaSource.MediaStreams[DefaultSubtitleStreamIndex]
+  // (array position = stream Index). 2026-10-13 e2e: removing the unused audio track shifted the
+  // subtitles, and a server-chosen English track never showed.
+  eq('rewrite: every stream stays at its array position (jellyfin-web indexes by position)',
+     ms.MediaStreams.map((s, i) => s.Index === i), [true, true, true, true]);
+  eq('rewrite: MediaStreams[3] is still the subtitle', [ms.MediaStreams[3].Type, ms.MediaStreams[3].Codec], ['Subtitle', 'subrip']);
+  eq('rewrite: that track is the default', ms.DefaultAudioStreamIndex, 1);
+  eq('rewrite: subtitles still come from the server', ms.MediaStreams.filter(s => s.Type === 'Subtitle').map(s => s.DeliveryMethod), ['External']);
+  eq('rewrite: another version of the item is left alone', out.json.MediaSources[1].SupportsTranscoding, true);
+  eq('rewrite: the caller\'s stream objects are not mutated', streams()[1].Codec, 'ac3');
+
+  // jellyfin-web 10.11.0 src/components/playback/playbackmanager.js supportsDirectPlay(), verbatim
+  // apart from the stubs: isHostReachable must never be reached (an out-of-network viewer would
+  // be sent to the server's stream), and appHost.supports(RemoteVideo) is irrelevant (IsRemote false).
+  const isHostReachable = () => { throw new Error('isHostReachable reached'); };
+  const appHost = { supports: () => false }, AppFeature = { RemoteVideo: 'remotevideo' };
+  function supportsDirectPlay(apiClient, item, mediaSource) {
+    const isFolderRip = mediaSource.VideoType === 'BluRay' || mediaSource.VideoType === 'Dvd' || mediaSource.VideoType === 'HdDvd';
+    if (mediaSource.SupportsDirectPlay || isFolderRip) {
+      if (mediaSource.IsRemote && !appHost.supports(AppFeature.RemoteVideo)) {
+        return Promise.resolve(false);
+      }
+      if (mediaSource.Protocol === 'Http' && !mediaSource.RequiredHttpHeaders.length) {
+        if (!mediaSource.SupportsDirectStream && !mediaSource.SupportsTranscoding) {
+          return Promise.resolve(true);
+        } else {
+          return isHostReachable(mediaSource, apiClient);
+        }
+      }
+    }
+    return Promise.resolve(false);
+  }
+  let verdict = null;
+  try { verdict = supportsDirectPlay(null, {}, ms); } catch (e) { verdict = e.message; }
+  Promise.resolve(verdict).then(v => eq('jellyfin-web\'s own supportsDirectPlay says yes without asking the network', v, true));
+}
+{
+  const stale = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { sourceSize: 1 }), 'blob:x');
+  eq('rewrite: a changed library file makes the copy stale and nothing is rewritten', [stale.used, stale.stale, stale.json.MediaSources[0].Protocol], [false, true, 'File']);
+  const other = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { msId: 'nope' }), 'blob:x');
+  eq('rewrite: no matching version → untouched', [other.used, other.json.MediaSources[0].Path], [false, '/media/WP Test C (2003).mkv']);
+  const noAudio = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { audio: null }), 'blob:x');
+  eq('rewrite: a copy with unknown audio keeps the track list', noAudio.json.MediaSources[0].MediaStreams.filter(s => s.Type === 'Audio').length, 2);
+}
+
+// ---- small things ----
+eq('setParams replaces case-insensitively and appends missing ones', h.setParams('/v?deviceid=a&x=1', { DeviceId: 'b c', New: '1' }), '/v?DeviceId=b%20c&x=1&New=1');
+eq('setParams on a URL without a query', h.setParams('/v', { a: 1 }), '/v?a=1');
+eq('normContainer', ['mov,mp4,m4a,3gp,3g2,mj2', 'mkv', 'matroska,webm', 'webm', 'avi'].map(h.normContainer), ['mp4', 'mkv', 'mkv', 'webm', 'avi']);
+eq('mimeOf', ['mp4', 'mkv', 'webm'].map(h.mimeOf), ['video/mp4', 'video/x-matroska', 'video/webm']);
+eq('dirName: a movie', h.dirName({ Id: '11223344556677889900aabbccddeeff', Type: 'Movie', Name: 'Sample Film!', ProductionYear: 1984 }), 'Sample Film! (1984) [11223344]');
+eq('dirName: an episode', h.dirName({ Id: 'abcdef0123', Type: 'Episode', SeriesName: 'Show', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Pilot' }), 'Show - S01E02 - Pilot [abcdef01]');
+eq('dirName: no path characters survive', h.dirName({ Id: '12345678', Type: 'Movie', Name: 'A/B: C*?"<>| .' }), 'A B C [12345678]');
+eq('fmtBytes', [3590638339, 73641513, 1500, 165e9].map(h.fmtBytes), ['3.6 GB', '74 MB', '2 KB', '165 GB']);
+eq('fmtEta', [30, 600, 7200, 0, Infinity].map(h.fmtEta), ['30 s', '10 min', '2.0 h', '', '']);
+eq('recState', [null, { complete: true }, { complete: false }, { complete: true, stale: true }].map(h.recState), ['none', 'done', 'partial', 'stale']);
+eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
+// the details button never looks like jellyfin-web's own Download (file_download / get_app / download)
+{
+  const states = [['none'], ['downloading', 42], ['downloading', null], ['partial'], ['done'], ['stale']];
+  const looks = states.map(([s, p]) => h.buttonLook(s, p));
+  eq('buttonLook: icons per state', looks.map(l => l.icon), ['download_for_offline', 'downloading', 'downloading', 'download_for_offline', 'offline_pin', 'sync_problem']);
+  eq('buttonLook: labels per state', looks.map(l => l.label), ['Party copy', 'Party copy 42%', 'Party copy …', 'Party copy · stopped', 'Party copy ✓', 'Party copy · outdated']);
+  ok('buttonLook: never Jellyfin\'s download icons', looks.every(l => ['file_download', 'get_app', 'download', 'download_done'].indexOf(l.icon) === -1));
+  ok('buttonLook: the tooltip says where the copy is NOT', /not in Downloads/.test(h.buttonLook('none').title) && /not in Downloads/.test(h.buttonLook('done').title));
+}
+eq('parts are 256 MiB', h.PART, 268435456);
+
+// ---- PartSink: a byte stream into committed parts (fake directory) ----
+function fakeDir() {
+  const files = {}, log = [];
+  return { files, log, getFileHandle(name) {
+    return Promise.resolve({ createWritable() {
+      const chunks = [];
+      return Promise.resolve({
+        write(b) { chunks.push(b); return Promise.resolve(); },
+        close() { return Promise.all(chunks.map(c => c.arrayBuffer())).then(bufs => { files[name] = Buffer.concat(bufs.map(x => Buffer.from(x))); log.push('close ' + name); }); },
+        abort() { log.push('abort ' + name); return Promise.resolve(); }
+      });
+    } });
+  } };
+}
+(async () => {
+  const dir = fakeDir(), rec = { parts: [], bytes: 0 }, commits = [];
+  const sink = new h.PartSink(dir, rec, () => { commits.push(rec.bytes); }, 10);
+  const src = Buffer.from(Array.from({ length: 37 }, (_, i) => i));
+  for (const [a, b] of [[0, 4], [4, 15], [15, 16], [16, 37]]) await sink.push(new Uint8Array(src.subarray(a, b)));
+  eq('PartSink: in flight before the end', sink.bytes(), 37);
+  await sink.end();
+  eq('PartSink: full parts plus the tail', rec.parts, [10, 10, 10, 7]);
+  eq('PartSink: every byte, in order, across part boundaries', Buffer.concat(Object.keys(dir.files).sort().map(k => dir.files[k])).equals(src), true);
+  eq('PartSink: onCommit after each part, with the bytes recorded', commits, [10, 20, 30, 37]);
+  const dir2 = fakeDir(), rec2 = { parts: [], bytes: 0 };
+  const s2 = new h.PartSink(dir2, rec2, () => {}, 10);
+  await s2.push(new Uint8Array(13));
+  await s2.flush();
+  await s2.abort();
+  eq('PartSink: an abort keeps the committed parts and discards the open one', [rec2.parts, dir2.log], [[10], ['close part-000.bin', 'abort part-001.bin']]);
+  const dir3 = fakeDir(), rec3 = { parts: [], bytes: 0 };
+  const s3 = new h.PartSink(dir3, rec3, () => {}, 10);
+  await s3.push(new Uint8Array(20)); await s3.end();
+  eq('PartSink: an exact multiple leaves no empty tail part', rec3.parts, [10, 10]);
+  if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
+  console.log('all local-copy logic tests passed');
+})();
