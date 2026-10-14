@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import asyncio, base64, hashlib, hmac, json, logging, os, re, time
+import asyncio, base64, hashlib, hmac, json, logging, os, re, secrets, time
 import glob as globmod
 from collections import deque
 
@@ -1851,6 +1851,203 @@ async def telemetry_post(request):
     return web.Response(status=204, headers=_TEL_CORS)
 
 
+# ---- /copies/slot: one party-copy conversion at a time (web/local-copy.js) ----
+# A conversion makes Jellyfin write the whole converted movie into its transcode cache (ffmpeg runs
+# ~80x ahead) and serve the viewer's download from there, so each one in progress holds about the
+# movie's size on the server's disk (a 4K movie: 50-80 GB). The overlay books this one slot before
+# it starts one and renews it while downloading; a closed tab stops renewing, the booking lapses
+# after COPY_SLOT_TTL_S, and the server then stops that encoding itself -- with the holder's own
+# Jellyfin token, kept in memory only while the booking lives -- which deletes Jellyfin's file.
+# Originals (/Items/{id}/Download) never touch the cache and need no slot.
+COPY_SLOT_TTL_S = 90          # the overlay renews every 30 s
+COPY_SLOT_SWEEP_S = 15
+COPY_SLOT_BODY_MAX = 4096
+_ITEM_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_LEASE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+_DL_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,160}$")
+
+
+class CopySlot:
+    """The one conversion slot. No I/O; times are passed in (monotonic seconds)."""
+
+    def __init__(self, ttl=COPY_SLOT_TTL_S):
+        self.ttl = ttl
+        self.lease = None
+
+    def view(self, now):
+        """What anyone may see: who converts what, for how long."""
+        lease = self.lease
+        if lease is None:
+            return {"busy": False}
+        return {"busy": True, "user": lease["user"], "name": lease["name"], "item": lease["item"],
+                "secs": max(0, int(now - lease["since"]))}
+
+    def take(self, user, token, item, name, size, dl, now):
+        """-> (True, lease, replaced) or (False, view, None). The same account booking the same item
+        again (a reload, a retry) replaces its old booking, which the caller then cleans up."""
+        old = self.lease
+        if old is not None and not (old["user"] == user and old["item"] == item):
+            return False, self.view(now), None
+        self.lease = {"id": secrets.token_urlsafe(18), "user": user, "token": token, "item": item,
+                      "name": name, "size": size, "dl": dl, "since": now, "expires": now + self.ttl}
+        return True, self.lease, old
+
+    def _mine(self, lease_id):
+        lease = self.lease
+        return lease is not None and isinstance(lease_id, str) and bool(_LEASE_RE.match(lease_id)) \
+            and hmac.compare_digest(lease["id"], lease_id)
+
+    def renew(self, lease_id, now):
+        if not self._mine(lease_id):
+            return False
+        self.lease["expires"] = now + self.ttl
+        return True
+
+    def free(self, lease_id):
+        """-> the freed booking, or None when lease_id isn't the current one."""
+        if not self._mine(lease_id):
+            return None
+        lease, self.lease = self.lease, None
+        return lease
+
+    def expire(self, now):
+        """-> the booking that lapsed (its holder stopped renewing), or None."""
+        lease = self.lease
+        if lease is not None and lease["expires"] <= now:
+            self.lease = None
+            return lease
+        return None
+
+
+async def jellyfin_stop_encoding(token, device, session):
+    """Ask Jellyfin to stop (and delete) the encoding of one download: its own device + play session."""
+    timeout = aiohttp.ClientTimeout(total=10)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.delete(JELLYFIN_URL + "/Videos/ActiveEncodings",
+                                params={"deviceId": device, "playSessionId": session},
+                                headers={"X-Emby-Token": token}) as r:
+                return r.status
+    except Exception:
+        return None
+
+
+def _slot_cleanup(app, lease, why):
+    log.info("copy slot %s user=%s item=%s name=%s after=%ds", why, lease["user"], lease["item"],
+             lease["name"], int(time.monotonic() - lease["since"]))
+    dl = lease.get("dl")
+    if not (dl and lease.get("token")):
+        return
+    task = asyncio.ensure_future(app["copy_cleanup"](lease["token"], dl["device"], dl["session"]))
+    tasks = app["copy_tasks"]
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+def _slot_lapse(app, now):
+    lapsed = app["copy_slot"].expire(now)
+    if lapsed is not None:
+        _slot_cleanup(app, lapsed, "lapsed")
+
+
+_SLOT_CORS = {"Access-Control-Allow-Origin": "*",
+              "Access-Control-Allow-Methods": "GET, POST",
+              "Access-Control-Allow-Headers": "Content-Type",
+              "Cache-Control": "no-store"}
+
+
+def _slot_json(data, status=200):
+    return web.json_response(data, status=status, headers=_SLOT_CORS)
+
+
+async def copies_slot_options(request):
+    return web.Response(status=204, headers=_SLOT_CORS)
+
+
+async def copies_slot_get(request):
+    now = time.monotonic()
+    _slot_lapse(request.app, now)
+    if not request.app["config"].get("partyCopies", True):
+        return _slot_json({"busy": False, "off": True})
+    return _slot_json(request.app["copy_slot"].view(now))
+
+
+async def copies_slot_post(request):
+    """Book, renew or free the conversion slot. The body is JSON read whatever the Content-Type says
+    (the overlay sends text/plain: a simple request, no preflight); booking needs the viewer's
+    Jellyfin token, renew/free the booking id it was given."""
+    app = request.app
+    if not app["config"].get("partyCopies", True):
+        return _slot_json({"ok": False, "error": "off"}, 403)
+    if request.content_length is not None and request.content_length > COPY_SLOT_BODY_MAX:
+        return _slot_json({"ok": False, "error": "size"}, 413)
+    body = await request.read()
+    try:
+        data = json.loads(body) if len(body) <= COPY_SLOT_BODY_MAX else None
+    except Exception:
+        data = None
+    if not isinstance(data, dict):
+        return _slot_json({"ok": False, "error": "body"}, 400)
+    now = time.monotonic()
+    _slot_lapse(app, now)
+    slot, op = app["copy_slot"], data.get("op")
+    if op == "renew":
+        ok = slot.renew(data.get("lease"), now)
+        return _slot_json({"ok": ok}, 200 if ok else 404)
+    if op == "free":
+        lease = slot.free(data.get("lease"))
+        if lease is not None:
+            _slot_cleanup(app, lease, "freed")
+        return _slot_json({"ok": lease is not None})
+    if op != "take":
+        return _slot_json({"ok": False, "error": "op"}, 400)
+    item = str(data.get("item") or "").lower()
+    if not _ITEM_ID_RE.match(item):
+        return _slot_json({"ok": False, "error": "item"}, 400)
+    dl = data.get("dl")
+    if not (isinstance(dl, dict) and all(isinstance(dl.get(k), str) and _DL_ID_RE.match(dl[k]) for k in ("device", "session"))):
+        dl = None
+    else:
+        dl = {"device": dl["device"], "session": dl["session"]}
+    size = data.get("size")
+    size = int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) and 0 <= size < 1e13 else None
+    token = data.get("token")
+    token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
+    hub = app["hub"]
+    if hub.identify is not None:                  # who books is who Jellyfin says the token is
+        user = await hub._whoami(token) if token else ""
+        if user is None:
+            return _slot_json({"ok": False, "error": "jellyfin"}, 503)
+        if not user:
+            return _slot_json({"ok": False, "error": "auth"}, 403)
+    else:                                         # WATCHPARTY_JELLYFIN_AUTH off: trust the name
+        user = _clean_field(data.get("user"), 64) or "someone"
+    ok, got, replaced = slot.take(user, token, item, _clean_field(data.get("name"), 120) or item, size, dl, now)
+    if replaced is not None:
+        _slot_cleanup(app, replaced, "replaced")
+    if not ok:
+        return _slot_json({"ok": False, "busy": got}, 409)
+    log.info("copy slot taken user=%s item=%s name=%s size=%s", user, item, got["name"], size)
+    return _slot_json({"ok": True, "lease": got["id"], "ttl": slot.ttl})
+
+
+async def _copy_slot_ctx(app):
+    """Lapses a booking whose holder stopped renewing (a closed tab) even when nobody asks."""
+    async def sweep():
+        while True:
+            await asyncio.sleep(COPY_SLOT_SWEEP_S)
+            _slot_lapse(app, time.monotonic())
+    task = asyncio.create_task(sweep())
+    yield
+    task.cancel()
+    for t in [task] + list(app["copy_tasks"]):
+        t.cancel()
+        try:
+            await t
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
 # ---- /live.json: the dashboard decoration's data ----
 
 _LIVE_CORS = {"Access-Control-Allow-Origin": "*",
@@ -2175,7 +2372,7 @@ def render_admin(cfg, cache, sfu_status=""):
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
-<div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB); it is deleted when their download ends.</div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
 <button id="save" type="button">Save</button>
 </form>
 <div id="msg"></div>
@@ -2410,7 +2607,7 @@ async def _net_ctx(app):
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
-               admin_check=None, sfu=None, history_path=None, identity_check=None):
+               admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see Hub.identify; make_app wires Jellyfin)."""
     app = web.Application()
@@ -2425,6 +2622,11 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["live"] = {"clients": {}, "peers": {}}
     app["admin_cache"] = {}
     app["admin_check"] = admin_check or jellyfin_is_admin
+    # party copies: the one conversion slot, and how a lapsed booking's encoding is stopped
+    # (injectable for tests; default asks the real Jellyfin at JELLYFIN_URL)
+    app["copy_slot"] = CopySlot()
+    app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
+    app["copy_tasks"] = set()
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
@@ -2456,6 +2658,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app.cleanup_ctx.append(_profiles_ctx)
     app.cleanup_ctx.append(_history_ctx)
     app.cleanup_ctx.append(_net_ctx)
+    app.cleanup_ctx.append(_copy_slot_ctx)
     app.on_shutdown.append(_close_sockets)
     app.add_routes([
         web.get("/healthz", healthz),
@@ -2470,6 +2673,9 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.options("/telemetry", telemetry_options),
         web.get("/live.json", live_json),
         web.options("/live.json", live_options),
+        web.get("/copies/slot", copies_slot_get),
+        web.post("/copies/slot", copies_slot_post),
+        web.options("/copies/slot", copies_slot_options),
         web.get(SFU_PATH, sfu_root),
         web.get(SFU_PATH + "/{tail:.*}", sfu_proxy),
         web.options(SFU_PATH + "/{tail:.*}", sfu_options),

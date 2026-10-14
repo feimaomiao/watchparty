@@ -286,10 +286,17 @@
       title: 'Party copy: download this ahead and play your own copy in watch parties, in sync, with nothing streaming.' + not };
   }
 
+  // Someone else holds the server's one conversion slot (watchparty /copies/slot).
+  function slotText(busy) {
+    var mins = busy && busy.secs >= 60 ? Math.round(busy.secs / 60) : 0;
+    return (busy && busy.user || 'Someone') + ' is converting ' + (busy && busy.name || 'a movie') + ' right now' +
+      (mins ? ' (for ' + mins + ' min)' : '') + '. The server converts one movie at a time, so this one can start when theirs is done.';
+  }
+
   var helpers = { downloadProfile: downloadProfile, fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
-                  buttonLook: buttonLook, PartSink: PartSink, PART: PART };
+                  buttonLook: buttonLook, slotText: slotText, PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -325,6 +332,7 @@
     itemAsk: {},             // itemId → a lookup was started
     lastItem: null,          // the item jellyfin-web last asked PlaybackInfo for
     playing: null,           // itemId currently playing from a copy
+    slot: null,              // { at, v } the server's conversion slot as last seen (GET /copies/slot)
     note: ''                 // a one-off message for the manager
   };
   window.__WP_LC_TEST__ = { helpers: helpers, st: st };
@@ -536,6 +544,52 @@
       });
     });
   }
+  // -- the server's one conversion slot (watchparty /copies/slot; see the server for why) --
+  // text/plain bodies: a simple cross-origin request, no preflight (like /telemetry)
+  function slotCall(body) {
+    return fetch(BASE + '/copies/slot', { method: 'POST', body: JSON.stringify(body), cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+  }
+  function itemName(item) { return item.Type === 'Episode' && item.SeriesName ? item.SeriesName + ' — ' + item.Name : item.Name; }
+  function bookSlot(job, plan) {
+    var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl };
+    return slotCall(take).then(function (j) {
+      if (j.ok && j.lease) {
+        job.lease = j.lease;
+        job.renewT = setInterval(function () {             // a closed tab stops this: the booking lapses
+          if (!job.lease) return;
+          slotCall({ op: 'renew', lease: job.lease }).then(function (k) {
+            // lapsed meanwhile (a sleeping laptop): book again if it's free; keep downloading either way
+            if (!k.ok && job.lease) slotCall(take).then(function (m) { if (m.ok && m.lease) job.lease = m.lease; }, function () {});
+          }, function () {});
+        }, 30000);
+        return;
+      }
+      if (j.status === 409 && j.busy) { st.slot = { at: Date.now(), v: j.busy }; var e = err('slot'); e.busy = j.busy; throw e; }
+      throw err('slotdown', j.error);
+    }, function () { throw err('slotdown'); });
+  }
+  function releaseSlot(job) {
+    clearInterval(job.renewT);
+    var lease = job.lease;
+    job.lease = null;
+    if (lease) slotCall({ op: 'free', lease: lease }).then(refreshSlot.bind(null, true), function () {});
+  }
+  // what the dialog shows for a conversion: who holds the slot (fetched at most every 4 s)
+  function refreshSlot(force) {
+    var now = Date.now();
+    if (!force && st.slot && now - st.slot.at < 4000) return;
+    st.slot = { at: now, v: st.slot ? st.slot.v : null };
+    fetch(BASE + '/copies/slot', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+      var was = JSON.stringify(st.slot && st.slot.v);
+      st.slot = { at: Date.now(), v: v };
+      if (JSON.stringify(v) !== was) renderManager();
+    }, function () {});
+  }
+  function slotBusy() {
+    var v = st.slot && st.slot.v;
+    return v && v.busy && !(st.job && st.job.lease) ? v : null;
+  }
   function freeSpace() {
     if (storeKind() !== 'browser' || !navigator.storage || !navigator.storage.estimate) return resolved(null);
     return navigator.storage.estimate().then(function (e) { return Math.max(0, (e.quota || 0) - (e.usage || 0)); }, function () { return null; });
@@ -617,10 +671,12 @@
         if (navigator.storage && navigator.storage.persist) return navigator.storage.persist().catch(function () {});
       });
     }).then(function () {
+      return plan.how === 'convert' ? bookSlot(job, plan) : null;
+    }).then(function () {
       var item = plan.item, prev = st.idx.copies[itemId];
       var keep = prev && prev.kind === 'original' && plan.how === 'original' && prev.msId === plan.msId && !prev.stale && !prev.complete;
       var rec = keep ? prev : {
-        itemId: itemId, msId: plan.msId, name: item.Type === 'Episode' && item.SeriesName ? item.SeriesName + ' — ' + item.Name : item.Name,
+        itemId: itemId, msId: plan.msId, name: itemName(item),
         kind: plan.how, reencode: plan.reencode, container: plan.container, audio: plan.audio,
         expected: plan.expected, estimate: plan.estimate, bytes: 0, parts: [], complete: false,
         sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null
@@ -648,6 +704,7 @@
     }).then(function () {
       job.state = 'verifying'; emit();
       freeServerCopy(job.rec);
+      releaseSlot(job);
       return verify(job.rec, job.rec.runTicks);
     }).then(function () {
       var rec = job.rec;
@@ -657,6 +714,7 @@
     }).catch(function (e) {
       var rec = job.rec, code = e && e.code;
       st.job = null;
+      releaseSlot(job);
       if (rec) {
         delete rec.active;
         freeServerCopy(rec);
@@ -666,7 +724,7 @@
           (dir ? job.root.removeEntry(rec.dir, { recursive: true }).catch(function () {}) : resolved()).then(saveIndex);
         } else saveIndex();
       }
-      st.note = code === 'stopped' ? 'Stopped.' : 'Download failed: ' + explain(e);
+      st.note = code === 'stopped' ? 'Stopped.' : code === 'slot' ? 'Can\'t start yet: ' + explain(e) : 'Download failed: ' + explain(e);
       emit();
     });
   }
@@ -686,6 +744,9 @@
     if (c === 'forbidden') return 'your Jellyfin account isn\'t allowed to download (ask the server owner to turn on "Allow media downloading").';
     if (c === 'space') return e.message + '.';
     if (c === 'refuse') return 'Jellyfin has no single-file version of this for this browser.';
+    if (c === 'slot') return slotText(e.busy);
+    if (c === 'slotdown') return e.message === 'auth' ? 'the watch party server couldn\'t confirm your Jellyfin sign-in — reload the page and try again.'
+      : 'couldn\'t book the conversion with the watch party server — try again.';
     if (c === 'permission') return 'no permission for the copies folder.';
     if (c === 'nofolder') return 'pick a folder first.';
     if (c === 'unsupported') return 'this browser can\'t store copies there.';
@@ -749,7 +810,7 @@
   }
 
   // -- the manager (one dialog: this item, settings, all copies) --
-  var dlg = null, dlgItem = null;
+  var dlg = null, dlgItem = null, dlgT = null;
   function open(itemId) {
     ensureStyles();
     dlgItem = itemId || dlgItem || st.lastItem;
@@ -766,9 +827,11 @@
       getPlan(dlgItem).then(renderManager, function (e) { st.plans[dlgItem] = { how: 'refuse', why: explain(e) }; renderManager(); });
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
+    clearInterval(dlgT);
+    dlgT = setInterval(function () { if (dlg && !st.job) renderManager(); }, 5000);   // the slot note
     renderManager();
   }
-  function close() { if (dlg) { dlg.remove(); dlg = null; } }
+  function close() { clearInterval(dlgT); if (dlg) { dlg.remove(); dlg = null; } }
   function onClick(e) {
     var b = e.target.closest('[data-lc]');
     if (!b) return;
@@ -895,8 +958,11 @@
         c.appendChild(el('div', 'wp-lc-note' + (plan.reencode ? ' wp-lc-warn' : ''), planText(plan)));
         var size = plan.expected || plan.estimate;
         c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) + '.' : 'Size unknown.'));
-        btn(rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download', 'download', true).disabled = !!st.job;
+        var busy = null;
+        if (plan.how === 'convert') { refreshSlot(); busy = slotBusy(); }
+        btn(rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download', 'download', true).disabled = !!st.job || !!busy;
         if (st.job) c.appendChild(el('div', 'wp-lc-note', 'Another download is running.'));
+        else if (busy) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', slotText(busy)));
       }
       if (rec) btn('Delete', 'delete');
     }

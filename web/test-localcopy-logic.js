@@ -185,6 +185,12 @@ eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
 }
 eq('parts are 256 MiB', h.PART, 268435456);
 
+// ---- the server's one conversion slot ----
+eq('slotText: who, what, how long', h.slotText({ busy: true, user: 'alice', name: 'Dune', secs: 400 }),
+   'alice is converting Dune right now (for 7 min). The server converts one movie at a time, so this one can start when theirs is done.');
+eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat', secs: 20 }),
+   'bob is converting Heat right now. The server converts one movie at a time, so this one can start when theirs is done.');
+
 // ---- PartSink: a byte stream into committed parts (fake directory) ----
 function fakeDir() {
   const files = {}, log = [];

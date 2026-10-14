@@ -4,7 +4,7 @@ import sys, tempfile, os, asyncio, json
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from aiohttp import web
 import config as c
-from watchparty_server import create_app
+from watchparty_server import create_app, jellyfin_whoami
 # :8797 = the real watchparty app. :8810 = a stand-in "Jellyfin" origin serving shell pages
 # (cross-origin to :8797, like production), with argv "shells" (run as its OWN process, so killing the app keeps the page origin up).
 # WP_E2E_HOST=0.0.0.0 lets a browser on another machine join (relay_bench.js); default loopback.
@@ -25,8 +25,12 @@ async def shell(req):
     return web.Response(text=SHELL % {"u": u, "uj": json.dumps(u)}, content_type="text/html")
 # The hello's Jellyfin token, checked the production way (identity_check) by a stand-in for
 # Jellyfin's /Users/Me: each shell page's token is "e2etok-<its user>".
+# WP_E2E_JF_AUTH=1 (localcopy.js): any other token is asked of the REAL Jellyfin at
+# WATCHPARTY_JELLYFIN_URL (the throwaway), like production.
 async def whoami(token):
-    return token[len("e2etok-"):] if token.startswith("e2etok-") else ""
+    if token.startswith("e2etok-"):
+        return token[len("e2etok-"):]
+    return await jellyfin_whoami(token) if os.environ.get("WP_E2E_JF_AUTH") == "1" else ""
 async def main():
     d = tempfile.mkdtemp()
     if "shells" in sys.argv:

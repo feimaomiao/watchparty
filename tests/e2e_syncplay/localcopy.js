@@ -9,7 +9,8 @@
 //   1. B downloads C (conversion) through the details-page Party copy button, its network throttled; mid-way
 //      B plays C itself (a server transcode on B's device) and stops it (jellyfin-web 10.11 reports
 //      /Sessions/Playing/Stopped; the server then kills that session's transcodes) — the download,
-//      its own device id and play session, survives
+//      its own device id and play session, survives; meanwhile A is told the server's one
+//      conversion slot is taken (who, what) and can start once B's is done
 //   2. B downloads A (original) in 8 MiB parts, stops part-way, resumes with a Range request,
 //      and the copy is byte-identical to the server's file
 //   3. the party: A streams C, B plays its copy — DirectPlay on the server, no video bytes to B,
@@ -145,7 +146,7 @@ async function throttle(p, bytesPerSec) {
   if (!(await portTaken(18096))) { console.error('no Jellyfin on :18096 (start throwaway_jellyfin.sh and the ssh tunnel)'); process.exit(2); }
   if (await portTaken(8797)) { console.error('port 8797 is in use'); process.exit(2); }
   const srv = spawn(PY, [path.join(ROOT, 'tests', 'e2e_call', 'servers.py')], { stdio: 'ignore',
-    env: Object.assign({}, process.env, { WP_E2E_COPIES: '1', WP_E2E_TEL: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-lc-')), 'telemetry.jsonl') }) });
+    env: Object.assign({}, process.env, { WP_E2E_COPIES: '1', WP_E2E_JF_AUTH: '1', WATCHPARTY_JELLYFIN_URL: JF, WP_E2E_TEL: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-lc-')), 'telemetry.jsonl') }) });
   await sleep(1500);
   const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
   try {
@@ -173,6 +174,14 @@ async function throttle(p, bytesPerSec) {
     await B.click('[data-wp-lc="manager"] [data-lc="download"]');
     await waitFor('C download under way', async () => { const s = await lcState(B); return s.job && s.job.bytes > 5e6 ? s : null; }, 30000);
     await closeManager(B);
+    // the server converts one movie at a time: A, wanting C too meanwhile, is told who and waits
+    await openManagerFor(A, iC.Id);
+    const waitA = await waitFor('A sees the conversion slot taken', () => A.evaluate(() => {
+      const d = document.querySelector('[data-wp-lc="manager"]'), b = d && d.querySelector('[data-lc="download"]');
+      const m = d && d.innerText.match(/wp-bob is converting WP Test C[^.]*\./);
+      return b && b.disabled && m ? m[0] : null; }), 15000);
+    ck('1 one conversion at a time: A sees who is converting what, and its Download waits', !!waitA, waitA);
+    await closeManager(A);
     // B plays C from the server (its copy isn't complete) and stops it: jellyfin-web then kills
     // B's transcodes — the download (its own device id and play session) must survive that
     await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
@@ -203,6 +212,12 @@ async function throttle(p, bytesPerSec) {
         const i = b && b.querySelector('.material-icons');
         return i && /offline_pin/.test(i.className) && b.textContent.trim() === 'Party copy ✓' ? b.textContent.trim() + ' / ' + i.className : null; }), 10000));
     ck('1 the details button shows the copy is saved', !!icon, icon);
+    await openManagerFor(A, iC.Id);
+    const freeA = await waitFor('A sees the slot free', () => A.evaluate(() => {
+      const d = document.querySelector('[data-wp-lc="manager"]'), b = d && d.querySelector('[data-lc="download"]');
+      return b && !b.disabled && !/is converting/.test(d.innerText) ? true : null; }), 15000);
+    ck('1 once B\'s conversion is done the slot is free for A', !!freeA);
+    await closeManager(A);
 
     // ---- 2. A (original) in small parts: stop, resume with Range, byte-identical ----
     await B.evaluate(() => localStorage.setItem('wp_lc_partsize', String(8 * 1024 * 1024)));

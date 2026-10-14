@@ -256,13 +256,17 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   anyway*. A copy whose library file has since changed is marked outdated and not used.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
   *Party copies* row (status + *Manage…*).
-- **Server disk while converting:** Jellyfin writes a conversion whole into its transcode cache
-  (ffmpeg runs ahead at ~80x) and serves the download from there, so each conversion in progress
-  holds about the movie's size on the server — a 4K movie is 50–80 GB — until that viewer's
-  download ends. Several guests converting at once add up. Once a download ends (saved, failed or
-  stopped) the overlay stops the encoding, which deletes the server's file (Jellyfin itself would
-  keep it until its daily *Clean Transcode Directory*); a download cut off by a closed tab is
-  cleaned up on that viewer's next visit. Originals (`/Download`) never touch the cache.
+- **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its
+  transcode cache (ffmpeg runs ahead at ~80x) and serves the download from there, so a conversion
+  in progress holds about the movie's size on the server — a 4K movie is 50–80 GB. The overlay
+  therefore books the watchparty server's single conversion slot (`/copies/slot`, checked against
+  the viewer's Jellyfin sign-in) before it starts one; anyone else's dialog says who is converting
+  what and holds its Download until that's done. Originals (`/Download`) never touch the cache and
+  need no slot. When a download ends (saved, failed or stopped) the overlay stops the encoding,
+  which deletes Jellyfin's file (Jellyfin itself would keep it until its daily *Clean Transcode
+  Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
+  frees the slot and stops that encoding itself, with the viewer's own token (held in memory only
+  while the booking lives).
 - **Needs the HTTPS address** (e.g. Tailscale Serve): browser storage and folder access only exist
   on secure pages, so on a plain `http://host:8096` the button simply doesn't appear.
 - Prototype limits: desktop Chrome/Edge; one download at a time; the copy has one audio track
@@ -398,7 +402,8 @@ More manual checks, for what no harness can fake:
   member and no rejoin is needed), a reload, and a deliberate leave. About 4 minutes.
 - `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
   downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
-  stopped and resumed, checked byte for byte), then plays the party from its copies while the
+  stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
+  taken meanwhile), then plays the party from its copies while the
   other streams: Direct playing on the server, no video fetched, pause/seek both ways, subtitles,
   next item, a reload, *stream anyway*, delete, and a picked folder. About 2 minutes.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
