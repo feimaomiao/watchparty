@@ -257,6 +257,12 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   parts, so closing the tab mid-download loses at most one part.
 - **Whether they're used** (per browser): *Play my copy* (default) or *Stream from the server
   anyway*. A copy whose library file has since changed is marked outdated and not used.
+- **The next episode downloads by itself** (per browser, on by default; *Next episode* in the
+  dialog). About 15 s into an episode played from a copy, the same tab starts downloading the
+  series' next episode, if it isn't saved already: one ahead, so playing that one from its copy
+  fetches the one after. It waits while the server's conversion slot is someone else's or another
+  download runs, rechecking every minute. If the tab starts streaming anything, an automatic
+  download stops, so the viewer's bandwidth goes to the stream. It never asks for folder access.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
   *Party copies* row (status + *Manage…*).
 - **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its

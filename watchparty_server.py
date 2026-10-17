@@ -1978,7 +1978,10 @@ def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=N
     if event == "taken":
         if again:
             return who + " is converting a party copy again", name, 2, ["repeat"]
-        return who + " started a party copy", name + (" (about %s)" % size if size else ""), 2, ["arrow_down"]
+        about = " (about %s)" % size if size else ""
+        if lease.get("auto"):
+            return who + " is downloading the next episode", name + about, 2, ["arrow_down"]
+        return who + " started a party copy", name + about, 2, ["arrow_down"]
     if event == "lapsed":
         return (who + "'s party copy stopped checking in",
                 "%s: no word from the tab for %d s, after %s (closed, reloaded or asleep)." % (name, COPY_SLOT_TTL_S, took),
@@ -2112,7 +2115,9 @@ async def copies_slot_post(request):
         _slot_cleanup(app, replaced, "replaced")
     if not ok:
         return _slot_json({"ok": False, "busy": got}, 409)
-    log.info("copy slot taken user=%s item=%s name=%s size=%s", user, item, got["name"], size)
+    got["auto"] = data.get("auto") is True     # the overlay's next-episode download, not a click
+    log.info("copy slot taken user=%s item=%s name=%s size=%s%s", user, item, got["name"], size,
+             " auto" if got["auto"] else "")
     ended = app["copy_ended"].get((user, item))
     _copy_notify(app, "taken", got, now,
                  again=replaced is not None or (ended is not None and now - ended <= COPY_AGAIN_S))

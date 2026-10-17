@@ -1,6 +1,7 @@
 #!/bin/bash
 # A throwaway Jellyfin for rejoin.js: the stock jellyfin/jellyfin image (the version production
-# runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies, and two test
+# runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies (plus a
+# three-episode show for localcopy.js), and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
 # Run it ON the docker host as a file (scp it to server, then ssh user@server bash wp-sptest.sh;
 # NOT `bash -s < file`: docker run would eat the rest of the script from stdin), then tunnel
@@ -25,7 +26,7 @@ if [ "${1:-up}" = down ]; then
   exit 0
 fi
 
-mkdir -p "$DIR/config" "$DIR/cache" "$DIR/media"
+mkdir -p "$DIR/config" "$DIR/cache" "$DIR/media" "$DIR/tv"
 for spec in "A (2001)|440" "B (2002)|660"; do
   name=${spec%%|*}; hz=${spec##*|}
   f="$DIR/media/WP Test $name.mp4"
@@ -54,10 +55,25 @@ if [ ! -s "$f" ]; then
     -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
     -metadata:s:s:0 language=eng -disposition:a:0 default "/media/WP Test C (2003).mkv" </dev/null
 fi
+# localcopy.js scenario 8 (the next episode downloads by itself): a show of three 2-minute
+# episodes in C's exact shape, so each copy is a conversion (AC3 alone was NOT enough: Chrome
+# direct-played those as originals, 2026-10-16); its own library at /tv
+mkdir -p "$DIR/tv/WP Show/Season 01"
+for n in 1 2 3; do
+  f="$DIR/tv/WP Show/Season 01/WP Show - S01E0$n.mkv"
+  [ -s "$f" ] && continue
+  docker run --rm --platform "$PLATFORM" -v "$DIR/tv:/tv" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
+    -nostdin -hide_banner -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=25" \
+    -f lavfi -i "sine=frequency=$((300 + n * 100)):sample_rate=48000" -f lavfi -i "sine=frequency=330:sample_rate=48000" \
+    -i /gen/c.srt -t 120 -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 \
+    -c:a:0 ac3 -ac:a:0 6 -b:a:0 384k -c:a:1 aac -ac:a:1 2 -b:a:1 96k -c:s srt \
+    -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
+    -metadata:s:s:0 language=eng -disposition:a:0 default "/tv/WP Show/Season 01/WP Show - S01E0$n.mkv" </dev/null
+done
 
 docker rm -f wp-sptest >/dev/null 2>&1 || true
 docker run -d --name wp-sptest --platform "$PLATFORM" -p 127.0.0.1:18096:8096 -e DOTNET_EnableHWIntrinsic=0 \
-  -v "$DIR/config:/config" -v "$DIR/cache:/cache" -v "$DIR/media:/media:ro" "$IMAGE" >/dev/null </dev/null
+  -v "$DIR/config:/config" -v "$DIR/cache:/cache" -v "$DIR/media:/media:ro" -v "$DIR/tv:/tv:ro" "$IMAGE" >/dev/null </dev/null
 # /health answers 200 before the server is done loading: wait for the public info instead
 info=
 for i in $(seq 1 120); do
@@ -84,10 +100,18 @@ j "$URL/Library/VirtualFolders" | grep -q '"Name":"Movies"' ||
     -d '{"LibraryOptions":{"EnableChapterImageExtraction":false,"ExtractChapterImagesDuringLibraryScan":false,
          "EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,
          "TypeOptions":[{"Type":"Movie","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-n=0
+j "$URL/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
+  j -X POST "$URL/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true&paths=%2Ftv" \
+    -d '{"LibraryOptions":{"EnableChapterImageExtraction":false,"ExtractChapterImagesDuringLibraryScan":false,
+         "EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,
+         "TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},
+                        {"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},
+                        {"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
+n=0; e=0
 for i in $(seq 1 120); do
   n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  [ "$n" -ge 3 ] && break
+  e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
+  [ "$n" -ge 3 ] && [ "$e" -ge 3 ] && break
   sleep 1
 done
-echo "wp-sptest up on $URL with $n movies (accounts wp-alice, wp-bob)"
+echo "wp-sptest up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"

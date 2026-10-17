@@ -192,6 +192,20 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
    'bob is converting Heat right now. The server converts one movie at a time, so this one can start when theirs is done.');
 
 // ---- PartSink: a byte stream into committed parts (fake directory) ----
+// ---- nextEpisodeOf: the shape of a real Shows/{id}/Episodes?StartItemId= answer (2026-10-16) ----
+{
+  const E5 = '237586e7ddb62718c7752808f1ec580a', E6 = '93762ed3aaaaaaaaaaaaaaaaaaaaaaaa';
+  const ep = (Id, extra) => Object.assign({ Id, LocationType: 'FileSystem', MediaSources: [{ Id }] }, extra);
+  const items = [ep(E5), ep(E6), ep('47a5575caaaaaaaaaaaaaaaaaaaaaaaa')];
+  eq('nextEpisodeOf: the row after the current one', h.nextEpisodeOf(items, E5).Id, E6);
+  eq('nextEpisodeOf: the current episode needn\'t be first', h.nextEpisodeOf([ep('x'), ...items], E5).Id, E6);
+  eq('nextEpisodeOf: skips a missing (virtual) and a file-less episode',
+     h.nextEpisodeOf([ep(E5), ep('v', { LocationType: 'Virtual', MediaSources: undefined }), ep('n', { MediaSources: [] }), ep(E6)], E5).Id, E6);
+  eq('nextEpisodeOf: the series\' last episode has none', h.nextEpisodeOf([ep(E5)], E5), null);
+  eq('nextEpisodeOf: an answer without the current episode', h.nextEpisodeOf([ep(E6)], E5), null);
+  eq('nextEpisodeOf: Jellyfin\'s ids may come in upper case', h.nextEpisodeOf([ep(E5.toUpperCase()), ep(E6)], E5).Id, E6);
+}
+
 function fakeDir() {
   const files = {}, log = [];
   return { files, log, getFileHandle(name) {

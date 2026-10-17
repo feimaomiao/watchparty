@@ -139,6 +139,7 @@ def test_copy_notice_texts():
     lease = {"user": "alice", "name": "Dune", "size": 5.69e8, "since": 0}
     assert wps.copy_notice("taken", lease, 0) == ("alice started a party copy", "Dune (about 569 MB)", 2, ["arrow_down"])
     assert wps.copy_notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
+    assert wps.copy_notice("taken", dict(lease, auto=True), 0)[:2] == ("alice is downloading the next episode", "Dune (about 569 MB)")
     t, m, p, _ = wps.copy_notice("lapsed", lease, 180)
     assert t == "alice's party copy stopped checking in" and "after 3 min" in m and p == 3
     assert wps.copy_notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == \
@@ -165,6 +166,13 @@ def test_copy_slot_notices_follow_the_booking():
                 r = await s.post(base + "/copies/slot", data=json.dumps(body))
                 return r.status, await r.json()
             take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
+            _, j = await post(dict(take, item=ITEM_B, auto=True))      # the overlay's next-episode download
+            assert app["copy_slot"].lease["auto"] is True
+            await post({"op": "free", "lease": j["lease"], "outcome": "done"})
+            _, j = await post(dict(take, auto="yes"))                  # only a JSON true counts
+            assert app["copy_slot"].lease["auto"] is False
+            await post({"op": "free", "lease": j["lease"], "outcome": "stopped"})
+            app["copy_ended"].clear()
             _, j = await post(take)
             assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 200
             await post({"op": "free", "lease": j["lease"], "outcome": "done", "bytes": 4.9e8})
@@ -175,7 +183,9 @@ def test_copy_slot_notices_follow_the_booking():
             app["copy_slot"].lease["expires"] = 0
             await s.get(base + "/copies/slot")                         # lapses it
             await asyncio.sleep(0.05)
-            assert sent == ["alice started a party copy", "alice's party copy is ready",
+            assert sent == ["alice is downloading the next episode", "alice's party copy is ready",
+                            "alice started a party copy", "alice stopped a party copy",
+                            "alice started a party copy", "alice's party copy is ready",
                             "alice is converting a party copy again", "alice is converting a party copy again",
                             "alice finished or stopped a party copy", "alice is converting a party copy again",
                             "alice's party copy stopped checking in"]

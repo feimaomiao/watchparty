@@ -19,7 +19,11 @@
 //   5. B reloads mid-party: back in the group, on its copy again
 //   6. "Stream from the server anyway": B streams; delete a copy: gone from storage
 //   7. a picked folder (the picker stubbed with a handle) holds a copy and plays it
-// Manual, not in run-tests.sh (needs the throwaway server and ~4 min).
+//   8. the next episode downloads by itself: B plays E01 from its copy in the party, E02 downloads
+//      without a click and plays from the copy next; E03 starts too, but the group moves on
+//      before it's done, so B streams E03 and the automatic download stops
+//   and the server's ntfy notices (a stub ntfy server) report the milestones above
+// Manual, not in run-tests.sh (needs the throwaway server and ~6 min).
 // Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
 //   ssh user@server bash wp-sptest.sh;  ssh -N -L 18096:127.0.0.1:18096 user@server &
 //   node tests/e2e_syncplay/localcopy.js;  afterwards: ssh user@server bash wp-sptest.sh down
@@ -28,6 +32,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const { execSync } = require('child_process');
 const net = require('net');
+const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -145,8 +150,14 @@ async function throttle(p, bytesPerSec) {
 (async () => {
   if (!(await portTaken(18096))) { console.error('no Jellyfin on :18096 (start throwaway_jellyfin.sh and the ssh tunnel)'); process.exit(2); }
   if (await portTaken(8797)) { console.error('port 8797 is in use'); process.exit(2); }
+  // a stub ntfy server: the notices the watchparty server pushes
+  const notices = [];
+  const ntfy = http.createServer((q, r) => { let b = ''; q.on('data', c => { b += c; });
+    q.on('end', () => { try { notices.push(JSON.parse(b)); } catch (e) {} r.writeHead(200, { 'Content-Type': 'application/json' }); r.end('{}'); }); });
+  await new Promise(res => ntfy.listen(0, '127.0.0.1', res));
   const srv = spawn(PY, [path.join(ROOT, 'tests', 'e2e_call', 'servers.py')], { stdio: 'ignore',
-    env: Object.assign({}, process.env, { WP_E2E_COPIES: '1', WP_E2E_JF_AUTH: '1', WATCHPARTY_JELLYFIN_URL: JF, WP_E2E_TEL: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-lc-')), 'telemetry.jsonl') }) });
+    env: Object.assign({}, process.env, { WP_E2E_COPIES: '1', WP_E2E_JF_AUTH: '1', WATCHPARTY_JELLYFIN_URL: JF, WP_E2E_TEL: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-lc-')), 'telemetry.jsonl'),
+      WATCHPARTY_NTFY_URL: 'http://127.0.0.1:' + ntfy.address().port, WATCHPARTY_NTFY_TOPIC: 'wp-e2e' }) });
   await sleep(1500);
   const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
   try {
@@ -346,12 +357,70 @@ async function throttle(p, bytesPerSec) {
     await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
     const f7 = await waitFor('B plays B from the folder', async () => { const m = await movie(B); return m && m.t > 2 ? m : null; }, 40000);
     ck('7 played from the folder copy', !!f7 && /^blob:/.test(f7.src) && B.media.length === 0, { f7, media: B.media.slice(0, 2) });
+
+    // ---- 8. the next episode downloads by itself while B watches one from its copy ----
+    const eps = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber',
+      { headers: { 'X-Emby-Token': authA.token } })).json()).Items;
+    ck('8 the throwaway has the three-episode show', eps.length === 3, eps.map(e => e.Name));
+    const [e1, e2, e3] = eps;
+    const playingItem = () => A.evaluate(() => { const q = window.__spFrames.filter(m => m.MessageType === 'SyncPlayGroupUpdate' && m.Data.Type === 'PlayQueue').pop().Data.Data;
+      return q.Playlist[q.PlayingItemIndex].PlaylistItemId; });
+    await B.evaluate(() => window.__wpLocalCopy.open());
+    await B.click('[data-wp-lc="manager"] input[name="wp-lc-store"][value="browser"]');
+    await waitFor('the browser store again', () => B.evaluate(() => localStorage.getItem('wp_lc_store') === 'browser' && !!window.__WP_LC_TEST__.st.idx), 10000);
+    await closeManager(B);
+    await openManagerFor(B, e1.Id);
+    await waitFor('the plan for E01', () => B.$('[data-wp-lc="manager"] [data-lc="download"]'), 20000);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    const d1 = await waitFor('E01 copy complete', () => copyOf(B, e1.Id).then(r => r && r.complete ? r : null), 90000);
+    ck('8 E01 saved (by hand) as a conversion', !!d1 && d1.kind === 'convert', d1);
+    await closeManager(B);
+    await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
+    await waitFor('B back in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    B.media.length = 0;
+    await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [e1.Id, e2.Id, e3.Id]);
+    const s8 = await waitFor('both on E01, B on its copy', async () => { const s = await inSync(A, B); const m = await movie(B);
+      return s && s.a > 2 && m && /^blob:/.test(m.src) ? s : null; }, 60000);
+    ck('8 the party plays E01, B from its copy', !!s8 && B.media.length === 0, s8);
+    const auto2 = await waitFor('E02 downloading by itself', () => B.evaluate(id => { const j = window.__WP_LC_TEST__.st.job;
+      return j && j.itemId === id && j.auto ? j.state : null; }, e2.Id), 40000, 300);
+    ck('8 ~15 s into E01 (from its copy) B starts downloading E02 on its own', !!auto2, auto2);
+    const d2 = await waitFor('E02 copy complete', () => copyOf(B, e2.Id).then(r => r && r.complete ? r : null), 90000);
+    ck('8 E02 saved without a click', !!d2 && d2.kind === 'convert', d2);
+    await sleep(2000);
+    ck('8 one ahead only: nothing else downloads while E01 plays', !(await lcState(B)).job, await lcState(B));
+    await throttle(B, 1e5);                                  // E03 then takes minutes: the group moves on first
+    B.media.length = 0;                                      // (E02's own download request was logged as media)
+    await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
+    const n8 = await waitFor('both on E02, B on its copy', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
+      return s && s.a > 2 && pm && pm.item === e2.Name ? { s, pm: pm.pm } : null; }, 60000);
+    ck('8 next item: both on E02, B on the copy that downloaded by itself',
+      !!n8 && n8.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n8, media: B.media.slice(0, 2) });
+    const auto3 = await waitFor('E03 downloading by itself', () => B.evaluate(id => { const j = window.__WP_LC_TEST__.st.job;
+      return j && j.itemId === id && j.auto && j.state === 'downloading' && j.sink && j.sink.bytes() > 0 ? j.sink.bytes() : null; }, e3.Id), 45000, 300);
+    ck('8 ~15 s into E02, E03 starts downloading on its own', !!auto3, auto3);
+    await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
+    const stopped = await waitFor('the automatic download stopped', () => lcState(B).then(s => !s.job ? s : null), 20000);
+    ck('8 the group moves on to E03 first: B streams it, and its automatic download of E03 stops',
+      !!stopped && !(await copyOf(B, e3.Id)), stopped);
+    await throttle(B, 0);
+    const s8c = await waitFor('both on E03, B streaming', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
+      return s && s.a > 2 && pm && pm.item === e3.Name && B.media.length > 0 ? { s, pm: pm.pm } : null; }, 60000);
+    ck('8 B streams E03, in sync', !!s8c && s8c.pm !== 'DirectPlay', s8c);
+
+    // ---- the server's ntfy notices for all of the above ----
+    await sleep(1000);
+    const titles = notices.map(n => n.title);
+    ck('ntfy: the server pushed the copy milestones, on the configured topic',
+      ['wp-bob started a party copy', 'wp-bob\'s party copy is ready', 'wp-bob is downloading the next episode', 'wp-bob stopped a party copy']
+        .every(t => titles.indexOf(t) !== -1) && notices.every(n => n.topic === 'wp-e2e'), titles);
   } catch (e) {
     fails.push('crashed: ' + e.message);
     console.error(e);
   } finally {
     await browser.close().catch(() => {});
     srv.kill();
+    ntfy.close();
   }
   for (const [k, n] of pageErrors) log('page error x' + n + ' ' + k);
   console.log(fails.length ? 'LOCALCOPY E2E FAILED: ' + fails.join('; ') : 'LOCALCOPY E2E PASSED');

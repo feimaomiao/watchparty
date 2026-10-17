@@ -210,6 +210,18 @@
     if (rec.stale) return 'stale';
     return rec.complete ? 'done' : 'partial';
   }
+  // the episode after itemId in a Shows/{id}/Episodes?StartItemId= answer (Jellyfin's own order,
+  // the current episode first), skipping ones with no file; null at the series' end
+  function nextEpisodeOf(items, itemId) {
+    var i, at = -1;
+    for (i = 0; i < (items || []).length; i++) if (String(items[i].Id).toLowerCase() === itemId) { at = i; break; }
+    if (at < 0) return null;
+    for (i = at + 1; i < items.length; i++) {
+      var it = items[i];
+      if (it.LocationType !== 'Virtual' && !(it.MediaSources && !it.MediaSources.length)) return it;
+    }
+    return null;
+  }
   // the plan in a sentence
   function planText(plan) {
     if (!plan) return '';
@@ -296,7 +308,7 @@
   var helpers = { downloadProfile: downloadProfile, fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
-                  buttonLook: buttonLook, slotText: slotText, PartSink: PartSink, PART: PART };
+                  buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -349,7 +361,7 @@
     if (!m) return nSend.apply(xhr, args);
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
-      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url); go(); }, go);
+      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url); else streaming(body); go(); }, go);
   };
 
   function decide(xhr, itemId, body) {
@@ -378,7 +390,8 @@
     function apply(pi) {
       var out = rewritePlaybackInfo(pi, rec, url);
       if (out.stale) markStale(rec);
-      if (out.used) { st.playing = rec.itemId; toast('▶ Playing your downloaded copy'); emit(); }
+      if (out.used) { st.playing = rec.itemId; toast('▶ Playing your downloaded copy'); emit(); scheduleNext(rec.itemId); }
+      else streaming(null);
       return out.json;
     }
     function text() {
@@ -552,7 +565,7 @@
   }
   function itemName(item) { return item.Type === 'Episode' && item.SeriesName ? item.SeriesName + ' — ' + item.Name : item.Name; }
   function bookSlot(job, plan) {
-    var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl };
+    var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto };
     return slotCall(take).then(function (j) {
       if (j.ok && j.lease) {
         job.lease = j.lease;
@@ -650,13 +663,14 @@
     });
   }
 
-  // Start (or resume) a download. Call from a click: a folder store may need permission.
-  function download(itemId) {
+  // Start (or resume) a download. Call from a click: a folder store may need permission (an auto
+  // download -- the next episode -- never asks). Resolves with the failure's code, or nothing.
+  function download(itemId, auto) {
     if (st.job) return Promise.reject(err('busy'));
-    var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning' };
+    var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning', auto: !!auto };
     st.job = job; st.note = ''; emit();
     var plan, dir, attempt = 0;
-    return root(true).then(function (r) {
+    return root(!auto).then(function (r) {
       job.root = r;
       if (!st.idx) return readIndex(r).then(function (j) { st.idx = j; st.idxErr = null; });
     }).then(function () {
@@ -728,7 +742,63 @@
       }
       st.note = code === 'stopped' ? 'Stopped.' : code === 'slot' ? 'Can\'t start yet: ' + explain(e) : 'Download failed: ' + explain(e);
       emit();
+      return code || 'error';
     });
+  }
+
+  // -- the next episode: playing episode x from a copy downloads x+1 in this tab, one ahead --
+  // (wp_lc_next=off: only what the viewer picks). Waits while the slot is someone else's or another
+  // download runs, rechecking while x is still what plays from a copy; streaming anything stops an
+  // automatic download, which would otherwise split this viewer's bandwidth with the stream.
+  var NEXT_DELAY_MS = 15000, NEXT_RETRY_MS = 60000, NEXT_GIVE_UP_MS = 30 * 60000, NEXT_TRIES = 2;
+  var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1 };
+  var next = { from: null, since: 0, t: null, tries: {} };
+  function nextOn() { return pref('wp_lc_next', 'on') !== 'off'; }
+  function scheduleNext(fromId) {
+    if (next.from === fromId) return;          // once per item: a rejoin or a track change asks again
+    next.from = fromId; next.since = Date.now();
+    clearTimeout(next.t);
+    next.t = setTimeout(function () { nextCheck(fromId); }, NEXT_DELAY_MS);
+  }
+  function nextLater(fromId) {
+    clearTimeout(next.t);
+    if (Date.now() - next.since < NEXT_GIVE_UP_MS) next.t = setTimeout(function () { nextCheck(fromId); }, NEXT_RETRY_MS);
+  }
+  function nextEpisode(fromId) {
+    return getItem(fromId).then(function (item) {
+      if (item.Type !== 'Episode' || !item.SeriesId) return null;
+      var url = setParams(serverUrl('Shows/' + item.SeriesId + '/Episodes'),
+        { UserId: api().getCurrentUserId(), StartItemId: fromId, Limit: 4, Fields: 'MediaSources' });
+      return fetch(url, { headers: { 'X-Emby-Token': token() } })
+        .then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); })
+        .then(function (j) { return nextEpisodeOf(j.Items, fromId); });
+    });
+  }
+  function nextCheck(fromId) {
+    next.t = null;
+    if (!st.enabled || !nextOn() || st.playing !== fromId) return;     // moved on, or turned off
+    nextEpisode(fromId).then(function (ep) {
+      if (!ep || st.playing !== fromId) return;
+      var id = String(ep.Id).toLowerCase(), rec = st.idx && st.idx.copies[id];
+      if (rec && recState(rec) === 'done') return;
+      if (st.job) { if (st.job.itemId !== id) nextLater(fromId); return; }
+      if ((next.tries[id] || 0) >= NEXT_TRIES) return;
+      next.tries[id] = (next.tries[id] || 0) + 1;
+      toast('Downloading the next episode: ' + itemName(ep));
+      return download(id, true).then(function (code) {
+        if (!code || code === 'stopped') return;
+        if (code === 'slot' || code === 'slotdown') { next.tries[id]--; nextLater(fromId); }
+        else if (NEXT_HARD[code]) toast('Next episode not downloaded — ' + st.note);
+        else nextLater(fromId);
+      });
+    }).then(null, function () { nextLater(fromId); });
+  }
+  // this tab is about to stream (no copy for what it plays): give it the bandwidth back
+  function streaming(body) {
+    if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
+    if (st.job && st.job.auto && st.job.state !== 'verifying') {    // (verifying: every byte is already here)
+      stop(); toast('Stopped downloading the next episode: you\'re streaming now.');
+    }
   }
   // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
   // stays there after the download until the daily cleanup — measured 2026-10-13, 13 finished
@@ -852,6 +922,7 @@
         folderHandle().then(function (h) { if (h) { setPref('wp_lc_store', 'folder'); switchStore(); } else pickFolder(); }, pickFolder);
       } else { setPref('wp_lc_store', 'browser'); switchStore(); }
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
+    else if (t.name === 'wp-lc-next') { setPref('wp_lc_next', t.value); emit(); }
   }
   function pickFolder() {
     if (!supports('folder')) return;
@@ -896,6 +967,11 @@
     box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
     radio(box, 'wp-lc-play', 'copy', playCopies(), 'Play my copy', 'Nothing streams from the server; the group stays in sync.');
     radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Next episode'));
+    radio(box, 'wp-lc-next', 'on', nextOn(), 'Download it while I watch one from my copy',
+      'Starts about 15 s in, in this tab, one episode ahead. Stops if you start streaming.');
+    radio(box, 'wp-lc-next', 'off', !nextOn(), 'Only what I download myself', '');
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
     var list = box.appendChild(el('div', 'wp-lc-card'));
