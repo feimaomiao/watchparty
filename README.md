@@ -68,7 +68,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_NTFY_URL` | empty | An [ntfy](https://ntfy.sh) server's base URL (e.g. `http://host.docker.internal:2586`) for party-copy notices; empty = none. |
 | `WATCHPARTY_NTFY_TOKEN` | empty | Bearer token for that server (one allowed to publish to the topic). |
 | `WATCHPARTY_NTFY_TOPIC` | `watchparty` | Topic the notices go to. |
-| `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for party copies' live audio (the Docker image includes it); not found = no live audio. |
+| `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for party copies' live audio (the Docker image includes it); not found (or `none`) = no live audio. |
 
 ## Wire it into Jellyfin
 
@@ -214,8 +214,9 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 - **Per-person volume** (⚙ → People, only for you): 0–200% and a mute per person, remembered by
   name. Up to 100% it's the voice's own audio element. Past that, the voice goes through a gain and
   a soft clipper, which is exactly linear below about -4 dBFS and only rounds the loudest peaks, on
-  your chosen speaker. Until the browser lets audio start, which can take a click after a reload, a
-  boosted voice plays at 100%.
+  your chosen speaker. After a reload, the call rejoins without a click, so a boosted voice plays
+  at 100% until your next click anywhere. On speakers, headphones are still the advice: echo
+  cancellation hasn't been measured with a boosted voice.
 - **Echo:** use headphones. Browser echo cancellation removes the other callers' voices, but
   measurably **not** the movie's audio, so on speakers the movie leaks into your mic. The
   *Headphones* option turns echo cancellation off for cleaner sound.

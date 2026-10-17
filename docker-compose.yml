@@ -34,6 +34,8 @@ services:
       WATCHPARTY_NTFY_URL: "${WATCHPARTY_NTFY_URL:-}"
       WATCHPARTY_NTFY_TOKEN: "${WATCHPARTY_NTFY_TOKEN:-}"
       WATCHPARTY_NTFY_TOPIC: "${WATCHPARTY_NTFY_TOPIC:-watchparty}"
+      # Party copies' live audio needs ffmpeg (the image has it); "none" turns that off.
+      WATCHPARTY_FFMPEG: "${WATCHPARTY_FFMPEG:-ffmpeg}"
       TZ: "${TZ:-UTC}"
     restart: unless-stopped
     healthcheck:

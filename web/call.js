@@ -1033,6 +1033,17 @@
     boostCtx.onstatechange = function () { for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]); };
     return boostCtx;
   }
+  // A boosted voice after a reload: the call rejoins with no click, so the context can't start
+  // yet (the voice plays at 100% meanwhile); the next click anywhere starts it.
+  var boostWaiting = false;
+  function boostOnClick() {
+    if (boostWaiting) return;
+    boostWaiting = true;
+    document.addEventListener('pointerdown', function () {
+      boostWaiting = false;
+      if (boostCtx) boostCtx.resume().then(function () { for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]); }, function () {});
+    }, { once: true, capture: true });
+  }
   function boostOff(peer) {
     var b = peer.boost;
     if (!b) return;
@@ -1044,11 +1055,14 @@
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
     var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : 1;
     if (pv && pv.m) v = 0;
-    var tr = peer.remote && peer.remote.getAudioTracks()[0], ctx = v > 1 && tr ? boostContext() : null;
-    if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); ctx = null; }
+    var tr = v > 1 && peer.remote ? peer.remote.getAudioTracks()[0] : null, ctx = tr ? boostContext() : null;
+    if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); boostOnClick(); ctx = null; }
     if (!ctx) {                                          // the element alone (a NaN volume throws, and froze emit())
       boostOff(peer);
-      peer.audioEl.muted = false;
+      // undo only our own mute: something else may mute it on purpose (e2e_call's harness mutes
+      // every element it plays; unmuting it there made the voice's level move, the level emits,
+      // and each render restarted a paused camera tile before the tile watchdog could see it)
+      if (peer.boostMuted) { peer.boostMuted = false; peer.audioEl.muted = false; }
       peer.audioEl.volume = Math.min(1, v);
       return;
     }
@@ -1063,7 +1077,7 @@
     b.v = v;
     b.gain.gain.value = v / VOL_MAX;                    // (the curve scales it back up by VOL_MAX)
     peer.audioEl.volume = 1;
-    peer.audioEl.muted = true;
+    if (!peer.audioEl.muted) { peer.audioEl.muted = true; peer.boostMuted = true; }
   }
   function setPeerVolume(user, v, muted) {
     if (!user) return;
