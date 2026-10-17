@@ -68,6 +68,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_NTFY_URL` | empty | An [ntfy](https://ntfy.sh) server's base URL (e.g. `http://host.docker.internal:2586`) for party-copy notices; empty = none. |
 | `WATCHPARTY_NTFY_TOKEN` | empty | Bearer token for that server (one allowed to publish to the topic). |
 | `WATCHPARTY_NTFY_TOPIC` | `watchparty` | Topic the notices go to. |
+| `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for party copies' live audio (the Docker image includes it); not found = no live audio. |
 
 ## Wire it into Jellyfin
 
@@ -210,6 +211,11 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
     starts draining, the camera sheds first, then audio down to a 24 kbps floor. The call gives
     way before `abr-lite` has to lower the movie's quality. It never pauses, seeks or changes
     the movie.
+- **Per-person volume** (⚙ → People, only for you): 0–200% and a mute per person, remembered by
+  name. Up to 100% it's the voice's own audio element. Past that, the voice goes through a gain and
+  a soft clipper, which is exactly linear below about -4 dBFS and only rounds the loudest peaks, on
+  your chosen speaker. Until the browser lets audio start, which can take a click after a reload, a
+  boosted voice plays at 100%.
 - **Echo:** use headphones. Browser echo cancellation removes the other callers' voices, but
   measurably **not** the movie's audio, so on speakers the movie leaks into your mic. The
   *Headphones* option turns echo cancellation off for cleaner sound.
@@ -286,6 +292,19 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
   frees the slot and stops that encoding itself, with the viewer's own token (held in memory only
   while the booking lives).
+- **Another language over a copy, live:** a copy holds one sound track, and Chrome can't switch
+  tracks inside a file anyway. Pick another track in Jellyfin's audio menu while a copy plays and
+  the picture stays your copy. Its own sound goes off, and the picked track plays live from this
+  server, held to the copy's clock: within about ±15 ms, with about half a second of quiet after
+  a seek.
+  - **How it works:** ffmpeg reads the original through Jellyfin with the viewer's own sign-in, so
+    *Allow media downloading* applies, and sends the one track as AAC stereo, about 160 kbit/s.
+  - **Disk load:** in an mkv the sound is interleaved with the picture, so a live track reads the
+    whole file from the seek point, held near real time. On a big 4K file that's roughly what
+    streaming it costs the server's disks.
+  - **Limits:** 6 live tracks at once, server-wide. A track that fails or stalls falls back to the
+    copy's own sound, with a toast. Needs ffmpeg (the image has it); without it, the audio menu
+    offers only the copy's track.
 - **Notices (optional):** with `WATCHPARTY_NTFY_URL` set, the server pushes one ntfy message per
   conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
   (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab

@@ -1,5 +1,8 @@
 FROM python:3.13-slim
 WORKDIR /app
+# ffmpeg: party copies' live audio (/copies/audio, another track of the original beside a copy);
+# without it the server just doesn't offer that (config.json liveAudio false)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY config.py emotes.py profiles.py calltel.py watchparty_server.py ./

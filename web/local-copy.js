@@ -176,7 +176,10 @@
 
   // jellyfin-web's PlaybackInfo answer → "direct play this blob URL" for the copied source.
   // stale: the library file changed since the copy was made (positions may no longer match).
-  function rewritePlaybackInfo(pi, rec, url) {
+  // opt.keepTracks: the server can play the other tracks live (config.json liveAudio), so every
+  // audio track stays offered; opt.audioIndex: the track this playback is on (a live one)
+  function rewritePlaybackInfo(pi, rec, url, opt) {
+    opt = opt || {};
     var used = false, stale = false;
     (pi && pi.MediaSources || []).forEach(function (ms) {
       if (ms.Id !== rec.msId) return;
@@ -189,21 +192,26 @@
       ms.SupportsDirectPlay = true;
       ms.SupportsDirectStream = false;      // the "only way to play it": no reachability probe
       ms.SupportsTranscoding = false;
+      // jellyfin-web plays Path only when ITS flag says so: a first play sets it after its own
+      // reachability check, but a stream change (another audio track) skips that check and,
+      // without the flag, builds /Videos/{id}/stream.<container>?Static=true -- streaming the
+      // original instead of the copy (seen 2026-10-16, live audio e2e)
+      ms.enableDirectPlay = true;
       ms.RequiredHttpHeaders = {};
       delete ms.TranscodingUrl; delete ms.TranscodingSubProtocol; delete ms.TranscodingContainer;
       if (rec.audio) {
-        // The copy has one audio track: offer only it (picking another would only reload the
-        // copy). The others are retyped, not removed — jellyfin-web looks streams up by ARRAY
-        // POSITION (htmlVideoPlayer: MediaStreams[DefaultSubtitleStreamIndex]), so a removed
-        // track shifts the subtitles and a server-chosen subtitle silently never shows.
+        // The copy has one audio track. Without live audio, offer only it (picking another would
+        // only reload the copy); the others are retyped, not removed — jellyfin-web looks streams
+        // up by ARRAY POSITION (htmlVideoPlayer: MediaStreams[DefaultSubtitleStreamIndex]), so a
+        // removed track shifts the subtitles and a server-chosen subtitle silently never shows.
         ms.MediaStreams = (ms.MediaStreams || []).map(function (s) {
           if (s.Type !== 'Audio') return s;
           var c = clone(s);
           if (s.Index === rec.audio.index) { c.Codec = rec.audio.codec; c.Channels = rec.audio.channels; }
-          else c.Type = 'Data';
+          else if (!opt.keepTracks) c.Type = 'Data';
           return c;
         });
-        ms.DefaultAudioStreamIndex = rec.audio.index;
+        ms.DefaultAudioStreamIndex = opt.audioIndex != null ? opt.audioIndex : rec.audio.index;
       }
       used = true;
     });
@@ -376,6 +384,9 @@
     itemAsk: {},             // itemId → a lookup was started
     lastItem: null,          // the item jellyfin-web last asked PlaybackInfo for
     playing: null,           // itemId currently playing from a copy
+    liveAudio: false,        // the server plays other tracks live beside a copy (config.json)
+    live: null,              // the live track playing now (see liveArm)
+    tickets: {},             // itemId -> { t, exp } for /copies/audio
     watch: null,             // { id, url, max, dur, miss, episode } the copy on screen, how far it got
     slot: null,              // { at, v } the server's conversion slot as last seen (GET /copies/slot)
     note: ''                 // a one-off message for the manager
@@ -394,7 +405,7 @@
     if (!m) return nSend.apply(xhr, args);
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
-      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url); else streaming(body); go(); }, go);
+      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live); else streaming(body); go(); }, go);
   };
 
   function decide(xhr, itemId, body) {
@@ -402,6 +413,8 @@
     var req = null;
     try { req = JSON.parse(body || 'null'); } catch (e) {}
     if (req && req.DeviceProfile) saveProfile(req.DeviceProfile);
+    var was = st.playing, q = query(xhr.__wpLcUrl);
+    var want = req && req.AudioStreamIndex != null ? +req.AudioStreamIndex : q.AudioStreamIndex != null && q.AudioStreamIndex !== '' ? +q.AudioStreamIndex : null;
     st.lastItem = itemId;
     st.playing = null;
     if (!st.idx && st.idxErr === 'permission' && playCopies()) {
@@ -411,20 +424,35 @@
     var rec = st.idx && st.idx.copies[itemId];
     if (!playCopies() || !rec || !rec.complete || rec.stale) return null;
     if (req && req.MediaSourceId && String(req.MediaSourceId).toLowerCase() !== String(rec.msId).toLowerCase()) return null;
+    // Live: only a pick made while this item already plays from its copy here (a remembered or
+    // account-preferred track on a first request plays the copy's own); a re-request on the live
+    // track (a rejoin) stays on it
+    var live = null;
+    if (st.liveAudio && rec.audio && was === itemId) {
+      if (want != null && want !== rec.audio.index) live = want;
+      else if (want == null && st.live && st.live.itemId === itemId) live = st.live.index;
+    }
     return Promise.race([copyUrl(rec), new Promise(function (r, j) { setTimeout(function () { j(err('slow')); }, 4000); })])
-      .then(function (url) { return { rec: rec, url: url }; }, function (e) {
+      .then(function (url) { return { rec: rec, url: url, live: live }; }, function (e) {
         if (e && e.code === 'permission') toast('Your copies folder needs permission again — open Party copies to allow it.');
         return null;
       });
   }
 
-  function hookResponse(xhr, rec, url) {
+  function hookResponse(xhr, rec, url, live) {
     var memo, done = false;
     function apply(pi) {
-      var out = rewritePlaybackInfo(pi, rec, url);
+      var ms = (pi && pi.MediaSources || []).filter(function (m) { return m.Id === rec.msId; })[0];
+      var tr = live != null ? byIndex(audioTracks(ms), live) : null;
+      if (tr && tr.pos < 0) tr = null;        // (an external audio file: not in the original)
+      var out = rewritePlaybackInfo(pi, rec, url, { keepTracks: st.liveAudio, audioIndex: tr ? tr.index : null });
       if (out.stale) markStale(rec);
-      if (out.used) { st.playing = rec.itemId; toast('▶ Playing your downloaded copy'); emit(); scheduleNext(rec.itemId); }
-      else streaming(null);
+      if (out.used) {
+        st.playing = rec.itemId;
+        toast(tr ? '▶ Your copy, with ' + trackName(tr) + ' live from the server' : '▶ Playing your downloaded copy');
+        emit(); scheduleNext(rec.itemId);
+        if (tr) liveArm(rec, tr, url); else liveDisarm();
+      } else streaming(null);
       return out.json;
     }
     function text() {
@@ -574,8 +602,11 @@
   // where the language picked for a series (or a movie) is remembered
   function langKey(item) { return 'wp_lc_lang:' + (item.SeriesId || item.Id); }
   // The plan for this browser. want = the audio track (Jellyfin index) the copy should carry; else
-  // the series' remembered language; else the server's own pick. A file that would come down as is
-  // but plays another track by default is converted instead, so the copy holds the wanted track.
+  // the series' remembered language; else the server's own pick for this account (its language
+  // preference or remembered choice: the item's DefaultAudioStreamIndex). Always asked for by
+  // index: left to the server, a file could come back "plays as is" judged on the account's track
+  // while the browser plays the file's default-flagged one. A file that would come down as is but
+  // plays another track by default is converted instead, so the copy holds the wanted track.
   function getPlan(itemId, want) {
     var have = st.plans[itemId];
     if (have && (want == null || have.want === want)) return resolved(have);
@@ -583,6 +614,7 @@
     return getItem(itemId).then(function (item) {
       var ms0 = (item.MediaSources || [])[0];
       if (want == null) want = pickAudio(audioTracks(ms0), pref(langKey(item), ''));
+      if (want == null && ms0 && ms0.DefaultAudioStreamIndex != null && byIndex(audioTracks(ms0), ms0.DefaultAudioStreamIndex)) want = ms0.DefaultAudioStreamIndex;
       var ask = function (direct) {
         var body = { UserId: a.getCurrentUserId(), StartTimeTicks: 0, IsPlayback: false, AutoOpenLiveStream: false,
           MaxStreamingBitrate: 1e9, EnableDirectStream: false, SubtitleStreamIndex: -1, MediaSourceId: ms0 ? ms0.Id : undefined,
@@ -913,9 +945,152 @@
       .then(function () { delete dropping[rec.itemId]; });
   }
 
+  // -- live audio: another track of the original, from the watch party server, over the copy --
+  // A copy holds one audio track, and Chrome can't switch tracks inside a file: picking another
+  // makes jellyfin-web ask again (PlaybackInfo with AudioStreamIndex). Then the copy keeps playing
+  // the picture, its own sound is turned off, and a hidden <audio> plays the picked track from
+  // /copies/audio, held on the video's clock: started LEAD s ahead at the video's position, then
+  // its rate nudged by the drift, restarted past MAX_DRIFT_S (a seek). The copy's own sound goes
+  // off by shadowing muted/volume on that one <video>, so jellyfin-web's volume controls keep
+  // working (they drive the live track) and nothing goes through Web Audio. Spike numbers:
+  // scripts/spikes/live-audio (lip sync within ±15 ms after CAL; ~0.5 s quiet after a seek).
+  var LIVE_LEAD_S = 0.5, LIVE_CAL_S = 0.025, LIVE_MAX_DRIFT_S = 0.25, LIVE_TICK_MS = 50, LIVE_START_MS = 8000;
+  var LIVE_STALL_MS = 4000, LIVE_RESTARTS_MAX = 12;   // restarts a minute before it's given up
+  // play() a little early: every e2e start began -36..-38 ms behind (the <audio> sounds after
+  // play(), and the 50 ms tick); this takes it to ~-32 ms, and the rate nudge closes the rest in ~2 s
+  var LIVE_START_EARLY_S = 0.035;
+  var liveT = null;
+  function liveArm(rec, tr, url) {
+    var L = st.live;
+    if (L && L.itemId === rec.itemId && L.index === tr.index && L.url === url) return;   // (a reload on it)
+    liveDisarm();
+    var au = new Audio();
+    au.preload = 'auto';
+    L = st.live = { itemId: rec.itemId, index: tr.index, pos: tr.pos, name: trackName(tr), own: trackName({ lang: rec.audio.lang, title: rec.audio.name }),
+                    url: url, au: au, video: null, ticket: null, base: 0, waiting: true, reqAt: Date.now(), d: null,
+                    restarts: [], errors: 0, lowSince: 0 };
+    au.addEventListener('error', function () { if (st.live === L) liveError(L); });
+    au.addEventListener('ended', function () {             // (the server ended it early, not the episode's end)
+      var v = L.video;
+      if (st.live === L && v && !v.ended && v.duration - v.currentTime > 2) liveRestart(L);
+    });
+    liveTicket(rec.itemId).then(function (t) { if (st.live === L) { L.ticket = t; L.reqAt = Date.now(); } },
+                                function () { if (st.live === L) liveFail(L, 'ticket'); });
+    clearInterval(liveT);
+    liveT = setInterval(liveTick, LIVE_TICK_MS);
+  }
+  function liveDisarm() {
+    var L = st.live;
+    if (!L) return;
+    st.live = null;
+    clearInterval(liveT); liveT = null;
+    try { L.au.pause(); L.au.removeAttribute('src'); L.au.load(); } catch (e) {}
+    unshadow(L.video);
+  }
+  function liveTicket(itemId, fresh) {
+    var have = st.tickets[itemId];
+    if (have && !fresh && have.exp > Date.now()) return resolved(have.t);
+    return fetch(BASE + '/copies/audio/ticket', { method: 'POST', body: JSON.stringify({ token: token(), item: itemId }), cache: 'no-store' })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j || !j.ok || !j.ticket) throw err('ticket');
+        st.tickets[itemId] = { t: j.ticket, exp: Date.now() + Math.max(60, (j.ttl || 0) - 120) * 1000 };
+        return j.ticket;
+      });
+  }
+  function liveRestart(L) {
+    var v = L.video, now = Date.now();
+    if (!v || !L.ticket) return;
+    L.restarts = L.restarts.filter(function (t) { return now - t < 60000; });
+    L.restarts.push(now);
+    if (L.restarts.length > LIVE_RESTARTS_MAX) { liveFail(L, 'unstable'); return; }
+    L.base = v.currentTime + (v.paused ? 0 : LIVE_LEAD_S);
+    L.waiting = true; L.reqAt = now; L.lowSince = 0;
+    L.au.src = BASE + '/copies/audio?t=' + encodeURIComponent(L.ticket) + '&a=' + L.pos + '&start=' + L.base.toFixed(3);
+    L.au.load();
+  }
+  function liveError(L) {
+    if (++L.errors > 1) { liveFail(L, 'error'); return; }
+    liveTicket(L.itemId, true).then(function (t) { if (st.live === L) { L.ticket = t; liveRestart(L); } },   // (a stale ticket)
+                                    function () { if (st.live === L) liveFail(L, 'ticket'); });
+  }
+  // back to the copy's own sound
+  function liveFail(L, why) {
+    if (st.live !== L) return;
+    if (why === 'autoplay') {
+      toast('Click the picture to hear ' + L.name + ' (the browser wants a click first).');
+      unshadow(L.video); L.waiting = true; L.blocked = true;
+      document.addEventListener('pointerdown', function () {
+        if (st.live === L) { L.blocked = false; L.restarts = []; liveRestart(L); }
+      }, { once: true, capture: true });
+      return;
+    }
+    toast('Couldn\'t play ' + L.name + ' live (' + why + ') — back to your copy\'s ' + (L.own || 'own sound') + '.');
+    liveDisarm();
+  }
+  function liveTick() {
+    var L = st.live;
+    if (!L) return;
+    var v = L.video || (L.video = videoOn(L.url));
+    if (!v) { if (Date.now() - L.reqAt > 30000) liveDisarm(); return; }
+    if (!L.ticket || L.blocked) return;
+    var au = L.au, now = Date.now();
+    if (v.paused || v.seeking || v.readyState < 3) { if (!au.paused) au.pause(); return; }
+    var vt = v.currentTime;
+    if (L.waiting) {
+      if (!au.getAttribute('src') || vt > L.base + 0.2) { liveRestart(L); return; }      // first start, or missed it
+      if (au.readyState >= 3 && vt >= L.base - LIVE_START_EARLY_S) {
+        L.waiting = false;
+        au.playbackRate = v.playbackRate;
+        au.play().then(function () { if (st.live === L) shadow(v, L); },
+                       function (e) { if (st.live === L) liveFail(L, e && e.name === 'NotAllowedError' ? 'autoplay' : 'play'); });
+      } else if (now - L.reqAt > LIVE_START_MS) liveFail(L, 'no answer');
+      return;
+    }
+    if (au.readyState < 3) {                   // starved while the picture plays
+      L.lowSince = L.lowSince || now;
+      if (now - L.lowSince > LIVE_STALL_MS) liveFail(L, 'stalled');
+      return;
+    }
+    L.lowSince = 0;
+    if (au.paused) au.play().catch(function () {});
+    var d = au.currentTime + L.base - vt - LIVE_CAL_S;   // + : the live track runs ahead
+    L.d = d;
+    if (Math.abs(d) > LIVE_MAX_DRIFT_S) { liveRestart(L); return; }
+    au.playbackRate = v.playbackRate * (1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
+  }
+  // The copy's own sound off without touching what jellyfin-web sees: muted/volume on this one
+  // element read and write a virtual pair that drives the live track; the real element stays
+  // muted. Undone on any other src (jellyfin-web reuses the <video> for the next item) or a fallback.
+  var MUTED = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted');
+  var VOLUME = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+  function shadow(v, L) {
+    if (!v || v.__wpLive) return;
+    var virt = v.__wpLive = { muted: MUTED.get.call(v), volume: VOLUME.get.call(v), L: L };
+    var mirror = function () { L.au.muted = virt.muted; L.au.volume = virt.volume; };
+    var changed = function () { mirror(); v.dispatchEvent(new Event('volumechange')); };
+    Object.defineProperty(v, 'muted', { configurable: true, get: function () { return virt.muted; }, set: function (x) { virt.muted = !!x; changed(); } });
+    Object.defineProperty(v, 'volume', { configurable: true, get: function () { return virt.volume; }, set: function (x) { virt.volume = +x; changed(); } });
+    virt.onload = function () {
+      var src = (v.currentSrc || v.src || '').split('#')[0];
+      if (st.live !== L || src !== L.url) { if (st.live === L) liveDisarm(); else unshadow(v); }
+    };
+    v.addEventListener('loadstart', virt.onload);
+    MUTED.set.call(v, true);
+    mirror();
+  }
+  function unshadow(v) {
+    var virt = v && v.__wpLive;
+    if (!virt) return;
+    v.removeEventListener('loadstart', virt.onload);
+    delete v.muted; delete v.volume; delete v.__wpLive;
+    VOLUME.set.call(v, virt.volume);
+    MUTED.set.call(v, virt.muted);
+  }
+
   // this tab is about to stream (no copy for what it plays): give it the bandwidth back
   function streaming(body) {
     if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
+    liveDisarm();
     if (st.job && st.job.auto && st.job.state !== 'verifying') {    // (verifying: every byte is already here)
       stop(); toast('Stopped downloading the next episode: you\'re streaming now.');
     }
@@ -1259,6 +1434,7 @@
   function start() {
     fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) {
       st.enabled = !!(c && c.partyCopies) && supports('browser');
+      st.liveAudio = !!(c && c.liveAudio);
     }, function () { st.enabled = false; }).then(function () {
       if (!st.enabled) { readyResolve(); return; }
       ensureStyles();

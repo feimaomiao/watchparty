@@ -154,6 +154,16 @@ const piAnswer = () => ({ PlaySessionId: 'p1', MediaSources: [
   Promise.resolve(verdict).then(v => eq('jellyfin-web\'s own supportsDirectPlay says yes without asking the network', v, true));
 }
 {
+  // live audio on this server: every track stays offered, and the playback says which one it's on
+  const keep = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x', { keepTracks: true }).json.MediaSources[0];
+  eq('rewrite (live audio): every audio track stays an audio track, in place',
+     keep.MediaStreams.map(s => s.Type), ['Video', 'Audio', 'Audio', 'Subtitle']);
+  eq('rewrite (live audio): the copy\'s own track is the default without a pick', keep.DefaultAudioStreamIndex, 1);
+  const onLive = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x', { keepTracks: true, audioIndex: 2 }).json.MediaSources[0];
+  eq('rewrite (live audio): a live pick is the playback\'s track; the copy\'s keeps the copy\'s codec',
+     [onLive.DefaultAudioStreamIndex, onLive.MediaStreams[1].Codec, onLive.MediaStreams[2].Codec], [2, 'aac', 'aac']);
+  const noLive = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x').json.MediaSources[0];
+  eq('rewrite (no live audio): the other tracks are retyped, as before', noLive.MediaStreams.map(s => s.Type), ['Video', 'Audio', 'Data', 'Subtitle']);
   const stale = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { sourceSize: 1 }), 'blob:x');
   eq('rewrite: a changed library file makes the copy stale and nothing is rewritten', [stale.used, stale.stale, stale.json.MediaSources[0].Protocol], [false, true, 'File']);
   const other = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { msId: 'nope' }), 'blob:x');

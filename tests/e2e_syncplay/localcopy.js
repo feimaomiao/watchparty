@@ -19,6 +19,9 @@
 //   5. B reloads mid-party: back in the group, on its copy again
 //   6. "Stream from the server anyway": B streams; delete a copy: gone from storage
 //   7. a picked folder (the picker stubbed with a handle) holds a copy and plays it
+//   3b. live audio: B (on its English copy of C) picks C's Japanese track -- the picture stays the
+//      copy, Japanese plays live from the watchparty server in step with it, through a group seek;
+//      back to English; and a live track that fails falls back to the copy's own sound
 //   8. the next episode downloads by itself: B plays E01 from its copy in the party, E02 downloads
 //      without a click and plays from the copy next; E03 starts too, but the group moves on
 //      before it's done, so B streams E03 and the automatic download stops; E02, watched past the
@@ -96,10 +99,11 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
   }
   const p = await ctx.newPage();
-  p.net = net; p.media = []; p.ranges = []; p.stops = [];
+  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = [];
   p.on('request', q => {
     const u = q.url();
     if (/Playing\/Stopped|ActiveEncodings/i.test(u)) p.stops.push(q.method() + ' ' + u.replace(JF, '').split('?')[0]);
+    if (/\/PlaybackInfo/.test(u)) { let a = '?'; try { a = JSON.parse(q.postData() || '{}').AudioStreamIndex; } catch (e) {} p.pi.push({ t: ((Date.now() - t0) / 1000).toFixed(1), a }); }
     if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
     if (/\/Download/.test(u) && q.headers().range) p.ranges.push(q.headers().range);
   });
@@ -173,7 +177,8 @@ async function throttle(p, bytesPerSec) {
     // keep it (jellyfin-web finds it by array position — a shifted list loses it silently)
     const cfgB = (await (await fetch(JF + '/Users/' + authB.userId, { headers: { 'X-Emby-Token': authB.token } })).json()).Configuration;
     await fetch(JF + '/Users/' + authB.userId + '/Configuration', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': authB.token },
-      body: JSON.stringify(Object.assign(cfgB, { SubtitleMode: 'Always', SubtitleLanguagePreference: 'eng' })) });
+      // (and no remembered audio picks: 3b switches tracks, which Jellyfin would carry into the next run)
+      body: JSON.stringify(Object.assign(cfgB, { SubtitleMode: 'Always', SubtitleLanguagePreference: 'eng', RememberAudioSelections: false })) });
     const A = await openPage(browser, authA, devA, 'A'), B = await openPage(browser, authB, devB, 'B', true);
     await B.waitForFunction(() => window.__wpLocalCopy && window.__wpLocalCopy.enabled(), null, { timeout: 15000 });
     ck('party copies are on in B (config.json partyCopies)', true);
@@ -304,6 +309,59 @@ async function throttle(p, bytesPerSec) {
       const cue = Array.from(v.textTracks).map(t => t.activeCues && t.activeCues.length ? t.activeCues[0].text : '').join('');
       return /line \d+ at/.test(cue) ? { t: +v.currentTime.toFixed(1), cue } : null; }), 20000);
     ck('3 the server\'s subtitles show over B\'s copy, on time', !!sub && Math.abs(+sub.cue.match(/at (\d+):(\d+)/).slice(1).reduce((m, s) => m * 60 + +s) - sub.t) < 10, sub);
+
+    // ---- 3b. live audio: another of C's tracks over B's copy ----
+    const audioIdx = lang => iC.MediaSources[0].MediaStreams.filter(m => m.Type === 'Audio' && m.Language === lang)[0].Index;
+    const [cEng, cJpn] = [audioIdx('eng'), audioIdx('jpn')];
+    const setAudio = async idx => {
+      const sess = (await (await fetch(JF + '/Sessions', { headers: { 'X-Emby-Token': authA.token } })).json()).find(x => x.DeviceId === devB);
+      // jellyfin-web's remote "SetAudioStreamIndex" runs the same playbackManager.setAudioStreamIndex as its menu
+      await fetch(JF + '/Sessions/' + sess.Id + '/Command', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': authA.token },
+        body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(idx) } }) });
+    };
+    const liveState = () => B.evaluate(() => {
+      const L = window.__WP_LC_TEST__.st.live, M = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted');
+      const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
+      return { live: L ? { index: L.index, waiting: L.waiting, d: L.d == null ? null : +(L.d * 1000).toFixed(1), playing: !L.au.paused, src: (L.au.src || '').replace(/t=[^&]+/, 't=…') } : null,
+               realMuted: v ? M.get.call(v) : null, seenMuted: v ? v.muted : null, volume: v ? v.volume : null, shadowed: !!(v && v.__wpLive) }; });
+    const inStep = s => s.live && !s.live.waiting && s.live.playing && s.live.d != null && Math.abs(s.live.d) < 40;
+    B.media.length = 0;
+    const vol0 = (await liveState()).volume;
+    await setAudio(cJpn);
+    const j1 = await waitFor('B on live Japanese, in step', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 30000, 200);
+    ck('3b B picks Japanese on its English copy: Japanese plays live, in step; the copy\'s own sound is off, jellyfin-web sees it on',
+      !!j1 && j1.live.index === cJpn && j1.realMuted === true && j1.seenMuted === false && /\/copies\/audio\?/.test(j1.live.src), j1);
+    const ds = [];
+    for (let i = 0; i < 20; i++) { const s = await liveState(); if (s.live && s.live.d != null && !s.live.waiting) ds.push(s.live.d); await sleep(250); }
+    ck('3b the live track holds the copy\'s clock (5 s, drift under 40 ms)', ds.length > 10 && ds.every(d => Math.abs(d) < 40), ds);
+    ck('3b on live audio B still fetches no video from the server, and stays with the group',
+      B.media.length === 0 && /^blob:/.test((await movie(B)).src) && !!(await inSync(A, B)), B.media.slice(0, 2));
+    await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 300 * 1e7 }));
+    const j2 = await waitFor('both near 300 s, live back in step', async () => { const s = await inSync(A, B); const l = await liveState();
+      return s && s.a > 299 && s.a < 312 && inStep(l) ? { s, d: l.live.d } : null; }, 30000, 200);
+    ck('3b A seeks the group: B\'s live track restarts there and is back in step', !!j2, j2);
+    await setAudio(cEng);
+    const backEng = await waitFor('B back on the copy\'s English', async () => { const s = await liveState(); return !s.live && !s.shadowed && s.realMuted === false ? s : null; }, 30000, 200);
+    ck('3b back to English (the copy\'s own track): the live track stops, the copy\'s sound is back, volume unchanged', !!backEng && backEng.volume === vol0, backEng);
+    // a live track that fails (its ticket rejected, no new one to be had) falls back to the copy's sound.
+    // (jellyfin-web drops a track command that lands while its last stream change still reloads:
+    // wait until B plays again, and say it twice if needed -- a person's second click)
+    await waitFor('B playing its copy again', async () => { const s = await inSync(A, B); const m = await movie(B); return s && m && /^blob:/.test(m.src) ? s : null; }, 20000);
+    let again = null;
+    for (let i = 0; i < 2 && !again; i++) {
+      await setAudio(cJpn);
+      again = await waitFor('live Japanese again', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 15000, 200);
+    }
+    ck('3b Japanese again after English: live again', !!again, { again, playbackInfo: B.pi.slice(-6) });
+    if (again) await B.evaluate(() => {
+      window.__realFetch = window.fetch;
+      window.fetch = (u, o) => /copies\/audio\/ticket/.test(String(u)) ? Promise.reject(new Error('down')) : window.__realFetch(u, o);
+      const L = window.__WP_LC_TEST__.st.live; L.au.src = L.au.src.replace(/t=[^&]+/, 't=' + 'x'.repeat(24)); L.au.load();
+    });
+    const f1 = await waitFor('the fallback', async () => { const s = await liveState(); return !s.live && !s.shadowed ? s : null; }, 15000, 200);
+    await B.evaluate(() => { window.fetch = window.__realFetch; });
+    ck('3b a failed live track falls back to the copy\'s own sound (really unmuted, volume unchanged)', !!f1 && f1.realMuted === false && f1.seenMuted === false && f1.volume === vol0, f1);
+    ck('3b ...and the copy keeps playing, with the group', /^blob:/.test((await movie(B)).src) && !!(await waitFor('sync', () => inSync(A, B), 15000)));
     // ---- 4. next item: A, which B also has (the original) ----
     const cur = await A.evaluate(() => { const q = window.__spFrames.filter(m => m.MessageType === 'SyncPlayGroupUpdate' && m.Data.Type === 'PlayQueue').pop().Data.Data;
       return q.Playlist[q.PlayingItemIndex].PlaylistItemId; });
