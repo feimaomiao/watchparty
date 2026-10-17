@@ -65,6 +65,9 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_NET_SAMPLER` | `on` (compose: `off`) | `off` disables the wire sampler entirely. |
 | `WATCHPARTY_TS_PROOF_GLOB` | macOS Group Containers path (compose: `/tailscale/sameuserproof-*`) | Where to find Tailscale's LocalAPI `sameuserproof-<port>-<token>` file. |
 | `WATCHPARTY_TS_LOCALAPI_HOST` | `127.0.0.1` (compose: `host.docker.internal`) | Host the LocalAPI is reached at from this process. |
+| `WATCHPARTY_NTFY_URL` | empty | An [ntfy](https://ntfy.sh) server's base URL (e.g. `http://host.docker.internal:2586`) for party-copy notices; empty = none. |
+| `WATCHPARTY_NTFY_TOKEN` | empty | Bearer token for that server (one allowed to publish to the topic). |
+| `WATCHPARTY_NTFY_TOPIC` | `watchparty` | Topic the notices go to. |
 
 ## Wire it into Jellyfin
 
@@ -267,6 +270,11 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
   frees the slot and stops that encoding itself, with the viewer's own token (held in memory only
   while the booking lives).
+- **Notices (optional):** with `WATCHPARTY_NTFY_URL` set, the server pushes one ntfy message per
+  conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
+  (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab
+  closed, reloaded or slept). An overlay from before this feature frees the slot without saying
+  why, which shows as *finished or stopped*. Originals don't book the slot, so they send nothing.
 - **Needs the HTTPS address** (e.g. Tailscale Serve): browser storage and folder access only exist
   on secure pages, so on a plain `http://host:8096` the button simply doesn't appear.
 - Prototype limits: desktop Chrome/Edge; one download at a time; the copy has one audio track

@@ -1932,9 +1932,93 @@ async def jellyfin_stop_encoding(token, device, session):
         return None
 
 
-def _slot_cleanup(app, lease, why):
-    log.info("copy slot %s user=%s item=%s name=%s after=%ds", why, lease["user"], lease["item"],
-             lease["name"], int(time.monotonic() - lease["since"]))
+# ---- party-copy notices (optional): one ntfy push per conversion milestone ----
+# Started, ready, stopped, failed, or its tab stopped checking in -- so whoever runs the server sees
+# party copies without reading logs. Off unless WATCHPARTY_NTFY_URL is set (an ntfy server's base
+# URL; JSON publish, the topic in the body). Originals never book the slot, so they send nothing.
+# Fire and forget: a slow or dead ntfy never touches a slot response.
+NTFY_URL = os.environ.get("WATCHPARTY_NTFY_URL", "").rstrip("/")
+NTFY_TOKEN = os.environ.get("WATCHPARTY_NTFY_TOKEN", "")
+NTFY_TOPIC = os.environ.get("WATCHPARTY_NTFY_TOPIC", "watchparty")
+COPY_AGAIN_S = 900            # a booking this soon after the same copy's last one ended is a restart
+COPY_OUTCOMES = ("done", "stopped", "failed")   # what a current overlay says when it frees the slot
+
+
+async def ntfy_publish(title, message, priority, tags):
+    timeout = aiohttp.ClientTimeout(total=10)
+    headers = {"Authorization": "Bearer " + NTFY_TOKEN} if NTFY_TOKEN else {}
+    body = {"topic": NTFY_TOPIC, "title": title, "message": message, "priority": priority, "tags": tags}
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.post(NTFY_URL, json=body, headers=headers) as r:
+                if r.status >= 300:
+                    log.warning("ntfy publish refused: HTTP %d", r.status)
+                return r.status
+    except Exception as e:
+        log.warning("ntfy publish failed: %s", e)
+        return None
+
+
+def _fmt_size(n):
+    if not n:
+        return ""
+    return "%.1f GB" % (n / 1e9) if n >= 1e9 else "%d MB" % round(n / 1e6)
+
+
+def _fmt_took(secs):
+    secs = int(secs)
+    return "%d min" % (secs // 60) if secs >= 60 else "%d s" % secs
+
+
+def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=None):
+    """-> (title, message, priority, tags) for one slot event, or None when it stays silent.
+    `freed` without an outcome is an older overlay, which frees on success and failure alike."""
+    who, name, took = lease["user"], lease["name"], _fmt_took(secs)
+    size = _fmt_size(size or lease.get("size"))
+    if event == "taken":
+        if again:
+            return who + " is converting a party copy again", name, 2, ["repeat"]
+        return who + " started a party copy", name + (" (about %s)" % size if size else ""), 2, ["arrow_down"]
+    if event == "lapsed":
+        return (who + "'s party copy stopped checking in",
+                "%s: no word from the tab for %d s, after %s (closed, reloaded or asleep)." % (name, COPY_SLOT_TTL_S, took),
+                3, ["warning"])
+    if event != "freed":
+        return None                           # replaced: the booking that replaces it says so
+    if outcome == "done":
+        return who + "'s party copy is ready", "%s (%s in %s)" % (name, size or "?", took), 3, ["white_check_mark"]
+    if outcome == "stopped":
+        return who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"]
+    if outcome == "failed":
+        return (who + "'s party copy failed", "%s%s, after %s" % (name, ": " + detail if detail else "", took),
+                3, ["x"])
+    return who + " finished or stopped a party copy", "%s, after %s" % (name, took), 3, ["arrow_down"]
+
+
+def _copy_notify(app, event, lease, now, **kw):
+    send = app["copy_notify"]
+    note = send and copy_notice(event, lease, now - lease["since"], **kw)
+    if not note:
+        return
+    task = asyncio.ensure_future(send(*note))
+    tasks = app["copy_tasks"]
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+def _copy_size(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e13 else None
+
+
+def _slot_cleanup(app, lease, why, outcome=None, detail="", size=None):
+    now = time.monotonic()
+    log.info("copy slot %s user=%s item=%s name=%s after=%ds%s", why, lease["user"], lease["item"],
+             lease["name"], int(now - lease["since"]), " outcome=" + outcome if outcome else "")
+    _copy_notify(app, why, lease, now, outcome=outcome, detail=detail, size=size)
+    ended = app["copy_ended"]
+    for k in [k for k, t in ended.items() if now - t > COPY_AGAIN_S]:
+        del ended[k]
+    ended[(lease["user"], lease["item"])] = now
     dl = lease.get("dl")
     if not (dl and lease.get("token")):
         return
@@ -1997,7 +2081,9 @@ async def copies_slot_post(request):
     if op == "free":
         lease = slot.free(data.get("lease"))
         if lease is not None:
-            _slot_cleanup(app, lease, "freed")
+            outcome = data.get("outcome")
+            _slot_cleanup(app, lease, "freed", outcome=outcome if outcome in COPY_OUTCOMES else None,
+                          detail=_clean_field(data.get("why"), 160), size=_copy_size(data.get("bytes")))
         return _slot_json({"ok": lease is not None})
     if op != "take":
         return _slot_json({"ok": False, "error": "op"}, 400)
@@ -2009,8 +2095,7 @@ async def copies_slot_post(request):
         dl = None
     else:
         dl = {"device": dl["device"], "session": dl["session"]}
-    size = data.get("size")
-    size = int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) and 0 <= size < 1e13 else None
+    size = _copy_size(data.get("size"))
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
     hub = app["hub"]
@@ -2028,6 +2113,9 @@ async def copies_slot_post(request):
     if not ok:
         return _slot_json({"ok": False, "busy": got}, 409)
     log.info("copy slot taken user=%s item=%s name=%s size=%s", user, item, got["name"], size)
+    ended = app["copy_ended"].get((user, item))
+    _copy_notify(app, "taken", got, now,
+                 again=replaced is not None or (ended is not None and now - ended <= COPY_AGAIN_S))
     return _slot_json({"ok": True, "lease": got["id"], "ttl": slot.ttl})
 
 
@@ -2607,7 +2695,8 @@ async def _net_ctx(app):
 
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
-               admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None):
+               admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None,
+               copy_notify=None):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see Hub.identify; make_app wires Jellyfin)."""
     app = web.Application()
@@ -2622,10 +2711,12 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["live"] = {"clients": {}, "peers": {}}
     app["admin_cache"] = {}
     app["admin_check"] = admin_check or jellyfin_is_admin
-    # party copies: the one conversion slot, and how a lapsed booking's encoding is stopped
-    # (injectable for tests; default asks the real Jellyfin at JELLYFIN_URL)
+    # party copies: the one conversion slot, how a lapsed booking's encoding is stopped, and where
+    # its notices go (both injectable for tests; defaults: the real Jellyfin, ntfy when configured)
     app["copy_slot"] = CopySlot()
     app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
+    app["copy_notify"] = copy_notify or (ntfy_publish if NTFY_URL else None)
+    app["copy_ended"] = {}                  # (user, item) -> when that copy's last booking ended
     app["copy_tasks"] = set()
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:

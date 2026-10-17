@@ -569,11 +569,13 @@
       throw err('slotdown', j.error);
     }, function () { throw err('slotdown'); });
   }
-  function releaseSlot(job) {
+  // outcome (done | stopped | failed, + why) is for the server's notices only
+  function releaseSlot(job, outcome, why) {
     clearInterval(job.renewT);
     var lease = job.lease;
     job.lease = null;
-    if (lease) slotCall({ op: 'free', lease: lease }).then(refreshSlot.bind(null, true), function () {});
+    if (lease) slotCall({ op: 'free', lease: lease, outcome: outcome, why: why || '', bytes: job.rec ? job.rec.bytes : null })
+      .then(refreshSlot.bind(null, true), function () {});
   }
   // what the dialog shows for a conversion: who holds the slot (fetched at most every 4 s)
   function refreshSlot(force) {
@@ -704,17 +706,17 @@
     }).then(function () {
       job.state = 'verifying'; emit();
       freeServerCopy(job.rec);
-      releaseSlot(job);
       return verify(job.rec, job.rec.runTicks);
     }).then(function () {
       var rec = job.rec;
+      releaseSlot(job, 'done');               // after verify, so "ready" means it plays
       rec.complete = true; rec.done = Date.now(); delete rec.active; delete rec.stale;
       st.job = null; st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
       return saveIndex().then(emit);
     }).catch(function (e) {
       var rec = job.rec, code = e && e.code;
       st.job = null;
-      releaseSlot(job);
+      if (code === 'stopped') releaseSlot(job, 'stopped'); else releaseSlot(job, 'failed', explain(e));
       if (rec) {
         delete rec.active;
         freeServerCopy(rec);

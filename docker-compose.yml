@@ -30,6 +30,10 @@ services:
       WATCHPARTY_LIVEKIT_URL: "${WATCHPARTY_LIVEKIT_URL:-http://host.docker.internal:7880}"
       WATCHPARTY_LIVEKIT_KEY: "${WATCHPARTY_LIVEKIT_KEY:-}"
       WATCHPARTY_LIVEKIT_SECRET: "${WATCHPARTY_LIVEKIT_SECRET:-}"
+      # Party-copy notices to an ntfy server (e.g. http://host.docker.internal:2586); empty = off.
+      WATCHPARTY_NTFY_URL: "${WATCHPARTY_NTFY_URL:-}"
+      WATCHPARTY_NTFY_TOKEN: "${WATCHPARTY_NTFY_TOKEN:-}"
+      WATCHPARTY_NTFY_TOPIC: "${WATCHPARTY_NTFY_TOPIC:-watchparty}"
       TZ: "${TZ:-UTC}"
     restart: unless-stopped
     healthcheck:

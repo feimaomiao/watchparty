@@ -131,3 +131,109 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name():
             assert (await (await s.get(base + "/copies/slot")).json())["user"] == "carol"
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- party-copy notices (ntfy) ----
+
+def test_copy_notice_texts():
+    lease = {"user": "alice", "name": "Dune", "size": 5.69e8, "since": 0}
+    assert wps.copy_notice("taken", lease, 0) == ("alice started a party copy", "Dune (about 569 MB)", 2, ["arrow_down"])
+    assert wps.copy_notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
+    t, m, p, _ = wps.copy_notice("lapsed", lease, 180)
+    assert t == "alice's party copy stopped checking in" and "after 3 min" in m and p == 3
+    assert wps.copy_notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == \
+        ("alice's party copy is ready", "Dune (4.2 GB in 10 min)")
+    assert wps.copy_notice("freed", lease, 40, outcome="stopped")[:3] == ("alice stopped a party copy", "Dune, after 40 s", 2)
+    assert wps.copy_notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1] == \
+        "Dune: out of storage space., after 40 s"
+    assert wps.copy_notice("freed", lease, 40)[0] == "alice finished or stopped a party copy"   # an older overlay
+    assert wps.copy_notice("replaced", lease, 40) is None
+
+
+def test_copy_slot_notices_follow_the_booking():
+    async def scenario():
+        sent = []
+
+        async def notify(title, message, priority, tags):
+            sent.append(title)
+
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop,
+                         copy_notify=notify)
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            async def post(body):
+                r = await s.post(base + "/copies/slot", data=json.dumps(body))
+                return r.status, await r.json()
+            take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
+            _, j = await post(take)
+            assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 200
+            await post({"op": "free", "lease": j["lease"], "outcome": "done", "bytes": 4.9e8})
+            _, j = await post(take)                                    # the same copy again, soon after
+            _, j = await post(take)                                    # a reload while booked: replaced
+            await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})   # unknown -> no outcome
+            _, j = await post(take)
+            app["copy_slot"].lease["expires"] = 0
+            await s.get(base + "/copies/slot")                         # lapses it
+            await asyncio.sleep(0.05)
+            assert sent == ["alice started a party copy", "alice's party copy is ready",
+                            "alice is converting a party copy again", "alice is converting a party copy again",
+                            "alice finished or stopped a party copy", "alice is converting a party copy again",
+                            "alice's party copy stopped checking in"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_copy_slot_works_when_ntfy_is_down():
+    async def scenario():
+        async def notify(*a):
+            raise OSError("ntfy down")
+
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop,
+                         copy_notify=notify)
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/copies/slot", data=json.dumps({"op": "take", "token": "tokenAlice-1234", "item": ITEM_A}))
+            assert r.status == 200
+            lease = (await r.json())["lease"]
+            r = await s.post(base + "/copies/slot", data=json.dumps({"op": "free", "lease": lease, "outcome": "done"}))
+            assert r.status == 200 and (await r.json())["ok"]
+            await asyncio.sleep(0.05)
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_no_notices_without_ntfy_configured():
+    assert create_app(default_cfg(), scratch_path(), "")["copy_notify"] is None
+
+
+async def _who(token):
+    return {"tokenAlice-1234": "alice"}.get(token, "")
+
+
+async def _nop(*a):
+    return 204
+
+
+def test_ntfy_publish_wire_format(monkeypatch):
+    from aiohttp import web
+
+    async def scenario():
+        got = []
+
+        async def root(request):
+            got.append((request.path, request.headers.get("Authorization"), await request.json()))
+            return web.json_response({"id": "x"})
+
+        app = web.Application()
+        app.add_routes([web.post("/", root)])
+        runner, base = await serve(app)
+        monkeypatch.setattr(wps, "NTFY_URL", base)
+        monkeypatch.setattr(wps, "NTFY_TOKEN", "tk_secret")
+        monkeypatch.setattr(wps, "NTFY_TOPIC", "server-watchparty")
+        assert await wps.ntfy_publish("alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
+        monkeypatch.setattr(wps, "NTFY_URL", "http://127.0.0.1:9")            # nothing listens: no raise
+        assert await wps.ntfy_publish("t", "m", 3, []) is None
+        await runner.cleanup()
+        assert got == [("/", "Bearer tk_secret", {"topic": "server-watchparty", "title": "alice started a party copy",
+                                                  "message": "Dune", "priority": 2, "tags": ["arrow_down"]})]
+    asyncio.run(scenario())
