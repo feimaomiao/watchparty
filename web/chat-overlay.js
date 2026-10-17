@@ -3880,20 +3880,25 @@
         if (!row) {
           row = document.createElement('div'); row.className = 'wp-person'; row.setAttribute('data-user', user);
           var nm = document.createElement('span'); nm.className = 'wp-person-name';
-          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '100'; sl.step = '5';
+          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '200'; sl.step = '5';
           sl.setAttribute('aria-label', 'Volume');
+          var pc = document.createElement('span'); pc.className = 'wp-person-pct';
           var mb = document.createElement('button'); mb.type = 'button'; mb.className = 'wp-cb wp-person-mute';
           var pk = document.createElement('select'); pk.className = 'wp-set-sel wp-person-pick'; pk.setAttribute('aria-label', 'Camera');
           [['', 'Auto'], ['pin', 'Pin'], ['hide', 'Hide']].forEach(function (o) {
             var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; pk.appendChild(op);
           });
           pk.title = 'Camera: Auto = rotates in when they talk; Pin = always shown; Hide = never shown (voice still plays)';
-          row.appendChild(nm); row.appendChild(sl); row.appendChild(mb); row.appendChild(pk);
+          row.appendChild(nm); row.appendChild(sl); row.appendChild(pc); row.appendChild(mb); row.appendChild(pk);
           box.appendChild(row);
         }
         row.querySelector('.wp-person-name').textContent = pr.name || user;
         var slider = row.querySelector('input'), v = String(Math.round((pr.vol === undefined ? 1 : pr.vol) * 100));
         if (document.activeElement !== slider && slider.value !== v) slider.value = v;
+        var shown = (document.activeElement === slider ? slider.value : v) + '%';
+        slider.title = 'Volume ' + shown + ' (only for you; past 100% boosts their voice)';
+        var pcEl = row.querySelector('.wp-person-pct');
+        if (pcEl && pcEl.textContent !== shown) pcEl.textContent = shown;
         var pks = row.querySelector('.wp-person-pick'), pv = camPicks()[user] || '';
         if (document.activeElement !== pks && pks.value !== pv) pks.value = pv;
         var mute = row.querySelector('.wp-person-mute');

@@ -97,6 +97,34 @@ const ck = (n, c, info) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info
   ck('mute (local): Bob silent on Alice\'s side', await A.evaluate(() => document.querySelector('[data-wp-call-audio]').volume) === 0);
   ck('...remembered by name', await A.evaluate(() => JSON.parse(localStorage.getItem('wp_call_vol')).Bob.m === true));
   await A.click('.wp-person-mute');
+  // past 100%: Bob through a gain (+ limiter) in a playback context on the chosen speaker
+  const setVol = pct => A.evaluate(p => { const s = document.querySelector('.wp-person input'); s.value = String(p); s.dispatchEvent(new Event('input', { bubbles: true })); }, pct);
+  const boostState = () => A.evaluate(() => { const pr = Object.values(__wpCall._debug.peers())[0], el = document.querySelector('[data-wp-call-audio]'), b = pr.boost;
+    return { boost: !!b, gain: b ? b.v : null, ctx: b ? b.gain.context.state : null, sink: b ? b.gain.context.sinkId : null,
+             elMuted: el.muted, elVol: el.volume, pct: (document.querySelector('.wp-person-pct') || {}).textContent }; });
+  await setVol(150); await sleep(600);
+  const b150 = await boostState();
+  ck('volume 150%: Bob through a 1.5x gain on Alice\'s chosen speaker, his element playing muted; the row says 150%',
+     b150.boost && b150.gain === 1.5 && b150.ctx === 'running' && b150.sink === spk[0] && b150.elMuted === true && b150.pct === '150%', b150);
+  const lvl = await A.evaluate(() => new Promise(res => {   // the voice really is louder: sample by sample, after vs before
+    const b = Object.values(__wpCall._debug.peers())[0].boost, ctx = b.gain.context, a0 = ctx.createAnalyser(), a1 = ctx.createAnalyser();
+    b.src.connect(a0); b.lim.connect(a1);
+    const x0 = new Float32Array(a0.fftSize), x1 = new Float32Array(a1.fftSize); let s0 = 0, s1 = 0, n = 0, peak = 0;
+    const iv = setInterval(() => { a0.getFloatTimeDomainData(x0); a1.getFloatTimeDomainData(x1);
+      for (let i = 0; i < x0.length; i++) { const a = Math.abs(x0[i]); peak = Math.max(peak, a);
+        if (a > 1e-4 && a < 0.3) { s0 += a; s1 += Math.abs(x1[i]); } } n++;            // (the clipper's linear range)
+      if (n >= 40) { clearInterval(iv); b.src.disconnect(a0); b.lim.disconnect(a1); res({ sum: +s0.toFixed(1), peak: +peak.toFixed(3), ratio: s0 ? +(s1 / s0).toFixed(3) : null }); } }, 25);
+  }));
+  ck('...and it is louder: 1.5x the voice\'s own level (below the clipper\'s knee)', lvl.sum > 0 && Math.abs(lvl.ratio - 1.5) < 0.05, lvl);
+  await setVol(200); await sleep(400);
+  ck('volume 200%: a 2x gain', (await boostState()).gain === 2, await boostState());
+  await A.click('.wp-person-mute'); await sleep(300);
+  const bm = await boostState();
+  ck('mute while boosted: silent (no gain path, element at 0)', !bm.boost && bm.elVol === 0, bm);
+  await A.click('.wp-person-mute');
+  await setVol(100); await sleep(400);
+  const b100 = await boostState();
+  ck('back to 100%: the element alone again, unmuted, at full', !b100.boost && b100.elMuted === false && b100.elVol === 1, b100);
 
   // ---- 5 camera switch (2 fake cameras) ----
   const cams = await A.evaluate(() => [].map.call(document.querySelector('[data-wp="devcam"]').options, o => o.value).filter(Boolean));

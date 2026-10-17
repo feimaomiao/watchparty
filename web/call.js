@@ -683,6 +683,7 @@
       try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
       try { peer.pc.close(); } catch (e) {}
     }
+    boostOff(peer);
     if (peer.audioEl) { try { peer.audioEl.srcObject = null; peer.audioEl.remove(); } catch (e) {} }
     emit();
   }
@@ -997,7 +998,9 @@
   }
   // ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
   var CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+  var CAN_SINK_CTX = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
   function applySink(peer) {
+    if (boostCtx && CAN_SINK_CTX && boostCtx.sinkId !== (S.dev.spk || '')) boostCtx.setSinkId(S.dev.spk || '').then(null, function () {});
     var el = peer && peer.audioEl;
     if (!el || !CAN_SINK || el.sinkId === (S.dev.spk || '')) return;
     el.setSinkId(S.dev.spk || '').then(function () { S.devMiss.spk = false; }, function (e) {
@@ -1005,16 +1008,69 @@
       if (S.dev.spk) { S.devMiss.spk = true; el.setSinkId('').then(null, function () {}); emit(); }
     });
   }
+  // Per-person volume, 0..VOL_MAX. Up to 1 it's the voice's own <audio> element. Past 1 an element
+  // can't go, so the voice goes through a gain and a soft clipper (exactly linear below ~-4 dBFS,
+  // rounded peaks above: no DynamicsCompressor, whose own make-up gain made 1.5x come out 0.9x) in a
+  // playback AudioContext on the chosen speaker; the element stays playing but muted, because
+  // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
+  // context runs (it needs a click after a reload), a boosted voice plays at 100%.
+  var VOL_MAX = 2;
+  var boostCtx = null, clipCurve = null;
+  // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
+  function softClip() {
+    if (clipCurve) return clipCurve;
+    var n = 4097, c = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = (i / (n - 1) * 2 - 1) * VOL_MAX, a = Math.abs(u);
+      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    return (clipCurve = c);
+  }
+  function boostContext() {
+    if (boostCtx || !window.AudioContext) return boostCtx;
+    try { boostCtx = new AudioContext(); } catch (e) { return null; }
+    if (CAN_SINK_CTX && S.dev.spk) boostCtx.setSinkId(S.dev.spk).then(null, function () {});
+    boostCtx.onstatechange = function () { for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]); };
+    return boostCtx;
+  }
+  function boostOff(peer) {
+    var b = peer.boost;
+    if (!b) return;
+    peer.boost = null;
+    try { b.src.disconnect(); b.gain.disconnect(); b.lim.disconnect(); } catch (e) {}
+  }
   function applyVol(peer) {
     if (!peer || !peer.audioEl) return;
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
-    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(1, pv.v)) : 1;
-    peer.audioEl.volume = pv && pv.m ? 0 : v;           // a NaN volume throws, and froze emit()
+    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : 1;
+    if (pv && pv.m) v = 0;
+    var tr = peer.remote && peer.remote.getAudioTracks()[0], ctx = v > 1 && tr ? boostContext() : null;
+    if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); ctx = null; }
+    if (!ctx) {                                          // the element alone (a NaN volume throws, and froze emit())
+      boostOff(peer);
+      peer.audioEl.muted = false;
+      peer.audioEl.volume = Math.min(1, v);
+      return;
+    }
+    var b = peer.boost;
+    if (!b || b.track !== tr) {                         // (a new track after a renegotiation: a new source)
+      boostOff(peer);
+      var src = ctx.createMediaStreamSource(new MediaStream([tr])), gain = ctx.createGain(), lim = ctx.createWaveShaper();
+      lim.curve = softClip();
+      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+      b = peer.boost = { src: src, gain: gain, lim: lim, track: tr, v: 0 };
+    }
+    b.v = v;
+    b.gain.gain.value = v / VOL_MAX;                    // (the curve scales it back up by VOL_MAX)
+    peer.audioEl.volume = 1;
+    peer.audioEl.muted = true;
   }
   function setPeerVolume(user, v, muted) {
     if (!user) return;
+    if (v > 1) boostContext();                          // created during the slider's own input (a gesture)
+    if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
     var cur = S.vol[user] || { v: 1, m: false };
-    S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(1, +v)), m: muted === undefined ? cur.m : !!muted };
+    S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(VOL_MAX, +v)), m: muted === undefined ? cur.m : !!muted };
     if (S.vol[user].v === 1 && !S.vol[user].m) delete S.vol[user];
     lsSet('wp_call_vol', JSON.stringify(S.vol));
     for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);

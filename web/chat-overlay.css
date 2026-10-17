@@ -720,7 +720,8 @@ body.wp-chat-float .upNextContainer {
 .wp-set-btn { flex: 0 0 auto; font-size: 12px; padding: 4px 9px; }
 .wp-set-warn { color: #fbbf24; }
 .wp-people { display: grid; gap: 6px; }
-.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto auto; align-items: center; gap: 6px; }
+.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 90px 3.2em auto auto; align-items: center; gap: 6px; }
+.wp-person-pct { font-size: 11px; opacity: .75; text-align: right; font-variant-numeric: tabular-nums; }
 .wp-person .wp-person-pick { width: auto; min-width: 0; }
 .wp-person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-person input { min-width: 0; accent-color: var(--wp-accent); }
