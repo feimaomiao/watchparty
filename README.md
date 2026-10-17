@@ -304,8 +304,9 @@ them, so a slow or flaky connection stops mattering once the copy is there.
     whole file from the seek point, held near real time. On a big 4K file that's roughly what
     streaming it costs the server's disks.
   - **Limits:** 6 live tracks at once, server-wide. A track that fails or stalls falls back to the
-    copy's own sound, with a toast. Needs ffmpeg (the image has it); without it, the audio menu
-    offers only the copy's track.
+    copy's own sound, with a toast. Needs ffmpeg (the image builds a small audio-only one: the
+    Dockerfile lists the containers and audio codecs it reads); without it, the audio menu offers
+    only the copy's track.
 - **Notices (optional):** with `WATCHPARTY_NTFY_URL` set, the server pushes one ntfy message per
   conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
   (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab
