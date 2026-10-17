@@ -101,6 +101,34 @@
     return container === 'mkv' ? 'video/x-matroska' : container === 'webm' ? 'video/webm' : 'video/mp4';
   }
   function streamsOf(ms, type) { return (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
+  // a media source's audio tracks: Jellyfin's index, language, label, and pos = the track's place
+  // among the FILE's audio streams (ffmpeg -map 0:a:<pos>). Jellyfin numbers an external
+  // subtitle first (production Show A: Index 0), so its Index is not ffmpeg's.
+  function audioTracks(ms) {
+    var pos = 0;
+    return streamsOf(ms, 'Audio').map(function (s) {
+      var t = { index: s.Index, lang: s.Language || '', title: s.DisplayTitle || s.Title || s.Language || ('Track ' + s.Index),
+                codec: s.Codec || '', channels: s.Channels || 2, isDefault: !!s.IsDefault, external: !!s.IsExternal,
+                pos: s.IsExternal ? -1 : pos };
+      if (!s.IsExternal) pos++;
+      return t;
+    });
+  }
+  // the track a remembered language picks (the first in it), or null
+  function pickAudio(tracks, lang) {
+    for (var i = 0; lang && i < tracks.length; i++) if (!tracks[i].external && tracks[i].lang === lang) return tracks[i].index;
+    return null;
+  }
+  function byIndex(tracks, index) {
+    for (var i = 0; tracks && i < tracks.length; i++) if (tracks[i].index === index) return tracks[i];
+    return null;
+  }
+  // a track's short name: its language in words (jpn -> Japanese), else its label's first part
+  function trackName(t) {
+    if (!t) return '';
+    try { var n = t.lang && t.lang !== 'und' && new Intl.DisplayNames(['en'], { type: 'language' }).of(t.lang); if (n && n !== t.lang) return n; } catch (e) {}
+    return String(t.title || '').split(' - ')[0] || t.lang;
+  }
 
   // What to download, from the server's answer to a downloadProfile() PlaybackInfo.
   // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
@@ -115,8 +143,8 @@
       // a file plays its default-flagged track (else the first), whatever the account prefers
       a = audios.filter(function (s) { return s.IsDefault; })[0] || audios[0] || null;
       return { how: 'original', url: '/Items/' + itemId + '/Download', expected: ms.Size || null, estimate: ms.Size || null,
-               container: normContainer(ms.Container), audio: a ? { index: a.Index, codec: a.Codec, channels: a.Channels || 2 } : null,
-               reencode: false, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
+               container: normContainer(ms.Container), audio: a ? { index: a.Index, codec: a.Codec, channels: a.Channels || 2, lang: a.Language || '' } : null,
+               audios: audioTracks(ms), reencode: false, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
     }
     if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
       return { how: 'refuse', why: 'noconvert', msId: ms.Id };
@@ -132,7 +160,7 @@
     a = audios.filter(function (s) { return s.Index === ai; })[0] || audios[0] || null;
     var maxCh = +(q.TranscodingMaxAudioChannels || q.MaxAudioChannels || 2);
     var audio = a ? { index: a.Index, codec: audioConv ? String(q.AudioCodec || 'aac').split(',')[0] : a.Codec,
-                      channels: audioConv ? Math.min(a.Channels || 2, maxCh) : (a.Channels || 2) } : null;
+                      channels: audioConv ? Math.min(a.Channels || 2, maxCh) : (a.Channels || 2), lang: a.Language || '' } : null;
     var abps = audioConv ? 128000 * (audio ? audio.channels : 2) : (a && a.BitRate) || 256000;
     // the video stream's own bitrate, unless the file's minus its audio is lower (an mkv without
     // per-stream tags reports the whole file's bitrate on the video stream)
@@ -142,7 +170,7 @@
     var estimate = reencode || !vbps || !secs ? null : Math.round((vbps + abps) / 8 * secs);
     var dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
     var url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
-    return { how: 'convert', url: url, expected: null, estimate: estimate, container: 'mp4', audio: audio,
+    return { how: 'convert', url: url, expected: null, estimate: estimate, container: 'mp4', audio: audio, audios: audioTracks(ms),
              reencode: reencode, reasons: reasons, msId: ms.Id, sourceSize: ms.Size || null, dl: dl };
   }
 
@@ -311,6 +339,7 @@
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, watchedEnough: watchedEnough,
+                  audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
                   PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -542,20 +571,36 @@
     var a = api();
     return a.getItem(a.getCurrentUserId(), itemId).then(function (it) { st.items[itemId] = it; return it; });
   }
-  function getPlan(itemId) {
-    if (st.plans[itemId]) return resolved(st.plans[itemId]);
+  // where the language picked for a series (or a movie) is remembered
+  function langKey(item) { return 'wp_lc_lang:' + (item.SeriesId || item.Id); }
+  // The plan for this browser. want = the audio track (Jellyfin index) the copy should carry; else
+  // the series' remembered language; else the server's own pick. A file that would come down as is
+  // but plays another track by default is converted instead, so the copy holds the wanted track.
+  function getPlan(itemId, want) {
+    var have = st.plans[itemId];
+    if (have && (want == null || have.want === want)) return resolved(have);
     var a = api();
     return getItem(itemId).then(function (item) {
       var ms0 = (item.MediaSources || [])[0];
-      return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': token() },
-        body: JSON.stringify({ UserId: a.getCurrentUserId(), StartTimeTicks: 0, IsPlayback: false, AutoOpenLiveStream: false,
+      if (want == null) want = pickAudio(audioTracks(ms0), pref(langKey(item), ''));
+      var ask = function (direct) {
+        var body = { UserId: a.getCurrentUserId(), StartTimeTicks: 0, IsPlayback: false, AutoOpenLiveStream: false,
           MaxStreamingBitrate: 1e9, EnableDirectStream: false, SubtitleStreamIndex: -1, MediaSourceId: ms0 ? ms0.Id : undefined,
-          DeviceProfile: downloadProfile(deviceProfile()) })
-      }).then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); }).then(function (pi) {
-        var ms = (pi.MediaSources || []).filter(function (s) { return !ms0 || s.Id === ms0.Id; })[0] || (pi.MediaSources || [])[0];
-        var plan = planDownload(itemId, ms, { runTicks: item.RunTimeTicks, deviceId: a.deviceId(), playSessionId: 'wpcopy' + Date.now().toString(36) });
-        plan.item = item;
+          DeviceProfile: downloadProfile(deviceProfile()) };
+        if (want != null) body.AudioStreamIndex = want;
+        if (!direct) body.EnableDirectPlay = false;
+        return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': token() }, body: JSON.stringify(body)
+        }).then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); }).then(function (pi) {
+          var ms = (pi.MediaSources || []).filter(function (s) { return !ms0 || s.Id === ms0.Id; })[0] || (pi.MediaSources || [])[0];
+          return planDownload(itemId, ms, { runTicks: item.RunTimeTicks, deviceId: a.deviceId(), playSessionId: 'wpcopy' + Date.now().toString(36) });
+        });
+      };
+      return ask(true).then(function (plan) {
+        return plan.how === 'original' && want != null && plan.audio && plan.audio.index !== want ? ask(false) : plan;
+      }).then(function (plan) {
+        plan.item = item; plan.want = want;
+        if (plan.audio) plan.audio.name = trackName(byIndex(plan.audios, plan.audio.index));
         st.plans[itemId] = plan;
         return plan;
       });
@@ -935,6 +980,8 @@
       '.wp-lc-b{background:#3a3b3f;color:#eee;border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit}.wp-lc-b:hover{background:#4a4b50}' +
       '.wp-lc-b.wp-lc-pri{background:#00a4dc;color:#fff}.wp-lc-b.wp-lc-pri:hover{background:#1db4ea}.wp-lc-b:disabled{opacity:.5;cursor:default}' +
       '.wp-lc-opt{display:flex;gap:8px;align-items:flex-start;margin:5px 0;cursor:pointer}.wp-lc-opt input{margin-top:3px}' +
+      '.wp-lc-snd{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12.5px;color:#a9abb2}' +
+      '.wp-lc-sel{background:#3a3b3f;color:#eee;border:0;border-radius:6px;padding:4px 8px;font:inherit;max-width:100%}' +
       '.wp-lc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #34353a}.wp-lc-row:first-child{border-top:0}' +
       '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:#9a9ca3;white-space:nowrap}' +
       '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:100001;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}' +
@@ -975,7 +1022,10 @@
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
     clearInterval(dlgT);
-    dlgT = setInterval(function () { if (dlg && !st.job) renderManager(); }, 5000);   // the slot note
+    dlgT = setInterval(function () {                     // the slot note (not while a picker is open)
+      var f = document.activeElement;
+      if (dlg && !st.job && !(f && f.tagName === 'SELECT' && dlg.contains(f))) renderManager();
+    }, 5000);
     renderManager();
   }
   function close() { clearInterval(dlgT); if (dlg) { dlg.remove(); dlg = null; } }
@@ -999,6 +1049,14 @@
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-next') { setPref('wp_lc_next', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
+    else if (t.name === 'wp-lc-audio') {
+      var id = t.getAttribute('data-id'), want = +t.value, plan = st.plans[id], tr = byIndex(plan && plan.audios, want);
+      getItem(id).then(function (item) {
+        if (tr && tr.lang) setPref(langKey(item), tr.lang);      // remembered for the series (or movie)
+        delete st.plans[id]; renderManager();
+        return getPlan(id, want);
+      }).then(renderManager, function (e) { st.plans[id] = { how: 'refuse', why: explain(e) }; renderManager(); });
+    }
   }
   function pickFolder() {
     if (!supports('folder')) return;
@@ -1103,6 +1161,7 @@
       btn('Stop', 'stop');
     } else if (rec && recState(rec) === 'done') {
       c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Saved · ' + fmtBytes(rec.bytes) + ' · ' + (rec.kind === 'original' ? 'the original file' : rec.reencode ? 're-encoded by the server' : 'converted for this browser') +
+        (rec.audio && (rec.audio.name || rec.audio.lang) ? ' · sound: ' + (rec.audio.name || rec.audio.lang) : '') +
         (st.playing === itemId ? ' · playing now' : '')));
       if (!playCopies()) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'Not used: "Stream from the server anyway" is on.'));
       btn('Delete', 'delete');
@@ -1114,6 +1173,17 @@
       if (!plan) c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
       else if (plan.how === 'refuse') c.appendChild(el('div', 'wp-lc-note wp-lc-warn', plan.why && plan.why.length > 12 ? plan.why : planText(plan)));
       else {
+        var tracks = (plan.audios || []).filter(function (t) { return !t.external; });
+        if (tracks.length > 1) {
+          var snd = c.appendChild(el('label', 'wp-lc-snd'));
+          snd.appendChild(el('span', null, 'Sound'));
+          var sel = snd.appendChild(el('select', 'wp-lc-sel'));
+          sel.name = 'wp-lc-audio'; sel.setAttribute('data-id', itemId); sel.setAttribute('data-focus', 'audio'); sel.disabled = !!st.job;
+          tracks.forEach(function (t) {
+            var o = sel.appendChild(el('option', null, t.title)); o.value = String(t.index);
+            if (plan.audio && plan.audio.index === t.index) o.selected = true;
+          });
+        }
         c.appendChild(el('div', 'wp-lc-note' + (plan.reencode ? ' wp-lc-warn' : ''), planText(plan)));
         var size = plan.expected || plan.estimate;
         c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) + '.' : 'Size unknown.'));

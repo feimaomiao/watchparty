@@ -127,7 +127,7 @@ async function inSync(A, B, tol = 1.5) {
 }
 const bothPaused = async (A, B) => { const [a, b] = [await movie(A), await movie(B)]; return a && b && a.paused && b.paused ? { a: a.t, b: b.t } : null; };
 const copyOf = (p, id) => p.evaluate(id => { const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; const r = s && s.idx && s.idx.copies[id];
-  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched } : null; }, id);
+  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched, lang: r.audio && r.audio.lang } : null; }, id);
 const lcState = p => p.evaluate(() => { const s = window.__WP_LC_TEST__.st;
   return { job: s.job ? { item: s.job.itemId, state: s.job.state, bytes: s.job.sink ? s.job.sink.bytes() : 0 } : null, note: s.note, playing: s.playing }; });
 const playMethodOf = async (token, deviceId) => {
@@ -378,9 +378,16 @@ async function throttle(p, bytesPerSec) {
     await closeManager(B);
     await openManagerFor(B, e1.Id);
     await waitFor('the plan for E01', () => B.$('[data-wp-lc="manager"] [data-lc="download"]'), 20000);
+    // the Sound picker: Japanese instead of the server's pick (the default-flagged English AC3)
+    const jpn = await B.evaluate(() => { const o = Array.from(document.querySelectorAll('[data-wp-lc="manager"] select[name="wp-lc-audio"] option'));
+      return { opts: o.map(x => x.textContent), jpn: (o.find(x => /Japanese/.test(x.textContent)) || {}).value, sel: (o.find(x => x.selected) || {}).textContent }; });
+    ck('8 the dialog offers the episode\'s sound tracks, the server\'s pick selected', jpn.opts.length === 2 && !!jpn.jpn && /English/.test(jpn.sel || ''), jpn);
+    await B.selectOption('[data-wp-lc="manager"] select[name="wp-lc-audio"]', jpn.jpn);
+    await waitFor('the plan for E01 in Japanese', () => B.evaluate(() => { const o = document.querySelector('[data-wp-lc="manager"] select[name="wp-lc-audio"] option:checked');
+      return o && /Japanese/.test(o.textContent) && document.querySelector('[data-wp-lc="manager"] [data-lc="download"]') ? true : null; }), 20000);
     await B.click('[data-wp-lc="manager"] [data-lc="download"]');
     const d1 = await waitFor('E01 copy complete', () => copyOf(B, e1.Id).then(r => r && r.complete ? r : null), 90000);
-    ck('8 E01 saved (by hand) as a conversion', !!d1 && d1.kind === 'convert', d1);
+    ck('8 E01 saved (by hand) with the picked Japanese track, as a conversion', !!d1 && d1.kind === 'convert' && d1.lang === 'jpn', d1);
     await closeManager(B);
     await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
     await waitFor('B back in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
@@ -393,7 +400,7 @@ async function throttle(p, bytesPerSec) {
       return j && j.itemId === id && j.auto ? j.state : null; }, e2.Id), 40000, 300);
     ck('8 ~15 s into E01 (from its copy) B starts downloading E02 on its own', !!auto2, auto2);
     const d2 = await waitFor('E02 copy complete', () => copyOf(B, e2.Id).then(r => r && r.complete ? r : null), 90000);
-    ck('8 E02 saved without a click', !!d2 && d2.kind === 'convert', d2);
+    ck('8 E02 saved without a click, in the series\' remembered language (Japanese)', !!d2 && d2.kind === 'convert' && d2.lang === 'jpn', d2);
     await sleep(2000);
     ck('8 one ahead only: nothing else downloads while E01 plays', !(await lcState(B)).job, await lcState(B));
     B.media.length = 0;                                      // (E02's own download request was logged as media)

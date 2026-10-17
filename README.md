@@ -251,6 +251,10 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   server and can't resume: stopping it starts over. Dolby Vision with an HDR10 base layer is
   copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
   (slower, lower quality; the dialog says so first).
+- **Which sound** (per download, in the dialog): a movie or episode with several audio tracks gets
+  a *Sound* menu, the server's pick selected. The copy carries the one picked; a file that would
+  come down as is but plays another track by default is converted instead. The pick is remembered
+  per series (by language), so the next episode's automatic download follows it.
 - **Where copies go** (per browser, in the Party copy dialog): this browser's private storage (no
   prompts; the dialog shows the free space), or a folder you pick (desktop Chrome/Edge; files you
   can see, the browser may ask for access again after a restart). Copies are stored as 256 MiB

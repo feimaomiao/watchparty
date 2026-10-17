@@ -57,7 +57,7 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
   const pl = h.planDownload(ID, { Id: ID, SupportsDirectPlay: true, Size: 61816438, Container: 'mov,mp4,m4a,3gp,3g2,mj2',
     MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }, { Index: 1, Type: 'Audio', Codec: 'aac', Channels: 2 }, { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 6, IsDefault: true }] }, OPT);
   eq('plan: direct play → the original bytes from /Download', [pl.how, pl.url, pl.expected, pl.container], ['original', `/Items/${ID}/Download`, 61816438, 'mp4']);
-  eq('plan: an original plays its default-flagged track', pl.audio, { index: 2, codec: 'aac', channels: 6 });
+  eq('plan: an original plays its default-flagged track', pl.audio, { index: 2, codec: 'aac', channels: 6, lang: '' });
   eq('plan: originals are never re-encoded', pl.reencode, false);
 }
 {
@@ -65,7 +65,7 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
                TranscodingUrl: convertUrl('AudioCodecNotSupported'), TranscodingSubProtocol: 'http' };
   const pl = h.planDownload(ID, ms, OPT);
   eq('plan: AC3 in mkv → convert', [pl.how, pl.reencode, pl.container, pl.expected], ['convert', false, 'mp4', null]);
-  eq('plan: the converted track is the one the server picked, as AAC stereo', pl.audio, { index: 1, codec: 'aac', channels: 2 });
+  eq('plan: the converted track is the one the server picked, as AAC stereo', pl.audio, { index: 1, codec: 'aac', channels: 2, lang: '' });
   const q = h.query(pl.url);
   eq('plan: the download is its own device and play session (a stop elsewhere can\'t kill it)', [q.DeviceId, q.PlaySessionId], ['browser-dev-wpcopy', 'wpcopy1']);
   eq('plan: those ids are kept to free the server\'s cached conversion afterwards', pl.dl, { device: 'browser-dev-wpcopy', session: 'wpcopy1' });
@@ -204,6 +204,27 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('nextEpisodeOf: the series\' last episode has none', h.nextEpisodeOf([ep(E5)], E5), null);
   eq('nextEpisodeOf: an answer without the current episode', h.nextEpisodeOf([ep(E6)], E5), null);
   eq('nextEpisodeOf: Jellyfin\'s ids may come in upper case', h.nextEpisodeOf([ep(E5.toUpperCase()), ep(E6)], E5).Id, E6);
+}
+
+// ---- audio tracks: production Show A S1E4 (2026-10-16) -- an EXTERNAL subtitle takes Index 0 ----
+{
+  const S1E4 = { MediaStreams: [
+    { Index: 0, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', IsExternal: true },
+    { Index: 1, Type: 'Video', Codec: 'hevc' },
+    { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng', Channels: 6, IsDefault: true, DisplayTitle: 'English - AAC - 5.1 - Default' },
+    { Index: 3, Type: 'Audio', Codec: 'aac', Language: 'jpn', Channels: 2, DisplayTitle: 'Japanese - AAC - Stereo' },
+    { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB' }, { Index: 5, Type: 'Subtitle', Codec: 'PGSSUB' }] };
+  const tr = h.audioTracks(S1E4);
+  eq('audioTracks: Jellyfin index -> the file\'s audio position (ffmpeg 0:a:n), past an external subtitle',
+     tr.map(t => [t.index, t.lang, t.pos]), [[2, 'eng', 0], [3, 'jpn', 1]]);
+  eq('pickAudio: a remembered language picks its track', h.pickAudio(tr, 'jpn'), 3);
+  eq('pickAudio: a language the episode lacks picks nothing (the server decides)', h.pickAudio(tr, 'fre'), null);
+  eq('pickAudio: nothing remembered', h.pickAudio(tr, ''), null);
+  eq('trackName: the language in words, not a title that comes first', [h.trackName(tr[1]), h.trackName({ title: 'Surround - English - Dolby Digital - 5.1', lang: 'eng' })], ['Japanese', 'English']);
+  eq('trackName: no language: the label\'s first part', h.trackName({ title: 'Commentary - AAC - Stereo', lang: '' }), 'Commentary');
+  const ext = h.audioTracks({ MediaStreams: [{ Index: 0, Type: 'Audio', Language: 'eng', IsExternal: true }, { Index: 1, Type: 'Audio', Language: 'jpn' }] });
+  eq('audioTracks: an external audio file has no place in the file', ext.map(t => t.pos), [-1, 0]);
+  eq('pickAudio: never an external track', h.pickAudio(ext, 'eng'), null);
 }
 
 // ---- watchedEnough: Jellyfin's "played" line ----
