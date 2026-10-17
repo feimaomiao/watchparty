@@ -206,6 +206,12 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('nextEpisodeOf: Jellyfin\'s ids may come in upper case', h.nextEpisodeOf([ep(E5.toUpperCase()), ep(E6)], E5).Id, E6);
 }
 
+// ---- watchedEnough: Jellyfin's "played" line ----
+eq('watchedEnough: past 90% of a 24-min episode', h.watchedEnough(1310, 1452, 0.9), true);
+eq('watchedEnough: just short of it', h.watchedEnough(1300, 1452, 0.9), false);
+eq('watchedEnough: no duration known yet', h.watchedEnough(50, 0, 0.9), false);
+eq('watchedEnough: NaN duration (metadata not loaded)', h.watchedEnough(50, NaN, 0.9), false);
+
 function fakeDir() {
   const files = {}, log = [];
   return { files, log, getFileHandle(name) {

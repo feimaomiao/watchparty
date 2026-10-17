@@ -21,7 +21,10 @@
 //   7. a picked folder (the picker stubbed with a handle) holds a copy and plays it
 //   8. the next episode downloads by itself: B plays E01 from its copy in the party, E02 downloads
 //      without a click and plays from the copy next; E03 starts too, but the group moves on
-//      before it's done, so B streams E03 and the automatic download stops
+//      before it's done, so B streams E03 and the automatic download stops; E02, watched past the
+//      line (the test sets it to 50%), survives a reload just after, is still there just after the
+//      group moves on and is deleted once the grace period (test: 25 s) is over; E01 (left 20 s in)
+//      is kept -- and so is movie C (4), watched past the line too
 //   and the server's ntfy notices (a stub ntfy server) report the milestones above
 // Manual, not in run-tests.sh (needs the throwaway server and ~6 min).
 // Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
@@ -124,7 +127,7 @@ async function inSync(A, B, tol = 1.5) {
 }
 const bothPaused = async (A, B) => { const [a, b] = [await movie(A), await movie(B)]; return a && b && a.paused && b.paused ? { a: a.t, b: b.t } : null; };
 const copyOf = (p, id) => p.evaluate(id => { const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; const r = s && s.idx && s.idx.copies[id];
-  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir } : null; }, id);
+  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched } : null; }, id);
 const lcState = p => p.evaluate(() => { const s = window.__WP_LC_TEST__.st;
   return { job: s.job ? { item: s.job.itemId, state: s.job.state, bytes: s.job.sink ? s.job.sink.bytes() : 0 } : null, note: s.note, playing: s.playing }; });
 const playMethodOf = async (token, deviceId) => {
@@ -174,6 +177,7 @@ async function throttle(p, bytesPerSec) {
     const A = await openPage(browser, authA, devA, 'A'), B = await openPage(browser, authB, devB, 'B', true);
     await B.waitForFunction(() => window.__wpLocalCopy && window.__wpLocalCopy.enabled(), null, { timeout: 15000 });
     ck('party copies are on in B (config.json partyCopies)', true);
+    await B.evaluate(() => { localStorage.setItem('wp_lc_watched_pct', '0.5'); localStorage.setItem('wp_lc_grace_ms', '25000'); });   // test-sized
 
     // ---- 1. download C (a conversion) through the UI; a playback stop on B's device mid-way ----
     await openManagerFor(B, iC.Id);
@@ -307,6 +311,9 @@ async function throttle(p, bytesPerSec) {
     const n1 = await waitFor('both on A in sync', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
       return s && s.a > 3 && pm && /Test A/.test(pm.item) ? { s, pm } : null; }, 60000);
     ck('4 next item: both on A in sync, B on its copy', !!n1 && n1.pm.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n1, media: B.media.slice(0, 2) });
+    await sleep(4000);
+    const keptC = await copyOf(B, iC.Id);
+    ck('4 movies are kept: C, played past the watched line, is still saved and not marked', !!keptC && keptC.complete && !keptC.watched, keptC);
 
     // ---- 5. B reloads mid-party ----
     await B.reload();
@@ -389,13 +396,23 @@ async function throttle(p, bytesPerSec) {
     ck('8 E02 saved without a click', !!d2 && d2.kind === 'convert', d2);
     await sleep(2000);
     ck('8 one ahead only: nothing else downloads while E01 plays', !(await lcState(B)).job, await lcState(B));
-    await throttle(B, 1e5);                                  // E03 then takes minutes: the group moves on first
     B.media.length = 0;                                      // (E02's own download request was logged as media)
     await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
     const n8 = await waitFor('both on E02, B on its copy', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
       return s && s.a > 2 && pm && pm.item === e2.Name ? { s, pm: pm.pm } : null; }, 60000);
     ck('8 next item: both on E02, B on the copy that downloaded by itself',
       !!n8 && n8.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n8, media: B.media.slice(0, 2) });
+    // past the watched line on its copy: marked (not deleted while it's on screen)
+    await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 62 * 1e7 }));
+    const marked = await waitFor('E02 marked watched', () => copyOf(B, e2.Id).then(r => r && r.watched ? r : null), 10000, 300);
+    ck('8 E02 played past the watched line from its copy: marked, still saved', !!marked && marked.complete, marked);
+    // a reload right after the mark keeps the copy (the mark is under an hour old) and plays it again
+    await B.reload();
+    await B.waitForFunction(() => window.ApiClient && window.__WATCHPARTY_TEST__ && window.__WATCHPARTY_TEST__.state && window.__wpLocalCopy, null, { timeout: 45000 });
+    const r8 = await waitFor('B back on E02 from its copy', async () => { const s = await inSync(A, B); const m = await movie(B);
+      return s && m && /^blob:/.test(m.src) ? s : null; }, 60000);
+    ck('8 a reload just after the mark: the copy survives and B is back on it', !!r8 && !!(await copyOf(B, e2.Id)), r8);
+    await throttle(B, 1e5);                                  // E03 then takes minutes: the group moves on first
     const auto3 = await waitFor('E03 downloading by itself', () => B.evaluate(id => { const j = window.__WP_LC_TEST__.st.job;
       return j && j.itemId === id && j.auto && j.state === 'downloading' && j.sink && j.sink.bytes() > 0 ? j.sink.bytes() : null; }, e3.Id), 45000, 300);
     ck('8 ~15 s into E02, E03 starts downloading on its own', !!auto3, auto3);
@@ -407,6 +424,14 @@ async function throttle(p, bytesPerSec) {
     const s8c = await waitFor('both on E03, B streaming', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
       return s && s.a > 2 && pm && pm.item === e3.Name && B.media.length > 0 ? { s, pm: pm.pm } : null; }, 60000);
     ck('8 B streams E03, in sync', !!s8c && s8c.pm !== 'DirectPlay', s8c);
+    const inGrace = await copyOf(B, e2.Id);
+    ck('8 just after the group moved on, E02 is still saved (the grace period)', !!inGrace && inGrace.complete, inGrace);
+    const del = await waitFor('E02 deleted', () => copyOf(B, e2.Id).then(r => r ? null : true), 45000, 1000);
+    const e2OnDisk = await B.evaluate(async dir => { const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies');
+      try { await root.getDirectoryHandle(dir); return true; } catch (e) { return false; } }, d2.dir);
+    ck('8 once off screen for the grace period, E02\'s watched copy is deleted, from storage too', !!del && !e2OnDisk, { del, e2OnDisk });
+    const keptE1 = await copyOf(B, e1.Id);
+    ck('8 E01, left about 20 s in, is kept', !!keptE1 && keptE1.complete && !keptE1.watched, keptE1);
 
     // ---- the server's ntfy notices for all of the above ----
     await sleep(1000);

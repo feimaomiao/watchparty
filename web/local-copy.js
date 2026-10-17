@@ -210,6 +210,8 @@
     if (rec.stale) return 'stale';
     return rec.complete ? 'done' : 'partial';
   }
+  // a copy played as far as maxPos (s) of duration (s) counts as watched at pct (0..1)
+  function watchedEnough(maxPos, duration, pct) { return duration > 0 && maxPos >= duration * pct; }
   // the episode after itemId in a Shows/{id}/Episodes?StartItemId= answer (Jellyfin's own order,
   // the current episode first), skipping ones with no file; null at the series' end
   function nextEpisodeOf(items, itemId) {
@@ -308,7 +310,8 @@
   var helpers = { downloadProfile: downloadProfile, fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
-                  buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, PartSink: PartSink, PART: PART };
+                  buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, watchedEnough: watchedEnough,
+                  PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -344,6 +347,7 @@
     itemAsk: {},             // itemId → a lookup was started
     lastItem: null,          // the item jellyfin-web last asked PlaybackInfo for
     playing: null,           // itemId currently playing from a copy
+    watch: null,             // { id, url, max, dur, miss, episode } the copy on screen, how far it got
     slot: null,              // { at, v } the server's conversion slot as last seen (GET /copies/slot)
     note: ''                 // a one-off message for the manager
   };
@@ -793,6 +797,77 @@
       });
     }).then(null, function () { nextLater(fromId); });
   }
+  // -- watched episodes: an episode played from its copy past the watched line is deleted once no
+  // player has shown it for GRACE_MS (wp_lc_clean=off keeps them; movies are always kept). Coming
+  // back to it within that plays the copy and restarts the wait. The mark and when it was last on
+  // screen are saved in the index, so a tab closed at the end of the night deletes it at its next
+  // start, and a reload mid-episode (back on screen in seconds) keeps it.
+  var WATCHED_PCT = 0.9;                     // Jellyfin's own "played" line (MaxResumePct, 90 on server)
+  var WATCH_TICK_MS = 1500, GRACE_MS = 10 * 60000, SEEN_EVERY_MS = 60000;
+  var dropping = {};                         // itemId -> a delete is under way
+  function cleanOn() { return pref('wp_lc_clean', 'on') !== 'off'; }
+  // the watched line and the grace period (tests only set wp_lc_watched_pct / wp_lc_grace_ms)
+  function watchedPct() { var n = +pref('wp_lc_watched_pct', 0); return n > 0 && n < 1 ? n : WATCHED_PCT; }
+  function graceMs() { var n = +pref('wp_lc_grace_ms', 0); return n > 0 ? n : GRACE_MS; }
+  // the player showing this blob URL: jellyfin-web reuses one <video> across episodes and the call
+  // has <video> tiles of its own, so a copy is on screen exactly when some video plays its URL
+  function videoOn(url) {
+    var vs = document.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) {
+      if ((vs[i].currentSrc || vs[i].src || '').split('#')[0] === url) return vs[i];   // (#t=: a start position)
+    }
+    return null;
+  }
+  function watchTick() {
+    var w = st.watch, now = Date.now();
+    if (w) {
+      var v = videoOn(w.url), rec = st.idx && st.idx.copies[w.id];
+      if (v) {
+        w.miss = 0;
+        if (v.currentTime > w.max) w.max = v.currentTime;
+        if (v.duration > 0 && isFinite(v.duration)) w.dur = v.duration;
+        if (rec && !rec.watched && w.episode && cleanOn() && watchedEnough(w.max, w.dur, watchedPct())) {
+          rec.watched = rec.seen = now; saveIndex(); emit();
+        } else if (rec && rec.watched && now - (rec.seen || 0) >= SEEN_EVERY_MS) { rec.seen = now; saveIndex(); }
+      } else if (++w.miss >= 2) {             // (one miss: a gap between src swaps isn't leaving)
+        st.watch = null;
+        if (rec && rec.watched) { rec.seen = now; saveIndex(); }   // the grace period starts now
+      }
+    }
+    if (!st.watch) {
+      var id = st.playing, u = id && st.urls[id];
+      if (u && videoOn(u.url)) {
+        var nw = st.watch = { id: id, url: u.url, max: 0, dur: 0, miss: 0, episode: false };
+        getItem(id).then(function (item) { nw.episode = item.Type === 'Episode'; }, function () {});
+      }
+    }
+    sweepWatched(now);
+  }
+  // watched copies off screen for the whole grace period (also the ones from an earlier sitting)
+  function sweepWatched(now) {
+    if (!st.idx || !cleanOn()) return;
+    Object.keys(st.idx.copies).forEach(function (k) {
+      var r = st.idx.copies[k];
+      if (!r.watched || dropping[k] || k === st.playing || (st.watch && st.watch.id === k)) return;   // (playing: served, about to show)
+      if (now - (r.seen || r.watched) >= graceMs()) dropWatched(r);
+    });
+  }
+  function dropWatched(rec) {
+    if (st.job && st.job.itemId === rec.itemId) return;
+    var u = st.urls[rec.itemId];
+    if (u && videoOn(u.url)) return;          // on screen again
+    dropping[rec.itemId] = true;
+    revoke(rec.itemId);
+    return root(false).then(function (r) {
+      return r.removeEntry(rec.dir, { recursive: true }).catch(function (e) { if (!e || e.name !== 'NotFoundError') throw e; });
+    }).then(function () {
+      if (st.idx && st.idx.copies[rec.itemId] === rec) delete st.idx.copies[rec.itemId];
+      toast('Deleted your copy of ' + rec.name + ': watched.');
+      return saveIndex().then(emit);
+    }, function () {})                         // no access now (a folder): kept, marked, tried again later
+      .then(function () { delete dropping[rec.itemId]; });
+  }
+
   // this tab is about to stream (no copy for what it plays): give it the bandwidth back
   function streaming(body) {
     if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
@@ -923,6 +998,7 @@
       } else { setPref('wp_lc_store', 'browser'); switchStore(); }
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-next') { setPref('wp_lc_next', t.value); emit(); }
+    else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
   }
   function pickFolder() {
     if (!supports('folder')) return;
@@ -973,6 +1049,11 @@
       'Starts about 15 s in, in this tab, one episode ahead. Stops if you start streaming.');
     radio(box, 'wp-lc-next', 'off', !nextOn(), 'Only what I download myself', '');
 
+    box.appendChild(el('div', 'wp-lc-sec', 'After an episode'));
+    radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete my copy once I\'ve watched it',
+      'Played past ' + Math.round(watchedPct() * 100) + '% from your copy: deleted ' + Math.round(graceMs() / 60000) + ' min after it was last on screen. Movies are kept.');
+    radio(box, 'wp-lc-clean', 'off', !cleanOn(), 'Keep my copies', '');
+
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
     var list = box.appendChild(el('div', 'wp-lc-card'));
     var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
@@ -984,7 +1065,7 @@
       var row = list.appendChild(el('div', 'wp-lc-row'));
       row.appendChild(el('span', null, rec.name));
       var s = recState(rec), live = st.job && st.job.itemId === rec.itemId;
-      row.appendChild(el('small', null, live ? 'downloading' : s === 'done' ? fmtBytes(rec.bytes) : s === 'stale' ? 'outdated' :
+      row.appendChild(el('small', null, live ? 'downloading' : s === 'done' ? fmtBytes(rec.bytes) + (rec.watched ? ' · watched' : '') : s === 'stale' ? 'outdated' :
         'stopped at ' + fmtBytes(rec.bytes)));
       var d = row.appendChild(el('button', 'wp-lc-b', 'Delete')); d.setAttribute('data-lc', 'delete'); d.setAttribute('data-id', rec.itemId);
     });
@@ -1115,6 +1196,7 @@
       loadIndex(false).then(readyResolve, readyResolve);
       window.addEventListener('hashchange', renderButton);
       setInterval(renderButton, 800);              // jellyfin-web renders the details page late
+      setInterval(watchTick, WATCH_TICK_MS);
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

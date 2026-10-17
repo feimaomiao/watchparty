@@ -263,6 +263,12 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   fetches the one after. It waits while the server's conversion slot is someone else's or another
   download runs, rechecking every minute. If the tab starts streaming anything, an automatic
   download stops, so the viewer's bandwidth goes to the stream. It never asks for folder access.
+- **Watched episodes are deleted** (per browser, on by default; *After an episode* in the dialog).
+  An episode played from its copy past 90% (Jellyfin's own *played* line, `MaxResumePct`) is
+  marked watched, and deleted once no player has shown it for 10 minutes (going back to it
+  within that plays the copy and restarts the wait). The mark and when it was last on screen are
+  saved with the copy, so a tab closed at the end of the night deletes it at its next start, and a
+  reload mid-episode keeps it. Movies are always kept. Going back later just streams it.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
   *Party copies* row (status + *Manage…*).
 - **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its
