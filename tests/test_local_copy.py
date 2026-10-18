@@ -318,6 +318,26 @@ def test_live_audio_ticket_then_one_track_from_the_original():
     asyncio.run(scenario())
 
 
+def test_live_audio_answers_busy_when_ffmpeg_wont_start(monkeypatch):
+    async def scenario():
+        app = _live_app()
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A}))
+            t = (await r.json())["ticket"]
+            real = wps.audio_cmd
+            monkeypatch.setattr(wps, "audio_cmd", lambda *a, **k: ["/nonexistent/ffmpeg"])   # gone since startup
+            r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
+            assert r.status == 503 and r.headers.get("Access-Control-Allow-Origin") == "*"
+            assert app["audio_tickets"][t]["proc"] is None
+            monkeypatch.setattr(wps, "audio_cmd", real)       # the ticket still works once ffmpeg does
+            r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
+            assert r.status == 200 and json.loads(await r.content.readline())
+            r.close()
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_live_audio_caps_tracks_and_ends_them_on_shutdown(monkeypatch):
     monkeypatch.setattr(wps, "AUDIO_MAX", 1)
     async def scenario():

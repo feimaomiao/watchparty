@@ -21,7 +21,8 @@
 //   7. a picked folder (the picker stubbed with a handle) holds a copy and plays it
 //   3b. live audio: B (on its English copy of C) picks C's Japanese track -- the picture stays the
 //      copy, Japanese plays live from the watchparty server in step with it, through a group seek;
-//      back to English; and a live track that fails falls back to the copy's own sound
+//      back to English; an error mid-track recovers on a fresh ticket (twice running); and a live
+//      track that fails falls back to the copy's own sound
 //   8. the next episode downloads by itself: B plays E01 from its copy in the party, E02 downloads
 //      without a click and plays from the copy next; E03 starts too, but the group moves on
 //      before it's done, so B streams E03 and the automatic download stops; E02, watched past the
@@ -353,6 +354,16 @@ async function throttle(p, bytesPerSec) {
       again = await waitFor('live Japanese again', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 15000, 200);
     }
     ck('3b Japanese again after English: live again', !!again, { again, playbackInfo: B.pi.slice(-6) });
+    // an error mid-track (here: its ticket refused) takes a fresh ticket and plays on -- the second time too
+    for (let i = 1; again && i <= 2; i++) {
+      const was = await B.evaluate(() => { const L = window.__WP_LC_TEST__.st.live, t = L.ticket;
+        L.au.src = L.au.src.replace(/t=[^&]+/, 't=' + 'x'.repeat(24)); L.au.load(); return t; });
+      again = await waitFor('live again after error ' + i, async () => { const s = await liveState();
+        const t = await B.evaluate(() => (window.__WP_LC_TEST__.st.live || {}).ticket);
+        return inStep(s) && t && t !== was ? s : null; }, 15000, 200);
+      ck('3b an error mid-track (#' + i + '): a fresh ticket, live again, in step', !!again, again);
+      await sleep(1000);
+    }
     if (again) await B.evaluate(() => {
       window.__realFetch = window.fetch;
       window.fetch = (u, o) => /copies\/audio\/ticket/.test(String(u)) ? Promise.reject(new Error('down')) : window.__realFetch(u, o);

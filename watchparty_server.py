@@ -2246,8 +2246,12 @@ async def copies_audio(request):
     if running >= AUDIO_MAX:
         return web.Response(status=503, headers=_SLOT_CORS)
     cmd = audio_cmd(app["audio_cmd"], t["token"], t["item"], pos, start, burst=app["audio_burst"])
-    proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
-                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError as e:                       # gone since startup, or out of processes/files
+        log.warning("live audio: can't start ffmpeg: %s", e)
+        return web.Response(status=503, headers=_SLOT_CORS)
     t["proc"] = proc
     log.info("live audio user=%s item=%s a=%d start=%.1f", t["user"], t["item"], pos, start)
     resp = web.StreamResponse(headers=dict(_SLOT_CORS, **{"Content-Type": "audio/aac", "Cache-Control": "no-store"}))

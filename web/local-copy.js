@@ -1009,7 +1009,7 @@
     L.au.load();
   }
   function liveError(L) {
-    if (++L.errors > 1) { liveFail(L, 'error'); return; }
+    if (++L.errors > 1) { liveFail(L, 'error'); return; }        // twice without playing in between
     liveTicket(L.itemId, true).then(function (t) { if (st.live === L) { L.ticket = t; liveRestart(L); } },   // (a stale ticket)
                                     function () { if (st.live === L) liveFail(L, 'ticket'); });
   }
@@ -1041,7 +1041,7 @@
       if (au.readyState >= 3 && vt >= L.base - LIVE_START_EARLY_S) {
         L.waiting = false;
         au.playbackRate = v.playbackRate;
-        au.play().then(function () { if (st.live === L) shadow(v, L); },
+        au.play().then(function () { if (st.live === L) { L.errors = 0; shadow(v, L); } },
                        function (e) { if (st.live === L) liveFail(L, e && e.name === 'NotAllowedError' ? 'autoplay' : 'play'); });
       } else if (now - L.reqAt > LIVE_START_MS) liveFail(L, 'no answer');
       return;
