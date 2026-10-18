@@ -20,6 +20,11 @@
  * conversion: picture copied, sound to AAC stereo, fragmented mp4, ~80x real time. That can't
  * resume, so it starts over if interrupted.
  *
+ * "Smaller" (the default quality, wp_lc_quality): the same request with a bitrate cap and a width
+ * limit, so Jellyfin re-encodes anything well over the cap to 1080p at ~5 Mbps (its VideoToolbox
+ * HEVC on server, ~7x real time; HDR comes out SDR). Measured 2026-10-18 (VMAF on five films):
+ * 96-97 on most, 93-95 on grainy ones, ~4.4 GB for two hours instead of the original's ~19 GB.
+ *
  * Copies are kept in 256 MiB parts (each committed when full — a closed tab loses at most one
  * part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
@@ -32,8 +37,13 @@
   var PART = 256 * 1024 * 1024;            // bytes per committed part
   var FLUSH = 4 * 1024 * 1024;             // write to disk in chunks of this size
   var PI_RE = /\/Items\/([0-9a-f]{32})\/PlaybackInfo(\?|$)/i;
-  // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged)
-  var VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced)/;
+  // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged); over a
+  // Smaller cap, Jellyfin gives ContainerBitrateExceedsLimit alone
+  var VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced|ContainerBitrate)/;
+  // Smaller: the cap (the whole file's bitrate: Jellyfin keeps 384k of it for sound, so 5e6 is
+  // 4.6 Mbps of picture) and the width. A file under SMALL_MIN_OVER x the cap comes down as is:
+  // re-encoding it would save under a quarter (the 5.7 Mbps H.264 episodes) and cost quality.
+  var SMALL_BPS = 5e6, SMALL_WIDTH = 1920, SMALL_MIN_OVER = 1.33;
 
   // ---- pure helpers (node-tested in test-localcopy-logic.js) ----
 
@@ -42,7 +52,9 @@
   // jellyfin-web's device profile, with the HLS video target(s) swapped for ONE progressive mp4
   // (same codecs), so the server answers "direct play" or gives a single-file conversion URL.
   // Context must stay Streaming: PlaybackInfo ignores Static transcoding profiles.
-  function downloadProfile(profile) {
+  // cap {bps, width} (capFor): Smaller; a codec profile with no codec applies the width to every
+  // codec (production 2026-10-18: MaxWidth=1920 on the conversion URL, 4K sources included)
+  function downloadProfile(profile, cap) {
     var p = clone(profile || {}), tps = p.TranscodingProfiles || [], src = null, i;
     for (i = 0; i < tps.length; i++) if (tps[i].Type === 'Video' && tps[i].Container === 'mp4') { src = tps[i]; break; }
     for (i = 0; !src && i < tps.length; i++) if (tps[i].Type === 'Video') src = tps[i];
@@ -51,8 +63,17 @@
       Container: 'mp4', Type: 'Video', Context: 'Streaming', Protocol: 'http',
       VideoCodec: src.VideoCodec, AudioCodec: src.AudioCodec, MaxAudioChannels: src.MaxAudioChannels || '2'
     }]);
-    p.MaxStreamingBitrate = p.MaxStaticBitrate = 1e9;    // never shrink the picture for bitrate
+    p.MaxStreamingBitrate = p.MaxStaticBitrate = cap ? cap.bps : 1e9;    // 1e9: never shrink the picture for bitrate
+    if (cap) p.CodecProfiles = (p.CodecProfiles || []).concat([{ Type: 'Video',
+      Conditions: [{ Condition: 'LessThanEqual', Property: 'Width', Value: String(cap.width), IsRequired: false }] }]);
     return p;
+  }
+  // the cap for a download at this quality ('small' | 'full'), or null: none for the original
+  // quality, nor for a file (sourceBps: its whole bitrate, 0 = unknown) already near the cap, nor
+  // when resuming (a stopped original of it is kept: a capped plan would start over without it)
+  function capFor(quality, sourceBps, bps, resuming) {
+    if (quality !== 'small' || resuming || (sourceBps && sourceBps <= bps * SMALL_MIN_OVER)) return null;
+    return { bps: bps, width: SMALL_WIDTH };
   }
 
   // A profile for a browser that hasn't played anything yet (nothing captured): what it can
@@ -133,7 +154,8 @@
   // What to download, from the server's answer to a downloadProfile() PlaybackInfo.
   // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
   //  estimate (bytes or null), container, audio {index, codec, channels} (the one track the copy
-  //  plays), reencode (picture re-encoded), reasons, msId, sourceSize, why}
+  //  plays), reencode (picture re-encoded), cap (the Smaller cap it is re-encoded to, else null),
+  //  hdr (an HDR picture that cap makes SDR), reasons, msId, sourceSize, why}. opt.cap: capFor()'s.
   function planDownload(itemId, ms, opt) {
     opt = opt || {};
     if (!ms) return { how: 'refuse', why: 'nosource' };
@@ -144,7 +166,7 @@
       a = audios.filter(function (s) { return s.IsDefault; })[0] || audios[0] || null;
       return { how: 'original', url: '/Items/' + itemId + '/Download', expected: ms.Size || null, estimate: ms.Size || null,
                container: normContainer(ms.Container), audio: a ? { index: a.Index, codec: a.Codec, channels: a.Channels || 2, lang: a.Language || '' } : null,
-               audios: audioTracks(ms), reencode: false, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
+               audios: audioTracks(ms), reencode: false, cap: null, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
     }
     if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
       return { how: 'refuse', why: 'noconvert', msId: ms.Id };
@@ -155,10 +177,18 @@
     // DOVIWithHDR10 → HEVC Main 10 PQ, -codec:v copy); only a range with no fallback re-encodes
     var fallback = /^DOVIWith/.test(video && video.VideoRangeType || '');
     var reencode = reasons.some(function (r) { return VIDEO_REASON.test(r) && !(r === 'VideoRangeTypeNotSupported' && fallback); });
+    var cap = reencode && opt.cap ? opt.cap : null;
+    // VideoToolbox makes it SDR even for a browser that says it shows HDR (production 2026-10-18)
+    var hdr = !!cap && !!video && !!video.VideoRangeType && video.VideoRangeType !== 'SDR';
     var audioConv = reasons.some(function (r) { return /^Audio/.test(r); });
     var ai = q.AudioStreamIndex != null && q.AudioStreamIndex !== '' ? +q.AudioStreamIndex : ms.DefaultAudioStreamIndex;
     a = audios.filter(function (s) { return s.Index === ai; })[0] || audios[0] || null;
     var maxCh = +(q.TranscodingMaxAudioChannels || q.MaxAudioChannels || 2);
+    // capped, the sound is converted too unless Jellyfin can copy it (its codec asked for, few enough
+    // channels): F1's AC3 5.1 came out AAC stereo with ContainerBitrateExceedsLimit the only reason
+    if (cap && a && !audioConv) {
+      audioConv = String(q.AudioCodec || 'aac').toLowerCase().split(',').indexOf(String(a.Codec || '').toLowerCase()) < 0 || (a.Channels || 2) > maxCh;
+    }
     var audio = a ? { index: a.Index, codec: audioConv ? String(q.AudioCodec || 'aac').split(',')[0] : a.Codec,
                       channels: audioConv ? Math.min(a.Channels || 2, maxCh) : (a.Channels || 2), lang: a.Language || '' } : null;
     var abps = audioConv ? 128000 * (audio ? audio.channels : 2) : (a && a.BitRate) || 256000;
@@ -167,11 +197,12 @@
     var rest = (ms.Bitrate || 0) - audios.reduce(function (n, s) { return n + (s.BitRate || 0); }, 0);
     var vbps = Math.min((video && video.BitRate) || Infinity, rest > 0 ? rest : Infinity);
     if (!isFinite(vbps)) vbps = 0;
-    var estimate = reencode || !vbps || !secs ? null : Math.round((vbps + abps) / 8 * secs);
+    if (cap) vbps = Math.min(+q.VideoBitrate || cap.bps, cap.bps);     // the encoder's target
+    var estimate = (reencode && !cap) || !vbps || !secs ? null : Math.round((vbps + abps) / 8 * secs);
     var dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
     var url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
     return { how: 'convert', url: url, expected: null, estimate: estimate, container: 'mp4', audio: audio, audios: audioTracks(ms),
-             reencode: reencode, reasons: reasons, msId: ms.Id, sourceSize: ms.Size || null, dl: dl };
+             reencode: reencode, cap: cap, hdr: hdr, reasons: reasons, msId: ms.Id, sourceSize: ms.Size || null, dl: dl };
   }
 
   // jellyfin-web's PlaybackInfo answer → "direct play this blob URL" for the copied source.
@@ -234,6 +265,7 @@
     if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
     return Math.max(0, Math.round(n / 1e3)) + ' KB';
   }
+  function fmtRate(bps) { return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps'; }
   function fmtEta(s) {
     if (!(s > 0) || !isFinite(s)) return '';
     if (s < 90) return Math.round(s) + ' s';
@@ -265,6 +297,8 @@
     if (!plan) return '';
     if (plan.how === 'refuse') return 'Jellyfin has no single-file version of this for this browser.';
     if (plan.how === 'original') return 'The original file — this browser plays it as is.';
+    if (plan.cap) return 'Smaller: the server re-encodes it to 1080p at ' + fmtRate(plan.cap.bps) +
+      (plan.hdr ? ', in SDR (the HDR is lost)' : '') + ' as it downloads, so it takes longer than a plain copy.';
     if (plan.reencode) return 'This browser can\'t play the picture as is, so the server re-encodes it: slower, lower quality, size unknown.';
     var a = plan.audio && plan.reasons.some(function (r) { return /^Audio/.test(r); });
     return a ? 'The picture as is; the sound converted to ' + String(plan.audio.codec).toUpperCase() + ' ' +
@@ -343,7 +377,8 @@
       (mins ? ' (for ' + mins + ' min)' : '') + '. The server converts one movie at a time, so this one can start when theirs is done.';
   }
 
-  var helpers = { downloadProfile: downloadProfile, fallbackProfile: fallbackProfile, query: query, setParams: setParams,
+  var helpers = { downloadProfile: downloadProfile, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
+                  fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, watchedEnough: watchedEnough,
@@ -369,6 +404,9 @@
   function playCopies() { return pref('wp_lc_play', 'copy') !== 'stream'; }
   // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
   function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
+  function quality() { return pref('wp_lc_quality', 'small') === 'full' ? 'full' : 'small'; }
+  // a lower Smaller cap for tests only (the throwaway's movies are ~1 Mbps)
+  function smallBps() { var n = +pref('wp_lc_cap', 0); return n >= 1e5 ? n : SMALL_BPS; }
   function api() { return window.ApiClient || null; }
   function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
   function resolved(v) { return Promise.resolve(v); }
@@ -607,36 +645,58 @@
   // index: left to the server, a file could come back "plays as is" judged on the account's track
   // while the browser plays the file's default-flagged one. A file that would come down as is but
   // plays another track by default is converted instead, so the copy holds the wanted track.
+  // At the Smaller quality the request carries capFor()'s cap.
   function getPlan(itemId, want) {
-    var have = st.plans[itemId];
-    if (have && (want == null || have.want === want)) return resolved(have);
+    var have = st.plans[itemId], qual = quality();
+    // (the same test the dialog applies: a cached plan it rejects here would ask again forever)
+    if (have && have.how !== 'refuse' && (want == null || have.want === want) && planCurrent(have)) return resolved(have);
     var a = api();
     return getItem(itemId).then(function (item) {
       var ms0 = (item.MediaSources || [])[0];
       if (want == null) want = pickAudio(audioTracks(ms0), pref(langKey(item), ''));
       if (want == null && ms0 && ms0.DefaultAudioStreamIndex != null && byIndex(audioTracks(ms0), ms0.DefaultAudioStreamIndex)) want = ms0.DefaultAudioStreamIndex;
+      var resuming = resumable(itemId, ms0);
+      var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(), resuming);
       var ask = function (direct) {
         var body = { UserId: a.getCurrentUserId(), StartTimeTicks: 0, IsPlayback: false, AutoOpenLiveStream: false,
-          MaxStreamingBitrate: 1e9, EnableDirectStream: false, SubtitleStreamIndex: -1, MediaSourceId: ms0 ? ms0.Id : undefined,
-          DeviceProfile: downloadProfile(deviceProfile()) };
+          MaxStreamingBitrate: cap ? cap.bps : 1e9, EnableDirectStream: false, SubtitleStreamIndex: -1, MediaSourceId: ms0 ? ms0.Id : undefined,
+          DeviceProfile: downloadProfile(deviceProfile(), cap) };
         if (want != null) body.AudioStreamIndex = want;
         if (!direct) body.EnableDirectPlay = false;
         return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Emby-Token': token() }, body: JSON.stringify(body)
         }).then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); }).then(function (pi) {
           var ms = (pi.MediaSources || []).filter(function (s) { return !ms0 || s.Id === ms0.Id; })[0] || (pi.MediaSources || [])[0];
-          return planDownload(itemId, ms, { runTicks: item.RunTimeTicks, deviceId: a.deviceId(), playSessionId: 'wpcopy' + Date.now().toString(36) });
+          return planDownload(itemId, ms, { runTicks: item.RunTimeTicks, deviceId: a.deviceId(), playSessionId: 'wpcopy' + Date.now().toString(36), cap: cap });
         });
       };
       return ask(true).then(function (plan) {
         return plan.how === 'original' && want != null && plan.audio && plan.audio.index !== want ? ask(false) : plan;
       }).then(function (plan) {
-        plan.item = item; plan.want = want;
+        plan.item = item; plan.want = want; plan.quality = qual; plan.bps = smallBps(); plan.itemId = itemId; plan.ms0 = ms0; plan.resuming = resuming;
         if (plan.audio) plan.audio.name = trackName(byIndex(plan.audios, plan.audio.index));
-        st.plans[itemId] = plan;
+        if (planCurrent(plan)) st.plans[itemId] = plan;     // (not one the quality changed under)
         return plan;
       });
     });
+  }
+  // a stopped original of this item, same source: it resumes, whatever the quality
+  function resumable(itemId, ms0) {
+    var prev = st.idx && st.idx.copies[itemId];
+    return !!(prev && prev.kind === 'original' && !prev.complete && !prev.stale && ms0 && prev.msId === ms0.Id);
+  }
+  function planCurrent(plan) {
+    return plan.how === 'refuse' || (plan.quality === quality() && plan.bps === smallBps() && plan.resuming === resumable(plan.itemId, plan.ms0));
+  }
+  // The dialog's item asks for its plan whenever it's shown without a current one (opened, the store
+  // switched, its copy deleted, the quality changed): one request at a time; force (a new pick of
+  // sound or quality) supersedes the one under way, whose answer is then ignored.
+  var planAsk = {}, planSeq = 0;
+  function askPlan(id, want, force) {
+    if (!id || (planAsk[id] && !force)) return;
+    var n = planAsk[id] = ++planSeq;
+    resolved().then(function () { return getPlan(id, want); }).then(null, function (e) { if (planAsk[id] === n) st.plans[id] = { how: 'refuse', why: explain(e) }; })
+      .then(function () { if (planAsk[id] === n) delete planAsk[id]; renderManager(); });
   }
   // -- the server's one conversion slot (watchparty /copies/slot; see the server for why) --
   // text/plain bodies: a simple cross-origin request, no preflight (like /telemetry)
@@ -774,7 +834,7 @@
       var keep = prev && prev.kind === 'original' && plan.how === 'original' && prev.msId === plan.msId && !prev.stale && !prev.complete;
       var rec = keep ? prev : {
         itemId: itemId, msId: plan.msId, name: itemName(item),
-        kind: plan.how, reencode: plan.reencode, container: plan.container, audio: plan.audio,
+        kind: plan.how, reencode: plan.reencode, cap: plan.cap ? plan.cap.bps : 0, container: plan.container, audio: plan.audio,
         expected: plan.expected, estimate: plan.estimate, bytes: 0, parts: [], complete: false,
         sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null
       };
@@ -1192,9 +1252,6 @@
       dlg.addEventListener('change', onChange);
       document.body.appendChild(dlg);
     }
-    if (dlgItem && !st.plans[dlgItem] && !(st.idx && st.idx.copies[dlgItem] && st.idx.copies[dlgItem].complete)) {
-      getPlan(dlgItem).then(renderManager, function (e) { st.plans[dlgItem] = { how: 'refuse', why: explain(e) }; renderManager(); });
-    }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
     clearInterval(dlgT);
     dlgT = setInterval(function () {                     // the slot note (not while a picker is open)
@@ -1224,13 +1281,18 @@
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-next') { setPref('wp_lc_next', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
+    else if (t.name === 'wp-lc-quality') {
+      setPref('wp_lc_quality', t.value);
+      var it = dlgItem;                                   // its plan follows; a download under way doesn't
+      if (it && !(st.job && st.job.itemId === it)) { delete st.plans[it]; askPlan(it, null, true); }
+      emit();
+    }
     else if (t.name === 'wp-lc-audio') {
       var id = t.getAttribute('data-id'), want = +t.value, plan = st.plans[id], tr = byIndex(plan && plan.audios, want);
       getItem(id).then(function (item) {
         if (tr && tr.lang) setPref(langKey(item), tr.lang);      // remembered for the series (or movie)
-        delete st.plans[id]; renderManager();
-        return getPlan(id, want);
-      }).then(renderManager, function (e) { st.plans[id] = { how: 'refuse', why: explain(e) }; renderManager(); });
+        delete st.plans[id]; askPlan(id, want, true); renderManager();
+      });
     }
   }
   function pickFolder() {
@@ -1260,6 +1322,12 @@
 
     if (dlgItem) renderItem(box, dlgItem);
     if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
+    var small = quality() === 'small';
+    radio(box, 'wp-lc-quality', 'small', small, 'Smaller — 1080p, ' + fmtRate(smallBps()),
+      'A quarter or less of the download for a 4K or Blu-ray movie: the server re-encodes it as it downloads. Grainy films look a little softer; HDR becomes SDR. Files already about this small come down as they are.');
+    radio(box, 'wp-lc-quality', 'full', !small, 'Original quality', 'The picture exactly as it is on the server (a 4K movie is often 20–80 GB).');
 
     box.appendChild(el('div', 'wp-lc-sec', 'Save copies in'));
     var kind = storeKind();
@@ -1316,6 +1384,7 @@
   }
   function renderItem(box, itemId) {
     var rec = st.idx && st.idx.copies[itemId], plan = st.plans[itemId], job = st.job && st.job.itemId === itemId ? st.job : null;
+    if (plan && !planCurrent(plan)) plan = null;
     var item = st.items[itemId] || (plan && plan.item);
     box.appendChild(el('div', 'wp-lc-sec', 'This ' + (item && item.Type === 'Episode' ? 'episode' : 'movie')));
     var c = box.appendChild(el('div', 'wp-lc-card'));
@@ -1335,7 +1404,8 @@
       if (job.rec && job.rec.kind !== 'original') c.appendChild(el('div', 'wp-lc-note', 'A converted copy can\'t resume: stopping (or closing the tab) starts it over.'));
       btn('Stop', 'stop');
     } else if (rec && recState(rec) === 'done') {
-      c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Saved · ' + fmtBytes(rec.bytes) + ' · ' + (rec.kind === 'original' ? 'the original file' : rec.reencode ? 're-encoded by the server' : 'converted for this browser') +
+      c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Saved · ' + fmtBytes(rec.bytes) + ' · ' + (rec.kind === 'original' ? 'the original file' :
+        rec.cap ? 'smaller (1080p, ' + fmtRate(rec.cap) + ')' : rec.reencode ? 're-encoded by the server' : 'converted for this browser') +
         (rec.audio && (rec.audio.name || rec.audio.lang) ? ' · sound: ' + (rec.audio.name || rec.audio.lang) : '') +
         (st.playing === itemId ? ' · playing now' : '')));
       if (!playCopies()) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'Not used: "Stream from the server anyway" is on.'));
@@ -1345,7 +1415,7 @@
       btn('Download again', 'download', true); btn('Delete', 'delete');
     } else {
       if (rec) c.appendChild(el('div', 'wp-lc-note', rec.kind === 'original' ? 'Stopped at ' + fmtBytes(rec.bytes) + (rec.expected ? ' of ' + fmtBytes(rec.expected) : '') + '.' : 'Stopped.'));
-      if (!plan) c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
+      if (!plan) { c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…')); askPlan(itemId); }
       else if (plan.how === 'refuse') c.appendChild(el('div', 'wp-lc-note wp-lc-warn', plan.why && plan.why.length > 12 ? plan.why : planText(plan)));
       else {
         var tracks = (plan.audios || []).filter(function (t) { return !t.external; });
@@ -1359,9 +1429,12 @@
             if (plan.audio && plan.audio.index === t.index) o.selected = true;
           });
         }
-        c.appendChild(el('div', 'wp-lc-note' + (plan.reencode ? ' wp-lc-warn' : ''), planText(plan)));
+        c.appendChild(el('div', 'wp-lc-note' + (plan.reencode && !plan.cap ? ' wp-lc-warn' : ''), planText(plan)));
+        if (plan.quality === 'small' && plan.resuming && plan.how === 'original') c.appendChild(el('div', 'wp-lc-note', 'Resuming the original you started. Delete it first for a Smaller copy instead.'));
+        else if (plan.quality === 'small' && !plan.cap && !plan.reencode) c.appendChild(el('div', 'wp-lc-note', 'Already about as small as Smaller would make it, so it isn\'t re-encoded.'));
         var size = plan.expected || plan.estimate;
-        c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) + '.' : 'Size unknown.'));
+        c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) +
+          (plan.cap && plan.sourceSize ? ' (the original: ' + fmtBytes(plan.sourceSize) + ')' : '') + '.' : 'Size unknown.'));
         var busy = null;
         if (plan.how === 'convert') { refreshSlot(); busy = slotBusy(); }
         btn(rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download', 'download', true).disabled = !!st.job || !!busy;

@@ -37,6 +37,24 @@ const PROFILE = {
   const ts = h.downloadProfile({ TranscodingProfiles: [{ Container: 'ts', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac', Protocol: 'hls' }] });
   eq('downloadProfile from a ts-only HLS profile (Safari-like) keeps its codecs', ts.TranscodingProfiles[0].VideoCodec + '/' + ts.TranscodingProfiles[0].Protocol, 'h264/http');
 }
+// ---- Smaller: the cap and the width limit ----
+{
+  const cap = { bps: 5e6, width: 1920 };
+  const before = JSON.stringify(PROFILE);
+  const p = h.downloadProfile(PROFILE, cap);
+  eq('downloadProfile with a cap leaves the captured profile alone', JSON.stringify(PROFILE), before);
+  eq('downloadProfile with a cap: the bitrate is the cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [5e6, 5e6]);
+  eq('downloadProfile with a cap: the codec rules kept, one for every codec added: at most 1920 wide', p.CodecProfiles,
+     PROFILE.CodecProfiles.concat([{ Type: 'Video', Conditions: [{ Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false }] }]));
+  eq('downloadProfile with no cap adds no width limit', h.downloadProfile(PROFILE).CodecProfiles, PROFILE.CodecProfiles);
+  eq('capFor: original quality has no cap', h.capFor('full', 70e6, 5e6), null);
+  eq('capFor: a 4K remux gets the cap', h.capFor('small', 70e6, 5e6), cap);
+  eq('capFor: a 5.7 Mbps H.264 episode comes down as is (under 1.33x the cap)', h.capFor('small', 5.7e6, 5e6), null);
+  eq('capFor: a file just past 1.33x the cap is re-encoded', h.capFor('small', 6.7e6, 5e6), cap);
+  eq('capFor: an unknown bitrate is left to the server', h.capFor('small', 0, 5e6), cap);
+  eq('capFor: a stopped original of it resumes as the original (a capped plan would throw its parts away)', h.capFor('small', 70e6, 5e6, true), null);
+  eq('fmtRate', [h.fmtRate(5e6), h.fmtRate(4.6e6), h.fmtRate(300000)], ['5 Mbps', '4.6 Mbps', '300 kbps']);
+}
 {
   const f = h.fallbackProfile({ hevc: true, mkv: false });
   ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));
@@ -91,6 +109,23 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
   const remux = h.planDownload(ID, { Id: ID, MediaStreams: streams(null, 'aac'), TranscodingUrl: convertUrl('ContainerNotSupported') }, OPT);
   eq('plan: container only → picture and sound as is', [remux.reencode, remux.audio.codec, remux.audio.channels], [false, 'aac', 6]);
   eq('plan text for a repackage', h.planText(remux), 'Repackaged as one MP4 file; picture and sound as is.');
+}
+{
+  // what production answered a capped request for a high-bitrate film: the bitrate the only reason,
+  // VideoBitrate = the cap less 384k for the sound; ffmpeg made the AC3 5.1 AAC stereo at 256k
+  const cap = { bps: 5e6, width: 1920 };
+  const capUrl = convertUrl('ContainerBitrateExceedsLimit').replace('VideoBitrate=999616000', 'VideoBitrate=4616000') + '&MaxWidth=1920';
+  const sm = h.planDownload(ID, { Id: ID, Size: 73790438481, MediaStreams: streams('DOVIWithEL'), TranscodingUrl: capUrl }, Object.assign({ cap }, OPT));
+  eq('plan: over the cap → a re-encode at that cap', [sm.how, sm.reencode, sm.cap], ['convert', true, cap]);
+  eq('plan: capped, AC3 5.1 comes out AAC stereo', sm.audio, { index: 1, codec: 'aac', channels: 2, lang: '' });
+  eq('plan: capped, the size is the encoder\'s target + AAC stereo over the runtime', sm.estimate, Math.round((4616000 + 256000) / 8 * 600));
+  eq('plan: capped HDR / DV is made SDR', sm.hdr, true);
+  eq('plan text for Smaller', h.planText(sm), 'Smaller: the server re-encodes it to 1080p at 5 Mbps, in SDR (the HDR is lost) as it downloads, so it takes longer than a plain copy.');
+  const sdr = h.planDownload(ID, { Id: ID, MediaStreams: streams(null, 'aac').map(s => s.Index === 1 ? Object.assign({}, s, { Channels: 2 }) : s), TranscodingUrl: capUrl }, Object.assign({ cap }, OPT));
+  eq('plan: capped, AAC stereo is copied; an SDR picture says nothing about HDR', [sdr.audio.codec, sdr.audio.channels, sdr.hdr, /HDR/.test(h.planText(sdr))], ['aac', 2, false, false]);
+  eq('plan: capped, a copied track counts at its own bitrate', sdr.estimate, Math.round((4616000 + 384000) / 8 * 600));
+  const nocap = h.planDownload(ID, { Id: ID, MediaStreams: streams(), TranscodingUrl: convertUrl('AudioCodecNotSupported') }, Object.assign({ cap }, OPT));
+  eq('plan: a cap asked for but only the sound converted → not a Smaller re-encode', [nocap.reencode, nocap.cap], [false, null]);
 }
 {
   eq('plan: an HLS-only answer is refused (that is a stream, not a file)',

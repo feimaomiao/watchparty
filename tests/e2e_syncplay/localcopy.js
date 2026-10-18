@@ -13,6 +13,8 @@
 //      conversion slot is taken (who, what) and can start once B's is done
 //   2. B downloads A (original) in 8 MiB parts, stops part-way, resumes with a Range request,
 //      and the copy is byte-identical to the server's file
+//   2b. Smaller (the default quality; a test-sized cap): B's movie, over the cap, is re-encoded to it;
+//      the dialog shows the size against the original; Original quality plans the original instead
 //   3. the party: A streams C, B plays its copy — DirectPlay on the server, no video bytes to B,
 //      pause/seek from either side, steady drift, server subtitles over the local picture
 //   4. next item A: B plays that copy too
@@ -132,7 +134,8 @@ async function inSync(A, B, tol = 1.5) {
 }
 const bothPaused = async (A, B) => { const [a, b] = [await movie(A), await movie(B)]; return a && b && a.paused && b.paused ? { a: a.t, b: b.t } : null; };
 const copyOf = (p, id) => p.evaluate(id => { const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; const r = s && s.idx && s.idx.copies[id];
-  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched, lang: r.audio && r.audio.lang } : null; }, id);
+  return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched, lang: r.audio && r.audio.lang,
+               reencode: !!r.reencode, cap: r.cap || 0 } : null; }, id);
 const lcState = p => p.evaluate(() => { const s = window.__WP_LC_TEST__.st;
   return { job: s.job ? { item: s.job.itemId, state: s.job.state, bytes: s.job.sink ? s.job.sink.bytes() : 0 } : null, note: s.note, playing: s.playing }; });
 const playMethodOf = async (token, deviceId) => {
@@ -269,6 +272,33 @@ async function throttle(p, bytesPerSec) {
     }, iA.Id);
     ck('2 the resumed copy is byte-identical to the server\'s file', !!aDone && copyHash === srcHash, { parts: aDone && aDone.parts, copyHash: copyHash.slice(0, 12), srcHash: srcHash.slice(0, 12) });
     await closeManager(B);
+
+    // ---- 2b. Smaller, the default quality: a file well over the cap is re-encoded to it ----
+    // test-sized: the movies are ~0.8 Mbps, so 500 kbps stands in for production's 5 Mbps
+    await B.evaluate(() => localStorage.setItem('wp_lc_cap', '500000'));
+    await openManagerFor(B, iB.Id);
+    const planText2b = () => B.evaluate(() => { const d = document.querySelector('[data-wp-lc="manager"]');
+      return d && d.querySelector('[data-lc="download"]') ? d.innerText : null; });
+    const sm = await waitFor('the Smaller plan for B', async () => { const t = await planText2b(); return t && /Smaller:/.test(t) ? t : null; }, 20000);
+    const smChecked = await B.evaluate(() => document.querySelector('[data-wp-lc="manager"] input[name="wp-lc-quality"][value="small"]').checked);
+    ck('2b Smaller is the default: B, over the cap, is re-encoded to it, and the dialog says how big against the original',
+      smChecked && /Smaller: the server re-encodes it to 1080p at 500 kbps/.test(sm) && /About [\d.]+ MB \(the original: [\d.]+ MB\)/.test(sm), (sm || '').slice(0, 400));
+    await B.click('[data-wp-lc="manager"] input[name="wp-lc-quality"][value="full"]');
+    const full = await waitFor('the original-quality plan', async () => { const t = await planText2b(); return t && /The original file/.test(t) ? t : null; }, 20000);
+    await B.click('[data-wp-lc="manager"] input[name="wp-lc-quality"][value="small"]');
+    const back = await waitFor('Smaller again', async () => { const t = await planText2b(); return t && /Smaller:/.test(t) ? t : null; }, 20000);
+    ck('2b "Original quality" plans the original file; back to Smaller plans the re-encode', !!full && !!back);
+    const est = await B.evaluate(id => window.__WP_LC_TEST__.st.plans[id].estimate, iB.Id);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    const smDone = await waitFor('B\'s smaller copy complete', () => copyOf(B, iB.Id).then(r => r && r.complete ? r : null), 180000);
+    const srcB = iB.MediaSources[0].Size;
+    ck('2b the smaller copy: a verified re-encode at the cap, well under the original, near the estimate',
+      !!smDone && smDone.kind === 'convert' && smDone.reencode && smDone.cap === 500000 && smDone.bytes < srcB * 0.75 && Math.abs(smDone.bytes - est) < est * 0.4,
+      { copy: smDone, est, srcB });
+    const saved = await B.evaluate(() => document.querySelector('[data-wp-lc="manager"]').innerText);
+    ck('2b the dialog says what was saved', /Saved · [\d.]+ MB · smaller \(1080p, 500 kbps\)/.test(saved), saved.slice(0, 300));
+    await closeManager(B);
+    await B.evaluate(() => localStorage.removeItem('wp_lc_cap'));       // B's movies are under 5 Mbps from here on
 
     // ---- 3. the party: A streams C, B plays its copy ----
     await A.evaluate(() => ApiClient.createSyncPlayGroup({ GroupName: 'wp-lc' }));

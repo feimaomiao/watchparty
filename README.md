@@ -258,6 +258,13 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   server and can't resume: stopping it starts over. Dolby Vision with an HDR10 base layer is
   copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
   (slower, lower quality; the dialog says so first).
+- **Quality** (per browser, in the dialog): *Smaller* (default) asks Jellyfin for the same file
+  capped at 5 Mbps and 1080p, so anything well over that (4K and Blu-ray movies) is re-encoded by
+  the server as it downloads: about 4.4 GB for two hours instead of the original's median 19 GB,
+  at ~7x real time. HDR comes out SDR (Jellyfin's VideoToolbox path does that even for HDR screens),
+  and grainy films look a little softer (VMAF on five films, 2026-10-18: 96–97 on most, 93–95 on
+  grainy ones). A file under 1.33x the cap (most episodes) comes down as before. *Original quality*
+  keeps the picture untouched. The dialog shows the size against the original's.
 - **Which sound** (per download, in the dialog): a movie or episode with several audio tracks gets
   a *Sound* menu, the server's pick selected. The copy carries the one picked; a file that would
   come down as is but plays another track by default is converted instead. The pick is remembered
@@ -448,7 +455,7 @@ More manual checks, for what no harness can fake:
 - `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
   downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
-  taken meanwhile), then plays the party from its copies while the
+  taken meanwhile; a *Smaller* copy re-encoded to a test-sized cap), then plays the party from its copies while the
   other streams: Direct playing on the server, no video fetched, pause/seek both ways, subtitles,
   next item, a reload, *stream anyway*, delete, and a picked folder. About 2 minutes.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
