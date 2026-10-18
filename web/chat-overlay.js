@@ -813,6 +813,14 @@
     }
     return false;
   }
+  // jellyfin-web 10.11's subtitle offset (player menu → Subtitle offset) is a range input of
+  // -30..30 s, and the typed value goes through it too (slider.value = typed: clamped). A wider
+  // range on that input is all it takes: the player shifts cues by whatever offset it is given.
+  var SUB_OFFSET_MAX = 300;
+  function widenSubtitleOffset() {
+    var s = document.querySelector('.subtitleSyncSlider');
+    if (s && +s.max !== SUB_OFFSET_MAX) { s.min = String(-SUB_OFFSET_MAX); s.max = String(SUB_OFFSET_MAX); }
+  }
   function toastDurationMs(text) { return Math.min(9000, 4000 + 40 * String(text || '').length); }
   function toastShouldShow(m, me, replay) {
     return !replay && !!m && !!m.user && m.user !== me && !!String(m.text || '').trim();
@@ -4489,6 +4497,7 @@
   function tick() {
     hookSyncPlay();     // even in a hidden tab: a hook that comes late can't vouch for this page
     checkHostTheme();
+    widenSubtitleOffset();
     // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
     // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
     if (document.hidden && !(state.callSnap && state.callSnap.inCall)) {
@@ -4764,6 +4773,12 @@
     setInterval(checkTiles, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });   // back in front: check now
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
+    // the offset typed before a tick widened the slider: capture runs ahead of jellyfin-web's own Enter
+    ['pointerdown', 'keydown'].forEach(function (k) {
+      document.addEventListener(k, function (e) {
+        if (e.target && e.target.closest && e.target.closest('.subtitleSyncContainer')) widenSubtitleOffset();
+      }, true);
+    });
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
     var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); placeFx(); placeTray(); };

@@ -340,6 +340,29 @@ async function throttle(p, bytesPerSec) {
       const cue = Array.from(v.textTracks).map(t => t.activeCues && t.activeCues.length ? t.activeCues[0].text : '').join('');
       return /line \d+ at/.test(cue) ? { t: +v.currentTime.toFixed(1), cue } : null; }), 20000);
     ck('3 the server\'s subtitles show over B\'s copy, on time', !!sub && Math.abs(+sub.cue.match(/at (\d+):(\d+)/).slice(1).reduce((m, s) => m * 60 + +s) - sub.t) < 10, sub);
+    // jellyfin-web's own subtitle offset (player ⚙ → Subtitle offset) stops at ±30 s as shipped; the
+    // overlay widens it: 45 typed sticks and moves the cues by 45 s. Then back to 0.
+    const cueAt = () => B.evaluate(() => {
+      const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
+      const t = Array.from(v.textTracks).find(t => t.mode === 'showing' && t.cues && t.cues.length > 5);
+      return t ? t.cues[5].startTime : null; });
+    const typeOffset = async s => {
+      await B.evaluate(s => { const f = document.querySelector('.subtitleSyncTextField'); f.textContent = s; f.focus(); }, s);
+      await B.keyboard.press('Enter');
+    };
+    const c0 = await cueAt();
+    await B.mouse.move(400, 300); await B.mouse.move(420, 320);            // the OSD shows on movement
+    await B.click('.btnVideoOsdSettings');
+    await B.click('.actionSheetMenuItem[data-id="suboffset"]');
+    await waitFor('the offset control', () => B.evaluate(() => { const c = document.querySelector('.subtitleSyncContainer'); return c && !c.classList.contains('hide') ? true : null; }), 10000);
+    await typeOffset('45');
+    const off = await waitFor('the offset applied', async () => { const c = await cueAt(); return c != null && Math.abs(c - c0) > 1 ? c : null; }, 5000);
+    const sl = await B.evaluate(() => { const s = document.querySelector('.subtitleSyncSlider'); return { value: s.value, max: s.max, text: document.querySelector('.subtitleSyncTextField').textContent }; });
+    ck('3 jellyfin-web\'s subtitle offset goes past its own 30 s: 45 s typed sticks and moves the cues 45 s',
+      sl.value === '45' && sl.max === '300' && off != null && Math.abs(Math.abs(off - c0) - 45) < 0.2, { c0, off, sl });
+    await typeOffset('0');
+    await waitFor('the offset back to 0', async () => { const c = await cueAt(); return c != null && Math.abs(c - c0) < 0.2 ? true : null; }, 5000);
+    await B.click('.subtitleSync-closeButton').catch(() => {});
 
     // ---- 3b. live audio: another of C's tracks over B's copy ----
     const audioIdx = lang => iC.MediaSources[0].MediaStreams.filter(m => m.Type === 'Audio' && m.Language === lang)[0].Index;

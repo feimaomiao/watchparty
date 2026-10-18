@@ -174,6 +174,11 @@ Each message is stamped with your local time at the moment it was sent; hover th
 
 Typing in the chat box does not trigger Jellyfin keyboard shortcuts (space/m/f/arrows are isolated).
 
+**Subtitle offset up to ±5 minutes.** Jellyfin's own *Subtitle offset* (player ⚙ → Subtitle offset)
+stops at ±30 s, typed values included; the overlay widens its range to ±300 s (`SUB_OFFSET_MAX` in
+`web/chat-overlay.js`), for subtitles made for a cut with a different intro. Dragging gets coarser;
+typing a value (then Enter) is still exact to 0.1 s.
+
 ## Voice and video call
 
 An opt-in call among the people in a SyncPlay group, inside the chat panel.
@@ -457,7 +462,7 @@ More manual checks, for what no harness can fake:
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
   taken meanwhile; a *Smaller* copy re-encoded to a test-sized cap), then plays the party from its copies while the
   other streams: Direct playing on the server, no video fetched, pause/seek both ways, subtitles,
-  next item, a reload, *stream anyway*, delete, and a picked folder. About 2 minutes.
+  jellyfin-web's subtitle offset past its own 30 s, next item, a reload, *stream anyway*, delete, and a picked folder.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
