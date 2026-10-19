@@ -29,7 +29,9 @@
  * part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
  * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
- * (wp_lc_play). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
+ * (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
+ * wp_lc_idle), what goes once watched (wp_lc_clean for episodes, wp_lc_movie_days for movies).
+ * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
  * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
 (function () {
   'use strict';
@@ -252,12 +254,80 @@
   function pad3(n) { return ('00' + n).slice(-3); }
   function partName(i) { return 'part-' + pad3(i) + '.bin'; }
   // the copy's folder name: readable in a folder store, unique by the item id
+  function cleanName(n) { return String(n || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, ''); }
   function dirName(item) {
     var n = item.Type === 'Episode' && item.SeriesName
       ? item.SeriesName + ' - S' + ('0' + (item.ParentIndexNumber || 0)).slice(-2) + 'E' + ('0' + (item.IndexNumber || 0)).slice(-2) + ' - ' + (item.Name || '')
       : (item.Name || 'Item') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
-    n = n.replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 110);
+    n = cleanName(n).slice(0, 110);
     return (n || 'Item') + ' [' + String(item.Id).slice(0, 8) + ']';
+  }
+  // What a copy is: {kind: 'episode'|'movie', seriesId, series, season, episode, title}. Records
+  // from before 2026-10-19 carry no type: an episode's folder (dirName) still says it. Anything
+  // not recognisably an episode counts as a movie -- kept by default, never swept as an episode.
+  var EP_DIR_RE = /^(.+) - S(\d{2,})E(\d{2,}) - (.*) \[[0-9a-f]{8}\]$/;
+  function copyMeta(rec) {
+    if (rec.type === 'Episode') return { kind: 'episode', seriesId: rec.seriesId || null, series: rec.series || '', season: rec.season || 0, episode: rec.episode || 0, title: rec.title || '' };
+    var m = !rec.type && EP_DIR_RE.exec(rec.dir || '');
+    return m ? { kind: 'episode', seriesId: null, series: m[1], season: +m[2], episode: +m[3], title: m[4] } : { kind: 'movie', title: rec.name || '' };
+  }
+  // The copies list: movies by name, then series by name -> seasons -> episodes in order. A series
+  // is its (folder-safe) name, so an old record (named only by its folder) joins its new ones.
+  function groupCopies(recs) {
+    var movies = [], by = {};
+    recs.forEach(function (rec) {
+      var m = copyMeta(rec);
+      if (m.kind !== 'episode') { movies.push(rec); return; }
+      var key = cleanName(m.series).toLowerCase();
+      var g = by[key] || (by[key] = { key: key, name: m.series, bytes: 0, count: 0, seasons: {} });
+      if (rec.series) g.name = rec.series;               // the record's own name over a folder's
+      var s = g.seasons[m.season] || (g.seasons[m.season] = { season: m.season, bytes: 0, rows: [] });
+      s.rows.push({ rec: rec, episode: m.episode, title: m.title });
+      s.bytes += rec.bytes || 0; g.bytes += rec.bytes || 0; g.count++;
+    });
+    var byName = function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); };
+    return {
+      movies: movies.sort(function (a, b) { return byName(a.name || '', b.name || ''); }),
+      series: Object.keys(by).map(function (k) {
+        var g = by[k];
+        g.seasons = Object.keys(g.seasons).map(function (n) { var s = g.seasons[n]; s.rows.sort(function (a, b) { return a.episode - b.episode; }); return s; })
+          .sort(function (a, b) { return a.season - b.season; });
+        return g;
+      }).sort(function (a, b) { return byName(a.name, b.name); })
+    };
+  }
+  // whether a watched copy is due for deletion: an episode once off screen for graceMs (if clean),
+  // a movie once off screen for movieMs (0: movies are kept)
+  function dueForDrop(rec, now, o) {
+    if (!rec.watched) return false;
+    var off = now - (rec.seen || rec.watched);
+    return copyMeta(rec).kind === 'episode' ? !!o.clean && off >= o.graceMs : o.movieMs > 0 && off >= o.movieMs;
+  }
+  // Every open tab holds the index in memory and writes it whole, so a save merges with the file
+  // instead of overwriting it. base: each copy as this tab last read or wrote it (JSON by id). A copy
+  // this tab changed, added or deleted since: this tab's version; any other: the file's (another
+  // tab's change, addition or deletion). done (episode copies deleted here: itemId -> when; not
+  // fetched again by themselves; -when: cleared, fetched by hand since) and follow (series watched
+  // from copies: seriesId -> {name, at, off: no longer, its copies deleted}) keep the latest entry of
+  // both -- so an entry is never removed, only overtaken. -> {copies, done, follow, base}: base for
+  // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
+  function mergeIndex(disk, mem, base) {
+    var dc = (disk && disk.copies) || {}, mc = mem.copies || {}, out = { copies: {}, done: {}, follow: {}, base: {} }, ids = {};
+    [dc, mc, base].forEach(function (o) { Object.keys(o).forEach(function (k) { ids[k] = 1; }); });
+    Object.keys(ids).forEach(function (k) {
+      var m = mc[k], b = base[k], d = dc[k];
+      var mine = m ? JSON.stringify(m) !== b : b !== undefined;
+      var r = mine ? m : d && m && JSON.stringify(d) === JSON.stringify(m) ? m : d;   // (an unchanged copy keeps its object)
+      if (r) out.copies[k] = r;
+      if (mine) { if (b !== undefined) out.base[k] = b; } else if (d) out.base[k] = JSON.stringify(d);
+    });
+    var at = function (v) { return typeof v === 'number' ? Math.abs(v) : (v && v.at) || 0; };
+    ['done', 'follow'].forEach(function (f) {
+      [disk && disk[f], mem[f]].forEach(function (o) {
+        Object.keys(o || {}).forEach(function (k) { if (!(k in out[f]) || at(o[k]) > at(out[f][k])) out[f][k] = o[k]; });
+      });
+    });
+    return out;
   }
   function fmtBytes(n) {
     if (n == null || isNaN(n)) return '?';
@@ -282,15 +352,17 @@
   function watchedEnough(maxPos, duration, pct) { return duration > 0 && maxPos >= duration * pct; }
   // the episode after itemId in a Shows/{id}/Episodes?StartItemId= answer (Jellyfin's own order,
   // the current episode first), skipping ones with no file; null at the series' end
-  function nextEpisodeOf(items, itemId) {
-    var i, at = -1;
+  function nextEpisodeOf(items, itemId) { return nextEpisodesOf(items, itemId, 1)[0] || null; }
+  // up to n of them (from itemId itself if inclusive: the Next Up episode is the next to watch)
+  function nextEpisodesOf(items, itemId, n, inclusive) {
+    var i, at = -1, out = [];
     for (i = 0; i < (items || []).length; i++) if (String(items[i].Id).toLowerCase() === itemId) { at = i; break; }
-    if (at < 0) return null;
-    for (i = at + 1; i < items.length; i++) {
+    if (at < 0) return out;
+    for (i = inclusive ? at : at + 1; i < items.length && out.length < n; i++) {
       var it = items[i];
-      if (it.LocationType !== 'Virtual' && !(it.MediaSources && !it.MediaSources.length)) return it;
+      if (it.LocationType !== 'Virtual' && !(it.MediaSources && !it.MediaSources.length)) out.push(it);
     }
-    return null;
+    return out;
   }
   // the plan in a sentence
   function planText(plan) {
@@ -381,7 +453,8 @@
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
-                  buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, watchedEnough: watchedEnough,
+                  buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
+                  copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
                   PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -405,6 +478,18 @@
   // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
   function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
   function quality() { return pref('wp_lc_quality', 'small') === 'full' ? 'full' : 'small'; }
+  // episodes kept downloaded ahead (wp_lc_ahead 0-9; before 2026-10-19 wp_lc_next=off meant none)
+  function ahead() {
+    var v = pref('wp_lc_ahead', '');
+    if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : 1;
+    var n = Math.floor(+v); return n >= 0 && n <= 9 ? n : 1;
+  }
+  function idleOn() { return pref('wp_lc_idle', 'on') !== 'off'; }
+  // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
+  function movieMs() {
+    var t = +pref('wp_lc_movie_ms', 0); if (t > 0) return t;
+    var d = +pref('wp_lc_movie_days', 0); return d > 0 ? d * 86400000 : 0;
+  }
   // a lower Smaller cap for tests only (the throwaway's movies are ~1 Mbps)
   function smallBps() { var n = +pref('wp_lc_cap', 0); return n >= 1e5 ? n : SMALL_BPS; }
   function api() { return window.ApiClient || null; }
@@ -486,7 +571,8 @@
       var out = rewritePlaybackInfo(pi, rec, url, { keepTracks: st.liveAudio, audioIndex: tr ? tr.index : null });
       if (out.stale) markStale(rec);
       if (out.used) {
-        st.playing = rec.itemId;
+        st.playing = rec.itemId; st.playingAt = Date.now();
+        getItem(rec.itemId).then(function (item) { if (item.Type === 'Episode') { follow(item); saveIndex(); } }, function () {});
         toast(tr ? '▶ Your copy, with ' + trackName(tr) + ' live from the server' : '▶ Playing your downloaded copy');
         emit(); scheduleNext(rec.itemId);
         if (tr) liveArm(rec, tr, url); else liveDisarm();
@@ -565,24 +651,78 @@
       });
     });
   }
-  function readIndex(dir) {
+  // strict (a merge): only a missing file is an empty index; anything else unreadable rejects, as
+  // an empty one would make every copy look deleted by another tab
+  function readIndex(dir, strict) {
     return dir.getFileHandle('index.json').then(function (h) { return h.getFile(); }).then(function (f) { return f.text(); })
-      .then(function (t) { var j = JSON.parse(t); return j && j.copies ? j : { v: 1, copies: {} }; },
-            function () { return { v: 1, copies: {} }; });
+      .then(function (t) { var j = JSON.parse(t); if (j && j.copies) return j; throw err('badindex'); })
+      .then(null, function (e) { if (strict && !(e && e.name === 'NotFoundError')) throw e; return { v: 1, copies: {} }; });
   }
-  var idxWrites = resolved();
+  // Other tabs write the same index (mergeIndex): a save reads it first, under a lock all tabs
+  // share, and then tells them (BroadcastChannel) so they take it in before their next save.
+  var idxWrites = resolved(), idxBase = {}, chan = null;
+  function snapBase() {
+    idxBase = {};
+    Object.keys(st.idx.copies).forEach(function (k) { idxBase[k] = JSON.stringify(st.idx.copies[k]); });
+  }
+  function withLock(name, fn) { return navigator.locks && navigator.locks.request ? navigator.locks.request(name, fn) : fn(); }
+  function takeMerged(m) {
+    st.idx.copies = m.copies; st.idx.done = m.done; st.idx.follow = m.follow;
+    var j = st.job;                                   // a download under way keeps writing to its own record
+    if (j && j.rec && m.copies[j.itemId] && m.copies[j.itemId] !== j.rec) m.copies[j.itemId] = j.rec;
+    Object.keys(st.idx.done).forEach(function (k) { if (Date.now() - Math.abs(st.idx.done[k]) > 180 * 86400000) delete st.idx.done[k]; });
+  }
   function saveIndex() {
-    var snap = JSON.stringify(st.idx || { v: 1, copies: {} }), kind = storeKind();
+    var kind = storeKind();
     idxWrites = idxWrites.then(function () {
-      return root(false, kind).then(function (dir) { return dir.getFileHandle('index.json', { create: true }); })
-        .then(function (h) { return h.createWritable(); })
-        .then(function (w) { return w.write(snap).then(function () { return w.close(); }); });
+      if (!st.idx) return;
+      return withLock('wp-lc-index', function () {
+        return root(false, kind).then(function (dir) {
+          return readIndex(dir, true).then(null, function () { return null; }).then(function (disk) {
+            if (!st.idx || storeKind() !== kind) return;            // (switched stores meanwhile)
+            if (disk) takeMerged(mergeIndex(disk, st.idx, idxBase)); // (unreadable: this tab's index, as is)
+            snapBase();
+            var snap = JSON.stringify(st.idx);
+            return dir.getFileHandle('index.json', { create: true }).then(function (h) { return h.createWritable(); })
+              .then(function (w) { return w.write(snap).then(function () { return w.close(); }); })
+              .then(function () { tell({ idx: kind }); });
+          });
+        });
+      });
     }).catch(function () {});
     return idxWrites;
   }
+  // another tab saved: take its changes in (this tab's own unsaved ones stay its own)
+  function refreshIndex() {
+    var kind = storeKind();
+    idxWrites = idxWrites.then(function () {
+      if (!st.idx) return;
+      return root(false, kind).then(function (dir) { return readIndex(dir, true); }).then(function (disk) {
+        if (!st.idx || storeKind() !== kind) return;
+        var m = mergeIndex(disk, st.idx, idxBase);
+        takeMerged(m); idxBase = m.base;
+        Object.keys(st.urls).forEach(function (k) { if (!st.idx.copies[k]) revoke(k); });
+        emit();
+      });
+    }).catch(function () {});
+    return idxWrites;
+  }
+  function tell(msg) { try { if (chan) chan.postMessage(msg); } catch (e) {} }
+  function heard(msg) {
+    if (!msg) return;
+    if (msg.idx && msg.idx === storeKind()) refreshIndex();
+    if (msg.streaming) {                              // another tab streams: give it the bandwidth too
+      idle.streamAt = Date.now();
+      if (st.job && st.job.auto && st.job.state !== 'verifying') { stop(); toast('Stopped downloading ahead: another tab is streaming.'); }
+    }
+  }
+  function useIndex(j) {
+    j.done = j.done || {}; j.follow = j.follow || {};
+    st.idx = j; st.idxErr = null; snapBase();
+  }
   function loadIndex(interactive) {
     return root(interactive).then(readIndex).then(function (j) {
-      st.idx = j; st.idxErr = null;
+      useIndex(j);
       // a download that was running when the tab closed is a partial now; a conversion cut off
       // that way still holds its file in the server's transcode cache
       Object.keys(j.copies).forEach(function (k) {
@@ -813,7 +953,7 @@
     var plan, dir, attempt = 0;
     return root(!auto).then(function (r) {
       job.root = r;
-      if (!st.idx) return readIndex(r).then(function (j) { st.idx = j; st.idxErr = null; });
+      if (!st.idx) return readIndex(r).then(useIndex);
     }).then(function () {
       delete st.plans[itemId];
       return getPlan(itemId);
@@ -836,8 +976,12 @@
         itemId: itemId, msId: plan.msId, name: itemName(item),
         kind: plan.how, reencode: plan.reencode, cap: plan.cap ? plan.cap.bps : 0, container: plan.container, audio: plan.audio,
         expected: plan.expected, estimate: plan.estimate, bytes: 0, parts: [], complete: false,
-        sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null
+        sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null,
+        type: item.Type || '', title: item.Name || ''
       };
+      if (item.Type === 'Episode') {
+        rec.seriesId = item.SeriesId || null; rec.series = item.SeriesName || ''; rec.season = item.ParentIndexNumber || 0; rec.episode = item.IndexNumber || 0;
+      }
       rec.active = true;
       job.rec = rec; job.url = serverUrl(plan.url);
       st.idx.copies[itemId] = rec;
@@ -866,6 +1010,8 @@
       var rec = job.rec;
       releaseSlot(job, 'done');               // after verify, so "ready" means it plays
       rec.complete = true; rec.done = Date.now(); delete rec.active; delete rec.stale;
+      follow(plan.item);
+      if (!auto && st.idx.done[itemId] > 0) st.idx.done[itemId] = -Date.now();   // fetched by hand: ahead again
       st.job = null; st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
       return saveIndex().then(emit);
     }).catch(function (e) {
@@ -887,14 +1033,49 @@
     });
   }
 
-  // -- the next episode: playing episode x from a copy downloads x+1 in this tab, one ahead --
-  // (wp_lc_next=off: only what the viewer picks). Waits while the slot is someone else's or another
-  // download runs, rechecking while x is still what plays from a copy; streaming anything stops an
-  // automatic download, which would otherwise split this viewer's bandwidth with the stream.
+  // -- episodes ahead: playing episode x from a copy keeps x+1 .. x+ahead() downloaded, one at a
+  // time, starting NEXT_DELAY_MS in (wp_lc_ahead 0: only what the viewer picks). Waits while the
+  // slot is someone else's or another download runs, rechecking while x is still what plays from a
+  // copy; streaming anything (any tab) stops an automatic download, which would otherwise split this
+  // viewer's bandwidth with the stream. Never fetched by themselves: copies deleted here, watched or
+  // by hand (idx.done). One automatic download at a time across tabs (a lock).
   var NEXT_DELAY_MS = 15000, NEXT_RETRY_MS = 60000, NEXT_GIVE_UP_MS = 30 * 60000, NEXT_TRIES = 2;
   var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1 };
   var next = { from: null, since: 0, t: null, tries: {} };
-  function nextOn() { return pref('wp_lc_next', 'on') !== 'off'; }
+  function withLockIfFree(name, fn, busy) {
+    if (!(navigator.locks && navigator.locks.request)) return resolved().then(fn);
+    return navigator.locks.request(name, { ifAvailable: true }, function (lock) { return lock ? fn() : busy; });
+  }
+  // The first of eps that isn't saved, deleted here, or tried out, downloaded automatically while
+  // still() holds. -> 'none' (nothing to do, or stopped), 'more' (one saved: look again), 'later'.
+  function autoFetch(eps, still) {
+    var ep = null, id;
+    for (var i = 0; i < eps.length && !ep; i++) {
+      id = String(eps[i].Id).toLowerCase();
+      var rec = st.idx && st.idx.copies[id];
+      if ((rec && recState(rec) === 'done') || (st.idx && st.idx.done && st.idx.done[id] > 0) || (next.tries[id] || 0) >= NEXT_TRIES) continue;
+      ep = eps[i];
+    }
+    if (!ep) return resolved('none');
+    if (st.job) return resolved('later');
+    return withLockIfFree('wp-lc-auto', function () {
+      if (!still() || st.job) return 'later';
+      next.tries[id] = (next.tries[id] || 0) + 1;
+      toast('Downloading ahead: ' + itemName(ep));
+      return download(id, true).then(function (code) {
+        if (!code) return 'more';
+        if (code === 'stopped') return 'none';
+        if (code === 'slot' || code === 'slotdown') { next.tries[id]--; return 'later'; }
+        if (NEXT_HARD[code]) { idle.hardAt = Date.now(); toast('Not downloaded ahead — ' + st.note); return 'none'; }
+        return 'later';
+      });
+    }, 'later');
+  }
+  function follow(item) {
+    if (!item || item.Type !== 'Episode' || !item.SeriesId || !st.idx) return;
+    st.idx.follow[item.SeriesId] = { name: item.SeriesName || '', at: Date.now() };
+    idle.quietUntil = 0;
+  }
   function scheduleNext(fromId) {
     if (next.from === fromId) return;          // once per item: a rejoin or a track change asks again
     next.from = fromId; next.since = Date.now();
@@ -905,42 +1086,91 @@
     clearTimeout(next.t);
     if (Date.now() - next.since < NEXT_GIVE_UP_MS) next.t = setTimeout(function () { nextCheck(fromId); }, NEXT_RETRY_MS);
   }
-  function nextEpisode(fromId) {
-    return getItem(fromId).then(function (item) {
-      if (item.Type !== 'Episode' || !item.SeriesId) return null;
-      var url = setParams(serverUrl('Shows/' + item.SeriesId + '/Episodes'),
-        { UserId: api().getCurrentUserId(), StartItemId: fromId, Limit: 4, Fields: 'MediaSources' });
-      return fetch(url, { headers: { 'X-Emby-Token': token() } })
-        .then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); })
-        .then(function (j) { return nextEpisodeOf(j.Items, fromId); });
-    });
+  function jget(path, q) {
+    return fetch(setParams(serverUrl(path), q), { headers: { 'X-Emby-Token': token() } })
+      .then(function (r) { if (!r.ok) throw err('http' + r.status); return r.json(); });
+  }
+  // the n episodes after itemId (with it first if inclusive). Played or not: a rewatch is all
+  // played, and Jellyfin marks anything under MinResumeDurationSeconds (5 min) played once stopped.
+  function episodesFrom(seriesId, itemId, n, inclusive) {
+    return jget('Shows/' + seriesId + '/Episodes', { UserId: api().getCurrentUserId(), StartItemId: itemId, Limit: n + 4, Fields: 'MediaSources' })
+      .then(function (j) { return nextEpisodesOf(j.Items, itemId, n, inclusive); });
   }
   function nextCheck(fromId) {
     next.t = null;
-    if (!st.enabled || !nextOn() || st.playing !== fromId) return;     // moved on, or turned off
-    nextEpisode(fromId).then(function (ep) {
-      if (!ep || st.playing !== fromId) return;
-      var id = String(ep.Id).toLowerCase(), rec = st.idx && st.idx.copies[id];
-      if (rec && recState(rec) === 'done') return;
-      if (st.job) { if (st.job.itemId !== id) nextLater(fromId); return; }
-      if ((next.tries[id] || 0) >= NEXT_TRIES) return;
-      next.tries[id] = (next.tries[id] || 0) + 1;
-      toast('Downloading the next episode: ' + itemName(ep));
-      return download(id, true).then(function (code) {
-        if (!code || code === 'stopped') return;
-        if (code === 'slot' || code === 'slotdown') { next.tries[id]--; nextLater(fromId); }
-        else if (NEXT_HARD[code]) toast('Next episode not downloaded — ' + st.note);
-        else nextLater(fromId);
+    if (!st.enabled || !ahead() || st.playing !== fromId) return;     // moved on, or turned off
+    getItem(fromId).then(function (item) {
+      return item.Type === 'Episode' && item.SeriesId ? episodesFrom(item.SeriesId, fromId, ahead(), false) : [];
+    }).then(function (eps) {
+      if (st.playing !== fromId) return;
+      return autoFetch(eps, function () { return st.playing === fromId && ahead() > 0; }).then(function (r) {
+        if (r === 'more') nextCheck(fromId); else if (r === 'later') nextLater(fromId);
       });
     }).then(null, function () { nextLater(fromId); });
   }
-  // -- watched episodes: an episode played from its copy past the watched line is deleted once no
-  // player has shown it for GRACE_MS (wp_lc_clean=off keeps them; movies are always kept). Coming
-  // back to it within that plays the copy and restarts the wait. The mark and when it was last on
-  // screen are saved in the index, so a tab closed at the end of the night deletes it at its next
-  // start, and a reload mid-episode (back on screen in seconds) keeps it.
+
+  // -- ahead while idle (wp_lc_idle, on by default): for each series watched from copies in the
+  // last FOLLOW_MS (idx.follow, or any episode copy), Jellyfin's Next Up episode and those after it,
+  // up to ahead() in all -- once no video has been on in this tab, and no tab has streamed, for
+  // IDLE_AFTER_MS. Most recently watched series first.
+  var IDLE_AFTER_MS = 60000, IDLE_EVERY_MS = 60000, FOLLOW_MS = 30 * 86400000;
+  var idle = { since: Date.now(), streamAt: 0, busy: false, hardAt: 0, quietUntil: 0 };   // hardAt: no space, no folder access...: a pause
+  // a round with nothing to fetch: the next in IDLE_QUIET_X idle periods (10 min), not every minute
+  var IDLE_HARD_PAUSE_MS = 30 * 60000, IDLE_QUIET_X = 10;
+  function idleAfter() { var n = +pref('wp_lc_idle_ms', 0); return n > 0 ? n : IDLE_AFTER_MS; }   // (tests set it)
+  // not idle: jellyfin-web's player open, or a call on (its tiles and sound play MediaStreams:
+  // a big download on the same connection hurts the call)
+  function videoShown() {
+    var vs = document.querySelectorAll('video, audio');
+    for (var i = 0; i < vs.length; i++) {
+      if (vs[i].srcObject) return true;
+      if (vs[i].tagName === 'VIDEO' && (vs[i].currentSrc || vs[i].src) && !vs[i].closest('.wp-panel, .wp-float')) return true;
+    }
+    return false;
+  }
+  function followed() {
+    var now = Date.now(), f = st.idx.follow || {}, at = {};
+    Object.keys(f).forEach(function (sid) { if (!f[sid].off && now - (f[sid].at || 0) < FOLLOW_MS) at[sid] = f[sid].at; });
+    Object.keys(st.idx.copies).forEach(function (k) {
+      var r = st.idx.copies[k], u = r.seriesId && f[r.seriesId];
+      if (r.seriesId && !(r.seriesId in at) && !(u && u.off && u.at >= (r.added || 0))) at[r.seriesId] = r.added || 0;
+    });
+    return Object.keys(at).sort(function (a, b) { return at[b] - at[a]; });
+  }
+  function idleTick() {
+    var now = Date.now();
+    if (videoShown()) { idle.since = now; idle.quietUntil = 0; }    // (watched something: Next Up moves)
+    if (!st.enabled || !idleOn() || !ahead() || idle.busy || st.job || !st.idx || !api() || !token()) return;
+    if (now - idle.since < idleAfter() || now - idle.streamAt < idleAfter() || now - idle.hardAt < IDLE_HARD_PAUSE_MS || now < idle.quietUntil) return;
+    var still = function () { return idleOn() && ahead() > 0 && !videoShown() && Date.now() - idle.streamAt >= idleAfter(); };
+    var got = false, later = false;
+    idle.busy = true;
+    followed().reduce(function (p, sid) {
+      return p.then(function (done) {
+        if (done || !still()) return true;
+        return jget('Shows/NextUp', { UserId: api().getCurrentUserId(), SeriesId: sid, Limit: 1, Fields: 'MediaSources' }).then(function (j) {
+          var up = j.Items && j.Items[0];
+          return up ? episodesFrom(sid, String(up.Id).toLowerCase(), ahead(), true) : [];
+        }).then(function (eps) {
+          var go = function () {
+            return autoFetch(eps, still).then(function (r) { if (r === 'more') { got = true; return go(); } if (r === 'later') later = true; return later; });
+          };
+          return go();
+        }, function () { later = true; return false; });
+      });
+    }, resolved(false)).then(function () {
+      idle.busy = false;
+      if (!got && !later) idle.quietUntil = Date.now() + IDLE_QUIET_X * idleAfter();   // all there: look again later
+    }, function () { idle.busy = false; });
+  }
+  // -- watched copies: an episode played from its copy past the watched line is deleted once no
+  // player has shown it for GRACE_MS (wp_lc_clean=off: not marked, kept); a movie is marked too,
+  // and deleted after movieMs() (kept by default). Coming back to it within that plays the copy and
+  // restarts the wait. The mark and when it was last on screen are saved in the index, so a tab
+  // closed at the end of the night deletes it at its next start, and a reload mid-episode (back on
+  // screen in seconds) keeps it. Marked or unmarked by hand too, from the copies list.
   var WATCHED_PCT = 0.9;                     // Jellyfin's own "played" line (MaxResumePct, 90 on server)
-  var WATCH_TICK_MS = 1500, GRACE_MS = 10 * 60000, SEEN_EVERY_MS = 60000;
+  var WATCH_TICK_MS = 1500, GRACE_MS = 10 * 60000, SEEN_EVERY_MS = 60000, SERVED_MS = 30000;
   var dropping = {};                         // itemId -> a delete is under way
   function cleanOn() { return pref('wp_lc_clean', 'on') !== 'off'; }
   // the watched line and the grace period (tests only set wp_lc_watched_pct / wp_lc_grace_ms)
@@ -963,7 +1193,7 @@
         w.miss = 0;
         if (v.currentTime > w.max) w.max = v.currentTime;
         if (v.duration > 0 && isFinite(v.duration)) w.dur = v.duration;
-        if (rec && !rec.watched && w.episode && cleanOn() && watchedEnough(w.max, w.dur, watchedPct())) {
+        if (rec && !rec.watched && (w.episode ? cleanOn() : true) && watchedEnough(w.max, w.dur, watchedPct())) {
           rec.watched = rec.seen = now; saveIndex(); emit();
         } else if (rec && rec.watched && now - (rec.seen || 0) >= SEEN_EVERY_MS) { rec.seen = now; saveIndex(); }
       } else if (++w.miss >= 2) {             // (one miss: a gap between src swaps isn't leaving)
@@ -973,20 +1203,23 @@
     }
     if (!st.watch) {
       var id = st.playing, u = id && st.urls[id];
-      if (u && videoOn(u.url)) {
-        var nw = st.watch = { id: id, url: u.url, max: 0, dur: 0, miss: 0, episode: false };
-        getItem(id).then(function (item) { nw.episode = item.Type === 'Episode'; }, function () {});
-      }
+      var wr = st.idx && st.idx.copies[id];
+      if (u && wr && videoOn(u.url)) st.watch = { id: id, url: u.url, max: 0, dur: 0, miss: 0, episode: copyMeta(wr).kind === 'episode' };
     }
     sweepWatched(now);
   }
-  // watched copies off screen for the whole grace period (also the ones from an earlier sitting)
+  // on screen, or served moments ago and about to show (st.playing stays the last one served)
+  function onScreen(itemId, now) {
+    return (st.watch && st.watch.id === itemId) || (itemId === st.playing && now - (st.playingAt || 0) < SERVED_MS);
+  }
+  // watched copies off screen long enough (also the ones from an earlier sitting)
   function sweepWatched(now) {
-    if (!st.idx || !cleanOn()) return;
+    if (!st.idx) return;
+    var o = { clean: cleanOn(), graceMs: graceMs(), movieMs: movieMs() };
     Object.keys(st.idx.copies).forEach(function (k) {
       var r = st.idx.copies[k];
-      if (!r.watched || dropping[k] || k === st.playing || (st.watch && st.watch.id === k)) return;   // (playing: served, about to show)
-      if (now - (r.seen || r.watched) >= graceMs()) dropWatched(r);
+      if (dropping[k] || onScreen(k, now)) return;
+      if (dueForDrop(r, now, o)) dropWatched(r);
     });
   }
   function dropWatched(rec) {
@@ -998,7 +1231,9 @@
     return root(false).then(function (r) {
       return r.removeEntry(rec.dir, { recursive: true }).catch(function (e) { if (!e || e.name !== 'NotFoundError') throw e; });
     }).then(function () {
-      if (st.idx && st.idx.copies[rec.itemId] === rec) delete st.idx.copies[rec.itemId];
+      var cur = st.idx && st.idx.copies[rec.itemId];
+      if (cur && cur.added === rec.added) delete st.idx.copies[rec.itemId];   // (not a newer copy of it)
+      if (st.idx) st.idx.done[rec.itemId] = Date.now();
       toast('Deleted your copy of ' + rec.name + ': watched.');
       return saveIndex().then(emit);
     }, function () {})                         // no access now (a folder): kept, marked, tried again later
@@ -1151,8 +1386,9 @@
   function streaming(body) {
     if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
     liveDisarm();
+    idle.streamAt = Date.now(); tell({ streaming: 1 });
     if (st.job && st.job.auto && st.job.state !== 'verifying') {    // (verifying: every byte is already here)
-      stop(); toast('Stopped downloading the next episode: you\'re streaming now.');
+      stop(); toast('Stopped downloading ahead: you\'re streaming now.');
     }
   }
   // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
@@ -1182,14 +1418,33 @@
     return (e && (e.message || e.code)) || 'unknown error';
   }
   function stop() { if (st.job) st.job.ctrl.abort(); }
-  function remove(itemId) {
+  // Delete copies (one, a season, a series): the store's root once (a folder store may ask for
+  // permission, and only right after the click), the index once. An episode deleted by hand isn't
+  // downloaded ahead again (idx.done); a whole series deleted is no longer followed.
+  function remove(itemId) { return removeMany([itemId]); }
+  function removeMany(ids, seriesId) {
+    var recs = ids.map(function (id) { return st.idx && st.idx.copies[id]; }).filter(Boolean);
+    if (!recs.length) return resolved();
+    if (st.job && ids.indexOf(st.job.itemId) >= 0) stop();
+    recs.forEach(function (rec) {
+      revoke(rec.itemId);
+      delete st.idx.copies[rec.itemId];
+      if (copyMeta(rec).kind === 'episode') st.idx.done[rec.itemId] = Date.now();
+    });
+    if (seriesId) {                                     // (an entry, not a deletion: mergeIndex)
+      st.idx.follow[seriesId] = { name: (st.idx.follow[seriesId] || {}).name || '', at: Date.now(), off: true };
+    }
+    return root(true).then(function (r) {
+      return Promise.all(recs.map(function (rec) { return r.removeEntry(rec.dir, { recursive: true }).catch(function () {}); }));
+    }).then(saveIndex).then(emit, emit);
+  }
+  // marked watched by hand (it then goes like one watched: an episode after the grace period if
+  // "delete once watched" is on, a movie after its days), or unmarked (kept)
+  function markWatched(itemId, on) {
     var rec = st.idx && st.idx.copies[itemId];
-    if (!rec) return resolved();
-    if (st.job && st.job.itemId === itemId) stop();
-    revoke(itemId);
-    delete st.idx.copies[itemId];
-    return root(true).then(function (r) { return r.removeEntry(rec.dir, { recursive: true }).catch(function () {}); })
-      .then(saveIndex).then(emit, emit);
+    if (!rec) return;
+    if (on) rec.watched = rec.seen = Date.now(); else { delete rec.watched; delete rec.seen; }
+    saveIndex(); emit();
   }
 
   // ---- UI ----
@@ -1219,6 +1474,8 @@
       '.wp-lc-sel{background:#3a3b3f;color:#eee;border:0;border-radius:6px;padding:4px 8px;font:inherit;max-width:100%}' +
       '.wp-lc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #34353a}.wp-lc-row:first-child{border-top:0}' +
       '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:#9a9ca3;white-space:nowrap}' +
+      '.wp-lc-row.wp-lc-sub{padding-left:14px}.wp-lc-row.wp-lc-grp span{font-weight:600}.wp-lc-row.wp-lc-grp.wp-lc-sub span{font-weight:500}' +
+      '.wp-lc-b.wp-lc-sm{padding:4px 9px;font-size:12.5px}.wp-lc-b.wp-lc-danger{background:#b3402f;color:#fff}' +
       '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:100001;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}' +
       // the details-page pill: an outlined icon + label, unlike jellyfin-web's round icon buttons
       '.wp-lc-btn.detailButton{width:auto;border-radius:2em;border:1px solid rgba(255,255,255,.3);padding:.3em .95em .3em .6em}' +
@@ -1269,9 +1526,23 @@
     else if (a === 'download') download(id);
     else if (a === 'stop') stop();
     else if (a === 'delete') remove(id);
+    else if (a === 'watched' || a === 'unwatched') markWatched(id, a === 'watched');
+    else if (a === 'delgroup') {                        // a season or a series: a second click confirms
+      var key = b.getAttribute('data-key');
+      if (confirmDel.key === key && Date.now() < confirmDel.until) {
+        confirmDel.key = null;
+        removeMany(b.getAttribute('data-ids').split(','), b.getAttribute('data-series') || null);
+      } else {
+        confirmDel.key = key; confirmDel.until = Date.now() + CONFIRM_MS;
+        clearTimeout(confirmDel.t); confirmDel.t = setTimeout(renderManager, CONFIRM_MS + 100);
+        renderManager();
+      }
+    }
     else if (a === 'allow') loadIndex(true);
     else if (a === 'pick') pickFolder();
   }
+  // (kept here, not in the dialog: it rebuilds every few seconds)
+  var CONFIRM_MS = 4000, confirmDel = { key: null, until: 0, t: null };
   function onChange(e) {
     var t = e.target;
     if (t.name === 'wp-lc-store') {
@@ -1279,7 +1550,9 @@
         folderHandle().then(function (h) { if (h) { setPref('wp_lc_store', 'folder'); switchStore(); } else pickFolder(); }, pickFolder);
       } else { setPref('wp_lc_store', 'browser'); switchStore(); }
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
-    else if (t.name === 'wp-lc-next') { setPref('wp_lc_next', t.value); emit(); }
+    else if (t.name === 'wp-lc-ahead') { setPref('wp_lc_ahead', t.value); idle.quietUntil = 0; emit(); }
+    else if (t.name === 'wp-lc-idle') { setPref('wp_lc_idle', t.checked ? 'on' : 'off'); idle.quietUntil = 0; emit(); }
+    else if (t.name === 'wp-lc-movies') { setPref('wp_lc_movie_days', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
     else if (t.name === 'wp-lc-quality') {
       setPref('wp_lc_quality', t.value);
@@ -1345,33 +1618,92 @@
     radio(box, 'wp-lc-play', 'copy', playCopies(), 'Play my copy', 'Nothing streams from the server; the group stays in sync.');
     radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
 
-    box.appendChild(el('div', 'wp-lc-sec', 'Next episode'));
-    radio(box, 'wp-lc-next', 'on', nextOn(), 'Download it while I watch one from my copy',
-      'Starts about 15 s in, in this tab, one episode ahead. Stops if you start streaming.');
-    radio(box, 'wp-lc-next', 'off', !nextOn(), 'Only what I download myself', '');
+    box.appendChild(el('div', 'wp-lc-sec', 'Next episodes'));
+    var nx = box.appendChild(el('label', 'wp-lc-snd'));
+    nx.appendChild(el('span', null, 'Keep'));
+    pick(nx, 'wp-lc-ahead', String(ahead()), [['0', 'no episodes'], ['1', '1 episode'], ['2', '2 episodes'], ['3', '3 episodes'], ['5', '5 episodes']]);
+    nx.appendChild(el('span', null, 'ahead downloaded'));
+    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead stops whenever you stream.'));
+    check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
+      'For series you watch from copies: from your Next Up episode on, once no video has played for a minute. One tab at a time.', !ahead());
 
-    box.appendChild(el('div', 'wp-lc-sec', 'After an episode'));
-    radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete my copy once I\'ve watched it',
-      'Played past ' + Math.round(watchedPct() * 100) + '% from your copy: deleted ' + Math.round(graceMs() / 60000) + ' min after it was last on screen. Movies are kept.');
-    radio(box, 'wp-lc-clean', 'off', !cleanOn(), 'Keep my copies', '');
+    box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
+    radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete an episode\'s copy once I\'ve watched it',
+      'Played past ' + Math.round(watchedPct() * 100) + '% from your copy, or marked watched below: deleted ' + Math.round(graceMs() / 60000) + ' min after it was last on screen.');
+    radio(box, 'wp-lc-clean', 'off', !cleanOn(), 'Keep episodes', '');
+    var mv = box.appendChild(el('label', 'wp-lc-snd'));
+    mv.appendChild(el('span', null, 'Movies I\'ve watched:'));
+    pick(mv, 'wp-lc-movies', pref('wp_lc_movie_days', '0'), [['0', 'keep them'], ['1', 'delete a day later'], ['7', 'delete a week later'], ['30', 'delete a month later']]);
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
     var list = box.appendChild(el('div', 'wp-lc-card'));
     var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
-    copies.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
     if (!copies.length) list.appendChild(el('div', 'wp-lc-note', st.idx ? 'None yet. Open a movie or episode and press its Party copy button.' : st.idxErr ? 'Can\'t read the copies: ' + explain({ code: st.idxErr }) : 'Loading…'));
-    var total = 0;
-    copies.forEach(function (rec) {
-      total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes;
-      var row = list.appendChild(el('div', 'wp-lc-row'));
-      row.appendChild(el('span', null, rec.name));
-      var s = recState(rec), live = st.job && st.job.itemId === rec.itemId;
-      row.appendChild(el('small', null, live ? 'downloading' : s === 'done' ? fmtBytes(rec.bytes) + (rec.watched ? ' · watched' : '') : s === 'stale' ? 'outdated' :
-        'stopped at ' + fmtBytes(rec.bytes)));
-      var d = row.appendChild(el('button', 'wp-lc-b', 'Delete')); d.setAttribute('data-lc', 'delete'); d.setAttribute('data-id', rec.itemId);
+    var total = 0, g = groupCopies(copies), two = function (n) { return ('0' + n).slice(-2); };
+    copies.forEach(function (rec) { total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes; });
+    g.movies.forEach(function (rec) { copyRow(list, rec, rec.name, false); });
+    g.series.forEach(function (s) {
+      var all = [], sid = null;
+      s.seasons.forEach(function (se) { se.rows.forEach(function (r) { all.push(r.rec.itemId); sid = sid || r.rec.seriesId || null; }); });
+      groupRow(list, s.name, s.count + ' episode' + (s.count === 1 ? '' : 's') + ' · ' + fmtBytes(s.bytes), all, 'series:' + s.key, sid, false);
+      s.seasons.forEach(function (se) {
+        if (s.seasons.length > 1) groupRow(list, 'Season ' + se.season, se.rows.length + ' · ' + fmtBytes(se.bytes),
+          se.rows.map(function (r) { return r.rec.itemId; }), 'season:' + s.key + ':' + se.season, null, true);
+        se.rows.forEach(function (r) { copyRow(list, r.rec, 'S' + two(se.season) + 'E' + two(r.episode) + (r.title ? ' · ' + r.title : ''), true); });
+      });
     });
     if (copies.length) list.appendChild(el('div', 'wp-lc-note', copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) + '.'));
     if (focus) { var f = dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus(); }
+  }
+  function copyRow(list, rec, label, sub) {
+    var row = list.appendChild(el('div', 'wp-lc-row' + (sub ? ' wp-lc-sub' : '')));
+    row.setAttribute('data-copy', rec.itemId);
+    row.appendChild(el('span', null, label)).title = rec.name || label;
+    var s = recState(rec), live = st.job && st.job.itemId === rec.itemId;
+    row.appendChild(el('small', null, live ? 'downloading' : s === 'done' ? fmtBytes(rec.bytes) + watchedNote(rec) : s === 'stale' ? 'outdated' :
+      'stopped at ' + fmtBytes(rec.bytes)));
+    if (s === 'done' && !live) {
+      var w = row.appendChild(el('button', 'wp-lc-b wp-lc-sm', rec.watched ? 'Unmark' : 'Mark watched'));
+      w.setAttribute('data-lc', rec.watched ? 'unwatched' : 'watched'); w.setAttribute('data-id', rec.itemId);
+      w.title = rec.watched ? 'Not watched after all: keep this copy' : 'Watched: this copy then goes like one played to the end (only here, not in Jellyfin)';
+    }
+    var d = row.appendChild(el('button', 'wp-lc-b wp-lc-sm', 'Delete')); d.setAttribute('data-lc', 'delete'); d.setAttribute('data-id', rec.itemId);
+  }
+  // a season or a series, with one Delete for all of it (a second click within CONFIRM_MS does it)
+  function groupRow(list, label, note, ids, key, seriesId, sub) {
+    var row = list.appendChild(el('div', 'wp-lc-row wp-lc-grp' + (sub ? ' wp-lc-sub' : '')));
+    row.setAttribute('data-group', key);
+    row.appendChild(el('span', null, label));
+    row.appendChild(el('small', null, note));
+    var sure = confirmDel.key === key && Date.now() < confirmDel.until;
+    var d = row.appendChild(el('button', 'wp-lc-b wp-lc-sm' + (sure ? ' wp-lc-danger' : ''),
+      sure ? 'Delete ' + ids.length + ' cop' + (ids.length === 1 ? 'y' : 'ies') + '?' : sub ? 'Delete season' : 'Delete all'));
+    d.setAttribute('data-lc', 'delgroup'); d.setAttribute('data-key', key); d.setAttribute('data-ids', ids.join(','));
+    if (seriesId) d.setAttribute('data-series', seriesId);
+  }
+  // what happens to a watched copy, and when
+  function watchedNote(rec) {
+    if (!rec.watched) return '';
+    var wait = copyMeta(rec).kind === 'episode' ? (cleanOn() ? graceMs() : 0) : movieMs();
+    if (!wait || onScreen(rec.itemId, Date.now())) return ' · watched';
+    var left = Math.max(0, wait - (Date.now() - (rec.seen || rec.watched))) / 1000;
+    return ' · watched, deleted in ' + (left >= 2 * 86400 ? Math.round(left / 86400) + ' days' : left >= 5400 ? Math.round(left / 3600) + ' h' : Math.max(1, Math.round(left / 60)) + ' min');
+  }
+  function check(box, name, on, label, note, disabled) {
+    var l = box.appendChild(el('label', 'wp-lc-opt'));
+    var i = l.appendChild(el('input')); i.type = 'checkbox'; i.name = name; i.checked = !!on; i.disabled = !!disabled;
+    i.setAttribute('data-focus', name);
+    var t = l.appendChild(el('div'));
+    t.appendChild(el('div', null, label));
+    if (note) t.appendChild(el('div', 'wp-lc-note', note));
+    return t;
+  }
+  function pick(parent, name, value, opts) {
+    var s = parent.appendChild(el('select', 'wp-lc-sel'));
+    s.name = name; s.setAttribute('data-focus', name);
+    if (!opts.some(function (o) { return o[0] === value; })) opts = opts.concat([[value, value]]);
+    opts.forEach(function (o) { var x = s.appendChild(el('option', null, o[1])); x.value = o[0]; if (o[0] === value) x.selected = true; });
+    return s;
   }
   function radio(box, name, value, on, label, note, disabled) {
     var l = box.appendChild(el('label', 'wp-lc-opt'));
@@ -1516,6 +1848,8 @@
       window.addEventListener('hashchange', renderButton);
       setInterval(renderButton, 800);              // jellyfin-web renders the details page late
       setInterval(watchTick, WATCH_TICK_MS);
+      setInterval(idleTick, Math.min(IDLE_EVERY_MS, idleAfter()));
+      try { chan = new BroadcastChannel('wp-local-copy'); chan.onmessage = function (e) { heard(e.data); }; } catch (e) {}
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

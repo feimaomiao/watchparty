@@ -1,7 +1,7 @@
 #!/bin/bash
 # A throwaway Jellyfin for rejoin.js: the stock jellyfin/jellyfin image (the version production
 # runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies (plus a
-# three-episode show for localcopy.js), and two test
+# five-episode show for localcopy.js), and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
 # Run it ON the docker host as a file (scp it to server, then ssh user@server bash wp-sptest.sh;
 # NOT `bash -s < file`: docker run would eat the rest of the script from stdin), then tunnel
@@ -55,11 +55,11 @@ if [ ! -s "$f" ]; then
     -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
     -metadata:s:s:0 language=eng -disposition:a:0 default "/media/WP Test C (2003).mkv" </dev/null
 fi
-# localcopy.js scenario 8 (the next episode downloads by itself): a show of three 2-minute
+# localcopy.js scenarios 8-9 (episodes downloading ahead by themselves): a show of five 2-minute
 # episodes in C's exact shape, so each copy is a conversion (AC3 alone was NOT enough: Chrome
 # direct-played those as originals, 2026-10-16); its own library at /tv
 mkdir -p "$DIR/tv/WP Show/Season 01"
-for n in 1 2 3; do
+for n in 1 2 3 4 5; do
   f="$DIR/tv/WP Show/Season 01/WP Show - S01E0$n.mkv"
   [ -s "$f" ] && continue
   docker run --rm --platform "$PLATFORM" -v "$DIR/tv:/tv" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
@@ -107,11 +107,13 @@ j "$URL/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
          "TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
+# a library made by an earlier run doesn't see files added since without a scan
+j -X POST "$URL/Library/Refresh" >/dev/null
 n=0; e=0
 for i in $(seq 1 120); do
   n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
   e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  [ "$n" -ge 3 ] && [ "$e" -ge 3 ] && break
+  [ "$n" -ge 3 ] && [ "$e" -ge 5 ] && break
   sleep 1
 done
 echo "wp-sptest up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"

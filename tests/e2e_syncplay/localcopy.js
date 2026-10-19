@@ -30,7 +30,11 @@
 //      before it's done, so B streams E03 and the automatic download stops; E02, watched past the
 //      line (the test sets it to 50%), survives a reload just after, is still there just after the
 //      group moves on and is deleted once the grace period (test: 25 s) is over; E01 (left 20 s in)
-//      is kept -- and so is movie C (4), watched past the line too
+//      is kept -- and so is movie C (4), watched past the line too (marked; movies are kept by default)
+//   9. two ahead: E01 from its copy brings E03 (not E02, watched and deleted; not E04); idle with the
+//      player closed: Next Up drives it (E04, not E05); the copies list grouped by series; Mark
+//      watched on an episode (gone after the grace period); movies set to go after watched (A
+//      goes; B, unmarked, stays); Delete all for the series, with a second click
 //   and the server's ntfy notices (a stub ntfy server) report the milestones above
 // Manual, not in run-tests.sh (needs the throwaway server and ~6 min).
 // Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
@@ -186,7 +190,8 @@ async function throttle(p, bytesPerSec) {
     const A = await openPage(browser, authA, devA, 'A'), B = await openPage(browser, authB, devB, 'B', true);
     await B.waitForFunction(() => window.__wpLocalCopy && window.__wpLocalCopy.enabled(), null, { timeout: 15000 });
     ck('party copies are on in B (config.json partyCopies)', true);
-    await B.evaluate(() => { localStorage.setItem('wp_lc_watched_pct', '0.5'); localStorage.setItem('wp_lc_grace_ms', '25000'); });   // test-sized
+    await B.evaluate(() => { localStorage.setItem('wp_lc_watched_pct', '0.5'); localStorage.setItem('wp_lc_grace_ms', '25000');   // test-sized
+      localStorage.setItem('wp_lc_idle_ms', '3000'); localStorage.setItem('wp_lc_idle', 'off'); });   // (idle downloads: step 9 only)
 
     // ---- 1. download C (a conversion) through the UI; a playback stop on B's device mid-way ----
     await openManagerFor(B, iC.Id);
@@ -435,7 +440,7 @@ async function throttle(p, bytesPerSec) {
     ck('4 next item: both on A in sync, B on its copy', !!n1 && n1.pm.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n1, media: B.media.slice(0, 2) });
     await sleep(4000);
     const keptC = await copyOf(B, iC.Id);
-    ck('4 movies are kept: C, played past the watched line, is still saved and not marked', !!keptC && keptC.complete && !keptC.watched, keptC);
+    ck('4 movies are kept by default: C, played past the watched line, is marked watched and still saved', !!keptC && keptC.complete && keptC.watched, keptC);
 
     // ---- 5. B reloads mid-party ----
     await B.reload();
@@ -490,8 +495,8 @@ async function throttle(p, bytesPerSec) {
     // ---- 8. the next episode downloads by itself while B watches one from its copy ----
     const eps = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber',
       { headers: { 'X-Emby-Token': authA.token } })).json()).Items;
-    ck('8 the throwaway has the three-episode show', eps.length === 3, eps.map(e => e.Name));
-    const [e1, e2, e3] = eps;
+    ck('8 the throwaway has the five-episode show', eps.length === 5, eps.map(e => e.Name));
+    const [e1, e2, e3, e4, e5] = eps;
     const playingItem = () => A.evaluate(() => { const q = window.__spFrames.filter(m => m.MessageType === 'SyncPlayGroupUpdate' && m.Data.Type === 'PlayQueue').pop().Data.Data;
       return q.Playlist[q.PlayingItemIndex].PlaylistItemId; });
     await B.evaluate(() => window.__wpLocalCopy.open());
@@ -561,6 +566,71 @@ async function throttle(p, bytesPerSec) {
     ck('8 once off screen for the grace period, E02\'s watched copy is deleted, from storage too', !!del && !e2OnDisk, { del, e2OnDisk });
     const keptE1 = await copyOf(B, e1.Id);
     ck('8 E01, left about 20 s in, is kept', !!keptE1 && keptE1.complete && !keptE1.watched, keptE1);
+
+    // ---- 9. more than one ahead, ahead while idle, and managing copies without watching them ----
+    // 9a. two ahead while watching: E01 from its copy brings E03 -- E02, watched and deleted here,
+    //     isn't fetched again -- and not E04 (three on)
+    await B.evaluate(() => ApiClient.leaveSyncPlayGroup());
+    await waitFor('B out of the group', () => B.evaluate(() => !window.__WATCHPARTY_TEST__.state.spGroup || null), 15000);
+    await B.evaluate(() => localStorage.setItem('wp_lc_ahead', '2'));
+    await B.evaluate(id => { location.hash = '#/details?id=' + id; }, e1.Id);
+    await B.waitForSelector('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay', { timeout: 30000 });
+    await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
+    const solo9 = await waitFor('B plays E01 from its copy', async () => { const m = await movie(B); return m && m.t > 1 && /^blob:/.test(m.src) ? m : null; }, 40000);
+    const d3 = await waitFor('E03 saved by itself', () => copyOf(B, e3.Id).then(r => r && r.complete ? r : null), 120000);
+    await sleep(5000);
+    const after9a = { job: (await lcState(B)).job, e2: await copyOf(B, e2.Id), e4: await copyOf(B, e4.Id) };
+    ck('9 two ahead: E01 from its copy brings E03; E02 (watched and deleted here) isn\'t fetched again, nor E04 (three on)',
+      !!solo9 && !!d3 && !after9a.job && !after9a.e2 && !after9a.e4, Object.assign({ d3 }, after9a));
+    // 9b. ahead while idle: the player closed, Jellyfin's Next Up drives it -- E01-E02 played there,
+    //     so Next Up is E03 (saved) and E04 downloads by itself; E05 (three on) doesn't
+    const sess9 = (await (await fetch(JF + '/Sessions', { headers: { 'X-Emby-Token': authA.token } })).json()).find(s => s.DeviceId === devB);
+    if (sess9) await fetch(JF + '/Sessions/' + sess9.Id + '/Playing/Stop', { method: 'POST', headers: { 'X-Emby-Token': authA.token } });
+    await B.evaluate(() => { location.hash = '#/home.html'; });
+    const closed = await waitFor('B\'s player closed', () => B.evaluate(() =>
+      !Array.prototype.some.call(document.querySelectorAll('video'), v => (v.currentSrc || v.src) && !v.closest('.wp-panel, .wp-float')) || null), 30000);
+    // (set both ways: Jellyfin marks a 2-minute episode played whenever it stops, and keeps that across runs)
+    for (const e of [e1, e2, e3, e4, e5]) await fetch(JF + '/Users/' + authB.userId + '/PlayedItems/' + e.Id,
+      { method: [e1, e2].includes(e) ? 'POST' : 'DELETE', headers: { 'X-Emby-Token': authB.token } });
+    await B.evaluate(() => localStorage.setItem('wp_lc_idle', 'on'));
+    const d4 = await waitFor('E04 saved while idle', () => copyOf(B, e4.Id).then(r => r && r.complete ? r : null), 120000);
+    await sleep(8000);
+    ck('9 idle, no video on: from Next Up (E03, saved) two ahead -- E04 downloads by itself, E05 doesn\'t',
+      !!closed && !!d4 && !(await copyOf(B, e5.Id)) && !(await lcState(B)).job, { closed, d4 });
+    // 9c. the copies list: movies, then the series with its episodes in order
+    await B.evaluate(() => window.__wpLocalCopy.open());
+    const listed = await waitFor('the series in the list', () => B.evaluate(() => {
+      const d = document.querySelector('[data-wp-lc="manager"]'), g = d && d.querySelector('[data-group^="series:"]');
+      return g ? { group: g.innerText, rows: Array.from(d.querySelectorAll('[data-copy]')).map(r => r.querySelector('span').textContent) } : null; }), 10000);
+    ck('9 the copies list: the movies, then the series (3 episodes) with its episodes in order',
+      !!listed && /WP Show/.test(listed.group) && /3 episodes/.test(listed.group) && listed.rows.length === 5 &&
+      /WP Test A/.test(listed.rows[0]) && /WP Test B/.test(listed.rows[1]) && /^S01E01/.test(listed.rows[2]) && /^S01E03/.test(listed.rows[3]) && /^S01E04/.test(listed.rows[4]), listed);
+    // Mark watched, by hand: the episode then goes after the grace period (25 s here)
+    const row = id => '[data-wp-lc="manager"] [data-copy="' + id + '"]';
+    await B.click(row(e1.Id) + ' [data-lc="watched"]');
+    const note1 = await waitFor('E01 marked', () => B.evaluate(s => { const r = document.querySelector(s + ' small'); return r && /watched, deleted in \d+ min/.test(r.textContent) ? r.textContent : null; }, row(e1.Id)), 5000);
+    const gone1 = await waitFor('E01 deleted', () => copyOf(B, e1.Id).then(r => r ? null : true), 60000, 1000);
+    ck('9 Mark watched on an episode: the list says when it goes, and it goes after the grace period', !!note1 && !!gone1, note1);
+    // movies: deleted a set time after watched (a day; 8 s here); Unmark keeps one
+    await B.selectOption('[data-wp-lc="manager"] select[name="wp-lc-movies"]', '1');
+    await B.evaluate(() => localStorage.setItem('wp_lc_movie_ms', '8000'));
+    await B.click(row(iA.Id) + ' [data-lc="watched"]');
+    await B.click(row(iB.Id) + ' [data-lc="watched"]');
+    await B.click(row(iB.Id) + ' [data-lc="unwatched"]');
+    const goneA = await waitFor('movie A deleted', () => copyOf(B, iA.Id).then(r => r ? null : true), 30000, 1000);
+    await sleep(3000);
+    const keptB = await copyOf(B, iB.Id);
+    ck('9 movies set to go a day after watched (8 s here): A, marked, goes; B, marked then unmarked, stays', !!goneA && !!keptB && keptB.complete && !keptB.watched, keptB);
+    // Delete all, for the series: a second click confirms; every episode copy goes, and the series isn't followed any more
+    const delAll = '[data-wp-lc="manager"] [data-group^="series:"] [data-lc="delgroup"]';
+    await B.click(delAll);
+    const asked = await B.evaluate(s => document.querySelector(s).textContent, delAll);
+    await B.click(delAll);
+    const allGone = await waitFor('the series\' copies deleted', () => Promise.all([e3, e4].map(e => copyOf(B, e.Id))).then(r => r.every(x => !x) ? true : null), 15000);
+    const followed9 = await B.evaluate(sid => { const f = (window.__WP_LC_TEST__.st.idx.follow || {})[sid]; return !!f && !f.off; }, e1.SeriesId);
+    ck('9 Delete all for the series: asks once more, then every episode copy goes and the series is no longer followed',
+      /Delete 2 copies\?/.test(asked) && !!allGone && !followed9, { asked, followed9 });
+    await closeManager(B);
 
     // ---- the server's ntfy notices for all of the above ----
     await sleep(1000);

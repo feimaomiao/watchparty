@@ -280,18 +280,30 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   parts, so closing the tab mid-download loses at most one part.
 - **Whether they're used** (per browser): *Play my copy* (default) or *Stream from the server
   anyway*. A copy whose library file has since changed is marked outdated and not used.
-- **The next episode downloads by itself** (per browser, on by default; *Next episode* in the
-  dialog). About 15 s into an episode played from a copy, the same tab starts downloading the
-  series' next episode, if it isn't saved already: one ahead, so playing that one from its copy
-  fetches the one after. It waits while the server's conversion slot is someone else's or another
-  download runs, rechecking every minute. If the tab starts streaming anything, an automatic
-  download stops, so the viewer's bandwidth goes to the stream. It never asks for folder access.
-- **Watched episodes are deleted** (per browser, on by default; *After an episode* in the dialog).
-  An episode played from its copy past 90% (Jellyfin's own *played* line, `MaxResumePct`) is
-  marked watched, and deleted once no player has shown it for 10 minutes (going back to it
-  within that plays the copy and restarts the wait). The mark and when it was last on screen are
+- **Episodes download ahead by themselves** (per browser; *Next episodes* in the dialog: keep
+  none, 1 (default), 2, 3 or 5 ahead). About 15 s into an episode played from a copy, the same tab
+  downloads the ones after it that aren't saved yet, one at a time. **Also while idle** (on by
+  default): with Jellyfin open and no video playing for a minute, the tab does the same for each
+  series you've watched from copies in the last 30 days, starting at Jellyfin's *Next Up* episode.
+  Only one tab downloads ahead at a time (a browser lock). It waits while the server's conversion
+  slot is someone else's or another download runs, rechecking every minute. If any tab starts
+  streaming, an automatic download stops, so the viewer's bandwidth goes to the stream. It never
+  asks for folder access, and never fetches again an episode whose copy was deleted here (watched
+  or by hand).
+- **Watched copies are deleted** (per browser; *After I watch* in the dialog). An episode played
+  from its copy past 90% (Jellyfin's own *played* line, `MaxResumePct`) is marked watched and
+  deleted once no player has shown it for 10 minutes (on by default; going back to it within that
+  plays the copy and restarts the wait). A movie is marked too, and kept by default, or deleted a
+  day, a week or a month after it was last on screen. The mark and when it was last on screen are
   saved with the copy, so a tab closed at the end of the night deletes it at its next start, and a
-  reload mid-episode keeps it. Movies are always kept. Going back later just streams it.
+  reload mid-episode keeps it. Going back later just streams it.
+- **Your copies** (in the dialog): movies, then each series with its seasons and episodes in
+  order, with sizes. *Mark watched* on a copy (only here, not in Jellyfin's *played*) sends it the
+  way of a watched one (the row says when it goes); *Unmark* keeps it. *Delete season* and *Delete
+  all* (a second click confirms) delete a whole season or series, which also stops downloading it
+  ahead.
+- **Several tabs** share one list of copies: a save merges with the file instead of overwriting it
+  (what this tab changed wins, what other tabs added or deleted stays), and tells the other tabs.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
   *Party copies* row (status + *Manage…*).
 - **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its
@@ -462,7 +474,10 @@ More manual checks, for what no harness can fake:
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
   taken meanwhile; a *Smaller* copy re-encoded to a test-sized cap), then plays the party from its copies while the
   other streams: Direct playing on the server, no video fetched, pause/seek both ways, subtitles,
-  jellyfin-web's subtitle offset past its own 30 s, next item, a reload, *stream anyway*, delete, and a picked folder.
+  jellyfin-web's subtitle offset past its own 30 s, next item, a reload, *stream anyway*, delete, a picked folder,
+  episodes downloading ahead (while watching, two ahead, and while idle from *Next Up*), and the
+  copies list (grouped by series, *Mark watched*, movies going after a set time, *Delete all*).
+  About 7 minutes.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.

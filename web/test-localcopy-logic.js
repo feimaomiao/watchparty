@@ -249,6 +249,76 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('nextEpisodeOf: the series\' last episode has none', h.nextEpisodeOf([ep(E5)], E5), null);
   eq('nextEpisodeOf: an answer without the current episode', h.nextEpisodeOf([ep(E6)], E5), null);
   eq('nextEpisodeOf: Jellyfin\'s ids may come in upper case', h.nextEpisodeOf([ep(E5.toUpperCase()), ep(E6)], E5).Id, E6);
+  const E7 = '47a5575caaaaaaaaaaaaaaaaaaaaaaaa', ids = l => l.map(e => e.Id);
+  eq('nextEpisodesOf: the next two', ids(h.nextEpisodesOf(items, E5, 2)), [E6, E7]);
+  eq('nextEpisodesOf: fewer when the series ends', ids(h.nextEpisodesOf(items, E5, 5)), [E6, E7]);
+  eq('nextEpisodesOf: inclusive starts at the episode itself (Next Up)', ids(h.nextEpisodesOf(items, E5, 2, true)), [E5, E6]);
+  eq('nextEpisodesOf: skips missing episodes on the way',
+     ids(h.nextEpisodesOf([ep(E5), ep('v', { LocationType: 'Virtual' }), ep(E6), ep('n', { MediaSources: [] }), ep(E7)], E5, 2)), [E6, E7]);
+}
+
+// ---- copyMeta / groupCopies: what a copy is, and the copies list ----
+{
+  const ep = (id, series, s, e, title, bytes, extra) => Object.assign({ itemId: id, name: series + ' — ' + title, type: 'Episode', seriesId: 'sid-' + series,
+    series, season: s, episode: e, title, bytes, dir: series + ' - S0' + s + 'E0' + e + ' - ' + title + ' [' + id.slice(0, 8) + ']' }, extra);
+  const mv = (id, name, bytes) => ({ itemId: id, name, type: 'Movie', bytes, dir: name + ' [' + id.slice(0, 8) + ']' });
+  // copies saved before records carried a type: only the folder says what they are
+  const oldEp = { itemId: 'aaaa1111', name: 'Show: The Return — Pilot', bytes: 5, dir: 'Show The Return - S01E01 - Pilot [aaaa1111]' };
+  const oldMovie = { itemId: 'bbbb2222', name: 'Heat', bytes: 9, dir: 'Heat (1995) [bbbb2222]' };
+  eq('copyMeta: an episode record', h.copyMeta(ep('c1', 'X', 1, 2, 'Two', 1)), { kind: 'episode', seriesId: 'sid-X', series: 'X', season: 1, episode: 2, title: 'Two' });
+  eq('copyMeta: an old record, from its folder', h.copyMeta(oldEp), { kind: 'episode', seriesId: null, series: 'Show The Return', season: 1, episode: 1, title: 'Pilot' });
+  eq('copyMeta: an old movie stays a movie', h.copyMeta(oldMovie).kind, 'movie');
+  eq('copyMeta: a movie named like an episode folder is still a movie when its record says so',
+     h.copyMeta(Object.assign(mv('m9', 'X', 1), { dir: 'X - S01E01 - Y [m9aaaaaa]' })).kind, 'movie');
+  eq('copyMeta: a non-episode type is a movie (never swept as an episode)', h.copyMeta({ type: 'Video', name: 'Home', dir: 'A - S01E01 - B [abcdef12]' }).kind, 'movie');
+  const g = h.groupCopies([ep('c3', 'Show: The Return', 2, 1, 'Again', 30), mv('m1', 'Zodiac', 100), ep('c2', 'Show: The Return', 1, 3, 'Three', 20),
+                          oldEp, oldMovie, ep('d1', 'Andor', 1, 1, 'Kassa', 7)]);
+  eq('groupCopies: movies by name', g.movies.map(r => r.name), ['Heat', 'Zodiac']);
+  eq('groupCopies: series by name, an old record joins its series by the folder-safe name', g.series.map(s => [s.name, s.count, s.bytes]),
+     [['Andor', 1, 7], ['Show: The Return', 3, 55]]);
+  eq('groupCopies: seasons in order, episodes in order', g.series[1].seasons.map(s => [s.season, s.bytes, s.rows.map(r => r.episode)]),
+     [[1, 25, [1, 3]], [2, 30, [1]]]);
+}
+
+// ---- dueForDrop: when a watched copy goes ----
+{
+  const now = 1e12, epi = { type: 'Episode', watched: now - 3e6, seen: now - 7e5 }, mov = { type: 'Movie', watched: now - 9e7, seen: now - 9e7 };
+  const o = { clean: true, graceMs: 6e5, movieMs: 0 };
+  eq('dueForDrop: an episode off screen past the grace', h.dueForDrop(epi, now, o), true);
+  eq('dueForDrop: not within the grace', h.dueForDrop(Object.assign({}, epi, { seen: now - 1e5 }), now, o), false);
+  eq('dueForDrop: episodes kept with clean off', h.dueForDrop(epi, now, Object.assign({}, o, { clean: false })), false);
+  eq('dueForDrop: movies kept by default (movieMs 0), however long ago', h.dueForDrop(mov, now, o), false);
+  eq('dueForDrop: a movie past its days', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 864e5 })), true);
+  eq('dueForDrop: a movie within them', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 7 * 864e5 })), false);
+  eq('dueForDrop: the grace never applies to a movie', h.dueForDrop(Object.assign({}, mov, { seen: now - 7e5 }), now, Object.assign({}, o, { movieMs: 864e5 })), false);
+  eq('dueForDrop: nothing unwatched goes', h.dueForDrop({ type: 'Episode' }, now, o), false);
+}
+
+// ---- mergeIndex: two tabs, one index file ----
+{
+  const J = JSON.stringify, rec = (id, extra) => Object.assign({ itemId: id, bytes: 1 }, extra);
+  const a = rec('a'), b = rec('b'), c = rec('c');
+  const base = { a: J(a), b: J(b), c: J(c) };
+  // this tab: changed a, deleted b, added n; the file: another tab added x, deleted c, changed b
+  const mem = { copies: { a: Object.assign({}, a, { watched: 5 }), c: rec('c'), n: rec('n') }, done: { e1: 10 }, follow: { s1: { name: 'S', at: 3 } } };
+  const disk = { copies: { a: rec('a', { bytes: 9 }), b: rec('b', { seen: 2 }), x: rec('x') }, done: { e1: 4, e2: 8 }, follow: { s1: { name: 'S', at: 7 }, s2: { name: 'T', at: 1 } } };
+  const m = h.mergeIndex(disk, mem, base);
+  eq('mergeIndex: this tab\'s change wins; its deletion stays deleted; its addition kept', [m.copies.a.watched, 'b' in m.copies, !!m.copies.n], [5, false, true]);
+  eq('mergeIndex: another tab\'s addition kept, its deletion of a copy unchanged here applied', [!!m.copies.x, 'c' in m.copies], [true, false]);
+  eq('mergeIndex: done and follow keep the latest of both', [m.done, m.follow], [{ e1: 10, e2: 8 }, { s1: { name: 'S', at: 7 }, s2: { name: 'T', at: 1 } }]);
+  eq('mergeIndex: what this tab changed keeps its old base (still its own next time)', [m.base.a, m.base.n, m.base.x], [J(a), undefined, J(rec('x'))]);
+  const same = { copies: { a: rec('a') } }, keep = h.mergeIndex({ copies: { a: rec('a') } }, same, { a: J(a) });
+  ok('mergeIndex: an unchanged copy the file agrees on keeps this tab\'s object (references to it stay good)', keep.copies.a === same.copies.a);
+  const theirs = h.mergeIndex({ copies: { a: rec('a', { seen: 99 }) } }, { copies: { a: rec('a') } }, { a: J(a) });
+  eq('mergeIndex: unchanged here, changed there → the file\'s', theirs.copies.a.seen, 99);
+  eq('mergeIndex: an empty file loses nothing this tab has', Object.keys(h.mergeIndex(null, { copies: { n: rec('n') } }, {}).copies), ['n']);
+  // an entry is never removed, only overtaken: an unfollow here, a tombstone cleared here
+  const un = h.mergeIndex({ copies: {}, follow: { s1: { name: 'S', at: 5 } }, done: { e1: 4 } },
+                          { copies: {}, follow: { s1: { name: 'S', at: 9, off: true } }, done: { e1: -8 } }, {});
+  eq('mergeIndex: an unfollow made here survives a save over a file that still follows the series', un.follow.s1, { name: 'S', at: 9, off: true });
+  eq('mergeIndex: a tombstone cleared here (a newer -when) beats the file\'s older one', un.done.e1, -8);
+  eq('mergeIndex: ...and a newer tombstone there beats an older clearing here',
+     h.mergeIndex({ copies: {}, done: { e1: 12 } }, { copies: {}, done: { e1: -8 } }, {}).done.e1, 12);
 }
 
 // ---- audio tracks: production Show A S1E4 (2026-10-16) -- an EXTERNAL subtitle takes Index 0 ----
