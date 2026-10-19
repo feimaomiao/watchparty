@@ -457,7 +457,8 @@
   function buttonLook(state, pct) {
     var not = ' Kept in this browser (or your copies folder), not in Downloads — that is Jellyfin\'s ⋯ → Download.';
     if (state === 'downloading') return { icon: 'downloading', label: 'Party copy' + (pct != null ? ' ' + pct + '%' : ' …'),
-      title: 'Party copy: downloading — click to see progress or stop it.' };
+      // the % in the tooltip too: a theme's narrow row can leave the button icon only (fitButton)
+      title: 'Party copy: downloading' + (pct != null ? ' (' + pct + '%)' : '') + ' — click to see progress or stop it.' };
     if (state === 'done') return { icon: 'offline_pin', label: 'Party copy ✓',
       title: 'Party copy saved: playing this, alone or in a watch party, uses your copy — nothing streams.' + not };
     if (state === 'partial') return { icon: 'download_for_offline', label: 'Party copy · stopped',
@@ -472,6 +473,28 @@
     var nm = realLang(lang) ? trackName({ lang: lang }) : '';
     return { icon: 'download_for_offline', label: 'Party copies' + (nm ? ' · ' + nm : ''),
       title: 'Party copies of this show: ' + (nm ? 'episodes come with the ' + nm + ' sound' : 'episodes come with the sound the server picks') + ' — click to change it.' };
+  }
+  // Some themes make the details buttons a fixed-width bar (Finimalism: ~17em under the poster), and
+  // a labelled button there pushes jellyfin-web's own buttons past its edge. True when a shown
+  // button ends past the row's right edge (a row that wraps instead never overflows).
+  function rowOverflows(row) {
+    var right = row.getBoundingClientRect().right;
+    for (var i = 0; i < row.children.length; i++) {
+      var r = row.children[i].getBoundingClientRect();
+      if (r.width > 0 && r.right > right + 1) return true;
+    }
+    return false;
+  }
+  // Show just the icon (the title still says it all) when the label would overflow the row.
+  // Measured again only when the label or the row changes: jellyfin-web unhides its buttons late.
+  function fitButton(row, b) {
+    var shown = 0;
+    for (var i = 0; i < row.children.length; i++) if (row.children[i].offsetWidth) shown++;
+    var key = b.querySelector('.wp-lc-lbl').textContent + '|' + row.clientWidth + '|' + shown;
+    if (b.getAttribute('data-fit') === key) return;
+    b.setAttribute('data-fit', key);
+    b.classList.remove('wp-lc-compact');
+    if (rowOverflows(row)) b.classList.add('wp-lc-compact');
   }
 
   // Someone else holds the server's one conversion slot (watchparty /copies/slot).
@@ -488,7 +511,8 @@
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
                   copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
-                  showLangs: showLangs, showTrack: showTrack, showLook: showLook, PartSink: PartSink, PART: PART };
+                  showLangs: showLangs, showTrack: showTrack, showLook: showLook, rowOverflows: rowOverflows, fitButton: fitButton,
+                  PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -1542,7 +1566,9 @@
       // jellyfin-web stacks a detail button's content in a column: ours is one line
       '.wp-lc-btn .detailButton-content{display:flex;flex-direction:row;align-items:center;gap:.4em;height:auto}' +
       '.wp-lc-btn .wp-lc-lbl{font-size:.85em;font-weight:500;white-space:nowrap}' +
-      '.wp-lc-btn.wp-lc-done{border-color:rgba(95,211,141,.6)}.wp-lc-btn.wp-lc-done .detailButton-icon{color:#5fd38d}';
+      '.wp-lc-btn.wp-lc-done{border-color:rgba(95,211,141,.6)}.wp-lc-btn.wp-lc-done .detailButton-icon{color:#5fd38d}' +
+      // icon only, like its neighbours, where the label won't fit (fitButton)
+      '.wp-lc-btn.detailButton.wp-lc-compact{border-color:transparent}.wp-lc-btn.wp-lc-compact .wp-lc-lbl{display:none}';
     document.head.appendChild(s);
   }
   var toastT = null;
@@ -1919,6 +1945,7 @@
     b.title = look.title;
     b.setAttribute('aria-label', look.label);
     b.classList.toggle('wp-lc-done', look.icon === 'offline_pin');
+    fitButton(row, b);
   }
 
   // for the dock's settings panel (chat-overlay.js)

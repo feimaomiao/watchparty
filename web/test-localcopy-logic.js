@@ -226,6 +226,8 @@ eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
   eq('buttonLook: icons per state', looks.map(l => l.icon), ['download_for_offline', 'downloading', 'downloading', 'download_for_offline', 'offline_pin', 'sync_problem']);
   eq('buttonLook: labels per state', looks.map(l => l.label), ['Party copy', 'Party copy 42%', 'Party copy …', 'Party copy · stopped', 'Party copy ✓', 'Party copy · outdated']);
   ok('buttonLook: never Jellyfin\'s download icons', looks.every(l => ['file_download', 'get_app', 'download', 'download_done'].indexOf(l.icon) === -1));
+  eq('buttonLook: the downloading tooltip carries the % (the label may be hidden)', [looks[1].title, looks[2].title],
+     ['Party copy: downloading (42%) — click to see progress or stop it.', 'Party copy: downloading — click to see progress or stop it.']);
   ok('buttonLook: the tooltip says where the copy is NOT', /not in Downloads/.test(h.buttonLook('none').title) && /not in Downloads/.test(h.buttonLook('done').title));
 }
 eq('parts are 256 MiB', h.PART, 268435456);
@@ -381,6 +383,36 @@ function fakeDir() {
       });
     } });
   } };
+}
+
+// ---- the details-page button: icon only when its label overflows a fixed-width row ----
+{
+  // fake elements: [left, width] boxes; widths measured as Finimalism renders them (273 px row)
+  const box = (left, width) => ({ getBoundingClientRect: () => ({ left, width, right: left + width }), offsetWidth: width });
+  const row = (kids, w) => Object.assign(box(63, w || 273), { clientWidth: w || 273, children: kids.map(k => box(k[0], k[1])) });
+  ok('rowOverflows: the theme\'s own buttons fit', !h.rowOverflows(row([[63, 93], [191, 25], [251, 25], [311, 25]])));
+  ok('rowOverflows: a hidden button (0 wide) never counts', !h.rowOverflows(row([[63, 93], [0, 0], [900, 0], [311, 25]])));
+  ok('rowOverflows: the series label pushes ⋯ past the edge', h.rowOverflows(row([[63, 93], [156, 25], [182, 178], [360, 25], [385, 25], [411, 25]])));
+  ok('rowOverflows: subpixel rounding is not overflow', !h.rowOverflows(row([[63, 93], [311.5, 25.4]])));
+
+  // fitButton: the label drives the row's layout, so this fake row overflows only while it shows
+  const lbl = { textContent: 'Party copies · Japanese' };
+  const cls = new Set(), attrs = {};
+  let measured = 0;
+  const b = { querySelector: () => lbl, classList: { add: c => cls.add(c), remove: c => cls.delete(c) },
+              getAttribute: k => (k in attrs ? attrs[k] : null), setAttribute: (k, v) => { attrs[k] = v; }, offsetWidth: 178 };
+  const r = { clientWidth: 273, children: [b], getBoundingClientRect: () => { measured++; return { right: 336 }; } };
+  b.getBoundingClientRect = () => { const w = cls.has('wp-lc-compact') ? 25 : lbl.textContent.length * 8; return { left: 182, width: w, right: 182 + w }; };
+  h.fitButton(r, b);
+  ok('fitButton: a label that overflows → icon only', cls.has('wp-lc-compact'));
+  h.fitButton(r, b);
+  eq('fitButton: unchanged label and row → not measured again', measured, 1);
+  lbl.textContent = 'Party copy';
+  h.fitButton(r, b);
+  ok('fitButton: a label that fits shows again', !cls.has('wp-lc-compact'));
+  r.clientWidth = 200; lbl.textContent = 'Party copies · Japanese';
+  h.fitButton(r, b);
+  ok('fitButton: re-measured after the row changes', cls.has('wp-lc-compact') && measured === 3);
 }
 (async () => {
   const dir = fakeDir(), rec = { parts: [], bytes: 0 }, commits = [];
