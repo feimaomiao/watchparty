@@ -270,10 +270,16 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   and grainy films look a little softer (VMAF on five films, 2026-10-18: 96–97 on most, 93–95 on
   grainy ones). A file under 1.33x the cap (most episodes) comes down as before. *Original quality*
   keeps the picture untouched. The dialog shows the size against the original's.
-- **Which sound** (per download, in the dialog): a movie or episode with several audio tracks gets
-  a *Sound* menu, the server's pick selected. The copy carries the one picked; a file that would
-  come down as is but plays another track by default is converted instead. The pick is remembered
-  per series (by language), so the next episode's automatic download follows it.
+- **Which sound** (per browser, one language per show): a series or season page has a *Party
+  copies* button naming the show's sound. Its dialog lists the languages the episodes have sound
+  in, with how many episodes have each, plus *The server's choice* (your audio language in
+  Jellyfin's settings, else each file's default track). An episode's or movie's own dialog has a
+  *Sound* menu too; for an episode it sets the whole show. Picking another track in Jellyfin's
+  player while a copy plays sets it as well. A copy carries the show's sound; a file that would
+  come down as is but plays another track by default is converted instead. An episode without
+  that language comes with the server's choice. Changing it applies from the next episode you
+  start, and the downloads ahead follow it; copies already saved with another sound play the
+  show's live (below).
 - **Where copies go** (per browser, in the Party copy dialog): this browser's private storage (no
   prompts; the dialog shows the free space), or a folder you pick (desktop Chrome/Edge; files you
   can see, the browser may ask for access again after a restart). Copies are stored as 256 MiB
@@ -321,7 +327,11 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   tracks inside a file anyway. Pick another track in Jellyfin's audio menu while a copy plays and
   the picture stays your copy. Its own sound goes off, and the picked track plays live from this
   server, held to the copy's clock: within about ±15 ms, with about half a second of quiet after
-  a seek.
+  a seek. That's a little longer where the browser is slow to start its sound (some take ~300 ms,
+  Bluetooth headphones too): the overlay learns how slow from each start and starts that much
+  earlier. The pick becomes the show's sound, so the next episodes play it too: live over a copy
+  saved with another track, the copy's own where it matches. That holds after a reload as well.
+  (A pick made while streaming doesn't count; Jellyfin's own settings decide that.)
   - **How it works:** ffmpeg reads the original through Jellyfin with the viewer's own sign-in, so
     *Allow media downloading* applies, and sends the one track as AAC stereo, about 160 kbit/s.
   - **Disk load:** in an mkv the sound is interleaved with the picture, so a live track reads the

@@ -340,6 +340,27 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   const ext = h.audioTracks({ MediaStreams: [{ Index: 0, Type: 'Audio', Language: 'eng', IsExternal: true }, { Index: 1, Type: 'Audio', Language: 'jpn' }] });
   eq('audioTracks: an external audio file has no place in the file', ext.map(t => t.pos), [-1, 0]);
   eq('pickAudio: never an external track', h.pickAudio(ext, 'eng'), null);
+  // the show's sound over a copy: the original's track in it, unless the copy already has it
+  const own = { index: 2, lang: 'eng' };
+  eq('showTrack: the show in Japanese over an English copy: the Japanese track, at its place in the file',
+     (t => [t.index, t.pos])(h.showTrack(tr, 'jpn', own)), [3, 1]);
+  eq('showTrack: the copy already has the show\'s sound', h.showTrack(tr, 'eng', own), null);
+  eq('showTrack: nothing set, or "undetermined"', [h.showTrack(tr, '', own), h.showTrack(tr, 'und', own)], [null, null]);
+  eq('showTrack: an episode without that language plays its copy\'s own', h.showTrack(tr, 'fre', own), null);
+  eq('showTrack: never an external file (it isn\'t in the original)', h.showTrack(ext, 'eng', { index: 1, lang: 'jpn' }), null);
+}
+// ---- showLangs: the languages a show's episodes have sound in ----
+{
+  const ep = (...langs) => ({ MediaStreams: [{ Index: 0, Type: 'Video' }].concat(langs.map((l, i) => ({ Index: i + 1, Type: 'Audio', Language: l }))) });
+  const eps = [ep('jpn', 'eng'), ep('jpn', 'eng'), ep('jpn'), ep('jpn', 'jpn'), ep('und'), ep(),
+               { LocationType: 'Virtual', MediaStreams: [] }, { Name: 'not scanned yet' },
+               { MediaStreams: [{ Index: 0, Type: 'Audio', Language: 'fre', IsExternal: true }, { Index: 1, Type: 'Audio', Language: 'jpn' }] }];
+  eq('showLangs: per language, how many episodes have it (once per episode), most first; und, empty, external, missing and unscanned skipped',
+     h.showLangs(eps), { total: 7, langs: [{ lang: 'jpn', n: 5 }, { lang: 'eng', n: 2 }] });
+  eq('showLangs: a tie goes by code', h.showLangs([ep('jpn'), ep('eng')]).langs.map(l => l.lang), ['eng', 'jpn']);
+  eq('showLangs: no episodes', h.showLangs(undefined), { total: 0, langs: [] });
+  eq('showLook: the series page button names the show\'s sound', [h.showLook('jpn').label, h.showLook('').label, h.showLook('und').label],
+     ['Party copies · Japanese', 'Party copies', 'Party copies']);
 }
 
 // ---- watchedEnough: Jellyfin's "played" line ----

@@ -152,6 +152,32 @@
     try { var n = t.lang && t.lang !== 'und' && new Intl.DisplayNames(['en'], { type: 'language' }).of(t.lang); if (n && n !== t.lang) return n; } catch (e) {}
     return String(t.title || '').split(' - ')[0] || t.lang;
   }
+  // a language a show's sound can be set to: a code, not "undetermined"
+  function realLang(l) { return !!l && l !== 'und'; }
+  // the languages a show's episodes have sound in, from Shows/{id}/Episodes?Fields=MediaStreams:
+  // {total: episodes with known streams, langs: [{lang, n}], most episodes first}
+  function showLangs(eps) {
+    var n = {}, total = 0;
+    (eps || []).forEach(function (e) {
+      if (e.LocationType === 'Virtual' || !e.MediaStreams) return;
+      total++;
+      var seen = {};
+      e.MediaStreams.forEach(function (s) {
+        if (s.Type !== 'Audio' || s.IsExternal || !realLang(s.Language) || seen[s.Language]) return;
+        seen[s.Language] = true;
+        n[s.Language] = (n[s.Language] || 0) + 1;
+      });
+    });
+    return { total: total, langs: Object.keys(n).map(function (l) { return { lang: l, n: n[l] }; })
+      .sort(function (a, b) { return b.n - a.n || (a.lang < b.lang ? -1 : 1); }) };
+  }
+  // the original's track a copy plays live for the show's language, or null: none set, the copy's
+  // own sound (own: rec.audio) already in it, or no track of the file in it
+  function showTrack(tracks, lang, own) {
+    if (!realLang(lang) || !own || own.lang === lang) return null;
+    var i = pickAudio(tracks, lang);
+    return i == null ? null : byIndex(tracks, i);
+  }
 
   // What to download, from the server's answer to a downloadProfile() PlaybackInfo.
   // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
@@ -441,6 +467,12 @@
     return { icon: 'download_for_offline', label: 'Party copy',
       title: 'Party copy: download this ahead and play your own copy in watch parties, in sync, with nothing streaming.' + not };
   }
+  // the series (and season) page's button: the show's sound
+  function showLook(lang) {
+    var nm = realLang(lang) ? trackName({ lang: lang }) : '';
+    return { icon: 'download_for_offline', label: 'Party copies' + (nm ? ' · ' + nm : ''),
+      title: 'Party copies of this show: ' + (nm ? 'episodes come with the ' + nm + ' sound' : 'episodes come with the sound the server picks') + ' — click to change it.' };
+  }
 
   // Someone else holds the server's one conversion slot (watchparty /copies/slot).
   function slotText(busy) {
@@ -456,7 +488,7 @@
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
                   copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
-                  PartSink: PartSink, PART: PART };
+                  showLangs: showLangs, showTrack: showTrack, showLook: showLook, PartSink: PartSink, PART: PART };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -507,9 +539,11 @@
     itemAsk: {},             // itemId → a lookup was started
     lastItem: null,          // the item jellyfin-web last asked PlaybackInfo for
     playing: null,           // itemId currently playing from a copy
+    served: null,            // { itemId, index } the sound track the last copy served was said to be on
     liveAudio: false,        // the server plays other tracks live beside a copy (config.json)
     live: null,              // the live track playing now (see liveArm)
     tickets: {},             // itemId -> { t, exp } for /copies/audio
+    shows: {},               // seriesId -> showLangs() of its episodes (the series page's Sound menu)
     watch: null,             // { id, url, max, dur, miss, episode } the copy on screen, how far it got
     slot: null,              // { at, v } the server's conversion slot as last seen (GET /copies/slot)
     note: ''                 // a one-off message for the manager
@@ -528,7 +562,7 @@
     if (!m) return nSend.apply(xhr, args);
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
-      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live); else streaming(body); go(); }, go);
+      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live, copy.menuPick); else streaming(body); go(); }, go);
   };
 
   function decide(xhr, itemId, body) {
@@ -547,31 +581,41 @@
     var rec = st.idx && st.idx.copies[itemId];
     if (!playCopies() || !rec || !rec.complete || rec.stale) return null;
     if (req && req.MediaSourceId && String(req.MediaSourceId).toLowerCase() !== String(rec.msId).toLowerCase()) return null;
-    // Live: only a pick made while this item already plays from its copy here (a remembered or
-    // account-preferred track on a first request plays the copy's own); a re-request on the live
-    // track (a rejoin) stays on it
-    var live = null;
-    if (st.liveAudio && rec.audio && was === itemId) {
-      if (want != null && want !== rec.audio.index) live = want;
-      else if (want == null && st.live && st.live.itemId === itemId) live = st.live.index;
+    // A pick in jellyfin-web's audio menu: a request naming another track than the one this
+    // playback is on, while its copy is on screen here. It becomes the show's sound (hookResponse),
+    // and goes live if it isn't the copy's own. (The other tracks requests name are jellyfin-web's:
+    // any stream change -- a subtitle burned in -- restates the current one; the details page's Play
+    // sends its Audio menu, the server's pick, and its next-track carries the last one over, but
+    // by then no video shows this copy.) A re-request on the live track (a rejoin) stays on it;
+    // anything else plays the show's sound, live when the copy has another.
+    var shown = was === itemId && st.urls[itemId] && videoOn(st.urls[itemId].url);
+    var on = st.served && st.served.itemId === itemId ? st.served.index : null;
+    var menuPick = rec.audio && shown && want != null && want !== on ? want : null, live = null;
+    if (st.liveAudio && rec.audio) {
+      if (menuPick != null) { if (menuPick !== rec.audio.index) live = menuPick; }
+      else if (was === itemId && st.live && st.live.itemId === itemId && (want == null || want === st.live.index)) live = st.live.index;
     }
     return Promise.race([copyUrl(rec), new Promise(function (r, j) { setTimeout(function () { j(err('slow')); }, 4000); })])
-      .then(function (url) { return { rec: rec, url: url, live: live }; }, function (e) {
+      .then(function (url) { return { rec: rec, url: url, live: live, menuPick: menuPick }; }, function (e) {
         if (e && e.code === 'permission') toast('Your copies folder needs permission again — open Party copies to allow it.');
         return null;
       });
   }
 
-  function hookResponse(xhr, rec, url, live) {
+  function hookResponse(xhr, rec, url, live, menuPick) {
     var memo, done = false;
     function apply(pi) {
       var ms = (pi && pi.MediaSources || []).filter(function (m) { return m.Id === rec.msId; })[0];
-      var tr = live != null ? byIndex(audioTracks(ms), live) : null;
+      var tracks = audioTracks(ms), key = recLangKey(rec);
+      var tr = live != null ? byIndex(tracks, live) : null, picked = menuPick != null ? byIndex(tracks, menuPick) : null;
+      if (picked && realLang(picked.lang)) setPref(key, picked.lang);           // the show's sound from now on
+      else if (menuPick == null && live == null && st.liveAudio) tr = showTrack(tracks, pref(key, ''), rec.audio);
       if (tr && tr.pos < 0) tr = null;        // (an external audio file: not in the original)
       var out = rewritePlaybackInfo(pi, rec, url, { keepTracks: st.liveAudio, audioIndex: tr ? tr.index : null });
       if (out.stale) markStale(rec);
       if (out.used) {
         st.playing = rec.itemId; st.playingAt = Date.now();
+        st.served = { itemId: rec.itemId, index: tr ? tr.index : rec.audio ? rec.audio.index : null };   // the track jellyfin-web is told it's on
         getItem(rec.itemId).then(function (item) { if (item.Type === 'Episode') { follow(item); saveIndex(); } }, function () {});
         toast(tr ? '▶ Your copy, with ' + trackName(tr) + ' live from the server' : '▶ Playing your downloaded copy');
         emit(); scheduleNext(rec.itemId);
@@ -777,8 +821,12 @@
     var a = api();
     return a.getItem(a.getCurrentUserId(), itemId).then(function (it) { st.items[itemId] = it; return it; });
   }
-  // where the language picked for a series (or a movie) is remembered
+  // where the language picked for a series (or a movie) is remembered: the show's sound, set on
+  // the series page, in an episode's dialog or by a pick in the player over a copy
   function langKey(item) { return 'wp_lc_lang:' + (item.SeriesId || item.Id); }
+  function recLangKey(rec) { var it = st.items[rec.itemId]; return langKey({ Id: rec.itemId, SeriesId: rec.seriesId || (it && it.SeriesId) }); }
+  // the series a series or season page is about
+  function showId(item) { return item.Type === 'Series' ? item.Id : item.SeriesId; }
   // The plan for this browser. want = the audio track (Jellyfin index) the copy should carry; else
   // the series' remembered language; else the server's own pick for this account (its language
   // preference or remembered choice: the item's DefaultAudioStreamIndex). Always asked for by
@@ -792,8 +840,8 @@
     if (have && have.how !== 'refuse' && (want == null || have.want === want) && planCurrent(have)) return resolved(have);
     var a = api();
     return getItem(itemId).then(function (item) {
-      var ms0 = (item.MediaSources || [])[0];
-      if (want == null) want = pickAudio(audioTracks(ms0), pref(langKey(item), ''));
+      var ms0 = (item.MediaSources || [])[0], lang = pref(langKey(item), '');
+      if (want == null) want = pickAudio(audioTracks(ms0), lang);
       if (want == null && ms0 && ms0.DefaultAudioStreamIndex != null && byIndex(audioTracks(ms0), ms0.DefaultAudioStreamIndex)) want = ms0.DefaultAudioStreamIndex;
       var resuming = resumable(itemId, ms0);
       var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(), resuming);
@@ -813,7 +861,7 @@
       return ask(true).then(function (plan) {
         return plan.how === 'original' && want != null && plan.audio && plan.audio.index !== want ? ask(false) : plan;
       }).then(function (plan) {
-        plan.item = item; plan.want = want; plan.quality = qual; plan.bps = smallBps(); plan.itemId = itemId; plan.ms0 = ms0; plan.resuming = resuming;
+        plan.item = item; plan.want = want; plan.quality = qual; plan.bps = smallBps(); plan.itemId = itemId; plan.ms0 = ms0; plan.resuming = resuming; plan.lang = lang;
         if (plan.audio) plan.audio.name = trackName(byIndex(plan.audios, plan.audio.index));
         if (planCurrent(plan)) st.plans[itemId] = plan;     // (not one the quality changed under)
         return plan;
@@ -825,8 +873,10 @@
     var prev = st.idx && st.idx.copies[itemId];
     return !!(prev && prev.kind === 'original' && !prev.complete && !prev.stale && ms0 && prev.msId === ms0.Id);
   }
+  // (lang: the show's sound it was planned with -- changed since, it plans again in the new one)
   function planCurrent(plan) {
-    return plan.how === 'refuse' || (plan.quality === quality() && plan.bps === smallBps() && plan.resuming === resumable(plan.itemId, plan.ms0));
+    return plan.how === 'refuse' || (plan.quality === quality() && plan.bps === smallBps() && plan.resuming === resumable(plan.itemId, plan.ms0) &&
+                                     plan.lang === pref(langKey(plan.item), ''));
   }
   // The dialog's item asks for its plan whenever it's shown without a current one (opened, the store
   // switched, its copy deleted, the quality changed): one request at a time; force (a new pick of
@@ -1251,9 +1301,13 @@
   // scripts/spikes/live-audio (lip sync within ±15 ms after CAL; ~0.5 s quiet after a seek).
   var LIVE_LEAD_S = 0.5, LIVE_CAL_S = 0.025, LIVE_MAX_DRIFT_S = 0.25, LIVE_TICK_MS = 50, LIVE_START_MS = 8000;
   var LIVE_STALL_MS = 4000, LIVE_RESTARTS_MAX = 12;   // restarts a minute before it's given up
-  // play() a little early: every e2e start began -36..-38 ms behind (the <audio> sounds after
-  // play(), and the 50 ms tick); this takes it to ~-32 ms, and the rate nudge closes the rest in ~2 s
-  var LIVE_START_EARLY_S = 0.035;
+  // play() early by as long as this browser takes to start sounding: the <audio>'s clock stands at
+  // 0 until its output runs. 35 ms to begin with (every e2e start then began -36..-38 ms behind,
+  // the rest the rate nudge closes in ~2 s); learned from each start, since some outputs take far
+  // longer -- 2026-10-18 e2e, a fresh element sounded ~300 ms after play(), so every start was judged
+  // 250 ms late and restarted until it gave up (Bluetooth headphones are slow too)
+  var LIVE_START_EARLY_S = 0.035, LIVE_EARLY_MAX_S = 0.5;
+  var liveEarly = LIVE_START_EARLY_S;
   var liveT = null;
   function liveArm(rec, tr, url) {
     var L = st.live;
@@ -1298,7 +1352,7 @@
     L.restarts = L.restarts.filter(function (t) { return now - t < 60000; });
     L.restarts.push(now);
     if (L.restarts.length > LIVE_RESTARTS_MAX) { liveFail(L, 'unstable'); return; }
-    L.base = v.currentTime + (v.paused ? 0 : LIVE_LEAD_S);
+    L.base = v.currentTime + (v.paused ? 0 : LIVE_LEAD_S + liveEarly);
     L.waiting = true; L.reqAt = now; L.lowSince = 0;
     L.au.src = BASE + '/copies/audio?t=' + encodeURIComponent(L.ticket) + '&a=' + L.pos + '&start=' + L.base.toFixed(3);
     L.au.load();
@@ -1333,8 +1387,8 @@
     var vt = v.currentTime;
     if (L.waiting) {
       if (!au.getAttribute('src') || vt > L.base + 0.2) { liveRestart(L); return; }      // first start, or missed it
-      if (au.readyState >= 3 && vt >= L.base - LIVE_START_EARLY_S) {
-        L.waiting = false;
+      if (au.readyState >= 3 && vt >= L.base - liveEarly) {
+        L.waiting = false; L.sounding = false; L.playAt = now;
         au.playbackRate = v.playbackRate;
         au.play().then(function () { if (st.live === L) { L.errors = 0; shadow(v, L); } },
                        function (e) { if (st.live === L) liveFail(L, e && e.name === 'NotAllowedError' ? 'autoplay' : 'play'); });
@@ -1349,6 +1403,11 @@
     L.lowSince = 0;
     if (au.paused) au.play().catch(function () {});
     var d = au.currentTime + L.base - vt - LIVE_CAL_S;   // + : the live track runs ahead
+    if (!L.sounding) {                         // not judged before it sounds; then how late it began teaches the next start
+      if (au.currentTime <= 0) { if (now - L.playAt > LIVE_STALL_MS) liveFail(L, 'stalled'); return; }
+      L.sounding = true;
+      liveEarly = Math.max(0, Math.min(LIVE_EARLY_MAX_S, liveEarly - d));
+    }
     L.d = d;
     if (Math.abs(d) > LIVE_MAX_DRIFT_S) { liveRestart(L); return; }
     au.playbackRate = v.playbackRate * (1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
@@ -1563,10 +1622,11 @@
     else if (t.name === 'wp-lc-audio') {
       var id = t.getAttribute('data-id'), want = +t.value, plan = st.plans[id], tr = byIndex(plan && plan.audios, want);
       getItem(id).then(function (item) {
-        if (tr && tr.lang) setPref(langKey(item), tr.lang);      // remembered for the series (or movie)
+        if (tr && realLang(tr.lang)) setPref(langKey(item), tr.lang);      // the show's sound (or the movie's)
         delete st.plans[id]; askPlan(id, want, true); renderManager();
       });
     }
+    else if (t.name === 'wp-lc-show') { setPref(langKey({ Id: t.getAttribute('data-id') }), t.value); emit(); }
   }
   function pickFolder() {
     if (!supports('folder')) return;
@@ -1593,7 +1653,9 @@
     box.appendChild(el('div', 'wp-lc-note', 'Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads — moving around Jellyfin in it is fine.'));
     box.appendChild(el('div', 'wp-lc-note', 'Not the same as Jellyfin\'s own ⋯ → Download, which saves the original file to your Downloads folder for other players. A party copy stays here and only Jellyfin\'s player uses it.'));
 
-    if (dlgItem) renderItem(box, dlgItem);
+    var di = dlgItem && st.items[dlgItem];
+    if (di && (di.Type === 'Series' || di.Type === 'Season')) renderShow(box, di);
+    else if (dlgItem) renderItem(box, dlgItem);
     if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
 
     box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
@@ -1714,6 +1776,41 @@
     if (note) t.appendChild(el('div', 'wp-lc-note', note));
     return t;
   }
+  // A series or season page: the show's sound, one language for every episode's copy. The menu
+  // lists the languages its episodes have sound in (asked once per show: all its episodes'
+  // streams, ~1 MB for 250 episodes).
+  var showAsk = {};
+  function renderShow(box, item) {
+    var sid = showId(item), have = st.shows[sid], cur = pref(langKey({ Id: sid }), '');
+    box.appendChild(el('div', 'wp-lc-sec', 'This show'));
+    var c = box.appendChild(el('div', 'wp-lc-card'));
+    c.appendChild(el('div', 'wp-lc-name', (item.Type === 'Series' ? item.Name : item.SeriesName) || '…'));
+    if (!have) {
+      c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
+      if (!showAsk[sid]) {
+        showAsk[sid] = true;
+        jget('Shows/' + sid + '/Episodes', { UserId: api().getCurrentUserId(), Fields: 'MediaStreams' })
+          .then(function (j) { st.shows[sid] = showLangs(j.Items); }, function () { st.shows[sid] = { total: 0, langs: [], err: true }; })
+          .then(function () { delete showAsk[sid]; renderManager(); });
+      }
+      return;
+    }
+    var opts = [['', 'The server\'s choice']].concat(have.langs.map(function (l) {
+      return [l.lang, trackName({ lang: l.lang }) + ' — ' + (l.n === have.total ? (l.n === 1 ? 'the one episode' : 'all ' + l.n + ' episodes') : l.n + ' of ' + have.total + ' episodes')];
+    }));
+    if (cur && !have.langs.some(function (l) { return l.lang === cur; })) opts.push([cur, trackName({ lang: cur }) + ' — no episode has it']);
+    var snd = c.appendChild(el('label', 'wp-lc-snd'));
+    snd.appendChild(el('span', null, 'Sound'));
+    pick(snd, 'wp-lc-show', cur, opts).setAttribute('data-id', sid);
+    var nm = trackName({ lang: cur }), got = have.langs.filter(function (l) { return l.lang === cur; })[0], miss = have.total - (got ? got.n : 0);
+    if (have.err) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'Couldn\'t ask Jellyfin which languages this show has.'));
+    else if (!have.langs.length) c.appendChild(el('div', 'wp-lc-note', 'No episode says which language its sound is in, so the server picks.'));
+    c.appendChild(el('div', 'wp-lc-note', cur
+      ? 'Episodes download with the ' + nm + ' sound' + (miss > 0 ? ' (the ' + (miss === 1 ? 'one' : miss) + ' without it: the server\'s choice)' : '') + '.' +
+        (st.liveAudio ? ' A copy saved with another sound plays ' + nm + ' live from the server instead.' : '')
+      : 'Episodes download with the sound Jellyfin picks for you: your audio language in its settings, else each file\'s default track.'));
+    c.appendChild(el('div', 'wp-lc-note', 'Picking a sound in an episode\'s Party copy dialog, or in Jellyfin\'s player while a copy plays, sets it here too. It applies from the next episode you start.'));
+  }
   function renderItem(box, itemId) {
     var rec = st.idx && st.idx.copies[itemId], plan = st.plans[itemId], job = st.job && st.job.itemId === itemId ? st.job : null;
     if (plan && !planCurrent(plan)) plan = null;
@@ -1760,6 +1857,7 @@
             var o = sel.appendChild(el('option', null, t.title)); o.value = String(t.index);
             if (plan.audio && plan.audio.index === t.index) o.selected = true;
           });
+          if (item && item.Type === 'Episode') snd.appendChild(el('span', null, 'for the whole show'));
         }
         c.appendChild(el('div', 'wp-lc-note' + (plan.reencode && !plan.cap ? ' wp-lc-warn' : ''), planText(plan)));
         if (plan.quality === 'small' && plan.resuming && plan.how === 'original') c.appendChild(el('div', 'wp-lc-note', 'Resuming the original you started. Delete it first for a Smaller copy instead.'));
@@ -1797,7 +1895,8 @@
       if (b) b.style.display = 'none';
       return;
     }
-    var ok = item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual';
+    var show = item.Type === 'Series' || item.Type === 'Season';
+    var ok = show || (item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual');
     if (!ok) { if (b) b.remove(); return; }
     if (!b) {
       b = el('button', 'button-flat detailButton emby-button wp-lc-btn');
@@ -1811,7 +1910,7 @@
     b.setAttribute('data-id', id);
     var rec = st.idx && st.idx.copies[id], job = st.job && st.job.itemId === id ? st.job : null;
     var target = job && job.rec ? (job.rec.expected || job.rec.estimate) : 0;
-    var look = buttonLook(job ? 'downloading' : recState(rec),
+    var look = show ? showLook(pref(langKey({ Id: showId(item) }), '')) : buttonLook(job ? 'downloading' : recState(rec),
       job && target ? Math.min(99, Math.floor((job.sink ? job.sink.bytes() : 0) / target * 100)) : null);
     var ic = b.querySelector('.material-icons'), cls = 'material-icons detailButton-icon ' + look.icon;
     if (ic.className !== cls) ic.className = cls;

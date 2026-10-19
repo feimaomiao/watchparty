@@ -31,10 +31,14 @@
 //      line (the test sets it to 50%), survives a reload just after, is still there just after the
 //      group moves on and is deleted once the grace period (test: 25 s) is over; E01 (left 20 s in)
 //      is kept -- and so is movie C (4), watched past the line too (marked; movies are kept by default)
+//   8b. the show's sound: English picked in the player over E01's Japanese copy plays live and becomes
+//      the show's; E02's Japanese copy then plays English live, and again after a reload
 //   9. two ahead: E01 from its copy brings E03 (not E02, watched and deleted; not E04); idle with the
 //      player closed: Next Up drives it (E04, not E05); the copies list grouped by series; Mark
 //      watched on an episode (gone after the grace period); movies set to go after watched (A
 //      goes; B, unmarked, stays); Delete all for the series, with a second click
+//   10. the series page: a Party copies button naming the show's sound; its dialog lists the
+//      languages the episodes have, with counts; Japanese picked there, an episode plans in it
 //   and the server's ntfy notices (a stub ntfy server) report the milestones above
 // Manual, not in run-tests.sh (needs the throwaway server and ~6 min).
 // Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
@@ -381,7 +385,7 @@ async function throttle(p, bytesPerSec) {
     const liveState = () => B.evaluate(() => {
       const L = window.__WP_LC_TEST__.st.live, M = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted');
       const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
-      return { live: L ? { index: L.index, waiting: L.waiting, d: L.d == null ? null : +(L.d * 1000).toFixed(1), playing: !L.au.paused, src: (L.au.src || '').replace(/t=[^&]+/, 't=…') } : null,
+      return { live: L ? { index: L.index, item: L.itemId, waiting: L.waiting, d: L.d == null ? null : +(L.d * 1000).toFixed(1), playing: !L.au.paused, src: (L.au.src || '').replace(/t=[^&]+/, 't=…') } : null,
                realMuted: v ? M.get.call(v) : null, seenMuted: v ? v.muted : null, volume: v ? v.volume : null, shadowed: !!(v && v.__wpLive) }; });
     const inStep = s => s.live && !s.live.waiting && s.live.playing && s.live.d != null && Math.abs(s.live.d) < 40;
     B.media.length = 0;
@@ -428,7 +432,7 @@ async function throttle(p, bytesPerSec) {
       const L = window.__WP_LC_TEST__.st.live; L.au.src = L.au.src.replace(/t=[^&]+/, 't=' + 'x'.repeat(24)); L.au.load();
     });
     const f1 = await waitFor('the fallback', async () => { const s = await liveState(); return !s.live && !s.shadowed ? s : null; }, 15000, 200);
-    await B.evaluate(() => { window.fetch = window.__realFetch; });
+    await B.evaluate(() => { if (window.__realFetch) window.fetch = window.__realFetch; });   // (only if it was swapped above)
     ck('3b a failed live track falls back to the copy\'s own sound (really unmuted, volume unchanged)', !!f1 && f1.realMuted === false && f1.seenMuted === false && f1.volume === vol0, f1);
     ck('3b ...and the copy keeps playing, with the group', /^blob:/.test((await movie(B)).src) && !!(await waitFor('sync', () => inSync(A, B), 15000)));
     // ---- 4. next item: A, which B also has (the original) ----
@@ -493,7 +497,7 @@ async function throttle(p, bytesPerSec) {
     ck('7 played from the folder copy', !!f7 && /^blob:/.test(f7.src) && B.media.length === 0, { f7, media: B.media.slice(0, 2) });
 
     // ---- 8. the next episode downloads by itself while B watches one from its copy ----
-    const eps = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber',
+    const eps = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber&Fields=MediaSources',
       { headers: { 'X-Emby-Token': authA.token } })).json()).Items;
     ck('8 the throwaway has the five-episode show', eps.length === 5, eps.map(e => e.Name));
     const [e1, e2, e3, e4, e5] = eps;
@@ -530,12 +534,28 @@ async function throttle(p, bytesPerSec) {
     ck('8 E02 saved without a click, in the series\' remembered language (Japanese)', !!d2 && d2.kind === 'convert' && d2.lang === 'jpn', d2);
     await sleep(2000);
     ck('8 one ahead only: nothing else downloads while E01 plays', !(await lcState(B)).job, await lcState(B));
+    // 8b. the show's sound: English picked in the player over E01's Japanese copy plays live and
+    //     becomes the show's; E02 (a Japanese copy) then plays English live, after a reload too
+    const epAudio = (e, lang) => e.MediaSources[0].MediaStreams.filter(m => m.Type === 'Audio' && m.Language === lang)[0].Index;
+    const showLang = () => B.evaluate(sid => localStorage.getItem('wp_lc_lang:' + sid), e1.SeriesId);
+    await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 5 * 1e7 }));    // (E01 stays under the watched line: kept for 9)
+    await waitFor('both near 5 s', async () => { const s = await inSync(A, B); return s && s.a < 15 ? s : null; }, 20000);
+    let p8 = null;
+    for (let i = 0; i < 2 && !p8; i++) {                   // (a second say, as in 3b, if jellyfin-web dropped it)
+      await setAudio(epAudio(e1, 'eng'));
+      p8 = await waitFor('B on live English over E01', async () => { const s = await liveState(); return inStep(s) && s.live.item === e1.Id ? s : null; }, 15000, 200);
+    }
+    ck('8b B picks English in the player over E01\'s Japanese copy: English plays live, and it is the show\'s sound now',
+      !!p8 && p8.live.index === epAudio(e1, 'eng') && (await showLang()) === 'eng', { p8, lang: await showLang() });
     B.media.length = 0;                                      // (E02's own download request was logged as media)
     await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
     const n8 = await waitFor('both on E02, B on its copy', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
       return s && s.a > 2 && pm && pm.item === e2.Name ? { s, pm: pm.pm } : null; }, 60000);
     ck('8 next item: both on E02, B on the copy that downloaded by itself',
       !!n8 && n8.pm === 'DirectPlay' && /^blob:/.test((await movie(B)).src) && B.media.length === 0, { n8, media: B.media.slice(0, 2) });
+    const c8 = await waitFor('B on live English over E02', async () => { const s = await liveState(); return inStep(s) && s.live.item === e2.Id ? s : null; }, 30000, 200);
+    ck('8b the next episode follows the show\'s sound: E02\'s copy is Japanese, English plays live over it, in step',
+      !!c8 && c8.live.index === epAudio(e2, 'eng') && c8.realMuted === true, c8);
     // past the watched line on its copy: marked (not deleted while it's on screen)
     await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 62 * 1e7 }));
     const marked = await waitFor('E02 marked watched', () => copyOf(B, e2.Id).then(r => r && r.watched ? r : null), 10000, 300);
@@ -546,6 +566,8 @@ async function throttle(p, bytesPerSec) {
     const r8 = await waitFor('B back on E02 from its copy', async () => { const s = await inSync(A, B); const m = await movie(B);
       return s && m && /^blob:/.test(m.src) ? s : null; }, 60000);
     ck('8 a reload just after the mark: the copy survives and B is back on it', !!r8 && !!(await copyOf(B, e2.Id)), r8);
+    const rl8 = await waitFor('live English again after the reload', async () => { const s = await liveState(); return inStep(s) && s.live.item === e2.Id ? s : null; }, 30000, 200);
+    ck('8b ...with English live again: the show\'s sound outlasts a reload', !!rl8 && rl8.live.index === epAudio(e2, 'eng'), rl8);
     await throttle(B, 1e5);                                  // E03 then takes minutes: the group moves on first
     const auto3 = await waitFor('E03 downloading by itself', () => B.evaluate(id => { const j = window.__WP_LC_TEST__.st.job;
       return j && j.itemId === id && j.auto && j.state === 'downloading' && j.sink && j.sink.bytes() > 0 ? j.sink.bytes() : null; }, e3.Id), 45000, 300);
@@ -630,6 +652,29 @@ async function throttle(p, bytesPerSec) {
     const followed9 = await B.evaluate(sid => { const f = (window.__WP_LC_TEST__.st.idx.follow || {})[sid]; return !!f && !f.off; }, e1.SeriesId);
     ck('9 Delete all for the series: asks once more, then every episode copy goes and the series is no longer followed',
       /Delete 2 copies\?/.test(asked) && !!allGone && !followed9, { asked, followed9 });
+    await closeManager(B);
+
+    // ---- 10. the show's sound on the series page ----
+    await B.evaluate(id => { location.hash = '#/details?id=' + id; }, e1.SeriesId);
+    const btn10 = await waitFor('the series page button', () => B.evaluate(id => {
+      const b = document.querySelector('.itemDetailPage:not(.hide) .wp-lc-btn[data-id="' + id + '"]'); return b ? b.textContent.trim() : null; }, e1.SeriesId), 30000);
+    ck('10 the series page has a Party copies button naming the show\'s sound (English, picked in the player in 8b)', btn10 === 'Party copies · English', btn10);
+    await B.click('.itemDetailPage:not(.hide) .wp-lc-btn');
+    const menu10 = await waitFor('the show\'s Sound menu', () => B.evaluate(() => { const s = document.querySelector('[data-wp-lc="manager"] select[name="wp-lc-show"]');
+      return s ? { opts: Array.from(s.options).map(o => o.value + '=' + o.textContent), sel: s.value } : null; }), 20000);
+    ck('10 its dialog offers the languages the episodes have sound in, with counts, English selected',
+      !!menu10 && menu10.sel === 'eng' && menu10.opts.join('|') === '=The server\'s choice|eng=English — all 5 episodes|jpn=Japanese — all 5 episodes', menu10);
+    await B.selectOption('[data-wp-lc="manager"] select[name="wp-lc-show"]', 'jpn');
+    const btn10b = await waitFor('the button follows', () => B.evaluate(() => {
+      const b = document.querySelector('.itemDetailPage:not(.hide) .wp-lc-btn'); return b && /Japanese/.test(b.textContent) ? b.textContent.trim() : null; }), 5000);
+    ck('10 Japanese picked there: it is the show\'s sound, and the button says so', (await showLang()) === 'jpn' && btn10b === 'Party copies · Japanese', { lang: await showLang(), btn10b });
+    await closeManager(B);
+    // an episode's dialog then plans its download in it (E05: not saved; planned in English before, if at all)
+    await openManagerFor(B, e5.Id);
+    const ep10 = await waitFor('E05 planned in Japanese', () => B.evaluate(() => { const d = document.querySelector('[data-wp-lc="manager"]');
+      const o = d && d.querySelector('select[name="wp-lc-audio"] option:checked');
+      return o && /Japanese/.test(o.textContent) && /for the whole show/.test(d.innerText) && d.querySelector('[data-lc="download"]') ? o.textContent : null; }), 20000);
+    ck('10 an episode\'s dialog then plans its download in the show\'s sound (Japanese), "for the whole show"', !!ep10, ep10);
     await closeManager(B);
 
     // ---- the server's ntfy notices for all of the above ----
