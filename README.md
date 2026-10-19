@@ -487,7 +487,11 @@ More manual checks, for what no harness can fake:
   jellyfin-web's subtitle offset past its own 30 s, next item, a reload, *stream anyway*, delete, a picked folder,
   episodes downloading ahead (while watching, two ahead, and while idle from *Next Up*), and the
   copies list (grouped by series, *Mark watched*, movies going after a set time, *Delete all*).
-  About 7 minutes.
+  Live audio too: another track over a copy, a pick in the player carrying to the next episode as
+  the show's sound, and the series page's language. About 7 minutes. Run it on the laptop's own
+  Docker, with production's ffmpeg build from `tests/e2e_syncplay/build_ffmpeg.sh` (see the
+  test's header): through a tunnel to server, or with Homebrew's ffmpeg (slower to start), the
+  live-audio checks flake.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.

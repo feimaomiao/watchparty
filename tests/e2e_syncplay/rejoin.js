@@ -10,7 +10,10 @@
 //   2026-10-11: Jellyfin keeps such a member, so no rejoin, and B is back in sync after ~50 s of
 //   jellyfin-web's own recovery)   3. B reloads   4. B leaves on purpose: it must stay out
 // Manual, not in run-tests.sh (needs the throwaway server and ~4 min).
-// Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
+// Usage (repo root), on the laptop's own docker:  export WP_SPTEST_DIR=/tmp/wp-sptest WP_SPTEST_PLATFORM=linux/arm64
+//   bash tests/e2e_syncplay/throwaway_jellyfin.sh;  node tests/e2e_syncplay/rejoin.js
+//   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
+// or on server's:  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
 //   ssh user@server bash wp-sptest.sh;  ssh -N -L 18096:127.0.0.1:18096 user@server &
 //   node tests/e2e_syncplay/rejoin.js;     afterwards: ssh user@server bash wp-sptest.sh down
 const { chromium } = require('playwright');

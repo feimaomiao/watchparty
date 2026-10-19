@@ -40,10 +40,13 @@
 //   10. the series page: a Party copies button naming the show's sound; its dialog lists the
 //      languages the episodes have, with counts; Japanese picked there, an episode plans in it
 //   and the server's ntfy notices (a stub ntfy server) report the milestones above
-// Manual, not in run-tests.sh (needs the throwaway server and ~6 min).
-// Usage (repo root):  scp tests/e2e_syncplay/throwaway_jellyfin.sh user@server:wp-sptest.sh
-//   ssh user@server bash wp-sptest.sh;  ssh -N -L 18096:127.0.0.1:18096 user@server &
-//   node tests/e2e_syncplay/localcopy.js;  afterwards: ssh user@server bash wp-sptest.sh down
+// Manual, not in run-tests.sh (needs the throwaway server and ~6 min). Run it on the laptop's own
+// docker, not server's through an ssh tunnel (through one, ffmpeg's first byte took ~550 ms and
+// live-audio starts flaked, 2026-10-18), with production's ffmpeg build (build_ffmpeg.sh).
+// Usage (repo root):  export WP_SPTEST_DIR=/tmp/wp-sptest WP_SPTEST_PLATFORM=linux/arm64 WP_SPTEST_SSH=local
+//   bash tests/e2e_syncplay/throwaway_jellyfin.sh
+//   WATCHPARTY_FFMPEG=$(bash tests/e2e_syncplay/build_ffmpeg.sh) node tests/e2e_syncplay/localcopy.js
+//   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -64,12 +67,14 @@ const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart
 const fails = [];
 const pageErrors = new Map();
 const ck = (n, c, info) => { log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
-// the throwaway's transcode cache (on the docker host; WP_SPTEST_SSH, default user@server), as
-// "size name" lines; null when ssh isn't available (that check is then skipped)
+// the throwaway's transcode cache (on the docker host: WP_SPTEST_SSH, default user@server, or
+// "local" for this machine's docker), as "size name" lines; null when it can't be read (that check
+// is then skipped)
 function serverCache() {
+  const host = process.env.WP_SPTEST_SSH || 'user@server';
+  const ls = `cd ${process.env.WP_SPTEST_DIR || '~/wp-sptest'}/cache/transcodes 2>/dev/null && ls -l | awk "/[0-9a-f]{32}\\.mp4$/ {print \\$5, \\$9}"`;
   try {
-    return execSync(`ssh -o BatchMode=yes -o ConnectTimeout=5 ${process.env.WP_SPTEST_SSH || 'user@server'} ` +
-      `'cd ${process.env.WP_SPTEST_DIR || '~/wp-sptest'}/cache/transcodes 2>/dev/null && ls -l | awk "/[0-9a-f]{32}\\.mp4$/ {print \\$5, \\$9}"'`).toString().trim().split('\n').filter(Boolean);
+    return execSync(host === 'local' ? ls : `ssh -o BatchMode=yes -o ConnectTimeout=5 ${host} '${ls}'`).toString().trim().split('\n').filter(Boolean);
   } catch (e) { return null; }
 }
 const portTaken = port => new Promise(res => { const c = net.connect(port, '127.0.0.1');

@@ -3,9 +3,10 @@
 # runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies (plus a
 # five-episode show for localcopy.js), and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
-# Run it ON the docker host as a file (scp it to server, then ssh user@server bash wp-sptest.sh;
-# NOT `bash -s < file`: docker run would eat the rest of the script from stdin), then tunnel
-# 18096 to the laptop. Nothing outside $DIR and the container "wp-sptest" is touched.
+# Run it ON the docker host as a file: the laptop's own docker (WP_SPTEST_PLATFORM=linux/arm64;
+# what localcopy.js wants, see there), or server's (scp it there, then ssh user@server bash
+# wp-sptest.sh; NOT `bash -s < file`: docker run would eat the rest of the script from stdin),
+# then tunnel 18096 to the laptop. Nothing outside $DIR and the container "wp-sptest" is touched.
 # On an Apple M4 host whose VM advertises SME the arm64 image died with SIGILL (exit 132)
 # at random moments, later at every start, with .NET's hardware intrinsics off too (2026-10-11):
 # it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
