@@ -215,6 +215,21 @@ async function throttle(p, bytesPerSec) {
     await throttle(B, 3e6);                                   // ~25 s for C's ~74 MB
     await B.click('[data-wp-lc="manager"] [data-lc="download"]');
     await waitFor('C download under way', async () => { const s = await lcState(B); return s.job && s.job.bytes > 5e6 ? s : null; }, 30000);
+    // the dialog while it downloads: the numbers move in place (rebuilt twice a second, it jumped
+    // back to its top and closed any open menu -- the 2026-10-19 party)
+    const steady = await B.evaluate(async () => {
+      const box = () => document.querySelector('[data-wp-lc="manager"] .wp-lc-dlg');
+      const d = box(), sel = d.querySelector('select'), t0 = d.querySelector('[data-lc-prog]').textContent;
+      d.scrollTop = d.scrollHeight;
+      const top = d.scrollTop;
+      if (sel) sel.focus();
+      await new Promise(r => setTimeout(r, 2500));
+      const d2 = box();
+      return { same: d === d2, top, after: d2.scrollTop, focused: !sel || document.activeElement === sel,
+               moved: d2.querySelector('[data-lc-prog]').textContent !== t0 };
+    });
+    ck('1 the dialog during a download: progress moves in place, scroll and a focused menu stay', steady.same && steady.top > 0 &&
+      steady.after === steady.top && steady.focused && steady.moved, steady);
     await closeManager(B);
     // a second tab of B's opens mid-download: its start-up cleanup must leave the download alone
     // (it once stopped the conversion's encoding and B's download failed)

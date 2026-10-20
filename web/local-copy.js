@@ -1088,7 +1088,7 @@
     while (job.samples.length > 2 && now - job.samples[0][0] > 8000) job.samples.shift();
     var s0 = job.samples[0];
     job.speed = now > s0[0] + 500 ? (b - s0[1]) / ((now - s0[0]) / 1000) : job.speed;
-    if (now - (job.lastEmit || 0) > 500) { job.lastEmit = now; emit(); }
+    if (now - (job.lastEmit || 0) > 500) { job.lastEmit = now; emitProgress(); }
   }
   // an empty folder for the copy (whatever an earlier attempt left there goes)
   function freshDir(job) {
@@ -1677,6 +1677,36 @@
     renderManager(); renderButton();
     listeners.forEach(function (f) { try { f(); } catch (e) {} });
   }
+  // A download's progress (twice a second): the numbers in place, not the whole dialog. Rebuilt
+  // that often, the dialog jumped back to its top and closed any open menu (2026-10-19 party).
+  function emitProgress() {
+    var job = st.job, p = job && jobProgress(job);
+    if (dlg && p) {
+      var bar = dlg.querySelector('[data-lc-bar="' + job.itemId + '"]'), txt = dlg.querySelector('[data-lc-prog="' + job.itemId + '"]');
+      if (bar) bar.style.width = (p.pct || 0) + '%';
+      if (txt && txt.textContent !== p.text) txt.textContent = p.text;
+      var tot = dlg.querySelector('[data-lc-total]');
+      if (tot) { var t = copiesTotal(); if (tot.textContent !== t) tot.textContent = t; }
+    }
+    renderButton();
+    listeners.forEach(function (f) { try { f(); } catch (e) {} });
+  }
+  // what the progress card says: {pct (0-99, or null when the size isn't known), text}
+  function jobProgress(job) {
+    var target = job.rec ? (job.rec.expected || job.rec.estimate) : 0, got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
+    var pct = target ? Math.min(99, Math.floor(got / target * 100)) : null;
+    var eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
+    return { pct: pct, text: job.state === 'planning' ? 'Asking Jellyfin…' : job.state === 'verifying' ? 'Checking the copy…' :
+      job.state === 'retrying' ? 'Connection lost — retrying from ' + fmtBytes(job.rec.bytes) + '…' :
+      (pct != null ? pct + '% · ' : '') + fmtBytes(got) + (target ? ' of ' + (job.rec.expected ? '' : '~') + fmtBytes(target) : '') +
+      (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') + (eta ? ' · ' + eta + ' left' : '') };
+  }
+  // the copies list's last line: how many, how big (the one under way counted as far as it got)
+  function copiesTotal() {
+    var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [], total = 0;
+    copies.forEach(function (rec) { total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes; });
+    return copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) + '.';
+  }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function ensureStyles() {
     if (document.getElementById('wp-lc-style')) return;
@@ -1811,6 +1841,7 @@
   function renderManager() {
     if (!dlg) return;
     var focus = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
+    var was = dlg.querySelector('.wp-lc-dlg'), top = was ? was.scrollTop : 0;     // (kept: a rebuild mustn't scroll it back up)
     dlg.innerHTML = '';
     var box = dlg.appendChild(el('div', 'wp-lc-dlg'));
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Party copies');
@@ -1868,8 +1899,7 @@
     var list = box.appendChild(el('div', 'wp-lc-card'));
     var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
     if (!copies.length) list.appendChild(el('div', 'wp-lc-note', st.idx ? 'None yet. Open a movie or episode and press its Party copy button.' : st.idxErr ? 'Can\'t read the copies: ' + explain({ code: st.idxErr }) : 'Loading…'));
-    var total = 0, g = groupCopies(copies), two = function (n) { return ('0' + n).slice(-2); };
-    copies.forEach(function (rec) { total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes; });
+    var g = groupCopies(copies), two = function (n) { return ('0' + n).slice(-2); };
     g.movies.forEach(function (rec) { copyRow(list, rec, rec.name, false); });
     g.series.forEach(function (s) {
       var all = [], sid = null;
@@ -1881,8 +1911,9 @@
         se.rows.forEach(function (r) { copyRow(list, r.rec, 'S' + two(se.season) + 'E' + two(r.episode) + (r.title ? ' · ' + r.title : ''), true); });
       });
     });
-    if (copies.length) list.appendChild(el('div', 'wp-lc-note', copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) + '.'));
-    if (focus) { var f = dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus(); }
+    if (copies.length) list.appendChild(el('div', 'wp-lc-note', copiesTotal())).setAttribute('data-lc-total', '');
+    box.scrollTop = top;
+    if (focus) { var f = dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus({ preventScroll: true }); }
   }
   function copyRow(list, rec, label, sub) {
     var row = list.appendChild(el('div', 'wp-lc-row' + (sub ? ' wp-lc-sub' : '')));
@@ -1988,15 +2019,11 @@
     var btns = el('div', 'wp-lc-btns');
     var btn = function (label, act, pri) { var b = btns.appendChild(el('button', 'wp-lc-b' + (pri ? ' wp-lc-pri' : ''), label)); b.setAttribute('data-lc', act); b.setAttribute('data-id', itemId); b.setAttribute('data-focus', act); return b; };
     if (job) {
-      var target = job.rec ? (job.rec.expected || job.rec.estimate) : 0, got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
-      var pct = target ? Math.min(99, Math.floor(got / target * 100)) : null;
+      var pg = jobProgress(job);
       var bar = c.appendChild(el('div', 'wp-lc-bar')).appendChild(el('i'));
-      bar.style.width = (pct || 0) + '%';
-      var eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
-      c.appendChild(el('div', 'wp-lc-note', job.state === 'planning' ? 'Asking Jellyfin…' : job.state === 'verifying' ? 'Checking the copy…' :
-        job.state === 'retrying' ? 'Connection lost — retrying from ' + fmtBytes(job.rec.bytes) + '…' :
-        (pct != null ? pct + '% · ' : '') + fmtBytes(got) + (target ? ' of ' + (job.rec.expected ? '' : '~') + fmtBytes(target) : '') +
-        (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') + (eta ? ' · ' + eta + ' left' : '')));
+      bar.style.width = (pg.pct || 0) + '%';
+      bar.setAttribute('data-lc-bar', job.itemId);
+      c.appendChild(el('div', 'wp-lc-note', pg.text)).setAttribute('data-lc-prog', job.itemId);
       if (job.source === 'cache' || job.source === 'shared') c.appendChild(el('div', 'wp-lc-note', job.source === 'cache'
         ? 'The watch party server already has this conversion: downloading its copy.' : 'Someone else\'s conversion of this is under way on the server: downloading along with it.'));
       if (job.rec && job.rec.kind !== 'original') c.appendChild(el('div', 'wp-lc-note', 'A converted copy can\'t resume: stopping (or closing the tab) starts it over.'));
