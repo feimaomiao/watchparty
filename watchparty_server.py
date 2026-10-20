@@ -3317,7 +3317,12 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["copy_tasks"] = set()
     # the copy cache (copy_cache_dir None or 0 bytes: off, each tab fetches its own from Jellyfin)
     cap = COPY_CACHE_GB * 1e9 if copy_cache_bytes is None else copy_cache_bytes
-    app["copy_cache"] = CopyCache(copy_cache_dir, cap).load() if copy_cache_dir and cap > 0 else None
+    app["copy_cache"] = None
+    if copy_cache_dir and cap > 0:
+        try:
+            app["copy_cache"] = CopyCache(copy_cache_dir, cap).load()
+        except OSError as e:                # (an unwritable data dir must not take the chat down)
+            log.warning("copy cache off: can't use %s (%s)", copy_cache_dir, e)
     app["copy_access"] = copy_access or jellyfin_can_see
     # live audio beside a copy: the ffmpeg command prefix (False = find ffmpeg; None = none: off)
     app["audio_cmd"] = find_ffmpeg() if audio_cmd is False else audio_cmd

@@ -274,3 +274,10 @@ def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
         c = wps.CopyCache(d, 10 ** 9).load()
         assert sorted(os.listdir(d)) == ["k2.mp4"] and c.entries["k2"].size == 3
     asyncio.run(scenario())
+
+
+def test_an_unusable_cache_dir_leaves_the_cache_off():
+    f = scratch_path("not-a-dir")
+    open(f, "w").write("x")                                 # a file where the folder should be
+    app = create_app(default_cfg(), scratch_path(), "", copy_cache_dir=os.path.join(f, "copies"), copy_cache_bytes=10 ** 9)
+    assert app["copy_cache"] is None

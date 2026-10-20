@@ -1412,7 +1412,7 @@
   function noteBuild(b) {
     if (typeof b !== 'string' || !b) return;
     if (!state.build) { state.build = b; return; }
-    if (b === state.build || !state.panel) return;
+    if (b === state.build || !state.panel || state.panel.querySelector('[data-wp="reload"]')) return;   // (joined + config.json: one line)
     var row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
     if (!row) return;
     var btn = document.createElement('button');
@@ -1611,7 +1611,7 @@
         var hit = pickedName(ev, grid);
         if (!hit) return;
         ev.stopPropagation();
-        insertEmote(panel.querySelector('[data-wp="input"]'), hit.name);   // no re-render: the grid must not reshuffle under the cursor
+        insertEmote((state.panel || panel).querySelector('[data-wp="input"]'), hit.name);   // no re-render: the grid must not reshuffle under the cursor
       });
     });
     var nAll = filterAll(cache, q);
