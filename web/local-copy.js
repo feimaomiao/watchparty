@@ -323,8 +323,11 @@
     };
   }
   // whether a watched copy is due for deletion: an episode once off screen for graceMs (if clean),
-  // a movie once off screen for movieMs (0: movies are kept)
+  // a movie once off screen for movieMs (0: movies are kept). An outdated copy (the library file
+  // changed: never played again) goes STALE_MS after it was found out.
+  var STALE_MS = 2 * 86400000;
   function dueForDrop(rec, now, o) {
+    if (rec.stale) return !!rec.staleAt && now - rec.staleAt >= (o.staleMs || STALE_MS);
     if (!rec.watched) return false;
     var off = now - (rec.seen || rec.watched);
     return copyMeta(rec).kind === 'episode' ? !!o.clean && off >= o.graceMs : o.movieMs > 0 && off >= o.movieMs;
@@ -497,6 +500,9 @@
     if (rowOverflows(row)) b.classList.add('wp-lc-compact');
   }
 
+  // the conversion URL as the server is told it: without the token Jellyfin may have put in it
+  // (the server asks with the viewer's token as a header; a URL ends up in access logs)
+  function slotSrc(url) { return String(url || '').replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, ''); }
   // Someone else holds the server's one conversion slot (watchparty /copies/slot).
   function slotText(busy) {
     var mins = busy && busy.secs >= 60 ? Math.round(busy.secs / 60) : 0;
@@ -509,10 +515,10 @@
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
-                  copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, mergeIndex: mergeIndex,
+                  copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, STALE_MS: STALE_MS, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
                   showLangs: showLangs, showTrack: showTrack, showLook: showLook, rowOverflows: rowOverflows, fitButton: fitButton,
-                  PartSink: PartSink, PART: PART };
+                  PartSink: PartSink, PART: PART, slotSrc: slotSrc };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -788,22 +794,62 @@
     j.done = j.done || {}; j.follow = j.follow || {};
     st.idx = j; st.idxErr = null; snapBase();
   }
+  // Start-up cleanup, for records no tab is downloading (heldJobs: another tab's download is left
+  // alone entirely -- even a changed `active` would make this tab's next save overwrite its record).
+  // A download that was running when its tab closed is a partial now; a conversion cut off that way
+  // can't resume, so its parts go (and its file in the server's transcode cache). The folders are
+  // listed BEFORE the locks are asked: a download starting meanwhile takes its lock before it makes
+  // its folder, so a folder seen here either has a record or a lock by now, or is an orphan (a
+  // record replaced or deleted while its folder stayed). Only names dirName() makes are touched --
+  // a folder store is the viewer's own folder.
+  var JOB_LOCK = 'wp-lc-job:', OWN_DIR_RE = / \[[0-9a-f]{8}\]$/;
   function loadIndex(interactive) {
-    return root(interactive).then(readIndex).then(function (j) {
-      useIndex(j);
-      // a download that was running when the tab closed is a partial now; a conversion cut off
-      // that way still holds its file in the server's transcode cache
-      Object.keys(j.copies).forEach(function (k) {
-        var r = j.copies[k];
-        if (r.active) delete r.active;
-        if (r.dl && !(st.job && st.job.itemId === k)) waitApi(function () { freeServerCopy(r); });
+    var dir, names;
+    return root(interactive).then(function (d) {
+      dir = d;
+      return listDirs(d);
+    }).then(function (n) { names = n; return heldJobs(); }).then(function (held) {
+      return readIndex(dir).then(function (j) {
+        useIndex(j);
+        var changed = false, used = {}, busy = {};
+        Object.keys(held).forEach(function (k) { busy[k.slice(0, 8)] = true; });
+        Object.keys(j.copies).forEach(function (k) {
+          var r = j.copies[k];
+          used[r.dir] = true;
+          if (held[k]) return;
+          if (r.active) { delete r.active; changed = true; }
+          if (r.dl) waitApi(function () { freeServerCopy(r); });
+          if (r.stale && !r.staleAt) { r.staleAt = Date.now(); changed = true; }
+          if (!r.complete && r.kind !== 'original') {
+            delete j.copies[k]; changed = true;
+            dir.removeEntry(r.dir, { recursive: true }).catch(function () {});
+          }
+        });
+        names.forEach(function (n) {
+          var m = OWN_DIR_RE.exec(n);
+          if (m && !used[n] && !busy[n.slice(-9, -1)]) dir.removeEntry(n, { recursive: true }).catch(function () {});
+        });
+        if (changed) saveIndex();
       });
-    }, function (e) { st.idx = null; st.idxErr = e.code || 'error'; })
+    }).then(null, function (e) { st.idx = null; st.idxErr = e.code || 'error'; })
       .then(emit);
+  }
+  // the names of the folders in dir ([] when the browser can't list it)
+  function listDirs(dir) {
+    var out = [], it;
+    try { it = dir.values(); } catch (e) { return resolved(out); }
+    function step() {
+      return it.next().then(function (r) {
+        if (r.done) return out;
+        if (r.value && r.value.kind === 'directory') out.push(r.value.name);
+        return step();
+      });
+    }
+    return step().then(null, function () { return out; });
   }
   function markStale(rec) {
     if (rec.stale) return;
-    rec.stale = true;
+    rec.stale = true; rec.staleAt = Date.now();
     revoke(rec.itemId);
     saveIndex(); emit();
   }
@@ -965,10 +1011,44 @@
     return navigator.storage.estimate().then(function (e) { return Math.max(0, (e.quota || 0) - (e.usage || 0)); }, function () { return null; });
   }
 
+  // An automatic download (episodes ahead) during a call is paced: a bulk download fills the
+  // connection's queue, and the call's own congestion control backs off for it -- the call's
+  // pressure logic can't see it either (the movie plays from the copy). Half the fastest this tab
+  // has downloaded unpaced, at most CALL_PACE_MAX; a download picked by hand stays at full speed.
+  var CALL_PACE_MAX = 2e6, CALL_PACE_SHARE = 0.5, CALL_PACE_FLOOR = 2.5e5;   // bytes/s
+  var peakBps = 0, callSeen = { at: 0, on: false };
+  function callOn() {
+    var now = Date.now();
+    if (now - callSeen.at < 1000) return callSeen.on;
+    var c = window.__wpCall, on = false;
+    try {
+      if (c && c.inCall) on = !!c.inCall();
+      else { var ms = document.querySelectorAll('video, audio'); for (var i = 0; i < ms.length && !on; i++) on = !!ms[i].srcObject; }
+    } catch (e) {}
+    callSeen = { at: now, on: on };
+    return on;
+  }
+  function paceRate() { return Math.max(CALL_PACE_FLOOR, Math.min(CALL_PACE_MAX, peakBps ? peakBps * CALL_PACE_SHARE : CALL_PACE_MAX)); }
+  function pace(job, n) {
+    if (!job.auto || !callOn()) {
+      if (job.pace) { job.pace = null; job.samples = []; }
+      else if (job.speed > peakBps) peakBps = job.speed;
+      return resolved();
+    }
+    var now = Date.now(), p = job.pace;
+    if (!p) {
+      p = job.pace = { at: now, bytes: 0, rate: paceRate() };
+      toast('Downloading ahead more slowly while you\'re in the call.');
+    }
+    p.bytes += n;
+    var wait = p.at + p.bytes / p.rate * 1000 - now;
+    return wait > 20 ? new Promise(function (r) { setTimeout(r, Math.min(wait, 5000)); }) : resolved();
+  }
   function pump(reader, sink, job) {
     return reader.read().then(function (r) {
       if (r.done) return null;
-      return sink.push(r.value).then(function () { tickSpeed(job); return pump(reader, sink, job); });
+      var n = r.value.length;
+      return sink.push(r.value).then(function () { tickSpeed(job); return pace(job, n); }).then(function () { return pump(reader, sink, job); });
     });
   }
   function tickSpeed(job) {
@@ -1020,10 +1100,34 @@
 
   // Start (or resume) a download. Call from a click: a folder store may need permission (an auto
   // download -- the next episode -- never asks). Resolves with the failure's code, or nothing.
+  // The item's job lock is held for all of it: another tab's start-up cleanup (loadIndex) leaves a
+  // record alone while its lock is held, and two tabs never download one item into one folder.
   function download(itemId, auto) {
     if (st.job) return Promise.reject(err('busy'));
     var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning', auto: !!auto };
     st.job = job; st.note = ''; emit();
+    return holdJob(itemId, function () { return run(job, itemId, auto); }, function () {
+      st.job = null; st.note = 'This one is already downloading in another tab.'; emit();
+      return 'elsewhere';
+    });
+  }
+  function holdJob(itemId, fn, busy) {
+    if (!(navigator.locks && navigator.locks.request)) return resolved().then(fn);
+    return navigator.locks.request(JOB_LOCK + itemId, { ifAvailable: true }, function (lock) { return lock ? fn() : busy(); });
+  }
+  // the item ids some tab (this one too) is downloading now: {itemId: true}
+  function heldJobs() {
+    var out = {};
+    if (st.job) out[st.job.itemId] = true;
+    if (!(navigator.locks && navigator.locks.query)) return resolved(out);
+    return navigator.locks.query().then(function (s) {
+      (s.held || []).concat(s.pending || []).forEach(function (l) {
+        if (l.name && l.name.indexOf(JOB_LOCK) === 0) out[l.name.slice(JOB_LOCK.length)] = true;
+      });
+      return out;
+    }, function () { return out; });
+  }
+  function run(job, itemId, auto) {
     var plan, dir, attempt = 0;
     return root(!auto).then(function (r) {
       job.root = r;
@@ -1139,7 +1243,7 @@
       return download(id, true).then(function (code) {
         if (!code) return 'more';
         if (code === 'stopped') return 'none';
-        if (code === 'slot' || code === 'slotdown') { next.tries[id]--; return 'later'; }
+        if (code === 'slot' || code === 'slotdown' || code === 'elsewhere') { next.tries[id]--; return 'later'; }
         if (NEXT_HARD[code]) { idle.hardAt = Date.now(); toast('Not downloaded ahead — ' + st.note); return 'none'; }
         return 'later';
       });
@@ -1296,8 +1400,10 @@
       if (dueForDrop(r, now, o)) dropWatched(r);
     });
   }
+  // (an outdated copy isn't marked deleted here: episodes ahead may fetch the new file)
   function dropWatched(rec) {
     if (st.job && st.job.itemId === rec.itemId) return;
+    var stale = !!rec.stale;
     var u = st.urls[rec.itemId];
     if (u && videoOn(u.url)) return;          // on screen again
     dropping[rec.itemId] = true;
@@ -1307,8 +1413,8 @@
     }).then(function () {
       var cur = st.idx && st.idx.copies[rec.itemId];
       if (cur && cur.added === rec.added) delete st.idx.copies[rec.itemId];   // (not a newer copy of it)
-      if (st.idx) st.idx.done[rec.itemId] = Date.now();
-      toast('Deleted your copy of ' + rec.name + ': watched.');
+      if (st.idx && !stale) st.idx.done[rec.itemId] = Date.now();
+      toast(stale ? 'Deleted your outdated copy of ' + rec.name + ' (the library file changed).' : 'Deleted your copy of ' + rec.name + ': watched.');
       return saveIndex().then(emit);
     }, function () {})                         // no access now (a folder): kept, marked, tried again later
       .then(function () { delete dropping[rec.itemId]; });
@@ -1711,7 +1817,7 @@
     nx.appendChild(el('span', null, 'Keep'));
     pick(nx, 'wp-lc-ahead', String(ahead()), [['0', 'no episodes'], ['1', '1 episode'], ['2', '2 episodes'], ['3', '3 episodes'], ['5', '5 episodes']]);
     nx.appendChild(el('span', null, 'ahead downloaded'));
-    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead stops whenever you stream.'));
+    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead stops whenever you stream, and slows down while you\'re in a call.'));
     check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
       'For series you watch from copies: from your Next Up episode on, once no video has played for a minute. One tab at a time.', !ahead());
 

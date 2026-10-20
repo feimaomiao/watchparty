@@ -294,6 +294,12 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('dueForDrop: a movie within them', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 7 * 864e5 })), false);
   eq('dueForDrop: the grace never applies to a movie', h.dueForDrop(Object.assign({}, mov, { seen: now - 7e5 }), now, Object.assign({}, o, { movieMs: 864e5 })), false);
   eq('dueForDrop: nothing unwatched goes', h.dueForDrop({ type: 'Episode' }, now, o), false);
+  eq('slotSrc: the token goes, the rest stays', h.slotSrc('/videos/x/stream.mp4?DeviceId=d&api_key=SECRET&Tag=t'), '/videos/x/stream.mp4?DeviceId=d&Tag=t');
+  eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key=S')], ['/v?a=1', '/v']);
+  eq('dueForDrop: an outdated copy goes STALE_MS after it was found out', h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS }, now, o), true);
+  eq('dueForDrop: not before', h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS + 1000 }, now, o), false);
+  eq('dueForDrop: an outdated movie goes too, even with movies kept', h.dueForDrop({ type: 'Movie', stale: true, staleAt: now - h.STALE_MS }, now, o), true);
+  eq('dueForDrop: outdated with no date yet (loadIndex dates it) stays', h.dueForDrop({ stale: true, watched: 1 }, now, o), false);
 }
 
 // ---- mergeIndex: two tabs, one index file ----

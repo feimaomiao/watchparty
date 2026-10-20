@@ -1970,6 +1970,7 @@
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },
     snapshot: snapshot, resumeAudio: resumeAudio, takeRejoin: takeRejoin,
+    inCall: function () { return !!S.inCall; },          // (cheap: local-copy.js asks it while downloading)
     _debug: { peers: function () { return S.peers; }, tick: tick, S: S,
               closePeer: function (id) { closePeer(id, 'debug'); },
               forceNextId: function (id) { S.forceId = id; } }
