@@ -230,3 +230,27 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
             assert (st["pure"], st["pureBy"]) == (True, "")
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
+    async def scenario():
+        runner, url, _ = await _start()
+        a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
+        await a.send(json.dumps({"type": "call-photo-req", "to": B, "rid": "ph-p1", "p2p": True}))
+        m = await _recv_type(b, "call-photo-req")
+        assert m["p2p"] is True and m["from"] == A
+        await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-p1", "w": 1920, "h": 1080, "p2p": True}))
+        m = await _recv_type(a, "call-photo-end")
+        assert m == {"type": "call-photo-end", "from": B, "rid": "ph-p1", "w": 1920, "h": 1080, "p2p": True}
+        # closed: the same id can't carry parts any more
+        await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-p1", "seq": 0, "data": "AAAA"}))
+        assert await _no_frame(a, ("call-photo-part",))
+        # without the flag (an older requester): none forwarded
+        await asyncio.sleep(wps.PHOTO_EVERY_S + 0.1)
+        await a.send(_req(B, "ph-p2"))
+        m = await _recv_type(b, "call-photo-req")
+        assert "p2p" not in m
+        for ws in (a, b):
+            await ws.close()
+        await runner.cleanup()
+    asyncio.run(scenario())

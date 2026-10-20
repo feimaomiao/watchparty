@@ -360,7 +360,9 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     let pev = [];
     for (let i = 0; i < 10; i++) { await sleep(500); pev = (await calls()).events.filter(e => e.ev === 'photo'); if (pev.some(e => e.user === 'Bob' && /^of-me/.test(e.detail))) break; }
     ck('photos: telemetry has the photo and how long it took, both sides, no image data', pev.some(e => e.user === 'Alice' && /^taken \d+x\d+ \d+ms$/.test(e.detail)) &&
-       pev.some(e => e.user === 'Bob' && /^of-me \d+x\d+ \d+ms$/.test(e.detail)) && pev.every(e => (e.detail || '').length < 60), pev.map(e => e.user + ':' + e.detail));
+       pev.some(e => e.user === 'Bob' && /^of-me \d+x\d+ \d+ms( p2p)?$/.test(e.detail)) && pev.every(e => (e.detail || '').length < 60), pev.map(e => e.user + ':' + e.detail));
+    // both on current code, mesh: the JPEG went on the pair's photo channel, not through the chat socket
+    ck('photos: Chrome to Chrome, the bytes go peer to peer', pev.some(e => e.user === 'Bob' && / p2p$/.test(e.detail)), pev.map(e => e.user + ':' + e.detail));
     ck('photos: none came out dark (the subject waits for a lit, settled frame)', !pev.some(e => / dark$/.test(e.detail || '')), pev.map(e => e.user + ':' + e.detail));
     await B.evaluate(() => __wpCall.setPhotos(false));
     for (let i = 0; i < 20; i++) { await sleep(300); sh = await shutters(); if (sh.every(s => !s.shown)) break; }

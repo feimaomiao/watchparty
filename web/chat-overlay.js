@@ -3427,8 +3427,12 @@
   try { localStorage.removeItem('wp_call_video'); } catch (e) {}
   function attachStream(v, stream) {
     if (v.srcObject !== stream) v.srcObject = stream || null;
-    if (stream) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
+    if (stream && v.paused) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
   }
+  // renderCall runs about once a second in a call: writes only what changed (an unchanged
+  // textContent write still replaces the text node and dirties layout)
+  function setText(el, v) { if (el.textContent !== v) el.textContent = v; }
+  function setTitle(el, v) { if (el.title !== v) el.title = v; }
   // A <video> that moved in the DOM can stall: re-attaching its stream and calling play()
   // restarts it. Never for one in picture-in-picture (that would end it). Voice is unaffected
   // either way: call.js plays remote audio from the tab.
@@ -4141,19 +4145,19 @@
       var pr = snap.peers[order[i]], t = state.callTiles[order[i]];
       if (!t) { t = state.callTiles[order[i]] = makeTile(order[i], false); t.shownAt = wasExtra.indexOf(order[i]) !== -1 ? now : 0; }
       t.user = pr.user || pr.name || null;
-      t.label.textContent = pr.name || pr.user || 'guest';
+      setText(t.label, pr.name || pr.user || 'guest');
       attachStream(t.video, pr.stream);
       // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
       var showing = pr.hasVideo;
-      t.note.textContent = pr.state !== 'connected' ? 'Connecting…'
-        : (showing || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie');
+      setText(t.note, pr.state !== 'connected' ? 'Connecting…'
+        : (showing || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie'));
       var who = t.user || order[i], pinned = prefs.pick[who] === 'pin';
       t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
-      t.pin.title = pinned ? 'Unpin' : 'Pin (always show this camera)';
+      setTitle(t.pin, pinned ? 'Unpin' : 'Pin (always show this camera)');
       t.spot.hidden = !speaker;
       var spotOn = !!state.camSpot && state.camSpot === who;
-      t.spot.textContent = spotOn ? '⤡' : '⤢';
-      t.spot.title = spotOn ? 'Back to whoever is talking' : 'Keep this camera large';
+      setText(t.spot, spotOn ? '⤡' : '⤢');
+      setTitle(t.spot, spotOn ? 'Back to whoever is talking' : 'Keep this camera large');
       t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
       t.el.classList.toggle('wp-tile--quiet', !showing);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
@@ -4163,7 +4167,7 @@
     if (mine) {
       var st = state.callTiles[SELF];
       if (!st) st = state.callTiles[SELF] = makeTile(SELF, true);
-      st.label.textContent = 'You';
+      setText(st.label, 'You');
       attachStream(st.video, snap.local.stream);
       order.push(SELF);
     }

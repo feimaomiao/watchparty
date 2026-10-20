@@ -1258,7 +1258,9 @@ class Hub:
         isn't in grace and EVERYONE in the call has photos on, within a per-photographer rate;
         else call-photo-no back. The subject answers with call-photo-part {rid, seq, data}... and
         call-photo-end {rid, w, h}, or call-photo-no {rid, reason}: relayed only for a request
-        this server forwarded, from its subject, in sequence and size-capped, to the requester."""
+        this server forwarded, from its subject, in sequence and size-capped, to the requester.
+        p2p (both on current code, mesh): the requester's req says it takes the bytes on the pair's
+        own data channel; the subject then sends them there and only call-photo-end {p2p} here."""
         mine = self._call_owned(room, ws)
         rid = m.get("rid")
         if mine is None or not isinstance(rid, str) or not PHOTO_RID_RE.match(rid):
@@ -1283,9 +1285,11 @@ class Hub:
             me["photo_t"] = now
             room.photos[rid] = {"from": mine, "to": to, "t": now, "seq": 0, "bytes": 0}
             rec = room.clients.get(ws) or {}
-            await self._send(target["ws"], json.dumps({
-                "type": "call-photo-req", "from": mine, "rid": rid, "user": me["user"],
-                "nick": rec.get("nick") or me.get("nick") or ""}))
+            fwd = {"type": "call-photo-req", "from": mine, "rid": rid, "user": me["user"],
+                   "nick": rec.get("nick") or me.get("nick") or ""}
+            if m.get("p2p") is True:          # the requester takes the bytes on the pair's photo channel
+                fwd["p2p"] = True
+            await self._send(target["ws"], json.dumps(fwd))
             return
         p = room.photos.get(rid)
         if p is None or p["to"] != mine:
@@ -1312,6 +1316,8 @@ class Hub:
         if mtype == "call-photo-end":
             dim = lambda v: v if type(v) is int and 0 < v <= 20000 else 0
             out = {"type": "call-photo-end", "from": mine, "rid": rid, "w": dim(m.get("w")), "h": dim(m.get("h"))}
+            if m.get("p2p") is True:          # the bytes went peer to peer: this only closes the request
+                out["p2p"] = True
         else:
             out = {"type": "call-photo-no", "from": mine, "rid": rid, "reason": _clean_field(m.get("reason"), 40) or "declined"}
         await self._send(req["ws"], json.dumps(out))

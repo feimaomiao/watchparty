@@ -297,5 +297,16 @@ eq('rejoin: mark from the future (clock change) -> no', c.rejoinPlan({ room: 'g1
 eq('rejoin: no mark / no room -> no', [c.rejoinPlan(null, 'g1', RJ), c.rejoinPlan({ room: 'g1', t: RJ }, null, RJ)], [null, null]);
 eq('rejoin: malformed mark -> no', c.rejoinPlan({ room: 'g1', t: 'x' }, 'g1', RJ), null);
 
+// ---- withDtx: Opus DTX asked for in the description this side sends ----
+const SDP = ['v=0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111 63 0', 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10;useinbandfec=1',
+             'a=rtpmap:63 red/48000/2', 'a=fmtp:63 111/111', 'a=rtpmap:0 PCMU/8000', 'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=rtpmap:96 VP8/90000', ''].join('\r\n');
+const DTX = c.withDtx(SDP);
+eq('dtx: added to the opus fmtp only', DTX.split('\r\n').filter(l => /usedtx/.test(l)), ['a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1']);
+eq('dtx: everything else as it was', DTX.replace(';usedtx=1', ''), SDP);
+eq('dtx: twice is once', c.withDtx(DTX), DTX);
+eq('dtx: an opus line without fmtp gets one', c.withDtx('a=rtpmap:109 opus/48000/2\na=rtpmap:0 PCMU/8000'), 'a=rtpmap:109 opus/48000/2\na=fmtp:109 usedtx=1\na=rtpmap:0 PCMU/8000');
+eq('dtx: already off stays off', c.withDtx('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0'), 'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0');
+eq('dtx: no sdp -> as is', [c.withDtx(undefined), c.withDtx('')], [undefined, '']);
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

@@ -250,7 +250,7 @@
     var byId = {}, i, s, pairId = null, pair = null, aPlay = null, vPlay = null;
     var c = { inV: 0, inA: 0, outV: 0, outA: 0, recv: 0, lost: 0, jitterMs: null, level: 0,
               inH: null, inFps: null, outH: null, outFps: null, rttMs: null, cand: null, candRemote: null,
-              avSkewMs: null, vFrames: null };
+              avSkewMs: null, vFrames: null, aPkts: null };
     for (i = 0; i < list.length; i++) byId[list[i].id] = list[i];
     for (i = 0; i < list.length; i++) {
       s = list[i];
@@ -267,6 +267,7 @@
           c.inA += s.bytesReceived || 0;
           if (typeof s.jitter === 'number') c.jitterMs = Math.round(s.jitter * 1000);
           if (typeof s.audioLevel === 'number') c.level = s.audioLevel;
+          if (typeof s.packetsReceived === 'number') c.aPkts = (c.aPkts || 0) + s.packetsReceived;
           if (s.estimatedPlayoutTimestamp > 0) aPlay = s.estimatedPlayoutTimestamp;
         }
       } else if (s.type === 'outbound-rtp') {
@@ -312,7 +313,10 @@
   // stats sample a second; only samples with a skew and a MOVING picture count (a camera that's
   // off or frozen reads as no answer, not as drift). AV.n bad samples in a row -> rebuild that
   // pair (a reload, for just that one person), at most once per AV.gapMs.
-  var AV = { badMs: 400, n: 30, gapMs: 300000 };
+  // Audio in DTX (withDtx) sends next to nothing in silence and its playout estimate stands still:
+  // a sample counts only while the sound flows too (AV.aPkts packets since the last, ~1 s), and one
+  // in silence is skipped, not a reset (sampleStats).
+  var AV = { badMs: 400, n: 30, gapMs: 300000, aPkts: 40 };
   function avWatch(st, skewMs, moving, now) {
     var healAt = st ? st.healAt : null;
     if (!moving || typeof skewMs !== 'number') return { n: 0, healAt: healAt, heal: false };
@@ -320,6 +324,29 @@
     if (n >= AV.n && (healAt === null || now - healAt >= AV.gapMs)) return { n: 0, healAt: now, heal: true };
     return { n: n, healAt: healAt, heal: false };
   }
+
+  // Opus DTX for mesh audio (the SFU path sets dtx itself): `usedtx=1` in the Opus fmtp of the
+  // description this side SENDS asks the other side's encoder to stop sending in silence (a call is
+  // mostly silent: everyone listens to the movie; the voice gate already outputs near-silence).
+  // It's a receive preference, so only this side -- which judges lip sync knowing it (sampleStats)
+  // -- gets DTX; a peer on older code never receives it. No-op for a line that already says so.
+  function withDtx(sdp) {
+    if (typeof sdp !== 'string') return sdp;
+    var nl = sdp.indexOf('\r\n') >= 0 ? '\r\n' : '\n', lines = sdp.split(nl), pts = {}, i, m;
+    for (i = 0; i < lines.length; i++) if ((m = /^a=rtpmap:(\d+) opus\/48000/i.exec(lines[i]))) pts[m[1]] = false;
+    for (i = 0; i < lines.length; i++) {
+      m = /^a=fmtp:(\d+) (.*)$/.exec(lines[i]);
+      if (!m || !(m[1] in pts)) continue;
+      pts[m[1]] = true;
+      if (!/(^|;)\s*usedtx=/.test(m[2])) lines[i] += ';usedtx=1';
+    }
+    for (i = lines.length - 1; i >= 0; i--) {
+      m = /^a=rtpmap:(\d+) opus\/48000/i.exec(lines[i]);
+      if (m && pts[m[1]] === false) lines.splice(i + 1, 0, 'a=fmtp:' + m[1] + ' usedtx=1');
+    }
+    return lines.join(nl);
+  }
+  function dtxDesc(d) { return d && d.sdp ? { type: d.type, sdp: withDtx(d.sdp) } : d; }
 
   // Everyone in the call (at least two people, grace included) has call photos on.
   function photosAllOn(members) {
@@ -334,7 +361,8 @@
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
-                  captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn };
+                  captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn,
+                  withDtx: withDtx };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -348,6 +376,7 @@
   var RESTART_QUIET_MS = 5000;   // an offerer's fresh, still-connecting pc ignores restart requests
   var RECREATE_COOLDOWN_MS = 3000;
   var TICK_MS = 1000;
+  var EMIT_COALESCE_MS = 40;     // the peers' getStats answers of one tick land within this
   var REPORT_MS = 30000;         // one call-stats report per pair this often
   var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
   var CAM_FULL = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
@@ -493,7 +522,14 @@
              // off = the OTHER people who haven't turned photos on (I can see my own setting)
              photos: { mine: S.photos, allOn: photosAllOn(S.members), off: off } };
   }
+  // Stats move the speaking levels of every peer once a second, each in its own getStats answer:
+  // one render for all of them (the overlay's renderCall is a whole-UI pass), not one per peer.
+  function emitSoon() {
+    if (S.emitT) return;
+    S.emitT = setTimeout(function () { S.emitT = null; emit(); }, EMIT_COALESCE_MS);
+  }
   function emit() {
+    if (S.emitT) { clearTimeout(S.emitT); S.emitT = null; }
     var snap = snapshot();
     for (var i = 0; i < S.listeners.length; i++) { try { S.listeners[i](snap); } catch (e) { log('listener', e); reportError('ui', e); } }
   }
@@ -554,7 +590,7 @@
       attachLocal(peer);                                  // answerer: send on the offered transceivers
       return pc.setLocalDescription().then(function () {
         peer.negotiated = true;
-        sig(peer, 'answer', pc.localDescription.toJSON());
+        sig(peer, 'answer', dtxDesc(pc.localDescription.toJSON()));
       });
     }).then(null, function (e) { log('sdp', e); });
   }
@@ -597,6 +633,13 @@
     S.peers[id] = peer;
     // negotiated, fixed id: both sides have it with no glare and no extra round trip
     peer.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
+    // call photos' bytes, peer to peer (a 4K still is MBs: over the chat socket it queued every
+    // chat line and signaling frame behind it). Its own channel so ctl is never stuck behind one.
+    // A negotiated channel opens whatever the other side runs, so it's used only when the request
+    // says the requester has it (takePhoto's p2p); an older peer never gets a byte on it.
+    peer.photoCh = pc.createDataChannel('photo', { negotiated: true, id: 1 });
+    peer.photoCh.binaryType = 'arraybuffer';
+    peer.photoCh.onmessage = function (e) { onPhotoData(peer, e.data); };
     peer.ctl.onopen = function () {
       peer.sentDown = null;
       sendDownCaps(peer);
@@ -611,7 +654,7 @@
       // fires this event, and two first offers would just be glare to unwind.
       if (!peer.negotiated && !isOfferer(S.id, id)) return;
       peer.makingOffer = true;
-      pc.setLocalDescription().then(function () { sig(peer, 'offer', pc.localDescription.toJSON()); })
+      pc.setLocalDescription().then(function () { sig(peer, 'offer', dtxDesc(pc.localDescription.toJSON())); })
         .then(null, function (e) { log('offer', e); })
         .then(function () { peer.makingOffer = false; });
     };
@@ -681,6 +724,7 @@
     S.closedAt[id] = Date.now();
     if (!peer.sfu) {
       try { peer.ctl.onclose = null; peer.ctl.close(); } catch (e) {}
+      try { if (peer.photoCh) peer.photoCh.close(); } catch (e) {}
       try { peer.pc.close(); } catch (e) {}
     }
     boostOff(peer);
@@ -801,9 +845,12 @@
       peer.level = c.level;
       peer.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
       var moving = noteAv(peer, c);
+      var sound = c.aPkts !== null && peer.avAPkts != null && c.aPkts - peer.avAPkts >= AV.aPkts;
+      peer.avAPkts = c.aPkts;
       maybeReport(peer, c, now);
-      if (changed) emit();
+      if (changed) emitSoon();
       if (S.peers[peer.id] !== peer) return;               // closed while getStats ran
+      if (moving && !sound) return;                        // silence (DTX): no word on lip sync
       var w = S.avWatch[peer.id] = avWatch(S.avWatch[peer.id], c.avSkewMs, moving, now);
       if (w.heal) healAv(peer, c.avSkewMs);
     }, function () {});
@@ -1529,7 +1576,9 @@
     return new Promise(function (resolve, reject) {
       var rq = S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject, t0: Date.now() };
       rq.timer = setTimeout(function () { endPhotoReq(rid, null, 'timeout'); }, PHOTO_WAIT_MS);
-      wsSend({ type: 'call-photo-req', to: id, rid: rid });
+      var ch = S.peers[id].photoCh, req = { type: 'call-photo-req', to: id, rid: rid };
+      if (ch && ch.readyState === 'open') req.p2p = true;
+      wsSend(req);
       emit();
     });
   }
@@ -1556,6 +1605,7 @@
       return;
     }
     if (f.type === 'call-photo-end') {
+      if (f.p2p) return;                                   // (the bytes come on the photo channel: onPhotoData)
       var blob = null;
       try {
         var bin = atob(rq.parts.join('')), bytes = new Uint8Array(bin.length);
@@ -1577,17 +1627,77 @@
     if (!photosAllOn(S.members)) { no('not-everyone'); return; }
     if (!S.cam || !track('video')) { no('camera-off'); return; }
     if (S.photoBusy) { no('busy'); return; }
-    var t0 = Date.now();
+    var t0 = Date.now(), peer = S.peers[f.from], ch = f.p2p && peer && peer.photoCh;
     capturePhoto().then(function (shot) {
-      var took = Date.now() - t0;
-      return blobBase64(shot.blob).then(function (b64) {
+      var took = Date.now() - t0, p2p = !!(ch && ch.readyState === 'open');
+      var sent = p2p ? sendPhotoP2P(ch, rid, shot) : blobBase64(shot.blob).then(function (b64) {
         for (var i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++) wsSend({ type: 'call-photo-part', rid: rid, seq: seq, data: b64.slice(i, i + PHOTO_PART) });
-        wsSend({ type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h });
-        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h + ' ' + took + 'ms' + (shot.dark ? ' dark' : '') } });
+      });
+      return sent.then(function () {
+        var end = { type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h };
+        if (p2p) end.p2p = true;
+        wsSend(end);
+        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h + ' ' + took + 'ms' + (p2p ? ' p2p' : '') + (shot.dark ? ' dark' : '') } });
         photoEvent({ kind: 'of-me', by: String(f.nick || f.user || 'Someone').slice(0, 64), user: String(f.user || ''),
                      blob: shot.blob, w: shot.w, h: shot.h });
       });
     }).then(null, function (e) { no('failed'); reportError('photo', e); });
+  }
+  // The photo on the pair's photo channel: {t:'photo', rid, w, h, size}, the JPEG in binary
+  // chunks, {t:'end', rid}. Held back while the channel's buffer is full (one photo at a time:
+  // photoBusy), so a slow link never balloons the browser's send queue.
+  var P2P_CHUNK = 64 * 1024, P2P_HIGH = 4 << 20, P2P_LOW = 1 << 20, P2P_MAX = 32 << 20;
+  function sendPhotoP2P(ch, rid, shot) {
+    return blobBytes(shot.blob).then(function (buf) {
+      ch.send(JSON.stringify({ t: 'photo', rid: rid, w: shot.w, h: shot.h, size: buf.byteLength }));
+      var off = 0;
+      return new Promise(function (resolve, reject) {
+        function pump() {
+          if (ch.readyState !== 'open') { ch.onbufferedamountlow = null; reject(new Error('photo channel closed')); return; }
+          try {
+            while (off < buf.byteLength && ch.bufferedAmount < P2P_HIGH) { ch.send(buf.slice(off, off + P2P_CHUNK)); off += P2P_CHUNK; }
+            if (off < buf.byteLength) { ch.bufferedAmountLowThreshold = P2P_LOW; ch.onbufferedamountlow = pump; return; }
+            ch.onbufferedamountlow = null;
+            ch.send(JSON.stringify({ t: 'end', rid: rid }));
+            resolve();
+          } catch (e) { ch.onbufferedamountlow = null; reject(e); }
+        }
+        pump();
+      });
+    });
+  }
+  function blobBytes(blob) {
+    if (blob.arrayBuffer) return blob.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('read')); };
+      r.readAsArrayBuffer(blob);
+    });
+  }
+  // the requester's side: only for a request of mine to THIS peer
+  function onPhotoData(peer, d) {
+    var inn = peer.photoIn, j = null;
+    if (typeof d === 'string') {
+      try { j = JSON.parse(d); } catch (e) { return; }
+      if (!j || typeof j.rid !== 'string') return;
+      if (j.t === 'photo') {
+        var rq = S.photoReq[j.rid];
+        peer.photoIn = rq && rq.id === peer.id && j.size > 0 && j.size <= P2P_MAX
+          ? { rid: j.rid, w: j.w | 0, h: j.h | 0, size: j.size, chunks: [], got: 0 } : null;
+        return;
+      }
+      if (j.t !== 'end' || !inn || inn.rid !== j.rid) return;
+      peer.photoIn = null;
+      if (inn.got !== inn.size) { endPhotoReq(j.rid, null, 'garbled'); return; }
+      var m = memberOf(peer.id);
+      endPhotoReq(j.rid, { blob: new Blob(inn.chunks, { type: 'image/jpeg' }), w: inn.w, h: inn.h, id: peer.id,
+                           user: (m && m.user) || peer.user || '', name: (m && (m.nick || m.user)) || peer.nick || peer.user || '' });
+      return;
+    }
+    if (!inn || !d || typeof d.byteLength !== 'number') return;
+    inn.chunks.push(d); inn.got += d.byteLength;
+    if (inn.got > inn.size) { peer.photoIn = null; endPhotoReq(inn.rid, null, 'garbled'); }
   }
   function blobBase64(blob) {
     return new Promise(function (resolve, reject) {
