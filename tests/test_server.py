@@ -1,4 +1,5 @@
 import asyncio, json, logging, os, tempfile
+import watchparty_server as wps
 import pytest
 import websockets
 import config as cfgmod
@@ -194,8 +195,18 @@ def test_config_json_public_subset():
         assert body["instanceName"] == "Movie Night"
         assert body["sevenTv"] == {"enabled": True, "setIds": ["global"]}
         assert "reactionSet" not in body
+        assert body["build"] == wps.web_build() and len(body["build"]) == 12
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_web_build_follows_the_served_bytes(tmp_path):
+    (tmp_path / "a.js").write_text("one")
+    b1 = wps.web_build(("a.js", "missing.js"), str(tmp_path))
+    assert b1 == wps.web_build(("missing.js", "a.js"), str(tmp_path))     # order doesn't matter
+    (tmp_path / "a.js").write_text("two")
+    assert wps.web_build(("a.js", "missing.js"), str(tmp_path)) != b1
+
 
 def test_overlay_css_is_cors_readable():
     async def scenario():

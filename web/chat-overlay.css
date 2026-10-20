@@ -175,6 +175,9 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   content: ""; flex: 1 1 auto; height: 1px; background: var(--wp-line-soft);
 }
 .wp-sys-t { flex: 0 1 auto; text-align: center; }
+.wp-sys-reload { margin-left: 8px; padding: 1px 9px; border-radius: 10px; border: 1px solid currentColor;
+  background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.wp-sys-reload:hover { background: rgba(255, 255, 255, .1); }
 
 /* Unread divider: where you left off while the panel was closed. */
 .wp-divider {

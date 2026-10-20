@@ -950,6 +950,7 @@ class Hub:
         self.profiles = profiles if profiles is not None else profilesmod.ProfileStore(None)
         self._profile_warned_unpersisted = False  # mirrors config_state.warned_unpersisted below
         self.emotes = None               # EmoteCache (set by make_app): sticker names are checked against it
+        self.build = ""                  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.sticker_rate = {}           # user -> sticker_gate state; per USER so extra tabs don't help
 
     def _note_profile_persist(self):
@@ -1503,6 +1504,7 @@ class Hub:
                 "present": self._present(room),
                 "reactionSet": list(self.config.get("reactionSet", [])),
                 "emoteRev": self.config.get("emoteRev", 0),
+                "build": self.build,
                 "call": self._call_view(room),
                 "stickers": [sticker_wire(st, time.monotonic())
                              for st in prune_stickers(room.stickers, time.monotonic())],
@@ -1659,6 +1661,7 @@ async def config_json(request):
     # public + cookie-less, so "*" is safe.
     pub = cfgmod.public_subset(request.app["config"])
     pub["liveAudio"] = bool(request.app["audio_cmd"])     # this server can play another track beside a copy
+    pub["build"] = request.app["hub"].build
     return web.json_response(pub, headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
 
 
@@ -1782,6 +1785,21 @@ async def sfu_proxy(request):
         if not down.closed:
             await down.close()
     return down
+
+
+def web_build(names=_WEB_ASSETS, web_dir=None):
+    """A short hash of every served web file. jellyfin-web is a single-page app, so a tab open
+    across a deploy keeps running the old overlay (and the modules it already loaded); the overlay
+    compares this (config.json, joined) with the one it started on and offers a reload."""
+    h = hashlib.sha256()
+    for name in sorted(names):
+        h.update(name.encode() + b"\0")
+        try:
+            with open(os.path.join(web_dir or WEB_DIR, name), "rb") as f:
+                h.update(f.read())
+        except OSError:
+            h.update(b"-")
+    return h.hexdigest()[:12]
 
 
 def _web_asset(name):
@@ -2910,6 +2928,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     # restart already drops every WS client.
     app["emotes"] = emotesmod.EmoteCache(rev=cfg.get("emoteRev", 0))
     app["hub"].emotes = app["emotes"]
+    app["hub"].build = web_build()
     app["emote_fetch"] = emote_fetcher
     app["emote_poll"] = emote_poll
     app.cleanup_ctx.append(_emote_ctx)

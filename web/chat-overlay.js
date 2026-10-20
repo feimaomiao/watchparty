@@ -898,7 +898,7 @@
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
-                emoteMap: {}, acItems: [], acIndex: -1, recentEmotes: [],
+                emoteMap: {}, allGrids: {}, acItems: [], acIndex: -1, recentEmotes: [],
                 lastMsgMeta: null, dividerShown: false, replyTo: null,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null,
                 stickers: {}, fx: null, tray: null, stkDrag: null,
@@ -1406,6 +1406,21 @@
     if (atBottom) box.scrollTop = box.scrollHeight;
     return row;
   }
+  // The server's build (a hash of the files it serves): the first one seen is the code this tab
+  // runs. jellyfin-web never reloads the page, so after a deploy the reconnect's joined says
+  // another -- then a line in the chat offers the reload (after the history: joined clears it).
+  function noteBuild(b) {
+    if (typeof b !== 'string' || !b) return;
+    if (!state.build) { state.build = b; return; }
+    if (b === state.build || !state.panel) return;
+    var row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
+    if (!row) return;
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'wp-sys-reload'; btn.textContent = 'Reload';
+    btn.setAttribute('data-wp', 'reload');
+    btn.addEventListener('click', function () { location.reload(); });
+    row.querySelector('.wp-sys-t').appendChild(btn);
+  }
   // "New messages" rule marking where you left off. Placed above the first message that
   // arrives while the panel is closed, and cleared once you've engaged again (closed the
   // panel, sent something, or rejoined) so the next batch gets a fresh one.
@@ -1543,13 +1558,63 @@
     });
     return grid;
   }
+  // The "All emotes" grid (~1500 buttons) is built once per emote map and filtered in place:
+  // rebuilt on every open and keystroke, it was the picker's whole cost. One delegated listener.
+  // filterAll(cache, q) -> how many are shown.
+  function allGrid(key, build) {
+    var map = state.emoteMap, c = state.allGrids[key];
+    if (c && c.map === map) return c;
+    var grid = document.createElement('div'), items = [];
+    grid.className = 'wp-emote-grid';
+    filterEmotes(map, '').forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wp-emote-pick'; b.title = e.name;
+      b.setAttribute('data-name', e.name);
+      var img = document.createElement('img');
+      img.className = 'wp-emote'; img.src = e.url; img.alt = e.name;
+      img.loading = 'lazy';            // a large 7TV set is hundreds of requests otherwise
+      if (e.srcset) img.srcset = e.srcset;
+      b.appendChild(img);
+      grid.appendChild(b);
+      items.push({ lower: e.name.toLowerCase(), el: b, shown: true });
+    });
+    build(grid);
+    return (state.allGrids[key] = { map: map, grid: grid, items: items });
+  }
+  function filterAll(c, q) {
+    var lq = String(q || '').toLowerCase(), n = 0;
+    for (var i = 0; i < c.items.length; i++) {
+      var it = c.items[i], on = !lq || it.lower.indexOf(lq) !== -1;
+      if (on !== it.shown) { it.shown = on; it.el.style.display = on ? '' : 'none'; }
+      if (on) n++;
+    }
+    return n;
+  }
+  function pickedName(e, root) {
+    var b = e.target && e.target.closest ? e.target.closest('.wp-emote-pick') : null;
+    return b && root.contains(b) ? { el: b, name: b.getAttribute('data-name') } : null;
+  }
+  // typing in a search box: one render once the typing pauses, not one per key
+  function debounced(fn, ms) {
+    var t = null;
+    return function () { var a = arguments, self = this; clearTimeout(t); t = setTimeout(function () { fn.apply(self, a); }, ms); };
+  }
+  var SEARCH_DEBOUNCE_MS = 80;
   function renderEmoteGrid(panel, query) {
     var scroll = panel.querySelector('[data-wp="emotescroll"]');
     if (!scroll) return;
     scroll.innerHTML = '';
     var ta = panel.querySelector('[data-wp="input"]');
     var q = String(query == null ? '' : query);
-    var all = filterEmotes(state.emoteMap, q);
+    var cache = allGrid('picker', function (grid) {
+      grid.addEventListener('click', function (ev) {
+        var hit = pickedName(ev, grid);
+        if (!hit) return;
+        ev.stopPropagation();
+        insertEmote(panel.querySelector('[data-wp="input"]'), hit.name);   // no re-render: the grid must not reshuffle under the cursor
+      });
+    });
+    var nAll = filterAll(cache, q);
     var ticons = emoticonList(q, 0);
     var headed = false;                // any section printed above "All emotes"
     if (!q) {                          // "Recent" only on the unfiltered view
@@ -1570,7 +1635,7 @@
       scroll.appendChild(mkEmoticonSection(ticons, ta));
       headed = true;
     }
-    if (!all.length) {
+    if (!nAll) {
       // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
       // under a full emoticon grid reads as a contradiction.
       if (!ticons.length) {
@@ -1582,7 +1647,7 @@
       return;
     }
     if (headed) scroll.appendChild(mkEmoteHead('All emotes'));
-    scroll.appendChild(mkEmoteSection(all, ta));
+    scroll.appendChild(cache.grid);
   }
   function togglePicker(panel) {
     var picker = panel.querySelector('[data-wp="emotepicker"]');
@@ -1754,7 +1819,7 @@
     var emotebtn = p.querySelector('[data-wp="emotebtn"]');
     emotebtn.addEventListener('click', function (e) { e.stopPropagation(); togglePicker(p); });
     var emotesearch = p.querySelector('[data-wp="emotesearch"]');
-    emotesearch.addEventListener('input', function () { renderEmoteGrid(p, emotesearch.value); });
+    emotesearch.addEventListener('input', debounced(function () { renderEmoteGrid(p, emotesearch.value); }, SEARCH_DEBOUNCE_MS));
     emotesearch.addEventListener('keydown', function (e) {
       if (e.isComposing || e.keyCode === 229) return;          // the IME's Enter (see the input's)
       if (e.key === 'Enter') {
@@ -3004,7 +3069,7 @@
       '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
       '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
     contain(t, '[data-wp="stkscroll"]');
-    t.querySelector('[data-wp="stksearch"]').addEventListener('input', function (e) { renderTray(e.target.value); });
+    t.querySelector('[data-wp="stksearch"]').addEventListener('input', debounced(function (e) { renderTray(e.target.value); }, SEARCH_DEBOUNCE_MS));
     t.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleTray(false); });
     document.body.appendChild(t);
     state.tray = t;
@@ -3064,16 +3129,25 @@
     var ic = { head: 'Emoticons', items: [] };
     emoticonList(q || '', 0).forEach(function (e) { add(ic, { name: e.char, char: e.char, title: e.name + ' · ' + e.label }); });
     if (ic.items.length) out.push(ic);
-    var all = { head: q ? '' : 'All emotes', items: [] };
-    filterEmotes(map, q || '').forEach(function (e) { add(all, { name: e.name, url: e.url, srcset: e.srcset, title: e.name }); });
-    if (all.items.length) out.push(all);
+    // "All emotes": the cached grid (allGrid), filtered in place
+    out.push({ head: q ? '' : 'All emotes', all: true, items: [] });
     return out;
+  }
+  function trayButtons(grid) {
+    grid.addEventListener('pointerdown', function (ev) { var hit = pickedName(ev, grid); if (hit) startStickDrag(ev, hit.name, hit.el); });
+    grid.addEventListener('keydown', function (ev) {
+      var hit = pickedName(ev, grid);
+      if (hit && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); dropSticker(hit.name, 0.5, 0.5, 1, null); }
+    });
+    var imgs = grid.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
   }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
     if (!sc) return;
     sc.innerHTML = '';
-    var secs = trayItems(String(q || ''));
+    var secs = trayItems(String(q || '')), cache = allGrid('tray', trayButtons);
+    if (!filterAll(cache, q)) secs = secs.filter(function (sec) { return !sec.all; });
     if (!secs.length) {
       var e = document.createElement('div'); e.className = 'wp-emote-empty';
       e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -3081,6 +3155,7 @@
     }
     secs.forEach(function (sec) {
       if (sec.head) sc.appendChild(mkEmoteHead(sec.head));
+      if (sec.all) { sc.appendChild(cache.grid); return; }
       var grid = document.createElement('div');
       grid.className = 'wp-emote-grid';
       sec.items.forEach(function (it) {
@@ -4460,6 +4535,7 @@
         toCall({ type: 'joined', room: m.room, call: m.call });
         clearStickers();
         (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
+        noteBuild(m.build);
       } else if (CALL_FRAMES[m.type]) { toCall(m); }
       else if (m.type === 'msg') { addMessage(m); }
       else if (m.type === 'present') { setPresence(m.users || []); }
@@ -4565,6 +4641,7 @@
   function loadEmotes() {
     if (typeof fetch !== 'function') return;
     fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
+      if (cfg) noteBuild(cfg.build);
       if (cfg && cfg.instanceName) {
         state.instanceName = cfg.instanceName;
         var t = state.panel && state.panel.querySelector('.wp-title');
