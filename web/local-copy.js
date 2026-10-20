@@ -588,11 +588,34 @@
   setTimeout(function () { readyResolve(); }, 4000);          // never hold playback up for long
   XMLHttpRequest.prototype.open = function (m, u) { this.__wpLcUrl = String(u || ''); return nOpen.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function (body) {
-    var xhr = this, args = arguments, m = st.enabled === false ? null : PI_RE.exec(xhr.__wpLcUrl || '');
-    if (!m) return nSend.apply(xhr, args);
+    var xhr = this, args = arguments, m = PI_RE.exec(xhr.__wpLcUrl || '');
+    if (m) notePlayed(m[1].toLowerCase(), body);
+    if (!m || st.enabled === false) return nSend.apply(xhr, args);
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
       .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live, copy.menuPick); else streaming(body); go(); }, go);
+  };
+
+  // What's playing, for the chat's episode label and stall telemetry (window.__wpNowItem), with
+  // party copies on or off: the item jellyfin-web last asked PlaybackInfo for to play, while its
+  // player shows a video. Without the patched jellyfin-web's __jfPM (a copy, a direct play, a
+  // reload) both used to ask /Sessions every minute, and a playing session there is ~670 KB;
+  // this asks for the item once (getItem's cache).
+  var nowPlayed = null;
+  function notePlayed(itemId, body) {
+    try { if (body && JSON.parse(body).IsPlayback === false) return; } catch (e) {}
+    nowPlayed = itemId;
+    waitApi(function () { getItem(itemId).then(null, function () {}); });
+  }
+  function playerVideo() {
+    var vs = document.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) {
+      if (!vs[i].srcObject && (vs[i].currentSrc || vs[i].src) && !vs[i].closest('.wp-panel, .wp-float')) return vs[i];
+    }
+    return null;
+  }
+  window.__wpNowItem = function () {
+    return nowPlayed && st.items[nowPlayed] && st.items[nowPlayed].Id && playerVideo() ? st.items[nowPlayed] : null;
   };
 
   function decide(xhr, itemId, body) {

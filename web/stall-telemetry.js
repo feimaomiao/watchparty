@@ -249,6 +249,12 @@
       if (local !== null) { itemCache.name = local; itemCache.at = now; }
       return;
     }
+    if (typeof window.__wpNowItem === 'function') {     // local-copy.js: no /Sessions (~670 KB a poll)
+      var it = null;
+      try { it = window.__wpNowItem(); } catch (e) {}
+      if (it) { itemCache.name = itemLabel(it); itemCache.at = now; }
+      return;
+    }
     if (itemCache.pending || now - itemCache.at < 60000) return;
     var a = window.ApiClient;
     if (!a || typeof a.getSessions !== 'function' || typeof a.deviceId !== 'function') return;

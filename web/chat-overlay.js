@@ -1210,6 +1210,14 @@
   function refreshNowPlaying() {
     var np = localNowPlaying();
     if (np || window.__jfPM) { if (np) state.nowPlaying = np; return; }
+    // without __jfPM (a party copy, a direct play, a reload): local-copy.js knows the item from
+    // jellyfin-web's PlaybackInfo request -- no /Sessions at all
+    if (typeof window.__wpNowItem === 'function') {
+      var it = null;
+      try { it = window.__wpNowItem(); } catch (e) {}
+      if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
+      return;
+    }
     var now = Date.now();
     if (state.nowPlayingAt && now - state.nowPlayingAt < NOW_PLAYING_API_MS) return;
     state.nowPlayingAt = now;
