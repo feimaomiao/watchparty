@@ -4,6 +4,7 @@ import sys, tempfile, os, asyncio, json
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from aiohttp import web
 import config as c
+import watchparty_server as wps
 from watchparty_server import create_app, jellyfin_whoami
 # :8797 = the real watchparty app. :8810 = a stand-in "Jellyfin" origin serving shell pages
 # (cross-origin to :8797, like production), with argv "shells" (run as its OWN process, so killing the app keeps the page origin up).
@@ -42,9 +43,14 @@ async def main():
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
     # WP_E2E_SFU=1: calls routed through LiveKit (WATCHPARTY_LIVEKIT_* in the environment; e2e_sfu.js)
     # WP_E2E_COPIES=1: party copies allowed (tests/e2e_syncplay/localcopy.js)
+    # WP_E2E_COPY_CACHE=1: the copy cache on (in this run's temp dir; no disk reserve: a laptop)
+    cache = os.environ.get("WP_E2E_COPY_CACHE") == "1"
+    if cache:
+        wps.COPY_CACHE_RESERVE = 0
     r1 = web.AppRunner(create_app(c.validate_config({"callSfu": os.environ.get("WP_E2E_SFU") == "1",
                                                      "partyCopies": os.environ.get("WP_E2E_COPIES") == "1"})[0], os.path.join(d, "config.json"),
-                                  os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel, identity_check=whoami))
+                                  os.environ.get("WP_E2E_ADMIN", "e2e"), telemetry_path=tel, identity_check=whoami,
+                                  copy_cache_dir=os.path.join(d, "copies") if cache else None, copy_cache_bytes=5e9 if cache else None))
     await r1.setup(); await web.TCPSite(r1, HOST, 8797).start()
     await asyncio.Event().wait()
 asyncio.run(main())

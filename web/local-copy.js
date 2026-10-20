@@ -988,9 +988,16 @@
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
   }
   function itemName(item) { return item.Type === 'Episode' && item.SeriesName ? item.SeriesName + ' — ' + item.Name : item.Name; }
+  // With the server's copy cache (watchparty /copies/file), the answer may carry a file ticket: the
+  // server fetches this conversion from Jellyfin itself (source jellyfin, with a booking), another
+  // viewer's fetch of the very same one is under way (shared), or it's all there (cache) -- the
+  // last two need no booking at all. Without a ticket: from Jellyfin, as before.
   function bookSlot(job, plan) {
-    var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto };
+    var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto,
+                 src: slotSrc(plan.url), sourceSize: plan.sourceSize };
     return slotCall(take).then(function (j) {
+      if (j.ok && j.file) { job.file = j.file; job.source = j.source || 'jellyfin'; }
+      if (j.ok && !j.lease && j.file) return;
       if (j.ok && j.lease) {
         job.lease = j.lease;
         job.renewT = setInterval(function () {             // a closed tab stops this: the booking lapses
@@ -1014,20 +1021,21 @@
     if (lease) slotCall({ op: 'free', lease: lease, outcome: outcome, why: why || '', bytes: job.rec ? job.rec.bytes : null })
       .then(refreshSlot.bind(null, true), function () {});
   }
-  // what the dialog shows for a conversion: who holds the slot (fetched at most every 4 s)
-  function refreshSlot(force) {
-    var now = Date.now();
-    if (!force && st.slot && now - st.slot.at < 4000) return;
-    st.slot = { at: now, v: st.slot ? st.slot.v : null };
-    fetch(BASE + '/copies/slot', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+  // what the dialog shows for a conversion: who holds the slot, and whether the server already has
+  // this one (ready: no slot needed) -- fetched at most every 4 s
+  function refreshSlot(force, plan) {
+    var now = Date.now(), src = plan && plan.how === 'convert' ? slotSrc(plan.url) : '';
+    if (!force && st.slot && now - st.slot.at < 4000 && st.slot.src === src) return;
+    st.slot = { at: now, v: st.slot ? st.slot.v : null, src: src };
+    fetch(BASE + '/copies/slot' + (src ? '?src=' + encodeURIComponent(src) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
       var was = JSON.stringify(st.slot && st.slot.v);
-      st.slot = { at: Date.now(), v: v };
+      st.slot = { at: Date.now(), v: v, src: src };
       if (JSON.stringify(v) !== was) renderManager();
     }, function () {});
   }
   function slotBusy() {
     var v = st.slot && st.slot.v;
-    return v && v.busy && !(st.job && st.job.lease) ? v : null;
+    return v && v.busy && !v.ready && !(st.job && st.job.lease) ? v : null;
   }
   function freeSpace() {
     if (storeKind() !== 'browser' || !navigator.storage || !navigator.storage.estimate) return resolved(null);
@@ -1093,7 +1101,7 @@
   function transfer(job) {
     var rec = job.rec, ranged = rec.kind === 'original' && rec.bytes > 0;
     if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved();   // all there (closed before the check)
-    var headers = { 'X-Emby-Token': token() };
+    var headers = job.file ? {} : { 'X-Emby-Token': token() };   // (the ticket is the key: a simple request, no preflight)
     if (ranged) headers.Range = 'bytes=' + rec.bytes + '-';
     return fetch(job.url, { headers: headers, signal: job.ctrl.signal, cache: 'no-store' }).then(function (res) {
       if (res.status === 403 || res.status === 401) throw err('forbidden');
@@ -1184,7 +1192,11 @@
         rec.seriesId = item.SeriesId || null; rec.series = item.SeriesName || ''; rec.season = item.ParentIndexNumber || 0; rec.episode = item.IndexNumber || 0;
       }
       rec.active = true;
-      job.rec = rec; job.url = serverUrl(plan.url);
+      job.rec = rec; job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : serverUrl(plan.url);
+      // from the server's cache, no encoding of Jellyfin's is this copy's to stop (the server stops its own)
+      if (job.file) rec.dl = null;
+      // an earlier copy of it in another folder (its name follows Jellyfin's metadata): gone too
+      if (prev && prev !== rec && prev.dir && prev.dir !== rec.dir) { revoke(itemId); job.root.removeEntry(prev.dir, { recursive: true }).catch(function () {}); }
       st.idx.copies[itemId] = rec;
       return (rec.bytes ? job.root.getDirectoryHandle(rec.dir, { create: true }).then(function (d) { job.dir = d; }) : freshDir(job))
         .then(function () { dir = job.dir; return saveIndex(); });
@@ -1985,6 +1997,8 @@
         job.state === 'retrying' ? 'Connection lost — retrying from ' + fmtBytes(job.rec.bytes) + '…' :
         (pct != null ? pct + '% · ' : '') + fmtBytes(got) + (target ? ' of ' + (job.rec.expected ? '' : '~') + fmtBytes(target) : '') +
         (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') + (eta ? ' · ' + eta + ' left' : '')));
+      if (job.source === 'cache' || job.source === 'shared') c.appendChild(el('div', 'wp-lc-note', job.source === 'cache'
+        ? 'The watch party server already has this conversion: downloading its copy.' : 'Someone else\'s conversion of this is under way on the server: downloading along with it.'));
       if (job.rec && job.rec.kind !== 'original') c.appendChild(el('div', 'wp-lc-note', 'A converted copy can\'t resume: stopping (or closing the tab) starts it over.'));
       btn('Stop', 'stop');
     } else if (rec && recState(rec) === 'done') {
@@ -2021,10 +2035,12 @@
         c.appendChild(el('div', 'wp-lc-note', size ? (plan.expected ? '' : 'About ') + fmtBytes(size) +
           (plan.cap && plan.sourceSize ? ' (the original: ' + fmtBytes(plan.sourceSize) + ')' : '') + '.' : 'Size unknown.'));
         var busy = null;
-        if (plan.how === 'convert') { refreshSlot(); busy = slotBusy(); }
+        if (plan.how === 'convert') { refreshSlot(false, plan); busy = slotBusy(); }
         btn(rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download', 'download', true).disabled = !!st.job || !!busy;
         if (st.job) c.appendChild(el('div', 'wp-lc-note', 'Another download is running.'));
         else if (busy) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', slotText(busy)));
+        else if (plan.how === 'convert' && st.slot && st.slot.v && st.slot.v.ready && st.slot.src === slotSrc(plan.url))
+          c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Already converted on the watch party server: no wait.'));
       }
       if (rec) btn('Delete', 'delete');
     }

@@ -69,6 +69,8 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_NTFY_TOKEN` | empty | Bearer token for that server (one allowed to publish to the topic). |
 | `WATCHPARTY_NTFY_TOPIC` | `watchparty` | Topic the notices go to. |
 | `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for party copies' live audio (the Docker image includes it); not found (or `none`) = no live audio. |
+| `WATCHPARTY_COPY_CACHE_GB` | `40` | Disk for the copy cache (converted party copies, kept in `copies/` beside the config, least recently read first). `0` = off: each viewer's tab fetches its own conversion from Jellyfin. |
+| `WATCHPARTY_COPY_CACHE_DAYS` | `30` | A cached conversion nobody read for this long is deleted (`0` = only the size limit). |
 
 ## Wire it into Jellyfin
 
@@ -323,6 +325,25 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
   frees the slot and stops that encoding itself, with the viewer's own token (held in memory only
   while the booking lives).
+- **One conversion, every viewer (the copy cache).** The watchparty server fetches a conversion
+  from Jellyfin once, at full speed, into `copies/` on its data volume, and every viewer whose
+  browser asks for the very same one (same file, sound track, codecs and quality) downloads it from
+  there, while it's still being fetched too. Then the dialog says *Already converted on the watch
+  party server: no wait*, and no slot is needed. Once the whole file is in, the server stops
+  Jellyfin's encoding (deleting Jellyfin's file) and frees the slot for the next conversion, however
+  slowly the tab reads on. Who may download a cached copy is asked of Jellyfin with each viewer's own
+  sign-in. The cache is capped by `WATCHPARTY_COPY_CACHE_GB` (default 40 GB; least recently read
+  first, never one being read) and keeps 20 GB of the disk free beyond Jellyfin's file and its own,
+  else that conversion comes from Jellyfin directly as before. A restart drops a conversion that's
+  only part fetched. Originals are never cached.
+- **Several tabs, one copy:** a download holds a lock for its item, so another tab's start-up
+  cleanup leaves it alone, and the same item never downloads in two tabs at once. At start-up a tab
+  also deletes what can't be used: a conversion cut off by a closed tab (conversions can't resume),
+  folders no copy refers to (only ones the overlay named), and outdated copies (the library file
+  changed) two days after that was found out.
+- **During a call,** episodes downloaded ahead are paced (half this tab's best speed, at most
+  16 Mbit/s): a bulk download fills the connection and the call backs off for it. A download you
+  picked yourself stays at full speed.
 - **Another language over a copy, live:** a copy holds one sound track, and Chrome can't switch
   tracks inside a file anyway. Pick another track in Jellyfin's audio menu while a copy plays and
   the picture stays your copy. Its own sound goes off, and the picked track plays live from this

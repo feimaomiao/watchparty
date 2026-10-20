@@ -1,0 +1,276 @@
+# The copy cache: one conversion fetched from Jellyfin once, downloaded by every viewer who asks
+# for the same one (watchparty_server.py "the copy cache", web/local-copy.js bookSlot).
+import asyncio, json, os, tempfile
+import aiohttp
+from aiohttp import web
+import watchparty_server as wps
+from helpers import default_cfg, scratch_path, serve
+from watchparty_server import create_app
+
+ITEM = "85bf5a793047af6ad04258be4ff9ffb2"
+OTHER = "38e9bc40b37a1fc0fd03cb49220692e3"
+DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
+
+
+def guid(item):
+    return "%s-%s-%s-%s-%s" % (item[:8], item[8:12], item[12:16], item[16:20], item[20:])
+
+
+# the shape Jellyfin 10.11 gives (production and the throwaway): a dashed GUID, "?&" first
+def src(device="dev-alice-wpcopy", session="wpcopy1", item=ITEM, bitrate="5000000"):
+    return ("/videos/%s/stream.mp4?&DeviceId=%s&MediaSourceId=%s&VideoCodec=h264&AudioCodec=aac&AudioStreamIndex=1"
+            "&VideoBitrate=%s&PlaySessionId=%s&api_key=secrettoken&Tag=abc" % (guid(item), device, item, bitrate, session))
+
+
+def test_copy_src_key_ignores_the_viewer_ids_and_keeps_what_the_copy_is():
+    a = wps.copy_src(src(), ITEM)
+    b = wps.copy_src(src(device="dev-bob-wpcopy", session="wpcopy9"), ITEM)
+    assert a and b and a[1] == b[1]
+    assert wps.copy_src(src(bitrate="8000000"), ITEM)[1] != a[1]
+    assert "api_key" not in a[0] and "DeviceId=dev-alice-wpcopy" in a[0]   # the token goes as a header
+    assert wps.copy_src(src(), OTHER) is None                                # another item's URL
+    assert wps.copy_src("/Items/%s/Download" % ITEM, ITEM) is None
+    assert wps.copy_src("http://evil/videos/%s/stream.mp4" % ITEM, ITEM) is None
+    assert wps.copy_src(src(), None)[1] == a[1]                              # (GET /copies/slot?src=)
+    plain = src().replace(guid(ITEM), ITEM)                                  # a GUID without dashes is the same item
+    assert wps.copy_src(plain, ITEM)[1] == a[1]
+    assert wps.copy_src(None) is None and wps.copy_src(12) is None
+
+
+class FakeJellyfin:
+    """/videos/{id}/stream.mp4: BODY in chunks; `gate` holds it after the first chunk; fail cuts it."""
+
+    def __init__(self, body, chunk=1 << 16):
+        self.body, self.chunk, self.hits, self.tokens = body, chunk, 0, []
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.fail = False
+
+    async def stream(self, request):
+        self.hits += 1
+        self.tokens.append(request.headers.get("X-Emby-Token"))
+        assert "api_key" not in request.query
+        resp = web.StreamResponse(headers={"Content-Type": "video/mp4"})
+        await resp.prepare(request)
+        for i in range(0, len(self.body), self.chunk):
+            await resp.write(self.body[i:i + self.chunk])
+            if i == 0:
+                await self.gate.wait()
+            if self.fail and i > len(self.body) // 2:
+                request.transport.abort()
+                return resp
+        await resp.write_eof()
+        return resp
+
+    def app(self):
+        a = web.Application()
+        a.add_routes([web.get("/videos/{id}/stream.mp4", self.stream)])
+        return a
+
+
+async def _setup(monkeypatch, body, cap=10 ** 9, access=None):
+    jf = FakeJellyfin(body)
+    jrunner, jbase = await serve(jf.app())
+    monkeypatch.setattr(wps, "JELLYFIN_URL", jbase)
+    monkeypatch.setattr(wps, "COPY_CACHE_RESERVE", 0)
+    cleaned = []
+
+    async def cleanup(token, device, session):
+        cleaned.append((token, device, session))
+        return 204
+
+    async def whoami(token):
+        return {"tokenAlice-1234": "alice", "tokenBob-12345": "bob", "tokenCara-1234": "cara"}.get(token, "")
+
+    seen = []
+
+    async def can_see(token, item):
+        seen.append((token, item))
+        return access(token, item) if access else True
+
+    cdir = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+    app = create_app(default_cfg(), scratch_path(), "", identity_check=whoami, copy_cleanup=cleanup,
+                     copy_cache_dir=cdir, copy_cache_bytes=cap, copy_access=can_see)
+    runner, base = await serve(app)
+    return jf, jrunner, app, runner, base, cleaned, seen, cdir
+
+
+async def _post(s, base, body):
+    r = await s.post(base + "/copies/slot", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"})
+    return r.status, await r.json()
+
+
+def _take(tok, **kw):
+    b = {"op": "take", "token": tok, "item": ITEM, "name": "Dune", "size": 300000, "dl": DL, "src": src()}
+    b.update(kw)
+    return b
+
+
+async def _read(s, base, ticket):
+    r = await s.get(base + "/copies/file?t=" + ticket)
+    assert r.status == 200 and r.headers.get("Access-Control-Allow-Origin") == "*"
+    return await r.read()
+
+
+async def _until(cond, timeout=5):
+    for _ in range(int(timeout / 0.02)):
+        if cond():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("timed out")
+
+
+def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()                                    # Jellyfin is slow: the fetch is under way
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            assert st == 200 and a["lease"] and a["file"] and a["source"] == "jellyfin"
+            assert jf.tokens == [] or jf.tokens == ["tokenAlice-1234"]
+            # Bob asks for the same conversion while it's fetched: he reads along, no slot, no 2nd encode
+            st, b = await _post(s, base, _take("tokenBob-12345", dl={"device": "dev-bob-wpcopy", "session": "wpcopy2"},
+                                               src=src(device="dev-bob-wpcopy", session="wpcopy2")))
+            assert st == 200 and b["source"] == "shared" and "lease" not in b and seen == [("tokenBob-12345", ITEM)]
+            ra = asyncio.ensure_future(_read(s, base, a["file"]))
+            rb = asyncio.ensure_future(_read(s, base, b["file"]))
+            await asyncio.sleep(0.2)
+            assert not ra.done() and not rb.done()
+            jf.gate.set()
+            assert await ra == body and await rb == body
+            assert jf.hits == 1 and jf.tokens == ["tokenAlice-1234"]
+            # all here: Jellyfin's encoding stopped, the slot free for the next one, Alice's booking alive
+            await _until(lambda: cleaned)
+            assert cleaned == [("tokenAlice-1234", DL["device"], DL["session"])]
+            r = await s.get(base + "/copies/slot")
+            assert (await r.json())["busy"] is False
+            st, j = await _post(s, base, {"op": "renew", "lease": a["lease"]})
+            assert st == 200 and j["ok"]
+            st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
+            assert j["ok"]
+            # later: Cara gets it straight from the cache, its size known
+            st, c = await _post(s, base, _take("tokenCara-1234", src=src(device="dev-cara-wpcopy", session="x")))
+            assert c["source"] == "cache" and c["size"] == len(body) and "lease" not in c
+            r = await s.get(base + "/copies/file?t=" + c["file"])
+            assert r.headers.get("Content-Length") == str(len(body)) and await r.read() == body
+            assert jf.hits == 1
+            r = await s.get(base + "/copies/slot?src=" + aiohttp.helpers.quote(src(), safe=""))
+            assert (await r.json()).get("ready") is True
+            assert sorted(os.listdir(cdir)) == sorted([wps.copy_src(src())[1] + ".mp4", wps.copy_src(src())[1] + ".json"])
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_access_is_asked_with_the_viewers_own_token(monkeypatch):
+    async def scenario():
+        body = os.urandom(70000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(
+            monkeypatch, body, access=lambda tok, item: tok != "tokenBob-12345")
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            assert await _read(s, base, a["file"]) == body
+            st, b = await _post(s, base, _take("tokenBob-12345"))
+            assert st == 403 and b["error"] == "auth"
+            r = await s.get(base + "/copies/file?t=not-a-real-ticket-xx")
+            assert r.status == 403
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_failed_fetch_cuts_the_readers_off_and_leaves_nothing(monkeypatch):
+    async def scenario():
+        body = os.urandom(600000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.fail = True
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            r = await s.get(base + "/copies/file?t=" + a["file"])
+            try:
+                got = await r.read()
+                assert len(got) < len(body), "a cut-off fetch must never look whole"
+            except aiohttp.ClientPayloadError:
+                pass
+            await _until(lambda: not app["copy_cache"].entries)
+            assert os.listdir(cdir) == []
+            assert cleaned == []                           # (the tab frees its booking: that stops the encoding)
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_stopping_the_booking_stops_the_fetch(monkeypatch):
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            await _until(lambda: jf.hits == 1)
+            st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "stopped"})
+            assert j["ok"]
+            await _until(lambda: not app["copy_cache"].entries)
+            assert os.listdir(cdir) == []
+            jf.gate.set()
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_reload_takes_its_own_fetch_over(monkeypatch):
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            await _until(lambda: jf.hits == 1)
+            st, a2 = await _post(s, base, _take("tokenAlice-1234", src=src(session="wpcopy7")))
+            assert st == 200 and a2["source"] == "shared" and a2["lease"] and a2["lease"] != a["lease"]
+            jf.gate.set()
+            assert await _read(s, base, a2["file"]) == body
+            assert jf.hits == 1                             # the fetch went on: not started over
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_cap_evicts_the_least_recently_read_and_no_room_means_direct(monkeypatch):
+    async def scenario():
+        body = os.urandom(100000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body, cap=250000)
+        async with aiohttp.ClientSession() as s:
+            for i, br in enumerate(("1", "2", "3")):
+                st, a = await _post(s, base, _take("tokenAlice-1234", size=100000, src=src(bitrate=br)))
+                assert a["source"] == "jellyfin"
+                assert await _read(s, base, a["file"]) == body
+                await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
+                await asyncio.sleep(0.02)
+            keys = set(app["copy_cache"].entries)
+            assert wps.copy_src(src(bitrate="1"))[1] not in keys and len(keys) == 2
+            # bigger than the whole cache: the tab fetches it from Jellyfin itself, as before
+            st, a = await _post(s, base, _take("tokenAlice-1234", size=10 ** 7, src=src(bitrate="9")))
+            assert st == 200 and a["lease"] and "file" not in a
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
+    async def scenario():
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=None, copy_cleanup=lambda *a: None)
+        assert app["copy_cache"] is None
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234", user="alice"))
+            assert st == 200 and a["lease"] and "file" not in a
+        await runner.cleanup()
+        d = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+        open(os.path.join(d, "k1.mp4.part"), "wb").write(b"x")
+        open(os.path.join(d, "k2.mp4"), "wb").write(b"abc")
+        open(os.path.join(d, "k3.json"), "w").write("{}")
+        c = wps.CopyCache(d, 10 ** 9).load()
+        assert sorted(os.listdir(d)) == ["k2.mp4"] and c.entries["k2"].size == 3
+    asyncio.run(scenario())

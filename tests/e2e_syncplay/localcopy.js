@@ -46,6 +46,8 @@
 // Usage (repo root):  export WP_SPTEST_DIR=/tmp/wp-sptest WP_SPTEST_PLATFORM=linux/arm64 WP_SPTEST_SSH=local
 //   bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   WATCHPARTY_FFMPEG=$(bash tests/e2e_syncplay/build_ffmpeg.sh) node tests/e2e_syncplay/localcopy.js
+//   (WP_E2E_COPY_CACHE=1 too: the server's copy cache on, as in production; step 1 then has A read
+//   along with B's conversion instead of waiting for the slot)
 //   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -60,6 +62,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
 const JF = 'http://127.0.0.1:18096', WP = 'http://127.0.0.1:8797';
+const CACHE = process.env.WP_E2E_COPY_CACHE === '1';   // the server's copy cache on (passed on to servers.py)
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const t0 = Date.now();
@@ -115,9 +118,10 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
   }
   const p = await ctx.newPage();
-  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = [];
+  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = []; p.files = [];
   p.on('request', q => {
     const u = q.url();
+    if (u.indexOf(WP + '/copies/file') === 0) p.files.push(u.slice(WP.length, WP.length + 20));   // the server's copy cache
     if (/Playing\/Stopped|ActiveEncodings/i.test(u)) p.stops.push(q.method() + ' ' + u.replace(JF, '').split('?')[0]);
     if (/\/PlaybackInfo/.test(u)) { let a = '?'; try { a = JSON.parse(q.postData() || '{}').AudioStreamIndex; } catch (e) {} p.pi.push({ t: ((Date.now() - t0) / 1000).toFixed(1), a }); }
     if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
@@ -212,14 +216,40 @@ async function throttle(p, bytesPerSec) {
     await B.click('[data-wp-lc="manager"] [data-lc="download"]');
     await waitFor('C download under way', async () => { const s = await lcState(B); return s.job && s.job.bytes > 5e6 ? s : null; }, 30000);
     await closeManager(B);
-    // the server converts one movie at a time: A, wanting C too meanwhile, is told who and waits
-    await openManagerFor(A, iC.Id);
-    const waitA = await waitFor('A sees the conversion slot taken', () => A.evaluate(() => {
-      const d = document.querySelector('[data-wp-lc="manager"]'), b = d && d.querySelector('[data-lc="download"]');
-      const m = d && d.innerText.match(/wp-bob is converting WP Test C[^.]*\./);
-      return b && b.disabled && m ? m[0] : null; }), 15000);
-    ck('1 one conversion at a time: A sees who is converting what, and its Download waits', !!waitA, waitA);
-    await closeManager(A);
+    // a second tab of B's opens mid-download: its start-up cleanup must leave the download alone
+    // (it once stopped the conversion's encoding and B's download failed)
+    const B2 = await B.context().newPage(), b2stops = [];
+    B2.on('request', q => { if (/ActiveEncodings/i.test(q.url())) b2stops.push(q.method() + ' ' + q.url().replace(JF, '').split('?')[0]); });
+    await B2.goto(JF + '/web/#/home');
+    const b2idx = await waitFor('B\'s second tab read the copies', () => B2.evaluate(() => {
+      const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; return s && s.idx ? Object.keys(s.idx.copies) : null; }), 45000);
+    await sleep(4000);
+    const b1 = await lcState(B);
+    ck('1 two tabs: a second tab leaves the first one\'s download alone (no encoding stopped, still downloading, its record kept)',
+      b2stops.length === 0 && !!b1.job && b1.job.state === 'downloading' && !!b2idx && b2idx.indexOf(iC.Id) !== -1, { b2stops, job: b1.job, b2idx });
+    await B2.close();
+    if (CACHE) {
+      // the copy cache: A, wanting the very same conversion meanwhile, needs no slot and no second
+      // encode -- it reads along with the server's fetch of B's
+      await openManagerFor(A, iC.Id);
+      const readyA = await waitFor('A told the server has it', () => A.evaluate(() => {
+        const d = document.querySelector('[data-wp-lc="manager"]'), b = d && d.querySelector('[data-lc="download"]');
+        return b && !b.disabled && /Already converted on the watch party server/.test(d.innerText) ? true : null; }), 15000);
+      ck('1 cache: A, wanting the same conversion, is told the server has it and can start at once', !!readyA);
+      await A.click('[data-wp-lc="manager"] [data-lc="download"]');
+      const srcA = await waitFor('A downloading from the server', () => Promise.resolve(A.files.length ? A.files.slice() : null), 10000, 100);
+      ck('1 cache: A downloads the server\'s copy (no booking, no Jellyfin encode of its own)', !!srcA, srcA);
+      await closeManager(A);
+    } else {
+      // the server converts one movie at a time: A, wanting C too meanwhile, is told who and waits
+      await openManagerFor(A, iC.Id);
+      const waitA = await waitFor('A sees the conversion slot taken', () => A.evaluate(() => {
+        const d = document.querySelector('[data-wp-lc="manager"]'), b = d && d.querySelector('[data-lc="download"]');
+        const m = d && d.innerText.match(/wp-bob is converting WP Test C[^.]*\./);
+        return b && b.disabled && m ? m[0] : null; }), 15000);
+      ck('1 one conversion at a time: A sees who is converting what, and its Download waits', !!waitA, waitA);
+      await closeManager(A);
+    }
     // B plays C from the server (its copy isn't complete) and stops it: jellyfin-web then kills
     // B's transcodes — the download (its own device id and play session) must survive that
     await B.click('.itemDetailPage:not(.hide) .mainDetailButtons .btnPlay');
@@ -236,6 +266,17 @@ async function throttle(p, bytesPerSec) {
     await throttle(B, 0);
     const cDone = await waitFor('C copy complete', () => copyOf(B, iC.Id).then(r => r && r.complete ? r : null), 120000);
     ck('1 C saved as a verified conversion', !!cDone && cDone.kind === 'convert' && cDone.bytes > 1e7, cDone);
+    if (CACHE) {
+      const aC = await waitFor('A\'s copy of C complete', () => copyOf(A, iC.Id).then(r => r && r.complete ? r : null), 120000);
+      ck('1 cache: A\'s copy is the same conversion, byte for byte as many', !!aC && aC.bytes === cDone.bytes, { a: aC && aC.bytes, b: cDone.bytes });
+      ck('1 cache: A never asked Jellyfin for a conversion of its own', !A.media.some(u => /stream\.mp4/i.test(u)), A.media);
+      // the party below has A streaming C: A's copy goes again
+      await openManagerFor(A, iC.Id);
+      await waitFor('A\'s Delete', () => A.$('[data-wp-lc="manager"] [data-lc="delete"]'), 10000);
+      await A.click('[data-wp-lc="manager"] [data-lc="delete"]');
+      await waitFor('A\'s copy of C deleted', () => copyOf(A, iC.Id).then(r => r ? null : true), 10000);
+      await closeManager(A);
+    }
     // Jellyfin writes a conversion whole into its transcode cache and keeps it there after the
     // download (until its daily cleanup); the overlay stops the encoding, which deletes it
     if (cacheBefore) {
