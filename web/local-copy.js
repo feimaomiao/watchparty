@@ -510,7 +510,16 @@
       (mins ? ' (for ' + mins + ' min)' : '') + '. The server converts one movie at a time, so this one can start when theirs is done.';
   }
 
-  var helpers = { downloadProfile: downloadProfile, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
+  // A record whose tab died mid-conversion still names its slot booking (rec.lease): the reloaded
+  // page frees it now instead of waiting out the server's 90 s TTL, during which the dead booking
+  // reads as someone else's and keeps Download off. -> the /copies/slot body, or null; clears it.
+  function reloadFree(rec) {
+    var lease = rec && rec.lease;
+    if (rec) delete rec.lease;
+    return typeof lease === 'string' && lease ? { op: 'free', lease: lease, outcome: 'stopped', why: 'page reloaded' } : null;
+  }
+
+  var helpers = { downloadProfile: downloadProfile, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -841,6 +850,8 @@
           used[r.dir] = true;
           if (held[k]) return;
           if (r.active) { delete r.active; changed = true; }
+          var free = reloadFree(r);
+          if (free) { changed = true; slotCall(free).then(refreshSlot.bind(null, true), function () {}); }
           if (r.dl) waitApi(function () { freeServerCopy(r); });
           if (r.stale && !r.staleAt) { r.staleAt = Date.now(); changed = true; }
           if (!r.complete && r.kind !== 'original') {
@@ -1004,7 +1015,11 @@
           if (!job.lease) return;
           slotCall({ op: 'renew', lease: job.lease }).then(function (k) {
             // lapsed meanwhile (a sleeping laptop): book again if it's free; keep downloading either way
-            if (!k.ok && job.lease) slotCall(take).then(function (m) { if (m.ok && m.lease) job.lease = m.lease; }, function () {});
+            if (!k.ok && job.lease) slotCall(take).then(function (m) {
+              if (!(m.ok && m.lease)) return;
+              job.lease = m.lease;
+              if (job.rec) { job.rec.lease = m.lease; saveIndex(); }
+            }, function () {});
           }, function () {});
         }, 30000);
         return;
@@ -1018,6 +1033,7 @@
     clearInterval(job.renewT);
     var lease = job.lease;
     job.lease = null;
+    if (job.rec && job.rec.lease) { delete job.rec.lease; saveIndex(); }
     if (lease) slotCall({ op: 'free', lease: lease, outcome: outcome, why: why || '', bytes: job.rec ? job.rec.bytes : null })
       .then(refreshSlot.bind(null, true), function () {});
   }
@@ -1192,6 +1208,7 @@
         rec.seriesId = item.SeriesId || null; rec.series = item.SeriesName || ''; rec.season = item.ParentIndexNumber || 0; rec.episode = item.IndexNumber || 0;
       }
       rec.active = true;
+      if (job.lease) rec.lease = job.lease; else delete rec.lease;   // (reloadFree)
       job.rec = rec; job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : serverUrl(plan.url);
       // from the server's cache, no encoding of Jellyfin's is this copy's to stop (the server stops its own)
       if (job.file) rec.dl = null;

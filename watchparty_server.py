@@ -2889,7 +2889,13 @@ async def admin_post(request):
         return web.json_response({"error": err}, status=400)
     cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
     before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
-    cfgmod.save_config(request.app["config_path"], cfg)
+    try:
+        cfgmod.save_config(request.app["config_path"], cfg)
+    except OSError as e:
+        # Same posture as refresh_emotes' save, but nothing is applied: a live config the
+        # file doesn't hold would silently revert at the next restart.
+        log.warning("admin save: cannot write config (%s); nothing applied", e)
+        return web.json_response({"error": f"could not save config: {e.strerror or e}"}, status=500)
     # A successful save means the on-disk file is valid again by construction -- clear the
     # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
     # the possible refresh_emotes() call below, or that refresh would still see the stale

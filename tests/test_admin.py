@@ -283,7 +283,7 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             p = os.path.join(d, "config.json")
 
             async def fetch(set_id):
-                return [emote_entry("A", "a")]
+                return [emote_entry(set_id.upper(), set_id)]   # each set adds its own emote
 
             app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch,
                              config_on_disk_ok=False)
@@ -291,14 +291,38 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             assert app["config_state"]["on_disk_ok"] is False
+            rev0 = app["emotes"].rev
+            # A changed set list makes admin_post run refresh_emotes itself. That refresh
+            # persists emoteRev ONLY if the flag was cleared before it ran, so the file's
+            # emoteRev catching up proves the clear-then-refresh order.
             status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
                 "instanceName": "WP", "reactionSet": ["👍"], "historySize": 50,
-                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+                "sevenTv": {"enabled": True, "setIds": ["global", "extra"]}}, pw="pw"))
             assert status == 200
             assert app["config_state"]["on_disk_ok"] is True
+            assert app["emotes"].rev > rev0
+            assert json.load(open(p))["emoteRev"] == app["emotes"].rev
             # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
             await refresh_emotes(app)
             assert json.load(open(p))["emoteRev"] == app["emotes"].rev
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "not-a-dir")
+            open(blocker, "w").close()                  # config's parent is a FILE -> OSError
+            app, runner = _serve("pw", cfgpath=os.path.join(blocker, "config.json"))
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
+                "instanceName": "Renamed", "reactionSet": ["👍"], "historySize": 50,
+                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+            assert status == 500
+            assert json.loads(body)["error"].startswith("could not save config")
+            assert app["config"]["instanceName"] != "Renamed"
             await runner.cleanup()
     asyncio.run(scenario())
 

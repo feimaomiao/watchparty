@@ -440,6 +440,17 @@ function fakeDir() {
   const s3 = new h.PartSink(dir3, rec3, () => {}, 10);
   await s3.push(new Uint8Array(20)); await s3.end();
   eq('PartSink: an exact multiple leaves no empty tail part', rec3.parts, [10, 10]);
+  // ---- reloadFree: a dead tab's slot booking is freed by the reloaded page, once ----
+  {
+    const rec = { itemId: 'x', lease: 'abcdefghijklmnopqrstuvwx' };
+    eq('reloadFree: the booking to free', h.reloadFree(rec),
+       { op: 'free', lease: 'abcdefghijklmnopqrstuvwx', outcome: 'stopped', why: 'page reloaded' });
+    eq('reloadFree clears it from the record', 'lease' in rec, false);
+    eq('reloadFree: nothing to free a second time', h.reloadFree(rec), null);
+    eq('reloadFree: a record that never booked', h.reloadFree({ itemId: 'y' }), null);
+    eq('reloadFree: junk booking', h.reloadFree({ lease: 7 }), null);
+    eq('reloadFree: no record', h.reloadFree(undefined), null);
+  }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');
 })();
