@@ -451,6 +451,13 @@ function fakeDir() {
     eq('reloadFree: junk booking', h.reloadFree({ lease: 7 }), null);
     eq('reloadFree: no record', h.reloadFree(undefined), null);
   }
+  // ---- liveLeadFor: the next live start asks for sound as far ahead as the last answer took ----
+  {
+    eq('liveLeadFor: a quick answer keeps the 0.5 s floor', h.liveLeadFor(0.1), 0.5);
+    eq('liveLeadFor: a 2 s answer leads 3.2 s, so the next one lands in time', h.liveLeadFor(2), 3.2);
+    eq('liveLeadFor: capped at 6 s', h.liveLeadFor(30), 6);
+    eq('liveLeadFor: junk is the floor', [h.liveLeadFor(NaN), h.liveLeadFor(-1), h.liveLeadFor(undefined)], [0.5, 0.5, 0.5]);
+  }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');
 })();

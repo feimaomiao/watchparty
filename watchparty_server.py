@@ -7,6 +7,7 @@ from collections import deque
 
 import aiohttp
 from aiohttp import web, WSMsgType
+from aiohttp.web_log import AccessLogger
 
 import config as cfgmod
 import calltel
@@ -1686,6 +1687,16 @@ async def healthz(request):
     return web.Response(text="ok")
 
 
+class AccessLog(AccessLogger):
+    """aiohttp's access log minus the health checks that pass: the container's HEALTHCHECK and the
+    ops probes were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged."""
+
+    def log(self, request, response, time):
+        if request.path == "/healthz" and response.status == 200:
+            return
+        super().log(request, response, time)
+
+
 # no-cache: the browser keeps a copy but revalidates each load (304 when unchanged),
 # so overlay updates propagate without a hard reload / SW-unregister. ACAO: the overlay
 # loads its stylesheet in CORS mode so the chat popout can copy the rules (public files).
@@ -1836,7 +1847,10 @@ async def telemetry_post(request):
         return web.Response(status=429, headers=_TEL_CORS)
     if request.content_length is not None and request.content_length > TELEMETRY_BODY_MAX:
         return web.Response(status=413, headers=_TEL_CORS)
-    body = await request.read()
+    try:
+        body = await request.read()
+    except ConnectionError:            # a beacon from a closing tab, cut off mid-body: nothing to keep
+        return web.Response(status=400, headers=_TEL_CORS)
     if len(body) > TELEMETRY_BODY_MAX:
         return web.Response(status=413, headers=_TEL_CORS)
     try:
@@ -2599,6 +2613,9 @@ AUDIO_TICKETS_MAX = 256
 AUDIO_MAX = 6                  # live tracks at once, server-wide
 AUDIO_READRATE = "1.25"        # x real time: headroom for SyncPlay's speed-ups
 AUDIO_BURST_S = "10"
+AUDIO_FIRST_S = 20             # no sound this long after the start: ffmpeg is stuck, end it
+AUDIO_POLL_S = 5               # how often a silent stream checks the listener is still there
+AUDIO_ERR_TAIL = 600           # bytes of ffmpeg's stderr kept for the log
 _TICKET_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
@@ -2688,27 +2705,63 @@ async def copies_audio(request):
     cmd = audio_cmd(app["audio_cmd"], t["token"], t["item"], pos, start, burst=app["audio_burst"])
     try:
         proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except OSError as e:                       # gone since startup, or out of processes/files
         log.warning("live audio: can't start ffmpeg: %s", e)
         return web.Response(status=503, headers=_SLOT_CORS)
     t["proc"] = proc
+    errs = asyncio.ensure_future(_audio_err_tail(proc.stderr))
     log.info("live audio user=%s item=%s a=%d start=%.1f", t["user"], t["item"], pos, start)
     resp = web.StreamResponse(headers=dict(_SLOT_CORS, **{"Content-Type": "audio/aac", "Cache-Control": "no-store"}))
+    sent, why, t0 = 0, None, time.monotonic()
     try:
         await resp.prepare(request)
         while True:
-            chunk = await proc.stdout.read(16384)
+            # a listener that left is only noticed on a write, and a silent ffmpeg never writes:
+            # 2026-10-26 one sat 27 min with 0 bytes, holding a track and a read of the original
+            try:
+                chunk = await asyncio.wait_for(proc.stdout.read(16384), AUDIO_POLL_S)
+            except asyncio.TimeoutError:
+                if request.transport is None or request.transport.is_closing():
+                    why = why or "the listener left"
+                    break
+                if not sent and time.monotonic() - t0 > AUDIO_FIRST_S:
+                    why = "no sound after %d s" % AUDIO_FIRST_S
+                    break
+                continue
             if not chunk:
                 break
             await resp.write(chunk)
+            sent += len(chunk)
     except (ConnectionResetError, ConnectionError):
         pass
     finally:
+        replaced = t["proc"] is not proc       # a seek: the next request ended this one
         _audio_kill(proc)
-        if t["proc"] is proc:
+        if not replaced:
             t["proc"] = None
+    if not sent and not replaced:
+        try:
+            rc = await asyncio.wait_for(proc.wait(), 2)
+            tail = await asyncio.wait_for(errs, 2)
+        except asyncio.TimeoutError:
+            rc, tail = proc.returncode, ""
+        log.warning("live audio user=%s item=%s a=%d start=%.1f: no sound (%s)%s", t["user"], t["item"], pos, start,
+                    why or "ffmpeg exited %s" % rc, ": " + tail if tail else "")
+    errs.cancel()
     return resp
+
+
+async def _audio_err_tail(stream):
+    """-> the end of what ffmpeg said on stderr (-loglevel error: little), as one log-safe line."""
+    buf = bytearray()
+    while True:
+        chunk = await stream.read(4096)
+        if not chunk:
+            break
+        buf += chunk
+        del buf[:-AUDIO_ERR_TAIL]
+    return " | ".join(_CTRL_CHARS.sub("", ln).strip() for ln in buf.decode("utf-8", "replace").splitlines() if ln.strip())
 
 
 async def _audio_ctx(app):
@@ -3429,7 +3482,7 @@ def main():
     log.info("watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
              HOST, PORT, CONFIG_PATH, PROFILES_PATH, "on" if ADMIN_PW else "DISABLED",
              JELLYFIN_URL if JELLYFIN_AUTH else "OFF")
-    web.run_app(make_app(), host=HOST, port=PORT, print=None)
+    web.run_app(make_app(), host=HOST, port=PORT, print=None, access_log_class=AccessLog)
 
 
 if __name__ == "__main__":

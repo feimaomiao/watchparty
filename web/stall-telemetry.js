@@ -74,9 +74,11 @@
     return String(src || '').split('?')[0].slice(0, 200);
   }
 
-  function srcKind(src) {
+  // isCopy(src): is this blob: a party copy (local-copy.js) rather than hls.js's MediaSource? A copy
+  // plays the whole file from disk; counted as 'mse-hls' it read as a 1400 s HLS buffer (2026-10-27).
+  function srcKind(src, isCopy) {
     var s = String(src || '');
-    if (s.indexOf('blob:') === 0) return 'mse-hls';      // hls.js / MSE (transcode or remux)
+    if (s.indexOf('blob:') === 0) return isCopy && isCopy(s) ? 'copy' : 'mse-hls';   // else hls.js / MSE (transcode or remux)
     if (/\.m3u8/.test(s)) return 'hls-native';
     if (s) return 'progressive';                          // DirectPlay <video src=…>
     return 'none';
@@ -155,8 +157,19 @@
     return out;
   }
 
+  // Not the player's: jellyfin-web asks PlaybackInfo by XHR (local-copy.js rewrites it there), while
+  // local-copy.js plans the copy ahead with fetch() -- which started a trace that no playback ever
+  // finished: a 60 s 'timeout' after every episode played from a copy (2026-10-27, 10 of them).
+  function ownRequest(mark, initiatorType) { return mark === 'pbinfo' && initiatorType === 'fetch'; }
+  // A 'waiting' this short nobody saw: the item change itself (0-1 ms, 'waiting' just before the
+  // next loadstart), the last frames of an episode (77-253 ms) and decoder blips on a copy (5-42 ms);
+  // telemetry 2026-10-20..27. Each still spent one of the page's MAX_EVENTS.
+  var STALL_MIN_MS = 300;
+  function stallWorthPosting(durationMs) { return durationMs >= STALL_MIN_MS; }
+
   var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
+                  ownRequest: ownRequest, stallWorthPosting: stallWorthPosting,
                   itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
                   traceDone: traceDone, resString: resString, inStartup: inStartup };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -316,11 +329,16 @@
     } catch (e) {}
   }
 
+  function isCopy(src) {
+    try { var lc = window.__wpLocalCopy; return !!(lc && lc.isCopyUrl && lc.isCopyUrl(src)); } catch (e) { return false; }
+  }
+  function kindOf(v) { return srcKind(v && v.currentSrc, isCopy); }
+
   function baseRecord(type, v) {
     var rec = { type: type, ts: new Date().toISOString(), user: userName(),
                 deviceId: deviceId(),   // joins this row to its dashboard session card
                 item: itemTitle(), src: stripQuery(v && v.currentSrc),
-                srcKind: srcKind(v && v.currentSrc),
+                srcKind: kindOf(v),
                 pos: v ? Math.round(v.currentTime * 10) / 10 : 0 };
     connInfo(rec);
     return rec;
@@ -359,7 +377,7 @@
         stallKind: cur.lastStallKind,
         starting: starting(Date.now()),        // call.js: an item starting up is not a network verdict
         playing: !!(v && !v.paused),
-        srcKind: srcKind(v && v.currentSrc),   // call.js reads DirectPlay's buffer differently
+        srcKind: kindOf(v),                    // call.js reads DirectPlay's buffer differently
         t: Date.now()
       };
     } catch (e) {}
@@ -372,7 +390,7 @@
     var rec = st.rec;
     rec.durationMs = Math.max(0, Date.now() - st.at);
     rec.recovered = !!recovered;
-    post(rec);
+    if (stallWorthPosting(rec.durationMs)) post(rec);
   }
 
   function hook(v) {
@@ -429,7 +447,7 @@
     var seeked = cur.seekSinceSample;
     cur.lastSample = { t: now, frontier: frontier };
     cur.seekSinceSample = false;
-    if (srcKind(v.currentSrc) === 'none') return;
+    if (kindOf(v) === 'none') return;
     if (v.paused && ls && !seeked && Math.abs(frontier - ls.frontier) < 0.5) return;
     var rec = baseRecord('sample', v);
     rec.ahead = Math.round(ahead * 100) / 100;
@@ -493,7 +511,7 @@
   }
   function onResource(e) {
     var path = normPath(e.name), m = resMark(path);
-    if (m === null || e.initiatorType === 'img') return;
+    if (m === null || e.initiatorType === 'img' || ownRequest(m, e.initiatorType)) return;
     if (!trace && m === 'pbinfo') startTrace('pbinfo', !!window.__wpSyncGroup, e.startTime);
     if (!trace || e.startTime < trace.t0 - 50) return;
     if (m) { mark(m + '_s', e.startTime); mark(m + '_e', e.responseEnd || e.startTime); }

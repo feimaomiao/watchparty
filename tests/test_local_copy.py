@@ -358,6 +358,57 @@ def test_live_audio_caps_tracks_and_ends_them_on_shutdown(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_live_audio_logs_why_a_track_never_sounded(monkeypatch, caplog):
+    monkeypatch.setenv("FAKE_FFMPEG_MODE", "fail")
+    async def scenario():
+        app = _live_app()
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A}))
+            t = (await r.json())["ticket"]
+            with caplog.at_level("WARNING", logger="watchparty"):
+                r = await s.get(base + "/copies/audio?t=%s&a=1&start=9.2" % t)
+                assert r.status == 200 and await r.read() == b""
+            assert app["audio_tickets"][t]["proc"] is None
+        await runner.cleanup()
+    asyncio.run(scenario())
+    msg = [r.getMessage() for r in caplog.records if "no sound" in r.getMessage()]
+    assert len(msg) == 1 and "user=alice" in msg[0] and "ffmpeg exited 1" in msg[0]
+    assert "matches no streams. | To ignore this" in msg[0]                 # ffmpeg's own words, one line
+    assert "tokenAlice" not in msg[0]
+
+
+def test_live_audio_ends_a_silent_ffmpeg_and_one_whose_listener_left(monkeypatch, caplog):
+    monkeypatch.setenv("FAKE_FFMPEG_MODE", "silent")
+    monkeypatch.setattr(wps, "AUDIO_FIRST_S", 0.6)
+    monkeypatch.setattr(wps, "AUDIO_POLL_S", 0.2)
+    async def scenario():
+        app = _live_app()
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A}))
+            t = (await r.json())["ticket"]
+            with caplog.at_level("WARNING", logger="watchparty"):
+                r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
+                proc = app["audio_tickets"][t]["proc"]
+                assert await asyncio.wait_for(r.read(), 5) == b""            # given up, not held open
+                await asyncio.sleep(0.1)
+                assert proc.returncode is not None and app["audio_tickets"][t]["proc"] is None
+                # the listener leaves before any sound: noticed without a write
+                r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
+                proc = app["audio_tickets"][t]["proc"]
+                r.close()
+                for _ in range(20):
+                    await asyncio.sleep(0.05)
+                    if proc.returncode is not None:
+                        break
+                assert proc.returncode is not None
+        await runner.cleanup()
+    asyncio.run(scenario())
+    msgs = [r.getMessage() for r in caplog.records if "no sound" in r.getMessage()]
+    assert any("no sound after" in m for m in msgs) and any("the listener left" in m for m in msgs)
+
+
 def test_live_audio_off_with_party_copies_off():
     async def scenario():
         cfg = default_cfg(); cfg["partyCopies"] = False

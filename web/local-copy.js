@@ -519,7 +519,19 @@
     return typeof lease === 'string' && lease ? { op: 'free', lease: lease, outcome: 'stopped', why: 'page reloaded' } : null;
   }
 
+  // How far ahead of the picture a live track's (re)start asks for sound, from how long the last
+  // answer took (ffmpeg opens the original through Jellyfin first). A start whose sound came after
+  // the picture passed it used to restart at once -- ending the ffmpeg still opening, so the next
+  // start missed too: 2026-10-26, 7 starts ~0.75 s apart and never a sound. 1.5x + 0.2 s margin.
+  var LIVE_LEAD_MIN_S = 0.5, LIVE_LEAD_MAX_S = 6;
+  function liveLeadFor(tookS) {
+    var s = Number(tookS);
+    if (!(s >= 0)) return LIVE_LEAD_MIN_S;
+    return Math.min(LIVE_LEAD_MAX_S, Math.max(LIVE_LEAD_MIN_S, s * 1.5 + 0.2));
+  }
+
   var helpers = { downloadProfile: downloadProfile, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
+                  liveLeadFor: liveLeadFor,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -1481,7 +1493,7 @@
   // off by shadowing muted/volume on that one <video>, so jellyfin-web's volume controls keep
   // working (they drive the live track) and nothing goes through Web Audio. Spike numbers:
   // scripts/spikes/live-audio (lip sync within ±15 ms after CAL; ~0.5 s quiet after a seek).
-  var LIVE_LEAD_S = 0.5, LIVE_CAL_S = 0.025, LIVE_MAX_DRIFT_S = 0.25, LIVE_TICK_MS = 50, LIVE_START_MS = 8000;
+  var LIVE_CAL_S = 0.025, LIVE_MAX_DRIFT_S = 0.25, LIVE_TICK_MS = 50, LIVE_START_MS = 8000;
   var LIVE_STALL_MS = 4000, LIVE_RESTARTS_MAX = 12;   // restarts a minute before it's given up
   // play() early by as long as this browser takes to start sounding: the <audio>'s clock stands at
   // 0 until its output runs. 35 ms to begin with (every e2e start then began -36..-38 ms behind,
@@ -1490,6 +1502,7 @@
   // 250 ms late and restarted until it gave up (Bluetooth headphones are slow too)
   var LIVE_START_EARLY_S = 0.035, LIVE_EARLY_MAX_S = 0.5;
   var liveEarly = LIVE_START_EARLY_S;
+  var liveLead = LIVE_LEAD_MIN_S;                       // learned: liveLeadFor the last answer
   var liveT = null;
   function liveArm(rec, tr, url) {
     var L = st.live;
@@ -1501,6 +1514,9 @@
                     url: url, au: au, video: null, ticket: null, base: 0, waiting: true, reqAt: Date.now(), d: null,
                     restarts: [], errors: 0, lowSince: 0 };
     au.addEventListener('error', function () { if (st.live === L) liveError(L); });
+    au.addEventListener('canplay', function () {          // the answer is in: how long it took sets the next lead
+      if (st.live === L && L.waiting && !L.heard) { L.heard = true; liveLead = liveLeadFor((Date.now() - L.reqAt) / 1000); }
+    });
     au.addEventListener('ended', function () {             // (the server ended it early, not the episode's end)
       var v = L.video;
       if (st.live === L && v && !v.ended && v.duration - v.currentTime > 2) liveRestart(L);
@@ -1534,8 +1550,8 @@
     L.restarts = L.restarts.filter(function (t) { return now - t < 60000; });
     L.restarts.push(now);
     if (L.restarts.length > LIVE_RESTARTS_MAX) { liveFail(L, 'unstable'); return; }
-    L.base = v.currentTime + (v.paused ? 0 : LIVE_LEAD_S + liveEarly);
-    L.waiting = true; L.reqAt = now; L.lowSince = 0;
+    L.base = v.currentTime + (v.paused ? 0 : liveLead + liveEarly);
+    L.waiting = true; L.reqAt = now; L.lowSince = 0; L.heard = false;
     L.au.src = BASE + '/copies/audio?t=' + encodeURIComponent(L.ticket) + '&a=' + L.pos + '&start=' + L.base.toFixed(3);
     L.au.load();
   }
@@ -1568,7 +1584,11 @@
     if (v.paused || v.seeking || v.readyState < 3) { if (!au.paused) au.pause(); return; }
     var vt = v.currentTime;
     if (L.waiting) {
-      if (!au.getAttribute('src') || vt > L.base + 0.2) { liveRestart(L); return; }      // first start, or missed it
+      if (!au.getAttribute('src')) { liveRestart(L); return; }                          // first start
+      if (vt > L.base + 0.2) {                 // missed it: again once the answer is in (with the lead it taught), not before
+        if (au.readyState >= 3) liveRestart(L); else if (now - L.reqAt > LIVE_START_MS) liveFail(L, 'no answer');
+        return;
+      }
       if (au.readyState >= 3 && vt >= L.base - liveEarly) {
         L.waiting = false; L.sounding = false; L.playAt = now;
         au.playbackRate = v.playbackRate;
@@ -2148,7 +2168,12 @@
       var n = st.idx ? Object.keys(st.idx.copies).filter(function (k) { return st.idx.copies[k].complete; }).length : 0;
       return n ? n + ' downloaded cop' + (n === 1 ? 'y' : 'ies') + (playCopies() ? '.' : ' (not used: streaming anyway).') : 'Download a movie ahead to play your own copy.';
     },
-    onChange: function (f) { listeners.push(f); }
+    onChange: function (f) { listeners.push(f); },
+    isCopyUrl: function (u) {                      // stall-telemetry.js: a copy, not hls.js's MediaSource
+      u = String(u || '').split('#')[0];
+      for (var k in st.urls) if (st.urls[k].url === u) return true;
+      return false;
+    }
   };
 
   function start() {

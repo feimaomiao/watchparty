@@ -59,6 +59,19 @@ eq('kind: blob is MSE/hls.js', t.srcKind('blob:http://x/abc'), 'mse-hls');
 eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
 eq('kind: plain url is progressive', t.srcKind('http://x/v/stream.mp4'), 'progressive');
 eq('kind: empty is none', t.srcKind(''), 'none');
+eq('kind: a blob local-copy.js owns is a copy', t.srcKind('blob:http://x/abc', function (s) { return s === 'blob:http://x/abc'; }), 'copy');
+eq('kind: a blob it does not own stays MSE', t.srcKind('blob:http://x/def', function (s) { return s === 'blob:http://x/abc'; }), 'mse-hls');
+eq('kind: the copy check only asks about blobs', t.srcKind('http://x/v/stream.mp4', function () { return true; }), 'progressive');
+
+// ownRequest: local-copy.js's fetch() of PlaybackInfo is not the player starting an item
+eq('own: the copy-ahead fetch of PlaybackInfo', t.ownRequest('pbinfo', 'fetch'), true);
+eq('own: jellyfin-web asks by XHR', t.ownRequest('pbinfo', 'xmlhttprequest'), false);
+eq('own: other fetches still count', t.ownRequest('seg', 'fetch'), false);
+
+// stallWorthPosting: blips nobody saw stay home
+eq('stall: an item change (0 ms) is not posted', t.stallWorthPosting(0), false);
+eq('stall: the last frames of an episode (253 ms) are not', t.stallWorthPosting(253), false);
+eq('stall: a stall someone saw (462 ms) is', t.stallWorthPosting(462), true);
 
 // startup trace: request paths -> id-free, query-free; marks named from the path
 const ID = 'a04c1a6c35cb7f639241123b542991ab';

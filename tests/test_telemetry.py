@@ -2,9 +2,10 @@
 import asyncio, json, os, tempfile
 
 import aiohttp
+from aiohttp import web
 
 import watchparty_server as srv
-from helpers import default_cfg, serve
+from helpers import default_cfg, scratch_path, serve, start
 from watchparty_server import (append_telemetry, create_app, sanitize_telemetry)
 
 
@@ -82,6 +83,42 @@ async def _start(telemetry_path):
     app = create_app(default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"),
                      "", telemetry_path=telemetry_path)
     return await serve(app)
+
+
+def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog):
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            runner, base = await _start(path)
+            host, port = base[len("http://"):].split(":")
+            with caplog.at_level("INFO"):
+                rd, wr = await asyncio.open_connection(host, int(port))
+                wr.write(b"POST /telemetry HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\n"
+                         b"Content-Length: 900\r\n\r\n" + json.dumps(VALID).encode()[:40])
+                await wr.drain()
+                wr.close()                      # the tab closed while its beacon was in flight
+                await asyncio.sleep(0.3)
+                await runner.cleanup()
+            assert not os.path.exists(path)
+    asyncio.run(scenario())
+    assert not [r for r in caplog.records if r.levelname == "ERROR"], "no traceback for a client that left"
+    assert any('"POST /telemetry HTTP/1.1" 400' in r.getMessage() for r in caplog.records)
+
+
+def test_access_log_leaves_out_passing_health_checks(caplog):
+    async def scenario():
+        runner = web.AppRunner(create_app(default_cfg(), scratch_path(), ""), access_log_class=srv.AccessLog)
+        base = await start(runner)
+        with caplog.at_level("INFO", logger="aiohttp.access"):
+            async with aiohttp.ClientSession() as s:
+                assert (await s.get(base + "/healthz")).status == 200
+                assert (await s.get(base + "/config.json")).status == 200
+                assert (await s.get(base + "/healthz/nope")).status == 404
+            await runner.cleanup()
+    asyncio.run(scenario())
+    lines = [r.getMessage() for r in caplog.records if r.name == "aiohttp.access"]
+    assert not any('"GET /healthz HTTP' in ln for ln in lines)
+    assert any('"GET /config.json HTTP' in ln for ln in lines) and any("/healthz/nope" in ln for ln in lines)
 
 
 def test_post_accepts_beacon_content_type_and_writes_row():
