@@ -165,11 +165,16 @@
   // next loadstart), the last frames of an episode (77-253 ms) and decoder blips on a copy (5-42 ms);
   // telemetry 2026-10-20..27. Each still spent one of the page's MAX_EVENTS.
   var STALL_MIN_MS = 300;
+  // The buffer already holds the rest of the item: nothing is left to fetch, so ingest 0 there
+  // is not a drain (call.js). Half a second of slack for a duration that rounds past the last frame.
+  function reachesEnd(pos, ahead, duration) {
+    return isFinite(duration) && duration > 0 && pos + ahead >= duration - 0.5;
+  }
   function stallWorthPosting(durationMs) { return durationMs >= STALL_MIN_MS; }
 
   var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
-                  ownRequest: ownRequest, stallWorthPosting: stallWorthPosting,
+                  ownRequest: ownRequest, stallWorthPosting: stallWorthPosting, reachesEnd: reachesEnd,
                   itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
                   traceDone: traceDone, resString: resString, inStartup: inStartup };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -367,8 +372,10 @@
   // this file ever reads it back, so a consumer can't disturb the telemetry.
   function publishHealth(v) {
     try {
+      var ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0;
       window.__wpPlayHealth = {
-        ahead: v ? Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100 : 0,
+        ahead: Math.round(ahead * 100) / 100,
+        toEnd: !!v && reachesEnd(v.currentTime, ahead, v.duration),   // call.js: nothing left to fetch
         ingestRate: ingestRate(cur.samples),
         stalled: !!cur.stall,
         stalledAt: cur.lastStallAt,

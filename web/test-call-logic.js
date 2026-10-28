@@ -60,6 +60,11 @@ eq('p: DirectPlay 10 s ahead @ 1.2x -> 0', c.pressureFromHealth(H({ srcKind: 'pr
 eq('p: DirectPlay 1.5 s ahead and draining -> 2', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 0.6 }), NOW), 2);
 eq('p: DirectPlay 1.5 s ahead but filling -> 0', c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 1.4 }), NOW), 0);
 eq('p: DirectPlay network stall still -> 3', c.pressureFromHealth(H({ srcKind: 'progressive', stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 3);
+// the end of an episode: a copy (or any buffer holding the rest) reads ingest 0 with ahead = time left
+eq('p: a copy 53 s from its end -> 0', c.pressureFromHealth(H({ srcKind: 'copy', ahead: 53, ingestRate: 0 }), NOW), 0);
+eq('p: a copy anywhere, even "stalled" -> 0', c.pressureFromHealth(H({ srcKind: 'copy', ahead: 900, ingestRate: 0, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 0);
+eq('p: HLS whose buffer reaches the end -> 0', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: true }), NOW), 0);
+eq('p: HLS short of the end still drains -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: false }), NOW), 2);
 eq('p: HLS keeps the drain rule (40 s @ 0.8x) -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW), 2);
 eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
 // an item starting up (stall-telemetry 'starting': new src / SyncPlay queue change, until it has

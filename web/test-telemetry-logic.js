@@ -73,6 +73,12 @@ eq('stall: an item change (0 ms) is not posted', t.stallWorthPosting(0), false);
 eq('stall: the last frames of an episode (253 ms) are not', t.stallWorthPosting(253), false);
 eq('stall: a stall someone saw (462 ms) is', t.stallWorthPosting(462), true);
 
+// reachesEnd: the buffer already holds the rest of the item
+eq('end: a copy 53 s from the end, all buffered', t.reachesEnd(1393.6, 53.49, 1447.1), true);
+eq('end: half a second short still counts', t.reachesEnd(1393.6, 53.1, 1447.1), true);
+eq('end: 40 s buffered with 10 min left does not', t.reachesEnd(800, 40, 1447.1), false);
+eq('end: unknown duration (live / not loaded) does not', [t.reachesEnd(10, 5, NaN), t.reachesEnd(10, 5, Infinity), t.reachesEnd(0, 0, 0)], [false, false, false]);
+
 // startup trace: request paths -> id-free, query-free; marks named from the path
 const ID = 'a04c1a6c35cb7f639241123b542991ab';
 eq('normPath: origin, query and id stripped',

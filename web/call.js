@@ -92,6 +92,11 @@
     // most 60 s) is not a verdict on the link, and nobody is watching the movie yet: the
     // cameras keep their quality through every episode change.
     if (h.starting) return 0;
+    // A party copy plays from this browser's own disk, and a buffer that already reaches the end
+    // of the item has nothing left to fetch: neither drains for want of network. Read as a drain
+    // (ingest 0, ahead = the time left) they shed the cameras for the last ~2 min of every episode
+    // played from a copy (telemetry 2026-10-20 05:32-05:34Z: pressure 1 under 120 s, 2 under 60 s).
+    if (h.srcKind === 'copy' || h.toEnd) return 0;
     // Only a network-shaped stall counts. A stall right after a seek (SyncPlay scrubs and
     // corrections seek everyone at once), at startup ('unknown': no ingest history yet) or with
     // data in hand ('not-network') says nothing about the link, and would otherwise turn every
