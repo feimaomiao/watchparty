@@ -724,6 +724,23 @@ def hist_wire(entry):
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
 
+SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
+SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
+
+
+def sub_offset(x):
+    """A subtitle offset from a frame -> seconds within ±SUB_OFFSET_MAX_S to 0.01 s, or None."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return None
+    try:
+        v = float(x)
+    except OverflowError:                     # an int past float's range
+        return None
+    if v != v or v in (float("inf"), float("-inf")):
+        return None
+    return round(max(-SUB_OFFSET_MAX_S, min(SUB_OFFSET_MAX_S, v)), 2) + 0.0   # (+ 0.0: never -0.0)
+
+
 def _display_name(rec):
     """Per-client record -> shown name (nickname if set, else pinned username)."""
     return (rec.get("nick") or "").strip() or rec.get("user")
@@ -748,6 +765,7 @@ class Room:
         self.group = ""                # set by Hub.room(); call telemetry is keyed by it
         self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
         self.stickers = []             # live stickers, oldest first (see plan_sticker)
+        self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
         self._sticker_seq = 0
         # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
         # through that await all passed the member limit
@@ -1067,6 +1085,20 @@ class Hub:
                 self.rooms.pop(group, None)
                 self.save_history()
         room.expire = asyncio.get_running_loop().call_later(ROOM_EMPTY_GRACE_S, expire)
+
+    async def _suboffset_frame(self, room, ws, user, m):
+        """One subtitle offset per item for the whole room: kept (for a page that joins later) and sent
+        to everyone, the sender too -- two people tuning at once both end on the server's last word."""
+        item, s = m.get("item"), sub_offset(m.get("s"))
+        if not (isinstance(item, str) and _ITEM_ID_RE.match(item)) or s is None:
+            return
+        room.suboffsets.pop(item, None)
+        room.suboffsets[item] = s
+        while len(room.suboffsets) > SUB_OFFSETS_MAX:
+            room.suboffsets.pop(next(iter(room.suboffsets)))
+        rec = room.clients.get(ws) or {}
+        await self._broadcast(room, {"type": "suboffset", "item": item, "s": s, "user": user,
+                                     "nick": _display_name(rec) if rec else user})
 
     async def _sticker_frame(self, room, ws, user, mtype, m):
         now = time.monotonic()
@@ -1510,6 +1542,7 @@ class Hub:
                 "call": self._call_view(room),
                 "stickers": [sticker_wire(st, time.monotonic())
                              for st in prune_stickers(room.stickers, time.monotonic())],
+                "suboffsets": dict(room.suboffsets),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -1583,6 +1616,9 @@ class Hub:
                     continue
                 if mtype == "call-event":
                     self.calllog.client_event(id(ws), room.group, user, m.get("data"))
+                    continue
+                if mtype == "suboffset":
+                    await self._suboffset_frame(room, ws, user, m)
                     continue
                 if mtype != "msg":
                     continue

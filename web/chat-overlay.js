@@ -816,10 +816,34 @@
   // jellyfin-web 10.11's subtitle offset (player menu → Subtitle offset) is a range input of
   // -30..30 s, and the typed value goes through it too (slider.value = typed: clamped). A wider
   // range on that input is all it takes: the player shifts cues by whatever offset it is given.
-  var SUB_OFFSET_MAX = 300;
+  var SUB_OFFSET_MAX = 300, SUB_STEP = '0.05';
   function widenSubtitleOffset() {
     var s = document.querySelector('.subtitleSyncSlider');
     if (s && +s.max !== SUB_OFFSET_MAX) { s.min = String(-SUB_OFFSET_MAX); s.max = String(SUB_OFFSET_MAX); }
+    // a range input snaps its value to its step, and every offset goes through this one: at
+    // jellyfin-web's 0.1 the fine tuner's 2.85 came out 2.9
+    if (s && s.step !== SUB_STEP) s.step = SUB_STEP;
+    if (s) addSubFine(s);
+  }
+  // An offset as jellyfin-web takes it: seconds within ±SUB_OFFSET_MAX, to 0.01 s (null: not a number).
+  function subRound(x) {
+    var n = x === null || x === '' || typeof x === 'boolean' ? NaN : Number(x);
+    if (!isFinite(n)) return null;
+    n = Math.max(-SUB_OFFSET_MAX, Math.min(SUB_OFFSET_MAX, n));
+    return Math.round(n * 100) / 100 || 0;                 // (never -0)
+  }
+  // A Jellyfin item id as the server keys a room's offsets: 32 lowercase hex ('' when it isn't one).
+  function subItemKey(id) {
+    var s = String(id || '').toLowerCase().replace(/-/g, '');
+    return /^[0-9a-f]{32}$/.test(s) ? s : '';
+  }
+  function subOffsetText(s) { return (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s) + ' s'; }
+  // The joined frame's {item: offset} map, kept to what this page would accept from a live frame.
+  function subOffsetMap(o) {
+    var out = {};
+    if (!o || typeof o !== 'object') return out;
+    Object.keys(o).forEach(function (k) { var id = subItemKey(k), s = subRound(o[k]); if (id && s !== null) out[id] = s; });
+    return out;
   }
   function toastDurationMs(text) { return Math.min(9000, 4000 + 40 * String(text || '').length); }
   function toastShouldShow(m, me, replay) {
@@ -828,6 +852,7 @@
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
+                       subRound: subRound, subItemKey: subItemKey, subOffsetText: subOffsetText, subOffsetMap: subOffsetMap,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate,
                        rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
@@ -901,6 +926,7 @@
                 emoteMap: {}, allGrids: {}, acItems: [], acIndex: -1, recentEmotes: [],
                 lastMsgMeta: null, dividerShown: false, replyTo: null,
                 typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null,
+                subOffsets: {},          // item id -> the room's subtitle offset (s) for it
                 stickers: {}, fx: null, tray: null, stkDrag: null,
                 rj: null, spQueueAt: 0, unloading: false,
                 reloadPage: function () { location.reload(); } };     // a seam for the harness
@@ -4535,6 +4561,7 @@
         toCall({ type: 'joined', room: m.room, call: m.call });
         clearStickers();
         (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
+        state.subOffsets = subOffsetMap(m.suboffsets);
         noteBuild(m.build);
       } else if (CALL_FRAMES[m.type]) { toCall(m); }
       else if (m.type === 'msg') { addMessage(m); }
@@ -4543,6 +4570,7 @@
       else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
       else if (m.type === 'profile') { applyProfile(m, true); }
       else if (m.type === 'sticker') { addSticker(m); }
+      else if (m.type === 'suboffset') { onSubOffset(m); }
       else if (m.type === 'unsticker') { removeSticker(m.id, true); }
       else if (m.type === 'sticker-no') { onStickerNo(m); }
       else if (m.type === 'react') {
@@ -4581,11 +4609,111 @@
     }
   }
 
+  // ---- subtitle offset: a fine tuner, and one offset per item for the whole room ----
+  // jellyfin-web's slider spans ±300 s since 95c1e9b: a few hundred pixels, ~2 s a pixel. Under it
+  // goes a fine slider, ±SUB_FINE_S around wherever the offset stands when it's grabbed, and 0.1 s
+  // nudges. Everything goes through the slider's own updateOffset (jellyfin-web: value, player, label).
+  // The room keeps one offset per item (server: Room.suboffsets). jellyfin-web resets the player's at
+  // every item start and subtitle track change, and its setSubtitleOffset only shifts cues by the
+  // difference from the offset the player already holds -- so the room's is just applied again
+  // every tick, except while this viewer is tuning.
+  var SUB_FINE_S = 5, SUB_NUDGE_S = 0.1, SUB_SEND_MS = 250, SUB_QUIET_MS = 2000, SUB_NOTE_MS = 1500;
+  var sub = { held: false, localAt: 0, anchor: 0, sendT: null, noteT: {} };
+  function subSlider() {
+    var s = document.querySelector('.subtitleSyncSlider');
+    return s && typeof s.updateOffset === 'function' ? s : null;
+  }
+  function nowItemKey() {
+    var it = null;
+    try { var pm = window.__jfPM; if (pm) it = pm.currentItem(pm.getCurrentPlayer()); } catch (e) {}
+    if (!it && typeof window.__wpNowItem === 'function') { try { it = window.__wpNowItem(); } catch (e) {} }
+    return subItemKey(it && it.Id);
+  }
+  function addSubFine(s) {
+    var box = s.closest && s.closest('.subtitleSyncContainer');
+    if (!box || box.querySelector('.wp-subfine')) return;
+    box.classList.add('wp-subfine-on');
+    var row = document.createElement('div');
+    row.className = 'wp-subfine';
+    row.innerHTML = '<button type="button" class="wp-subfine-b" data-d="-1" title="0.1 s less">−0.1</button>' +
+      '<input type="range" class="wp-subfine-r" min="' + -SUB_FINE_S + '" max="' + SUB_FINE_S + '" step="' + SUB_STEP + '" value="0"' +
+      ' aria-label="Fine subtitle offset, ±' + SUB_FINE_S + ' s" title="Fine: ±' + SUB_FINE_S + ' s">' +
+      '<button type="button" class="wp-subfine-b" data-d="1" title="0.1 s more">+0.1</button>';
+    box.appendChild(row);
+    var fine = row.querySelector('.wp-subfine-r');
+    var grab = function () { sub.anchor = (subRound(s.value) || 0) - (+fine.value || 0); };   // whatever set it last
+    fine.addEventListener('pointerdown', grab);
+    fine.addEventListener('keydown', grab);
+    fine.addEventListener('input', function () {
+      var v = subRound(sub.anchor + (+fine.value || 0));
+      if (v === null) return;
+      s.updateOffset(v);
+      subLocal(v);
+    });
+    row.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('.wp-subfine-b');
+      if (!b) return;
+      var d = +b.getAttribute('data-d') * SUB_NUDGE_S, v = subRound((subRound(s.value) || 0) + d);
+      if (v === null) return;
+      s.updateOffset(v);
+      fine.value = String(Math.max(-SUB_FINE_S, Math.min(SUB_FINE_S, (+fine.value || 0) + d)));
+      subLocal(v);
+    });
+    // keys typed here are the tuner's, not the player's shortcuts (jellyfin-web's text field does the same)
+    row.addEventListener('keydown', function (e) { e.stopPropagation(); });
+  }
+  // jellyfin-web's own slider and text field: read the value once its handler has run (capture runs first)
+  function subJfChanged(e) {
+    var t = e.target;
+    if (!t || !t.closest || !t.closest('.subtitleSyncContainer') || t.closest('.wp-subfine')) return;
+    if (e.type === 'keydown' && !(e.key === 'Enter' && t.classList.contains('subtitleSyncTextField'))) return;
+    if (e.type === 'change' && !t.classList.contains('subtitleSyncSlider')) return;
+    setTimeout(function () {
+      var s = subSlider(), v = s && subRound(s.value);
+      if (v === null || !s) return;
+      var fine = document.querySelector('.wp-subfine-r');
+      if (fine) fine.value = '0';                    // the fine slider starts again from here
+      subLocal(v);
+    }, 0);
+  }
+  // This viewer set v: the room's value for this item now, sent once the tuning settles a little.
+  function subLocal(v) {
+    var item = nowItemKey();
+    sub.localAt = Date.now();
+    if (!item) return;
+    state.subOffsets[item] = v;
+    clearTimeout(sub.sendT);
+    sub.sendT = setTimeout(function () { sendControl({ type: 'suboffset', item: item, s: v }); }, SUB_SEND_MS);
+  }
+  function subTuning() {
+    var a = document.activeElement;
+    return sub.held || Date.now() - sub.localAt < SUB_QUIET_MS ||
+      !!(a && a.classList && a.classList.contains('subtitleSyncTextField'));
+  }
+  function subApply() {
+    var s = subSlider(), item = s && nowItemKey();
+    if (!item || !(item in state.subOffsets) || subTuning()) return;
+    s.updateOffset(state.subOffsets[item]);        // a no-op in the player when it already holds it
+  }
+  function onSubOffset(m) {
+    var item = subItemKey(m.item), v = subRound(m.s);
+    if (!item || v === null) return;
+    state.subOffsets[item] = v;                     // (our own comes back too: the server's order wins)
+    subApply();
+    if (!m.user || m.user === state.user || !state.panel) return;
+    var who = m.nick || m.user;
+    clearTimeout(sub.noteT[m.user]);                // one line once they stop dragging, not one per step
+    sub.noteT[m.user] = setTimeout(function () {
+      if (state.subOffsets[item] === v) addSystemLine(state.panel, '💬 ' + who + ' set the subtitle offset to ' + subOffsetText(v));
+    }, SUB_NOTE_MS);
+  }
+
   // ---- main poll loop ----
   function tick() {
     hookSyncPlay();     // even in a hidden tab: a hook that comes late can't vouch for this page
     checkHostTheme();
     widenSubtitleOffset();
+    subApply();
     // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
     // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
     if (document.hidden && !(state.callSnap && state.callSnap.inCall)) {
@@ -4868,6 +4996,14 @@
         if (e.target && e.target.closest && e.target.closest('.subtitleSyncContainer')) widenSubtitleOffset();
       }, true);
     });
+    document.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.subtitleSyncContainer')) sub.held = true;
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (k) {
+      document.addEventListener(k, function () { sub.held = false; }, true);
+    });
+    document.addEventListener('change', subJfChanged, true);
+    document.addEventListener('keydown', subJfChanged, true);
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
     var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); placeFx(); placeTray(); };

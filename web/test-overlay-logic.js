@@ -852,4 +852,26 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(mentionsMe('Иванов', ['Иван']), false);
   assert.strictEqual(mentionToken('Alice:', ['Alice']), true);          // ASCII unchanged
 }
+
+// ---- subtitle offset: what the tuner and the room's sync accept ----
+{
+  const { subRound, subItemKey, subOffsetText, subOffsetMap } = require('./chat-overlay.js');
+  assert.strictEqual(subRound(2.345), 2.35);
+  assert.strictEqual(subRound(0.1 + 0.2), 0.3);                 // a nudge never shows 0.30000000000000004
+  assert.ok(Object.is(subRound(-0.004), 0));                    // never -0
+  assert.strictEqual(subRound(900), 300);
+  assert.strictEqual(subRound(-301), -300);
+  assert.strictEqual(subRound('4.5'), 4.5);                      // a slider's value is a string
+  [null, '', 'x', NaN, Infinity, true, undefined].forEach(v => assert.strictEqual(subRound(v), null, String(v)));
+  assert.strictEqual(subItemKey('85BF5A79-3047-AF6A-D042-58BE4FF9FFB2'), '85bf5a793047af6ad04258be4ff9ffb2');
+  assert.strictEqual(subItemKey('85bf5a793047af6ad04258be4ff9ffb2'), '85bf5a793047af6ad04258be4ff9ffb2');
+  assert.strictEqual(subItemKey('nope'), '');
+  assert.strictEqual(subItemKey(null), '');
+  assert.strictEqual(subOffsetText(2.3), '+2.3 s');
+  assert.strictEqual(subOffsetText(-1.25), '−1.25 s');
+  assert.strictEqual(subOffsetText(0), '0 s');
+  assert.deepStrictEqual(subOffsetMap({ '85bf5a793047af6ad04258be4ff9ffb2': 1.5, bad: 2, '38e9bc40b37a1fc0fd03cb49220692e3': 'x' }),
+                         { '85bf5a793047af6ad04258be4ff9ffb2': 1.5 });
+  assert.deepStrictEqual(subOffsetMap(null), {});
+}
 console.log('review 2026-10-10 overlay helpers ok');

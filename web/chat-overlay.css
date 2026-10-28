@@ -908,3 +908,18 @@ body.wp-pure .wp-stage { display: block; }
   .wp-shot { animation: none; }
   .wp-stage-initial { transition: none; }
 }
+
+/* Subtitle offset: the fine tuner under jellyfin-web's ±300 s slider (chat-overlay.js addSubFine).
+   jellyfin-web sizes its box to 4.2em and places its own slider at 2.5em; the fine row goes below. */
+.subtitleSyncContainer.wp-subfine-on { height: 6.6em; }
+.wp-subfine {
+  position: absolute; left: 1%; right: 1%; top: 4.3em;
+  display: flex; align-items: center; gap: .5em;
+}
+.wp-subfine-r { flex: 1; min-width: 0; accent-color: #00a4dc; cursor: pointer; }
+.wp-subfine-b {
+  flex: none; font: inherit; font-size: .85em; color: #fff; cursor: pointer;
+  background: rgba(255, 255, 255, .12); border: 0; border-radius: .3em; padding: .25em .55em;
+}
+.wp-subfine-b:hover { background: rgba(255, 255, 255, .22); }
+.wp-subfine-b:focus-visible, .wp-subfine-r:focus-visible { outline: 2px solid #00a4dc; outline-offset: 2px; }
