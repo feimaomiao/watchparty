@@ -281,3 +281,47 @@ def test_an_unusable_cache_dir_leaves_the_cache_off():
     open(f, "w").write("x")                                 # a file where the folder should be
     app = create_app(default_cfg(), scratch_path(), "", copy_cache_dir=os.path.join(f, "copies"), copy_cache_bytes=10 ** 9)
     assert app["copy_cache"] is None
+
+
+# ---- resuming: the rest of a download that stopped part-way (web/local-copy.js transfer) ----
+def test_a_stopped_download_resumes_from_the_same_file_only(monkeypatch, caplog):
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            ver = a["ver"]
+            assert st == 200 and a["source"] == "jellyfin" and ver
+            # mid-fetch: the rest from byte 1000 on -- waits for the fetch, 206, no length yet
+            r = await s.get(base + "/copies/file?t=%s&from=1000&ver=%s" % (a["file"], ver))
+            assert r.status == 206 and r.headers.get("Access-Control-Allow-Origin") == "*"
+            # ...and a tab that left meanwhile: logged with where it stood (the access log says 0)
+            gone = await s.get(base + "/copies/file?t=%s&from=2000&ver=%s" % (a["file"], ver))
+            gone.close()
+            with caplog.at_level("INFO", logger="watchparty"):
+                jf.gate.set()
+                assert await r.read() == body[1000:]
+                await _until(lambda: any("cut off" in x.getMessage() for x in caplog.records))
+            msg = [x.getMessage() for x in caplog.records if "cut off" in x.getMessage()][0]
+            assert "copy file to alice cut off at" in msg and "(from" in msg and msg.endswith(": gone"), msg
+            await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
+            # from the cache: 206 with its length and range; the ver is the same in every answer
+            st, c = await _post(s, base, _take("tokenCara-1234", src=src(device="dev-cara-wpcopy", session="x")))
+            assert c["source"] == "cache" and c["ver"] == ver
+            r = await s.get(base + "/copies/file?t=%s&from=250000&ver=%s" % (c["file"], ver))
+            assert r.status == 206 and r.headers["Content-Length"] == "50000"
+            assert r.headers["Content-Range"] == "bytes 250000-299999/300000" and await r.read() == body[250000:]
+            # another ver (the cache fetched it again meanwhile): the whole file, 200 -- the tab starts over
+            r = await s.get(base + "/copies/file?t=%s&from=250000&ver=other1" % c["file"])
+            assert r.status == 200 and await r.read() == body
+            # nothing past the end; junk is refused
+            r = await s.get(base + "/copies/file?t=%s&from=400000&ver=%s" % (c["file"], ver))
+            assert r.status == 416 and r.headers["Content-Range"] == "bytes */300000"
+            for bad in ("-5", "x", ""):
+                assert (await s.get(base + "/copies/file?t=%s&from=%s&ver=%s" % (c["file"], bad, ver))).status == 400
+        await runner.cleanup()
+        await jrunner.cleanup()
+        # the ver is the file's for good: the same after a restart
+        assert wps.CopyCache(cdir, 10 ** 9).load().entries[wps.copy_src(src())[1]].ver == ver
+    asyncio.run(scenario())

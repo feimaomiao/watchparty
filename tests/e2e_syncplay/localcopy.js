@@ -11,6 +11,8 @@
 //      /Sessions/Playing/Stopped; the server then kills that session's transcodes) — the download,
 //      its own device id and play session, survives; meanwhile A is told the server's one
 //      conversion slot is taken (who, what) and can start once B's is done
+//   1c. (copy cache on) A downloads C from the server's cache in 8 MiB parts, stops part-way, and
+//      resumes from the committed bytes of that very file; the same bytes as B's copy
 //   2. B downloads A (original) in 8 MiB parts, stops part-way, resumes with a Range request,
 //      and the copy is byte-identical to the server's file
 //   2b. Smaller (the default quality; a test-sized cap): B's movie, over the cap, is re-encoded to it;
@@ -118,10 +120,13 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
   }
   const p = await ctx.newPage();
-  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = []; p.files = [];
+  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = []; p.files = []; p.fileQs = [];
   p.on('request', q => {
     const u = q.url();
-    if (u.indexOf(WP + '/copies/file') === 0) p.files.push(u.slice(WP.length, WP.length + 20));   // the server's copy cache
+    if (u.indexOf(WP + '/copies/file') === 0) {                         // the server's copy cache
+      p.files.push(u.slice(WP.length, WP.length + 20));
+      p.fileQs.push(u.slice(WP.length).replace(/([?&]t=)[^&]+/, '$1…'));    // (a resume: &from=..&ver=..)
+    }
     if (/Playing\/Stopped|ActiveEncodings/i.test(u)) p.stops.push(q.method() + ' ' + u.replace(JF, '').split('?')[0]);
     if (/\/PlaybackInfo/.test(u)) { let a = '?'; try { a = JSON.parse(q.postData() || '{}').AudioStreamIndex; } catch (e) {} p.pi.push({ t: ((Date.now() - t0) / 1000).toFixed(1), a }); }
     if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
@@ -153,6 +158,15 @@ const bothPaused = async (A, B) => { const [a, b] = [await movie(A), await movie
 const copyOf = (p, id) => p.evaluate(id => { const s = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st; const r = s && s.idx && s.idx.copies[id];
   return r ? { complete: !!r.complete, kind: r.kind, bytes: r.bytes, parts: r.parts.length, dir: r.dir, watched: !!r.watched, lang: r.audio && r.audio.lang,
                reencode: !!r.reencode, cap: r.cap || 0 } : null; }, id);
+// SHA-256 of a saved copy, read back from the browser's storage part by part
+const copyHash = (p, id) => p.evaluate(async id => {
+  const s = window.__WP_LC_TEST__.st, r = s.idx.copies[id];
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies');
+  const d = await root.getDirectoryHandle(r.dir);
+  const files = []; for (let i = 0; i < r.parts.length; i++) files.push(await (await d.getFileHandle('part-' + ('00' + i).slice(-3) + '.bin')).getFile());
+  const buf = await new Blob(files).arrayBuffer();
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(b => b.toString(16).padStart(2, '0')).join('');
+}, id);
 const lcState = p => p.evaluate(() => { const s = window.__WP_LC_TEST__.st;
   return { job: s.job ? { item: s.job.itemId, state: s.job.state, bytes: s.job.sink ? s.job.sink.bytes() : 0 } : null, note: s.note, playing: s.playing }; });
 const playMethodOf = async (token, deviceId) => {
@@ -204,7 +218,8 @@ async function throttle(p, bytesPerSec) {
     await B.waitForFunction(() => window.__wpLocalCopy && window.__wpLocalCopy.enabled(), null, { timeout: 15000 });
     ck('party copies are on in B (config.json partyCopies)', true);
     await B.evaluate(() => { localStorage.setItem('wp_lc_watched_pct', '0.5'); localStorage.setItem('wp_lc_grace_ms', '25000');   // test-sized
-      localStorage.setItem('wp_lc_idle_ms', '3000'); localStorage.setItem('wp_lc_idle', 'off'); });   // (idle downloads: step 9 only)
+      localStorage.setItem('wp_lc_idle_ms', '3000'); localStorage.setItem('wp_lc_idle', 'off');   // (idle downloads: step 9 only)
+      localStorage.setItem('wp_lc_ahead', '1'); });   // one ahead until step 9 (the default is 2 since 2026-10-28)
 
     // ---- 1. download C (a conversion) through the UI; a playback stop on B's device mid-way ----
     await openManagerFor(B, iC.Id);
@@ -290,6 +305,29 @@ async function throttle(p, bytesPerSec) {
       await waitFor('A\'s Delete', () => A.$('[data-wp-lc="manager"] [data-lc="delete"]'), 10000);
       await A.click('[data-wp-lc="manager"] [data-lc="delete"]');
       await waitFor('A\'s copy of C deleted', () => copyOf(A, iC.Id).then(r => r ? null : true), 10000);
+      // 1c. a conversion resumes: A fetches C from the server's cache again in 8 MiB parts, stops
+      // after two, and resumes from the committed bytes of that very file (from= & ver=)
+      await A.evaluate(() => localStorage.setItem('wp_lc_partsize', String(8 * 1024 * 1024)));
+      await throttle(A, 3e6);
+      await waitFor('A\'s Download again', () => A.$('[data-wp-lc="manager"] [data-lc="download"]'), 15000);
+      await A.click('[data-wp-lc="manager"] [data-lc="download"]');
+      await waitFor('2 parts of A\'s C', () => copyOf(A, iC.Id).then(r => r && r.parts >= 2 ? r : null), 60000, 200);
+      await A.click('[data-wp-lc="manager"] [data-lc="stop"]');
+      const partC = await waitFor('A\'s C stopped', async () => { const st = await lcState(A); const r = await copyOf(A, iC.Id); return !st.job && r ? r : null; }, 15000);
+      ck('1c a stopped conversion from the server\'s cache keeps its committed parts', !!partC && !partC.complete && partC.parts >= 2 &&
+        partC.bytes === partC.parts * 8 * 1024 * 1024, partC);
+      await throttle(A, 0);
+      await waitFor('A\'s Resume', () => A.$('[data-wp-lc="manager"] [data-lc="download"]'), 10000);
+      await A.click('[data-wp-lc="manager"] [data-lc="download"]');
+      const aC2 = await waitFor('A\'s C complete again', () => copyOf(A, iC.Id).then(r => r && r.complete ? r : null), 120000);
+      const resumed = A.fileQs.filter(q => q.indexOf('&from=' + (partC && partC.bytes) + '&ver=') !== -1);
+      const [hA, hB] = [aC2 ? await copyHash(A, iC.Id) : '', await copyHash(B, iC.Id)];
+      ck('1c it resumed from the committed bytes of the same file, and is B\'s copy byte for byte',
+        resumed.length === 1 && !!aC2 && aC2.bytes === cDone.bytes && hA === hB, { resumed, qs: A.fileQs, a: aC2 && aC2.bytes, b: cDone.bytes, same: hA === hB });
+      await A.evaluate(() => localStorage.removeItem('wp_lc_partsize'));
+      await waitFor('A\'s Delete again', () => A.$('[data-wp-lc="manager"] [data-lc="delete"]'), 10000);
+      await A.click('[data-wp-lc="manager"] [data-lc="delete"]');
+      await waitFor('A\'s copy of C deleted again', () => copyOf(A, iC.Id).then(r => r ? null : true), 10000);
       await closeManager(A);
     }
     // Jellyfin writes a conversion whole into its transcode cache and keeps it there after the
@@ -332,15 +370,8 @@ async function throttle(p, bytesPerSec) {
     const aDone = await waitFor('A copy complete', () => copyOf(B, iA.Id).then(r => r && r.complete ? r : null), 60000);
     ck('2 "Resume" picked up with a Range request from the committed bytes', resumeTxt === 'Resume' && B.ranges.some(r => r === 'bytes=' + partial.bytes + '-'), { resumeTxt, ranges: B.ranges });
     const srcHash = crypto.createHash('sha256').update(Buffer.from(await (await fetch(JF + '/Items/' + iA.Id + '/Download', { headers: { 'X-Emby-Token': authB.token } })).arrayBuffer())).digest('hex');
-    const copyHash = await B.evaluate(async id => {
-      const s = window.__WP_LC_TEST__.st, r = s.idx.copies[id];
-      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies');
-      const d = await root.getDirectoryHandle(r.dir);
-      const files = []; for (let i = 0; i < r.parts.length; i++) files.push(await (await d.getFileHandle('part-' + ('00' + i).slice(-3) + '.bin')).getFile());
-      const buf = await new Blob(files).arrayBuffer();
-      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(b => b.toString(16).padStart(2, '0')).join('');
-    }, iA.Id);
-    ck('2 the resumed copy is byte-identical to the server\'s file', !!aDone && copyHash === srcHash, { parts: aDone && aDone.parts, copyHash: copyHash.slice(0, 12), srcHash: srcHash.slice(0, 12) });
+    const hashA = await copyHash(B, iA.Id);
+    ck('2 the resumed copy is byte-identical to the server\'s file', !!aDone && hashA === srcHash, { parts: aDone && aDone.parts, copyHash: hashA.slice(0, 12), srcHash: srcHash.slice(0, 12) });
     await closeManager(B);
 
     // ---- 2b. Smaller, the default quality: a file well over the cap is re-encoded to it ----
@@ -635,8 +666,11 @@ async function throttle(p, bytesPerSec) {
     ck('8 ~15 s into E02, E03 starts downloading on its own', !!auto3, auto3);
     await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
     const stopped = await waitFor('the automatic download stopped', () => lcState(B).then(s => !s.job ? s : null), 20000);
+    // (with the copy cache, its committed parts stay to resume at the next idle spell; straight from
+    // Jellyfin a conversion can't resume, and goes)
+    const part3 = await copyOf(B, e3.Id);
     ck('8 the group moves on to E03 first: B streams it, and its automatic download of E03 stops',
-      !!stopped && !(await copyOf(B, e3.Id)), stopped);
+      !!stopped && (CACHE ? !!part3 && !part3.complete : !part3), { stopped, part3 });
     await throttle(B, 0);
     const s8c = await waitFor('both on E03, B streaming', async () => { const s = await inSync(A, B); const pm = await playMethodOf(authA.token, devB);
       return s && s.a > 2 && pm && pm.item === e3.Name && B.media.length > 0 ? { s, pm: pm.pm } : null; }, 60000);

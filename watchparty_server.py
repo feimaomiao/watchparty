@@ -2234,7 +2234,7 @@ async def copies_slot_post(request):
         fill = ent.fill
         if fill is None or fill.owner != user:
             log.info("copy %s user=%s item=%s name=%s", "from the cache" if fill is None else "joins a fetch", user, item, name)
-            return _slot_json({"ok": True, "file": cache.ticket(ent.key, user, now),
+            return _slot_json({"ok": True, "file": cache.ticket(ent.key, user, now), "ver": ent.ver,
                                "source": "cache" if fill is None else "shared", "size": ent.size if fill is None else None})
         # the same account again while its fetch runs (a reload): its new booking takes the fetch over
         ok, got, replaced = slot.take(user, token, item, name, size, dl, now)
@@ -2246,7 +2246,7 @@ async def copies_slot_post(request):
             got["auto"] = data.get("auto") is True
             log.info("copy slot taken over user=%s item=%s name=%s", user, item, name)
             return _slot_json({"ok": True, "lease": got["id"], "ttl": slot.ttl,
-                               "file": cache.ticket(ent.key, user, now), "source": "shared"})
+                               "file": cache.ticket(ent.key, user, now), "ver": ent.ver, "source": "shared"})
     ok, got, replaced = slot.take(user, token, item, name, size, dl, now)
     if replaced is not None:
         _slot_cleanup(app, replaced, "replaced")
@@ -2265,7 +2265,7 @@ async def copies_slot_post(request):
             fill = cache.start(src[0], src[1], item, name, user, token, got["id"], dl, need,
                                lambda f, done: _copy_fill_done(app, f, done))
             got["fill"] = fill.key
-            out.update(file=cache.ticket(fill.key, user, now), source="jellyfin")
+            out.update(file=cache.ticket(fill.key, user, now), ver=cache.entries[fill.key].ver, source="jellyfin")
         else:
             log.info("copy cache: no room for %s (%s) -- the tab fetches it from Jellyfin itself", name, _fmt_size(need) or "size unknown")
     return _slot_json(out)
@@ -2309,6 +2309,7 @@ COPY_WRITE_BATCH = 4 << 20
 COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
 # (Jellyfin writes the item id in the URL as a dashed GUID: /videos/85bf5a79-3047-af6a-.../stream.mp4)
 _COPY_SRC_RE = re.compile(r"^/videos/([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/stream(\.[a-z0-9]{1,8})?$", re.I)
+_COPY_VER_RE = re.compile(r"^[0-9a-z]{1,32}$")
 _COPY_SRC_IDS = {"deviceid", "playsessionid"}        # the viewer's own: not part of what it is
 _COPY_SRC_AUTH = {"api_key", "apikey"}               # the token: sent as a header instead
 
@@ -2345,9 +2346,13 @@ class CopyFill:
 
 
 class CopyEntry:
-    def __init__(self, key, path, item="", name="", size=0, used=0.0, fill=None, need=0):
+    """One conversion on disk. `ver` names this very file: a fetch of the same conversion again
+    (after an eviction) is not byte for byte the same, so a download resumes only on its own ver."""
+
+    def __init__(self, key, path, item="", name="", size=0, used=0.0, fill=None, need=0, ver=""):
         self.key, self.path, self.item, self.name = key, path, item, name
         self.size, self.used, self.fill, self.need, self.readers = size, used, fill, need, 0
+        self.ver = ver or secrets.token_hex(6)
 
 
 def _write_all(f, b):
@@ -2381,7 +2386,10 @@ class CopyCache:
             except (OSError, ValueError):
                 pass
             st = os.stat(full)
-            self.entries[key] = CopyEntry(key, full, meta.get("item", ""), meta.get("name", ""), st.st_size, st.st_mtime)
+            ver = meta.get("ver") if isinstance(meta.get("ver"), str) and _COPY_VER_RE.match(meta["ver"]) else \
+                "i%x" % st.st_ino                         # (cached before vers: the file itself, while it lasts)
+            self.entries[key] = CopyEntry(key, full, meta.get("item", ""), meta.get("name", ""), st.st_size, st.st_mtime,
+                                          ver=ver)
         for name in os.listdir(self.dir):                 # meta without its file
             if name.endswith(".json") and name[:-5] not in self.entries:
                 _unlink(os.path.join(self.dir, name))
@@ -2465,7 +2473,7 @@ class CopyCache:
                 raise IOError("Jellyfin sent nothing")
             await loop.run_in_executor(None, f.close)
             f = None
-            meta = json.dumps({"item": ent.item, "name": ent.name, "size": fill.size})
+            meta = json.dumps({"item": ent.item, "name": ent.name, "size": fill.size, "ver": ent.ver})
             await loop.run_in_executor(None, _finish_copy, tmp, ent.path, os.path.join(self.dir, ent.key + ".json"), meta)
             ent.size, ent.fill, ent.used = fill.size, None, time.time()
             fill.done = True
@@ -2551,7 +2559,10 @@ async def jellyfin_can_see(token, item):
 
 async def copies_file(request):
     """GET ?t=<ticket from /copies/slot> -> the converted copy, as it's fetched if need be. A fetch
-    that fails mid-way cuts the connection (never a clean end the tab could take for the whole)."""
+    that fails mid-way cuts the connection (never a clean end the tab could take for the whole).
+    &from=<byte>&ver=<the ver the slot gave>: the rest of a download that stopped part-way, as 206 --
+    only from that very file; another fetch of it (ver changed) comes whole, as 200, and the tab
+    starts over. Query, not a Range header: the request stays simple (no preflight), like the ticket."""
     app, cache = request.app, request.app["copy_cache"]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
@@ -2561,16 +2572,32 @@ async def copies_file(request):
     if ent is None:
         return web.Response(status=404, headers=_SLOT_CORS)
     fill, loop = ent.fill, asyncio.get_running_loop()
+    pos = 0
+    if "from" in request.query:
+        try:
+            pos = int(request.query["from"])
+        except ValueError:
+            pos = -1
+        if pos < 0:
+            return web.Response(status=400, headers=_SLOT_CORS)
+        if request.query.get("ver", "") != ent.ver:
+            pos = 0
+        elif fill is None and pos > ent.size:
+            return web.Response(status=416, headers=dict(_SLOT_CORS, **{"Content-Range": "bytes */%d" % ent.size}))
     try:
         f = await loop.run_in_executor(None, open, ent.path if fill is None else ent.path + ".part", "rb")
+        if pos:
+            await loop.run_in_executor(None, f.seek, pos)
     except OSError:
         return web.Response(status=404, headers=_SLOT_CORS)
     ent.readers += 1
     ent.used = time.time()
-    resp = web.StreamResponse(headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"}))
+    resp = web.StreamResponse(status=206 if pos else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"}))
     if fill is None:
-        resp.content_length = ent.size
-    pos, broken = 0, None
+        resp.content_length = ent.size - pos
+        if pos and pos < ent.size:
+            resp.headers["Content-Range"] = "bytes %d-%d/%d" % (pos, ent.size - 1, ent.size)
+    start, broken = pos, None
     try:
         await resp.prepare(request)
         while True:
@@ -2610,9 +2637,13 @@ async def copies_file(request):
                 os.utime(ent.path)                         # (least recently READ goes first, across restarts)
             except OSError:
                 pass
-    if broken is not None and request.transport is not None:
-        log.info("copy file to %s cut off at %s: %s", t["user"], _fmt_size(pos) or "0", broken)
-        request.transport.abort()
+    # (logged even when the tab is already gone: the access log's size reads 0 for any response
+    # that never ended cleanly, whatever was sent -- 2026-10-26 a 22 min download looked empty)
+    if broken is not None:
+        log.info("copy file to %s cut off at %s%s: %s", t["user"], _fmt_size(pos) or "0",
+                 " (from %s)" % _fmt_size(start) if start else "", broken)
+        if request.transport is not None:
+            request.transport.abort()
     return resp
 
 

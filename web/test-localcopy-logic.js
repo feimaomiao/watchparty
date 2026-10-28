@@ -230,7 +230,7 @@ eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
      ['Party copy: downloading (42%) — click to see progress or stop it.', 'Party copy: downloading — click to see progress or stop it.']);
   ok('buttonLook: the tooltip says where the copy is NOT', /not in Downloads/.test(h.buttonLook('none').title) && /not in Downloads/.test(h.buttonLook('done').title));
 }
-eq('parts are 256 MiB', h.PART, 268435456);
+eq('parts are 32 MiB (a stop loses at most one)', h.PART, 32 * 1024 * 1024);
 
 // ---- the server's one conversion slot ----
 eq('slotText: who, what, how long', h.slotText({ busy: true, user: 'alice', name: 'Dune', secs: 400 }),
@@ -457,6 +457,32 @@ function fakeDir() {
     eq('liveLeadFor: a 2 s answer leads 3.2 s, so the next one lands in time', h.liveLeadFor(2), 3.2);
     eq('liveLeadFor: capped at 6 s', h.liveLeadFor(30), 6);
     eq('liveLeadFor: junk is the floor', [h.liveLeadFor(NaN), h.liveLeadFor(-1), h.liveLeadFor(undefined)], [0.5, 0.5, 0.5]);
+  }
+  // ---- resuming: what a stopped download keeps, and where the rest comes from ----
+  {
+    const conv = { kind: 'convert', msId: 'm1', ver: 'abc123', bytes: 64 << 20, parts: [32 << 20, 32 << 20], complete: false };
+    const orig = { kind: 'original', msId: 'm1', bytes: 64 << 20, parts: [32 << 20, 32 << 20], complete: false };
+    eq('canResume: an original', h.canResume(orig), true);
+    eq('canResume: a conversion from the server cache (it has a ver)', h.canResume(conv), true);
+    eq('canResume: a conversion straight from Jellyfin', h.canResume({ kind: 'convert', bytes: 5 }), false);
+    eq('canResume: nothing', h.canResume(null), false);
+    const plan = { how: 'convert', msId: 'm1' };
+    eq('keepPartial: the same file again', h.keepPartial(conv, plan, 'abc123'), true);
+    eq('keepPartial: the cache fetched it again (new ver): start over', h.keepPartial(conv, plan, 'zzz999'), false);
+    eq('keepPartial: no cache this time', h.keepPartial(conv, plan, null), false);
+    eq('keepPartial: another source', h.keepPartial(conv, { how: 'convert', msId: 'm2' }, 'abc123'), false);
+    eq('keepPartial: now an original', h.keepPartial(conv, { how: 'original', msId: 'm1' }, 'abc123'), false);
+    eq('keepPartial: an original, as before', h.keepPartial(orig, { how: 'original', msId: 'm1' }, null), true);
+    eq('keepPartial: stale, complete or empty: no', [h.keepPartial(Object.assign({}, conv, { stale: true }), plan, 'abc123'),
+      h.keepPartial(Object.assign({}, conv, { complete: true }), plan, 'abc123'), h.keepPartial(Object.assign({}, conv, { bytes: 0 }), plan, 'abc123')],
+      [false, false, false]);
+    const U = 'https://wp/copies/file?t=TICKET';
+    eq('fetchFrom: a conversion resumes by query (a simple request)', h.fetchFrom(conv, U, 'abc123'),
+       { url: U + '&from=' + (64 << 20) + '&ver=abc123', from: 64 << 20 });
+    eq('fetchFrom: another ver: from the top', h.fetchFrom(conv, U, 'zzz999'), { url: U, from: 0 });
+    eq('fetchFrom: an original resumes with Range', h.fetchFrom(orig, '/Items/x/Download', null),
+       { url: '/Items/x/Download', range: 'bytes=' + (64 << 20) + '-', from: 64 << 20 });
+    eq('fetchFrom: nothing yet', h.fetchFrom(Object.assign({}, conv, { bytes: 0 }), U, 'abc123'), { url: U, from: 0 });
   }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');

@@ -17,16 +17,17 @@
  * progressive mp4. A file the browser plays as is → the original bytes (/Items/{id}/Download,
  * which honours the account's download permission, and resumes with Range). Anything else
  * (2026-10-13: 39 of 43 movies, mkv with AC3/EAC3/DTS/TrueHD) → Jellyfin's own one-file
- * conversion: picture copied, sound to AAC stereo, fragmented mp4, ~80x real time. That can't
- * resume, so it starts over if interrupted.
+ * conversion: picture copied, sound to AAC stereo, fragmented mp4, ~80x real time. Through the
+ * server's copy cache it resumes from that very file (canResume); straight from Jellyfin it can't,
+ * and starts over if interrupted.
  *
  * "Smaller" (the default quality, wp_lc_quality): the same request with a bitrate cap and a width
  * limit, so Jellyfin re-encodes anything well over the cap to 1080p at ~5 Mbps (its VideoToolbox
  * HEVC on server, ~7x real time; HDR comes out SDR). Measured 2026-10-18 (VMAF on five films):
  * 96-97 on most, 93-95 on grainy ones, ~4.4 GB for two hours instead of the original's ~19 GB.
  *
- * Copies are kept in 256 MiB parts (each committed when full — a closed tab loses at most one
- * part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
+ * Copies are kept in 32 MiB parts (each committed when full — a stop or a closed tab loses at
+ * most one part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
  * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
  * (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
@@ -36,7 +37,9 @@
 (function () {
   'use strict';
 
-  var PART = 256 * 1024 * 1024;            // bytes per committed part
+  // bytes per committed part: a stopped or cut-off download keeps every committed part and resumes
+  // after the last, so this is what a stop can cost (256 MiB until 2026-10-28: most of an episode)
+  var PART = 32 * 1024 * 1024;
   var FLUSH = 4 * 1024 * 1024;             // write to disk in chunks of this size
   var PI_RE = /\/Items\/([0-9a-f]{32})\/PlaybackInfo(\?|$)/i;
   // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged); over a
@@ -519,6 +522,24 @@
     return typeof lease === 'string' && lease ? { op: 'free', lease: lease, outcome: 'stopped', why: 'page reloaded' } : null;
   }
 
+  // A download that stopped part-way resumes after its last committed part: an original from
+  // Jellyfin's /Download with a Range header; a conversion from the server's copy cache only from
+  // that very file (the ver /copies/slot gave: the cache may have fetched it again since, and a
+  // conversion run twice is not the same bytes); anything else starts over.
+  function canResume(rec) { return !!rec && (rec.kind === 'original' || !!rec.ver); }
+  // prev: the saved record; plan: what this download is now; ver: the server file's, if from the cache
+  function keepPartial(prev, plan, ver) {
+    if (!prev || prev.stale || prev.complete || !prev.bytes || prev.kind !== plan.how || prev.msId !== plan.msId) return false;
+    return plan.how === 'original' || (!!ver && prev.ver === ver);
+  }
+  // -> where the bytes come from: { url, range: 'bytes=N-' | undefined, from }
+  function fetchFrom(rec, url, ver) {
+    if (!rec.bytes) return { url: url, from: 0 };
+    if (rec.kind === 'original') return { url: url, range: 'bytes=' + rec.bytes + '-', from: rec.bytes };
+    if (rec.ver && rec.ver === ver) return { url: url + '&from=' + rec.bytes + '&ver=' + encodeURIComponent(ver), from: rec.bytes };
+    return { url: url, from: 0 };
+  }
+
   // How far ahead of the picture a live track's (re)start asks for sound, from how long the last
   // answer took (ffmpeg opens the original through Jellyfin first). A start whose sound came after
   // the picture passed it used to restart at once -- ending the ffmpeg still opening, so the next
@@ -531,7 +552,7 @@
   }
 
   var helpers = { downloadProfile: downloadProfile, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
-                  liveLeadFor: liveLeadFor,
+                  liveLeadFor: liveLeadFor, canResume: canResume, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -561,11 +582,14 @@
   // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
   function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
   function quality() { return pref('wp_lc_quality', 'small') === 'full' ? 'full' : 'small'; }
-  // episodes kept downloaded ahead (wp_lc_ahead 0-9; before 2026-10-19 wp_lc_next=off meant none)
+  // episodes kept downloaded ahead (wp_lc_ahead 0-9; before 2026-10-19 wp_lc_next=off meant none).
+  // 2 by default since 2026-10-28: on a ~5 Mbps link one copy takes most of an episode to come down,
+  // so with only the next one kept, any slow spell meant streaming it
+  var AHEAD_DEFAULT = 2;
   function ahead() {
     var v = pref('wp_lc_ahead', '');
-    if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : 1;
-    var n = Math.floor(+v); return n >= 0 && n <= 9 ? n : 1;
+    if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : AHEAD_DEFAULT;
+    var n = Math.floor(+v); return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
   }
   function idleOn() { return pref('wp_lc_idle', 'on') !== 'off'; }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
@@ -866,7 +890,7 @@
           if (free) { changed = true; slotCall(free).then(refreshSlot.bind(null, true), function () {}); }
           if (r.dl) waitApi(function () { freeServerCopy(r); });
           if (r.stale && !r.staleAt) { r.staleAt = Date.now(); changed = true; }
-          if (!r.complete && r.kind !== 'original') {
+          if (!r.complete && !canResume(r)) {
             delete j.copies[k]; changed = true;
             dir.removeEntry(r.dir, { recursive: true }).catch(function () {});
           }
@@ -904,6 +928,11 @@
   function revoke(itemId) {
     var u = st.urls[itemId];
     if (u) { try { URL.revokeObjectURL(u.url); } catch (e) {} delete st.urls[itemId]; }
+  }
+  function isCopyUrl(u) {
+    u = String(u || '').split('#')[0];
+    for (var k in st.urls) if (st.urls[k].url === u) return true;
+    return false;
   }
   function copyUrl(rec) {
     var sig = storeKind() + ':' + rec.parts.join(',');
@@ -1019,7 +1048,7 @@
     var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto,
                  src: slotSrc(plan.url), sourceSize: plan.sourceSize };
     return slotCall(take).then(function (j) {
-      if (j.ok && j.file) { job.file = j.file; job.source = j.source || 'jellyfin'; }
+      if (j.ok && j.file) { job.file = j.file; job.ver = typeof j.ver === 'string' ? j.ver : null; job.source = j.source || 'jellyfin'; }
       if (j.ok && !j.lease && j.file) return;
       if (j.ok && j.lease) {
         job.lease = j.lease;
@@ -1127,11 +1156,12 @@
       .then(function (d) { job.dir = d; return d; });
   }
   function transfer(job) {
-    var rec = job.rec, ranged = rec.kind === 'original' && rec.bytes > 0;
+    var rec = job.rec, src = fetchFrom(rec, job.url, job.ver), ranged = src.from > 0;
     if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved();   // all there (closed before the check)
+    if (rec.bytes && !ranged) return freshDir(job).then(saveIndex).then(function () { return transfer(job); });
     var headers = job.file ? {} : { 'X-Emby-Token': token() };   // (the ticket is the key: a simple request, no preflight)
-    if (ranged) headers.Range = 'bytes=' + rec.bytes + '-';
-    return fetch(job.url, { headers: headers, signal: job.ctrl.signal, cache: 'no-store' }).then(function (res) {
+    if (src.range) headers.Range = src.range;
+    return fetch(src.url, { headers: headers, signal: job.ctrl.signal, cache: 'no-store' }).then(function (res) {
       if (res.status === 403 || res.status === 401) throw err('forbidden');
       if (ranged && res.status !== 206) throw err('norange');
       if (!res.ok) throw err('http' + res.status);
@@ -1208,12 +1238,13 @@
       return plan.how === 'convert' ? bookSlot(job, plan) : null;
     }).then(function () {
       var item = plan.item, prev = st.idx.copies[itemId];
-      var keep = prev && prev.kind === 'original' && plan.how === 'original' && prev.msId === plan.msId && !prev.stale && !prev.complete;
+      var keep = keepPartial(prev, plan, job.file ? job.ver : null);
       var rec = keep ? prev : {
         itemId: itemId, msId: plan.msId, name: itemName(item),
         kind: plan.how, reencode: plan.reencode, cap: plan.cap ? plan.cap.bps : 0, container: plan.container, audio: plan.audio,
         expected: plan.expected, estimate: plan.estimate, bytes: 0, parts: [], complete: false,
         sourceSize: plan.sourceSize, runTicks: item.RunTimeTicks || 0, dir: dirName(item), added: Date.now(), dl: plan.dl || null,
+        ver: plan.how === 'convert' && job.file && job.ver ? job.ver : null,
         type: item.Type || '', title: item.Name || ''
       };
       if (item.Type === 'Episode') {
@@ -1236,7 +1267,7 @@
           if (job.ctrl.signal.aborted) throw err('stopped');
           if (e && e.code === 'norange') return freshDir(job).then(saveIndex).then(go);   // server ignored Range: from the top
           var net = !e || !e.code || /^http5/.test(e.code);
-          if (job.rec.kind === 'original' && net && ++attempt <= 6) {          // resumes from the last committed part
+          if (canResume(job.rec) && net && ++attempt <= 6) {                  // resumes from the last committed part
             job.state = 'retrying'; emit();
             return new Promise(function (r) { setTimeout(r, 3000 * attempt); }).then(function () { job.state = 'downloading'; emit(); return go(); });
           }
@@ -1263,8 +1294,8 @@
       if (rec) {
         delete rec.active;
         freeServerCopy(rec);
-        // a conversion can't resume: drop what there is; an original keeps its committed parts
-        if (rec.kind !== 'original' || code === 'short') {
+        // what can resume keeps its committed parts; a conversion straight from Jellyfin can't
+        if (!canResume(rec) || code === 'short') {
           delete st.idx.copies[rec.itemId];
           (dir ? job.root.removeEntry(rec.dir, { recursive: true }).catch(function () {}) : resolved()).then(saveIndex);
         } else saveIndex();
@@ -1353,23 +1384,45 @@
 
   // -- ahead while idle (wp_lc_idle, on by default): for each series watched from copies in the
   // last FOLLOW_MS (idx.follow, or any episode copy), Jellyfin's Next Up episode and those after it,
-  // up to ahead() in all -- once no video has been on in this tab, and no tab has streamed, for
-  // IDLE_AFTER_MS. Most recently watched series first.
-  var IDLE_AFTER_MS = 60000, IDLE_EVERY_MS = 60000, FOLLOW_MS = 30 * 86400000;
-  var idle = { since: Date.now(), streamAt: 0, busy: false, hardAt: 0, quietUntil: 0 };   // hardAt: no space, no folder access...: a pause
+  // up to ahead() in all -- once nothing has been watched in this tab, and no tab has streamed, for
+  // IDLE_AFTER_MS. Most recently watched series first. A player paused for LONG_PAUSE_MS counts as
+  // idle too (2026-10-26: 53 min paused fetched nothing, and the next copy was late); then the
+  // episodes after the paused one come first. Playing a stream again pauses an automatic download
+  // (it resumes where it stopped, at the next idle spell).
+  var IDLE_AFTER_MS = 60000, IDLE_EVERY_MS = 60000, FOLLOW_MS = 30 * 86400000, LONG_PAUSE_MS = 2 * 60000;
+  var idle = { since: Date.now(), streamAt: 0, busy: false, hardAt: 0, quietUntil: 0, pausedAt: 0 };   // hardAt: no space, no folder access...: a pause
   // a round with nothing to fetch: the next in IDLE_QUIET_X idle periods (10 min), not every minute
   var IDLE_HARD_PAUSE_MS = 30 * 60000, IDLE_QUIET_X = 10;
   function idleAfter() { var n = +pref('wp_lc_idle_ms', 0); return n > 0 ? n : IDLE_AFTER_MS; }   // (tests set it)
-  // not idle: jellyfin-web's player open, or a call on (its tiles and sound play MediaStreams:
-  // a big download on the same connection hurts the call)
-  function videoShown() {
-    var vs = document.querySelectorAll('video, audio');
+  // not idle: a call on (its tiles and sound play MediaStreams: a big download on the same
+  // connection hurts the call), or jellyfin-web's player playing -- or paused under LONG_PAUSE_MS
+  function movieOn(v) { return v.tagName === 'VIDEO' && !!(v.currentSrc || v.src) && !v.closest('.wp-panel, .wp-float'); }
+  function watching() {
+    var vs = document.querySelectorAll('video, audio'), now = Date.now();
     for (var i = 0; i < vs.length; i++) {
       if (vs[i].srcObject) return true;
-      if (vs[i].tagName === 'VIDEO' && (vs[i].currentSrc || vs[i].src) && !vs[i].closest('.wp-panel, .wp-float')) return true;
+      if (!movieOn(vs[i])) continue;
+      if (!vs[i].paused) return true;
+      if (!idle.pausedAt) idle.pausedAt = now;                // (paused before we looked: from now)
+      if (!pausedLong(now, idle.pausedAt)) return true;
     }
     return false;
   }
+  function pausedLong(now, pausedAt) { return !!pausedAt && now - pausedAt >= LONG_PAUSE_MS; }
+  function pausedPlayer() {
+    var v = playerVideo();
+    return v && v.paused && pausedLong(Date.now(), idle.pausedAt) ? v : null;
+  }
+  ['pause', 'playing'].forEach(function (k) {                // media events don't bubble: capture
+    document.addEventListener(k, function (e) {
+      var v = e.target;
+      if (!v || !v.tagName || !movieOn(v)) return;
+      if (k === 'pause') { idle.pausedAt = Date.now(); return; }
+      idle.pausedAt = 0;
+      // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going)
+      if (!isCopyUrl(v.currentSrc || v.src)) pauseAuto();
+    }, true);
+  });
   function followed() {
     var now = Date.now(), f = st.idx.follow || {}, at = {};
     Object.keys(f).forEach(function (sid) { if (!f[sid].off && now - (f[sid].at || 0) < FOLLOW_MS) at[sid] = f[sid].at; });
@@ -1381,26 +1434,37 @@
   }
   function idleTick() {
     var now = Date.now();
-    if (videoShown()) { idle.since = now; idle.quietUntil = 0; }    // (watched something: Next Up moves)
+    if (watching()) { idle.since = now; idle.quietUntil = 0; }      // (watched something: Next Up moves)
     if (!st.enabled || !idleOn() || !ahead() || idle.busy || st.job || !st.idx || !api() || !token()) return;
     if (now - idle.since < idleAfter() || now - idle.streamAt < idleAfter() || now - idle.hardAt < IDLE_HARD_PAUSE_MS || now < idle.quietUntil) return;
-    var still = function () { return idleOn() && ahead() > 0 && !videoShown() && Date.now() - idle.streamAt >= idleAfter(); };
+    var still = function () { return idleOn() && ahead() > 0 && !watching() && Date.now() - idle.streamAt >= idleAfter(); };
     var got = false, later = false;
-    idle.busy = true;
-    followed().reduce(function (p, sid) {
-      return p.then(function (done) {
-        if (done || !still()) return true;
-        return jget('Shows/NextUp', { UserId: api().getCurrentUserId(), SeriesId: sid, Limit: 1, Fields: 'MediaSources' }).then(function (j) {
-          var up = j.Items && j.Items[0];
-          return up ? episodesFrom(sid, String(up.Id).toLowerCase(), ahead(), true) : [];
-        }).then(function (eps) {
-          var go = function () {
-            return autoFetch(eps, still).then(function (r) { if (r === 'more') { got = true; return go(); } if (r === 'later') later = true; return later; });
-          };
-          return go();
-        }, function () { later = true; return false; });
+    // a list of episodes, one download at a time while still() -> whether to look no further
+    var fetchEps = function (eps) {
+      return autoFetch(eps, still).then(function (r) {
+        if (r === 'more') { got = true; return fetchEps(eps); }
+        if (r === 'later') later = true;
+        return later;
       });
-    }, resolved(false)).then(function () {
+    };
+    // paused mid-episode: Next Up is that very episode (it's being streamed) -- the ones after it first
+    var paused = pausedPlayer() && nowPlayed;
+    var notPaused = function (ep) { return String(ep.Id).toLowerCase() !== paused; };
+    idle.busy = true;
+    (!paused ? resolved(false) : getItem(paused).then(function (item) {
+      if (!(item.Type === 'Episode' && item.SeriesId) || !still()) return false;
+      return episodesFrom(item.SeriesId, paused, ahead(), false).then(fetchEps);
+    }).then(null, function () { later = true; return false; })).then(function (stop) {
+      return followed().reduce(function (p, sid) {
+        return p.then(function (done) {
+          if (done || !still()) return true;
+          return jget('Shows/NextUp', { UserId: api().getCurrentUserId(), SeriesId: sid, Limit: 1, Fields: 'MediaSources' }).then(function (j) {
+            var up = j.Items && j.Items[0];
+            return up ? episodesFrom(sid, String(up.Id).toLowerCase(), ahead(), true) : [];
+          }).then(function (eps) { return fetchEps(eps.filter(notPaused)); }, function () { later = true; return false; });
+        });
+      }, resolved(stop));
+    }).then(function () {
       idle.busy = false;
       if (!got && !later) idle.quietUntil = Date.now() + IDLE_QUIET_X * idleAfter();   // all there: look again later
     }, function () { idle.busy = false; });
@@ -1648,9 +1712,18 @@
     if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
     liveDisarm();
     idle.streamAt = Date.now(); tell({ streaming: 1 });
-    if (st.job && st.job.auto && st.job.state !== 'verifying') {    // (verifying: every byte is already here)
-      stop(); toast('Stopped downloading ahead: you\'re streaming now.');
-    }
+    pauseAuto();
+  }
+  // An automatic download gives the bandwidth back to a stream: stopped, its committed parts kept to
+  // resume at the next idle spell when it can, and not counted as one of its NEXT_TRIES (a pause/play
+  // or two would otherwise give an episode up for good). Verifying: every byte is already here.
+  function pauseAuto() {
+    var j = st.job;
+    if (!(j && j.auto && j.state !== 'verifying')) return;
+    if (next.tries[j.itemId] > 0) next.tries[j.itemId]--;
+    stop();
+    toast(canResume(j.rec) ? 'Paused downloading ahead: you\'re streaming. It picks up where it stopped.'
+                           : 'Stopped downloading ahead: you\'re streaming now.');
   }
   // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
   // stays there after the download until the daily cleanup — measured 2026-10-13, 13 finished
@@ -1920,9 +1993,9 @@
     nx.appendChild(el('span', null, 'Keep'));
     pick(nx, 'wp-lc-ahead', String(ahead()), [['0', 'no episodes'], ['1', '1 episode'], ['2', '2 episodes'], ['3', '3 episodes'], ['5', '5 episodes']]);
     nx.appendChild(el('span', null, 'ahead downloaded'));
-    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead stops whenever you stream, and slows down while you\'re in a call.'));
+    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped), and slows down while you\'re in a call.'));
     check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
-      'For series you watch from copies: from your Next Up episode on, once no video has played for a minute. One tab at a time.', !ahead());
+      'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' + Math.round(LONG_PAUSE_MS / 60000) + ' minutes. One tab at a time.', !ahead());
 
     box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
     radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete an episode\'s copy once I\'ve watched it',
@@ -2169,11 +2242,7 @@
       return n ? n + ' downloaded cop' + (n === 1 ? 'y' : 'ies') + (playCopies() ? '.' : ' (not used: streaming anyway).') : 'Download a movie ahead to play your own copy.';
     },
     onChange: function (f) { listeners.push(f); },
-    isCopyUrl: function (u) {                      // stall-telemetry.js: a copy, not hls.js's MediaSource
-      u = String(u || '').split('#')[0];
-      for (var k in st.urls) if (st.urls[k].url === u) return true;
-      return false;
-    }
+    isCopyUrl: isCopyUrl                           // stall-telemetry.js: a copy, not hls.js's MediaSource
   };
 
   function start() {

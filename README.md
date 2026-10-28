@@ -262,7 +262,8 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   downloading* permission applies; resumes after a stop). Anything else gets one converted file:
   the picture copied untouched, the sound converted to AAC stereo (most movies are mkv with
   AC3/EAC3/DTS/TrueHD, which no browser plays). A conversion runs at ~80x real time on the
-  server and can't resume: stopping it starts over. Dolby Vision with an HDR10 base layer is
+  server, which keeps it (the copy cache); a download of it that stops part-way resumes from that
+  same file, and starts over only if the server has fetched the conversion again since. Dolby Vision with an HDR10 base layer is
   copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
   (slower, lower quality; the dialog says so first).
 - **Quality** (per browser, in the dialog): *Smaller* (default) asks Jellyfin for the same file
@@ -284,18 +285,21 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   show's live (below).
 - **Where copies go** (per browser, in the Party copy dialog): this browser's private storage (no
   prompts; the dialog shows the free space), or a folder you pick (desktop Chrome/Edge; files you
-  can see, the browser may ask for access again after a restart). Copies are stored as 256 MiB
-  parts, so closing the tab mid-download loses at most one part.
+  can see, the browser may ask for access again after a restart). Copies are stored as 32 MiB
+  parts, so a stop or closing the tab mid-download loses at most one part.
 - **Whether they're used** (per browser): *Play my copy* (default) or *Stream from the server
   anyway*. A copy whose library file has since changed is marked outdated and not used.
 - **Episodes download ahead by themselves** (per browser; *Next episodes* in the dialog: keep
-  none, 1 (default), 2, 3 or 5 ahead). About 15 s into an episode played from a copy, the same tab
+  none, 1, 2 (default), 3 or 5 ahead). About 15 s into an episode played from a copy, the same tab
   downloads the ones after it that aren't saved yet, one at a time. **Also while idle** (on by
   default): with Jellyfin open and no video playing for a minute, the tab does the same for each
   series you've watched from copies in the last 30 days, starting at Jellyfin's *Next Up* episode.
+  A player paused for 2 minutes counts as idle too; then the episodes after the paused one come
+  first.
   Only one tab downloads ahead at a time (a browser lock). It waits while the server's conversion
   slot is someone else's or another download runs, rechecking every minute. If any tab starts
-  streaming, an automatic download stops, so the viewer's bandwidth goes to the stream. It never
+  or resumes streaming, an automatic download pauses, so the viewer's bandwidth goes to the
+  stream; it picks up where it stopped at the next idle spell. It never
   asks for folder access, and never fetches again an episode whose copy was deleted here (watched
   or by hand).
 - **Watched copies are deleted** (per browser; *After I watch* in the dialog). An episode played
