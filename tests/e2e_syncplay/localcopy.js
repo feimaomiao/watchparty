@@ -33,6 +33,7 @@
 //      line (the test sets it to 50%), survives a reload just after, is still there just after the
 //      group moves on and is deleted once the grace period (test: 25 s) is over; E01 (left 20 s in)
 //      is kept -- and so is movie C (4), watched past the line too (marked; movies are kept by default)
+//      A, streaming E01 with no copy, follows the show (wp_lc_follow_streamed)
 //   8b. the show's sound: English picked in the player over E01's Japanese copy plays live and becomes
 //      the show's; E02's Japanese copy then plays English live, and again after a reload
 //   9. two ahead: E01 from its copy brings E03 (not E02, watched and deleted; not E04); idle with the
@@ -220,6 +221,9 @@ async function throttle(p, bytesPerSec) {
     await B.evaluate(() => { localStorage.setItem('wp_lc_watched_pct', '0.5'); localStorage.setItem('wp_lc_grace_ms', '25000');   // test-sized
       localStorage.setItem('wp_lc_idle_ms', '3000'); localStorage.setItem('wp_lc_idle', 'off');   // (idle downloads: step 9 only)
       localStorage.setItem('wp_lc_ahead', '1'); });   // one ahead until step 9 (the default is 2 since 2026-10-28)
+    // A streams the show in 8 and so follows it (wp_lc_follow_streamed): no idle downloads in A, whose
+    // would take the server's one conversion slot from B's
+    await A.evaluate(() => localStorage.setItem('wp_lc_idle', 'off'));
 
     // ---- 1. download C (a conversion) through the UI; a playback stop on B's device mid-way ----
     await openManagerFor(B, iC.Id);
@@ -619,6 +623,9 @@ async function throttle(p, bytesPerSec) {
     const s8 = await waitFor('both on E01, B on its copy', async () => { const s = await inSync(A, B); const m = await movie(B);
       return s && s.a > 2 && m && /^blob:/.test(m.src) ? s : null; }, 60000);
     ck('8 the party plays E01, B from its copy', !!s8 && B.media.length === 0, s8);
+    const f8 = await waitFor('A follows the show it streams', () => A.evaluate(sid => { const x = window.__WP_LC_TEST__.st.idx;
+      const f = x && x.follow[sid]; return f && !f.off ? f : null; }, e1.SeriesId), 15000);
+    ck('8 A streams E01 in the party with no copy of it: A now follows the show (ahead while idle)', !!f8, f8);
     const auto2 = await waitFor('E02 downloading by itself', () => B.evaluate(id => { const j = window.__WP_LC_TEST__.st.job;
       return j && j.itemId === id && j.auto ? j.state : null; }, e2.Id), 40000, 300);
     ck('8 ~15 s into E01 (from its copy) B starts downloading E02 on its own', !!auto2, auto2);

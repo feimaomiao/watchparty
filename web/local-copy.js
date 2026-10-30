@@ -31,7 +31,8 @@
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
  * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
  * (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
- * wp_lc_idle), what goes once watched (wp_lc_clean for episodes, wp_lc_movie_days for movies).
+ * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed), what goes once watched
+ * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
  * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
  * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
 (function () {
@@ -551,7 +552,15 @@
     return Math.min(LIVE_LEAD_MAX_S, Math.max(LIVE_LEAD_MIN_S, s * 1.5 + 0.2));
   }
 
-  var helpers = { downloadProfile: downloadProfile, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
+  // Whether streaming item (in a party) makes its series followed -- downloaded ahead while idle like
+  // one watched from copies: an episode of a series, unless that series' copies were all deleted
+  // (prev.off: this viewer said no to it). 2026-10-29: a viewer streamed a whole season of a show,
+  // copies on, and never got one ahead: only a copy played or saved used to follow a series.
+  function streamFollows(item, prev) {
+    return !!(item && item.Type === 'Episode' && item.SeriesId) && !(prev && prev.off);
+  }
+
+  var helpers = { downloadProfile: downloadProfile, streamFollows: streamFollows, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
                   liveLeadFor: liveLeadFor, canResume: canResume, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
@@ -592,6 +601,8 @@
     var n = Math.floor(+v); return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
   }
   function idleOn() { return pref('wp_lc_idle', 'on') !== 'off'; }
+  // series streamed in a party are followed too (wp_lc_follow_streamed, on by default; followStreamed)
+  function followStreamedOn() { return pref('wp_lc_follow_streamed', 'on') !== 'off'; }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
   function movieMs() {
     var t = +pref('wp_lc_movie_ms', 0); if (t > 0) return t;
@@ -638,7 +649,11 @@
     if (!m || st.enabled === false) return nSend.apply(xhr, args);
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
-      .then(function (copy) { if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live, copy.menuPick); else streaming(body); go(); }, go);
+      .then(function (copy) {
+        if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live, copy.menuPick); else streaming(body);
+        go();
+        if (!copy) followStreamed(m[1].toLowerCase(), body);   // (after go: never holds the request up)
+      }, go);
   };
 
   // What's playing, for the chat's episode label and stall telemetry (window.__wpNowItem), with
@@ -1349,6 +1364,21 @@
     st.idx.follow[item.SeriesId] = { name: item.SeriesName || '', at: Date.now() };
     idle.quietUntil = 0;
   }
+  // An episode streamed in a party (no copy here): its series is followed, so the idle spell after
+  // it fetches Next Up on (streamFollows). Not while streaming: that bandwidth is the stream's.
+  // The group is asked once the item is in: the overlay finds it on a 4 s poll, so a play right
+  // after a join or a reload can come before it.
+  function followStreamed(itemId, body) {
+    if (!st.enabled || !followStreamedOn()) return;
+    try { if (body && JSON.parse(body).IsPlayback === false) return; } catch (e) {}
+    waitApi(function () {
+      getItem(itemId).then(function (item) {
+        if (!st.idx || !window.__wpSyncGroup || !streamFollows(item, st.idx.follow[item.SeriesId])) return;
+        follow(item);
+        return saveIndex();
+      }).then(null, function () {});
+    });
+  }
   function scheduleNext(fromId) {
     if (next.from === fromId) return;          // once per item: a rejoin or a track change asks again
     next.from = fromId; next.since = Date.now();
@@ -1382,9 +1412,9 @@
     }).then(null, function () { nextLater(fromId); });
   }
 
-  // -- ahead while idle (wp_lc_idle, on by default): for each series watched from copies in the
-  // last FOLLOW_MS (idx.follow, or any episode copy), Jellyfin's Next Up episode and those after it,
-  // up to ahead() in all -- once nothing has been watched in this tab, and no tab has streamed, for
+  // -- ahead while idle (wp_lc_idle, on by default): for each series watched from copies (or streamed
+  // in a party: followStreamed) in the last FOLLOW_MS (idx.follow, or any episode copy), Jellyfin's
+  // Next Up episode and those after it, up to ahead() in all -- once nothing has been watched in this tab, and no tab has streamed, for
   // IDLE_AFTER_MS. Most recently watched series first. A player paused for LONG_PAUSE_MS counts as
   // idle too (2026-10-26: 53 min paused fetched nothing, and the next copy was late); then the
   // episodes after the paused one come first. Playing a stream again pauses an automatic download
@@ -1918,6 +1948,7 @@
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-ahead') { setPref('wp_lc_ahead', t.value); idle.quietUntil = 0; emit(); }
     else if (t.name === 'wp-lc-idle') { setPref('wp_lc_idle', t.checked ? 'on' : 'off'); idle.quietUntil = 0; emit(); }
+    else if (t.name === 'wp-lc-follow-streamed') { setPref('wp_lc_follow_streamed', t.checked ? 'on' : 'off'); emit(); }
     else if (t.name === 'wp-lc-movies') { setPref('wp_lc_movie_days', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
     else if (t.name === 'wp-lc-quality') {
@@ -1996,6 +2027,8 @@
     box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped), and slows down while you\'re in a call.'));
     check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
       'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' + Math.round(LONG_PAUSE_MS / 60000) + ' minutes. One tab at a time.', !ahead());
+    check(box, 'wp-lc-follow-streamed', followStreamedOn(), 'Also for series I stream in a watch party',
+      'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.', !ahead() || !idleOn());
 
     box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
     radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete an episode\'s copy once I\'ve watched it',

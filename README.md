@@ -295,7 +295,10 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   default): with Jellyfin open and no video playing for a minute, the tab does the same for each
   series you've watched from copies in the last 30 days, starting at Jellyfin's *Next Up* episode.
   A player paused for 2 minutes counts as idle too; then the episodes after the paused one come
-  first.
+  first. **Series streamed in a party count too** (on by default, *Also for series I stream in a
+  watch party*): an episode streamed in a SyncPlay group, with no copy of it, makes its series one
+  this tab follows, so the next idle spell downloads ahead for it. A series whose copies were
+  deleted all at once (*Delete all*) is left alone.
   Only one tab downloads ahead at a time (a browser lock). It waits while the server's conversion
   slot is someone else's or another download runs, rechecking every minute. If any tab starts
   or resumes streaming, an automatic download pauses, so the viewer's bandwidth goes to the

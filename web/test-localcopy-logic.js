@@ -302,6 +302,16 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('dueForDrop: outdated with no date yet (loadIndex dates it) stays', h.dueForDrop({ stale: true, watched: 1 }, now, o), false);
 }
 
+// ---- streamFollows: a series streamed in a party is followed (downloaded ahead while idle) ----
+{
+  const ep = { Type: 'Episode', SeriesId: 's1' };
+  eq('streamFollows: an episode, its series not followed yet', h.streamFollows(ep, undefined), true);
+  eq('streamFollows: already followed: again (its time moves on)', h.streamFollows(ep, { at: 1 }), true);
+  eq('streamFollows: not a series whose copies were deleted all at once', h.streamFollows(ep, { at: 1, off: true }), false);
+  eq('streamFollows: a movie, an episode without a series, nothing',
+     [h.streamFollows({ Type: 'Movie' }), h.streamFollows({ Type: 'Episode' }), h.streamFollows(null)], [false, false, false]);
+}
+
 // ---- mergeIndex: two tabs, one index file ----
 {
   const J = JSON.stringify, rec = (id, extra) => Object.assign({ itemId: id, bytes: 1 }, extra);
