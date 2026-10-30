@@ -162,3 +162,16 @@ def test_party_copies_default_on_validated_and_public():
     for bad in ("yes", 1, None):
         cfg, err = c.validate_config({"partyCopies": bad})
         assert cfg is None and "partyCopies" in err, bad
+
+
+# ---- roomGraceMin (an empty party room keeps its chat + timeline this long; spec 2026-10-30) ----
+
+def test_room_grace_default_validated_and_not_public():
+    assert c.validate_config({})[0]["roomGraceMin"] == 240
+    cfg, err = c.validate_config({"roomGraceMin": 2})
+    assert err is None and cfg["roomGraceMin"] == 2
+    assert c.validate_config({"roomGraceMin": 10080})[0]["roomGraceMin"] == 10080
+    for bad in (1, 10081, True, 30.5, "60", None):
+        cfg, err = c.validate_config({"roomGraceMin": bad})
+        assert cfg is None and "roomGraceMin" in err, bad
+    assert "roomGraceMin" not in c.public_subset(c.validate_config({})[0])     # the server's business only

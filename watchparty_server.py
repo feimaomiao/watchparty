@@ -13,6 +13,7 @@ import config as cfgmod
 import calltel
 import emotes as emotesmod
 import profiles as profilesmod
+import timeline as tlmod
 
 PORT = int(os.environ.get("WATCHPARTY_PORT", "8770"))
 HOST = os.environ.get("WATCHPARTY_HOST", "127.0.0.1")   # Docker sets 0.0.0.0
@@ -31,7 +32,8 @@ TELEMETRY_PATH = os.environ.get(
     os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "telemetry.jsonl"))
 # Chat history, so a restart (every deploy recreates the container) keeps the conversation.
 # Runtime state beside config.json, NOT deployed. A room is wiped once it has been empty for
-# ROOM_EMPTY_GRACE_S -- the watch group ended -- not by a lone reload or a restart.
+# ROOM_EMPTY_GRACE_S -- the watch group ended -- not by a lone reload or a restart. A party room
+# (`room:` id) waits config roomGraceMin instead, its timeline included.
 HISTORY_PATH = os.environ.get(
     "WATCHPARTY_HISTORY",
     os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "history.json"))
@@ -726,6 +728,12 @@ def hist_wire(entry):
 
 SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended")
+
+
+def now_ms():
+    """Wall-clock ms: the timeline's `at`/`now` and the `clock` frame's `s` (one clock for all)."""
+    return int(time.time() * 1000)
 
 
 def sub_offset(x):
@@ -766,6 +774,7 @@ class Room:
         self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
         self.stickers = []             # live stickers, oldest first (see plan_sticker)
         self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
+        self.timeline = None           # timeline.Timeline for a party room (`room:` id), else None
         self._sticker_seq = 0
         # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
         # through that await all passed the member limit
@@ -822,8 +831,14 @@ class HistoryStore:
     def write(self, rooms):
         if not self.path:
             return
-        data = {g: {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
-                for g, r in rooms.items() if r.history}
+        data = {}
+        for g, r in rooms.items():
+            tl = getattr(r, "timeline", None)
+            tl = tl.to_json() if tl is not None else None
+            if r.history or tl:
+                data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
+                if tl:
+                    data[g]["timeline"] = tl
         tmp = self.path + ".tmp"
         try:
             # backslashreplace: a lone surrogate (UTF-8 can't encode one) is written as its JSON
@@ -1063,6 +1078,8 @@ class Hub:
                 r._seq = max(int(d.get("seq") or 0), r._seq)
             except (TypeError, ValueError):
                 pass
+            if r.timeline is not None and d.get("timeline"):
+                r.timeline = tlmod.Timeline.from_json(d["timeline"])
             if not r.clients:
                 self._arm_expire(r.group, r)
 
@@ -1084,7 +1101,10 @@ class Hub:
             if not room.clients and self.rooms.get(group) is room:
                 self.rooms.pop(group, None)
                 self.save_history()
-        room.expire = asyncio.get_running_loop().call_later(ROOM_EMPTY_GRACE_S, expire)
+        grace = ROOM_EMPTY_GRACE_S
+        if tlmod.is_room(group):
+            grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
+        room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
     async def _suboffset_frame(self, room, ws, user, m):
         """One subtitle offset per item for the whole room: kept (for a page that joins later) and sent
@@ -1141,7 +1161,40 @@ class Hub:
         if r is None:
             r = self.rooms[group] = Room(self.config.get("historySize", 50))
             r.group = group
+            if tlmod.is_room(group):
+                r.timeline = tlmod.Timeline()
         return r
+
+    # ---- party room timeline (timeline.py; spec 2026-10-30 §5) ----
+    def _players(self, room):
+        return {id(w) for w, rec in room.clients.items() if rec.get("player")}
+
+    async def _send_timeline(self, room):
+        self.save_history()          # a restart (deploy) mid-party keeps the place
+        await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=now_ms()))
+
+    async def _timeline_frame(self, room, ws, user, mtype, m):
+        tl = room.timeline
+        rec = room.clients.get(ws)
+        if tl is None or rec is None or not rec.get("player"):
+            return
+        now, players, who, rev = now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
+        if mtype == "tl-load":
+            changed = tl.load(now, players, who, m.get("item"), m.get("pos"), m.get("audio"), m.get("sub"),
+                              m.get("queue"), m.get("play", True) is not False)
+        elif mtype == "tl-cmd":
+            changed = tl.command(now, players, who, m.get("op"), m.get("pos"), rev)
+        elif mtype == "tl-ready":
+            changed = tl.mark_ready(now, players, id(ws), rev)
+        elif mtype == "tl-wait":
+            changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
+        else:                                    # tl-ended
+            changed = tl.ended(now, players, who, rev)
+        if changed:
+            await self._send_timeline(room)
+        elif mtype in ("tl-load", "tl-cmd"):
+            # dropped (stale seek, nothing to do): the sender gets the room's real state back
+            await self._send(ws, json.dumps(dict(tl.wire(), type="timeline", now=now)))
 
     def _present(self, room):
         out, seen = [], set()
@@ -1529,7 +1582,9 @@ class Hub:
                 room.expire = None
             box = self.outboxes[ws] = Outbox(ws, abort or (lambda: None), "user=%s group=%s" % (user, group))
             # joined goes first on the queue: nothing may be sent to this socket before it
-            room.clients[ws] = {"user": user, "nick": nick, "color": color, "ip": ip, "lat": lat}
+            # player: a party room page with a player (only those count for the timeline's waits)
+            room.clients[ws] = {"user": user, "nick": nick, "color": color, "ip": ip, "lat": lat,
+                                "player": hello.get("player") is True}
             box.put(json.dumps({
                 "type": "joined", "room": group, "you": user,
                 "nick": nick,
@@ -1543,6 +1598,8 @@ class Hub:
                 "stickers": [sticker_wire(st, time.monotonic())
                              for st in prune_stickers(room.stickers, time.monotonic())],
                 "suboffsets": dict(room.suboffsets),
+                "timeline": room.timeline.wire() if room.timeline is not None else None,
+                "now": now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -1620,6 +1677,14 @@ class Hub:
                 if mtype == "suboffset":
                     await self._suboffset_frame(room, ws, user, m)
                     continue
+                if mtype == "clock":
+                    c = m.get("c")
+                    if isinstance(c, (int, float)) and not isinstance(c, bool):
+                        await self._send(ws, json.dumps({"type": "clock", "c": c, "s": now_ms()}))
+                    continue
+                if mtype in TIMELINE_FRAMES:
+                    await self._timeline_frame(room, ws, user, mtype, m)
+                    continue
                 if mtype != "msg":
                     continue
                 text = _clean_text(m.get("text", "")).strip()[:2000]
@@ -1655,6 +1720,9 @@ class Hub:
             if room is not None:
                 await self._call_disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
+            if room is not None and room.timeline is not None and \
+                    room.timeline.leave(now_ms(), self._players(room), id(ws)):
+                await self._send_timeline(room)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.
             if room is not None and not room.clients and self.rooms.get(group) is room:
@@ -3004,6 +3072,8 @@ async def admin_post(request):
         data["callSfu"] = request.app["config"].get("callSfu", False)
     if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
         data["partyCopies"] = request.app["config"].get("partyCopies", True)
+    if isinstance(data, dict) and "roomGraceMin" not in data:     # and for party rooms
+        data["roomGraceMin"] = request.app["config"].get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
@@ -3184,6 +3254,8 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
+<label>Party room kept after everyone leaves (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}">
+<div style="font-size:12px;opacity:.7;margin-top:6px">A party room's chat and where the movie was stay this long once the last viewer leaves; a link opened later starts fresh (from Jellyfin's resume position).</div>
 <button id="save" type="button">Save</button>
 </form>
 <div id="msg"></div>
@@ -3211,7 +3283,8 @@ def render_admin(cfg, cache, sfu_status=""):
      historySize:parseInt($('historySize').value,10),
      callMaxMembers:($('callMaxMembers').value.trim()===''?null:Number($('callMaxMembers').value)),
      callSfu:$('callSfu').checked,
-     partyCopies:$('partyCopies').checked}};
+     partyCopies:$('partyCopies').checked,
+     roomGraceMin:parseInt($('roomGraceMin').value,10)}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
      .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
@@ -3231,6 +3304,7 @@ def render_admin(cfg, cache, sfu_status=""):
         call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])),
         sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
+        room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         calls=_ADMIN_CALLS)
 
 

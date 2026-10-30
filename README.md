@@ -540,6 +540,7 @@ watchparty/
   config.py                     # config load/save helpers
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
   profiles.py                   # per-user nickname/color store, persisted beside config.json
+  timeline.py                   # party room timeline: server-owned play/pause/seek, start gate, buffering waits
   requirements.txt
   requirements-dev.txt          # + pytest, websockets
   pytest.ini

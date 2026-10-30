@@ -10,6 +10,7 @@ DEFAULTS = {
     "callMaxMembers": None,        # voice/video call participant limit; None = no limit
     "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
     "partyCopies": True,           # viewers may play a party from a copy downloaded ahead (local-copy.js)
+    "roomGraceMin": 240,           # an empty party room (`room:` id) keeps its chat + timeline this long
 }
 
 
@@ -86,6 +87,9 @@ def validate_config(data):
         return None, "callSfu must be true or false"
     if not isinstance(cfg["partyCopies"], bool):
         return None, "partyCopies must be true or false"
+    rg = cfg["roomGraceMin"]
+    if isinstance(rg, bool) or not isinstance(rg, int) or not (2 <= rg <= 10080):
+        return None, "roomGraceMin must be an integer 2-10080 (minutes)"
     return cfg, None
 
 
