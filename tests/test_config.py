@@ -32,7 +32,7 @@ def test_public_subset():
     pub = c.public_subset(cfg)
     assert pub == {"instanceName": "X",
                    "sevenTv": {"enabled": True, "setIds": ["global"]},
-                   "emoteRev": 0, "callMaxMembers": None, "partyCopies": True}
+                   "emoteRev": 0, "callMaxMembers": None, "partyCopies": True, "jellyfinPublicUrl": ""}
     assert "reactionSet" not in pub  # reactions arrive via the joined frame
 
 def test_load_missing_returns_defaults_and_save_roundtrip():
@@ -175,3 +175,16 @@ def test_room_grace_default_validated_and_not_public():
         cfg, err = c.validate_config({"roomGraceMin": bad})
         assert cfg is None and "roomGraceMin" in err, bad
     assert "roomGraceMin" not in c.public_subset(c.validate_config({})[0])     # the server's business only
+
+
+# ---- jellyfinPublicUrl (Jellyfin as the party room page reaches it; spec 2026-10-30 §3) ----
+
+def test_jellyfin_public_url_validated_trimmed_and_public():
+    assert c.validate_config({})[0]["jellyfinPublicUrl"] == ""
+    cfg, err = c.validate_config({"jellyfinPublicUrl": " https://jellyfin.example.ts.net/ "})
+    assert err is None and cfg["jellyfinPublicUrl"] == "https://jellyfin.example.ts.net"
+    assert c.public_subset(cfg)["jellyfinPublicUrl"] == "https://jellyfin.example.ts.net"   # the room page reads it
+    assert c.validate_config({"jellyfinPublicUrl": "http://10.0.0.5:8096/jf"})[0]["jellyfinPublicUrl"] == "http://10.0.0.5:8096/jf"
+    for bad in ("jellyfin.example", "ftp://x", "https://x/?a=1", "https://x/#frag", "javascript:alert(1)", 7, None, "https://" + "x" * 200):
+        cfg, err = c.validate_config({"jellyfinPublicUrl": bad})
+        assert cfg is None and "jellyfinPublicUrl" in err, bad

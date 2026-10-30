@@ -173,8 +173,9 @@ class Timeline:
 
     def ended(self, now, players, who, rev):
         """tl-ended: the first one for this rev moves on to the queue's next item, else stops at
-        the end."""
-        if rev != self.rev or self.phase != "playing":
+        the end. Also while waiting: a player stuck at the very end of a stream can look like
+        buffering to the others."""
+        if rev != self.rev or self.phase not in ("playing", "waiting"):
             return False
         if self.queue:
             nxt = self.queue[0]

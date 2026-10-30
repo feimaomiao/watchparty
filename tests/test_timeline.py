@@ -150,3 +150,13 @@ def test_a_saved_timeline_comes_back_without_its_ready_or_waiting_sets():
     for junk in (None, {}, {"item": "x", "phase": "paused"}, {"item": A, "phase": "flying"},
                  dict(t.wire(), rev="3"), dict(t.wire(), pos=-5)):
         assert Timeline.from_json(junk).phase == "idle", junk
+
+
+def test_the_end_also_counts_while_the_room_waits_on_a_stall_at_the_end():
+    t = started({1, 2}, queue=[B])
+    t.mark_ready(T0, {1, 2}, 1, t.rev)
+    t.mark_ready(T0, {1, 2}, 2, t.rev)
+    t.wait(T0 + START_LEAD_MS + 1000, {1, 2}, 2, BOB, t.rev, True)
+    assert t.phase == "waiting"
+    assert t.ended(T0, {1, 2}, ALICE, t.rev) and (t.item, t.why) == (B, "next")
+    assert t.waiters == set()

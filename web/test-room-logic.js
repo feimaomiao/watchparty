@@ -1,0 +1,86 @@
+// Pure-helper tests for room.js (the party room page). Run: node web/test-room-logic.js
+'use strict';
+const r = require('./room.js');
+const lc = require('./local-copy.js');
+const tel = require('./stall-telemetry.js');
+let failures = 0;
+function eq(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
+  else console.log(`ok  ${name}`);
+}
+const ranges = (rs) => ({ length: rs.length, start: (i) => rs[i][0], end: (i) => rs[i][1] });
+
+// ---- the shared clock: the shortest round trip wins ----
+eq('clock: best sample', r.clockOffset([{ c: 1000, s: 5100, r: 1200 }, { c: 2000, s: 6020, r: 2040 }, { c: 3000, s: 7000, r: 3300 }]),
+   { offset: 4000, rtt: 40 });
+eq('clock: none usable', r.clockOffset([{ c: 10, s: 0, r: 5 }]), null);
+eq('clock: empty', r.clockOffset([]), null);
+
+// ---- where the room is ----
+const playing = { phase: 'playing', pos: 100, at: 50000 };
+eq('target: before the start instant', r.targetPos(playing, 49000), 100);
+eq('target: moving after it', r.targetPos(playing, 52500), 102.5);
+eq('target: paused stays put', r.targetPos({ phase: 'paused', pos: 7, at: 0 }, 99999), 7);
+eq('target: no timeline', r.targetPos(null, 1), 0);
+
+// ---- drift: nudge the rate, seek when far ----
+eq('drift: close enough', r.driftAction(0.03, 'hls'), { seek: false, rate: 1 });
+eq('drift: ahead -> slower', r.driftAction(0.1, 'file'), { seek: false, rate: 0.95 });
+eq('drift: behind -> faster', r.driftAction(-0.1, 'file'), { seek: false, rate: 1.05 });
+eq('drift: capped at 8%', r.driftAction(0.9, 'file'), { seek: false, rate: 0.92 });
+eq('drift: a file seeks past 1 s', r.driftAction(1.2, 'file'), { seek: true, rate: 1 });
+eq('drift: HLS tolerates 2.5 s (a seek costs a segment)', r.driftAction(-2.0, 'hls'), { seek: false, rate: 1.08 });
+eq('drift: HLS seeks past 2.5 s', r.driftAction(-2.6, 'hls'), { seek: true, rate: 1 });
+
+// ---- ready for the start gate ----
+eq('ready: a file is always', r.readyEnough(0, true), true);
+eq('ready: a stream needs 2 s ahead', [r.readyEnough(1.9, false), r.readyEnough(2, false)], [false, true]);
+eq('ahead: inside', r.bufferAhead(ranges([[0, 30]]), 10), 20);
+eq('ahead: copy agrees with stall-telemetry.js',
+   [[0, 30], [40, 50]].map((x) => r.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)),
+   [[0, 30], [40, 50]].map((x) => tel.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)));
+
+// ---- subtitles: who draws what ----
+eq('subs: kinds', ['ass', 'SSA', 'PGSSUB', 'hdmv_pgs_subtitle', 'dvdsub', 'subrip', 'mov_text', 'vtt', 'eia_608'].map(r.subtitleKind),
+   ['ass', 'ass', 'pgs', 'pgs', 'burn', 'text', 'text', 'text', null]);
+const vtt = 'WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.500 align:middle\n<i>Hello</i> &amp; welcome\n\n00:01:02.25 --> 00:01:04.000\nTwo\nlines\n\nbad --> cue\nnope\n';
+const cues = r.parseVtt(vtt);
+eq('vtt: parsed, tags and entities gone', cues, [{ start: 1, end: 3.5, text: 'Hello & welcome' }, { start: 62.25, end: 64, text: 'Two\nlines' }]);
+eq('vtt: what shows when', [r.cuesAt(cues, 0.5), r.cuesAt(cues, 1), r.cuesAt(cues, 3.5), r.cuesAt(cues, 63)], ['', 'Hello & welcome', '', 'Two\nlines']);
+eq('vtt: overlapping cues stack', r.cuesAt(r.parseVtt('WEBVTT\n\n00:00.000 --> 00:05.000\nA\n\n00:01.000 --> 00:02.000\nB\n'), 1.5), 'A\nB');
+eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0].start, 3600);
+
+// ---- the device profile ----
+const can = { hevc: true, vp9: true, av1: false, mkv: true };
+eq('profile: fallbackProfile copy agrees with local-copy.js', r.fallbackProfile(can), lc.fallbackProfile(can));
+const p = r.roomProfile(can, false, 8e6);
+eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
+eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec, 'h264,hevc,vp9');
+eq('profile: after the browser refused HEVC, H.264 only', r.roomProfile(can, true).TranscodingProfiles[0].VideoCodec, 'h264');
+eq('profile: subtitles as the room draws them', p.SubtitleProfiles.map((s) => s.Format + ':' + s.Method),
+   ['vtt:External', 'ass:External', 'ssa:External', 'pgssub:External', 'dvdsub:Encode', 'dvbsub:Encode']);
+eq('profile: no cap = 1e9', r.roomProfile(can, false).MaxStreamingBitrate, 1e9);
+const fakeVideo = (yes) => ({ canPlayType: (t) => (yes.some((y) => t.indexOf(y) !== -1) ? 'probably' : '') });
+eq('probe: canPlayType', r.probeCan(fakeVideo(['hvc1', 'matroska'])), { hevc: true, vp9: false, av1: false, mkv: true });
+
+// ---- rooms and the page ----
+const id = r.newRoomId(() => 0.5);
+eq('room id: 10 unambiguous chars', [id.length, /^[a-km-np-z2-9]+$/.test(id)], [10, true]);
+eq('room id: from the path', [r.roomIdFrom('/room/k3x9q2m7pa'), r.roomIdFrom('/watchparty/room/k3x9q2m7pa/'), r.roomIdFrom('/room'),
+                              r.roomIdFrom('/room/AB'), r.roomIdFrom('/room/../x')], ['k3x9q2m7pa', 'k3x9q2m7pa', null, null, null]);
+eq('time', [r.fmtTime(0), r.fmtTime(65.9), r.fmtTime(3725), r.fmtTime(-3)], ['0:00', '1:05', '1:02:05', '0:00']);
+const tl = (o) => Object.assign({ item: 'a'.repeat(32), pos: 754, phase: 'paused', by: 'bob', byNick: 'Bob', why: 'pause' }, o);
+eq('status: someone paused', r.statusLine(tl({}), 'alice'), 'Bob paused at 12:34');
+eq('status: you', r.statusLine(tl({}), 'bob'), 'You paused at 12:34');
+eq('status: buffering', r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'alice'), 'Waiting for Bob (buffering)…');
+eq('status: my own buffering', r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'bob'), 'Waiting for your player to catch up…');
+eq('status: start gate', r.statusLine(tl({ phase: 'starting' }), 'alice'), 'Starting when everyone is ready…');
+eq('status: moved', r.statusLine(tl({ why: 'seek', pos: 60 }), 'alice'), 'Bob moved to 1:00');
+eq('status: loaded paused', r.statusLine(tl({ why: 'load', by: 'alice' }), 'alice'), 'Paused at 12:34');
+eq('status: ended', r.statusLine(tl({ why: 'ended' }), 'alice'), 'Finished.');
+eq('status: playing says nothing', r.statusLine(tl({ phase: 'playing', why: 'play' }), 'alice'), '');
+eq('status: nothing loaded', r.statusLine({ item: null, phase: 'idle' }, 'alice'), 'Nothing playing. Search above to start something.');
+
+if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
+console.log('all room helper tests passed');

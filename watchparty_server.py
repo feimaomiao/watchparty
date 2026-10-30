@@ -1813,7 +1813,23 @@ _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "das
                # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
                "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm",
                # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
-               "livekit-client.umd.js", "livekit-NOTICE.txt")
+               "livekit-client.umd.js", "livekit-NOTICE.txt",
+               # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
+               "room.html", "room.js", "room.css",
+               # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
+               "hls.min.js", "hls-NOTICE.txt",
+               "subtitles-octopus.js", "subtitles-octopus-worker.js", "subtitles-octopus-worker.wasm",
+               "libass-default.woff2", "libass-wasm-NOTICE.txt",
+               "libpgs.js", "libpgs.worker.js", "libpgs-NOTICE.txt")
+_ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
+
+
+async def room_page(request):
+    """The party room (web/room.html) at /room and /room/<id>: one page; it reads the id from the URL."""
+    rid = request.match_info.get("rid")
+    if rid is not None and not _ROOM_ID_RE.match(rid):
+        raise web.HTTPNotFound()
+    return web.FileResponse(os.path.join(WEB_DIR, "room.html"), headers={"Cache-Control": "no-cache"})
 
 
 _SFU_CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization",
@@ -3074,6 +3090,8 @@ async def admin_post(request):
         data["partyCopies"] = request.app["config"].get("partyCopies", True)
     if isinstance(data, dict) and "roomGraceMin" not in data:     # and for party rooms
         data["roomGraceMin"] = request.app["config"].get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
+    if isinstance(data, dict) and "jellyfinPublicUrl" not in data:
+        data["jellyfinPublicUrl"] = request.app["config"].get("jellyfinPublicUrl", "")
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
@@ -3254,6 +3272,7 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
+<label>Jellyfin address for party rooms (as viewers' browsers reach it, e.g. https://jellyfin.example.ts.net; empty = no rooms)</label><input id="jellyfinPublicUrl" type="text" value="{jf_public}">
 <label>Party room kept after everyone leaves (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}">
 <div style="font-size:12px;opacity:.7;margin-top:6px">A party room's chat and where the movie was stay this long once the last viewer leaves; a link opened later starts fresh (from Jellyfin's resume position).</div>
 <button id="save" type="button">Save</button>
@@ -3284,7 +3303,8 @@ def render_admin(cfg, cache, sfu_status=""):
      callMaxMembers:($('callMaxMembers').value.trim()===''?null:Number($('callMaxMembers').value)),
      callSfu:$('callSfu').checked,
      partyCopies:$('partyCopies').checked,
-     roomGraceMin:parseInt($('roomGraceMin').value,10)}};
+     roomGraceMin:parseInt($('roomGraceMin').value,10),
+     jellyfinPublicUrl:$('jellyfinPublicUrl').value.trim()}};
    fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
      .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
      .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
@@ -3305,6 +3325,7 @@ def render_admin(cfg, cache, sfu_status=""):
         sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
+        jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),
         calls=_ADMIN_CALLS)
 
 
@@ -3568,6 +3589,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app.on_shutdown.append(_copy_cache_shutdown)
     app.add_routes([
         web.get("/healthz", healthz),
+        web.get("/room", room_page),
+        web.get("/room/{rid}", room_page),
         web.get("/config.json", config_json),
         web.get("/emotes.json", emotes_json),
         web.get("/ws", ws_handler),

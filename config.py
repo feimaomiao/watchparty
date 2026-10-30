@@ -1,5 +1,5 @@
 """Watch-party server configuration: defaults, validation, JSON persistence."""
-import copy, json, os
+import copy, json, os, re
 
 DEFAULTS = {
     "instanceName": "Watch Party",
@@ -11,7 +11,10 @@ DEFAULTS = {
     "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
     "partyCopies": True,           # viewers may play a party from a copy downloaded ahead (local-copy.js)
     "roomGraceMin": 240,           # an empty party room (`room:` id) keeps its chat + timeline this long
+    "jellyfinPublicUrl": "",       # Jellyfin as the party room page (a browser) reaches it; "" = no rooms
 }
+
+_PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
 
 
 def _migrate_seventv(src):
@@ -87,6 +90,10 @@ def validate_config(data):
         return None, "callSfu must be true or false"
     if not isinstance(cfg["partyCopies"], bool):
         return None, "partyCopies must be true or false"
+    ju = cfg["jellyfinPublicUrl"]
+    if not isinstance(ju, str) or len(ju) > 200 or (ju and not _PUBLIC_URL_RE.match(ju.strip())):
+        return None, "jellyfinPublicUrl must be empty or an http(s) address (no query), up to 200 chars"
+    cfg["jellyfinPublicUrl"] = ju.strip().rstrip("/")
     rg = cfg["roomGraceMin"]
     if isinstance(rg, bool) or not isinstance(rg, int) or not (2 <= rg <= 10080):
         return None, "roomGraceMin must be an integer 2-10080 (minutes)"
@@ -100,7 +107,8 @@ def public_subset(cfg):
                         "setIds": list(cfg["sevenTv"]["setIds"])},
             "emoteRev": cfg["emoteRev"],
             "callMaxMembers": cfg["callMaxMembers"],
-            "partyCopies": cfg["partyCopies"]}
+            "partyCopies": cfg["partyCopies"],
+            "jellyfinPublicUrl": cfg["jellyfinPublicUrl"]}
 
 
 def load_config(path):

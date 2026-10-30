@@ -1,9 +1,9 @@
 """Party rooms on the real server: the timeline over the chat socket (spec 2026-10-30 §5)."""
-import asyncio, json, time
+import asyncio, json, time, urllib.request
 import pytest
 import websockets
 import watchparty_server as wps
-from helpers import default_cfg, scratch_path, serve
+from helpers import default_cfg, http, scratch_path, serve
 from watchparty_server import create_app
 from timeline import START_LEAD_MS
 
@@ -183,5 +183,26 @@ def test_an_empty_room_waits_room_grace_min_and_a_syncplay_group_the_usual_grace
         room, group = hub.rooms[ROOM], hub.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
         assert abs(room.expire.when() - loop.time() - 90 * 60) < 5
         assert abs(group.expire.when() - loop.time() - wps.ROOM_EMPTY_GRACE_S) < 5
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
+    async def scenario():
+        runner, url, _ = await _start()
+        base = url[:-3].replace("ws://", "http://", 1)
+        loop = asyncio.get_running_loop()
+        get = lambda path: loop.run_in_executor(None, lambda: http(base + path))
+        for path in ("/room", "/room/k3x9q2m7pa"):
+            st, hdrs, body = await get(path)
+            assert st == 200 and "<title>Watch party</title>" in body and "/room.js" in body, path
+            assert hdrs["Cache-Control"] == "no-cache"
+        for bad in ("/room/AB", "/room/x", "/room/..%2Fadmin", "/room/k3x9q2m7pa/extra"):
+            assert (await get(bad))[0] == 404, bad
+        for f in ("room.js", "room.css", "hls.min.js", "subtitles-octopus.js", "subtitles-octopus-worker.js",
+                  "subtitles-octopus-worker.wasm", "libass-default.woff2", "libpgs.js", "libpgs.worker.js",
+                  "hls-NOTICE.txt", "libass-wasm-NOTICE.txt", "libpgs-NOTICE.txt"):
+            st = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + f).status)
+            assert st == 200, f
         await runner.cleanup()
     asyncio.run(scenario())

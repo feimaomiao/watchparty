@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch party</title>
+<script>
+  // The page is served at <base>/room and <base>/room/<id>; everything else sits beside it at <base>/.
+  window.__WATCHPARTY_BASE = location.pathname.replace(/\/room(\/[^\/]*)?\/?$/, '');
+  document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/room.css">');
+</script>
+</head><body>
+<div id="wp-room">
+  <header id="wp-top">
+    <span id="wp-title">Watch party</span>
+    <span class="wp-sp"></span>
+    <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
+    <button id="wp-copy" type="button" title="Copy this room's link">Copy link</button>
+    <button id="wp-signout" type="button" title="Forget this browser's Jellyfin sign-in">Sign out</button>
+  </header>
+  <main id="wp-stage">
+    <div id="wp-video"></div>
+    <div id="wp-textsubs" aria-live="off"></div>
+    <div id="wp-msg"></div>
+  </main>
+  <footer id="wp-bar">
+    <button id="wp-pp" type="button" title="Play / pause (space)">▶</button>
+    <span id="wp-time">0:00 / 0:00</span>
+    <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
+    <label class="wp-sel" title="Sound">🔊 <select id="wp-audio"></select></label>
+    <label class="wp-sel" title="Subtitles">💬 <select id="wp-sub"></select></label>
+    <span id="wp-off" title="Subtitle offset for everyone in the room">
+      <button type="button" data-d="-0.5">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.5">+</button>
+    </span>
+    <label class="wp-sel" title="Quality">⚙ <select id="wp-quality"></select></label>
+    <button id="wp-fs" type="button" title="Full screen (f)">⛶</button>
+  </footer>
+  <div id="wp-status"></div>
+  <div id="wp-signin" hidden>
+    <h2>Sign in with Jellyfin</h2>
+    <p>Open Jellyfin, go to your profile → <b>Quick Connect</b>, and enter this code:</p>
+    <div id="wp-code">······</div>
+    <p id="wp-signin-note"></p>
+  </div>
+</div>
+<script>
+  (function () {
+    var s = document.createElement('script');
+    s.src = window.__WATCHPARTY_BASE + '/room.js';
+    document.body.appendChild(s);
+  })();
+</script>
+</body></html>

@@ -245,6 +245,30 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 - Browser only; the native Jellyfin apps run no injected script. Switching SyncPlay group ends
   your call.
 
+## Party rooms (in progress)
+
+A watch page of watchparty's own, at `https://your-server/room/<id>`: its own player and its own
+sync, with Jellyfin only as the library and the sign-in. No SyncPlay and no jellyfin-web player.
+Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`.
+
+- **Setup:** in `/admin`, set **Jellyfin address for party rooms** to Jellyfin as viewers' browsers
+  reach it (e.g. `https://jellyfin.example.ts.net`). Jellyfin must allow cross-origin requests (it
+  sends `Access-Control-Allow-Origin: *` by default) and have **Quick Connect** on.
+- **Signing in:** once per browser, with Quick Connect: the room shows a code, you enter it in
+  Jellyfin (your profile → Quick Connect). The room gets its own device in Jellyfin (Dashboard →
+  Devices), and **Sign out** ends it.
+- **Starting:** open `/room` (a new room gets an id; **Copy link** shares it), or `/room?item=<id>`
+  for an item, and search for something to play. Everyone in the room controls play, pause and seek.
+  A start waits until every player is ready, and everyone starts from the same instant. If someone
+  buffers, the room waits for them. Episodes move on to the next one by themselves.
+- **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
+  (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +) is the room's,
+  for everyone. Sound, subtitle track and quality are each viewer's own (remembered per show).
+- An empty room keeps its place and chat for **Party room kept after everyone leaves** (`/admin`,
+  default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
+  Continue Watching and Played stay right.
+- Not yet: chat and calls in the room, party copies, adaptive quality (stage 2 of the design).
+
 ## Party copies (download ahead, play your own copy)
 
 On by default (untick **Party copies** in `/admin` to turn it off). Every movie and episode page gets a
@@ -550,6 +574,11 @@ watchparty/
   LICENSE
   web/
     chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
+    room.html, room.js, room.css # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
+    test-room-logic.js          # Node unit tests for room.js helpers (clock, drift, VTT, profile; copies agree)
+    hls.min.js                  # vendored hls.js 1.6.13 (hls-NOTICE.txt)
+    subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
+    libpgs.js, libpgs.worker.js # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
     chat-overlay.css            # panel + button styles
     stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
