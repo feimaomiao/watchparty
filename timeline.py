@@ -240,9 +240,10 @@ class Timeline:
         if rev != self.rev or self.phase not in ("playing", "waiting"):
             return False
         if self.queue:
-            nxt = self.queue[0]
-            return self.load(now, players, who, nxt, 0, self.audio, self.sub, self.queue[1:], True) and \
-                self._why("next")
+            if not self.load(now, players, who, self.queue[0], 0, self.audio, self.sub, self.queue[1:], True):
+                return False
+            self.why = "next"
+            return True
         self.pos = self.position(now)
         self._set("paused", who, "ended")
         return True
@@ -263,10 +264,6 @@ class Timeline:
         self._gate(now, players)
         return True
 
-    def _why(self, why):
-        self.why = why
-        return True
-
     # ---- out ----
     def wire(self):
         return {"item": self.item, "pos": self.pos, "at": self.at, "phase": self.phase,
@@ -275,19 +272,28 @@ class Timeline:
                 "audio": self.audio, "sub": self.sub, "queue": list(self.queue),
                 "shows": [dict(x) for x in self.shows]}
 
-    def to_json(self):
-        return None if self.item is None and not self.shows else self.wire()
+    def to_json(self, now=None):
+        """What's saved (history.json). Playing is saved as starting at the position it had reached
+        (`now`): after a restart everyone lines up again there, instead of the room having moved on
+        by the downtime (review R3)."""
+        if self.item is None and not self.shows:
+            return None
+        d = self.wire()
+        if self.phase == "playing" and now is not None:
+            d["pos"], d["phase"] = self.position(now), "starting"
+        return d
 
     @classmethod
     def from_json(cls, d):
         """A saved timeline (history.json), or a fresh one for anything malformed. Who is ready or
         buffering doesn't survive a restart: a start waits for everyone again."""
         t = cls()
-        if isinstance(d, dict):
-            t.shows = clean_shows(d.get("shows"))        # the room's shows, even before anything played
-        if isinstance(d, dict) and d.get("item") is None and d.get("phase") == "idle":
+        if not isinstance(d, dict):
             return t
-        if not isinstance(d, dict) or clean_item(d.get("item")) is None or d.get("phase") not in PHASES:
+        t.shows = clean_shows(d.get("shows"))            # the room's shows, even before anything played
+        if d.get("item") is None and d.get("phase") == "idle":
+            return t
+        if clean_item(d.get("item")) is None or d.get("phase") not in PHASES:
             return t
         pos = clean_pos(d.get("pos"))
         ok_a, audio = clean_track(d.get("audio"))
@@ -296,11 +302,10 @@ class Timeline:
         if pos is None or not (ok_a and ok_s) or not all(isinstance(x, int) and not isinstance(x, bool) for x in (rev, at)):
             return t
         t.item, t.pos, t.at, t.audio, t.sub = d["item"], pos, at, audio, sub
-        t.phase = "starting" if d["phase"] == "waiting" else d["phase"]
+        t.phase = "starting" if d["phase"] in ("waiting", "playing") else d["phase"]
         t.rev = rev
         pr = d.get("posRev")
         t.pos_rev = pr if isinstance(pr, int) and not isinstance(pr, bool) else rev
         t.by, t.by_nick, t.why = (str(d.get(k) or "")[:64] for k in ("by", "byNick", "why"))
         t.queue = clean_queue(d.get("queue"))
-        t.shows = clean_shows(d.get("shows"))
         return t

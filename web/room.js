@@ -273,8 +273,8 @@
   var sentReadyRev = -1, sentEndedRev = -1, waitOn = false, waitTimer = null, playTimer = null, seeking = false;
   var bitrate = null;              // measured once per page (or the quality picker's choice)
   var noteKey = null, noteWaiting = null;   // the last chat line's key; a load waiting for its title
-  var showInfo = {}, showEps = {}, showsSig = '';
-  var roomMeta = {};                // the room's {name, by, created} (named: kept until deleted)  // series id -> item; -> {next, n, eps (from next), at}
+  var showInfo = {}, showEps = {}, showsSig = '';   // series id -> item; -> {next, n, eps (from next), at}
+  var roomMeta = {};                // the room's {name, by, created, access, allowed} (named: kept until deleted)
 
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -420,6 +420,10 @@
       }
       else if (m.type === 'clock') onClock(m);
       else if (m.type === 'suboffset') { suboffsets[m.item] = m.s; applyOffset(); }
+      else if (m.type === 'error' && m.reason === 'room-deleted') {       // deleted moments ago: refused (review R5)
+        ws.onclose = null;
+        location.href = BASE + '/?deleted=';
+      }
       else if (m.type === 'error' && m.reason === 'not-invited') {
         ws.onclose = null; ws.close();
         stopItem();
@@ -1013,7 +1017,6 @@
       v.playsInline = true; v.preload = 'auto';
       $('wp-video').appendChild(v);
       wireVideo(v);
-      var startAt = o.start || 0;
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
       // sound track than the copy's: those stream)
       var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&

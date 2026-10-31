@@ -912,13 +912,6 @@
   // One-shot: emote maps used to be cached in localStorage for 6 hours, and that cache was
   // exactly the staleness the server-side refresh removes. Purge whatever older versions
   // of the overlay left behind so it doesn't sit in browsers forever.
-  function purgeLegacyEmoteCache() {
-    try {
-      Object.keys(localStorage).forEach(function (k) {
-        if (k.indexOf('wp_emotes_') === 0) localStorage.removeItem(k);
-      });
-    } catch (e) {}
-  }
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
   var WS_URL = deriveWsUrl(BASE);
   window.__wpBase = BASE;          // call.js loads the voice-isolation worklet/wasm from here
@@ -4534,6 +4527,7 @@
   // The server's refusal of a hello: it couldn't confirm who this is.
   var AUTH_TEXT = {
     'not-invited': 'This room is invite-only.',
+    'room-deleted': 'This room was deleted.',
     auth: 'Couldn\'t confirm your Jellyfin sign-in. Reload the page (sign in again if it keeps happening).',
     'auth-unavailable': 'Can\'t reach Jellyfin to confirm your sign-in. Retrying…'
   };
@@ -4595,6 +4589,7 @@
       else if (m.type === 'profile') { applyProfile(m, true); }
       else if (m.type === 'sticker') { addSticker(m); }
       else if (m.type === 'suboffset') { onSubOffset(m); }
+      else if (m.type === 'room-deleted') { state.authFail = 'room-deleted'; }
       else if (m.type === 'unsticker') { removeSticker(m.id, true); }
       else if (m.type === 'sticker-no') { onStickerNo(m); }
       else if (m.type === 'react') {
@@ -4612,7 +4607,8 @@
       state.typingActive = false;
       if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       renderTyping([]);
-      if (state.groupId && state.authFail !== 'not-invited') setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
+      // (invite-only, or deleted: retrying won't change it -- and a retry would re-make a deleted room)
+      if (state.groupId && state.authFail !== 'not-invited' && state.authFail !== 'room-deleted') setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
     };
     ws.onerror = function () { try { ws.close(); } catch (x) {} };
   }
@@ -4911,17 +4907,6 @@
     var l = document.createElement('link');
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
-    // CORS mode (left from the retired chat popout, which copied these rules; harmless). If the
-    // CORS load ever fails, retry plain: the tab's own styling must never depend on it.
-    l.crossOrigin = 'anonymous';
-    l.onerror = function () {
-      if (!l.crossOrigin) return;
-      var plain = document.createElement('link');
-      plain.rel = 'stylesheet';
-      plain.setAttribute('data-wp-style', '1');
-      plain.href = BASE + '/chat-overlay.css';
-      if (l.parentNode) l.parentNode.replaceChild(plain, l);
-    };
     l.href = BASE + '/chat-overlay.css';
     (document.head || document.documentElement).appendChild(l);
   }
@@ -5080,7 +5065,6 @@
     }
     ensureCall();
     window.addEventListener('wp-call-ready', function () { callBridge(); });
-    purgeLegacyEmoteCache();
     loadEmotes();
     setInterval(tick, POLL_MS);
     setInterval(checkTiles, POLL_MS);

@@ -96,7 +96,8 @@ def test_a_named_room_survives_a_restart_and_unnaming_it_lets_it_go(monkeypatch)
             await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
             await _recv_type(a, "joined")
             await a.send(json.dumps({"type": "room-meta", "name": ""}))       # unnamed: a passing room again
-            assert (await _recv_type(a, "room-meta"))["meta"] == {}
+            m = (await _recv_type(a, "room-meta"))["meta"]
+            assert "name" not in m and m["by"] == "alice"                     # (its creator stays: review R1)
         await asyncio.sleep(0.2)
         assert room.expire is not None                                  # now it goes once empty long enough
         await runner.cleanup()
@@ -180,5 +181,59 @@ def test_who_can_join_survives_a_restart():
         runner, base, app = await _start(history_path=path)
         m = app["hub"].rooms["room:" + rid].meta
         assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"])
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+
+# ---- review fixes (2026-10-31) ----
+
+def test_a_guest_clearing_the_name_cant_take_an_invite_only_room():
+    """R1: clearing the name once dropped the creator and the guest list."""
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "Ours", "access": "list", "allowed": ["bob"]},
+                                       headers={"X-Watchparty-User": "alice"})).json())["id"]
+            ws_url = base.replace("http://", "ws://", 1) + "/ws"
+            async with websockets.connect(ws_url) as b:
+                await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
+                await _recv_type(b, "joined")
+                await b.send(json.dumps({"type": "room-meta", "name": ""}))
+                m = (await _recv_type(b, "room-meta"))["meta"]
+                assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"]) and "name" not in m
+                await b.send(json.dumps({"type": "room-meta", "name": "Mine", "access": "list", "allowed": []}))
+                m = (await _recv_type(b, "room-meta"))["meta"]
+                assert (m["name"], m["by"], m["allowed"]) == ("Mine", "alice", ["bob"])       # renamed, nothing else
+            assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "bob"})).status == 403
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
+    """R5: a tab reconnecting after the delete re-made the room; R4: hello took any room: id."""
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "Gone"}, headers={"X-Watchparty-User": "alice"})).json())["id"]
+            assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "alice"})).status == 204
+        ws_url = base.replace("http://", "ws://", 1) + "/ws"
+        for group, reason in (("room:" + rid, "room-deleted"), ("room:NOT_AN_ID", "bad-hello"), ("room:" + "a" * 40, "bad-hello")):
+            async with websockets.connect(ws_url) as a:
+                await a.send(json.dumps({"type": "hello", "groupId": group, "user": "alice"}))
+                assert (await _recv_type(a, "error"))["reason"] == reason, group
+        assert "room:" + rid not in app["hub"].rooms
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_named_rooms_are_capped(monkeypatch):
+    """R7: history.json is rewritten whole at every save."""
+    monkeypatch.setattr(wps, "ROOMS_MAX", 2)
+    async def scenario():
+        runner, base, _ = await _start()
+        async with aiohttp.ClientSession() as s:
+            for i, want in ((1, 200), (2, 200), (3, 409)):
+                assert (await s.post(base + "/rooms", json={"name": "r%d" % i}, headers={"X-Watchparty-User": "a"})).status == want
         await runner.cleanup()
     asyncio.run(scenario())

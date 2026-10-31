@@ -176,6 +176,44 @@ def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
     asyncio.run(scenario())
 
 
+def test_a_page_whose_player_failed_still_edits_the_shows():
+    """R2: tl-shows was dropped from a socket that isn't a counted player."""
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(b, type="tl-player", on=False)
+            await _send(b, type="tl-shows", op="add", series="1" * 32, next="e" * 32)
+            assert (await _recv_type(a, "timeline"))["shows"][0]["series"] == "1" * 32
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch):
+    """R3: it came back playing from its old `at`, jumped ahead by the downtime."""
+    path = scratch_path("history.json")
+    clock = {"now": 1_700_000_000_000}
+    monkeypatch.setattr(wps, "now_ms", lambda: clock["now"])
+    async def scenario():
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            await _send(a, type="tl-load", item=A, pos=100)
+            t = await _recv_type(a, "timeline")
+            await _send(a, type="tl-ready", rev=t["rev"])
+            assert (await _recv_type(a, "timeline"))["phase"] == "playing"
+            clock["now"] += START_LEAD_MS + 30_000                      # 30 s in
+        await runner.cleanup()
+        clock["now"] += 600_000                                         # down for 10 minutes
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as b:
+            t = (await _join(b, "bob"))["timeline"]
+            assert t["phase"] == "starting" and abs(t["pos"] - 130) < 0.01
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_a_stale_seek_gets_the_rooms_real_state_back():
     async def scenario():
         runner, url, _ = await _start()

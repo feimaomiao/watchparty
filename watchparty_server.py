@@ -844,7 +844,7 @@ class HistoryStore:
         data = {}
         for g, r in rooms.items():
             tl = getattr(r, "timeline", None)
-            tl = tl.to_json() if tl is not None else None
+            tl = tl.to_json(now_ms()) if tl is not None else None
             meta = getattr(r, "meta", None) or {}
             if r.history or tl or meta.get("name"):
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
@@ -1008,6 +1008,8 @@ class Hub:
         self.emotes = None               # EmoteCache (set by make_app): sticker names are checked against it
         self.build = ""                  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.sticker_rate = {}           # user -> sticker_gate state; per USER so extra tabs don't help
+        self.deleted = {}                # party room group -> monotonic time its "deleted" stands until
+        self._bg = set()                 # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
         """Warn once on the transition into a failing profiles.json -- not on every nick/color
@@ -1105,8 +1107,7 @@ class Hub:
                 r.meta = room_meta(d.get("meta"))
                 if isinstance(d.get("active"), (int, float)):
                     r.active_at = float(d["active"])
-            if not r.clients:
-                self._arm_expire(r.group, r)
+            self._arm_expire(r.group, r)         # (nobody's in a room just restored; a named one isn't armed)
 
     def save_history(self):
         if self._save_timer is None:
@@ -1223,20 +1224,28 @@ class Hub:
         if meta == old:
             return
         room.meta = meta
-        if not meta and room.expire is None and not room.clients:
-            self._arm_expire(room.group, room)
         self.save_history()
         await self._broadcast(room, {"type": "room-meta", "meta": room.meta, "user": user})
         for ws, rec in list(room.clients.items()):
             if not room_lets_in(room, rec["user"]):
-                box = self.outboxes.get(ws)
-                if box is not None:
-                    box.put(json.dumps({"type": "error", "reason": "not-invited", "by": meta.get("by", ""), "name": meta.get("name", "")}))
-                    await box.flush(1.0)
-                try:
-                    await ws.close()
-                except Exception:
-                    pass
+                self.let_go(ws, {"type": "error", "reason": "not-invited", "by": meta.get("by", ""), "name": meta.get("name", "")})
+
+    def let_go(self, ws, frame):
+        """Send one last frame, then close the socket: in a task of its own, so whoever caused it (an
+        editor's read loop, an HTTP handler) isn't held while the frame drains (review R6)."""
+        box = self.outboxes.get(ws)
+        if box is not None:
+            box.put(json.dumps(frame))
+        async def close():
+            if box is not None:
+                await box.flush(1.0)
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        task = asyncio.create_task(close())
+        self._bg.add(task)
+        task.add_done_callback(self._bg.discard)
 
     async def _timeline_frame(self, room, ws, user, mtype, m):
         tl = room.timeline
@@ -1247,6 +1256,12 @@ class Hub:
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
             rec["player"] = m.get("on") is True
             if not rec["player"] and tl.leave(now_ms(), self._players(room), id(ws)):
+                await self._send_timeline(room)
+            return
+        if mtype == "tl-shows":
+            # the room's shows aren't playback: any member edits them, a page whose player failed too
+            # (review R2: a non-player's edits were dropped, so Edit room half-saved)
+            if tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user, m.get("shows")):
                 await self._send_timeline(room)
             return
         if not rec.get("player"):
@@ -1261,8 +1276,6 @@ class Hub:
             changed = tl.mark_ready(now, players, id(ws), rev)
         elif mtype == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
-        elif mtype == "tl-shows":
-            changed = tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user, m.get("shows"))
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
@@ -1633,6 +1646,15 @@ class Hub:
                     return
             else:
                 user = _clean_field(hello.get("user"), 64) or "guest"
+            if tlmod.is_room(group):
+                rid = group[len(tlmod.ROOM_PREFIX):]
+                if not _ROOM_ID_RE.match(rid):              # (review R4: only ids the rest of the server takes)
+                    await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
+                    return
+                gone = self.deleted.get(group)
+                if gone is not None and gone > time.monotonic():   # (review R5: a late reconnect brought it back)
+                    await ws.send_str(json.dumps({"type": "error", "reason": "room-deleted"}))
+                    return
             existing = self.rooms.get(group)
             if existing is not None and not room_lets_in(existing, user):
                 self._log_refusal("not-invited", group, ip)
@@ -1889,9 +1911,8 @@ class AccessLog(AccessLogger):
         super().log(request, response, time)
 
 
-# no-cache: the browser keeps a copy but revalidates each load (304 when unchanged),
-# so overlay updates propagate without a hard reload / SW-unregister. ACAO: the overlay
-# loads its stylesheet in CORS mode so the chat popout can copy the rules (public files).
+# no-cache: the browser keeps a copy but revalidates each load (304 when unchanged), so a deploy
+# reaches a viewer at their next load. ACAO: public files, fetch()able from the Jellyfin origin.
 _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
 
 
@@ -1932,13 +1953,18 @@ def room_allowed(v):
 
 
 def room_meta(d):
-    """A saved party room's {name, by, created, access, allowed}, or {} (unnamed / malformed).
+    """A party room's {name, by, created, access, allowed}, each only when set. A name keeps the room
+    until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
+    name once dropped the creator and the guest list, so any guest could take an invite-only room).
     access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in."""
-    if not isinstance(d, dict) or not room_name(d.get("name")):
+    if not isinstance(d, dict):
         return {}
-    c = d.get("created")
-    m = {"name": room_name(d["name"]), "by": _clean_field(d.get("by"), 64),
-         "created": int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0}
+    m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
+    if name:
+        m["name"] = name
+    if by:
+        m["by"] = by
+        m["created"] = int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0
     if d.get("access") == "list":
         m["access"], m["allowed"] = "list", room_allowed(d.get("allowed"))
     return m
@@ -1952,6 +1978,8 @@ def room_lets_in(room, user):
 
 
 _ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"      # room.js newRoomId's alphabet
+ROOMS_MAX = 100                  # named (kept) rooms: history.json is rewritten whole at every save
+ROOM_DELETED_HOLD_S = 600        # a deleted room's id is refused this long (a late reconnect would re-make it)
 
 
 async def _rooms_user(request):
@@ -2003,6 +2031,8 @@ async def rooms_create(request):
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text="JSON object")
     hub = request.app["hub"]
+    if sum(1 for r in hub.rooms.values() if r.meta.get("name")) >= ROOMS_MAX:
+        raise web.HTTPConflict(text="this server has %d rooms already: delete one first" % ROOMS_MAX)
     name = room_name(body.get("name")) or (user + "'s room")[:60]
     for _ in range(20):
         rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
@@ -2033,15 +2063,11 @@ async def rooms_delete(request):
     hub.rooms.pop(group, None)
     if room.expire is not None:
         room.expire.cancel()
-    await hub._broadcast(room, {"type": "room-deleted", "user": user})
+    now = time.monotonic()
+    hub.deleted = {g: t for g, t in hub.deleted.items() if t > now}
+    hub.deleted[group] = now + ROOM_DELETED_HOLD_S       # a tab reconnecting late can't bring it back
     for ws in list(room.clients):
-        box = hub.outboxes.get(ws)
-        if box is not None:
-            await box.flush(1.0)                     # the room-deleted frame first, then the close
-        try:
-            await ws.close()
-        except Exception:
-            pass
+        hub.let_go(ws, {"type": "room-deleted", "user": user})
     hub.save_history()
     log.info("room deleted id=%s by=%s", rid, user)
     return web.Response(status=204)
