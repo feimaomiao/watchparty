@@ -10,7 +10,8 @@ import timeline as tlmod
 
 import calls
 from identity import IDENTITY_CACHE_BAD_S, IDENTITY_CACHE_MAX, IDENTITY_CACHE_OK_S, _TOKEN_RE
-from rooms import _ROOM_ID_RE, room_allowed, room_lets_in, room_meta, room_name
+import rooms
+from party import PartyRoom, room_meta
 from stickers import clamp01, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok, sticker_wire
 from telemetry import rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
 import wire
@@ -54,10 +55,7 @@ class Room:
         self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
         self.stickers = []             # live stickers, oldest first (see plan_sticker)
         self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
-        self.timeline = None           # timeline.Timeline for a party room (`room:` id), else None
-        # a party room's name ({name, by, created}): a NAMED room is kept until someone deletes it (the
-        # homepage lists it); an unnamed one (Watch together's) goes after roomGraceMin empty
-        self.meta = {}
+        self.party = None              # party.PartyRoom for a party room (`room:` id), else None
         self.active_at = time.time()   # last join/leave/play/chat: the homepage sorts by it
         self._sticker_seq = 0
         # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
@@ -104,9 +102,9 @@ class HistoryStore:
             return
         data = {}
         for g, r in rooms.items():
-            tl = getattr(r, "timeline", None)
-            tl = tl.to_json(wire.now_ms()) if tl is not None else None
-            meta = getattr(r, "meta", None) or {}
+            party = getattr(r, "party", None)
+            tl = party.timeline.to_json(wire.now_ms()) if party is not None else None
+            meta = party.meta if party is not None else {}
             if r.history or tl or meta.get("name"):
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
                 if tl:
@@ -252,7 +250,7 @@ class Hub:
         for t in TIMELINE_FRAMES:
             self._frames[t] = self._timeline_frame
         self.sticker_rate = {}           # user -> sticker_gate state; per USER so extra tabs don't help
-        self.deleted = {}                # party room group -> monotonic time its "deleted" stands until
+        self.parties = rooms.PartyRooms(self)    # party rooms' lifecycle (rooms.py)
         self._bg = set()                 # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
@@ -345,10 +343,10 @@ class Hub:
                 r._seq = max(int(d.get("seq") or 0), r._seq)
             except (TypeError, ValueError):
                 pass
-            if r.timeline is not None and d.get("timeline"):
-                r.timeline = tlmod.Timeline.from_json(d["timeline"])
-            if tlmod.is_room(r.group):
-                r.meta = room_meta(d.get("meta"))
+            if r.party is not None:
+                if d.get("timeline"):
+                    r.party.timeline = tlmod.Timeline.from_json(d["timeline"])
+                r.party.meta = room_meta(d.get("meta"))
                 if isinstance(d.get("active"), (int, float)):
                     r.active_at = float(d["active"])
             self._arm_expire(r.group, r)         # (nobody's in a room just restored; a named one isn't armed)
@@ -367,7 +365,7 @@ class Hub:
         if room.expire is not None:
             room.expire.cancel()
             room.expire = None
-        if room.meta.get("name"):
+        if room.party is not None and room.party.kept:
             return                                   # a named party room stays until it's deleted
         def expire():
             room.expire = None
@@ -375,7 +373,7 @@ class Hub:
                 self.rooms.pop(group, None)
                 self.save_history()
         grace = ROOM_EMPTY_GRACE_S
-        if tlmod.is_room(group):
+        if room.party is not None:
             grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
@@ -437,7 +435,7 @@ class Hub:
             r = self.rooms[group] = Room(self.config.get("historySize", 50))
             r.group = group
             if tlmod.is_room(group):
-                r.timeline = tlmod.Timeline()
+                r.party = PartyRoom()
         return r
 
     # ---- party room timeline (timeline.py; spec 2026-10-30 §5) ----
@@ -447,35 +445,11 @@ class Hub:
     async def _send_timeline(self, room):
         room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
-        await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=wire.now_ms()))
+        await self._broadcast(room, dict(room.party.timeline.wire(), type="timeline", now=wire.now_ms()))
 
     async def _room_meta_frame(self, c, m, raw):
-        """room-meta: Edit room. Anyone in it renames it (a name keeps it until it's deleted; no name
-        makes it a passing one again, wiped once empty for roomGraceMin, and open to anyone). Only its
-        creator changes who may join (access, allowed); anyone no longer allowed is let go."""
-        room, user = c.room, c.user
-        if room.timeline is None:
-            return
-        old = dict(room.meta)
-        meta = dict(room.meta)
-        if "name" in m:
-            meta["name"] = room_name(m.get("name"))
-        creator = meta.get("by") or user
-        if "access" in m and user == creator:
-            if m.get("access") == "list":
-                meta["access"], meta["allowed"] = "list", room_allowed(m.get("allowed"))
-            else:
-                meta.pop("access", None)
-                meta.pop("allowed", None)
-        meta = room_meta(dict(meta, by=creator, created=meta.get("created") or int(time.time())))
-        if meta == old:
-            return
-        room.meta = meta
-        self.save_history()
-        await self._broadcast(room, {"type": "room-meta", "meta": room.meta, "user": user})
-        for ws, rec in list(room.clients.items()):
-            if not room_lets_in(room, rec["user"]):
-                self.let_go(ws, {"type": "error", "reason": "not-invited", "by": meta.get("by", ""), "name": meta.get("name", "")})
+        if c.room.party is not None:
+            await self.parties.edit(c.room, c.user, m)
 
     def let_go(self, ws, frame):
         """Send one last frame, then close the socket: in a task of its own, so whoever caused it (an
@@ -496,7 +470,7 @@ class Hub:
 
     async def _timeline_frame(self, c, m, raw):
         room, ws, user, mtype = c.room, c.ws, c.user, m.get("type")
-        tl = room.timeline
+        tl = room.party.timeline if room.party is not None else None
         rec = room.clients.get(ws)
         if tl is None or rec is None:
             return
@@ -689,20 +663,11 @@ class Hub:
                     return
             else:
                 user = _clean_field(hello.get("user"), 64) or "guest"
-            if tlmod.is_room(group):
-                rid = group[len(tlmod.ROOM_PREFIX):]
-                if not _ROOM_ID_RE.match(rid):              # (review R4: only ids the rest of the server takes)
-                    await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
-                    return
-                gone = self.deleted.get(group)
-                if gone is not None and gone > time.monotonic():   # (review R5: a late reconnect brought it back)
-                    await ws.send_str(json.dumps({"type": "error", "reason": "room-deleted"}))
-                    return
-            existing = self.rooms.get(group)
-            if existing is not None and not room_lets_in(existing, user):
-                self._log_refusal("not-invited", group, ip)
-                await ws.send_str(json.dumps({"type": "error", "reason": "not-invited",
-                                              "by": existing.meta.get("by", ""), "name": existing.meta.get("name", "")}))
+            no = self.parties.refuse(group, user)
+            if no is not None:
+                if no["reason"] == "not-invited":
+                    self._log_refusal("not-invited", group, ip)
+                await ws.send_str(json.dumps(no))
                 return
             prof = self.profiles.get(user)
             nick, color = prof["nick"], prof["color"]
@@ -745,8 +710,8 @@ class Hub:
                 "stickers": [sticker_wire(st, time.monotonic())
                              for st in prune_stickers(room.stickers, time.monotonic())],
                 "suboffsets": dict(room.suboffsets),
-                "timeline": room.timeline.wire() if room.timeline is not None else None,
-                "meta": dict(room.meta) if room.timeline is not None else None,
+                "timeline": room.party.timeline.wire() if room.party is not None else None,
+                "meta": dict(room.party.meta) if room.party is not None else None,
                 "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
@@ -788,8 +753,8 @@ class Hub:
             if room is not None:
                 await self.calls.disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
-            if room is not None and room.timeline is not None and \
-                    room.timeline.leave(wire.now_ms(), self._players(room), id(ws)):
+            if room is not None and room.party is not None and \
+                    room.party.timeline.leave(wire.now_ms(), self._players(room), id(ws)):
                 await self._send_timeline(room)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.

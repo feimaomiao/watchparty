@@ -4,7 +4,6 @@ import asyncio, json, os, tempfile
 
 import aiohttp
 
-import watchparty_server as srv
 from helpers import default_cfg, serve
 from watchparty_server import create_app
 from telemetry import live_active, live_note, live_snapshot, parse_ts_peers, peer_rates, sanitize_telemetry

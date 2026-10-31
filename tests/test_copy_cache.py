@@ -3,7 +3,6 @@
 import asyncio, json, os, tempfile
 import aiohttp
 from aiohttp import web
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 import copies, identity

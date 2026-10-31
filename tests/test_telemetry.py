@@ -321,7 +321,7 @@ def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, "sameuserproof-49169-tok123"), "w").close()
         monkeypatch.setattr(telemetry, "TS_PROOF_GLOB", os.path.join(d, "sameuserproof-*"))
-        monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", no_zsh)
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", no_zsh)
         got = asyncio.run(telemetry._zsh_proof_path())
         assert os.path.basename(got) == "sameuserproof-49169-tok123"
         monkeypatch.setattr(telemetry, "TS_PROOF_GLOB", os.path.join(d, "nothing-*"))

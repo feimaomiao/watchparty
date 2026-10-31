@@ -647,7 +647,7 @@ async def copies_file(request):
     &from=<byte>&ver=<the ver the slot gave>: the rest of a download that stopped part-way, as 206 --
     only from that very file; another fetch of it (ver changed) comes whole, as 200, and the tab
     starts over. Query, not a Range header: the request stays simple (no preflight), like the ticket."""
-    app, cache = request.app, request.app["copy_cache"]
+    cache = request.app["copy_cache"]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
     if t is None or t["exp"] <= time.monotonic():

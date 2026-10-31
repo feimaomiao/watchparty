@@ -1,9 +1,7 @@
 """The homepage's rooms (GET /rooms.json, POST /rooms, DELETE /rooms/<id>) and room-meta (Edit room)."""
 import asyncio, json
-import pytest
 import websockets
 import aiohttp
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 import rooms
@@ -90,8 +88,8 @@ def test_a_named_room_survives_a_restart_and_unnaming_it_lets_it_go(monkeypatch)
         await runner.cleanup()                                          # a deploy
         runner, base, app = await _start(history_path=path)
         room = app["hub"].rooms.get("room:" + rid)
-        assert room is not None and room.meta["name"] == "Kept" and room.expire is None
-        assert room.timeline.shows[0]["next"] == E1
+        assert room is not None and room.party.meta["name"] == "Kept" and room.expire is None
+        assert room.party.timeline.shows[0]["next"] == E1
         ws_url = base.replace("http://", "ws://", 1) + "/ws"
         async with websockets.connect(ws_url) as a:
             await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
@@ -125,7 +123,7 @@ def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():
                                     headers={"X-Watchparty-User": "alice"})).json()
             rid = r["id"]
             room = app["hub"].rooms["room:" + rid]
-            assert room.meta["access"] == "list" and room.meta["allowed"] == ["bob"]
+            assert room.party.meta["access"] == "list" and room.party.meta["allowed"] == ["bob"]
             for who, sees in (("alice", True), ("bob", True), ("carol", False)):
                 ids = [x["id"] for x in (await (await s.get(base + "/rooms.json", headers={"X-Watchparty-User": who})).json())["rooms"]]
                 assert (rid in ids) == sees, who
@@ -180,7 +178,7 @@ def test_who_can_join_survives_a_restart():
                                        headers={"X-Watchparty-User": "alice"})).json())["id"]
         await runner.cleanup()
         runner, base, app = await _start(history_path=path)
-        m = app["hub"].rooms["room:" + rid].meta
+        m = app["hub"].rooms["room:" + rid].party.meta
         assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"])
         await runner.cleanup()
     asyncio.run(scenario())

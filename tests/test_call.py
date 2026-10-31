@@ -3,7 +3,6 @@ a per-room call roster keyed by connection id, and rtc frames relayed to exactly
 Media never touches it."""
 import asyncio, json
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 import calls, hub

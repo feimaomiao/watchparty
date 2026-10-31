@@ -22,7 +22,6 @@ def test_local_copy_js_is_served_like_the_other_overlay_assets():
 
 # ---- /copies/slot: one conversion at a time ----
 import json
-import watchparty_server as wps
 import copies, liveaudio
 
 ITEM_A, ITEM_B = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
@@ -308,7 +307,7 @@ def test_live_audio_ticket_then_one_track_from_the_original():
             # a seek: a new request on the same ticket ends the stream before
             r2 = await s.get(base + "/copies/audio?t=%s&a=1&start=300" % t)
             assert json.loads(await r2.content.readline())[args.index("-ss") + 1] == "300.000"
-            rest = await asyncio.wait_for(r.content.read(), 5)
+            await asyncio.wait_for(r.content.read(), 5)
             assert r.content.at_eof(), "the first stream ended when the second began"
             proc = app["audio_tickets"][t]["proc"]
             assert proc is not None and proc.returncode is None

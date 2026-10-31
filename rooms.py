@@ -1,56 +1,16 @@
-"""Party rooms (spec 2026-10-30): names, who may join, the homepage's room list, create/delete."""
+"""Party rooms (spec 2026-10-30): the PartyRooms service (who gets in, create, Edit room, delete, the
+homepage's list) and its HTTP routes. A room's own state is party.PartyRoom."""
 import logging, os, re, secrets, time
 from aiohttp import web
 import timeline as tlmod
 
 import settings
 import wire
-from wire import _clean_field, _display_name
+from party import edit_meta, room_meta, room_name
+from wire import _clean_field
 
 log = logging.getLogger("watchparty")
 _ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
-
-
-def room_name(v):
-    return _clean_field(v, 60).strip() if isinstance(v, str) else ""
-
-
-ROOM_ALLOWED_MAX = 50
-
-
-def room_allowed(v):
-    """Who may join an invite-only room: Jellyfin user names, cleaned, no repeats."""
-    out = []
-    for n in v if isinstance(v, list) else []:
-        n = _clean_field(n, 64).strip() if isinstance(n, str) else ""
-        if n and n not in out:
-            out.append(n)
-    return out[:ROOM_ALLOWED_MAX]
-
-
-def room_meta(d):
-    """A party room's {name, by, created, access, allowed}, each only when set. A name keeps the room
-    until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
-    name once dropped the creator and the guest list, so any guest could take an invite-only room).
-    access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in."""
-    if not isinstance(d, dict):
-        return {}
-    m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
-    if name:
-        m["name"] = name
-    if by:
-        m["by"] = by
-        m["created"] = int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0
-    if d.get("access") == "list":
-        m["access"], m["allowed"] = "list", room_allowed(d.get("allowed"))
-    return m
-
-
-def room_lets_in(room, user):
-    """Whether `user` may join this room: anyone, unless it's a named invite-only room (its creator
-    and the names on its list)."""
-    m = getattr(room, "meta", None) or {}
-    return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
 
 _ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"      # room.js newRoomId's alphabet
@@ -72,33 +32,113 @@ async def _rooms_user(request):
     return name
 
 
-def _room_card(rid, room):
-    tl = room.timeline
-    seen, people = set(), []
-    for rec in room.clients.values():
-        if rec["user"] not in seen:
-            seen.add(rec["user"])
-            people.append(_display_name(rec))
-    return {"id": rid, "name": room.meta.get("name", ""), "by": room.meta.get("by", ""), "kept": bool(room.meta.get("name")),
-            "access": room.meta.get("access", "anyone"), "allowed": list(room.meta.get("allowed", [])),
-            "people": people, "item": tl.item, "phase": tl.phase, "pos": tl.position(wire.now_ms()),
-            "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
+class PartyRooms:
+    """Every party room's lifecycle, in one place: the hello's admission, create (the homepage), Edit
+    room (room-meta), delete, and the homepage's list. Hub.parties; Room.party holds each one's state."""
+    def __init__(self, hub):
+        self.hub = hub
+        self.deleted = {}            # group -> monotonic time its "deleted" stands until (review R5)
+
+    def refuse(self, group, user):
+        """Why the hello for `group` is turned away (an error frame), or None: a malformed party room
+        id (review R4), a room deleted moments ago (a late reconnect would re-make it: R5), or an
+        invite-only room `user` isn't on."""
+        if tlmod.is_room(group):
+            if not _ROOM_ID_RE.match(group[len(tlmod.ROOM_PREFIX):]):
+                return {"type": "error", "reason": "bad-hello"}
+            gone = self.deleted.get(group)
+            if gone is not None and gone > time.monotonic():
+                return {"type": "error", "reason": "room-deleted"}
+        room = self.hub.rooms.get(group)
+        if room is not None and room.party is not None and not room.party.lets_in(user):
+            return self._not_invited(room.party)
+        return None
+
+    @staticmethod
+    def _not_invited(party):
+        return {"type": "error", "reason": "not-invited", "by": party.meta.get("by", ""), "name": party.meta.get("name", "")}
+
+    def create(self, user, name, shows, access=None, allowed=None):
+        """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
+        hub = self.hub
+        if sum(1 for r in hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX:
+            raise ValueError("this server has %d rooms already: delete one first" % ROOMS_MAX)
+        name = room_name(name) or (user + "'s room")[:60]
+        for _ in range(20):
+            rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
+            if tlmod.ROOM_PREFIX + rid not in hub.rooms:
+                break
+        room = hub.room(tlmod.ROOM_PREFIX + rid)
+        room.party.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
+                                     "access": access, "allowed": allowed})
+        room.party.timeline.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
+        room.active_at = time.time()
+        hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
+        hub.save_history()
+        log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.timeline.shows))
+        return rid, name
+
+    async def edit(self, room, user, m):
+        """room-meta (Edit room): rename, and from its creator who may join; anyone no longer allowed is
+        let go. False when nothing changed."""
+        party = room.party
+        meta = edit_meta(party.meta, user, m, time.time())
+        if meta == party.meta:
+            return False
+        party.meta = meta
+        hub = self.hub
+        hub.save_history()
+        await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
+        for ws, rec in list(room.clients.items()):
+            if not party.lets_in(rec["user"]):
+                hub.let_go(ws, self._not_invited(party))
+        return True
+
+    def delete(self, rid, user):
+        """Delete a party room: everyone in it is told and let go; its chat, shows and place go.
+        LookupError: no such room; PermissionError: only its creator may."""
+        hub = self.hub
+        group = tlmod.ROOM_PREFIX + rid
+        room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
+        if room is None or room.party is None:
+            raise LookupError(rid)
+        by = room.party.meta.get("by")
+        if by and user != by:
+            raise PermissionError("only the room's creator can delete it")
+        hub.rooms.pop(group, None)
+        if room.expire is not None:
+            room.expire.cancel()
+        now = time.monotonic()
+        self.deleted = {g: t for g, t in self.deleted.items() if t > now}
+        self.deleted[group] = now + ROOM_DELETED_HOLD_S       # a tab reconnecting late can't bring it back
+        for ws in list(room.clients):
+            hub.let_go(ws, {"type": "room-deleted", "user": user})
+        hub.save_history()
+        log.info("room deleted id=%s by=%s", rid, user)
+
+    def card(self, rid, room):
+        p, tl = room.party, room.party.timeline
+        return {"id": rid, "name": p.meta.get("name", ""), "by": p.meta.get("by", ""), "kept": p.kept,
+                "access": p.meta.get("access", "anyone"), "allowed": list(p.meta.get("allowed", [])),
+                "people": self.hub._present(room), "item": tl.item, "phase": tl.phase, "pos": tl.position(wire.now_ms()),
+                "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
+
+    def list_for(self, user):
+        """The homepage's room list: every party room `user` may join, people-in-it first, then the most
+        recently used (user 10-31: all rooms, to anyone signed in)."""
+        cards = [self.card(g[len(tlmod.ROOM_PREFIX):], r) for g, r in self.hub.rooms.items()
+                 if r.party is not None and r.party.lets_in(user)]
+        cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
+        return cards
 
 
 async def rooms_json(request):
-    """The homepage's room list: every party room on the server, people-in-it first, then the
-    most recently used (user 10-31: all rooms, to anyone signed in)."""
     user = await _rooms_user(request)
-    hub = request.app["hub"]
-    cards = [_room_card(g[len(tlmod.ROOM_PREFIX):], r) for g, r in hub.rooms.items()
-             if tlmod.is_room(g) and r.timeline is not None and room_lets_in(r, user)]
-    cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
-    return web.json_response({"rooms": cards}, headers={"Cache-Control": "no-store"})
+    return web.json_response({"rooms": request.app["hub"].parties.list_for(user)}, headers={"Cache-Control": "no-store"})
 
 
 async def rooms_create(request):
-    """Create a named party room (the homepage): {name, shows: [{series, next}]} -> {id}. Named, so it
-    stays until someone deletes it."""
+    """Create a named party room (the homepage): {name, shows: [{series, next}], access, allowed} -> {id, name}."""
     user = await _rooms_user(request)
     try:
         body = await request.json()
@@ -106,46 +146,22 @@ async def rooms_create(request):
         raise web.HTTPBadRequest(text="JSON body")
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text="JSON object")
-    hub = request.app["hub"]
-    if sum(1 for r in hub.rooms.values() if r.meta.get("name")) >= ROOMS_MAX:
-        raise web.HTTPConflict(text="this server has %d rooms already: delete one first" % ROOMS_MAX)
-    name = room_name(body.get("name")) or (user + "'s room")[:60]
-    for _ in range(20):
-        rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
-        if tlmod.ROOM_PREFIX + rid not in hub.rooms:
-            break
-    room = hub.room(tlmod.ROOM_PREFIX + rid)
-    room.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
-                           "access": body.get("access"), "allowed": body.get("allowed")})
-    room.timeline.shows_edit("set", who=user, shows=body.get("shows") if isinstance(body.get("shows"), list) else [])
-    room.active_at = time.time()
-    hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
-    hub.save_history()
-    log.info("room created id=%s by=%s shows=%d", rid, user, len(room.timeline.shows))
+    try:
+        rid, name = request.app["hub"].parties.create(user, body.get("name"), body.get("shows"),
+                                                      body.get("access"), body.get("allowed"))
+    except ValueError as e:
+        raise web.HTTPConflict(text=str(e))
     return web.json_response({"id": rid, "name": name})
 
 
 async def rooms_delete(request):
-    """Delete a party room (Edit room): everyone in it is told and let go; its chat, shows and place go."""
     user = await _rooms_user(request)
-    rid = request.match_info["rid"]
-    hub = request.app["hub"]
-    group = tlmod.ROOM_PREFIX + rid
-    room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
-    if room is None:
+    try:
+        request.app["hub"].parties.delete(request.match_info["rid"], user)
+    except LookupError:
         raise web.HTTPNotFound()
-    if room.meta.get("by") and user != room.meta["by"]:
-        raise web.HTTPForbidden(text="only the room's creator can delete it")
-    hub.rooms.pop(group, None)
-    if room.expire is not None:
-        room.expire.cancel()
-    now = time.monotonic()
-    hub.deleted = {g: t for g, t in hub.deleted.items() if t > now}
-    hub.deleted[group] = now + ROOM_DELETED_HOLD_S       # a tab reconnecting late can't bring it back
-    for ws in list(room.clients):
-        hub.let_go(ws, {"type": "room-deleted", "user": user})
-    hub.save_history()
-    log.info("room deleted id=%s by=%s", rid, user)
+    except PermissionError as e:
+        raise web.HTTPForbidden(text=str(e))
     return web.Response(status=204)
 
 

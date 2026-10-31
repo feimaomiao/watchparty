@@ -314,7 +314,6 @@ def test_proxy_answers_an_upstream_refusal_with_its_status_not_a_clean_close():
 
 
 def test_proxy_gives_up_on_a_livekit_that_never_answers(monkeypatch):
-    import watchparty_server as wps
     monkeypatch.setattr(sfu, "SFU_HANDSHAKE_TIMEOUT_S", 0.5)
 
     async def scenario():

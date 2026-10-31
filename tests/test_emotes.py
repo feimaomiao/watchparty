@@ -286,7 +286,7 @@ def test_refresh_serializes_overlapping_calls():
     assert c.rev == 3                        # seed(1) -> call1(2) -> call2(3), never skipped
 
 
-# ---- fail_streak: drives the poll-loop backoff (see watchparty_server._next_poll_delay) ----
+# ---- fail_streak: drives the poll-loop backoff (see emotepoll._next_poll_delay) ----
 
 def test_fail_streak_zero_after_clean_refresh():
     c = emotes.EmoteCache()

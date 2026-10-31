@@ -2,7 +2,6 @@
 must delay only its own frames: never the sender's read loop, never the rest of the room."""
 import asyncio, base64, json, os, socket, struct, time
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 import calls, hub

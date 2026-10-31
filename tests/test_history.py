@@ -2,7 +2,6 @@
 the room has been empty for ROOM_EMPTY_GRACE_S (the watch group ended)."""
 import asyncio, json
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 import hub

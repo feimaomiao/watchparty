@@ -4,7 +4,6 @@ relayed (never stored) to the requester alone: in order, size-capped, only for a
 server forwarded, only from that request's subject."""
 import asyncio, base64, json
 import websockets
-import watchparty_server as wps
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
 import calls
 

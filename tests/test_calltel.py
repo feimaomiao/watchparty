@@ -254,7 +254,6 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
     import gzip, os, shutil, urllib.request
-    import watchparty_server as wps
     src = os.path.join(os.path.dirname(__file__), "..", "web", "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()

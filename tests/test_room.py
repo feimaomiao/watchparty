@@ -2,7 +2,6 @@
 import asyncio, json, time, urllib.request
 import pytest
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, http, scratch_path, serve
 from watchparty_server import create_app
 from timeline import START_LEAD_MS

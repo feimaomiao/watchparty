@@ -2,7 +2,6 @@
 import asyncio, json
 import pytest
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
 from wire import sub_offset

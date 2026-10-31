@@ -1,22 +1,18 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import asyncio, base64, hashlib, hmac, json, logging, os, re, secrets, shutil, time
-import urllib.parse
-import glob as globmod
+import hashlib, json, logging, os, re
 from collections import deque
-import aiohttp
-from aiohttp import web, WSMsgType
+from aiohttp import web
 from aiohttp.web_log import AccessLogger
 import config as cfgmod
 import calltel
 import emotes as emotesmod
 import profiles as profilesmod
-import timeline as tlmod
 from admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes  # noqa: F401
 from copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish  # noqa: F401
 from emotepoll import _emote_ctx  # noqa: F401
 from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
-from liveaudio import _audio_ctx, _audio_shutdown, audio_cmd, copies_audio, copies_audio_ticket, find_ffmpeg  # noqa: F401
+from liveaudio import _audio_ctx, _audio_shutdown, copies_audio, copies_audio_ticket, find_ffmpeg  # noqa: F401
 from rooms import room_page, rooms_create, rooms_delete, rooms_json  # noqa: F401
 import settings
 from sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root  # noqa: F401
