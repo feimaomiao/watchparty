@@ -456,3 +456,37 @@ def test_syncplay_outcome_is_stored_and_logged(caplog):
                        in rec.getMessage() for rec in caplog.records)
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- party copies downloading alongside a stream (local-copy.js shareReport) ----
+
+COPYSHARE = {"type": "copyshare", "action": "stop", "reason": "low", "mode": "mid", "user": "bob",
+             "item": "Show A S02E02 Pilot", "ahead": 238, "rateKbps": 1080, "pipeKbps": 3000,
+             "contentKbps": 720, "mb": 61.5, "syncplay": True}
+
+
+def test_sanitize_accepts_copyshare_record():
+    rec, err = sanitize_telemetry(dict(COPYSHARE))
+    assert err is None
+    assert rec == COPYSHARE
+    rec, _ = sanitize_telemetry(dict(COPYSHARE, mode="x" * 50))
+    assert len(rec["mode"]) == 8
+
+
+def test_copyshare_is_stored_and_logged(caplog):
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            runner, base = await _start(path)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(COPYSHARE))
+                    assert r.status == 204
+            with open(path) as f:
+                row = json.loads(f.readline())
+            assert row["type"] == "copyshare" and row["mb"] == 61.5
+            assert any("telemetry copyshare user=bob item=Show A S02E02 Pilot action=stop "
+                       "reason=low mode=mid ahead=238 rate=1080kbps mb=61.5" in rec.getMessage()
+                       for rec in caplog.records)
+            await runner.cleanup()
+    asyncio.run(scenario())

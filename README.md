@@ -299,10 +299,20 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   watch party*): an episode streamed in a SyncPlay group, with no copy of it, makes its series one
   this tab follows, so the next idle spell downloads ahead for it. A series whose copies were
   deleted all at once (*Delete all*) is left alone.
+  **Also while streaming** (off by default, *Also while I stream, when the stream can spare it*):
+  the episodes after the one being streamed download alongside it, judged by the stream's own
+  buffer. Once the stream holds the rest of the episode (with the deep-buffer patch, about the
+  last 10 minutes) at full speed; earlier, only while more than ~7 minutes (400 s) are buffered, paced to
+  half the measured connection less the stream, and stopped under 4 minutes buffered, as the buffer
+  keeps falling, or at a stall, a seek out of the buffer or a new item. It starts with the first
+  episode that can finish before it's needed at those rates (else the one after). abr-lite leaves fragments
+  loaded alongside a download out of its speed estimate. Each spell is reported to `/telemetry`
+  (`copyshare`: start/stop, why, buffer, pace, MB).
   Only one tab downloads ahead at a time (a browser lock). It waits while the server's conversion
   slot is someone else's or another download runs, rechecking every minute. If any tab starts
   or resumes streaming, an automatic download pauses, so the viewer's bandwidth goes to the
-  stream; it picks up where it stopped at the next idle spell. It never
+  stream; it picks up where it stopped at the next idle spell (one alongside the stream follows
+  the rules above instead). It never
   asks for folder access, and never fetches again an episode whose copy was deleted here (watched
   or by hand).
 - **Watched copies are deleted** (per browser; *After I watch* in the dialog). An episode played

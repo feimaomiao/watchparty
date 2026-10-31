@@ -118,7 +118,16 @@
     return null;
   }
 
-  var helpers = { median: median, movieVideo: movieVideo, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
+  // Per-fragment throughput samples {t, bps, shared} since t0, as bps. shared: loaded while a party
+  // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
+  // the connection, so its rate says nothing about the pipe; left out of every decision.
+  function cleanBps(samples, t0) {
+    var out = [];
+    for (var i = 0; i < samples.length; i++) if (samples[i].t >= t0 && !samples[i].shared) out.push(samples[i].bps);
+    return out;
+  }
+
+  var helpers = { median: median, movieVideo: movieVideo, cleanBps: cleanBps, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
                   stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, mayRestart: mayRestart,
                   pauseAfterRestart: pauseAfterRestart,
                   P: P, LADDER: LADDER };
@@ -168,7 +177,8 @@
   // the first real-client run read the source as unknown and upgraded to 20 Mbps instead of the original ceiling.
   function sourceBps() { try { var ms = pm.currentMediaSource(pm.getCurrentPlayer()); return (ms && ms.Bitrate) || 0; } catch (e) { return 0; } }
   function isAuto() { try { return !!pm.enableAutomaticBitrateDetection(); } catch (e) { return false; } }
-  function tpSince(sec) { var t = nowS() - sec, out = []; for (var i = 0; i < cur.tp.length; i++) if (cur.tp[i].t >= t) out.push(cur.tp[i].bps); return out; }
+  function tpSince(sec) { return cleanBps(cur.tp, nowS() - sec); }
+  function shareBusy() { try { return !!(window.__wpLcShare && window.__wpLcShare()); } catch (e) { return false; } }
   function contentRate() { var fr = cur.frags.slice(-10), by = 0, du = 0; for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; } return du > 0 ? by * 8 / du : null; }
 
   function bindHls(h) {
@@ -177,7 +187,7 @@
     try {
       h.on('hlsFragLoaded', function (e, d) {
         try { var st = d.frag.stats, dt = (st.loading.end - st.loading.start) / 1000, bytes = st.loaded || st.total;
-              if (dt > 0 && bytes > 0) { cur.tp.push({ t: nowS(), bps: bytes * 8 / dt }); if (cur.tp.length > 400) cur.tp.shift(); } } catch (err) {}
+              if (dt > 0 && bytes > 0) { cur.tp.push({ t: nowS(), bps: bytes * 8 / dt, shared: shareBusy() }); if (cur.tp.length > 400) cur.tp.shift(); } } catch (err) {}
       });
       h.on('hlsFragBuffered', function (e, d) {
         try { cur.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration }); if (cur.frags.length > 60) cur.frags.shift(); } catch (err) {}
@@ -295,4 +305,13 @@
     }
   }
   setInterval(tick, 2000);
+
+  // For local-copy.js, which paces a download alongside the stream: the pipe (median of the clean
+  // samples of the last PIPE_WINDOW s; the last such value while none come in -- a shared spell has
+  // only shared ones) and the content rate, both bps, null until known.
+  var PIPE_WINDOW = 120, lastPipe = null;
+  window.__wpAbr = {
+    pipeBps: function () { var m = median(tpSince(PIPE_WINDOW)); if (m) lastPipe = m; return lastPipe; },
+    contentBps: function () { return contentRate(); }
+  };
 })();

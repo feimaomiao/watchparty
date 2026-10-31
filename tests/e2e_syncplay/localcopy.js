@@ -42,6 +42,12 @@
 //      goes; B, unmarked, stays); Delete all for the series, with a second click
 //   10. the series page: a Party copies button naming the show's sound; its dialog lists the
 //      languages the episodes have, with counts; Japanese picked there, an episode plans in it
+//   11. downloading ahead while streaming (wp_lc_stream_share; test-sized thresholds): B streams E04
+//      in the party with no copy; E05 downloads alongside it, paced, under a deep enough bank; a
+//      group seek out of B's bank stops it at once (reported, partial copy kept); once the bank
+//      holds the rest of E04 it goes on at full speed and finishes, and E05 plays from the copy
+//      (this throwaway's jellyfin-web is unpatched: a 30 s bank and no abr-lite, so the pace is
+//      the floor and abr-lite's side is covered by test-abr-logic.js only)
 //   and the server's ntfy notices (a stub ntfy server) report the milestones above
 // Manual, not in run-tests.sh (needs the throwaway server and ~6 min). Run it on the laptop's own
 // docker, not server's through an ssh tunnel (through one, ffmpeg's first byte took ~550 ms and
@@ -121,7 +127,7 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
   }
   const p = await ctx.newPage();
-  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = []; p.files = []; p.fileQs = [];
+  p.net = net; p.media = []; p.ranges = []; p.stops = []; p.pi = []; p.files = []; p.fileQs = []; p.tel = [];
   p.on('request', q => {
     const u = q.url();
     if (u.indexOf(WP + '/copies/file') === 0) {                         // the server's copy cache
@@ -132,6 +138,7 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     if (/\/PlaybackInfo/.test(u)) { let a = '?'; try { a = JSON.parse(q.postData() || '{}').AudioStreamIndex; } catch (e) {} p.pi.push({ t: ((Date.now() - t0) / 1000).toFixed(1), a }); }
     if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
     if (/\/Download/.test(u) && q.headers().range) p.ranges.push(q.headers().range);
+    if (u === WP + '/telemetry') { try { const r = JSON.parse(q.postData() || '{}'); if (r.type === 'copyshare') p.tel.push(r); } catch (e) {} }
   });
   p.on('pageerror', e => { const k = name + ': ' + e.message; pageErrors.set(k, (pageErrors.get(k) || 0) + 1); });
   await p.goto(JF + '/web/#/home');
@@ -778,6 +785,52 @@ async function throttle(p, bytesPerSec) {
       return o && /Japanese/.test(o.textContent) && /for the whole show/.test(d.innerText) && d.querySelector('[data-lc="download"]') ? o.textContent : null; }), 20000);
     ck('10 an episode\'s dialog then plans its download in the show\'s sound (Japanese), "for the whole show"', !!ep10, ep10);
     await closeManager(B);
+
+    // ---- 11. downloading ahead while streaming ----
+    await B.evaluate(() => { const x = window.__WP_LC_TEST__.st.idx; x.done = {};   // (8/9 deleted them by hand: not fetched by themselves)
+      localStorage.setItem('wp_lc_stream_share', 'on'); localStorage.setItem('wp_lc_share_calm_ms', '3000');
+      localStorage.setItem('wp_lc_share_start_s', '20'); localStorage.setItem('wp_lc_share_stop_s', '10'); });
+    await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
+    await waitFor('B back in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    B.media.length = 0; B.tel.length = 0; B.fileQs.length = 0;
+    await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [e4.Id, e5.Id]);
+    const sh = () => B.evaluate(id => { const T = window.__WP_LC_TEST__, j = T.st.job;
+      return { job: j && j.itemId === id ? { share: !!j.share, state: j.state, bytes: j.shareBytes || 0 } : j ? { other: j.itemId } : null,
+               mode: T.share.mode, ahead: Math.round(T.share.ahead) }; }, e5.Id);
+    const s11 = await waitFor('E05 downloading alongside the stream (mid)', async () => { const x = await sh();
+      return x.job && x.job.share && x.job.state === 'downloading' && x.mode === 'mid' ? x : null; }, 60000, 300);
+    const pm11 = await playMethodOf(authA.token, devB);   // (a stream's src is a blob: too -- hls.js's MediaSource)
+    ck('11 B streams E04 (no copy) and, its bank deep enough, E05 downloads alongside it',
+      !!s11 && B.media.length > 0 && !!pm11 && pm11.item === e4.Name && pm11.pm !== 'DirectPlay', { s11, pm11, media: B.media.length });
+    // no abr-lite here: the floor, 0.5 Mbps = 62.5 kB/s. The first chunk lands before any pacing (it
+    // can be MBs over localhost: the stream's buffered bytes), so measure from 3 s in; unpaced, the
+    // whole 12 MB copy would be down by then
+    await sleep(3000);
+    const p11a = await sh(), t11a = Date.now();
+    await sleep(6000);
+    const p11 = await sh(), rate11 = p11.job && p11a.job ? (p11.job.bytes - p11a.job.bytes) / ((Date.now() - t11a) / 1000) : null;
+    ck('11 ...paced in the mid window: about the floor (no pipe estimate here), not full speed',
+      !!p11.job && p11.job.share && p11.job.state === 'downloading' && rate11 !== null && rate11 < 100e3, { p11a, p11, rate11 });
+    ck('11 ...and the party stays in sync while it runs', !!(await inSync(A, B)), await inSync(A, B));
+    const dur4 = e4.RunTimeTicks / 1e7, far = Math.max(0, dur4 - 25);
+    await A.evaluate(t => ApiClient.requestSyncPlaySeek({ PositionTicks: Math.round(t * 1e7) }), far);
+    const stop11 = await waitFor('the download stopped by the seek', () => lcState(B).then(st => !st.job ? true : null), 15000, 200);
+    const part5 = await copyOf(B, e5.Id);
+    // (paced, the spell before the seek may not fill one part: nothing committed, nothing to resume)
+    ck('11 a group seek out of B\'s bank stops it at once, unfinished', !!stop11 && !(part5 && part5.complete), { part5, far, dur4 });
+    const d5 = await waitFor('E05 complete', () => copyOf(B, e5.Id).then(r => r && r.complete ? r : null), 45000, 300);
+    ck('11 once the bank holds the rest of E04, E05 goes on (full speed) and is saved before E04 ends', !!d5, { d5, fileQs: B.fileQs });
+    if (CACHE && part5 && part5.bytes > 0) ck('11 ...resuming from where the seek stopped it (the server\'s copy, &from=)', B.fileQs.some(q => /[?&]from=[1-9]/.test(q)), B.fileQs);
+    const on4 = await playMethodOf(authA.token, devB);       // (still on E04: on to E05 now, as in 8)
+    if (on4 && on4.item === e4.Name) await A.evaluate(id => ApiClient.requestSyncPlayNextItem({ PlaylistItemId: id }), await playingItem());
+    const n11 = await waitFor('E05 from its copy', async () => { const m = await movie(B); const pm = await playMethodOf(authA.token, devB);
+      return m && /^blob:/.test(m.src) && pm && pm.item === e5.Name && pm.pm === 'DirectPlay' ? pm : null; }, 60000);
+    ck('11 the group moves on to E05: B plays it from the copy it got while streaming', !!n11, n11);
+    await sleep(1500);
+    const tel11 = B.tel.map(r => r.action + ':' + (r.action === 'start' ? r.mode : r.reason));
+    ck('11 each spell reported to /telemetry (copyshare): mid start, stopped by the seek, tail start, done',
+      tel11.join(',') === 'start:mid,stop:seek,start:tail,stop:done' && B.tel.every(r => r.item && r.syncplay === true), { tel11, rows: B.tel });
+    await B.evaluate(() => localStorage.setItem('wp_lc_stream_share', 'off'));
 
     // ---- the server's ntfy notices for all of the above ----
     await sleep(1000);

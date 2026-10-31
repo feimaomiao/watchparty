@@ -2,10 +2,11 @@
 'use strict';
 const a = require('./abr-lite.js');
 const tel = require('./stall-telemetry.js');   // carries its own bufferAhead copy
+const lc = require('./local-copy.js');        // and so does local-copy.js (downloads alongside a stream)
 // Each module is loaded standalone into the page, so bufferAhead is duplicated on purpose;
 // the copies must agree (same contract as the itemLabel / isDashboardRoute checks).
 [[[[0, 10], [12, 40]], 20], [[[0, 10]], 10.1], [[[5, 9]], 4.8], [[], 3]].forEach(([r, t]) =>
-  eq(`bufferAhead copies agree @${t}`, tel.bufferAhead(ranges(r), t), a.bufferAhead(ranges(r), t)));
+  eq(`bufferAhead copies agree @${t}`, [tel.bufferAhead(ranges(r), t), lc.bufferAhead(ranges(r), t)], [a.bufferAhead(ranges(r), t), a.bufferAhead(ranges(r), t)]));
 let failures = 0;
 // movieVideo copies (overlay / telemetry / abr-lite) must agree and skip our panel's videos
 {
@@ -81,6 +82,13 @@ eq('at cap -> nothing', a.decide({ ...upBase, currentBps: 120e6 }), null);
 eq('inBuffered: inside', a.inBuffered(ranges([[0, 30]]), 10), true);
 eq('inBuffered: outside', a.inBuffered(ranges([[0, 30]]), 31), false);
 eq('bufferAhead: 20 s', a.bufferAhead(ranges([[0, 30]]), 10), 20);
+// cleanBps: fragments loaded while a party copy shared the connection say nothing about the pipe
+{
+  const smp = [{ t: 5, bps: 9e6 }, { t: 10, bps: 1e6, shared: true }, { t: 20, bps: 4e6 }, { t: 30, bps: 0.5e6, shared: true }];
+  eq('cleanBps: the clean samples since t0, shared ones left out', a.cleanBps(smp, 8), [4e6]);
+  eq('cleanBps: all of them clean from 0', a.cleanBps(smp, 0), [9e6, 4e6]);
+  eq('cleanBps: none clean: empty (median -> null: no pipe, no tp-based decision)', a.median(a.cleanBps(smp, 25)), null);
+}
 
 // a switch restarts the stream: never while paused in a SyncPlay group (group wedges in Waiting)
 eq('mayRestart: solo paused', a.mayRestart(false, true), true);

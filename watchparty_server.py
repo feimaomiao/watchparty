@@ -262,7 +262,8 @@ def reply_wire(room, mid):
 # ctrl-stripped and truncated; every number is clamped. The client is untrusted by
 # construction (the endpoint is as soft-access as the chat WS).
 _TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-generated, never accepted here
-              "syncplay"}   # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
+              "syncplay",    # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
+              "copyshare"}   # local-copy.js: a party copy downloading alongside a stream started/stopped
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
@@ -273,14 +274,19 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "action": 12, "reason": 16,
             # startup trace (stall-telemetry.js): what started the clock, and the requests seen
             # during it as "name@startMs+durMs;..." (paths are id-stripped, never carry a query)
-            "trigger": 16, "res": 2000}
+            "trigger": 16, "res": 2000,
+            # copyshare: which window the download used ("tail": the stream holds the rest of the
+            # item; "mid": paced, under a deep bank)
+            "mode": 8}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
             "droppedFrames", "totalFrames",
             "probeMs",   # client-measured HTTP round trip to this server (min of last 3)
             # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
-            "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags"}
+            "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags",
+            # copyshare: the pace (0: unpaced) and what the spell brought down
+            "rateKbps", "mb"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
@@ -1916,6 +1922,10 @@ async def telemetry_post(request):
         log.info("telemetry abr user=%s item=%s action=%s reason=%s %s->%s kbps pipe=%s ahead=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("fromKbps"), rec.get("toKbps"), rec.get("pipeKbps"), rec.get("ahead"))
+    if rec["type"] == "copyshare":
+        log.info("telemetry copyshare user=%s item=%s action=%s reason=%s mode=%s ahead=%s rate=%skbps mb=%s",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
+                 rec.get("mode"), rec.get("ahead"), rec.get("rateKbps"), rec.get("mb"))
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

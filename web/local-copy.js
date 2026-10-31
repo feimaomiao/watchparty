@@ -31,7 +31,8 @@
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
  * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
  * (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
- * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed), what goes once watched
+ * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed; alongside a stream that
+ * can spare it, wp_lc_stream_share), what goes once watched
  * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
  * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
  * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
@@ -560,7 +561,55 @@
     return !!(item && item.Type === 'Episode' && item.SeriesId) && !(prev && prev.off);
   }
 
-  var helpers = { downloadProfile: downloadProfile, streamFollows: streamFollows, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
+  // -- downloading ahead while streaming (wp_lc_stream_share, off by default) --
+  // When the stream can spare the connection, judged by the stream's own bank rather than a speed
+  // test: bob's measured pipe swung 1.2-10 Mbps within minutes (2026-10-29) while the stream
+  // needed 0.7-1.5. Two windows:
+  //  tail: the stream holds the rest of the item, so hls.js loads nothing more: full speed. With
+  //        the deep-buffer patch's 600 s bank, the last ~10 min of each episode (2026-10-29: every
+  //        long quiet stretch in bob's samples was this -- pos + ahead = the runtime).
+  //  mid:  a bank too deep for abr-lite to act on (its step-downs all need under 150 s ahead):
+  //        starts at startS, stops under stopS, or once the bank keeps falling (mid-item hls.js
+  //        tops it up to ~600 s, so a steady fall means the stream isn't keeping up); paced.
+  // s: {ahead, toEnd (s of the item past the bank), calmMs (since the stream last started, stalled
+  // or seeked out of its bank), fall (s the bank lost over the last minute), sharing} -> {go, mode, why}
+  function shareGate(s, p) {
+    if (!(s.calmMs >= p.calmMs)) return { go: false, why: 'settling' };
+    if (s.toEnd <= p.tailS) return { go: true, mode: 'tail' };
+    if (!(s.ahead >= (s.sharing ? p.stopS : p.startS))) return { go: false, why: s.sharing ? 'low' : 'thin' };
+    if (s.fall > p.fallS) return { go: false, why: 'falling' };
+    return { go: true, mode: 'mid' };
+  }
+  // the mid window's pace, bits/s: a share of the pipe less what the stream itself takes; the floor
+  // while either is unknown (no abr-lite -- an unpatched jellyfin-web -- or no estimate yet)
+  function sharePace(pipeBps, contentBps, p) {
+    if (!(pipeBps > 0) || !(contentBps > 0)) return p.floorBps;
+    return Math.max(p.floorBps, Math.min(p.maxBps, pipeBps * p.frac - contentBps));
+  }
+  // What the two windows can bring down before each of the next episodes is needed, bytes: the
+  // rest of this item (leftS), then each episode before it (runs: their runtimes, s). Per item: its
+  // tail (the last capS s -- the deepest bank seen -- at tailBps) and, if a bank that deep reaches
+  // the mid window's start, what's left of the item less the calm, at midBps. Counting the whole
+  // time left at the pipe instead had the download chase the next episode and never finish one
+  // (bob's numbers: ~355 MB arrives in a 24-min episode, a copy is 430-740 MB).
+  // -> budgets[k], for runs[k] (null: tailBps unknown -- try it)
+  function shareBudget(leftS, runs, o) {
+    if (!(o.tailBps > 0)) return runs.map(function () { return null; });
+    var item = function (t) {
+      var tail = Math.min(t, o.capS), mid = o.capS >= o.startS ? Math.max(0, t - o.capS - o.calmS) : 0;
+      return (tail * o.tailBps + mid * (o.midBps || 0)) / 8;
+    };
+    var got = item(leftS);
+    return runs.map(function (t) { var b = got; got += item(t); return b; });
+  }
+  // Identical copy in abr-lite.js and stall-telemetry.js (test-abr-logic.js checks they agree).
+  function bufferAhead(buffered, t) {
+    try { for (var i = 0; i < buffered.length; i++) { if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) return Math.max(0, buffered.end(i) - t); } } catch (e) {}
+    return 0;
+  }
+
+  var helpers = { downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
+                  shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
                   liveLeadFor: liveLeadFor, canResume: canResume, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
@@ -603,6 +652,8 @@
   function idleOn() { return pref('wp_lc_idle', 'on') !== 'off'; }
   // series streamed in a party are followed too (wp_lc_follow_streamed, on by default; followStreamed)
   function followStreamedOn() { return pref('wp_lc_follow_streamed', 'on') !== 'off'; }
+  // also while streaming, when the stream can spare it (wp_lc_stream_share, off by default; shareTick)
+  function shareOn() { return pref('wp_lc_stream_share', 'off') === 'on'; }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
   function movieMs() {
     var t = +pref('wp_lc_movie_ms', 0); if (t > 0) return t;
@@ -870,6 +921,7 @@
     if (msg.idx && msg.idx === storeKind()) refreshIndex();
     if (msg.streaming) {                              // another tab streams: give it the bandwidth too
       idle.streamAt = Date.now();
+      if (shareJob()) share.why = 'other-tab';
       if (st.job && st.job.auto && st.job.state !== 'verifying') { stop(); toast('Stopped downloading ahead: another tab is streaming.'); }
     }
   }
@@ -1132,20 +1184,38 @@
     return on;
   }
   function paceRate() { return Math.max(CALL_PACE_FLOOR, Math.min(CALL_PACE_MAX, peakBps ? peakBps * CALL_PACE_SHARE : CALL_PACE_MAX)); }
+  // bytes/s an automatic download is held to (0: not paced): the call's limit, and alongside a stream
+  // the mid window's (sharePace; the tail window is the stream's idle time: full speed)
+  function paceLimit(job) {
+    var call = job.auto && callOn() ? paceRate() : 0;
+    var mid = job.share && share.mode === 'mid' ? share.rateBps / 8 : 0;
+    return call && mid ? Math.min(call, mid) : call || mid;
+  }
   function pace(job, n) {
-    if (!job.auto || !callOn()) {
+    if (job.share) job.shareBytes = (job.shareBytes || 0) + n;
+    var lim = paceLimit(job);
+    if (!lim) {
       if (job.pace) { job.pace = null; job.samples = []; }
       else if (job.speed > peakBps) peakBps = job.speed;
       return resolved();
     }
     var now = Date.now(), p = job.pace;
-    if (!p) {
-      p = job.pace = { at: now, bytes: 0, rate: paceRate() };
-      toast('Downloading ahead more slowly while you\'re in the call.');
+    if (!p || p.rate !== lim) {                        // (a new limit: the budget starts over)
+      if (!job.callToast && job.auto && callOn()) { job.callToast = true; toast('Downloading ahead more slowly while you\'re in the call.'); }
+      p = job.pace = { at: now, bytes: 0, rate: lim };
     }
     p.bytes += n;
-    var wait = p.at + p.bytes / p.rate * 1000 - now;
-    return wait > 20 ? new Promise(function (r) { setTimeout(r, Math.min(wait, 5000)); }) : resolved();
+    return paceWait(job);
+  }
+  // Waits out the budget, in steps of at most 5 s so a stop or a new limit (the tail window, a call
+  // ending) takes effect within one. One step per chunk used to be all: a chunk can be MBs on a fast
+  // link, so a 62.5 kB/s pace ran at ~420 kB/s (2026-10-30, localcopy.js step 11).
+  function paceWait(job) {
+    var p = job.pace;
+    if (!p || job.ctrl.signal.aborted || paceLimit(job) !== p.rate) return resolved();   // (a new limit: pace() starts over)
+    var wait = p.at + p.bytes / p.rate * 1000 - Date.now();
+    if (wait <= 20) return resolved();
+    return new Promise(function (r) { setTimeout(r, Math.min(wait, 5000)); }).then(function () { return paceWait(job); });
   }
   function pump(reader, sink, job) {
     return reader.read().then(function (r) {
@@ -1336,7 +1406,7 @@
   }
   // The first of eps that isn't saved, deleted here, or tried out, downloaded automatically while
   // still() holds. -> 'none' (nothing to do, or stopped), 'more' (one saved: look again), 'later'.
-  function autoFetch(eps, still) {
+  function autoFetch(eps, still, shared) {
     var ep = null, id;
     for (var i = 0; i < eps.length && !ep; i++) {
       id = String(eps[i].Id).toLowerCase();
@@ -1349,8 +1419,10 @@
     return withLockIfFree('wp-lc-auto', function () {
       if (!still() || st.job) return 'later';
       next.tries[id] = (next.tries[id] || 0) + 1;
-      toast('Downloading ahead: ' + itemName(ep));
-      return download(id, true).then(function (code) {
+      toast(shared ? 'Downloading ahead alongside the stream: ' + itemName(ep) : 'Downloading ahead: ' + itemName(ep));
+      var dl = download(id, true);
+      if (shared && st.job && st.job.itemId === id) st.job.share = true;   // (download sets st.job at once)
+      return dl.then(function (code) {
         if (!code) return 'more';
         if (code === 'stopped') return 'none';
         if (code === 'slot' || code === 'slotdown' || code === 'elsewhere') { next.tries[id]--; return 'later'; }
@@ -1449,8 +1521,9 @@
       if (!v || !v.tagName || !movieOn(v)) return;
       if (k === 'pause') { idle.pausedAt = Date.now(); return; }
       idle.pausedAt = 0;
-      // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going)
-      if (!isCopyUrl(v.currentSrc || v.src)) pauseAuto();
+      // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
+      // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
+      if (!isCopyUrl(v.currentSrc || v.src) && !shareJob()) pauseAuto();
     }, true);
   });
   function followed() {
@@ -1499,6 +1572,125 @@
       if (!got && !later) idle.quietUntil = Date.now() + IDLE_QUIET_X * idleAfter();   // all there: look again later
     }, function () { idle.busy = false; });
   }
+  // -- ahead while streaming (wp_lc_stream_share, off by default): the episodes after the one this
+  // tab streams, one at a time, while shareGate says the stream can spare the connection -- checked
+  // every SHARE_EVERY_MS; a stall, a seek out of the bank or a new stream stops it at once (the
+  // committed parts stay: it resumes from them through the server's copy cache). A spell is
+  // reported to /telemetry (copyshare) so a party shows whether it helped or hurt.
+  var SHARE = { calmMs: 60000, tailS: 3, startS: 400, stopS: 240, fallS: 45, fallWindowMs: 60000,
+                frac: 0.5, floorBps: 5e5, maxBps: 1e7 };
+  var SHARE_EVERY_MS = 2000, SHARE_RETRY_MS = 60000, SHARE_QUIET_MS = 10 * 60000, SHARE_TAG_MS = 10000;
+  var share = { calmAt: Date.now(), hist: [], busy: false, retryAt: 0, mode: null, why: null, spell: null, endedAt: 0,
+                rateBps: 0, pipe: null, content: null, ahead: 0, left: 0, peak: 0 };
+  function shareParams() {                             // (test-sized by localcopy.js)
+    var n = function (k, d) { var v = +pref(k, 0); return v > 0 ? v : d; };
+    return { calmMs: n('wp_lc_share_calm_ms', SHARE.calmMs), tailS: SHARE.tailS, startS: n('wp_lc_share_start_s', SHARE.startS),
+             stopS: n('wp_lc_share_stop_s', SHARE.stopS), fallS: SHARE.fallS, frac: SHARE.frac, floorBps: SHARE.floorBps, maxBps: SHARE.maxBps };
+  }
+  function shareJob() { return st.job && st.job.share ? st.job : null; }
+  window.__WP_LC_TEST__.share = share;
+  // abr-lite: a fragment loading now shares the connection with a download (or did moments ago)
+  window.__wpLcShare = function () { return !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS; };
+  function shareCalm() { share.calmAt = Date.now(); share.hist = []; }
+  function shareStop(why) {
+    var j = shareJob();
+    if (!j || j.state === 'verifying') return;
+    share.why = share.why || why;                      // (a seek's own stall doesn't rename it)
+    if (next.tries[j.itemId] > 0) next.tries[j.itemId]--;   // (not one of its NEXT_TRIES, as pauseAuto)
+    stop();
+  }
+  ['waiting', 'seeking'].forEach(function (k) {         // (media events don't bubble: capture)
+    document.addEventListener(k, function (e) {
+      var v = e.target;
+      if (!v || !v.tagName || !movieOn(v) || isCopyUrl(v.currentSrc || v.src)) return;
+      if (k === 'seeking' && bufferAhead(v.buffered, v.currentTime) > 0) return;   // inside the bank: nothing to load
+      shareCalm();
+      shareStop(k === 'waiting' ? 'stall' : 'seek');
+    }, true);
+  });
+  function itemDuration(v) {
+    if (isFinite(v.duration) && v.duration > 0) return v.duration;
+    var it = nowPlayed && st.items[nowPlayed];
+    return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
+  }
+  function shareReport(action, fields) {
+    var rec = { type: 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!window.__wpSyncGroup };
+    try { var a = api(); if (a && a._currentUser && a._currentUser.Name) rec.user = a._currentUser.Name; } catch (e) {}
+    for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
+    var body = JSON.stringify(rec);
+    try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return; } catch (e) {}
+    try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }); } catch (e2) {}
+  }
+  function kbps(bps) { return bps > 0 ? Math.round(bps / 1000) : null; }
+  function spellNote() {                               // a share job seen starting, or gone
+    var j = shareJob(), sp = share.spell;
+    if (sp && sp.job !== j) {
+      share.spell = null; share.endedAt = Date.now();
+      shareReport('stop', { reason: share.why || (sp.job.rec && sp.job.rec.complete ? 'done' : 'ended'), mode: sp.mode, item: sp.item,
+                            ahead: Math.round(share.ahead), mb: Math.round((sp.job.shareBytes || 0) / 1e5) / 10 });
+    }
+    if (j && !share.spell) {
+      share.spell = { job: j, mode: share.mode, item: st.items[j.itemId] ? itemName(st.items[j.itemId]) : '' };
+      shareReport('start', { mode: share.mode, item: share.spell.item, ahead: Math.round(share.ahead),
+                             rateKbps: share.mode === 'mid' ? kbps(share.rateBps) : 0, pipeKbps: kbps(share.pipe), contentKbps: kbps(share.content) });
+    }
+  }
+  // the episodes worth starting now: each one's remaining bytes (its runtime at the copy's bitrate,
+  // less what's saved) must fit what the windows bring before it plays (shareBudget); full speed is
+  // the fastest this tab has downloaded unpaced, else the pipe as abr-lite sees it
+  function shareCandidates(eps) {
+    var P = shareParams(), runs = [], need = [];
+    eps.forEach(function (ep) {
+      var ms = (ep.MediaSources || [])[0] || {}, run = (ep.RunTimeTicks || ms.RunTimeTicks || 0) / 1e7;
+      var bps = ms.Bitrate || 0, rec = st.idx && st.idx.copies[String(ep.Id).toLowerCase()];
+      if (quality() === 'small' && bps > SMALL_BPS) bps = SMALL_BPS;
+      runs.push(run); need.push(run * bps / 8 - (rec ? rec.bytes || 0 : 0));
+    });
+    var budget = shareBudget(share.left, runs, { capS: share.peak, startS: P.startS, calmS: P.calmMs / 1000,
+                                                 tailBps: peakBps * 8 || share.pipe, midBps: sharePace(share.pipe, share.content, P) });
+    return eps.filter(function (ep, k) { return budget[k] === null || need[k] <= budget[k]; });
+  }
+  function shareTick() {
+    var v = playerVideo(), now = Date.now(), j = shareJob();
+    var streamOn = !!(v && nowPlayed && !v.ended && !isCopyUrl(v.currentSrc || v.src));
+    if (!shareOn() || !st.enabled || !ahead() || !st.idx || !streamOn) {
+      share.mode = null; share.hist = [];
+      if (j) shareStop(shareOn() ? 'no-stream' : 'off');
+      spellNote();
+      return;
+    }
+    var P = shareParams(), a = bufferAhead(v.buffered, v.currentTime), dur = itemDuration(v);
+    share.hist.push([now, a]);
+    while (share.hist.length && now - share.hist[0][0] > SHARE.fallWindowMs) share.hist.shift();
+    var top = a;
+    share.hist.forEach(function (h) { if (h[1] > top) top = h[1]; });
+    if (a > share.peak) share.peak = a;              // the deepest bank this item: its tail's length
+    var g = shareGate({ ahead: a, toEnd: dur > 0 ? Math.max(0, dur - v.currentTime - a) : Infinity,
+                        calmMs: now - share.calmAt, fall: top - a, sharing: !!j }, P);
+    var abr = window.__wpAbr;
+    share.mode = g.go ? g.mode : null; share.ahead = a; share.left = dur > 0 ? Math.max(0, dur - v.currentTime) : 0;
+    share.pipe = abr ? abr.pipeBps() : null; share.content = abr ? abr.contentBps() : null;
+    share.rateBps = share.mode === 'mid' ? sharePace(share.pipe, share.content, P) : 0;
+    if (j && !g.go) shareStop(g.why);
+    spellNote();
+    if (j || !g.go || st.job || share.busy || now < share.retryAt) return;
+    var fromId = nowPlayed;
+    var still = function () { return shareOn() && share.mode !== null && nowPlayed === fromId && !!playerVideo(); };
+    share.busy = true; share.why = null;
+    getItem(fromId).then(function (item) {
+      return item.Type === 'Episode' && item.SeriesId && still() ? episodesFrom(item.SeriesId, fromId, ahead(), false) : [];
+    }).then(function (eps) {
+      return autoFetch(shareCandidates(eps), still, true);
+    }).then(function (r) {
+      share.busy = false;
+      // stopped by the bank running low: a minute on (no flapping); by a stall, a seek or a stream:
+      // the calm after it is the wait; nothing to fetch: later
+      var w = share.why;
+      share.retryAt = Date.now() + (w === 'low' || w === 'falling' ? SHARE_RETRY_MS : w ? 0 : r === 'more' ? 0 : r === 'none' ? SHARE_QUIET_MS : SHARE_RETRY_MS);
+      spellNote();
+    }, function () { share.busy = false; share.retryAt = Date.now() + SHARE_RETRY_MS; });
+  }
+
   // -- watched copies: an episode played from its copy past the watched line is deleted once no
   // player has shown it for GRACE_MS (wp_lc_clean=off: not marked, kept); a movie is marked too,
   // and deleted after movieMs() (kept by default). Coming back to it within that plays the copy and
@@ -1742,6 +1934,8 @@
     if (body) { try { if (JSON.parse(body).IsPlayback === false) return; } catch (e) {} }
     liveDisarm();
     idle.streamAt = Date.now(); tell({ streaming: 1 });
+    shareCalm(); share.retryAt = 0; share.peak = 0;   // (a new item: its own spells, after the calm)
+    if (shareJob()) share.why = 'stream';
     pauseAuto();
   }
   // An automatic download gives the bandwidth back to a stream: stopped, its committed parts kept to
@@ -1948,6 +2142,7 @@
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-ahead') { setPref('wp_lc_ahead', t.value); idle.quietUntil = 0; emit(); }
     else if (t.name === 'wp-lc-idle') { setPref('wp_lc_idle', t.checked ? 'on' : 'off'); idle.quietUntil = 0; emit(); }
+    else if (t.name === 'wp-lc-stream-share') { setPref('wp_lc_stream_share', t.checked ? 'on' : 'off'); share.retryAt = 0; emit(); }
     else if (t.name === 'wp-lc-follow-streamed') { setPref('wp_lc_follow_streamed', t.checked ? 'on' : 'off'); emit(); }
     else if (t.name === 'wp-lc-movies') { setPref('wp_lc_movie_days', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
@@ -2024,11 +2219,13 @@
     nx.appendChild(el('span', null, 'Keep'));
     pick(nx, 'wp-lc-ahead', String(ahead()), [['0', 'no episodes'], ['1', '1 episode'], ['2', '2 episodes'], ['3', '3 episodes'], ['5', '5 episodes']]);
     nx.appendChild(el('span', null, 'ahead downloaded'));
-    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped), and slows down while you\'re in a call.'));
+    box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped; see below), and slows down while you\'re in a call.'));
     check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
       'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' + Math.round(LONG_PAUSE_MS / 60000) + ' minutes. One tab at a time.', !ahead());
     check(box, 'wp-lc-follow-streamed', followStreamedOn(), 'Also for series I stream in a watch party',
       'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.', !ahead() || !idleOn());
+    check(box, 'wp-lc-stream-share', shareOn(), 'Also while I stream, when the stream can spare it',
+      'Downloads the episodes after the one you\'re streaming: at full speed once the stream has the rest of the episode, and slowly while it has over ' + Math.round(SHARE.startS / 60) + ' minutes buffered. It stops the moment the stream runs low, stalls or jumps.', !ahead());
 
     box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
     radio(box, 'wp-lc-clean', 'on', cleanOn(), 'Delete an episode\'s copy once I\'ve watched it',
@@ -2291,6 +2488,7 @@
       setInterval(renderButton, 800);              // jellyfin-web renders the details page late
       setInterval(watchTick, WATCH_TICK_MS);
       setInterval(idleTick, Math.min(IDLE_EVERY_MS, idleAfter()));
+      setInterval(shareTick, SHARE_EVERY_MS);
       try { chan = new BroadcastChannel('wp-local-copy'); chan.onmessage = function (e) { heard(e.data); }; } catch (e) {}
     });
   }

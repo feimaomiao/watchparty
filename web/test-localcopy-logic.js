@@ -312,6 +312,38 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
      [h.streamFollows({ Type: 'Movie' }), h.streamFollows({ Type: 'Episode' }), h.streamFollows(null)], [false, false, false]);
 }
 
+// ---- downloading alongside a stream: shareGate / sharePace / shareBudget ----
+{
+  const P = { calmMs: 60000, tailS: 3, startS: 400, stopS: 240, fallS: 45, frac: 0.5, floorBps: 5e5, maxBps: 1e7 };
+  const s = (o) => Object.assign({ ahead: 600, toEnd: 900, calmMs: 1e6, fall: 0, sharing: false }, o);
+  eq('shareGate: settling after a start, stall or seek: no, whatever the bank', h.shareGate(s({ calmMs: 59000, toEnd: 0 }), P), { go: false, why: 'settling' });
+  eq('shareGate: the rest of the item is in the bank: tail (full speed), even under the floor', h.shareGate(s({ ahead: 100, toEnd: 2 }), P), { go: true, mode: 'tail' });
+  eq('shareGate: a deep bank mid-item: mid', h.shareGate(s({}), P), { go: true, mode: 'mid' });
+  eq('shareGate: under startS: not started', h.shareGate(s({ ahead: 399 }), P), { go: false, why: 'thin' });
+  eq('shareGate: started, between stopS and startS: keeps going', h.shareGate(s({ ahead: 300, sharing: true }), P), { go: true, mode: 'mid' });
+  eq('shareGate: started, under stopS: stops', h.shareGate(s({ ahead: 239, sharing: true }), P), { go: false, why: 'low' });
+  eq('shareGate: stopS sits above abr-lite\'s aheadMax (150 s): it never steps down because of a share', P.stopS > require('./abr-lite.js').P.aheadMax, true);
+  eq('shareGate: the bank keeps falling: stops', h.shareGate(s({ fall: 46, sharing: true }), P), { go: false, why: 'falling' });
+  eq('shareGate: unknown duration (Infinity to the end), no bank: no', h.shareGate(s({ ahead: 0, toEnd: Infinity }), P), { go: false, why: 'thin' });
+  eq('sharePace: half the pipe less the stream', h.sharePace(3e6, 0.72e6, P), 0.78e6);
+  eq('sharePace: a thin pipe: the floor', h.sharePace(1.2e6, 1e6, P), 5e5);
+  eq('sharePace: a fat pipe: the cap', h.sharePace(100e6, 1e6, P), 1e7);
+  eq('sharePace: unknown pipe or content rate: the floor', [h.sharePace(null, 1e6, P), h.sharePace(3e6, null, P)], [5e5, 5e5]);
+  // bob's numbers: 24-min episodes (1452 s), a 600 s bank, a 500 MB copy; mid starts with ~1300 s left
+  const o = (tail, mid) => ({ capS: 600, startS: 400, calmS: 60, tailBps: tail, midBps: mid });
+  const mb = x => x === null ? null : Math.round(x / 1e6);
+  // at 3 Mbps (mid at the 0.5 Mbps floor): this item's tail 225 MB + mid 40 MB = 265 MB before E(n+1);
+  // + 225 + 50 = 540 MB before E(n+2): E(n+1) won't make it, E(n+2) will
+  eq('shareBudget: 3 Mbps: ~265 MB before the next episode, ~540 MB before the one after',
+     h.shareBudget(1300, [1452, 1452], o(3e6, 5e5)).map(mb), [265, 540]);
+  // at 20 Mbps (mid paced to 10 Mbps less the stream: 9 Mbps): plenty before the next one
+  eq('shareBudget: 20 Mbps: the next episode fits', h.shareBudget(1300, [1452], o(20e6, 9e6)).map(mb), [2220]);
+  eq('shareBudget: a bank that never reaches the mid start (30 s, unpatched): the tail only',
+     h.shareBudget(1300, [1452], { capS: 30, startS: 400, calmS: 60, tailBps: 3e6, midBps: 5e5 }).map(mb), [11]);
+  eq('shareBudget: under the tail already (100 s left): just that', h.shareBudget(100, [1452], o(3e6, 5e5)).map(mb), [38]);
+  eq('shareBudget: no speed known yet: try them all', h.shareBudget(1300, [1452, 1452], o(0, 5e5)), [null, null]);
+}
+
 // ---- mergeIndex: two tabs, one index file ----
 {
   const J = JSON.stringify, rec = (id, extra) => Object.assign({ itemId: id, bytes: 1 }, extra);
