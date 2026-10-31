@@ -151,6 +151,31 @@ def test_a_player_that_gives_up_stops_holding_the_start_and_can_come_back():
     asyncio.run(scenario())
 
 
+def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
+    path = scratch_path("history.json")
+    S1, E1, E2 = "1" * 32, "e" * 32, "f" * 32
+    async def scenario():
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(b, type="tl-shows", op="add", series=S1, next=E1)   # before anything plays
+            t = await _recv_type(a, "timeline")
+            assert t["shows"] == [{"series": S1, "next": E1, "by": "bob"}] and t["phase"] == "idle" and t["rev"] == 0
+            await _recv_type(b, "timeline")                                  # the sender hears it too
+            await _send(a, type="tl-shows", op="next", series=S1, next=E2)
+            assert (await _recv_type(b, "timeline"))["shows"][0]["next"] == E2
+            await _send(a, type="tl-shows", op="remove", series="9" * 32)    # a no-op: nobody hears of it
+            with pytest.raises(asyncio.TimeoutError):
+                await _recv_type(b, "timeline", timeout=0.4)
+        await runner.cleanup()
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as c:
+            assert (await _join(c, "carol"))["timeline"]["shows"] == [{"series": S1, "next": E2, "by": "bob"}]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_a_stale_seek_gets_the_rooms_real_state_back():
     async def scenario():
         runner, url, _ = await _start()

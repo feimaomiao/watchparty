@@ -725,7 +725,9 @@
     }
     return null;
   }
-  window.__wpNowItem = function () {
+  // In a party room (room.js), the room says what's playing (and sets __wpNowItem itself)
+  function inRoom() { return !!(window.__wpRoom && window.__wpRoom.group); }
+  if (!inRoom()) window.__wpNowItem = function () {
     return nowPlayed && st.items[nowPlayed] && st.items[nowPlayed].Id && playerVideo() ? st.items[nowPlayed] : null;
   };
 
@@ -2460,6 +2462,37 @@
     fitButton(row, b);
   }
 
+  // -- in a party room (room.js; spec 2026-10-30 §12): the room's Up next list downloads ahead --
+  // The first ahead() items of the list that aren't saved here, one at a time, whenever this page
+  // isn't streaming (paused, nothing on, or playing a copy) for ROOM_QUIET_MS. A stream starting
+  // pauses it (the capture listener above: pauseAuto); it resumes from its last part.
+  var ROOM_EVERY_MS = 5000, ROOM_QUIET_MS = 15000;
+  var room = { list: [], quietAt: 0, busy: false };
+  function roomStreaming() { var v = playerVideo(); return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src)); }
+  function roomTick() {
+    if (roomStreaming()) { room.quietAt = Date.now(); return; }
+    if (!st.enabled || !st.idx || st.job || room.busy || !ahead() || !token()) return;
+    if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', 0) || ROOM_QUIET_MS)) return;
+    var eps = room.list.slice(0, ahead());
+    if (!eps.length) return;
+    var still = function () { return ahead() > 0 && !roomStreaming(); };
+    room.busy = true;
+    var more = function () { return autoFetch(eps, still).then(function (r) { return r === 'more' && still() ? more() : r; }); };
+    more().then(function () { room.busy = false; }, function () { room.busy = false; });
+  }
+  // this browser's copy of an item: {state: done|partial|stale|downloading|none, pct}
+  function copyStatus(itemId) {
+    var id = String(itemId || '').toLowerCase(), job = st.job && st.job.itemId === id ? st.job : null;
+    if (job) {
+      var target = job.rec ? (job.rec.expected || job.rec.estimate) : 0;
+      return { state: 'downloading', pct: target ? Math.min(99, Math.floor((job.sink ? job.sink.bytes() : 0) / target * 100)) : null };
+    }
+    var rec = st.idx && st.idx.copies[id], state = recState(rec);
+    if (state !== 'partial') return { state: state, pct: state === 'done' ? 100 : null };
+    var have = (rec.parts || []).reduce(function (a, b) { return a + b; }, 0), want = rec.expected || rec.estimate || 0;
+    return { state: 'partial', pct: want ? Math.min(99, Math.floor(have / want * 100)) : null };
+  }
+
   // for the dock's settings panel (chat-overlay.js)
   window.__wpLocalCopy = {
     enabled: function () { return !!st.enabled; },
@@ -2472,7 +2505,22 @@
       return n ? n + ' downloaded cop' + (n === 1 ? 'y' : 'ies') + (playCopies() ? '.' : ' (not used: streaming anyway).') : 'Download a movie ahead to play your own copy.';
     },
     onChange: function (f) { listeners.push(f); },
-    isCopyUrl: isCopyUrl                           // stall-telemetry.js: a copy, not hls.js's MediaSource
+    isCopyUrl: isCopyUrl,                          // stall-telemetry.js: a copy, not hls.js's MediaSource
+    // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
+    // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
+    setRoomList: function (items) { room.list = Array.isArray(items) ? items.filter(function (x) { return x && x.Id; }) : []; },
+    status: copyStatus,
+    copyUrlFor: function (itemId) {
+      var id = String(itemId || '').toLowerCase();
+      return ready.then(function () {
+        var rec = st.idx && st.idx.copies[id];
+        if (!st.enabled || !playCopies() || recState(rec) !== 'done') return null;
+        return copyUrl(rec).then(function (url) {
+          st.playing = id; st.playingAt = Date.now();     // watchTick: watched -> cleaned up, as in jellyfin-web
+          return url;
+        }, function () { markStale(rec); return null; });
+      });
+    }
   };
 
   function start() {
@@ -2484,11 +2532,15 @@
       ensureStyles();
       if (storeKind() === 'folder') folderHandle().then(function (h) { if (h) st.folderName = h.name; }, function () {});
       loadIndex(false).then(readyResolve, readyResolve);
-      window.addEventListener('hashchange', renderButton);
-      setInterval(renderButton, 800);              // jellyfin-web renders the details page late
       setInterval(watchTick, WATCH_TICK_MS);
-      setInterval(idleTick, Math.min(IDLE_EVERY_MS, idleAfter()));
-      setInterval(shareTick, SHARE_EVERY_MS);
+      if (inRoom()) {
+        setInterval(roomTick, ROOM_EVERY_MS);      // the room's Up next list, not followed series
+      } else {
+        window.addEventListener('hashchange', renderButton);
+        setInterval(renderButton, 800);            // jellyfin-web renders the details page late
+        setInterval(idleTick, Math.min(IDLE_EVERY_MS, idleAfter()));
+        setInterval(shareTick, SHARE_EVERY_MS);
+      }
       try { chan = new BroadcastChannel('wp-local-copy'); chan.onmessage = function (e) { heard(e.data); }; } catch (e) {}
     });
   }

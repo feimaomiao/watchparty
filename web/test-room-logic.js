@@ -99,5 +99,15 @@ eq('note: nothing for resume / nothing loaded', [n({ why: 'resume' }).text, r.ti
 eq('title', [r.itemTitle({ Type: 'Episode', SeriesName: 'Show A', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Pilot' }), r.itemTitle({ Type: 'Movie', Name: 'Airplane!' }), r.itemTitle(null)],
    ['Show A — S2E1 Pilot', 'Airplane!', '']);
 
+// ---- the room's shows: what downloads ----
+const ep = (id, s, e) => ({ Id: id, ParentIndexNumber: s, IndexNumber: e, Name: 'N' + id });
+eq('plan: every show\'s next episode first, then the seconds', r.downloadPlan([[ep('a1', 1, 1), ep('a2', 1, 2)], [ep('b1', 2, 4), ep('b2', 2, 5)], []], 2).map((x) => x.Id),
+   ['a1', 'b1', 'a2', 'b2']);
+eq('plan: n per show, no repeats', r.downloadPlan([[ep('a1'), ep('a2'), ep('a3')], [ep('a1')]], 1).map((x) => x.Id), ['a1']);
+eq('plan: none', r.downloadPlan([], 3), []);
+eq('episode label', [r.epLabel(ep('x', 2, 4)), r.epLabel(null)], ['S2E4 Nx', '']);
+eq('badges', [{ state: 'done' }, { state: 'downloading', pct: 40 }, { state: 'downloading', pct: null }, { state: 'partial', pct: 12 }, { state: 'stale' }, { state: 'none' }, null].map(r.copyBadge),
+   ['✓', '40%↓', '↓', '12%', '!', '·', '']);
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

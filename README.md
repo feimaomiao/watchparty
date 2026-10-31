@@ -265,13 +265,22 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +) is the room's,
   for everyone. Sound, subtitle track and quality are each viewer's own (remembered per show).
-- An empty room keeps its place and chat for **Party room kept after everyone leaves** (`/admin`,
+- An empty room keeps its place, chat and shows for **Party room kept after everyone leaves** (`/admin`,
   default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
   Continue Watching and Played stay right.
 - **Chat, calls and stickers** are the overlay's own, in the room (it loads there in "room mode"). The
   chat also gets a line for each thing someone does ("⏸ Bob paused at 12:34", "🎬 Next up: …").
   Pure call's pause goes through the room, so it pauses everyone.
-- Not yet: party copies and adaptive quality in the room (stage 2 of the design).
+- **The room's shows** (**Shows** in the room's header): a list of shows everyone in the room downloads
+  ahead. **+ Show** on a show in the search adds it from your Jellyfin Next Up (on an episode: starting
+  there); after that the room moves each show on as you watch it together, and ◀ ▶ / ↺ (your Next Up) set
+  it by hand. Each browser downloads the next *Episodes ahead* (default 2) of every show, one round at a
+  time so each show's next episode comes first, whenever it isn't streaming (paused, nothing on, or
+  playing a copy). ✓ / % per episode is this browser's copy. **▶** plays a show's next episode for the
+  room, and anyone with the whole copy plays it from disk ("· your copy"). These are party copies
+  (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
+  watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.
+- Not yet: adaptive quality in the room.
 
 ## Party copies (download ahead, play your own copy)
 

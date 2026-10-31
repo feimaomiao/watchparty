@@ -14,6 +14,16 @@
     <span id="wp-title">Watch party</span>
     <span class="wp-sp"></span>
     <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
+    <div id="wp-upwrap"><button id="wp-showsbtn" type="button" title="The room's shows: each browser downloads their next episodes ahead">Shows</button>
+      <div id="wp-shows" hidden>
+        <div id="wp-showlist"></div>
+        <div id="wp-upfoot">
+          <label title="How many episodes of each show this browser downloads ahead (party copies), while it isn't streaming">Episodes ahead
+            <select id="wp-ahead"></select></label>
+          <button id="wp-copies" type="button" title="This browser's party copies">Copies…</button>
+        </div>
+      </div>
+    </div>
     <button id="wp-copy" type="button" title="Copy this room's link">Copy link</button>
     <button id="wp-signout" type="button" title="Forget this browser's Jellyfin sign-in">Sign out</button>
   </header>

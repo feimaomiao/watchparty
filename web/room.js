@@ -189,7 +189,32 @@
     return it.Type === 'Episode' ? (it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name) : it.Name;
   }
 
-  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
+  // The room's shows -> what this browser downloads: each show's next n episodes (lists, in the room's
+  // order, each starting at the show's next episode), one round per position, so every show's next
+  // episode comes before any show's second.
+  function downloadPlan(lists, n) {
+    var out = [], seen = {};
+    for (var k = 0; k < n; k++) {
+      for (var i = 0; i < lists.length; i++) {
+        var e = lists[i] && lists[i][k];
+        if (e && e.Id && !seen[e.Id]) { seen[e.Id] = 1; out.push(e); }
+      }
+    }
+    return out;
+  }
+  function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
+  // a copy's state (local-copy.js status) as a badge
+  function copyBadge(st) {
+    if (!st) return '';
+    if (st.state === 'done') return '✓';
+    if (st.state === 'downloading') return (st.pct != null ? st.pct + '%' : '') + '↓';
+    if (st.state === 'partial') return st.pct != null ? st.pct + '%' : '…';
+    if (st.state === 'stale') return '!';
+    return '·';
+  }
+
+  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle,
+                  downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
@@ -209,6 +234,7 @@
   var sentReadyRev = -1, sentEndedRev = -1, waitOn = false, waitTimer = null, playTimer = null, seeking = false;
   var bitrate = null;              // measured once per page (or the quality picker's choice)
   var noteKey = null, noteWaiting = null;   // the last chat line's key; a load waiting for its title
+  var showInfo = {}, showEps = {}, showsSig = '';  // series id -> item; -> {next, n, eps (from next), at}
 
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -358,6 +384,9 @@
     if (tl) delete TL.type;
     narrate(tl, quiet);
     renderStatus();
+    var sig = JSON.stringify(roomShows());
+    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
+    if (tl && tl.why === 'ended' && P && P.info && P.info.SeriesId) advanceShow(P.info.SeriesId, P.item, 1);
     if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Search above, or open a room link with ?item=.'); return; }
     if (!P || P.item !== tl.item) {
       if (failed) { failed = false; msg(''); send({ type: 'tl-player', on: true }); }
@@ -503,6 +532,122 @@
     }).catch(function (e) { msg('Couldn\'t open that item (' + (e.message || e) + ').'); });
   }
 
+  // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
+  function roomShows() { return (TL && TL.shows) || []; }
+  function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
+  function aheadN() { var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2; }   // local-copy.js ahead()
+  function myNextUp(series) {
+    return jf('/Shows/NextUp?userId=' + A.user + '&seriesId=' + series + '&limit=1').then(function (r) {
+      var up = (r.Items || [])[0];
+      return up ? up.Id : jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&limit=1&fields=').then(function (e) { return ((e.Items || [])[0] || {}).Id || null; });
+    });
+  }
+  function addShow(series, next) {
+    if (showOf(series)) { toggleShows(true); return; }
+    (next ? Promise.resolve(next) : myNextUp(series)).then(function (n) {
+      send({ type: 'tl-shows', op: 'add', series: series, next: n || null });
+      toggleShows(true);
+    }, function () { msg('Couldn\'t look that show up.'); });
+  }
+  function setNext(series, next) { if (next) send({ type: 'tl-shows', op: 'next', series: series, next: next }); }
+  // the room moved on in a listed show: its start is the episode on now (or `by` after it)
+  function advanceShow(series, epId, by) {
+    var sh = showOf(series);
+    if (!sh) return;
+    if (!by) { if (sh.next !== epId) setNext(series, epId); return; }
+    jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&startItemId=' + epId + '&limit=2&fields=').then(function (r) {
+      var e = (r.Items || [])[by];
+      if (e && sh.next !== e.Id) setNext(series, e.Id);
+    }, function () {});
+  }
+  // one episode back or on from the show's start (the series' episodes in order)
+  function stepNext(series, d) {
+    var sh = showOf(series);
+    if (!sh || !sh.next) return;
+    jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&fields=').then(function (r) {
+      var eps = r.Items || [], i = -1;
+      for (var k = 0; k < eps.length; k++) if (eps[k].Id === sh.next) i = k;
+      var e = eps[i + d];
+      if (i >= 0 && e) setNext(series, e.Id);
+    }, function () {});
+  }
+  function refreshShows() {
+    if (!A) return Promise.resolve();
+    var list = roomShows(), n = Math.max(1, aheadN());
+    var need = list.filter(function (x) { return !showInfo[x.series]; }).map(function (x) { return x.series; });
+    var p1 = need.length ? jf('/Items?userId=' + A.user + '&Ids=' + need.join(',')).then(function (r) {
+      (r.Items || []).forEach(function (it) { showInfo[it.Id] = it; });
+    }, function () {}) : Promise.resolve();
+    var p2 = Promise.all(list.map(function (x) {
+      var c = showEps[x.series];
+      if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
+      return jf('/Shows/' + x.series + '/Episodes?userId=' + A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=').then(function (r) {
+        showEps[x.series] = { next: x.next, n: n, eps: r.Items || [], at: Date.now() };
+      }, function () {});
+    }));
+    return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
+  }
+  function showList(x) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, aheadN()) : []; }
+  function feedCopies() {
+    var lc = window.__wpLocalCopy;
+    if (lc && lc.setRoomList) lc.setRoomList(aheadN() ? downloadPlan(roomShows().map(showList), aheadN()) : []);
+  }
+  function toggleShows(force) {
+    var el = $('wp-shows'), open = force === undefined ? el.hidden : force;
+    el.hidden = !open;
+    if (open) { $('wp-results').hidden = true; refreshShows(); }
+  }
+  function mkBtn(text, title, fn) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.title = title;
+    b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
+    return b;
+  }
+  function renderShows() {
+    var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy;
+    $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
+    if ($('wp-shows').hidden) return;
+    box.innerHTML = '';
+    if (!list.length) {
+      var e = document.createElement('div'); e.id = 'wp-upempty';
+      e.textContent = 'No shows yet. Search for a show (or an episode to start from) and press + Show. Every browser here downloads the next episodes of each.';
+      box.appendChild(e);
+      return;
+    }
+    list.forEach(function (x, i) {
+      var info = showInfo[x.series], eps = showList(x), row = document.createElement('div');
+      row.className = 'wp-show';
+      var h = document.createElement('div'); h.className = 'wp-show-h';
+      var name = document.createElement('b'); name.textContent = info ? info.Name : '…'; h.appendChild(name);
+      if (x.next) h.appendChild(mkBtn('▶', 'Play the next episode for the room', function () { toggleShows(false); startItem(x.next, true); }));
+      if (i > 0) h.appendChild(mkBtn('↑', 'Move up (downloads first)', function () { send({ type: 'tl-shows', op: 'move', series: x.series, index: i - 1 }); }));
+      h.appendChild(mkBtn('✕', 'Take it off the room\'s list', function () { send({ type: 'tl-shows', op: 'remove', series: x.series }); }));
+      row.appendChild(h);
+      var n = document.createElement('div'); n.className = 'wp-show-n';
+      var lbl = document.createElement('span');
+      lbl.textContent = x.next ? 'Next: ' + (eps[0] ? epLabel(eps[0]) : '…') : 'All watched';
+      n.appendChild(lbl);
+      if (x.next) {
+        n.appendChild(mkBtn('◀', 'Start one episode earlier', function () { stepNext(x.series, -1); }));
+        n.appendChild(mkBtn('▶', 'Start one episode later', function () { stepNext(x.series, 1); }));
+      }
+      n.appendChild(mkBtn('↺', 'Start from my Jellyfin Next Up', function () { myNextUp(x.series).then(function (id) { setNext(x.series, id); }); }));
+      row.appendChild(n);
+      if (eps.length && lc && lc.status) {
+        var d = document.createElement('div'); d.className = 'wp-eps';
+        eps.forEach(function (ep) {
+          var st = lc.status(ep.Id), b = document.createElement('span');
+          b.className = 'wp-badge-dl' + (st.state === 'done' ? ' wp-done' : '');
+          b.textContent = 'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st);
+          b.title = epLabel(ep) + ' — ' + (st.state === 'done' ? 'downloaded here' : st.state === 'downloading' ? 'downloading' : st.state === 'partial' ? 'partly downloaded' : 'not downloaded yet');
+          d.appendChild(b);
+        });
+        row.appendChild(d);
+      }
+      box.appendChild(row);
+    });
+  }
+
   // -- the player --
   function measureBitrate() {
     var forced = +pref('wp_room_bitrate', 0);
@@ -544,6 +689,7 @@
       if (P.subPick == null && pref('wp_room_sub_' + show, '') !== '') P.subPick = +pref('wp_room_sub_' + show, '');
       P.duration = (it.RunTimeTicks || 0) / 1e7;
       $('wp-title').textContent = itemTitle(it);
+      if (it.Type === 'Episode' && it.SeriesId) advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
       if (noteWaiting && noteWaiting.item === id) { chatLine(timelineNote(noteWaiting, me, itemTitle(it)).text); noteWaiting = null; }
       document.title = it.Name + ' · Watch party';
       var v = document.createElement('video');
@@ -577,6 +723,25 @@
       $('wp-video').appendChild(v);
       wireVideo(v);
       var startAt = o.start || 0;
+      // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
+      // sound track than the copy's: those stream)
+      var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&
+        (o.audio == null || o.audio === ms.DefaultAudioStreamIndex);
+      return (copyOk ? lc.copyUrlFor(id) : Promise.resolve(null)).then(function (url) {
+        if (P !== me0) return;
+        if (url) {
+          P.kind = 'file'; P.method = 'DirectPlay'; P.copy = true;
+          v.src = url;
+          var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy';
+          $('wp-title').appendChild(tag);
+          fillTracks(); P.loading = false; setMediaSession();
+          return;
+        }
+        stream();
+      });
+    }
+    function stream() {
+      var ms = P.ms, v = P.v, pi = { PlaySessionId: P.psid }, startAt = o.start || 0;
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         P.kind = 'file'; P.method = 'DirectPlay';
         v.src = JF + '/Videos/' + id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(ms.Id) + '&deviceId=' + encodeURIComponent(deviceId()) +
@@ -786,24 +951,46 @@
       }, function () { window.prompt('Room link:', link); });
     });
     $('wp-signout').addEventListener('click', signOut);
+    $('wp-showsbtn').addEventListener('click', function () { toggleShows(); });
+    var ah = $('wp-ahead');
+    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === aheadN())); });
+    ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); refreshShows(); });
+    $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
+    setInterval(function () { if (!$('wp-shows').hidden) renderShows(); }, 2000);     // the badges move
     var search = $('wp-search'), results = $('wp-results'), timer = null;
     search.addEventListener('input', function () {
       clearTimeout(timer);
       var term = search.value.trim();
       if (term.length < 2) { results.hidden = true; return; }
       timer = setTimeout(function () {
-        jf('/Items?userId=' + A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=12' +
+        jf('/Items?userId=' + A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series,Movie,Episode&Recursive=true&Limit=12' +
            '&Fields=ProductionYear').then(function (r) {
           results.innerHTML = '';
           (r.Items || []).forEach(function (it) {
-            var b = document.createElement('button');
+            var row = document.createElement('div'), b = document.createElement('button');
+            row.className = 'wp-res';
             b.type = 'button';
-            b.textContent = it.Type === 'Episode' ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name : it.Name;
+            b.textContent = it.Type === 'Episode' ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
+              : it.Name + (it.Type === 'Series' ? ' (show)' : '');
             var small = document.createElement('small');
             small.textContent = it.ProductionYear ? '  ' + it.ProductionYear : '';
             b.appendChild(small);
-            b.addEventListener('click', function () { results.hidden = true; search.value = ''; startItem(it.Id, false); });
-            results.appendChild(b);
+            b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
+            b.addEventListener('click', function () { results.hidden = true; search.value = ''; startItem(it.Id, it.Type === 'Series'); });
+            row.appendChild(b);
+            // a show (or an episode: the show, starting there) goes on the room's list
+            if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
+              var add = document.createElement('button');
+              add.type = 'button'; add.className = 'wp-add'; add.textContent = '+ Show';
+              add.title = it.Type === 'Series' ? 'Add to the room\'s shows (from your Next Up); everyone downloads the next episodes'
+                : 'Add this show to the room\'s shows, starting at this episode';
+              add.addEventListener('click', function () {
+                results.hidden = true; search.value = '';
+                addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+              });
+              row.appendChild(add);
+            }
+            results.appendChild(row);
           });
           results.hidden = !(r.Items || []).length;
         }).catch(function () {});
@@ -854,6 +1041,20 @@
     window.__wpRoom.pause = function () { if (TL && (TL.phase === 'playing' || TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); };
     connect();
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
+    // party copies (local-copy.js, room mode): the room's shows download ahead. It asks Jellyfin
+    // through these few ApiClient calls (jellyfin-web's in the overlay's home).
+    if (!window.ApiClient) window.ApiClient = {
+      accessToken: function () { return A && A.token; },
+      getUrl: function (path) { return JF + '/' + String(path).replace(/^\//, ''); },
+      getCurrentUserId: function () { return A && A.user; },
+      deviceId: deviceId,
+      getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
+      _currentUser: { Name: A && A.name }
+    };
+    loadScriptOnce('local-copy.js').then(function () {
+      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { renderShows(); });
+      feedCopies();
+    }, function () {});
     setInterval(tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
     requestAnimationFrame(drawTextSubs);
