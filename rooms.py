@@ -7,7 +7,6 @@ import timeline as tlmod
 import settings
 import wire
 from party import edit_meta, room_meta, room_name
-from wire import _clean_field
 
 log = logging.getLogger("watchparty")
 _ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
@@ -18,18 +17,19 @@ ROOMS_MAX = 100                  # named (kept) rooms: history.json is rewritten
 ROOM_DELETED_HOLD_S = 600        # a deleted room's id is refused this long (a late reconnect would re-make it)
 
 
+ROOMS_BODY_MAX = 16384           # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_ALLOWED_MAX names
+
+
 async def _rooms_user(request):
-    """Who's asking the room list (X-Jellyfin-Token, the room page's own sign-in): their name, or an
-    HTTP error. With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
-    hub = request.app["hub"]
-    if hub.identify is None:
-        return _clean_field(request.headers.get("X-Watchparty-User"), 64) or "guest"
-    name = await hub._whoami(request.headers.get("X-Jellyfin-Token", ""))
-    if name is None:
+    """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
+    With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
+    user, why = await request.app["hub"].ident.user(request.headers.get("X-Jellyfin-Token", ""),
+                                                    request.headers.get("X-Watchparty-User"), "guest")
+    if why == "jellyfin":
         raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
-    if not name:
+    if why:
         raise web.HTTPUnauthorized(text="sign in")
-    return name
+    return user
 
 
 class PartyRooms:
@@ -145,12 +145,11 @@ async def rooms_json(request):
 async def rooms_create(request):
     """Create a named party room (the homepage): {name, shows: [{series, next}], access, allowed} -> {id, name}."""
     user = await _rooms_user(request)
-    try:
-        body = await request.json()
-    except Exception:
-        raise web.HTTPBadRequest(text="JSON body")
+    body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
+    if why == "size":
+        raise web.HTTPRequestEntityTooLarge(max_size=ROOMS_BODY_MAX, actual_size=request.content_length or 0)
     if not isinstance(body, dict):
-        raise web.HTTPBadRequest(text="JSON object")
+        raise web.HTTPBadRequest(text="a JSON object")
     try:
         rid, name = request.app["hub"].parties.create(user, body.get("name"), body.get("shows"),
                                                       body.get("access"), body.get("allowed"))

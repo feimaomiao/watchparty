@@ -1,11 +1,11 @@
 """Party copies' live audio: another sound track of the original, from ffmpeg, beside a copy."""
-import asyncio, json, logging, os, secrets, time
+import asyncio, logging, os, secrets, time
 from aiohttp import web
 
 from copies import COPY_SLOT_BODY_MAX, _SLOT_CORS, _TICKET_RE, _slot_json
 import identity
 from identity import _TOKEN_RE
-from wire import _CTRL_CHARS, _ITEM_ID_RE, _clean_field
+from wire import _CTRL_CHARS, _ITEM_ID_RE, read_json_body
 
 log = logging.getLogger("watchparty")
 
@@ -59,28 +59,18 @@ async def copies_audio_ticket(request):
     app = request.app
     if not app["config"].get("partyCopies", True) or not app["audio_cmd"]:
         return _slot_json({"ok": False, "error": "off"}, 403)
-    if request.content_length is not None and request.content_length > COPY_SLOT_BODY_MAX:
+    data, why = await read_json_body(request, COPY_SLOT_BODY_MAX)
+    if why == "size":
         return _slot_json({"ok": False, "error": "size"}, 413)
-    try:
-        body = await request.content.read(COPY_SLOT_BODY_MAX + 1)
-        data = json.loads(body) if len(body) <= COPY_SLOT_BODY_MAX else None
-    except (ValueError, UnicodeDecodeError):
-        data = None
     if not isinstance(data, dict):
         return _slot_json({"ok": False, "error": "body"}, 400)
     item = str(data.get("item") or "").lower()
     token = data.get("token")
     if not _ITEM_ID_RE.match(item) or not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _slot_json({"ok": False, "error": "item" if not _ITEM_ID_RE.match(item) else "auth"}, 400)
-    hub = app["hub"]
-    if hub.identify is not None:
-        user = await hub._whoami(token)
-        if user is None:
-            return _slot_json({"ok": False, "error": "jellyfin"}, 503)
-        if not user:
-            return _slot_json({"ok": False, "error": "auth"}, 403)
-    else:
-        user = _clean_field(data.get("user"), 64) or "someone"
+    user, why = await app["hub"].ident.user(token, data.get("user"), "someone")
+    if why:
+        return _slot_json({"ok": False, "error": why}, 503 if why == "jellyfin" else 403)
     now = time.monotonic()
     _audio_prune(app, now)
     if len(app["audio_tickets"]) >= AUDIO_TICKETS_MAX:

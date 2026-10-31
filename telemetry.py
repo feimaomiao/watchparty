@@ -7,7 +7,7 @@ import aiohttp
 from aiohttp import web
 
 from identity import _TOKEN_RE, check_admin_token
-from wire import _CTRL_CHARS
+from wire import _CTRL_CHARS, read_json_body
 
 log = logging.getLogger("watchparty")
 TELEMETRY_MAX_BYTES = 5 * 1024 * 1024   # single rotation to .1 at this size
@@ -423,18 +423,9 @@ async def telemetry_post(request):
         times.popleft()
     if len(times) >= TELEMETRY_RATE_PER_MIN:
         return web.Response(status=429, headers=_TEL_CORS)
-    if request.content_length is not None and request.content_length > TELEMETRY_BODY_MAX:
-        return web.Response(status=413, headers=_TEL_CORS)
-    try:
-        body = await request.read()
-    except ConnectionError:            # a beacon from a closing tab, cut off mid-body: nothing to keep
-        return web.Response(status=400, headers=_TEL_CORS)
-    if len(body) > TELEMETRY_BODY_MAX:
-        return web.Response(status=413, headers=_TEL_CORS)
-    try:
-        data = json.loads(body)
-    except Exception:
-        return web.Response(status=400, headers=_TEL_CORS)
+    data, why = await read_json_body(request, TELEMETRY_BODY_MAX)    # (a closing tab's beacon cut off: "body")
+    if why:
+        return web.Response(status=413 if why == "size" else 400, headers=_TEL_CORS)
     rec, err = sanitize_telemetry(data)
     if rec is None:
         return web.Response(status=400, text=err or "invalid", headers=_TEL_CORS)

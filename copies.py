@@ -6,7 +6,7 @@ from aiohttp import web
 
 import identity
 from identity import _TOKEN_RE
-from wire import _ITEM_ID_RE, _clean_field
+from wire import _ITEM_ID_RE, _clean_field, read_json_body
 
 log = logging.getLogger("watchparty")
 
@@ -258,13 +258,9 @@ async def copies_slot_post(request):
     app = request.app
     if not app["config"].get("partyCopies", True):
         return _slot_json({"ok": False, "error": "off"}, 403)
-    if request.content_length is not None and request.content_length > COPY_SLOT_BODY_MAX:
+    data, why = await read_json_body(request, COPY_SLOT_BODY_MAX)
+    if why == "size":
         return _slot_json({"ok": False, "error": "size"}, 413)
-    body = await request.read()
-    try:
-        data = json.loads(body) if len(body) <= COPY_SLOT_BODY_MAX else None
-    except Exception:
-        data = None
     if not isinstance(data, dict):
         return _slot_json({"ok": False, "error": "body"}, 400)
     now = time.monotonic()
@@ -294,14 +290,9 @@ async def copies_slot_post(request):
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
     hub = app["hub"]
-    if hub.identify is not None:                  # who books is who Jellyfin says the token is
-        user = await hub._whoami(token) if token else ""
-        if user is None:
-            return _slot_json({"ok": False, "error": "jellyfin"}, 503)
-        if not user:
-            return _slot_json({"ok": False, "error": "auth"}, 403)
-    else:                                         # WATCHPARTY_JELLYFIN_AUTH off: trust the name
-        user = _clean_field(data.get("user"), 64) or "someone"
+    user, why = await hub.ident.user(token, data.get("user"), "someone")   # who books is who the token is
+    if why:
+        return _slot_json({"ok": False, "error": why}, 503 if why == "jellyfin" else 403)
     name = _clean_field(data.get("name"), 120) or item
     cache = app["copy_cache"]
     src = copy_src(data.get("src"), item) if cache is not None else None
@@ -309,7 +300,7 @@ async def copies_slot_post(request):
     if ent is not None:
         # this server has the very same conversion, or is fetching it: no slot, no Jellyfin encoding
         # -- once the viewer's own token shows the item is theirs to see
-        if hub.identify is not None:
+        if hub.ident.on:
             seen = await app["copy_access"](token, item)
             if seen is None:
                 return _slot_json({"ok": False, "error": "jellyfin"}, 503)

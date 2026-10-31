@@ -238,3 +238,26 @@ def test_named_rooms_are_capped(monkeypatch):
                 assert (await s.post(base + "/rooms", json={"name": "r%d" % i}, headers={"X-Watchparty-User": "a"})).status == want
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
+    # wire.read_json_body: one read can hand back part of a body (liveaudio's ticket once took that as all)
+    async def scenario():
+        runner, base, app = await _start()
+        H = {"X-Watchparty-User": "alice"}
+        body = json.dumps({"name": "Pieces", "shows": [{"series": S1, "next": E1}]}).encode()
+        async def pieces():
+            for k in range(0, len(body), 7):
+                yield body[k:k + 7]
+                await asyncio.sleep(0.01)
+        async with aiohttp.ClientSession() as s:
+            r = await s.post(base + "/rooms", data=pieces(), headers=H)
+            assert r.status == 200 and (await r.json())["name"] == "Pieces"
+            r = await s.post(base + "/rooms", data=b'{"name": "' + b"x" * (rooms.ROOMS_BODY_MAX + 10) + b'"}', headers=H)
+            assert r.status == 413
+            async def huge():
+                for _ in range(40):
+                    yield b" " * 1024
+            assert (await s.post(base + "/rooms", data=huge(), headers=H)).status == 413   # chunked: no length to check
+        await runner.cleanup()
+    asyncio.run(scenario())

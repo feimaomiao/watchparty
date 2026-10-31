@@ -1,5 +1,5 @@
 """The chat hub: rooms, their sockets, history on disk, and the frames clients send."""
-import asyncio, hashlib, json, logging, os, time
+import asyncio, json, logging, os, time
 from collections import deque
 import aiohttp
 from aiohttp import web, WSMsgType
@@ -9,7 +9,7 @@ import profiles as profilesmod
 import timeline as tlmod
 
 import calls
-from identity import IDENTITY_CACHE_BAD_S, IDENTITY_CACHE_MAX, IDENTITY_CACHE_OK_S, _TOKEN_RE
+from identity import Identity
 import rooms
 from party import PartyRoom
 from stickers import clamp01, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok, sticker_wire
@@ -219,8 +219,7 @@ class Hub:
         self.outboxes = {}               # ws -> Outbox, for every chat socket past its hello
         # async token -> the Jellyfin account's name ("" = not a user's token, None = Jellyfin
         # can't be asked now). None: the hello's own user name is trusted (tests; JELLYFIN_AUTH off).
-        self.identify = identify
-        self._id_cache = {}              # sha256(token) -> (name, expires)
+        self.ident = Identity(identify)  # who a Jellyfin token is, for the hello and the HTTP routes
         self._refused_logged = {}        # (ip, reason) -> when a refused hello was last logged
         self.sfu = sfu                   # Sfu, or None: calls are always the mesh
         # Call sessions/stats/events for the admin page (calltel.py); a throwaway in tests.
@@ -289,29 +288,6 @@ class Hub:
             self._refused_logged.clear()
         self._refused_logged[key] = now
         log.info("hello refused (%s) group=%s ip=%s", reason, group, ip)
-
-    async def _whoami(self, token):
-        """The Jellyfin account a hello's token belongs to (cached per token hash): its name, ""
-        to refuse, or None when Jellyfin can't be asked -- never cached, so the next try asks."""
-        if not isinstance(token, str) or not _TOKEN_RE.match(token):
-            return ""
-        now = time.monotonic()
-        key = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        hit = self._id_cache.get(key)
-        if hit is not None and hit[1] > now:
-            return hit[0]
-        name = await self.identify(token)
-        if name is None:
-            return None
-        name = _clean_field(name, 64)
-        self._id_cache.pop(key, None)
-        if len(self._id_cache) >= IDENTITY_CACHE_MAX:
-            for k in [k for k, v in self._id_cache.items() if v[1] <= now]:
-                del self._id_cache[k]
-            while len(self._id_cache) >= IDENTITY_CACHE_MAX:
-                del self._id_cache[next(iter(self._id_cache))]       # the oldest entry
-        self._id_cache[key] = (name, now + (IDENTITY_CACHE_OK_S if name else IDENTITY_CACHE_BAD_S))
-        return name
 
     async def _send_profile(self, room, user):
         """Push the authoritative profile to every connection of `user` in this room, and
@@ -656,17 +632,14 @@ class Hub:
             if not isinstance(hello, dict) or hello.get("type") != "hello" or not group:
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
-            if self.identify is not None:
-                # The page's own Jellyfin sign-in decides who this is; the hello's `user` is
-                # only what the page believes (and anyone can type any name there).
-                user = await self._whoami(hello.get("token"))
-                if not user:
-                    reason = "auth" if user == "" else "auth-unavailable"
-                    self._log_refusal(reason, group, ip)
-                    await ws.send_str(json.dumps({"type": "error", "reason": reason}))
-                    return
-            else:
-                user = _clean_field(hello.get("user"), 64) or "guest"
+            # The page's own Jellyfin sign-in decides who this is; the hello's `user` is only what
+            # the page believes (and anyone can type any name there), trusted with checks off.
+            user, why = await self.ident.user(hello.get("token"), hello.get("user"), "guest")
+            if user is None:
+                reason = "auth" if why == "auth" else "auth-unavailable"
+                self._log_refusal(reason, group, ip)
+                await ws.send_str(json.dumps({"type": "error", "reason": reason}))
+                return
             no = self.parties.refuse(group, user)
             if no is not None:
                 if no["reason"] == "not-invited":

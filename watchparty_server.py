@@ -153,7 +153,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None,
                copy_notify=None, audio_cmd=False, copy_cache_dir=None, copy_cache_bytes=None, copy_access=None):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
-    identity_check None trusts each hello's user name (see Hub.identify; make_app wires Jellyfin)."""
+    identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin)."""
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path

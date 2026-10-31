@@ -1,6 +1,7 @@
 """Who a Jellyfin token belongs to (the hello, the room list, copies), and whether it's an admin's."""
 import hashlib, os, re, time
 import aiohttp
+from wire import _clean_field
 # /live.json — the Jellyfin admin dashboard decoration (web/dash-live.js) reads a per-viewer
 # live view folded from the same telemetry. Gated by the caller's OWN Jellyfin access
 # token: the page sends it, we ask Jellyfin /Users/Me and require IsAdministrator, so
@@ -70,3 +71,49 @@ async def check_admin_token(app, token, now=None):
             cache.clear()
         cache[key] = (ok, now + (ADMIN_CACHE_OK_S if ok else ADMIN_CACHE_BAD_S))
     return ok
+
+
+class Identity:
+    """Who a Jellyfin access token belongs to, for the hello and every HTTP route that acts for someone
+    (the room list, the copies slot, the audio ticket): `check` (jellyfin_whoami) asked once per token
+    and cached by the token's hash. check None trusts the name the caller claims (JELLYFIN_AUTH off)."""
+    def __init__(self, check):
+        self.check = check
+        self._cache = {}                 # sha256(token) -> (name, expires)
+
+    @property
+    def on(self):
+        return self.check is not None
+
+    async def whoami(self, token):
+        """Its account name, "" to refuse, or None when Jellyfin can't be asked -- never cached, so the
+        next try asks."""
+        if not isinstance(token, str) or not _TOKEN_RE.match(token):
+            return ""
+        now = time.monotonic()
+        key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        hit = self._cache.get(key)
+        if hit is not None and hit[1] > now:
+            return hit[0]
+        name = await self.check(token)
+        if name is None:
+            return None
+        name = _clean_field(name, 64)
+        self._cache.pop(key, None)
+        if len(self._cache) >= IDENTITY_CACHE_MAX:
+            for k in [k for k, v in self._cache.items() if v[1] <= now]:
+                del self._cache[k]
+            while len(self._cache) >= IDENTITY_CACHE_MAX:
+                del self._cache[next(iter(self._cache))]          # the oldest entry
+        self._cache[key] = (name, now + (IDENTITY_CACHE_OK_S if name else IDENTITY_CACHE_BAD_S))
+        return name
+
+    async def user(self, token, claimed, unnamed):
+        """(name, None), or (None, "jellyfin") when Jellyfin can't be asked / (None, "auth") when the
+        token is nobody's. With checks off, the claimed name (or `unnamed`)."""
+        if self.check is None:
+            return _clean_field(claimed, 64) or unnamed, None
+        name = await self.whoami(token)
+        if name is None:
+            return None, "jellyfin"
+        return (name, None) if name else (None, "auth")

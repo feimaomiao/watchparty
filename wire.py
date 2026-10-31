@@ -1,5 +1,6 @@
 """Cleaning what clients send, and the chat entry's wire form (pure helpers)."""
-import re, time
+import json, re, time
+from aiohttp.http_exceptions import HttpProcessingError
 
 # Control chars (incl. newlines) in a client-supplied username would let it forge log lines.
 _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -142,3 +143,26 @@ def _restore_entry(e):
             "ts": int(e.get("ts") or 0),
             "reactions": {str(k): set(map(str, v)) for k, v in reacts.items() if isinstance(v, list) and v}}
 _ITEM_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+async def read_json_body(request, limit):
+    """A request's JSON body, read whatever its Content-Type says (the pages send text/plain: a simple
+    request, no preflight), at most `limit` bytes: (data, None), (None, "size") or (None, "body"). A
+    body cut off mid-way (a closing tab's beacon) is "body"."""
+    if request.content_length is not None and request.content_length > limit:
+        return None, "size"
+    buf = bytearray()
+    try:
+        while len(buf) <= limit:                 # (one read can hand back part of the body)
+            chunk = await request.content.read(limit + 1 - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+    except (ConnectionError, HttpProcessingError):
+        return None, "body"
+    if len(buf) > limit:
+        return None, "size"
+    try:
+        return json.loads(bytes(buf)), None
+    except (ValueError, UnicodeDecodeError):
+        return None, "body"
