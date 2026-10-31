@@ -34,7 +34,8 @@ WORKDIR /app
 COPY --from=ffmpeg /build/ffmpeg /usr/local/bin/ffmpeg
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY config.py emotes.py profiles.py calltel.py timeline.py watchparty_server.py ./
+# every top-level module: a new one can't be left out of the image (tests/test_manifest.py)
+COPY *.py ./
 COPY web ./web
 # Pre-compressed copies of what the Jellyfin page loads: aiohttp's FileResponse serves the .gz
 # sibling to any browser that accepts gzip (~70% smaller: chat-overlay.js 140 KB -> 40 KB).
