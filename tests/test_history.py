@@ -126,3 +126,43 @@ def test_an_unencodable_entry_does_not_freeze_history_for_every_room():
         data = json.load(f)
     assert data["G1"]["entries"][0]["text"] == "fine"
     assert data["G2"]["entries"][0]["text"] == "half " + chr(0xD83D)   # its JSON escape, loaded back
+
+
+S1, E1 = "1" * 32, "e" * 32
+RID = "room:abcdefghij"
+
+
+def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
+    # the party parts are a section of their own: a chat that won't load costs the chat, never the room
+    path = scratch_path("history.json")
+    shows = [{"series": S1, "next": E1, "by": "alice"}]
+    with open(path, "w") as f:
+        json.dump({RID: {"seq": 4, "entries": "junk",
+                         "party": {"meta": {"name": "Kept", "by": "alice", "created": 1}, "active": 5,
+                                   "timeline": {"item": None, "phase": "idle", "shows": shows}}},
+                   # the layout before 10-31: the same keys beside the chat
+                   "room:klmnpqrstu": {"seq": 1, "entries": [], "meta": {"name": "Old", "by": "bob"},
+                                       "timeline": {"item": None, "phase": "idle", "shows": shows}}}, f)
+    async def scenario():
+        runner, url, app = await _start(path)
+        rooms = app["hub"].rooms
+        assert rooms[RID].party.meta["name"] == "Kept" and rooms[RID].active_at == 5
+        assert rooms[RID].party.timeline.shows == shows and rooms[RID].expire is None
+        assert rooms["room:klmnpqrstu"].party.meta["name"] == "Old"
+        assert rooms["room:klmnpqrstu"].party.timeline.shows == shows
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_an_unnamed_room_with_only_shows_survives_a_restart():
+    path = scratch_path("history.json")
+    async def scenario():
+        runner, url, app = await _start(path)
+        room = app["hub"].room(RID)
+        assert room.party.timeline.shows_edit("add", S1, E1, who="alice")
+        app["hub"].flush_history()
+        await runner.cleanup()
+        runner, url, app = await _start(path)
+        assert app["hub"].rooms[RID].party.timeline.shows == [{"series": S1, "next": E1, "by": "alice"}]
+        await runner.cleanup()
+    asyncio.run(scenario())

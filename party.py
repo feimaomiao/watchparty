@@ -1,9 +1,11 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline and its meta (name, creator, who
 may join). `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
+import logging
 import timeline as tlmod
 from wire import _clean_field
 
+log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
 
 
@@ -70,3 +72,31 @@ class PartyRoom:
         """Anyone, unless it's invite-only: then its creator and the names on its list."""
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
+
+    def to_json(self, now, active):
+        """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
+        last use (the homepage sorts by it)."""
+        tl = self.timeline.to_json(now)
+        if tl is None and not self.meta:
+            return None
+        d = {"meta": dict(self.meta), "active": active}
+        if tl is not None:
+            d["timeline"] = tl
+        return d
+
+    @classmethod
+    def from_json(cls, d):
+        """A saved party section, each part on its own: a bad one costs only itself, never the room."""
+        p = cls()
+        if not isinstance(d, dict):
+            return p
+        try:
+            p.meta = room_meta(d.get("meta"))
+        except Exception as e:
+            log.warning("a saved room's meta is unreadable (%s)", e)
+        try:
+            if d.get("timeline"):
+                p.timeline = tlmod.Timeline.from_json(d["timeline"])
+        except Exception as e:
+            log.warning("a saved room's timeline is unreadable (%s)", e)
+        return p

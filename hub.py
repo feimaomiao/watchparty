@@ -11,7 +11,7 @@ import timeline as tlmod
 import calls
 from identity import IDENTITY_CACHE_BAD_S, IDENTITY_CACHE_MAX, IDENTITY_CACHE_OK_S, _TOKEN_RE
 import rooms
-from party import PartyRoom, room_meta
+from party import PartyRoom
 from stickers import clamp01, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok, sticker_wire
 from telemetry import rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
 import wire
@@ -77,7 +77,8 @@ class Room:
 
 
 class HistoryStore:
-    """history.json = {group: {"seq": n, "entries": [hist_wire(e), ...]}}; path None = memory only.
+    """history.json = {group: {"seq": n, "entries": [hist_wire(e), ...], "party": PartyRoom.to_json}};
+    path None = memory only.
     seq is kept so ids keep counting up: a reply quote or reaction held by a client never
     points at a different message after a restart."""
     def __init__(self, path):
@@ -103,15 +104,11 @@ class HistoryStore:
         data = {}
         for g, r in rooms.items():
             party = getattr(r, "party", None)
-            tl = party.timeline.to_json(wire.now_ms()) if party is not None else None
-            meta = party.meta if party is not None else {}
-            if r.history or tl or meta.get("name"):
+            p = party.to_json(wire.now_ms(), getattr(r, "active_at", 0)) if party is not None else None
+            if r.history or p:
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
-                if tl:
-                    data[g]["timeline"] = tl
-                if meta.get("name"):
-                    data[g]["meta"] = meta
-                    data[g]["active"] = getattr(r, "active_at", 0)
+                if p:
+                    data[g]["party"] = p
         tmp = self.path + ".tmp"
         try:
             # backslashreplace: a lone surrogate (UTF-8 can't encode one) is written as its JSON
@@ -332,10 +329,10 @@ class Hub:
     def restore_history(self):
         """Rooms from history.json, each armed to be wiped if nobody comes back to it."""
         for group, d in self.history.load().items():
-            if not isinstance(d, dict) or not isinstance(d.get("entries"), list):
+            if not isinstance(d, dict):
                 continue
             r = self.room(str(group))
-            for e in d["entries"]:
+            for e in d.get("entries") if isinstance(d.get("entries"), list) else []:
                 ent = _restore_entry(e)
                 if ent is not None:
                     r.history.append(ent)
@@ -344,11 +341,12 @@ class Hub:
             except (TypeError, ValueError):
                 pass
             if r.party is not None:
-                if d.get("timeline"):
-                    r.party.timeline = tlmod.Timeline.from_json(d["timeline"])
-                r.party.meta = room_meta(d.get("meta"))
-                if isinstance(d.get("active"), (int, float)):
-                    r.active_at = float(d["active"])
+                # its own section (before 10-31 the same keys sat beside the chat): a bad chat costs
+                # the chat only, never the room
+                p = d["party"] if isinstance(d.get("party"), dict) else d
+                r.party = PartyRoom.from_json(p)
+                if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
+                    r.active_at = float(p["active"])
             self._arm_expire(r.group, r)         # (nobody's in a room just restored; a named one isn't armed)
 
     def save_history(self):
