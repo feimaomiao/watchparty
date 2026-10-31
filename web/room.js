@@ -213,7 +213,25 @@
     return '·';
   }
 
-  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle,
+  // The stream's speed, for downloads alongside it (local-copy.js reads window.__wpAbr, as from abr-lite
+  // in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
+  function median(a) { if (!a || !a.length) return null; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; }
+  // Per-fragment throughput samples {t, bps, shared} since t0, as bps. shared: loaded while a party
+  // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
+  // the connection, so its rate says nothing about the pipe; left out of every decision.
+  function cleanBps(samples, t0) {
+    var out = [];
+    for (var i = 0; i < samples.length; i++) if (samples[i].t >= t0 && !samples[i].shared) out.push(samples[i].bps);
+    return out;
+  }
+  // the download under way (local-copy.js job()) as the bar shows it
+  function dlText(j) {
+    if (!j) return '';
+    var ep = /S\d+E\d+/.exec(j.name || ''), who = ep ? ep[0] : (j.name || 'a copy');
+    return '↓ ' + who + (j.pct != null ? ' ' + j.pct + '%' : '') + (j.share ? ' (alongside)' : '');
+  }
+
+  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
@@ -581,7 +599,7 @@
     var p2 = Promise.all(list.map(function (x) {
       var c = showEps[x.series];
       if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
-      return jf('/Shows/' + x.series + '/Episodes?userId=' + A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=').then(function (r) {
+      return jf('/Shows/' + x.series + '/Episodes?userId=' + A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=MediaSources').then(function (r) {
         showEps[x.series] = { next: x.next, n: n, eps: r.Items || [], at: Date.now() };
       }, function () {});
     }));
@@ -750,7 +768,21 @@
         P.kind = 'hls'; P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
         loadScriptOnce('hls.min.js').then(function () {
           if (P !== me0) return;
-          var hls = P.hls = new window.Hls({ startPosition: startAt, maxBufferLength: 60, maxMaxBufferLength: 180 });
+          // the deep buffer jellyfin-web has with the ops repo's patch (600 s; the byte cap above
+          // Chrome's MSE quota): a stall-proof bank, and what downloads alongside the stream judge by
+          var hls = P.hls = new window.Hls({ startPosition: startAt, maxBufferLength: 600, maxMaxBufferLength: 600,
+                                             maxBufferSize: 200e6, backBufferLength: 90 });
+          var abr = P.abr = { tp: [], frags: [] };
+          hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
+            try {
+              var stt = d.frag.stats, dt = (stt.loading.end - stt.loading.start) / 1000, bytes = stt.loaded || stt.total;
+              var shared = false; try { shared = !!(window.__wpLcShare && window.__wpLcShare()); } catch (e) {}
+              if (dt > 0 && bytes > 0) { abr.tp.push({ t: Date.now() / 1000, bps: bytes * 8 / dt, shared: shared }); if (abr.tp.length > 400) abr.tp.shift(); }
+            } catch (e) {}
+          });
+          hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
+            try { abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration }); if (abr.frags.length > 60) abr.frags.shift(); } catch (e) {}
+          });
           var recovered = 0;
           hls.on(window.Hls.Events.ERROR, function (_, d) {
             if (!d.fatal || P !== me0) return;
@@ -957,6 +989,17 @@
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
     setInterval(function () { if (!$('wp-shows').hidden) renderShows(); }, 2000);     // the badges move
+    var share = $('wp-share');
+    share.checked = pref('wp_lc_stream_share', 'off') === 'on';
+    share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
+    var dl = $('wp-dl');
+    dl.addEventListener('click', function () { toggleShows(true); });
+    setInterval(function () {        // this browser's download under way, in the bar
+      var lc = window.__wpLocalCopy, j = lc && lc.job ? lc.job() : null, t = dlText(j);
+      dl.hidden = !t;
+      if (dl.textContent !== t) dl.textContent = t;
+      if (j) dl.title = (j.name || 'A party copy') + (j.share ? ' — downloading alongside the stream (' + (j.mode === 'tail' ? 'it holds the rest of the episode' : 'paced') + ')' : ' — downloading') + ': ' + j.text;
+    }, 1000);
     var search = $('wp-search'), results = $('wp-results'), timer = null;
     search.addEventListener('input', function () {
       clearTimeout(timer);
@@ -1035,6 +1078,17 @@
                                           t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },
       sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn, failed: failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
+    // the stream's pipe (median of the clean samples of the last 120 s; the last such value while none
+    // come in) and its content rate, bps, for local-copy.js's downloads alongside it
+    var lastPipe = null;
+    window.__wpAbr = {
+      pipeBps: function () { var a = P && P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
+      contentBps: function () {
+        var fr = P && P.abr ? P.abr.frags.slice(-10) : [], by = 0, du = 0;
+        for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; }
+        return du > 0 ? by * 8 / du : null;
+      }
+    };
     window.__wpRoom.group = 'room:' + roomId;
     window.__wpRoom.user = function () { return A && A.name; };
     window.__wpRoom.token = function () { return A && A.token; };

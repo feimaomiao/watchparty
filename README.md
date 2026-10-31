@@ -276,7 +276,11 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   there); after that the room moves each show on as you watch it together, and ◀ ▶ / ↺ (your Next Up) set
   it by hand. Each browser downloads the next *Episodes ahead* (default 2) of every show, one round at a
   time so each show's next episode comes first, whenever it isn't streaming (paused, nothing on, or
-  playing a copy). ✓ / % per episode is this browser's copy. **▶** plays a show's next episode for the
+  playing a copy). With **Also while streaming, when it can spare it** (in the Shows panel; off by
+  default) it also downloads alongside a stream, judged by the stream's own buffer: at full speed once
+  the stream holds the rest of the episode, paced before that while it's well ahead (the room keeps a
+  600 s stream buffer, like jellyfin-web with the deep-buffer patch). A download under way shows in the
+  control bar ("↓ S1E4 37%", "(alongside)"; click it for the Shows panel). ✓ / % per episode is this browser's copy. **▶** plays a show's next episode for the
   room, and anyone with the whole copy plays it from disk ("· your copy"). These are party copies
   (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
   watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.

@@ -17,6 +17,8 @@
 //      pause, all inside the room (chat-overlay.js in room mode)
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
 //      paused, ▶ plays them from each one's copy in step, and the show follows the room along
+//   10. (before 7) a third browser with no copies, "also while streaming" on: it downloads the next episode
+//      alongside the room's stream, and its bar shows it
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
 //   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
@@ -307,6 +309,54 @@ async function signIn(page, token, url) {
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
     const moved = await until(() => A.evaluate((n) => { const tl = window.__wpRoom._debug.tl(); return tl.item && tl.item !== n && tl.shows[0].next === tl.item ? { item: tl.item, next: tl.shows[0].next } : null; }, nextId), 30000, 500);
     ck('9 the room moved to the next episode and the show is up to it', !!moved, moved || await A.evaluate(() => window.__wpRoom._debug.tl()));
+
+    // 10. a third browser with no copies (D) joins while the room streams an episode, with "also while
+    // streaming" on: once its stream holds the rest of the episode it downloads the show's next one
+    // alongside, and its bar says so
+    const ctxD = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+    await ctxD.addInitScript((wp) => {
+      if (location.origin !== wp) return;
+      localStorage.setItem('wp_lc_stream_share', 'on'); localStorage.setItem('wp_lc_share_calm_ms', '3000');
+      localStorage.setItem('wp_lc_ahead', '2'); localStorage.setItem('wp_lc_room_quiet_ms', '600000');   // (not the paused kind)
+    }, WP);
+    const D = await ctxD.newPage();
+    D.on('pageerror', (e) => log('pageerror D', String(e).slice(0, 200)));
+    // D on a ~4 Mbps link: the stream fills its bank in ~30 s, the copy takes ~30 s more
+    const cdp = await ctxD.newCDPSession(D);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 500000, uploadThroughput: 500000 });
+    const roomNow = await A.evaluate(() => location.pathname);
+    const tlNow = await A.evaluate(() => window.__wpRoom._debug.tl());
+    await signIn(D, ta, WP + roomNow);
+    const want = tlNow.shows[0] && tlNow.shows[0].next;    // the room is on the show's next episode: D downloads the one after
+    const seen = new Set();
+    const shared = await until(async () => {
+      const x = await D.evaluate(() => { const lc = window.__wpLocalCopy, j = lc && lc.job && lc.job(), dl = document.getElementById('wp-dl');
+        const v = document.querySelector('#wp-video video');
+        return { job: j && { item: j.itemId, share: j.share, mode: j.mode }, dl: dl && !dl.hidden ? dl.textContent : '', src: v ? (v.currentSrc || '').slice(0, 5) : '', paused: v ? v.paused : null }; });
+      if (x.dl) seen.add(x.dl);
+      return x.job && x.job.share && x.job.item !== want && !x.paused ? x : null;
+    }, 90000, 300);
+    ck('10 D (streaming, no copies) downloads the next episode alongside the stream', !!shared, shared || await D.evaluate(() => {
+      const sh = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.share, v = document.querySelector('#wp-video video'), b = v && v.buffered;
+      const lc = window.__WP_LC_TEST__;
+      return { share: sh && { mode: sh.mode, why: sh.why, busy: sh.busy, retryIn: sh.retryAt - Date.now(), peak: sh.peak, pipe: sh.pipe, left: sh.left, ahead: sh.ahead, looked: sh.looked },
+               note: lc && lc.st.note, copies: lc && lc.st.idx && Object.keys(lc.st.idx.copies), list: window.__wpRoom._debug.tl().shows,
+               enabled: window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st.enabled, idx: !!(window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st.idx),
+               t: v && v.currentTime, buf: b && b.length ? [b.start(0), b.end(b.length - 1)] : null, p: window.__wpRoom._debug.player() };
+    }));
+    await until(async () => {      // the bar updates once a second: watch it while the download runs
+      const t = await D.evaluate(() => { const dl = document.getElementById('wp-dl'); return dl && !dl.hidden ? dl.textContent : ''; });
+      if (t) seen.add(t);
+      return [...seen].some((x) => /\(alongside\)/.test(x));
+    }, 15000, 250);
+    ck('10 ... and its bar shows the download ("↓ … (alongside)")', [...seen].some((t) => /^↓ .*\(alongside\)$/.test(t)), [...seen].slice(0, 5));
+    const done10 = await until(() => D.evaluate((id) => window.__wpLocalCopy.status(id).state === 'done', shared && shared.job.item), 60000, 500);
+    ck('10 ... which completes', !!done10);
+    const tel = await until(() => { try { return fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+      .filter((r) => r.type === 'copyshare'); } catch (e) { return null; } }, 10000, 500);
+    ck('10 the server got the spell in its telemetry (copyshare start, tail)', !!tel && tel.some((r) => r.action === 'start' && r.mode === 'tail'), tel);
+    await ctxD.close();
 
     // 7. Jellyfin's view (this run's devices only: an earlier run's sessions linger in the throwaway)
     const devs = await Promise.all([A, B].map((p) => p.evaluate(() => localStorage.getItem('wp_room_device'))));

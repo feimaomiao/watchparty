@@ -1610,9 +1610,18 @@
       shareStop(k === 'waiting' ? 'stall' : 'seek');
     }, true);
   });
+  // the item on this page's player: the one jellyfin-web asked PlaybackInfo for, or in a party room
+  // the room's (room.js says)
+  function playingId() {
+    if (!inRoom()) return nowPlayed;
+    var it = null;
+    try { it = window.__wpNowItem && window.__wpNowItem(); } catch (e) {}
+    if (it && it.Id) { st.items[String(it.Id).toLowerCase()] = st.items[String(it.Id).toLowerCase()] || it; return String(it.Id).toLowerCase(); }
+    return null;
+  }
   function itemDuration(v) {
     if (isFinite(v.duration) && v.duration > 0) return v.duration;
-    var it = nowPlayed && st.items[nowPlayed];
+    var pid = playingId(), it = pid && st.items[pid];
     return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
   }
   function shareReport(action, fields) {
@@ -1653,8 +1662,8 @@
     return eps.filter(function (ep, k) { return budget[k] === null || need[k] <= budget[k]; });
   }
   function shareTick() {
-    var v = playerVideo(), now = Date.now(), j = shareJob();
-    var streamOn = !!(v && nowPlayed && !v.ended && !isCopyUrl(v.currentSrc || v.src));
+    var v = playerVideo(), now = Date.now(), j = shareJob(), pid = playingId();
+    var streamOn = !!(v && pid && !v.ended && !isCopyUrl(v.currentSrc || v.src));
     if (!shareOn() || !st.enabled || !ahead() || !st.idx || !streamOn) {
       share.mode = null; share.hist = [];
       if (j) shareStop(shareOn() ? 'no-stream' : 'off');
@@ -1676,15 +1685,22 @@
     if (j && !g.go) shareStop(g.why);
     spellNote();
     if (j || !g.go || st.job || share.busy || now < share.retryAt) return;
-    var fromId = nowPlayed;
-    var still = function () { return shareOn() && share.mode !== null && nowPlayed === fromId && !!playerVideo(); };
+    var fromId = pid;
+    // in a room, nothing listed yet (the room hands its list over once it has looked the shows up):
+    // just not now -- no quiet spell, which a new list would only have to wait out
+    if (inRoom() && !room.list.some(function (e) { return String(e.Id).toLowerCase() !== fromId; })) return;
+    var still = function () { return shareOn() && share.mode !== null && playingId() === fromId && !!playerVideo(); };
     share.busy = true; share.why = null;
-    getItem(fromId).then(function (item) {
+    // what comes next: the episodes after this one, or in a party room the room's shows' list
+    (inRoom() ? resolved(room.list.filter(function (e) { return String(e.Id).toLowerCase() !== fromId; })) : getItem(fromId).then(function (item) {
       return item.Type === 'Episode' && item.SeriesId && still() ? episodesFrom(item.SeriesId, fromId, ahead(), false) : [];
-    }).then(function (eps) {
-      return autoFetch(shareCandidates(eps), still, true);
+    })).then(function (eps) {
+      var c = shareCandidates(eps);
+      share.looked = { eps: eps.length, candidates: c.length, at: Date.now() };     // (what the last look found: tests, devtools)
+      return autoFetch(c, still, true);
     }).then(function (r) {
       share.busy = false;
+      if (share.looked) share.looked.result = r;
       // stopped by the bank running low: a minute on (no flapping); by a stall, a seek or a stream:
       // the calm after it is the wait; nothing to fetch: later
       var w = share.why;
@@ -2463,17 +2479,17 @@
   }
 
   // -- in a party room (room.js; spec 2026-10-30 §12): the room's Up next list downloads ahead --
-  // The first ahead() items of the list that aren't saved here, one at a time, whenever this page
+  // The items of the list (room.js: the next ahead() episodes of each show) that aren't saved here, one at a time, whenever this page
   // isn't streaming (paused, nothing on, or playing a copy) for ROOM_QUIET_MS. A stream starting
   // pauses it (the capture listener above: pauseAuto); it resumes from its last part.
   var ROOM_EVERY_MS = 5000, ROOM_QUIET_MS = 15000;
-  var room = { list: [], quietAt: 0, busy: false };
+  var room = { list: [], quietAt: Date.now(), busy: false };   // (quiet counted from page load: it may be about to stream)
   function roomStreaming() { var v = playerVideo(); return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src)); }
   function roomTick() {
     if (roomStreaming()) { room.quietAt = Date.now(); return; }
     if (!st.enabled || !st.idx || st.job || room.busy || !ahead() || !token()) return;
     if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', 0) || ROOM_QUIET_MS)) return;
-    var eps = room.list.slice(0, ahead());
+    var eps = room.list;                         // (room.js already took ahead() episodes per show)
     if (!eps.length) return;
     var still = function () { return ahead() > 0 && !roomStreaming(); };
     room.busy = true;
@@ -2508,7 +2524,21 @@
     isCopyUrl: isCopyUrl,                          // stall-telemetry.js: a copy, not hls.js's MediaSource
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
     // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
-    setRoomList: function (items) { room.list = Array.isArray(items) ? items.filter(function (x) { return x && x.Id; }) : []; },
+    // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside
+    // a stream), mode (tail|mid)}, or null
+    job: function () {
+      var j = st.job;
+      if (!j) return null;
+      var it = st.items[j.itemId], p = jobProgress(j);
+      return { itemId: j.itemId, name: it ? itemName(it) : (j.rec && j.rec.name) || '', pct: p.pct, text: p.text,
+               share: !!j.share, mode: j.share ? share.mode : null };
+    },
+    setRoomList: function (items) {
+      var list = Array.isArray(items) ? items.filter(function (x) { return x && x.Id; }) : [];
+      var sig = list.map(function (x) { return x.Id; }).join(), was = room.list.map(function (x) { return x.Id; }).join();
+      room.list = list;
+      if (sig !== was) share.retryAt = 0;          // a new list: worth a look now, whatever the last one said
+    },
     status: copyStatus,
     copyUrlFor: function (itemId) {
       var id = String(itemId || '').toLowerCase();
@@ -2534,7 +2564,8 @@
       loadIndex(false).then(readyResolve, readyResolve);
       setInterval(watchTick, WATCH_TICK_MS);
       if (inRoom()) {
-        setInterval(roomTick, ROOM_EVERY_MS);      // the room's Up next list, not followed series
+        setInterval(roomTick, ROOM_EVERY_MS);      // the room's shows, not followed series
+        setInterval(shareTick, SHARE_EVERY_MS);    // and alongside the room's stream, when on
       } else {
         window.addEventListener('hashchange', renderButton);
         setInterval(renderButton, 800);            // jellyfin-web renders the details page late
