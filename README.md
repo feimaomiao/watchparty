@@ -257,9 +257,23 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **Signing in:** once per browser, with Quick Connect: the room shows a code, you enter it in
   Jellyfin (your profile → Quick Connect). The room gets its own device in Jellyfin (Dashboard →
   Devices), and **Sign out** ends it.
-- **Starting:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin (next to
-  Play; a series opens its Next Up episode) opens a new room for it. Or open `/room` (a new room gets an
-  id; **Copy link** shares it), or `/room?item=<id>`, and search for something to play. Everyone in the room controls play, pause and seek.
+- **The homepage** (`https://your-server/`, after the same Quick Connect sign-in): **Join a room** lists
+  every room on the server (anyone signed in sees them all): its name, who's in it and what's on, and
+  its shows; or paste a room link. **Create a room**: a name, the shows, and for each where it starts
+  (season and episode; the default is your Jellyfin Next Up). A **named room stays until someone
+  deletes it**; an unnamed one (Watch together's) goes once it has been empty for *Party room kept
+  after everyone leaves*.
+- **Who can join** (Create a room, and Edit room for its creator): *Anyone signed in*, or *Only these
+  people*, ticked from Jellyfin's accounts (the full list needs a Jellyfin admin's sign-in; otherwise the
+  users on Jellyfin's sign-in screen) or typed in. An invite-only room (🔒) is hidden from everyone else's
+  homepage, its link tells them it's invite-only and whom to ask, and someone taken off the list is let
+  go at once. Only its creator changes the list or deletes the room; a room needs a name to keep one.
+- **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
+  their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
+  **← Rooms** goes back to the homepage.
+- **Starting something:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin
+  (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
+  shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS

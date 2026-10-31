@@ -4,10 +4,10 @@ import asyncio, json, os, tempfile
 
 import aiohttp
 
-import watchparty_server as srv
 from helpers import default_cfg, serve
-from watchparty_server import (create_app, live_active, live_note, live_snapshot,
-                               parse_ts_peers, peer_rates, sanitize_telemetry)
+from watchparty_server import create_app
+from telemetry import live_active, live_note, live_snapshot, parse_ts_peers, peer_rates, sanitize_telemetry
+import hub, telemetry
 
 
 SAMPLE = {"type": "sample", "ts": "2026-09-04T05:50:49Z", "user": "alice",
@@ -87,9 +87,9 @@ def test_live_snapshot_expires_idle_clients_and_old_stalls():
     live = {"clients": {}, "peers": {}}
     live_note(live, _rec(STALL, 100), now=100)          # stall at t=100
     live_note(live, _rec(SAMPLE, 1000), now=1000)
-    row = live_snapshot(live, now=1000 + srv.LIVE_STALL_WINDOW_S - 1)["clients"][0]
+    row = live_snapshot(live, now=1000 + telemetry.LIVE_STALL_WINDOW_S - 1)["clients"][0]
     assert row["stalls"] == 0 and row["lastStall"] is not None   # counted out, last kept
-    assert live_snapshot(live, now=1000 + srv.LIVE_CLIENT_TTL_S + 1)["clients"] == []
+    assert live_snapshot(live, now=1000 + telemetry.LIVE_CLIENT_TTL_S + 1)["clients"] == []
     assert live["clients"] == {}                          # actually dropped, not just hidden
 
 
@@ -97,8 +97,8 @@ def test_live_active_window():
     live = {"clients": {}, "peers": {}}
     assert live_active(live, now=0) is False
     live_note(live, _rec(SAMPLE, 1000), now=1000)
-    assert live_active(live, now=1000 + srv.LIVE_ACTIVE_S) is True
-    assert live_active(live, now=1000 + srv.LIVE_ACTIVE_S + 1) is False
+    assert live_active(live, now=1000 + telemetry.LIVE_ACTIVE_S) is True
+    assert live_active(live, now=1000 + telemetry.LIVE_ACTIVE_S + 1) is False
 
 
 def test_live_note_ignores_server_generated_types():
@@ -137,9 +137,9 @@ def test_net_sample_once_refreshes_live_peers_after_baseline():
             texts = [TS1, TS2]
             async def fake_status():
                 return texts.pop(0)
-            await srv.net_sample_once(state, fake_status, path, now=1000.0, live=live)
+            await telemetry.net_sample_once(state, fake_status, path, now=1000.0, live=live)
             assert live["peers"] == {}                       # baseline pass only
-            n = await srv.net_sample_once(state, fake_status, path, now=1020.0, live=live)
+            n = await telemetry.net_sample_once(state, fake_status, path, now=1020.0, live=live)
             assert n == 1                                    # the JSONL "net" row still written
             assert live["peers"]["100.64.0.9"]["txBps"] == 650000.0
             snap = live_snapshot(live, now=1030.0)
@@ -270,30 +270,30 @@ def test_live_note_ignores_abr_hold_records_for_the_widget():
 # ---- chat-socket round trip ----
 
 def test_rtt_pong_matching_and_summary():
-    lat = srv.rtt_new()
-    p1 = srv.rtt_next_ping(lat, 100.0)
-    assert srv.rtt_note_pong(lat, b"", 100.1) is None          # aiohttp heartbeat pong: not ours
-    assert srv.rtt_note_pong(lat, p1, 100.040) == 40.0
-    assert srv.rtt_note_pong(lat, p1, 100.5) is None           # answered once only
+    lat = telemetry.rtt_new()
+    p1 = telemetry.rtt_next_ping(lat, 100.0)
+    assert telemetry.rtt_note_pong(lat, b"", 100.1) is None          # aiohttp heartbeat pong: not ours
+    assert telemetry.rtt_note_pong(lat, p1, 100.040) == 40.0
+    assert telemetry.rtt_note_pong(lat, p1, 100.5) is None           # answered once only
     for t0, dt in ((200.0, 0.050), (300.0, 0.030)):
-        srv.rtt_note_pong(lat, srv.rtt_next_ping(lat, t0), t0 + dt)
-    assert srv.rtt_summary(lat["rtts"]) == {"rttMs": 40.0, "jitterMs": 15.0, "lastMs": 30.0, "n": 3}
-    assert srv.rtt_summary([]) is None
-    assert srv.rtt_summary([12.0])["jitterMs"] is None
+        telemetry.rtt_note_pong(lat, telemetry.rtt_next_ping(lat, t0), t0 + dt)
+    assert telemetry.rtt_summary(lat["rtts"]) == {"rttMs": 40.0, "jitterMs": 15.0, "lastMs": 30.0, "n": 3}
+    assert telemetry.rtt_summary([]) is None
+    assert telemetry.rtt_summary([12.0])["jitterMs"] is None
 
 
 def test_rtt_forgets_unanswered_pings():
-    lat = srv.rtt_new()
-    old = srv.rtt_next_ping(lat, 0.0)
-    srv.rtt_next_ping(lat, srv.WS_RTT_PENDING_MAX_S + 1.0)
+    lat = telemetry.rtt_new()
+    old = telemetry.rtt_next_ping(lat, 0.0)
+    telemetry.rtt_next_ping(lat, telemetry.WS_RTT_PENDING_MAX_S + 1.0)
     assert old not in lat["pending"] and len(lat["pending"]) == 1
 
 
 def test_live_json_carries_chat_rtt_and_sampler_flag(monkeypatch):
     # A real chat socket: aiohttp's client answers the server's pings like a browser does,
     # so the pong must come back through Hub.handle into /live.json.
-    monkeypatch.setattr(srv, "WS_RTT_PING_S", 0.2)
-    monkeypatch.setattr(srv, "NET_SAMPLER", False)
+    monkeypatch.setattr(hub, "WS_RTT_PING_S", 0.2)
+    monkeypatch.setattr(telemetry, "NET_SAMPLER", False)
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             runner, base = await _start(os.path.join(d, "t.jsonl"), [])
@@ -321,11 +321,11 @@ def test_the_live_view_stays_bounded_without_anyone_reading_it():
     live = {"clients": {}, "peers": {}}
     for i in range(3000):
         live_note(live, dict(SAMPLE, deviceId="dev-%d" % i), now=1000.0 + i * 0.01)
-    assert len(live["clients"]) <= srv.LIVE_CLIENTS_MAX
+    assert len(live["clients"]) <= telemetry.LIVE_CLIENTS_MAX
     assert "d:dev-2999" in live["clients"]               # the newest are the ones kept
     # idle ones go first, before any fresh one
     live = {"clients": {}, "peers": {}}
     live_note(live, dict(SAMPLE, deviceId="old"), now=0.0)
-    for i in range(srv.LIVE_CLIENTS_MAX):
+    for i in range(telemetry.LIVE_CLIENTS_MAX):
         live_note(live, dict(SAMPLE, deviceId="dev-%d" % i), now=10000.0)
-    assert "d:old" not in live["clients"] and len(live["clients"]) == srv.LIVE_CLIENTS_MAX
+    assert "d:old" not in live["clients"] and len(live["clients"]) == telemetry.LIVE_CLIENTS_MAX

@@ -213,8 +213,8 @@
     return '·';
   }
 
-  // The stream's speed, for downloads alongside it (local-copy.js reads window.__wpAbr, as from abr-lite
-  // in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
+  // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream(), abr-lite's
+  // __wpAbr in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
   function median(a) { if (!a || !a.length) return null; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; }
   // Per-fragment throughput samples {t, bps, shared} since t0, as bps. shared: loaded while a party
   // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
@@ -231,7 +231,28 @@
     return '↓ ' + who + (j.pct != null ? ' ' + j.pct + '%' : '') + (j.share ? ' (alongside)' : '');
   }
 
+  // A room from what someone pasted: a room link (…/room/<id>) or the id alone; else null
+  function roomIdFromLink(text) {
+    var t = String(text || '').trim(), m = /\/room\/([a-z0-9]{6,32})(?:[\/?#]|$)/.exec(t);
+    if (m) return m[1];
+    return /^[a-z0-9]{6,32}$/.test(t) ? t : null;
+  }
+  function ago(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 90) return 'just now';
+    if (sec < 3600) return Math.round(sec / 60) + ' min ago';
+    if (sec < 86400 * 2) return Math.round(sec / 3600) + ' h ago';
+    return Math.round(sec / 86400) + ' days ago';
+  }
+  // the homepage card's second line: who's in it and what's on, or how long it's been
+  function cardLine(card, items, nowS) {
+    var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
+    if (card.people.length) return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
+    return 'Empty · used ' + ago(nowS - card.active) + (on ? ' · was on ' + on : '');
+  }
+
   var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
+                  roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
@@ -240,39 +261,66 @@
   if (typeof window === 'undefined') return;   // node import stops here
 
   // ---- browser half ----
+  // The page's parts share one namespace (window.__wpRoomApp): room.js is the core; room.html loads it,
+  // then room-sync, room-shows, room-home and room-player.js in that order. State any part changes
+  // lives on R; each part reads the core's helpers once (they're in place before it loads) and calls
+  // the others' through R, at call time.
+  var R = window.__wpRoomApp = {};
   var BASE = window.__WATCHPARTY_BASE || '';
   var $ = function (id) { return document.getElementById(id); };
-  var JF = '';                     // Jellyfin as this browser reaches it (config.json jellyfinPublicUrl)
-  var A = null;                    // {server, user, name, token}: this browser's Quick Connect sign-in
-  var roomId = null, ws = null, me = '', backoff = 1000;
-  var TL = null;                   // the last timeline frame
-  var P = null;                    // the player for the current item
+  R.JF = '';                     // Jellyfin as this browser reaches it (config.json jellyfinPublicUrl)
+  R.A = null;                    // {server, user, name, token}: this browser's Quick Connect sign-in
+  R.roomId = null;
+  var ws = null;
+  R.me = '';
+  var backoff = 1000;
+  R.TL = null;                   // the last timeline frame
+  R.SHOWS = [];                  // the room's shows (the shows frame; joined carries them)
+  R.P = null;                    // the player for the current item
   var clock = { samples: [], offset: 0, rtt: null };
-  var suboffsets = {};
-  var sentReadyRev = -1, sentEndedRev = -1, waitOn = false, waitTimer = null, playTimer = null, seeking = false;
-  var bitrate = null;              // measured once per page (or the quality picker's choice)
-  var noteKey = null, noteWaiting = null;   // the last chat line's key; a load waiting for its title
-  var showInfo = {}, showEps = {}, showsSig = '';  // series id -> item; -> {next, n, eps (from next), at}
+  R.suboffsets = {};
+  R.sentReadyRev = -1;
+  R.sentEndedRev = -1;
+  R.waitOn = false;
+  R.playTimer = null;
+  R.seeking = false;
+  R.bitrate = null;              // measured once per page (or the quality picker's choice)
+  R.noteWaiting = null;          // a load's chat line waiting for its title
+  var showInfo = {};               // series id -> item
+  R.roomMeta = {};                // the room's {name, by, created, access, allowed} (named: kept until deleted)
 
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
   function sNow() { return Date.now() + clock.offset; }
-  function msg(text) { $('wp-msg').textContent = text || ''; }
+  // What the page has to say on the stage, as a small panel; action {label, href | fn} is its button.
+  function msg(text, action) {
+    var box = $('wp-msg');
+    box.innerHTML = '';
+    if (!text) return;
+    var p = document.createElement('div');
+    p.className = 'wp-msgbox';
+    p.appendChild(document.createTextNode(text));
+    if (action) {
+      var a = document.createElement(action.href ? 'a' : 'button');
+      a.className = 'wp-primary'; a.textContent = action.label;
+      if (action.href) a.href = action.href; else { a.type = 'button'; a.addEventListener('click', action.fn); }
+      p.appendChild(document.createElement('br'));
+      p.appendChild(a);
+    }
+    box.appendChild(p);
+  }
+  R.appName = 'Watch Party';      // config.json instanceName (the chat panel's title too)
   // This player can't play the item: it stops counting for the room's start gate (tl-player off),
   // so the others aren't held, and offers Retry (which counts it again).
-  var failed = false;
+  R.failed = false;
   function playerFailed(text) {
-    failed = true;
+    R.failed = true;
     send({ type: 'tl-player', on: false });
-    var m = $('wp-msg'), b = document.createElement('button');
-    m.textContent = text + ' The others carry on without you. ';
-    b.type = 'button'; b.textContent = 'Retry'; b.style.pointerEvents = 'auto';
-    b.addEventListener('click', function () {
-      failed = false; msg('');
+    msg(text + ' The others carry on without you.', { label: 'Retry', fn: function () {
+      R.failed = false; msg('');
       send({ type: 'tl-player', on: true });
-      if (TL && TL.item) loadItem(TL.item, { audio: TL.audio, sub: TL.sub, start: targetPos(TL, sNow()) });
-    });
-    m.appendChild(b);
+      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()) });
+    } });
   }
   function status(text) { $('wp-status').textContent = text || ''; }
   function err(code, text) { var e = new Error(text || code); e.code = code; return e; }
@@ -289,10 +337,10 @@
   }
   function authHeader() {
     return 'MediaBrowser Client="watchparty-room", Device="' + deviceName() + '", DeviceId="' + deviceId() + '", Version="1"' +
-      (A && A.token ? ', Token="' + A.token + '"' : '');
+      (R.A && R.A.token ? ', Token="' + R.A.token + '"' : '');
   }
-  function abs(u) { return /^https?:/.test(u) ? u : JF + u; }
-  function withKey(u) { u = abs(u); return /[?&](api_key|ApiKey)=/i.test(u) ? u : u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + A.token; }
+  function abs(u) { return /^https?:/.test(u) ? u : R.JF + u; }
+  function withKey(u) { u = abs(u); return /[?&](api_key|ApiKey)=/i.test(u) ? u : u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + R.A.token; }
   function jf(path, opt) {
     opt = opt || {};
     var h = { Authorization: authHeader() };
@@ -306,7 +354,7 @@
   }
 
   // -- sign-in: Quick Connect, once per browser --
-  function loadAuth() { try { A = JSON.parse(pref('wp_room_auth', 'null')); } catch (e) { A = null; } return A && A.token ? A : (A = null); }
+  function loadAuth() { try { R.A = JSON.parse(pref('wp_room_auth', 'null')); } catch (e) { R.A = null; } return R.A && R.A.token ? R.A : (R.A = null); }
   function signOut() {
     var done = function () { setPref('wp_room_auth', null); location.reload(); };
     jf('/Sessions/Logout', { method: 'POST' }).then(done, done);       // the token dies in Jellyfin too
@@ -322,7 +370,7 @@
       $('wp-code').textContent = qc.Code;
       note.innerHTML = '';
       note.appendChild(document.createTextNode('This browser gets its own sign-in (Jellyfin → Devices lists it). '));
-      var a = document.createElement('a'); a.href = JF + '/web/#/quickconnect'; a.target = '_blank'; a.rel = 'noopener';
+      var a = document.createElement('a'); a.href = R.JF + '/web/#/quickconnect'; a.target = '_blank'; a.rel = 'noopener';
       a.textContent = 'Open Quick Connect'; a.style.color = 'inherit'; note.appendChild(a);
       var t0 = Date.now();
       (function poll() {
@@ -332,22 +380,53 @@
             return setTimeout(poll, 1500);
           }
           return jf('/Users/AuthenticateWithQuickConnect', { method: 'POST', body: { Secret: qc.Secret } }).then(function (r) {
-            A = { server: r.ServerId, user: r.User && r.User.Id, name: r.User && r.User.Name, token: r.AccessToken };
-            setPref('wp_room_auth', JSON.stringify(A));
+            R.A = { server: r.ServerId, user: r.User && r.User.Id, name: r.User && r.User.Name, token: r.AccessToken };
+            setPref('wp_room_auth', JSON.stringify(R.A));
             $('wp-signin').hidden = true;
-            start();
+            afterSignIn();
           });
         }).catch(function () { setTimeout(signIn, 3000); });
       })();
     }).catch(function (e) {
       note.textContent = e.code === 'qc-off' ? 'Quick Connect is off in this Jellyfin (Dashboard → General). Ask its admin to turn it on.'
-        : 'Can\'t reach Jellyfin at ' + JF + '. Retrying…';
+        : 'Can\'t reach Jellyfin at ' + R.JF + '. Retrying…';
       if (e.code !== 'qc-off') setTimeout(signIn, 5000);
     });
   }
 
   // -- the watchparty socket --
   function send(o) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) {} }
+  // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
+  // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
+  // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
+  // closes when the room's socket does, and the overlay reconnects the way it always has.
+  var joinedRaw = null, chans = [];
+  function openChannel() {
+    var ch = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null,
+      send: function (data) {
+        if (ch.readyState !== 1) return;
+        if (/^\{"type":\s*"hello"/.test(data)) {           // the room's hello stands for it
+          setTimeout(function () { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: joinedRaw }); }, 0);
+          return;
+        }
+        try { if (ws && ws.readyState === 1) ws.send(data); } catch (e) {}
+      },
+      close: function () { dropChannel(ch); } };
+    chans.push(ch);
+    if (joinedRaw) setTimeout(function () { openChan(ch); }, 0);
+    return ch;
+  }
+  function openChan(ch) {
+    if (ch.readyState !== 0) return;
+    ch.readyState = 1;
+    if (ch.onopen) ch.onopen({});
+  }
+  function dropChannel(ch) {
+    var was = ch.readyState;
+    ch.readyState = 3;
+    chans = chans.filter(function (x) { return x !== ch; });
+    if (was !== 3 && ch.onclose) ch.onclose({});
+  }
   function clockPing() { send({ type: 'clock', c: Date.now() }); }
   function onClock(m) {
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
@@ -360,610 +439,105 @@
     ws = new WebSocket(url);
     ws.onopen = function () {
       backoff = 1000;
-      send({ type: 'hello', groupId: 'room:' + roomId, user: A.name || 'guest', token: A.token, player: !failed });
+      send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed });
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.type === 'joined') joinedRaw = e.data;
+      else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
       if (m.type === 'joined') {
-        me = m.you; suboffsets = m.suboffsets || {};
+        chans.forEach(openChan);
+        R.me = m.you; R.suboffsets = m.suboffsets || {};
+        R.roomMeta = m.meta || {}; R.renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
-        sentReadyRev = -1;
-        onTimeline(m.timeline, true);
+        R.sentReadyRev = -1;
+        R.onShows(m.shows);                // before the timeline: an ended one moves a show on
+        R.onTimeline(m.timeline, true);
         var want = new URLSearchParams(location.search).get('item');
-        if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) startItem(want, true);
-      } else if (m.type === 'timeline') onTimeline(m);
+        if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
+      } else if (m.type === 'timeline') R.onTimeline(m);
+      else if (m.type === 'shows') R.onShows(m.shows);
+      else if (m.type === 'room-meta') {
+        R.roomMeta = m.meta || {}; R.renderRoomName();
+        var who = m.user === R.me ? 'You' : m.user;
+        R.chatLine(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
+      } else if (m.type === 'room-deleted') {
+        ws.onclose = null;
+        location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
+      }
       else if (m.type === 'clock') onClock(m);
-      else if (m.type === 'suboffset') { suboffsets[m.item] = m.s; applyOffset(); }
-      else if (m.type === 'error' && m.reason === 'auth') { setPref('wp_room_auth', null); A = null; ws.onclose = null; ws.close(); signIn(); }
+      else if (m.type === 'suboffset') { R.suboffsets[m.item] = m.s; R.applyOffset(); }
+      else if (m.type === 'error' && m.reason === 'room-deleted') {       // deleted moments ago: refused (review R5)
+        ws.onclose = null;
+        location.href = BASE + '/?deleted=';
+      }
+      else if (m.type === 'error' && m.reason === 'not-invited') {
+        ws.onclose = null; ws.close();
+        R.stopItem();
+        msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), { label: 'All rooms', href: BASE + '/' });
+        status('');
+      }
+      else if (m.type === 'error' && m.reason === 'auth') { setPref('wp_room_auth', null); R.A = null; ws.onclose = null; ws.close(); signIn(); }
     };
     ws.onclose = function () {
       ws = null;
+      joinedRaw = null;
+      chans.slice().forEach(dropChannel);
       status('Reconnecting…');
-      setTimeout(function () { if (A) connect(); }, backoff = Math.min(backoff * 2, 15000));
+      setTimeout(function () { if (R.A) connect(); }, backoff = Math.min(backoff * 2, 15000));
     };
   }
 
-  // -- what the room says --
-  function chatLine(text) { try { if (text && window.__wpChat) window.__wpChat.systemLine(text); } catch (e) {} }
-  function narrate(tl, quiet) {
-    var title = P && tl && P.item === tl.item && P.info ? itemTitle(P.info) : '';
-    var n = timelineNote(tl, me, title);
-    if (n.key === noteKey) return;
-    noteKey = n.key;
-    noteWaiting = null;
-    if (quiet) return;                                  // what the room was doing when we came in
-    if (n.needsTitle && !n.text) { noteWaiting = tl; return; }
-    chatLine(n.text);
-  }
-  function onTimeline(tl, quiet) {
-    TL = tl;
-    if (tl) delete TL.type;
-    narrate(tl, quiet);
-    renderStatus();
-    var sig = JSON.stringify(roomShows());
-    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
-    if (tl && tl.why === 'ended' && P && P.info && P.info.SeriesId) advanceShow(P.info.SeriesId, P.item, 1);
-    if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Search above, or open a room link with ?item=.'); return; }
-    if (!P || P.item !== tl.item) {
-      if (failed) { failed = false; msg(''); send({ type: 'tl-player', on: true }); }
-      loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
-      return;
-    }
-    apply();
-  }
-  function renderStatus() { status(statusLine(TL, me)); renderBar(); }
-  function seekTo(t) {
-    if (!P || !P.v) return;
-    seeking = true;
-    try { P.v.currentTime = Math.max(0, t); } catch (e) {}
-  }
-  // A tab nobody has clicked in may not play sound: then the next click anywhere starts this
-  // player only (never a room command: ▶ would pause everyone).
-  function playSafe() {
-    if (!P || !P.v || !P.v.paused) return;
-    var r = P.v.play();
-    if (r && r.catch) r.catch(function (e) {
-      if (!e || e.name !== 'NotAllowedError' || !P) return;
-      P.needGesture = true;
-      msg('Click anywhere to join with sound.');
-      document.addEventListener('click', function unlock(ev) {
-        if (!P) return;
-        P.needGesture = false; msg('');
-        if (ev) ev.stopPropagation();
-        apply();
-      }, { once: true, capture: true });
-    });
-  }
-  function apply() {
-    var v = P && P.v;
-    if (!v || !P.meta || !TL) return;
-    clearTimeout(playTimer);
-    var now = sNow();
-    if (TL.phase === 'playing') {
-      if (now < TL.at) {
-        if (Math.abs(v.currentTime - TL.pos) > 0.3) seekTo(TL.pos);
-        v.pause();
-        playTimer = setTimeout(function () { playSafe(); }, TL.at - now);
-      } else {
-        var d = v.currentTime - targetPos(TL, now);
-        if (driftAction(d, P.kind).seek) seekTo(targetPos(TL, now) + (P.kind === 'file' ? 0.05 : 0.3));
-        playSafe();
-      }
-    } else {
-      v.pause();
-      v.playbackRate = 1;
-      var at = reachable(TL.pos, itemEnd());
-      if (Math.abs(v.currentTime - at) > 0.3) seekTo(at);
-      checkReady();
-    }
-    if (P.reported) report('Progress');
-    renderBar();
-  }
-  // tl-ready once per rev, when this player can play from the start position
-  function checkReady() {
-    var v = P && P.v;
-    if (!v || !P.meta || !TL || (TL.phase !== 'loading' && TL.phase !== 'starting') || sentReadyRev === TL.rev) return;
-    var end = itemEnd(), at = reachable(TL.pos, end);
-    if (seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
-    if (!readyEnough(bufferAhead(v.buffered, v.currentTime), P.kind === 'file', end ? end - at : 0)) return;
-    sentReadyRev = TL.rev;
-    send({ type: 'tl-ready', rev: TL.rev });
-  }
-  function itemEnd() {
-    var d = P && P.v ? P.v.duration : NaN;
-    return isFinite(d) && d > 0 ? Math.min(d, P.duration || d) : (P && P.duration) || 0;
-  }
-  function nearEnd() { var e = itemEnd(); return !!(P && P.v && e && P.v.currentTime >= e - 1); }
-  function sendEnded() {
-    if (!TL || (TL.phase !== 'playing' && TL.phase !== 'waiting') || sentEndedRev === TL.rev) return;
-    sentEndedRev = TL.rev;
-    send({ type: 'tl-ended', rev: TL.rev });
-  }
-  // every 250 ms: the drift loop, the ready check, a stall that cleared
-  function tick() {
-    var v = P && P.v;
-    if (!v || !P.meta || !TL) return;
-    checkReady();
-    if (waitOn && v.readyState >= 3 && (P.kind === 'file' || bufferAhead(v.buffered, v.currentTime) >= 1)) {
-      waitOn = false;
-      send({ type: 'tl-wait', rev: TL.rev, on: false });
-    }
-    if (TL.phase === 'playing' && nearEnd() && targetPos(TL, sNow()) >= itemEnd() + 2) sendEnded();
-    if (TL.phase === 'playing' && sNow() >= TL.at && !v.paused && !seeking && v.readyState >= 3 && !nearEnd()) {
-      var target = targetPos(TL, sNow()), act = driftAction(v.currentTime - target, P.kind);
-      if (act.seek) seekTo(target + (P.kind === 'file' ? 0.05 : 0.3));
-      else if (v.playbackRate !== act.rate) v.playbackRate = act.rate;
-    }
-    renderBar();
-  }
-
-  // -- what the viewer does --
-  function togglePlay() {
-    if (!TL || !TL.item || (P && P.needGesture)) return;
-    if (TL.phase === 'playing' || TL.phase === 'starting' || TL.phase === 'waiting') { send({ type: 'tl-cmd', op: 'pause' }); return; }
-    var end = itemEnd();
-    // finished (seeks stop a second short of the end, so only the end itself is this close): from the top
-    if (TL.why === 'ended' || (end && TL.pos >= end - 0.5)) send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: TL.rev });
-    send({ type: 'tl-cmd', op: 'play' });
-  }
-  // never past the last second: a start there could never get everyone ready
-  function seekRoom(pos) {
-    if (!TL || !TL.item) return;
-    var end = itemEnd();
-    send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, end ? Math.min(pos, end - 1) : pos), rev: TL.rev });
-  }
-  function curPos() { return TL ? targetPos(TL, sNow()) : 0; }
-  // Start an item for the room: paused at Jellyfin's resume position the first time (a room link
-  // with ?item=), from the start when picked from the search; episodes queue the rest of the season.
-  // A series or a season (Watch together on its page) stands for an episode: the series' Next Up
-  // (else its first episode), the season's first unwatched (else its first).
-  function playableItem(it) {
-    if (it.Type === 'Series') {
-      return jf('/Shows/NextUp?userId=' + A.user + '&seriesId=' + it.Id + '&limit=1').then(function (r) {
-        return (r.Items || [])[0] || jf('/Shows/' + it.Id + '/Episodes?userId=' + A.user + '&limit=1').then(function (e) { return (e.Items || [])[0]; });
-      }).then(function (ep) { if (!ep) throw err('empty', 'this series has no episodes'); return jf('/Users/' + A.user + '/Items/' + ep.Id); });
-    }
-    if (it.Type === 'Season') {
-      return jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + A.user + '&seasonId=' + it.Id + '&fields=').then(function (r) {
-        var eps = r.Items || [], ep = eps.filter(function (e) { return !(e.UserData && e.UserData.Played); })[0] || eps[0];
-        if (!ep) throw err('empty', 'this season has no episodes');
-        return jf('/Users/' + A.user + '/Items/' + ep.Id);
-      });
-    }
-    return Promise.resolve(it);
-  }
-  function startItem(id0, resume) {
-    var id = id0;
-    jf('/Users/' + A.user + '/Items/' + id0).then(playableItem).then(function (it) {
-      id = it.Id;
-      var pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
-      var q = it.Type === 'Episode' && it.SeriesId
-        ? jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + A.user + '&startItemId=' + id + '&limit=30&fields=').then(function (r) {
-          return (r.Items || []).map(function (e) { return e.Id; }).filter(function (x) { return x !== id; });
-        }, function () { return []; })
-        : Promise.resolve([]);
-      return q.then(function (queue) {
-        send({ type: 'tl-load', item: id, pos: Math.round(pos * 1000) / 1000, queue: queue, play: false });
-      });
-    }).catch(function (e) { msg('Couldn\'t open that item (' + (e.message || e) + ').'); });
-  }
-
-  // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
-  function roomShows() { return (TL && TL.shows) || []; }
-  function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
-  function aheadN() { var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2; }   // local-copy.js ahead()
-  function myNextUp(series) {
-    return jf('/Shows/NextUp?userId=' + A.user + '&seriesId=' + series + '&limit=1').then(function (r) {
-      var up = (r.Items || [])[0];
-      return up ? up.Id : jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&limit=1&fields=').then(function (e) { return ((e.Items || [])[0] || {}).Id || null; });
-    });
-  }
-  function addShow(series, next) {
-    if (showOf(series)) { toggleShows(true); return; }
-    (next ? Promise.resolve(next) : myNextUp(series)).then(function (n) {
-      send({ type: 'tl-shows', op: 'add', series: series, next: n || null });
-      toggleShows(true);
-    }, function () { msg('Couldn\'t look that show up.'); });
-  }
-  function setNext(series, next) { if (next) send({ type: 'tl-shows', op: 'next', series: series, next: next }); }
-  // the room moved on in a listed show: its start is the episode on now (or `by` after it)
-  function advanceShow(series, epId, by) {
-    var sh = showOf(series);
-    if (!sh) return;
-    if (!by) { if (sh.next !== epId) setNext(series, epId); return; }
-    jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&startItemId=' + epId + '&limit=2&fields=').then(function (r) {
-      var e = (r.Items || [])[by];
-      if (e && sh.next !== e.Id) setNext(series, e.Id);
-    }, function () {});
-  }
-  // one episode back or on from the show's start (the series' episodes in order)
-  function stepNext(series, d) {
-    var sh = showOf(series);
-    if (!sh || !sh.next) return;
-    jf('/Shows/' + series + '/Episodes?userId=' + A.user + '&fields=').then(function (r) {
-      var eps = r.Items || [], i = -1;
-      for (var k = 0; k < eps.length; k++) if (eps[k].Id === sh.next) i = k;
-      var e = eps[i + d];
-      if (i >= 0 && e) setNext(series, e.Id);
-    }, function () {});
-  }
-  function refreshShows() {
-    if (!A) return Promise.resolve();
-    var list = roomShows(), n = Math.max(1, aheadN());
-    var need = list.filter(function (x) { return !showInfo[x.series]; }).map(function (x) { return x.series; });
-    var p1 = need.length ? jf('/Items?userId=' + A.user + '&Ids=' + need.join(',')).then(function (r) {
-      (r.Items || []).forEach(function (it) { showInfo[it.Id] = it; });
-    }, function () {}) : Promise.resolve();
-    var p2 = Promise.all(list.map(function (x) {
-      var c = showEps[x.series];
-      if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
-      return jf('/Shows/' + x.series + '/Episodes?userId=' + A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=MediaSources').then(function (r) {
-        showEps[x.series] = { next: x.next, n: n, eps: r.Items || [], at: Date.now() };
-      }, function () {});
-    }));
-    return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
-  }
-  function showList(x) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, aheadN()) : []; }
-  function feedCopies() {
-    var lc = window.__wpLocalCopy;
-    if (lc && lc.setRoomList) lc.setRoomList(aheadN() ? downloadPlan(roomShows().map(showList), aheadN()) : []);
-  }
-  function toggleShows(force) {
-    var el = $('wp-shows'), open = force === undefined ? el.hidden : force;
-    el.hidden = !open;
-    if (open) { $('wp-results').hidden = true; refreshShows(); }
-  }
-  function mkBtn(text, title, fn) {
-    var b = document.createElement('button');
-    b.type = 'button'; b.textContent = text; b.title = title;
-    b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
-    return b;
-  }
-  function renderShows() {
-    var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy;
-    $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
-    if ($('wp-shows').hidden) return;
-    box.innerHTML = '';
-    if (!list.length) {
-      var e = document.createElement('div'); e.id = 'wp-upempty';
-      e.textContent = 'No shows yet. Search for a show (or an episode to start from) and press + Show. Every browser here downloads the next episodes of each.';
-      box.appendChild(e);
-      return;
-    }
-    list.forEach(function (x, i) {
-      var info = showInfo[x.series], eps = showList(x), row = document.createElement('div');
-      row.className = 'wp-show';
-      var h = document.createElement('div'); h.className = 'wp-show-h';
-      var name = document.createElement('b'); name.textContent = info ? info.Name : '…'; h.appendChild(name);
-      if (x.next) h.appendChild(mkBtn('▶', 'Play the next episode for the room', function () { toggleShows(false); startItem(x.next, true); }));
-      if (i > 0) h.appendChild(mkBtn('↑', 'Move up (downloads first)', function () { send({ type: 'tl-shows', op: 'move', series: x.series, index: i - 1 }); }));
-      h.appendChild(mkBtn('✕', 'Take it off the room\'s list', function () { send({ type: 'tl-shows', op: 'remove', series: x.series }); }));
-      row.appendChild(h);
-      var n = document.createElement('div'); n.className = 'wp-show-n';
-      var lbl = document.createElement('span');
-      lbl.textContent = x.next ? 'Next: ' + (eps[0] ? epLabel(eps[0]) : '…') : 'All watched';
-      n.appendChild(lbl);
-      if (x.next) {
-        n.appendChild(mkBtn('◀', 'Start one episode earlier', function () { stepNext(x.series, -1); }));
-        n.appendChild(mkBtn('▶', 'Start one episode later', function () { stepNext(x.series, 1); }));
-      }
-      n.appendChild(mkBtn('↺', 'Start from my Jellyfin Next Up', function () { myNextUp(x.series).then(function (id) { setNext(x.series, id); }); }));
-      row.appendChild(n);
-      if (eps.length && lc && lc.status) {
-        var d = document.createElement('div'); d.className = 'wp-eps';
-        eps.forEach(function (ep) {
-          var st = lc.status(ep.Id), b = document.createElement('span');
-          b.className = 'wp-badge-dl' + (st.state === 'done' ? ' wp-done' : '');
-          b.textContent = 'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st);
-          b.title = epLabel(ep) + ' — ' + (st.state === 'done' ? 'downloaded here' : st.state === 'downloading' ? 'downloading' : st.state === 'partial' ? 'partly downloaded' : 'not downloaded yet');
-          d.appendChild(b);
-        });
-        row.appendChild(d);
-      }
-      box.appendChild(row);
-    });
-  }
-
-  // -- the player --
-  function measureBitrate() {
-    var forced = +pref('wp_room_bitrate', 0);
-    if (forced > 0) return Promise.resolve(bitrate = forced);
-    if (bitrate) return Promise.resolve(bitrate);
-    var t0 = performance.now(), size = 2000000;
-    return fetch(JF + '/Playback/BitrateTest?size=' + size, { headers: { Authorization: authHeader() }, cache: 'no-store' })
-      .then(function (r) { return r.arrayBuffer(); }).then(function (b) {
-        var s = (performance.now() - t0) / 1000, bps = b.byteLength * 8 / Math.max(0.05, s);
-        return (bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9)));      // jellyfin-web's 0.7 headroom
-      }, function () { return (bitrate = 1e9); });
-  }
-  function stopItem() {
-    clearTimeout(playTimer);
-    if (!P) return;
-    var p = P; P = null;
-    if (p.reported) report('Stopped', p);
-    clearInterval(p.progress);
-    dropSubs(p);
-    if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
-    try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
-    if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
-  }
-  // o: {audio, sub, start, h264, burn}: tracks the room asked for, where to start, and the fallbacks
-  function loadItem(id, o) {
-    o = o || {};
-    stopItem();
-    sentReadyRev = -1; sentEndedRev = -1; waitOn = false; seeking = false;
-    P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn };
-    msg('Loading…');
-    var me0 = P;
-    Promise.all([jf('/Users/' + A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
-      if (P !== me0) return;
-      var it = r[0];
-      P.info = it;
-      var show = it.SeriesId || it.Id;
-      P.show = show;
-      if (P.audioPick == null && pref('wp_room_audio_' + show, '') !== '') P.audioPick = o.audio = +pref('wp_room_audio_' + show, '');
-      if (P.subPick == null && pref('wp_room_sub_' + show, '') !== '') P.subPick = +pref('wp_room_sub_' + show, '');
-      P.duration = (it.RunTimeTicks || 0) / 1e7;
-      $('wp-title').textContent = itemTitle(it);
-      if (it.Type === 'Episode' && it.SeriesId) advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
-      if (noteWaiting && noteWaiting.item === id) { chatLine(timelineNote(noteWaiting, me, itemTitle(it)).text); noteWaiting = null; }
-      document.title = it.Name + ' · Watch party';
-      var v = document.createElement('video');
-      var body = { UserId: A.user, DeviceProfile: roomProfile(probeCan(v), P.h264, r[1]), MaxStreamingBitrate: r[1],
-                   AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true };
-      if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
-      if (o.burn != null) body.SubtitleStreamIndex = o.burn;
-      return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi) {
-        if (P !== me0) return;
-        var ms = pi.MediaSources && pi.MediaSources[0];
-        if (!ms) throw err('nosource', 'no way to play this item');
-        // a non-default sound track can't be picked on a direct-play <video>: ask again without it
-        var defA = ms.DefaultAudioStreamIndex;
-        if (ms.SupportsDirectPlay && o.audio != null && o.audio >= 0 && defA != null && o.audio !== defA && !o.noDirect) {
-          o.noDirect = true; body.EnableDirectPlay = false;
-          return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi2) { return begin(pi2, v); });
-        }
-        return begin(pi, v);
-      });
-    }).catch(function (e) {
-      if (P !== me0) return;
-      if (e.code === 'auth') { setPref('wp_room_auth', null); location.reload(); return; }
-      playerFailed('Can\'t play this here: ' + (e.message || e) + '.');
-    });
-
-    function begin(pi, v) {
-      if (P !== me0) return;
-      var ms = pi.MediaSources[0];
-      P.ms = ms; P.psid = pi.PlaySessionId; P.v = v;
-      v.playsInline = true; v.preload = 'auto';
-      $('wp-video').appendChild(v);
-      wireVideo(v);
-      var startAt = o.start || 0;
-      // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
-      // sound track than the copy's: those stream)
-      var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&
-        (o.audio == null || o.audio === ms.DefaultAudioStreamIndex);
-      return (copyOk ? lc.copyUrlFor(id) : Promise.resolve(null)).then(function (url) {
-        if (P !== me0) return;
-        if (url) {
-          P.kind = 'file'; P.method = 'DirectPlay'; P.copy = true;
-          v.src = url;
-          var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy';
-          $('wp-title').appendChild(tag);
-          fillTracks(); P.loading = false; setMediaSession();
-          return;
-        }
-        stream();
-      });
-    }
-    function stream() {
-      var ms = P.ms, v = P.v, pi = { PlaySessionId: P.psid }, startAt = o.start || 0;
-      if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
-        P.kind = 'file'; P.method = 'DirectPlay';
-        v.src = JF + '/Videos/' + id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(ms.Id) + '&deviceId=' + encodeURIComponent(deviceId()) +
-          '&api_key=' + A.token + '&PlaySessionId=' + encodeURIComponent(pi.PlaySessionId) + (ms.ETag ? '&Tag=' + ms.ETag : '');
-      } else if (ms.TranscodingUrl) {
-        P.kind = 'hls'; P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
-        loadScriptOnce('hls.min.js').then(function () {
-          if (P !== me0) return;
-          // the deep buffer jellyfin-web has with the ops repo's patch (600 s; the byte cap above
-          // Chrome's MSE quota): a stall-proof bank, and what downloads alongside the stream judge by
-          var hls = P.hls = new window.Hls({ startPosition: startAt, maxBufferLength: 600, maxMaxBufferLength: 600,
-                                             maxBufferSize: 200e6, backBufferLength: 90 });
-          var abr = P.abr = { tp: [], frags: [] };
-          hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
-            try {
-              var stt = d.frag.stats, dt = (stt.loading.end - stt.loading.start) / 1000, bytes = stt.loaded || stt.total;
-              var shared = false; try { shared = !!(window.__wpLcShare && window.__wpLcShare()); } catch (e) {}
-              if (dt > 0 && bytes > 0) { abr.tp.push({ t: Date.now() / 1000, bps: bytes * 8 / dt, shared: shared }); if (abr.tp.length > 400) abr.tp.shift(); }
-            } catch (e) {}
-          });
-          hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
-            try { abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration }); if (abr.frags.length > 60) abr.frags.shift(); } catch (e) {}
-          });
-          var recovered = 0;
-          hls.on(window.Hls.Events.ERROR, function (_, d) {
-            if (!d.fatal || P !== me0) return;
-            // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
-            if (d.details === 'bufferAppendError' && !P.h264) { loadItem(id, { audio: P.audioPick, sub: P.subPick, start: curPos(), h264: true }); return; }
-            if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
-            if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
-            playerFailed('Playback failed (' + d.details + ').');
-          });
-          hls.loadSource(abs(ms.TranscodingUrl));
-          hls.attachMedia(v);
-        });
-      } else throw err('nosource', 'Jellyfin offered no way to play it in this browser');
-      fillTracks();
-      P.loading = false;
-      setMediaSession();
-    }
-  }
-  function wireVideo(v) {
-    v.addEventListener('loadedmetadata', function () {
-      if (!P || P.v !== v) return;
-      P.meta = true;
-      msg('');
-      setSub(currentSub());
-      if (!P.reported) { P.reported = true; report('Playing'); P.progress = setInterval(function () { report('Progress'); }, 10000); }
-      apply();
-    });
-    v.addEventListener('seeked', function () { seeking = false; checkReady(); });
-    v.addEventListener('canplay', checkReady);
-    v.addEventListener('progress', checkReady);
-    // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
-    v.addEventListener('waiting', function () {
-      clearTimeout(waitTimer);
-      waitTimer = setTimeout(function () {
-        if (!P || P.v !== v || !TL || TL.phase !== 'playing' || sNow() < TL.at || v.readyState >= 3 || waitOn) return;
-        if (nearEnd()) { sendEnded(); return; }       // stuck at the very end: that's the end, not buffering
-        waitOn = true;
-        send({ type: 'tl-wait', rev: TL.rev, on: true });
-      }, 1000);
-    });
-    v.addEventListener('ended', function () { if (P && P.v === v) sendEnded(); });
-    v.addEventListener('error', function () { if (P && P.v === v && !P.hls) playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').'); });
-    v.addEventListener('click', togglePlay);
-    v.addEventListener('dblclick', toggleFullscreen);
-  }
-  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once.
-  function report(kind, p) {
-    p = p || P;
-    if (!p || !p.ms) return;
-    var v = p.v, body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
-                          PositionTicks: Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
-                          AudioStreamIndex: p.audioPick != null ? p.audioPick : p.ms.DefaultAudioStreamIndex,
-                          SubtitleStreamIndex: p.subNow != null ? p.subNow : -1 };
-    jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), { method: 'POST', body: body, keepalive: kind === 'Stopped' }).catch(function () {});
-  }
-
-  // -- tracks --
-  function streams(type) { return P && P.ms ? (P.ms.MediaStreams || []).filter(function (s) { return s.Type === type; }) : []; }
-  function currentSub() {
-    if (P.subPick != null && (P.subPick === -1 || streams('Subtitle').some(function (x) { return x.Index === P.subPick; }))) return P.subPick;
-    var d = P.ms.DefaultSubtitleStreamIndex;
-    return d == null ? -1 : d;
-  }
-  function fillTracks() {
-    var a = $('wp-audio'), s = $('wp-sub');
-    a.innerHTML = ''; s.innerHTML = '';
-    var cur = P.audioPick != null ? P.audioPick : P.ms.DefaultAudioStreamIndex;
-    streams('Audio').forEach(function (x) { a.appendChild(new Option(x.DisplayTitle || x.Language || ('Track ' + x.Index), x.Index, false, x.Index === cur)); });
-    s.appendChild(new Option('Off', -1));
-    var sc = currentSub();
-    streams('Subtitle').forEach(function (x) {
-      var kind = subtitleKind(x.Codec);
-      if (!kind) return;
-      s.appendChild(new Option((x.DisplayTitle || x.Language || ('Track ' + x.Index)) + (kind === 'burn' ? ' (burned in)' : ''), x.Index, false, x.Index === sc));
-    });
-    s.value = String(sc);
-  }
-  function dropSubs(p) {
-    p = p || P;
-    if (!p) return;
-    if (p.octo) { try { p.octo.dispose(); } catch (e) {} p.octo = null; }
-    if (p.pgs) { try { p.pgs.dispose(); } catch (e) {} p.pgs = null; }
-    p.cues = null;
-    $('wp-textsubs').textContent = '';
-  }
-  function subOffset() { return P && suboffsets[P.item] ? suboffsets[P.item] : 0; }
-  function setSub(index) {
-    if (!P || !P.ms) return;
-    dropSubs();
-    P.subNow = index;
-    var s = streams('Subtitle').filter(function (x) { return x.Index === index; })[0];
-    if (!s) return;
-    var kind = subtitleKind(s.Codec), p = P, off = subOffset();
-    if (kind === 'burn') {
-      if (P.burn !== index) loadItem(P.item, { audio: P.audioPick, sub: index, start: curPos(), h264: P.h264, burn: index });
-      return;
-    }
-    if (P.burn != null) { loadItem(P.item, { audio: P.audioPick, sub: index, start: curPos(), h264: P.h264 }); return; }
-    if (!s.DeliveryUrl) return;
-    var url = withKey(s.DeliveryUrl);
-    if (kind === 'text') {
-      fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (P === p && p.subNow === index) p.cues = parseVtt(t); });
-    } else if (kind === 'ass') {
-      loadScriptOnce('subtitles-octopus.js').then(function () {
-        if (P !== p || p.subNow !== index) return;
-        var fonts = (p.ms.MediaAttachments || []).filter(function (a) { return /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')); })
-          .map(function (a) { return withKey(a.DeliveryUrl); });
-        var here = location.origin + BASE;
-        p.octo = new window.SubtitlesOctopus({ video: p.v, subUrl: url, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
-          workerUrl: here + '/subtitles-octopus-worker.js', legacyWorkerUrl: here + '/subtitles-octopus-worker.js', timeOffset: off,
-          onError: function () { msg('These subtitles failed to load.'); } });
-      });
-    } else if (kind === 'pgs') {
-      import(location.origin + BASE + '/libpgs.js').then(function (m) {
-        if (P !== p || p.subNow !== index) return;
-        p.pgs = new m.PgsRenderer({ video: p.v, subUrl: url, workerUrl: location.origin + BASE + '/libpgs.worker.js', timeOffset: off, aspectRatio: 'contain' });
-      });
-    }
-  }
-  function applyOffset() {
-    var off = subOffset();
-    $('wp-offv').textContent = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
-    if (!P) return;
-    if (P.octo) P.octo.timeOffset = off;
-    if (P.pgs) P.pgs.timeOffset = off;
-  }
-  function drawTextSubs() {
-    if (P && P.cues && P.v) {
-      var t = cuesAt(P.cues, P.v.currentTime + subOffset()), el = $('wp-textsubs');
-      if (el.textContent !== t) el.textContent = t;
-    }
-    requestAnimationFrame(drawTextSubs);
-  }
-
-  // -- the bar --
-  var dragging = false;
-  function renderBar() {
-    var dur = (P && P.duration) || 0, pos = P && P.v && P.meta ? P.v.currentTime : (TL ? TL.pos : 0);
-    $('wp-pp').textContent = TL && (TL.phase === 'playing' || TL.phase === 'starting') ? '⏸' : '▶';
-    $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
-    if (!dragging && dur) $('wp-seek').value = String(Math.round(1000 * pos / dur));
-    applyOffset();
-  }
-  function toggleFullscreen() {
-    var el = document.documentElement;        // the whole page: the chat and the call stay with the movie
-    if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen();
-  }
-  function setMediaSession() {
-    if (!('mediaSession' in navigator) || !P || !P.info) return;
-    try {
-      navigator.mediaSession.metadata = new window.MediaMetadata({ title: P.info.Name, artist: P.info.SeriesName || '' });
-      navigator.mediaSession.setActionHandler('play', togglePlay);
-      navigator.mediaSession.setActionHandler('pause', togglePlay);
-      navigator.mediaSession.setActionHandler('seekbackward', function () { seekRoom(curPos() - 10); });
-      navigator.mediaSession.setActionHandler('seekforward', function () { seekRoom(curPos() + 10); });
-    } catch (e) {}
-  }
   function wireUi() {
-    $('wp-pp').addEventListener('click', togglePlay);
-    $('wp-fs').addEventListener('click', toggleFullscreen);
+    $('wp-pp').addEventListener('click', R.togglePlay);
+    $('wp-fs').addEventListener('click', R.toggleFullscreen);
+    $('wp-off').hidden = true;
+    $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
+    document.addEventListener('click', function (e) {          // a click elsewhere closes the popover
+      if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
+    });
+    // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
+    var IDLE_MS = 3000, idleT = null;
+    function wake() {
+      document.body.classList.remove('wp-idle');
+      clearTimeout(idleT);
+      if (!document.body.classList.contains('wp-fs')) return;
+      idleT = setTimeout(function () {
+        var busy = !$('wp-avpop').hidden || !$('wp-shows').hidden || !$('wp-results').hidden ||
+          /INPUT|SELECT|TEXTAREA/.test((document.activeElement && document.activeElement.tagName) || '');
+        if (busy) wake(); else document.body.classList.add('wp-idle');
+      }, IDLE_MS);
+    }
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (k) { document.addEventListener(k, wake, true); });
+    document.addEventListener('fullscreenchange', function () {
+      var fs = !!document.fullscreenElement;
+      document.body.classList.toggle('wp-fs', fs);
+      $('wp-fs').firstChild.textContent = fs ? 'fullscreen_exit' : 'fullscreen';
+      wake();
+    });
     var seek = $('wp-seek');
     seek.addEventListener('input', function () {
-      dragging = true;
-      if (P && P.duration) $('wp-time').textContent = fmtTime(P.duration * seek.value / 1000) + ' / ' + fmtTime(P.duration);
+      R.dragging = true;
+      if (R.P && R.P.duration) $('wp-time').textContent = fmtTime(R.P.duration * seek.value / 1000) + ' / ' + fmtTime(R.P.duration);
     });
-    seek.addEventListener('change', function () { dragging = false; if (P && P.duration) seekRoom(P.duration * seek.value / 1000); });
+    seek.addEventListener('change', function () { R.dragging = false; if (R.P && R.P.duration) R.seekRoom(R.P.duration * seek.value / 1000); });
     $('wp-audio').addEventListener('change', function () {
-      if (!P) return;
-      setPref('wp_room_audio_' + P.show, this.value);
-      loadItem(P.item, { audio: +this.value, sub: P.subPick, start: curPos(), h264: P.h264 });
+      if (!R.P) return;
+      setPref('wp_room_audio_' + R.P.show, this.value);
+      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264 });
     });
     $('wp-sub').addEventListener('change', function () {
-      if (!P) return;
-      P.subPick = +this.value;
-      setPref('wp_room_sub_' + P.show, this.value);     // the next episode of the show starts with it
-      setSub(+this.value);
+      if (!R.P) return;
+      R.P.subPick = +this.value;
+      setPref('wp_room_sub_' + R.P.show, this.value);     // the next episode of the show starts with it
+      R.setSub(+this.value);
     });
     Array.prototype.forEach.call($('wp-off').querySelectorAll('button'), function (b) {
       b.addEventListener('click', function () {
-        if (!P) return;
-        send({ type: 'suboffset', item: P.item, s: Math.round((subOffset() + +b.getAttribute('data-d')) * 100) / 100 });
+        if (!R.P) return;
+        send({ type: 'suboffset', item: R.P.item, s: Math.round((R.subOffset() + +b.getAttribute('data-d')) * 100) / 100 });
       });
     });
     var q = $('wp-quality'), cur = pref('wp_room_bitrate', '0');
@@ -973,27 +547,30 @@
     });
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
-      bitrate = null;
-      if (P) loadItem(P.item, { audio: P.audioPick, sub: P.subPick, start: curPos(), h264: P.h264, burn: P.burn });
+      R.bitrate = null;
+      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn });
     });
     $('wp-copy').addEventListener('click', function () {
-      var link = location.origin + BASE + '/room/' + roomId, b = this;
+      var link = location.origin + BASE + '/room/' + R.roomId, b = this;
       (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () {
-        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 1500);
+        b.firstChild.textContent = 'check'; b.classList.add('wp-done'); b.title = 'Copied';
+        setTimeout(function () { b.firstChild.textContent = 'link'; b.classList.remove('wp-done'); b.title = 'Copy this room\'s link'; }, 1500);
       }, function () { window.prompt('Room link:', link); });
     });
     $('wp-signout').addEventListener('click', signOut);
-    $('wp-showsbtn').addEventListener('click', function () { toggleShows(); });
+    $('wp-showsbtn').addEventListener('click', function () { R.toggleShows(); });
+    $('wp-editbtn').addEventListener('click', R.openEdit);
+    $('wp-homelink').href = BASE + '/';
     var ah = $('wp-ahead');
-    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === aheadN())); });
-    ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); refreshShows(); });
+    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
+    ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
-    setInterval(function () { if (!$('wp-shows').hidden) renderShows(); }, 2000);     // the badges move
+    setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
     var share = $('wp-share');
     share.checked = pref('wp_lc_stream_share', 'off') === 'on';
     share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
     var dl = $('wp-dl');
-    dl.addEventListener('click', function () { toggleShows(true); });
+    dl.addEventListener('click', function () { R.toggleShows(true); });
     setInterval(function () {        // this browser's download under way, in the bar
       var lc = window.__wpLocalCopy, j = lc && lc.job ? lc.job() : null, t = dlText(j);
       dl.hidden = !t;
@@ -1006,7 +583,7 @@
       var term = search.value.trim();
       if (term.length < 2) { results.hidden = true; return; }
       timer = setTimeout(function () {
-        jf('/Items?userId=' + A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series,Movie,Episode&Recursive=true&Limit=12' +
+        jf('/Items?userId=' + R.A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series,Movie,Episode&Recursive=true&Limit=12' +
            '&Fields=ProductionYear').then(function (r) {
           results.innerHTML = '';
           (r.Items || []).forEach(function (it) {
@@ -1019,7 +596,7 @@
             small.textContent = it.ProductionYear ? '  ' + it.ProductionYear : '';
             b.appendChild(small);
             b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
-            b.addEventListener('click', function () { results.hidden = true; search.value = ''; startItem(it.Id, it.Type === 'Series'); });
+            b.addEventListener('click', function () { results.hidden = true; search.value = ''; R.startItem(it.Id, it.Type === 'Series'); });
             row.appendChild(b);
             // a show (or an episode: the show, starting there) goes on the room's list
             if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
@@ -1029,7 +606,7 @@
                 : 'Add this show to the room\'s shows, starting at this episode';
               add.addEventListener('click', function () {
                 results.hidden = true; search.value = '';
-                addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+                R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
               });
               row.appendChild(add);
             }
@@ -1041,15 +618,15 @@
     });
     document.addEventListener('keydown', function (e) {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
-      if (e.key === ' ' || e.key === 'k') { e.preventDefault(); togglePlay(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'j') seekRoom(curPos() - 10);
-      else if (e.key === 'ArrowRight' || e.key === 'l') seekRoom(curPos() + 10);
-      else if (e.key === 'f') toggleFullscreen();
+      if (e.key === ' ' || e.key === 'k') { e.preventDefault(); R.togglePlay(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
+      else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
+      else if (e.key === 'f') R.toggleFullscreen();
     });
     // the browser's own pagehide only (not a synthetic one): Jellyfin hears Stopped, the transcode ends
     window.addEventListener('pagehide', function (e) {
       if (e.target !== document && typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)) return;
-      if (P && P.reported) report('Stopped');
+      if (R.P && R.P.reported) R.report('Stopped');
     });
   }
 
@@ -1063,71 +640,99 @@
     return loaded[file];
   }
 
+  // signed in: the room in the URL (or a new one for ?item=, Watch together's), else the homepage
+  function afterSignIn() {
+    if (R.roomId || new URLSearchParams(location.search).get('item')) start(); else R.startHome();
+  }
   function start() {
-    if (!roomId) {
-      roomId = newRoomId();
-      history.replaceState(null, '', BASE + '/room/' + roomId + location.search);
+    if (!R.roomId) {
+      R.roomId = newRoomId();
+      history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
     }
-    window.__wpSyncGroup = 'room:' + roomId;      // abr-lite / stall-telemetry / local-copy read it as "in a party"
-    window.__wpNowItem = function () {
-      return P && P.info ? { Id: P.item, Name: P.info.Name, ParentIndexNumber: P.info.ParentIndexNumber, IndexNumber: P.info.IndexNumber } : null;
-    };
-    window.__wpRoom = { _debug: { tl: function () { return TL; }, clock: function () { return clock; },
-      player: function () { return P ? { item: P.item, kind: P.kind, method: P.method, h264: P.h264, meta: P.meta, sub: P.subNow,
-                                          ass: !!P.octo, pgs: !!P.pgs, cues: P.cues ? P.cues.length : null,
-                                          t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },
-      sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn, failed: failed }; },
+    window.__wpRoom = { _debug: { tl: function () { return R.TL; }, shows: function () { return R.SHOWS; }, clock: function () { return clock; },
+      player: function () { return R.P ? { item: R.P.item, kind: R.P.kind, method: R.P.method, h264: R.P.h264, meta: R.P.meta, sub: R.P.subNow,
+                                          ass: !!R.P.octo, pgs: !!R.P.pgs, cues: R.P.cues ? R.P.cues.length : null,
+                                          t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd() } : null; },
+      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, waitOn: R.waitOn, failed: R.failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
-    // the stream's pipe (median of the clean samples of the last 120 s; the last such value while none
-    // come in) and its content rate, bps, for local-copy.js's downloads alongside it
+    // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
+    // part is), set before either loads.
     var lastPipe = null;
-    window.__wpAbr = {
-      pipeBps: function () { var a = P && P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
+    var apiClient = {              // the few ApiClient calls local-copy.js makes (jellyfin-web's in the overlay's home)
+      accessToken: function () { return R.A && R.A.token; },
+      getUrl: function (path) { return R.JF + '/' + String(path).replace(/^\//, ''); },
+      getCurrentUserId: function () { return R.A && R.A.user; },
+      deviceId: deviceId,
+      getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
+      _currentUser: { Name: R.A && R.A.name }
+    };
+    window.__wpHost = {
+      kind: 'room',
+      group: function () { return 'room:' + R.roomId; },
+      user: function () { return R.A && R.A.name; },
+      token: function () { return R.A && R.A.token; },
+      pause: function () { if (R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); },
+      apiClient: function () { return apiClient; },
+      nowItem: function () {
+        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+      },
+      // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
+      // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
+      stream: function () { return stream; },
+      socket: openChannel                 // the overlay's socket: a channel on the room's own
+    };
+    var stream = {
+      pipeBps: function () { var a = R.P && R.P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
       contentBps: function () {
-        var fr = P && P.abr ? P.abr.frags.slice(-10) : [], by = 0, du = 0;
+        var fr = R.P && R.P.abr ? R.P.abr.frags.slice(-10) : [], by = 0, du = 0;
         for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; }
         return du > 0 ? by * 8 / du : null;
       }
     };
-    window.__wpRoom.group = 'room:' + roomId;
-    window.__wpRoom.user = function () { return A && A.name; };
-    window.__wpRoom.token = function () { return A && A.token; };
-    window.__wpRoom.pause = function () { if (TL && (TL.phase === 'playing' || TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); };
     connect();
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
-    // party copies (local-copy.js, room mode): the room's shows download ahead. It asks Jellyfin
-    // through these few ApiClient calls (jellyfin-web's in the overlay's home).
-    if (!window.ApiClient) window.ApiClient = {
-      accessToken: function () { return A && A.token; },
-      getUrl: function (path) { return JF + '/' + String(path).replace(/^\//, ''); },
-      getCurrentUserId: function () { return A && A.user; },
-      deviceId: deviceId,
-      getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
-      _currentUser: { Name: A && A.name }
-    };
+    // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(function () {
-      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { renderShows(); });
-      feedCopies();
+      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { R.renderShows(); });
+      R.feedCopies();
     }, function () {});
-    setInterval(tick, 250);
+    setInterval(R.tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
-    requestAnimationFrame(drawTextSubs);
+    requestAnimationFrame(R.drawTextSubs);
   }
   function boot() {
-    roomId = roomIdFrom(location.pathname);
+    R.roomId = roomIdFrom(location.pathname);
     wireUi();
     fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
-      JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
-      if (!JF) { msg('Party rooms aren\'t set up on this server yet: its admin sets the Jellyfin address in /admin.'); return; }
+      R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
+      if (cfg.instanceName) { R.appName = cfg.instanceName; $('wp-home-title').textContent = R.appName; document.title = R.appName; }
+      if (!R.JF) { msg('Party rooms aren\'t set up on this server yet: its admin sets the Jellyfin address in /admin.'); return; }
       if (!loadAuth()) { signIn(); return; }
       jf('/Users/Me').then(function (u) {
-        A.name = u.Name; A.user = u.Id;
-        start();
+        R.A.name = u.Name; R.A.user = u.Id;
+        afterSignIn();
       }).catch(function (e) {
-        if (e.code === 'auth') { setPref('wp_room_auth', null); A = null; signIn(); }
-        else msg('Can\'t reach Jellyfin at ' + JF + '. Reload to try again.');
+        if (e.code === 'auth') { setPref('wp_room_auth', null); R.A = null; signIn(); }
+        else msg('Can\'t reach Jellyfin at ' + R.JF + '. Reload to try again.');
       });
     }).catch(function () { msg('Can\'t reach the watch party server. Reload to try again.'); });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+
+  // what the parts use of the core
+  R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
+    R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
+    R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
+    R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
+    R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;
+    R.reachable = reachable; R.readyEnough = readyEnough; R.roomIdFromLink = roomIdFromLink;
+    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
+    R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
+    R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
+  // the page starts once every part is in
+  var PARTS = ['sync', 'shows', 'home', 'player'], have = {};
+  R.ready = function (part) {
+    have[part] = true;
+    if (!PARTS.every(function (p) { return have[p]; })) return;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  };
 })();

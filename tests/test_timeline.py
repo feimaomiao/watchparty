@@ -162,40 +162,8 @@ def test_the_end_also_counts_while_the_room_waits_on_a_stall_at_the_end():
     assert t.waiters == set()
 
 
-# ---- the room's shows (tl-shows; spec §12) ----
-S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
-
-
-def test_the_rooms_shows_are_edited_without_touching_playback():
-    t = started()
-    rev = t.rev
-    assert t.shows_edit("add", S1, E1, who="alice") and t.shows == [{"series": S1, "next": E1, "by": "alice"}]
-    assert not t.shows_edit("add", S1, E2)                       # already there
-    assert t.shows_edit("add", S2, None, who="bob")              # Next Up not known (all watched): no start yet
-    assert t.shows_edit("move", S2, index=0) and [x["series"] for x in t.shows] == [S2, S1]
-    assert not t.shows_edit("move", S2, index=-5)                # already first
-    assert t.shows_edit("next", S1, E2) and t.shows[1]["next"] == E2
-    assert not t.shows_edit("next", S1, E2)                      # the room is already there
-    assert not t.shows_edit("next", S1, "junk")
-    assert t.shows_edit("remove", S2) and [x["series"] for x in t.shows] == [S1]
-    assert not t.shows_edit("remove", S2)
-    for bad in (("add", "nope"), ("jump", S1), ("move", S1)):
-        assert not t.shows_edit(*bad)
-    assert (t.rev, t.phase) == (rev, "playing")                  # nobody's player was told anything new
-
-
-def test_the_shows_are_saved_with_the_room_even_before_anything_plays():
-    t = Timeline()
-    t.shows_edit("add", S1, E1, who="alice")
-    back = Timeline.from_json(t.to_json())
-    assert (back.phase, back.item, back.shows) == ("idle", None, [{"series": S1, "next": E1, "by": "alice"}])
-    t2 = started()
-    t2.shows_edit("add", S2, E2)
-    assert Timeline.from_json(t2.to_json()).shows == [{"series": S2, "next": E2, "by": ""}]
-    assert tlmod.clean_shows([{"series": S1}, {"series": S1}, {"series": "x"}, "junk"]) == [{"series": S1, "next": None, "by": ""}]
-
-
 def test_starting_an_item_keeps_the_queue_unless_one_is_given():
     t = started(queue=[B, C])
     assert t.load(T0, set(), ALICE, B) and t.queue == [C]          # B came off it as it started
     assert t.load(T0, set(), ALICE, A, queue=[C, B]) and t.queue == [C, B]
+

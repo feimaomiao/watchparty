@@ -1,0 +1,294 @@
+/* Party room: the player: loading an item, its tracks and subtitles, the bar.
+ * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
+ * window.__wpRoomApp (R) it shares. ES5 only. */
+(function () {
+  'use strict';
+  var R = window.__wpRoomApp;
+  var $ = R.$, BASE = R.BASE, abs = R.abs, authHeader = R.authHeader, clamp = R.clamp, cuesAt = R.cuesAt,
+    deviceId = R.deviceId, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
+    loadScriptOnce = R.loadScriptOnce, msg = R.msg, parseVtt = R.parseVtt, playerFailed = R.playerFailed,
+    pref = R.pref, probeCan = R.probeCan, roomProfile = R.roomProfile, sNow = R.sNow, send = R.send,
+    setPref = R.setPref, subtitleKind = R.subtitleKind, timelineNote = R.timelineNote, withKey = R.withKey;
+
+  // -- the player --
+  var waitTimer = null;
+  function measureBitrate() {
+    var forced = +pref('wp_room_bitrate', 0);
+    if (forced > 0) return Promise.resolve(R.bitrate = forced);
+    if (R.bitrate) return Promise.resolve(R.bitrate);
+    var t0 = performance.now(), size = 2000000;
+    return fetch(R.JF + '/Playback/BitrateTest?size=' + size, { headers: { Authorization: authHeader() }, cache: 'no-store' })
+      .then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+        var s = (performance.now() - t0) / 1000, bps = b.byteLength * 8 / Math.max(0.05, s);
+        return (R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9)));      // jellyfin-web's 0.7 headroom
+      }, function () { return (R.bitrate = 1e9); });
+  }
+  function stopItem() {
+    clearTimeout(R.playTimer);
+    if (!R.P) return;
+    var p = R.P; R.P = null;
+    if (p.reported) report('Stopped', p);
+    clearInterval(p.progress);
+    dropSubs(p);
+    if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
+    try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
+    if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
+  }
+  // o: {audio, sub, start, h264, burn}: tracks the room asked for, where to start, and the fallbacks
+  function loadItem(id, o) {
+    o = o || {};
+    stopItem();
+    R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
+    R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn };
+    msg('Loading…');
+    var me0 = R.P;
+    Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
+      if (R.P !== me0) return;
+      var it = r[0];
+      R.P.info = it;
+      var show = it.SeriesId || it.Id;
+      R.P.show = show;
+      if (R.P.audioPick == null && pref('wp_room_audio_' + show, '') !== '') R.P.audioPick = o.audio = +pref('wp_room_audio_' + show, '');
+      if (R.P.subPick == null && pref('wp_room_sub_' + show, '') !== '') R.P.subPick = +pref('wp_room_sub_' + show, '');
+      R.P.duration = (it.RunTimeTicks || 0) / 1e7;
+      $('wp-title').textContent = itemTitle(it);
+      if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
+      if (R.noteWaiting && R.noteWaiting.item === id) { R.chatLine(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text); R.noteWaiting = null; }
+      document.title = it.Name + ' · ' + R.appName;
+      var v = document.createElement('video');
+      var body = { UserId: R.A.user, DeviceProfile: roomProfile(probeCan(v), R.P.h264, r[1]), MaxStreamingBitrate: r[1],
+                   AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true };
+      if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
+      if (o.burn != null) body.SubtitleStreamIndex = o.burn;
+      return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi) {
+        if (R.P !== me0) return;
+        var ms = pi.MediaSources && pi.MediaSources[0];
+        if (!ms) throw err('nosource', 'no way to play this item');
+        // a non-default sound track can't be picked on a direct-play <video>: ask again without it
+        var defA = ms.DefaultAudioStreamIndex;
+        if (ms.SupportsDirectPlay && o.audio != null && o.audio >= 0 && defA != null && o.audio !== defA && !o.noDirect) {
+          o.noDirect = true; body.EnableDirectPlay = false;
+          return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi2) { return begin(pi2, v); });
+        }
+        return begin(pi, v);
+      });
+    }).catch(function (e) {
+      if (R.P !== me0) return;
+      if (e.code === 'auth') { setPref('wp_room_auth', null); location.reload(); return; }
+      playerFailed('Can\'t play this here: ' + (e.message || e) + '.');
+    });
+
+    function begin(pi, v) {
+      if (R.P !== me0) return;
+      var ms = pi.MediaSources[0];
+      R.P.ms = ms; R.P.psid = pi.PlaySessionId; R.P.v = v;
+      v.playsInline = true; v.preload = 'auto';
+      $('wp-video').appendChild(v);
+      wireVideo(v);
+      // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
+      // sound track than the copy's: those stream)
+      var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&
+        (o.audio == null || o.audio === ms.DefaultAudioStreamIndex);
+      return (copyOk ? lc.copyUrlFor(id) : Promise.resolve(null)).then(function (url) {
+        if (R.P !== me0) return;
+        if (url) {
+          R.P.kind = 'file'; R.P.method = 'DirectPlay'; R.P.copy = true;
+          v.src = url;
+          var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy';
+          $('wp-title').appendChild(tag);
+          fillTracks(); R.P.loading = false; setMediaSession();
+          return;
+        }
+        stream();
+      });
+    }
+    function stream() {
+      var ms = R.P.ms, v = R.P.v, pi = { PlaySessionId: R.P.psid }, startAt = o.start || 0;
+      if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
+        R.P.kind = 'file'; R.P.method = 'DirectPlay';
+        v.src = R.JF + '/Videos/' + id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(ms.Id) + '&deviceId=' + encodeURIComponent(deviceId()) +
+          '&api_key=' + R.A.token + '&PlaySessionId=' + encodeURIComponent(pi.PlaySessionId) + (ms.ETag ? '&Tag=' + ms.ETag : '');
+      } else if (ms.TranscodingUrl) {
+        R.P.kind = 'hls'; R.P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
+        loadScriptOnce('hls.min.js').then(function () {
+          if (R.P !== me0) return;
+          // the deep buffer jellyfin-web has with the ops repo's patch (600 s; the byte cap above
+          // Chrome's MSE quota): a stall-proof bank, and what downloads alongside the stream judge by
+          var hls = R.P.hls = new window.Hls({ startPosition: startAt, maxBufferLength: 600, maxMaxBufferLength: 600,
+                                             maxBufferSize: 200e6, backBufferLength: 90 });
+          var abr = R.P.abr = { tp: [], frags: [] };
+          hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
+            try {
+              var stt = d.frag.stats, dt = (stt.loading.end - stt.loading.start) / 1000, bytes = stt.loaded || stt.total;
+              var shared = false; try { shared = !!(window.__wpLcShare && window.__wpLcShare()); } catch (e) {}
+              if (dt > 0 && bytes > 0) { abr.tp.push({ t: Date.now() / 1000, bps: bytes * 8 / dt, shared: shared }); if (abr.tp.length > 400) abr.tp.shift(); }
+            } catch (e) {}
+          });
+          hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
+            try { abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration }); if (abr.frags.length > 60) abr.frags.shift(); } catch (e) {}
+          });
+          var recovered = 0;
+          hls.on(window.Hls.Events.ERROR, function (_, d) {
+            if (!d.fatal || R.P !== me0) return;
+            // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
+            if (d.details === 'bufferAppendError' && !R.P.h264) { loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: true }); return; }
+            if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
+            if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
+            playerFailed('Playback failed (' + d.details + ').');
+          });
+          hls.loadSource(abs(ms.TranscodingUrl));
+          hls.attachMedia(v);
+        });
+      } else throw err('nosource', 'Jellyfin offered no way to play it in this browser');
+      fillTracks();
+      R.P.loading = false;
+      setMediaSession();
+    }
+  }
+  function wireVideo(v) {
+    v.addEventListener('loadedmetadata', function () {
+      if (!R.P || R.P.v !== v) return;
+      R.P.meta = true;
+      msg('');
+      setSub(currentSub());
+      if (!R.P.reported) { R.P.reported = true; report('Playing'); R.P.progress = setInterval(function () { report('Progress'); }, 10000); }
+      R.apply();
+    });
+    v.addEventListener('seeked', function () { R.seeking = false; R.checkReady(); });
+    v.addEventListener('canplay', R.checkReady);
+    v.addEventListener('progress', R.checkReady);
+    // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
+    v.addEventListener('waiting', function () {
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(function () {
+        if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
+        if (R.nearEnd()) { R.sendEnded(); return; }       // stuck at the very end: that's the end, not buffering
+        R.waitOn = true;
+        send({ type: 'tl-wait', rev: R.TL.rev, on: true });
+      }, 1000);
+    });
+    v.addEventListener('ended', function () { if (R.P && R.P.v === v) R.sendEnded(); });
+    v.addEventListener('error', function () { if (R.P && R.P.v === v && !R.P.hls) playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').'); });
+    v.addEventListener('click', R.togglePlay);
+    v.addEventListener('dblclick', toggleFullscreen);
+  }
+  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once.
+  function report(kind, p) {
+    p = p || R.P;
+    if (!p || !p.ms) return;
+    var v = p.v, body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
+                          PositionTicks: Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
+                          AudioStreamIndex: p.audioPick != null ? p.audioPick : p.ms.DefaultAudioStreamIndex,
+                          SubtitleStreamIndex: p.subNow != null ? p.subNow : -1 };
+    jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), { method: 'POST', body: body, keepalive: kind === 'Stopped' }).catch(function () {});
+  }
+
+  // -- tracks --
+  function streams(type) { return R.P && R.P.ms ? (R.P.ms.MediaStreams || []).filter(function (s) { return s.Type === type; }) : []; }
+  function currentSub() {
+    if (R.P.subPick != null && (R.P.subPick === -1 || streams('Subtitle').some(function (x) { return x.Index === R.P.subPick; }))) return R.P.subPick;
+    var d = R.P.ms.DefaultSubtitleStreamIndex;
+    return d == null ? -1 : d;
+  }
+  function fillTracks() {
+    var a = $('wp-audio'), s = $('wp-sub');
+    a.innerHTML = ''; s.innerHTML = '';
+    var cur = R.P.audioPick != null ? R.P.audioPick : R.P.ms.DefaultAudioStreamIndex;
+    streams('Audio').forEach(function (x) { a.appendChild(new Option(x.DisplayTitle || x.Language || ('Track ' + x.Index), x.Index, false, x.Index === cur)); });
+    s.appendChild(new Option('Off', -1));
+    var sc = currentSub();
+    streams('Subtitle').forEach(function (x) {
+      var kind = subtitleKind(x.Codec);
+      if (!kind) return;
+      s.appendChild(new Option((x.DisplayTitle || x.Language || ('Track ' + x.Index)) + (kind === 'burn' ? ' (burned in)' : ''), x.Index, false, x.Index === sc));
+    });
+    s.value = String(sc);
+  }
+  function dropSubs(p) {
+    p = p || R.P;
+    if (!p) return;
+    if (p.octo) { try { p.octo.dispose(); } catch (e) {} p.octo = null; }
+    if (p.pgs) { try { p.pgs.dispose(); } catch (e) {} p.pgs = null; }
+    p.cues = null;
+    $('wp-textsubs').textContent = '';
+  }
+  function subOffset() { return R.P && R.suboffsets[R.P.item] ? R.suboffsets[R.P.item] : 0; }
+  function setSub(index) {
+    if (!R.P || !R.P.ms) return;
+    dropSubs();
+    R.P.subNow = index;
+    var s = streams('Subtitle').filter(function (x) { return x.Index === index; })[0];
+    $('wp-off').hidden = !s;                     // the room's subtitle timing: only with a subtitle on
+    if (!s) return;
+    var kind = subtitleKind(s.Codec), p = R.P, off = subOffset();
+    if (kind === 'burn') {
+      if (R.P.burn !== index) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, burn: index });
+      return;
+    }
+    if (R.P.burn != null) { loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264 }); return; }
+    if (!s.DeliveryUrl) return;
+    var url = withKey(s.DeliveryUrl);
+    if (kind === 'text') {
+      fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) p.cues = parseVtt(t); });
+    } else if (kind === 'ass') {
+      loadScriptOnce('subtitles-octopus.js').then(function () {
+        if (R.P !== p || p.subNow !== index) return;
+        var fonts = (p.ms.MediaAttachments || []).filter(function (a) { return /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')); })
+          .map(function (a) { return withKey(a.DeliveryUrl); });
+        var here = location.origin + BASE;
+        p.octo = new window.SubtitlesOctopus({ video: p.v, subUrl: url, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
+          workerUrl: here + '/subtitles-octopus-worker.js', legacyWorkerUrl: here + '/subtitles-octopus-worker.js', timeOffset: off,
+          onError: function () { msg('These subtitles failed to load.'); } });
+      });
+    } else if (kind === 'pgs') {
+      import(location.origin + BASE + '/libpgs.js').then(function (m) {
+        if (R.P !== p || p.subNow !== index) return;
+        p.pgs = new m.PgsRenderer({ video: p.v, subUrl: url, workerUrl: location.origin + BASE + '/libpgs.worker.js', timeOffset: off, aspectRatio: 'contain' });
+      });
+    }
+  }
+  function applyOffset() {
+    var off = subOffset();
+    $('wp-offv').textContent = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
+    if (!R.P) return;
+    if (R.P.octo) R.P.octo.timeOffset = off;
+    if (R.P.pgs) R.P.pgs.timeOffset = off;
+  }
+  function drawTextSubs() {
+    if (R.P && R.P.cues && R.P.v) {
+      var t = cuesAt(R.P.cues, R.P.v.currentTime + subOffset()), el = $('wp-textsubs');
+      if (el.textContent !== t) el.textContent = t;
+    }
+    requestAnimationFrame(drawTextSubs);
+  }
+
+  // -- the bar --
+  R.dragging = false;
+  function renderBar() {
+    var dur = (R.P && R.P.duration) || 0, pos = R.P && R.P.v && R.P.meta ? R.P.v.currentTime : (R.TL ? R.TL.pos : 0);
+    var ppi = $('wp-pp').firstChild, pp = R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting') ? 'pause' : 'play_arrow';
+    if (ppi.textContent !== pp) ppi.textContent = pp;
+    $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
+    if (!R.dragging && dur) $('wp-seek').value = String(Math.round(1000 * pos / dur));
+    applyOffset();
+  }
+  function toggleFullscreen() {
+    var el = document.documentElement;        // the whole page: the chat and the call stay with the movie
+    if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen();
+  }
+  function setMediaSession() {
+    if (!('mediaSession' in navigator) || !R.P || !R.P.info) return;
+    try {
+      navigator.mediaSession.metadata = new window.MediaMetadata({ title: R.P.info.Name, artist: R.P.info.SeriesName || '' });
+      navigator.mediaSession.setActionHandler('play', R.togglePlay);
+      navigator.mediaSession.setActionHandler('pause', R.togglePlay);
+      navigator.mediaSession.setActionHandler('seekbackward', function () { R.seekRoom(R.curPos() - 10); });
+      navigator.mediaSession.setActionHandler('seekforward', function () { R.seekRoom(R.curPos() + 10); });
+    } catch (e) {}
+  }
+
+  R.applyOffset = applyOffset; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
+    R.report = report; R.setSub = setSub; R.stopItem = stopItem; R.subOffset = subOffset;
+    R.toggleFullscreen = toggleFullscreen;
+  R.ready('player');
+})();

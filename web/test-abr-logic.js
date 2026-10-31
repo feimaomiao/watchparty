@@ -116,7 +116,7 @@ function upAtStart(syncplay, paused) {
                setMaxStreamingBitrate: (o) => calls.push('set ' + (o.maxBitrate || 'auto')),
                pause: () => calls.push('pause'), unpause: () => calls.push('unpause') };
   const store = { wp_abr: JSON.stringify({ origBps: 20e6, origAuto: false, loweredAt: 1, recommended: 20e6 }) };
-  const win = { __jfPM: pm, __wpSyncGroup: syncplay ? 'g1' : null };
+  const win = { __jfPM: pm, __wpHost: { kind: 'jellyfin', group: () => (syncplay ? 'g1' : null) } };
   vm.runInNewContext(src, {
     window: win, navigator: {}, Date, JSON, Math, console,
     document: { getElementsByTagName: () => [video], querySelectorAll: () => [], currentScript: null },

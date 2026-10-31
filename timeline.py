@@ -22,7 +22,6 @@ import math, re
 ROOM_PREFIX = "room:"
 START_LEAD_MS = 250
 QUEUE_MAX = 100
-SHOWS_MAX = 30
 POS_MAX = 1e6                 # seconds; no item is eleven days long
 _ITEM_RE = re.compile(r"^[0-9a-f]{32}$")
 PHASES = ("idle", "loading", "starting", "playing", "paused", "waiting")
@@ -64,17 +63,6 @@ def clean_queue(v):
     return [i for i in v if clean_item(i)][:QUEUE_MAX]
 
 
-def clean_shows(v):
-    if not isinstance(v, list):
-        return []
-    out, seen = [], set()
-    for x in v:
-        if isinstance(x, dict) and clean_item(x.get("series")) and x["series"] not in seen:
-            seen.add(x["series"])
-            out.append({"series": x["series"], "next": clean_item(x.get("next")), "by": str(x.get("by") or "")[:64]})
-    return out[:SHOWS_MAX]
-
-
 class Timeline:
     def __init__(self):
         self.item = None
@@ -87,7 +75,6 @@ class Timeline:
         self.audio = None
         self.sub = None
         self.queue = []
-        self.shows = []            # [{series, next, by}]: what every browser downloads ahead (§12)
         self.ready = set()         # player keys ready for this rev (loading/starting)
         self.waiters = set()       # player keys buffering (waiting)
 
@@ -162,42 +149,6 @@ class Timeline:
             return True
         return False
 
-    def shows_edit(self, op, series=None, next_ep=None, index=None, who=""):
-        """tl-shows: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the next
-        episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
-        added it, then moved on as the room watches, or set by hand). No new rev: nobody's playback
-        changes. add (an id already there: False), remove, move (to index), next (set the episode).
-        False for a bad or no-op edit."""
-        series = clean_item(series)
-        if series is None:
-            return False
-        at = next((k for k, x in enumerate(self.shows) if x["series"] == series), None)
-        if op == "add":
-            if at is not None or len(self.shows) >= SHOWS_MAX:
-                return False
-            self.shows.append({"series": series, "next": clean_item(next_ep), "by": str(who or "")[:64]})
-            return True
-        if at is None:
-            return False
-        if op == "remove":
-            del self.shows[at]
-            return True
-        if op == "move":
-            if not isinstance(index, int) or isinstance(index, bool):
-                return False
-            to = max(0, min(index, len(self.shows) - 1))
-            if to == at:
-                return False
-            self.shows.insert(to, self.shows.pop(at))
-            return True
-        if op == "next":
-            n = clean_item(next_ep)
-            if n is None or self.shows[at]["next"] == n:
-                return False
-            self.shows[at]["next"] = n
-            return True
-        return False
-
     def mark_ready(self, now, players, key, rev):
         """tl-ready: this player can play from `pos` (for this rev only)."""
         if rev != self.rev or self.phase not in ("loading", "starting"):
@@ -228,9 +179,10 @@ class Timeline:
         if rev != self.rev or self.phase not in ("playing", "waiting"):
             return False
         if self.queue:
-            nxt = self.queue[0]
-            return self.load(now, players, who, nxt, 0, self.audio, self.sub, self.queue[1:], True) and \
-                self._why("next")
+            if not self.load(now, players, who, self.queue[0], 0, self.audio, self.sub, self.queue[1:], True):
+                return False
+            self.why = "next"
+            return True
         self.pos = self.position(now)
         self._set("paused", who, "ended")
         return True
@@ -251,31 +203,34 @@ class Timeline:
         self._gate(now, players)
         return True
 
-    def _why(self, why):
-        self.why = why
-        return True
-
     # ---- out ----
     def wire(self):
         return {"item": self.item, "pos": self.pos, "at": self.at, "phase": self.phase,
                 "paused": self.phase != "playing", "rev": self.rev, "posRev": self.pos_rev,
                 "by": self.by, "byNick": self.by_nick, "why": self.why,
-                "audio": self.audio, "sub": self.sub, "queue": list(self.queue),
-                "shows": [dict(x) for x in self.shows]}
+                "audio": self.audio, "sub": self.sub, "queue": list(self.queue)}
 
-    def to_json(self):
-        return None if self.item is None and not self.shows else self.wire()
+    def to_json(self, now=None):
+        """What's saved (history.json). Playing is saved as starting at the position it had reached
+        (`now`): after a restart everyone lines up again there, instead of the room having moved on
+        by the downtime (review R3)."""
+        if self.item is None:
+            return None
+        d = self.wire()
+        if self.phase == "playing" and now is not None:
+            d["pos"], d["phase"] = self.position(now), "starting"
+        return d
 
     @classmethod
     def from_json(cls, d):
         """A saved timeline (history.json), or a fresh one for anything malformed. Who is ready or
         buffering doesn't survive a restart: a start waits for everyone again."""
         t = cls()
-        if isinstance(d, dict):
-            t.shows = clean_shows(d.get("shows"))        # the room's shows, even before anything played
-        if isinstance(d, dict) and d.get("item") is None and d.get("phase") == "idle":
+        if not isinstance(d, dict):
             return t
-        if not isinstance(d, dict) or clean_item(d.get("item")) is None or d.get("phase") not in PHASES:
+        if d.get("item") is None and d.get("phase") == "idle":
+            return t
+        if clean_item(d.get("item")) is None or d.get("phase") not in PHASES:
             return t
         pos = clean_pos(d.get("pos"))
         ok_a, audio = clean_track(d.get("audio"))
@@ -284,11 +239,10 @@ class Timeline:
         if pos is None or not (ok_a and ok_s) or not all(isinstance(x, int) and not isinstance(x, bool) for x in (rev, at)):
             return t
         t.item, t.pos, t.at, t.audio, t.sub = d["item"], pos, at, audio, sub
-        t.phase = "starting" if d["phase"] == "waiting" else d["phase"]
+        t.phase = "starting" if d["phase"] in ("waiting", "playing") else d["phase"]
         t.rev = rev
         pr = d.get("posRev")
         t.pos_rev = pr if isinstance(pr, int) and not isinstance(pr, bool) else rev
         t.by, t.by_nick, t.why = (str(d.get(k) or "")[:64] for k in ("by", "byNick", "why"))
         t.queue = clean_queue(d.get("queue"))
-        t.shows = clean_shows(d.get("shows"))
         return t

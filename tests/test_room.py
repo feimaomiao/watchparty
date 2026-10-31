@@ -2,10 +2,10 @@
 import asyncio, json, time, urllib.request
 import pytest
 import websockets
-import watchparty_server as wps
 from helpers import default_cfg, http, scratch_path, serve
 from watchparty_server import create_app
 from timeline import START_LEAD_MS
+import hub, wire
 
 A, B = "a" * 32, "b" * 32
 ROOM = "room:k3x9q2m7pa"
@@ -159,19 +159,59 @@ def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob")
-            await _send(b, type="tl-shows", op="add", series=S1, next=E1)   # before anything plays
-            t = await _recv_type(a, "timeline")
-            assert t["shows"] == [{"series": S1, "next": E1, "by": "bob"}] and t["phase"] == "idle" and t["rev"] == 0
-            await _recv_type(b, "timeline")                                  # the sender hears it too
-            await _send(a, type="tl-shows", op="next", series=S1, next=E2)
-            assert (await _recv_type(b, "timeline"))["shows"][0]["next"] == E2
-            await _send(a, type="tl-shows", op="remove", series="9" * 32)    # a no-op: nobody hears of it
+            await _send(b, type="shows", op="add", series=S1, next=E1)       # before anything plays
+            assert (await _recv_type(a, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "bob"}]
+            await _recv_type(b, "shows")                                     # the sender hears it too
+            await _send(a, type="shows", op="next", series=S1, next=E2)
+            assert (await _recv_type(b, "shows"))["shows"][0]["next"] == E2
+            await _send(a, type="shows", op="remove", series="9" * 32)       # a no-op: nobody hears of it
             with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(b, "timeline", timeout=0.4)
+                await _recv_type(b, "shows", timeout=0.4)
+            with pytest.raises(asyncio.TimeoutError):                        # and it isn't playback
+                await _recv_type(b, "timeline", timeout=0.1)
         await runner.cleanup()
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as c:
-            assert (await _join(c, "carol"))["timeline"]["shows"] == [{"series": S1, "next": E2, "by": "bob"}]
+            j = await _join(c, "carol")
+            assert j["shows"] == [{"series": S1, "next": E2, "by": "bob"}] and "shows" not in j["timeline"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_page_whose_player_failed_still_edits_the_shows():
+    """R2: the shows edit was dropped from a socket that isn't a counted player."""
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(b, type="tl-player", on=False)
+            await _send(b, type="shows", op="add", series="1" * 32, next="e" * 32)
+            assert (await _recv_type(a, "shows"))["shows"][0]["series"] == "1" * 32
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch):
+    """R3: it came back playing from its old `at`, jumped ahead by the downtime."""
+    path = scratch_path("history.json")
+    clock = {"now": 1_700_000_000_000}
+    monkeypatch.setattr(wire, "now_ms", lambda: clock["now"])
+    async def scenario():
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            await _send(a, type="tl-load", item=A, pos=100)
+            t = await _recv_type(a, "timeline")
+            await _send(a, type="tl-ready", rev=t["rev"])
+            assert (await _recv_type(a, "timeline"))["phase"] == "playing"
+            clock["now"] += START_LEAD_MS + 30_000                      # 30 s in
+        await runner.cleanup()
+        clock["now"] += 600_000                                         # down for 10 minutes
+        runner, url, _ = await _start(path)
+        async with websockets.connect(url) as b:
+            t = (await _join(b, "bob"))["timeline"]
+            assert t["phase"] == "starting" and abs(t["pos"] - 130) < 0.01
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -220,15 +260,15 @@ def test_an_empty_room_waits_room_grace_min_and_a_syncplay_group_the_usual_grace
     async def scenario():
         cfg = dict(default_cfg() or {}, roomGraceMin=90)
         runner, url, app = await _start(cfg=cfg)
-        hub = app["hub"]
+        h = app["hub"]
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob", group="0f8fad5b-d9cb-469f-a165-70867728950e")
         await asyncio.sleep(0.2)
         loop = asyncio.get_running_loop()
-        room, group = hub.rooms[ROOM], hub.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
+        room, group = h.rooms[ROOM], h.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
         assert abs(room.expire.when() - loop.time() - 90 * 60) < 5
-        assert abs(group.expire.when() - loop.time() - wps.ROOM_EMPTY_GRACE_S) < 5
+        assert abs(group.expire.when() - loop.time() - hub.ROOM_EMPTY_GRACE_S) < 5
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -241,11 +281,12 @@ def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
         get = lambda path: loop.run_in_executor(None, lambda: http(base + path))
         for path in ("/room", "/room/k3x9q2m7pa"):
             st, hdrs, body = await get(path)
-            assert st == 200 and "<title>Watch party</title>" in body and "/room.js" in body, path
+            assert st == 200 and "<title>Watch Party</title>" in body and "'room.js', 'room-sync.js'" in body, path
             assert hdrs["Cache-Control"] == "no-cache"
         for bad in ("/room/AB", "/room/x", "/room/..%2Fadmin", "/room/k3x9q2m7pa/extra"):
             assert (await get(bad))[0] == 404, bad
-        for f in ("room.js", "room.css", "hls.min.js", "subtitles-octopus.js", "subtitles-octopus-worker.js",
+        for f in ("room.js", "room-sync.js", "room-shows.js", "room-home.js", "room-player.js", "room.css",
+                  "hls.min.js", "subtitles-octopus.js", "subtitles-octopus-worker.js",
                   "subtitles-octopus-worker.wasm", "libass-default.woff2", "libpgs.js", "libpgs.worker.js",
                   "hls-NOTICE.txt", "libass-wasm-NOTICE.txt", "libpgs-NOTICE.txt",
                   "material-icons.woff2", "material-icons-NOTICE.txt"):

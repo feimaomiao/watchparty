@@ -4,8 +4,10 @@ import pytest
 import websockets
 import config as cfgmod
 from helpers import default_cfg, emote_entry, http as _http, scratch_path, serve, stub_fetcher
-from watchparty_server import (_coerce_pos, _normalize_color, create_app, refresh_emotes,
-                               toggle_reaction)
+from wire import _coerce_pos, _normalize_color, toggle_reaction
+from watchparty_server import create_app
+from emotepoll import refresh_emotes
+import settings
 
 
 async def _start_app(app):
@@ -615,13 +617,13 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
         p = os.path.join(d, "config.json")
         with open(p, "w") as f:
             f.write('{"historySize": 9999}')   # fails validate_config
-        orig_path = wp.CONFIG_PATH
-        wp.CONFIG_PATH = p
+        orig_path = settings.CONFIG_PATH
+        settings.CONFIG_PATH = p
         try:
             app = wp.make_app()
             assert app["config_state"]["on_disk_ok"] is False
         finally:
-            wp.CONFIG_PATH = orig_path
+            settings.CONFIG_PATH = orig_path
 
 
 def test_failed_refresh_computes_short_retry_delay():
@@ -630,7 +632,7 @@ def test_failed_refresh_computes_short_retry_delay():
     # whole fleet without emotes for up to 20 minutes. Assert on the computed delay via the
     # helper rather than actually sleeping.
     async def scenario():
-        from watchparty_server import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
+        from emotepoll import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
 
         async def fail(set_id):
             raise RuntimeError("network down")
@@ -649,7 +651,7 @@ def test_failed_refresh_computes_short_retry_delay():
 
 def test_successful_refresh_computes_long_poll_delay():
     async def scenario():
-        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+        from emotepoll import _next_poll_delay, EMOTE_POLL_SEC
         with tempfile.TemporaryDirectory() as d:
             cfg = default_cfg()
             app = create_app(cfg, os.path.join(d, "config.json"), "",
@@ -667,7 +669,7 @@ def test_disabled_seven_tv_computes_long_poll_delay_not_short():
     # delay must key on last_error, not last_ok, or turning 7TV off in the admin page would
     # poll uselessly every EMOTE_RETRY_SEC for the rest of the process's life.
     async def scenario():
-        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+        from emotepoll import _next_poll_delay, EMOTE_POLL_SEC
 
         async def fail(set_id):
             raise AssertionError("must not fetch while sevenTv.enabled is False")
@@ -690,7 +692,7 @@ def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
     # indefinitely -- ~1440 requests/day to 7tv.io instead of 72 -- while emotes still
     # worked, so nothing looked wrong. Repeated failures must decay to the normal cadence.
     async def scenario():
-        from watchparty_server import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
+        from emotepoll import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
 
         async def fail(set_id):
             raise RuntimeError("no such emote set")
@@ -717,7 +719,7 @@ def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
 def test_recovered_refresh_returns_to_the_long_poll_delay():
     # Backoff must not be sticky: once a cycle is clean again the loop returns to EMOTE_POLL_SEC.
     async def scenario():
-        from watchparty_server import _next_poll_delay, EMOTE_POLL_SEC
+        from emotepoll import _next_poll_delay, EMOTE_POLL_SEC
         broken = {"on": True}
 
         async def flaky(set_id):
@@ -894,7 +896,7 @@ def test_profiles_survive_a_restart():
 
 
 def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole():
-    from watchparty_server import reply_excerpt, REPLY_EXCERPT_MAX
+    from wire import reply_excerpt, REPLY_EXCERPT_MAX
     assert reply_excerpt("  hello\n\nworld  ") == "hello world"
     assert reply_excerpt("a\x01b") == "a b"
     long = reply_excerpt("a" * 200)

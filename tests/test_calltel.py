@@ -6,6 +6,7 @@ import websockets
 import calltel
 from helpers import default_cfg, scratch_path, serve, http
 from watchparty_server import create_app
+import admin, settings
 
 
 class Clock:
@@ -226,7 +227,7 @@ def test_http_telemetry_refuses_call_types():
 
 def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     import watchparty_server as w, config as c
-    html = w.render_admin(c.validate_config({})[0], w.emotesmod.EmoteCache())
+    html = admin.render_admin(c.validate_config({})[0], w.emotesmod.EmoteCache())
     section = html.split("<h2>Calls</h2>")[1].split("<h2>Loader snippet</h2>")[0]
     assert "/calls.json" in section and "textContent" in section
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
@@ -253,12 +254,11 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
     import gzip, os, shutil, urllib.request
-    import watchparty_server as wps
     src = os.path.join(os.path.dirname(__file__), "..", "web", "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()
     (tmp_path / "call.js.gz").write_bytes(gzip.compress(raw, 9))
-    monkeypatch.setattr(wps, "WEB_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "WEB_DIR", str(tmp_path))
     async def scenario():
         runner, base, url, app = await _start()
         loop = asyncio.get_running_loop()

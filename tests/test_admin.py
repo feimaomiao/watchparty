@@ -2,7 +2,8 @@ import asyncio, base64, json, os, tempfile
 from aiohttp import web
 import config as cfgmod
 from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
-from watchparty_server import create_app, refresh_emotes
+from watchparty_server import create_app
+from emotepoll import refresh_emotes
 
 def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
     cfg = cfg if cfg is not None else default_cfg()
@@ -455,7 +456,7 @@ def test_refresh_emotes_needs_the_json_content_type_like_save():
 
 
 def test_the_admin_page_sends_json_on_refresh():
-    page = __import__("watchparty_server").render_admin(default_cfg(), __import__("emotes").EmoteCache())
+    page = __import__("admin").render_admin(default_cfg(), __import__("emotes").EmoteCache())
     i = page.index("/refresh-emotes'")
     assert "application/json" in page[i:i + 200]
 

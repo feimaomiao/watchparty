@@ -24,7 +24,7 @@
   window.WebSocket.prototype.send = function (d) { try { sent.push(JSON.parse(d)); } catch (e) {} };
   window.WebSocket.prototype.close = function () {};
   window.__wpCallStarted = true;   // no call.js
-  window.__wpLcLoaded = true;      // no local-copy.js: its __wpNowItem is stubbed below
+  window.__wpLcLoaded = true;      // no local-copy.js: its nowItem() is stubbed below (the host asks it)
   var hidden = false;
   Object.defineProperty(document, 'hidden', { get: function () { return hidden; }, configurable: true });
 </script>
@@ -45,12 +45,13 @@
     ck('1 message labelled from the local player', sendMsg('hi') === 'S02E05 · Local', sendMsg('hi2'));
     // no local player (a party copy, a direct play): local-copy.js's item, still no /Sessions
     window.__jfPM = undefined;
-    window.__wpNowItem = function () { return { ParentIndexNumber: 3, IndexNumber: 4, Name: 'Copy' }; };
+    window.__wpLocalCopy = { enabled: function () { return false; }, open: function () {},
+                             nowItem: function () { return { ParentIndexNumber: 3, IndexNumber: 4, Name: 'Copy' }; } };
     setTimeout(function () {                      // ~10 s
     ck('1b no local player, local-copy.js knows: no /Sessions', sessionsCalls === 0, sessionsCalls);
     ck('1b ...and the label comes from it', sendMsg('hi1b') === 'S03E04 · Copy', sendMsg('hi1c'));
     // neither (unpatched jellyfin-web, no local-copy.js): the API, at most once a minute
-    delete window.__wpNowItem;
+    delete window.__wpLocalCopy;
     var before = sessionsCalls;
     setTimeout(function () {                      // ~30 s more
       ck('2 without it: /Sessions at most once in 30 s', sessionsCalls - before === 1, sessionsCalls - before);
