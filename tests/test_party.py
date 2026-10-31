@@ -58,3 +58,16 @@ def test_who_may_join_and_who_may_change_it():
     p = PartyRoom()
     p.meta = m
     assert p.lets_in("alice") and p.lets_in("bob") and not p.lets_in("carol")
+
+
+def test_each_member_chooses_streaming_only_for_this_room_alone():
+    p = PartyRoom()
+    assert p.set_stream_only("bob", True) and p.stream_only == {"bob"}
+    assert not p.set_stream_only("bob", True)                    # already
+    assert not p.set_stream_only("alice", False)                 # she downloads already (the default)
+    assert not p.set_stream_only("", True)
+    back = PartyRoom.from_json(p.to_json(0, 7))                   # kept with the room, even a room with nothing else
+    assert back.stream_only == {"bob"} and "alice" not in back.stream_only
+    assert p.set_stream_only("bob", False) and p.to_json(0, 0) is None
+    assert PartyRoom.from_json({"streamOnly": ["bob", "bob", 3, ""]}).stream_only == {"bob"}
+    assert PartyRoom.from_json({"streamOnly": "bob"}).stream_only == set()

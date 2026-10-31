@@ -294,7 +294,7 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   default) it also downloads alongside a stream, judged by the stream's own buffer: at full speed once
   the stream holds the rest of the episode, paced before that while it's well ahead (the room keeps a
   600 s stream buffer, like jellyfin-web with the deep-buffer patch). A download under way shows in the
-  control bar ("↓ S1E4 37%", "(alongside)"; click it for the Shows panel). ✓ / % per episode is this browser's copy. **▶** plays a show's next episode for the
+  control bar ("↓ S1E4 37%", "(alongside)"; click it for the Shows panel). ✓ / % per episode is this browser's copy. **Download now** starts the next episode in the list that isn't downloaded here, at once and as if picked by hand: no 15 s wait, and streaming doesn't pause it (pressed while one is downloading ahead, that one keeps going at full speed). **▶** plays a show's next episode for the
   room, and anyone with the whole copy plays it from disk ("· your copy"). These are party copies
   (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
   watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.
@@ -382,13 +382,15 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   way of a watched one (the row says when it goes); *Unmark* keeps it. *Delete season* and *Delete
   all* (a second click confirms) delete a whole season or series, which also stops downloading it
   ahead.
-- **Streaming only** (per browser, at the top of the dialog's settings): nothing downloads, not
-  by hand, not episodes ahead (while watching, idle, alongside a stream, or a party room's shows),
-  and no copy plays; a download under way stops, in every tab. Item pages' Party copy button
-  reads *Streaming only* (it opens the dialog, to turn it back off), and the room's *Episodes ahead*
-  greys out. The other settings are kept for when it's
-  turned off, and copies already saved stay listed (deletable). Jellyfin and the party room page
-  are separate sites, so each has its own switch. To turn copies off for everyone, use `/admin`.
+- **Streaming only** (at the top of the dialog's settings): nothing downloads, not by hand, not
+  episodes ahead (while watching, idle, alongside a stream, or a party room's shows), and no copy
+  plays; a download under way stops. It's each user's own choice, kept on the server: in a **party
+  room**, per user per room (the room's `copy-pref` frame; each new room starts with downloads on);
+  everywhere else, per Jellyfin account in every browser (`POST /copies/prefs`, in `profiles.json`).
+  A per-browser choice from before that seeds the account once. Item pages' Party copy button reads
+  *Streaming only* (it opens the dialog, to turn it back off), and the room's *Episodes ahead* greys
+  out. The other settings are kept for when it's turned off, and saved copies stay listed. To turn
+  copies off for everyone, use `/admin`.
 - **Several tabs** share one list of copies: a save merges with the file instead of overwriting it
   (what this tab changed wins, what other tabs added or deleted stays), and tells the other tabs.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a

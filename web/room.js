@@ -427,6 +427,13 @@
     chans = chans.filter(function (x) { return x !== ch; });
     if (was !== 3 && ch.onclose) ch.onclose({});
   }
+  // this user's party-copies choice for this room (Streaming only), from the server: undefined until
+  // joined (local-copy.js starts nothing until then)
+  function copyPref(on) {
+    R.streamOnly = on;
+    var lc = window.__wpLocalCopy;
+    if (lc && lc.prefChanged) lc.prefChanged();
+  }
   function clockPing() { send({ type: 'clock', c: Date.now() }); }
   function onClock(m) {
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
@@ -448,6 +455,7 @@
       if (m.type === 'joined') {
         chans.forEach(openChan);
         R.me = m.you; R.suboffsets = m.suboffsets || {};
+        copyPref(m.streamOnly === true);
         R.roomMeta = m.meta || {}; R.renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
         clock.samples = [];
@@ -459,6 +467,7 @@
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
       } else if (m.type === 'timeline') R.onTimeline(m);
       else if (m.type === 'shows') R.onShows(m.shows);
+      else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
       else if (m.type === 'room-meta') {
         R.roomMeta = m.meta || {}; R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
@@ -565,6 +574,11 @@
     [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
+    $('wp-dlnow').addEventListener('click', function () {
+      var lc = window.__wpLocalCopy;
+      if (lc && lc.downloadNow) lc.downloadNow().then(R.renderShows, R.renderShows);
+      R.renderShows();
+    });
     setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
     var share = $('wp-share');
     share.checked = pref('wp_lc_stream_share', 'off') === 'on';
@@ -679,6 +693,9 @@
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
       stream: function () { return stream; },
+      // Streaming only, this user's choice for this room (the server keeps it per user per room)
+      streamOnly: function () { return R.streamOnly; },
+      setStreamOnly: function (on) { copyPref(!!on); send({ type: 'copy-pref', streamOnly: !!on }); },
       socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {

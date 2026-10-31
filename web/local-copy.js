@@ -29,8 +29,9 @@
  * Copies are kept in 32 MiB parts (each committed when full — a stop or a closed tab loses at
  * most one part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
- * as one file). Per-browser settings: streaming only (wp_lc_stream_only: nothing downloads, no copy
- * plays), where copies go (wp_lc_store), whether to use them (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
+ * as one file). Streaming only (nothing downloads, no copy plays) is per user: per party room (room.js
+ * __wpHost.streamOnly(), kept by the server), else per Jellyfin account (/copies/prefs). Per-browser
+ * settings: where copies go (wp_lc_store), whether to use them (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
  * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed; alongside a stream that
  * can spare it, wp_lc_stream_share), what goes once watched
  * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
@@ -654,10 +655,48 @@
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function storeKind() { return pref('wp_lc_store', 'browser') === 'folder' ? 'folder' : 'browser'; }
-  // streaming only (wp_lc_stream_only, off by default): no download of any kind starts here (by hand,
-  // ahead, idle, alongside a stream, the room's list), no series is followed, and no copy plays. The
-  // other settings are left as they were, for when it's turned off; copies already saved stay listed.
-  function streamOnly() { return pref('wp_lc_stream_only', 'off') === 'on'; }
+  // Streaming only (off by default): no download of any kind starts (by hand, ahead, idle, alongside a
+  // stream, the room's list), no series is followed, and no copy plays. The other settings are left as
+  // they were, for when it's turned off; copies already saved stay listed. Each user's own choice: in a
+  // party room, for that room (room.js; not known until it has joined: nothing starts till then);
+  // elsewhere, for their Jellyfin account (the server's answer; this browser's last one until it comes).
+  function streamOnly() {
+    if (inRoom()) { var h = host(), v = h.streamOnly ? h.streamOnly() : false; return v === undefined || !!v; }
+    return userPref.on != null ? userPref.on : pref(soKey(), 'off') === 'on';
+  }
+  function setStreamOnly(on) {
+    if (inRoom()) { if (host().setStreamOnly) host().setStreamOnly(on); }    // (room.js calls prefChanged)
+    else { userPref.on = on; setPref(soKey(), on ? 'on' : 'off'); postPref(on); prefChanged(); }
+  }
+  function prefChanged() { if (streamOnly()) stop(); share.retryAt = 0; emit(); }
+  // the account's choice: asked of the server at start, when the dialog opens, when the tab comes back,
+  // and before an automatic download (at most every PREF_AGE_MS); kept here per account (soKey)
+  var PREF_AGE_MS = 60000, userPref = { on: null, at: 0, ask: null };
+  function soKey() { var a = api(), id = a && a.getCurrentUserId ? a.getCurrentUserId() : ''; return 'wp_lc_stream_only' + (id ? ':' + id : ''); }
+  function userName() { var a = api(); return (a && a._currentUser && a._currentUser.Name) || ''; }   // (only with Jellyfin checks off)
+  function postPref(on) {
+    var body = { token: token(), user: userName() };
+    if (on != null) body.streamOnly = on;
+    return fetch(BASE + '/copies/prefs', { method: 'POST', body: JSON.stringify(body), cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        if (!j || !j.ok) return;
+        userPref.at = Date.now();
+        // never chosen on the server: this browser's choice from before it was per account (wp_lc_stream_only) seeds it
+        if (!j.set && on == null && pref('wp_lc_stream_only', 'off') === 'on') {
+          try { localStorage.removeItem('wp_lc_stream_only'); } catch (e) {}     // (once: not another account's)
+          setStreamOnly(true); return;
+        }
+        var was = streamOnly();
+        userPref.on = !!j.streamOnly; setPref(soKey(), userPref.on ? 'on' : 'off');
+        if (streamOnly() !== was) prefChanged();
+      }, function () {});
+  }
+  function syncPref(maxAge) {
+    if (inRoom() || !st.enabled || !token()) return resolved();
+    if (Date.now() - userPref.at < (maxAge == null ? 0 : maxAge)) return resolved();
+    if (!userPref.ask) userPref.ask = postPref(null).then(function () { userPref.ask = null; });
+    return userPref.ask;
+  }
   function playCopies() { return !streamOnly() && pref('wp_lc_play', 'copy') !== 'stream'; }
   // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
   function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
@@ -1447,7 +1486,7 @@
     }
     if (!ep) return resolved('none');
     if (st.job) return resolved('later');
-    return withLockIfFree('wp-lc-auto', function () {
+    return syncPref(PREF_AGE_MS).then(function () { return streamOnly() ? 'none' : withLockIfFree('wp-lc-auto', function () {
       if (!still() || st.job) return 'later';
       next.tries[id] = (next.tries[id] || 0) + 1;
       toast(shared ? 'Downloading ahead alongside the stream: ' + itemName(ep) : 'Downloading ahead: ' + itemName(ep));
@@ -1460,7 +1499,7 @@
         if (NEXT_HARD[code]) { idle.hardAt = Date.now(); toast('Not downloaded ahead — ' + st.note); return 'none'; }
         return 'later';
       });
-    }, 'later');
+    }, 'later'); });
   }
   function follow(item) {
     if (!item || item.Type !== 'Episode' || !item.SeriesId || !st.idx) return;
@@ -2200,6 +2239,34 @@
     var more = function () { return autoFetch(eps, still).then(function (r) { return r === 'more' && still() ? more() : r; }); };
     more().then(function () { room.busy = false; }, function () { room.busy = false; });
   }
+  // Download now (the room's Shows panel): the first item of the list not saved here (nor deleted here by
+  // hand), downloaded at once as if picked by hand -- no quiet wait, and a stream doesn't pause it. The
+  // same item already coming down ahead just stops being pausable.
+  function roomNext() {
+    for (var i = 0; i < room.list.length; i++) {
+      var id = String(room.list[i].Id).toLowerCase(), rec = st.idx && st.idx.copies[id];
+      if (recState(rec) !== 'done' && !(st.idx && st.idx.done && st.idx.done[id] > 0)) return id;
+    }
+    return null;
+  }
+  // -> {can, why: '' | off | streamonly | downloading | none (all saved, or no list)}
+  function nowState() {
+    if (!st.enabled || !st.idx) return { can: false, why: 'off' };
+    if (streamOnly()) return { can: false, why: 'streamonly' };
+    if (st.job) return { can: !!st.job.auto, why: 'downloading' };
+    return roomNext() ? { can: true, why: '' } : { can: false, why: 'none' };
+  }
+  function downloadNow() {
+    var j = st.job;
+    if (j) {                                          // (ahead, or alongside a stream: now as if by hand, full speed)
+      var was = j.auto;
+      j.auto = false; j.share = false;
+      if (was) emit();
+      return resolved(was ? null : 'busy');
+    }
+    var id = roomNext();
+    return id && !streamOnly() ? download(id, false) : resolved('none');
+  }
   // this browser's copy of an item: {state: done|partial|stale|downloading|none, pct}
   function copyStatus(itemId) {
     var id = String(itemId || '').toLowerCase(), job = st.job && st.job.itemId === id ? st.job : null;
@@ -2228,7 +2295,7 @@
     LC.removeMany = removeMany; LC.revoke = revoke; LC.setPref = setPref; LC.share = share;
     LC.shareOn = shareOn; LC.showId = showId; LC.showLangs = showLangs; LC.slotBusy = slotBusy;
     LC.slotSrc = slotSrc; LC.slotText = slotText; LC.smallBps = smallBps; LC.st = st; LC.stop = stop;
-    LC.storeKind = storeKind; LC.streamOnly = streamOnly; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
+    LC.inRoom = inRoom; LC.setStreamOnly = setStreamOnly; LC.storeKind = storeKind; LC.streamOnly = streamOnly; LC.syncPref = syncPref; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
 
   window.__wpLocalCopy = {
     enabled: function () { return !!st.enabled; },
@@ -2247,6 +2314,7 @@
     ahead: ahead,                                  // episodes of each show kept ahead (the room's Shows panel)
     aheadSet: aheadSet,                            // the setting behind it (ahead() is 0 while streaming only)
     streamOnly: streamOnly,                        // nothing downloads here (the dialog sets it)
+    prefChanged: prefChanged,                      // room.js: this user's choice for the room came in
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
     // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
     // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside
@@ -2265,6 +2333,7 @@
       if (sig !== was) share.retryAt = 0;          // a new list: worth a look now, whatever the last one said
     },
     status: copyStatus,
+    nowState: nowState, downloadNow: downloadNow,  // the room's Download now
     copyUrlFor: function (itemId) {
       var id = String(itemId || '').toLowerCase();
       return ready.then(function () {
@@ -2304,8 +2373,14 @@
       if (storeKind() === 'folder') folderHandle().then(function (h) { if (h) st.folderName = h.name; }, function () {});
       loadIndex(false).then(readyResolve, readyResolve);
       source(function () { return WATCH_TICK_MS; }, watchTick);
-      // streaming only, turned on in another tab: this tab's download stops too
-      window.addEventListener('storage', function (e) { if (e.key === 'wp_lc_stream_only' && streamOnly()) { stop(); emit(); } });
+      if (!inRoom()) {
+        waitApi(function () { syncPref(); });
+        // the account's choice, changed in another tab: this one follows (its download stops too)
+        window.addEventListener('storage', function (e) {
+          if (e.key === soKey()) { userPref.on = e.newValue === 'on'; prefChanged(); }
+        });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) syncPref(PREF_AGE_MS); });
+      }
       if (inRoom()) {
         source(function () { return ROOM_EVERY_MS; }, roomTick);      // the room's shows, not followed series
         source(function () { return SHARE_EVERY_MS; }, shareTick);    // and alongside the room's stream, when on

@@ -8,7 +8,7 @@ import calltel
 import emotes as emotesmod
 import profiles as profilesmod
 from admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes  # noqa: F401
-from copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish  # noqa: F401
+from copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_prefs_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish  # noqa: F401
 from emotepoll import _emote_ctx  # noqa: F401
 from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
@@ -247,6 +247,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.get("/copies/slot", copies_slot_get),
         web.post("/copies/slot", copies_slot_post),
         web.options("/copies/slot", copies_slot_options),
+        web.post("/copies/prefs", copies_prefs_post),
+        web.options("/copies/prefs", copies_slot_options),
         web.post("/copies/audio/ticket", copies_audio_ticket),
         web.options("/copies/audio/ticket", copies_slot_options),
         web.get("/copies/audio", copies_audio),

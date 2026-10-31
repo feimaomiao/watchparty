@@ -251,6 +251,29 @@ async def copies_slot_get(request):
     return _slot_json(view)
 
 
+async def copies_prefs_post(request):
+    """This viewer's own party-copies choice outside party rooms (Streaming only: nothing downloads, no
+    copy plays): {token} reads it, {token, streamOnly} sets it. Per Jellyfin account (profiles.json), so
+    every browser of theirs follows it; a party room keeps each member's own choice (hub copy-pref).
+    -> {streamOnly, set (False: never chosen, so a browser's earlier choice may seed it)}"""
+    data, why = await read_json_body(request, COPY_SLOT_BODY_MAX)
+    if why == "size":
+        return _slot_json({"ok": False, "error": "size"}, 413)
+    if not isinstance(data, dict):
+        return _slot_json({"ok": False, "error": "body"}, 400)
+    token = data.get("token")
+    token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
+    hub = request.app["hub"]
+    user, why = await hub.ident.user(token, data.get("user"), "someone")
+    if why:
+        return _slot_json({"ok": False, "error": why}, 503 if why == "jellyfin" else 403)
+    if isinstance(data.get("streamOnly"), bool):
+        hub.profiles.set_stream_only(user, data["streamOnly"], save=False)
+        hub.save_profiles()
+    on = hub.profiles.stream_only(user)
+    return _slot_json({"ok": True, "streamOnly": bool(on), "set": on is not None})
+
+
 async def copies_slot_post(request):
     """Book, renew or free the conversion slot. The body is JSON read whatever the Content-Type says
     (the overlay sends text/plain: a simple request, no preflight); booking needs the viewer's

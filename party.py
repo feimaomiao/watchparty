@@ -7,6 +7,7 @@ from wire import _clean_field
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
+STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
 
 
@@ -14,14 +15,19 @@ def room_name(v):
     return _clean_field(v, 60).strip() if isinstance(v, str) else ""
 
 
-def room_allowed(v):
-    """Who may join an invite-only room: Jellyfin user names, cleaned, no repeats."""
+def user_names(v, most):
+    """Jellyfin user names, cleaned, no repeats, at most `most`."""
     out = []
     for n in v if isinstance(v, list) else []:
         n = _clean_field(n, 64).strip() if isinstance(n, str) else ""
         if n and n not in out:
             out.append(n)
-    return out[:ROOM_ALLOWED_MAX]
+    return out[:most]
+
+
+def room_allowed(v):
+    """Who may join an invite-only room."""
+    return user_names(v, ROOM_ALLOWED_MAX)
 
 
 def room_meta(d):
@@ -75,6 +81,7 @@ class PartyRoom:
         self.timeline = tlmod.Timeline()
         self.meta = {}
         self.shows = []            # [{series, next, by}]: what every browser downloads ahead (§12)
+        self.stream_only = set()   # who downloads nothing in this room (their own choice; the rest download)
 
     @property
     def kept(self):
@@ -134,6 +141,18 @@ class PartyRoom:
             return True
         return False
 
+    def set_stream_only(self, user, on):
+        """A member's own party-copies choice for this room. False when nothing changed (or it's full)."""
+        if not user or bool(on) == (user in self.stream_only):
+            return False
+        if on:
+            if len(self.stream_only) >= STREAM_ONLY_MAX:
+                return False
+            self.stream_only.add(user)
+        else:
+            self.stream_only.discard(user)
+        return True
+
     def shows_wire(self):
         return [dict(x) for x in self.shows]
 
@@ -141,9 +160,11 @@ class PartyRoom:
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
         last use (the homepage sorts by it)."""
         tl = self.timeline.to_json(now)
-        if tl is None and not self.meta and not self.shows:
+        if tl is None and not self.meta and not self.shows and not self.stream_only:
             return None
         d = {"meta": dict(self.meta), "shows": self.shows_wire(), "active": active}
+        if self.stream_only:
+            d["streamOnly"] = sorted(self.stream_only)
         if tl is not None:
             d["timeline"] = tl
         return d
@@ -166,4 +187,5 @@ class PartyRoom:
         # (before 10-31 the shows were saved inside the timeline)
         tl = d.get("timeline") if isinstance(d.get("timeline"), dict) else {}
         p.shows = clean_shows(d["shows"] if "shows" in d else tl.get("shows"))
+        p.stream_only = set(user_names(d.get("streamOnly"), STREAM_ONLY_MAX))
         return p

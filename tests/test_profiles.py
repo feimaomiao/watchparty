@@ -165,3 +165,19 @@ def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back():
         assert s.last_error == ""
         again = p.ProfileStore(_path(d)).load()
         assert again.get("alice")["nick"] == "Ali" and again.get("bob")["nick"] == "B" + chr(0xD83D)
+
+
+def test_streaming_only_is_kept_per_account_and_unset_until_chosen():
+    with tempfile.TemporaryDirectory() as d:
+        s = p.ProfileStore(_path(d)).load()
+        assert s.stream_only("alice") is None                      # never chosen: a browser may seed it
+        s.set_nick("alice", "Ali")
+        assert s.stream_only("alice") is None
+        s.set_stream_only("alice", True)
+        again = p.ProfileStore(_path(d)).load()
+        assert again.stream_only("alice") is True and again.get("alice")["nick"] == "Ali"
+        again.set_stream_only("alice", False)
+        assert p.ProfileStore(_path(d)).load().stream_only("alice") is False
+        with open(_path(d), "w") as f:
+            json.dump({"profiles": {"bob": {"seen": 1, "streamOnly": "yes"}}}, f)
+        assert p.ProfileStore(_path(d)).load().stream_only("bob") is None   # malformed: dropped

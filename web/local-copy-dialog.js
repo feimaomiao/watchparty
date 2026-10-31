@@ -17,7 +17,7 @@
     removeMany = LC.removeMany, revoke = LC.revoke, setPref = LC.setPref, share = LC.share,
     shareOn = LC.shareOn, showId = LC.showId, showLangs = LC.showLangs, slotBusy = LC.slotBusy,
     slotSrc = LC.slotSrc, slotText = LC.slotText, smallBps = LC.smallBps, st = LC.st, stop = LC.stop,
-    storeKind = LC.storeKind, streamOnly = LC.streamOnly, supports = LC.supports, trackName = LC.trackName, watchedPct = LC.watchedPct;
+    setStreamOnly = LC.setStreamOnly, storeKind = LC.storeKind, streamOnly = LC.streamOnly, supports = LC.supports, syncPref = LC.syncPref, trackName = LC.trackName, watchedPct = LC.watchedPct;
 
   // -- the manager (one dialog: this item, settings, all copies) --
   LC.dlg = null;
@@ -36,6 +36,7 @@
       document.body.appendChild(LC.dlg);
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
+    syncPref();                                          // (another browser may have changed it)
     clearInterval(dlgT);
     dlgT = setInterval(function () {                     // the slot note (not while a picker is open)
       var f = document.activeElement;
@@ -76,9 +77,8 @@
         folderHandle().then(function (h) { if (h) { setPref('wp_lc_store', 'folder'); switchStore(); } else pickFolder(); }, pickFolder);
       } else { setPref('wp_lc_store', 'browser'); switchStore(); }
     } else if (t.name === 'wp-lc-stream-only') {
-      setPref('wp_lc_stream_only', t.value);
-      if (t.value === 'on') stop();                       // (a download under way, ahead or by hand)
-      st.note = ''; idle.quietUntil = 0; share.retryAt = 0; emit();
+      st.note = ''; idle.quietUntil = 0;
+      setStreamOnly(t.value === 'on');                     // (stops a download under way)
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-ahead') { setPref('wp_lc_ahead', t.value); idle.quietUntil = 0; emit(); }
     else if (t.name === 'wp-lc-idle') { setPref('wp_lc_idle', t.checked ? 'on' : 'off'); idle.quietUntil = 0; emit(); }
@@ -138,7 +138,9 @@
     box.appendChild(el('div', 'wp-lc-sec', 'Downloads'));
     radio(box, 'wp-lc-stream-only', 'off', !so, 'Download party copies', 'When you press Download, and the next episodes as set below.');
     radio(box, 'wp-lc-stream-only', 'on', so, 'Streaming only',
-      'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them. Jellyfin and the party room page each have their own setting.');
+      'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them.');
+    box.appendChild(el('div', 'wp-lc-note', LC.inRoom() ? 'Just for you, in this room: other rooms, and Jellyfin outside party rooms, keep their own choice.'
+      : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'));
     if (!so) renderSettings(box);
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));

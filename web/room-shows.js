@@ -67,7 +67,9 @@
   function showList(x, n) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
   function feedCopies() {
     var lc = window.__wpLocalCopy;
-    if (lc && lc.setRoomList) lc.setRoomList(aheadN() ? downloadPlan(roomShows().map(showList), aheadN()) : []);
+    // (at least each show's next one: Download now picks from it; downloading ahead by itself still needs aheadN())
+    var n = Math.max(1, aheadN());
+    if (lc && lc.setRoomList) lc.setRoomList(downloadPlan(roomShows().map(function (x) { return showList(x, n); }), n));
   }
   function toggleShows(force) {
     var el = $('wp-shows'), open = force === undefined ? el.hidden : force;
@@ -97,6 +99,11 @@
     ah.title = sh.title = so ? 'Streaming only is on (Copies…)' : '';
     var set = lc && lc.aheadSet ? String(lc.aheadSet()) : null;      // (the dialog may have changed it)
     if (set !== null && ah.value !== set && document.activeElement !== ah) ah.value = set;
+    var dn = $('wp-dlnow'), ns = lc && lc.nowState ? lc.nowState() : { can: false, why: 'off' };
+    dn.disabled = !ns.can;
+    dn.title = ns.why === 'streamonly' ? 'Streaming only is on for you in this room (Copies…)' : ns.why === 'none' ? 'The next episodes of the room\'s shows are all downloaded here'
+      : ns.why === 'downloading' ? (ns.can ? 'Downloading ahead already: keep it going even while you stream' : 'Downloading now') : ns.why === 'off' ? 'Party copies aren\'t ready here'
+      : 'Download the next episode of the room\'s shows now, even while you stream';
     box.innerHTML = '';
     if (!list.length) {
       var e = document.createElement('div'); e.id = 'wp-upempty';

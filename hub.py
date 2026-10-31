@@ -238,6 +238,7 @@ class Hub:
                         "sticker": self._sticker_frame, "unsticker": self._sticker_frame,
                         "suboffset": self._suboffset_frame, "clock": self._clock_frame,
                         "room-meta": self._room_meta_frame, "shows": self._shows_frame,
+                        "copy-pref": self._copy_pref_frame,
                         "call-stats": self._call_stats_frame, "call-event": self._call_event_frame}
         for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
             self._frames[t] = self.calls.frame
@@ -431,6 +432,19 @@ class Hub:
         if c.room.party is not None and c.rec is not None and \
                 c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows")):
             await self.send_shows(c.room)
+
+    async def _copy_pref_frame(self, c, m, raw):
+        """A member's own party-copies choice for this party room (Streaming only, or download); every
+        page of theirs in the room hears it. Outside party rooms it's per account: /copies/prefs."""
+        on = m.get("streamOnly")
+        if c.room.party is None or c.rec is None or not isinstance(on, bool):
+            return
+        if c.room.party.set_stream_only(c.user, on):
+            self.save_history()
+        data = json.dumps({"type": "copy-pref", "streamOnly": c.user in c.room.party.stream_only})
+        for ws, rec in list(c.room.clients.items()):
+            if rec["user"] == c.user:
+                await self._send(ws, data)
 
     async def send_shows(self, room):
         room.active_at = time.time()
@@ -690,6 +704,7 @@ class Hub:
                 "timeline": room.party.timeline.wire() if room.party is not None else None,
                 "meta": dict(room.party.meta) if room.party is not None else None,
                 "shows": room.party.shows_wire() if room.party is not None else None,
+                "streamOnly": user in room.party.stream_only if room.party is not None else None,
                 "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)

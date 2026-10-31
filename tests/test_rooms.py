@@ -270,3 +270,65 @@ def test_the_room_id_alphabets_agree():
     js = re.search(r"var ID_CHARS = '([^']+)'", src).group(1)
     assert js == rooms._ROOM_ID_CHARS
     assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)       # and every id made of it is one the server takes
+
+
+def test_streaming_only_is_each_members_own_choice_for_each_room():
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            H = {"X-Watchparty-User": "alice"}
+            ra = (await (await s.post(base + "/rooms", json={"name": "A"}, headers=H)).json())["id"]
+            rb = (await (await s.post(base + "/rooms", json={"name": "B"}, headers=H)).json())["id"]
+        ws_url = base.replace("http://", "ws://", 1) + "/ws"
+
+        async def join(group, user):
+            w = await websockets.connect(ws_url)
+            await w.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
+            return w, await _recv_type(w, "joined")
+        a1, j = await join("room:" + ra, "alice")
+        assert j["streamOnly"] is False                                  # downloading: the default
+        a2, _ = await join("room:" + ra, "alice")                         # her other tab
+        b, _ = await join("room:" + ra, "bob")
+        await a1.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
+        assert (await _recv_type(a1, "copy-pref"))["streamOnly"] is True
+        assert (await _recv_type(a2, "copy-pref"))["streamOnly"] is True
+        await b.send(json.dumps({"type": "typing", "state": False}))      # bob hears no copy-pref of hers
+        m = json.loads(await asyncio.wait_for(b.recv(), 2))
+        assert m["type"] != "copy-pref"
+        assert app["hub"].rooms["room:" + ra].party.stream_only == {"alice"}
+        a3, j = await join("room:" + rb, "alice")
+        assert j["streamOnly"] is False                                   # another room: its own choice
+        b2, j = await join("room:" + ra, "bob")
+        assert j["streamOnly"] is False                                   # bob's own, in the same room
+        a4, j = await join("room:" + ra, "alice")
+        assert j["streamOnly"] is True                                    # hers, in a new tab too
+        g, j = await join("syncplay-group-1", "alice")
+        assert j["streamOnly"] is None                                    # a SyncPlay group: per account instead
+        await g.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
+        await a1.send(json.dumps({"type": "copy-pref", "streamOnly": False}))
+        assert (await _recv_type(a4, "copy-pref"))["streamOnly"] is False
+        assert app["hub"].rooms["room:" + ra].party.stream_only == set()
+        for w in (a1, a2, a3, a4, b, b2, g):
+            await w.close()
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_rooms_streaming_only_choices_survive_a_restart():
+    async def scenario():
+        hp = scratch_path("history.json")
+        runner, base, app = await _start(history_path=hp)
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "Kept"}, headers={"X-Watchparty-User": "alice"})).json())["id"]
+        ws_url = base.replace("http://", "ws://", 1) + "/ws"
+        async with websockets.connect(ws_url) as a:
+            await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
+            await _recv_type(a, "joined")
+            await a.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
+            await _recv_type(a, "copy-pref")
+        app["hub"].flush_history()
+        await runner.cleanup()
+        runner, base, app = await _start(history_path=hp)
+        assert app["hub"].rooms["room:" + rid].party.stream_only == {"alice"}
+        await runner.cleanup()
+    asyncio.run(scenario())

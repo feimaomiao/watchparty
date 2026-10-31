@@ -418,3 +418,27 @@ def test_live_audio_off_with_party_copies_off():
             assert r.status == 403
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- /copies/prefs: Streaming only outside party rooms, per Jellyfin account ----
+def test_streaming_only_follows_the_account_not_the_browser():
+    async def scenario():
+        app, _ = _slot_app()
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            async def post(body):
+                r = await s.post(base + "/copies/prefs", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"})
+                return r.status, await r.json()
+            assert await post({"token": "tokenAlice-1234"}) == (200, {"ok": True, "streamOnly": False, "set": False})
+            # the name a body claims is ignored: who it is is whose token it is
+            assert (await post({"token": "tokenAlice-1234", "user": "bob", "streamOnly": True}))[1]["streamOnly"] is True
+            assert await post({"token": "tokenAlice-1234"}) == (200, {"ok": True, "streamOnly": True, "set": True})   # another browser
+            assert (await post({"token": "tokenBob-12345"}))[1] == {"ok": True, "streamOnly": False, "set": False}
+            assert app["hub"].profiles.stream_only("alice") is True and app["hub"].profiles.stream_only("bob") is None
+            assert (await post({"token": "nope-nope-nope"}))[0] == 403
+            assert (await post({"token": "tokenDown-1234"}))[0] == 503
+            assert (await post({"token": "tokenAlice-1234", "streamOnly": "yes"}))[1]["streamOnly"] is True   # not a bool: a read
+            r = await s.options(base + "/copies/prefs")
+            assert r.status == 204 and r.headers.get("Access-Control-Allow-Origin") == "*"
+        await runner.cleanup()
+    asyncio.run(scenario())
