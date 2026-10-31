@@ -169,6 +169,17 @@ eq('capsFromUi: still validated', c.capsFromUi({ up: { v: 'ultra' }, down: null 
 eq('capsFromUi: nothing -> defaults', c.capsFromUi(undefined), DEF);
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), { up: { v: 1, a: 0 }, down: { v: 2, a: 2 } });
 
+// ---- preferCodec: VP9 first (profile 0, then 2), the rest after in the browser's order ----
+{
+  const caps = [{ mimeType: 'video/VP8' }, { mimeType: 'video/rtx' }, { mimeType: 'video/VP9', sdpFmtpLine: 'profile-id=2' },
+                { mimeType: 'video/VP9', sdpFmtpLine: 'profile-id=0' }, { mimeType: 'video/H264', sdpFmtpLine: 'profile-level-id=42e01f' }, { mimeType: 'video/AV1' }];
+  const order = l => l.map(x => x.mimeType + (x.sdpFmtpLine ? ' ' + x.sdpFmtpLine : ''));
+  eq('codec: VP9 profile 0, then 2, then the rest unchanged', order(c.preferCodec(caps, 'video/VP9')),
+     ['video/VP9 profile-id=0', 'video/VP9 profile-id=2', 'video/VP8', 'video/rtx', 'video/H264 profile-level-id=42e01f', 'video/AV1']);
+  eq('codec: no profile line counts as profile 0', order(c.preferCodec([{ mimeType: 'video/VP8' }, { mimeType: 'video/vp9' }], 'video/VP9')), ['video/vp9', 'video/VP8']);
+  eq('codec: no VP9 here -> null (browser default)', [c.preferCodec([{ mimeType: 'video/VP8' }], 'video/VP9'), c.preferCodec(undefined, 'video/VP9')], [null, null]);
+}
+
 // ---- call telemetry: stats collection + deltas ----
 {
   const list = [
@@ -180,12 +191,14 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
     { id: 'R2', type: 'remote-candidate', candidateType: 'srflx', address: '100.64.0.2' },
     { id: 'iv', type: 'inbound-rtp', kind: 'video', bytesReceived: 1000000, packetsReceived: 900, packetsLost: 5, frameHeight: 720, framesPerSecond: 30 },
     { id: 'ia', type: 'inbound-rtp', kind: 'audio', bytesReceived: 200000, packetsReceived: 100, packetsLost: 5, jitter: 0.012, audioLevel: 0.3 },
-    { id: 'ov', type: 'outbound-rtp', kind: 'video', bytesSent: 500000, frameHeight: 540, framesPerSecond: 24 },
+    { id: 'ov', type: 'outbound-rtp', kind: 'video', bytesSent: 500000, frameHeight: 540, framesPerSecond: 24, codecId: 'CV' },
+    { id: 'CV', type: 'codec', mimeType: 'video/VP9', payloadType: 98 },
     { id: 'oa', type: 'outbound-rtp', kind: 'audio', bytesSent: 100000 }];
   const c1 = c.collectStats(list);
   eq('stats: the selected pair wins over a busier nominated one', [c1.rttMs, c1.cand, c1.candRemote], [23, 'host', 'srflx']);
   eq('stats: counters summed', [c1.inV, c1.inA, c1.outV, c1.outA, c1.recv, c1.lost], [1000000, 200000, 500000, 100000, 1000, 10]);
   eq('stats: picture + audio fields', [c1.inH, c1.inFps, c1.outH, c1.outFps, c1.jitterMs, c1.level], [720, 30, 540, 24, 12, 0.3]);
+  eq('stats: the camera codec as sent', c1.codec, 'vp9');
   eq('stats: no addresses anywhere', JSON.stringify(c1).indexOf('100.64') === -1 && JSON.stringify(c1).indexOf('1.2.3.4') === -1, true);
   // WebKit: no transport.selectedCandidatePairId -> the nominated succeeded pair with most bytes
   const c2 = c.collectStats(list.filter(s => s.type !== 'transport'));
@@ -264,7 +277,13 @@ eq('display tier: 601+ device px -> high (720)', [601, 972, 5000].map(c.tierForD
 eq('pure: up to 720 device px -> high', [601, 720].map(px => c.tierForDisplay(px, 4)), [3, 3]);
 eq('pure: past 720 device px -> full', [721, 1080, 2000].map(px => c.tierForDisplay(px, 4)), [4, 4, 4]);
 eq('pure: small pictures unchanged', [181, 362].map(px => c.tierForDisplay(px, 4)), [1, 2]);
-eq('receive ceiling: 720p unless pure call', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
+eq('receive ceiling: 720p unless pure call or a free link', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
+// a free link (user 10-31): the movie plays from a party copy and nothing is downloading
+eq('free link: playing a copy, nothing downloading', c.linkFree(H({ srcKind: 'copy' }), null, NOW), true);
+eq('free link: a paused copy counts too', c.linkFree(H({ srcKind: 'copy', playing: false }), null, NOW), true);
+eq('free link: not while a copy downloads (paced, unseen by pressure)', c.linkFree(H({ srcKind: 'copy' }), { itemId: 'x' }, NOW), false);
+eq('free link: not on a stream (hls / progressive / unknown)', ['hls', 'progressive', undefined].map(k => c.linkFree(H({ srcKind: k }), null, NOW)), [false, false, false]);
+eq('free link: no health (nothing playing, the party room) or stale health -> no', [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)], [false, false]);
 eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, null, -1, NaN].map(c.displayTier), [0, 0, 0, 0, 0]);
 eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
 eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);

@@ -2560,6 +2560,7 @@
       '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
       '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
       '<button type="button" class="wp-cb" data-wp="callpure" title="Pure call: the call fills the screen" aria-label="Pure call" aria-pressed="false">⛶</button>' +
+      '<button type="button" class="wp-cb" data-wp="callpop" title="Video in a new tab" aria-label="Video in a new tab" aria-pressed="false">↗</button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
       '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false">😀</button>' +

@@ -80,6 +80,13 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
   const selfTop = await A.evaluate(() => { const s = document.querySelector('[data-wp="callself"]'); const r = s.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s; });
   ck('self-view inset visible on top of the tiles', selfTop);
+  // the camera's codec (2026-10-31): VP9 is preferred on both ends, so Chrome to Chrome sends VP9
+  const codecs = p => p.evaluate(async () => { const out = [];
+    for (const pr of Object.values(__wpCall._debug.peers())) { const st = await pr.pc.getStats(); let m = null;
+      st.forEach(s => { if (s.type === 'outbound-rtp' && s.kind === 'video' && s.codecId && st.get(s.codecId)) m = st.get(s.codecId).mimeType; });
+      out.push(m); } return out; });
+  const cdA = await codecs(A), cdB = await codecs(B);
+  ck('codec: Alice and Bob each send their camera as VP9', cdA.concat(cdB).length >= 2 && cdA.concat(cdB).every(m => m === 'video/VP9'), [cdA, cdB]);
   // an ordinary call never raises a camera past 720p: not even for a moment while new links start
   // up (before the receiver's first caps arrive, a link must assume the 720p movie ceiling)
   const camState = p => p.evaluate(() => { const t = __wpCall._debug.S.local && __wpCall._debug.S.local.getVideoTracks()[0];
@@ -312,6 +319,75 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     await A.selectOption('[data-wp="setcammax"]', '0');
     await A.click('[data-wp="settings"]');
     await A.setViewportSize({ width: 1100, height: 760 });
+  }
+  // ---- video in a new tab (the dock's ↗): A's pictures move into a tab of their own and keep
+  // playing there (real streams across documents), none left on A's page; the call stays up;
+  // closing that tab brings them home, live ----
+  {
+    const healsPop = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
+    const [pop] = await Promise.all([A.waitForEvent('popup'), A.click('[data-wp="callpop"]')]);
+    const popTiles = () => pop.$$eval('.wp-popstage .wp-tile:not(.wp-tile--self) video', vs => vs.map(v => ({ w: v.videoWidth, t: +v.currentTime.toFixed(1) })));
+    let pt0 = [], pt1 = [];
+    for (let i = 0; i < 20; i++) { await sleep(500); pt0 = await popTiles(); if (pt0.length === want && pt0.every(v => v.w > 0)) break; }
+    await sleep(1500);
+    pt1 = await popTiles();
+    ck(`pop-out: ${want} live pictures in the new tab`, pt0.length === want && pt0.every(v => v.w > 0), pt0);
+    ck('pop-out: they keep playing there', pt1.length === want && pt1.every((v, i) => v.t > pt0[i].t), [pt0, pt1]);
+    ck('pop-out: none left on A\'s page', (await tiles(A)).length === 0 && await A.evaluate(() => document.body.classList.contains('wp-callpop')));
+    ck('pop-out: the call stays up', (await peers(A)).every(s => s === 'connected+v'), await peers(A));
+    ck('pop-out: the tab is titled', (await pop.title()) === 'Watch party: call video', await pop.title());
+    await pop.close();
+    let home = [];
+    for (let i = 0; i < 20; i++) { await sleep(500); home = await tiles(A); if (home.length === want && home.every(v => v.w > 0)) break; }
+    const h0 = await tiles(A); await sleep(1500); const h1 = await tiles(A);
+    ck('pop-out closed: the pictures are back on A\'s page, live', home.length === want && h1.every((v, i) => v.w > 0 && v.t > h0[i].t), [h0, h1]);
+    ck('pop-out closed: the ↗ button is up again', await A.$eval('[data-wp="callpop"]', b => b.getAttribute('aria-pressed') === 'false' && !document.body.classList.contains('wp-callpop')));
+    const popHeals = (await calls()).events.filter(e => e.ev === 'tile-heal');
+    ck('pop-out: the camera watchdog heals nothing', popHeals.length === healsPop, popHeals.map(e => e.user + ': ' + e.detail));
+  }
+  // ---- a free link (2026-10-31): A plays a party copy and nothing downloads -> A's ceiling is
+  // 1080p outside pure call: Bob big in A's video tab (1920x1080) is sent 1080p; a copy download
+  // starting brings him back under 720p. The copy is faked: a getter stall-telemetry can't overwrite ----
+  {
+    await A.evaluate(() => {
+      window.__e2eSrc = 'copy'; window.__e2eJob = null;
+      Object.defineProperty(window, '__wpPlayHealth', { configurable: true, set: function () {},
+        get: function () { return { t: Date.now(), srcKind: window.__e2eSrc, playing: true, ahead: 300, ingestRate: 1, stalled: false, stalledAt: 0 }; } });
+      window.__wpLocalCopy = window.__wpLocalCopy || {};
+      window.__wpLocalCopy.job = function () { return window.__e2eJob; };
+    });
+    const aId = await A.evaluate(() => __wpCall.snapshot().id), bId = await B.evaluate(() => __wpCall.snapshot().id);
+    const toA = () => B.evaluate(id => { const pr = __wpCall._debug.peers()[id]; const t = __wpCall._debug.S.local && __wpCall._debug.S.local.getVideoTracks()[0];
+      return { tier: pr ? pr.applied.v : null, capH: __wpCall.snapshot().capH, camH: t ? t.getSettings().height : null }; }, aId);
+    const inFromB = () => A.evaluate(id => { const pr = __wpCall._debug.peers()[id]; return pr && pr.inTier ? pr.inTier.height : 0; }, bId);
+    await A.click('[data-wp="settings"]');
+    await A.selectOption('[data-wp="setcammax"]', '1');
+    await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', 'pin');
+    await A.click('[data-wp="settings"]');
+    const [pop] = await Promise.all([A.waitForEvent('popup'), A.click('[data-wp="callpop"]')]);
+    await pop.setViewportSize({ width: 1920, height: 1080 });
+    let free = false;
+    for (let i = 0; i < 10 && !free; i++) { await sleep(500); free = await A.evaluate(() => __wpCall.snapshot().free); }
+    ck('free link: A on a copy, nothing downloading -> free', free);
+    ck('free link: not pure call', !(await A.evaluate(() => __wpCall.snapshot().pure)));
+    let s1 = null, inH = 0;
+    for (let i = 0; i < 90; i++) { await sleep(1000); s1 = await toA(); inH = await inFromB(); if (s1.tier === 4 && s1.capH === 1080 && inH >= 1000) break; }
+    ck('free link: Bob big in A\'s video tab is sent 1080p', s1.tier === 4, s1);
+    ck('free link: Bob\'s camera raised to 1080p for it', s1.capH === 1080 && s1.camH === 1080, s1);
+    ck('free link: 1080 lines arrive at A', inH >= 1000, inH);
+    await A.evaluate(() => { window.__e2eJob = { itemId: 'next-episode' }; });
+    let s2 = null;
+    for (let i = 0; i < 30; i++) { await sleep(500); s2 = await toA(); if (s2.tier !== null && s2.tier <= 3) break; }
+    ck('free link: a copy downloading -> not free', !(await A.evaluate(() => __wpCall.snapshot().free)));
+    ck('free link: ...and Bob back to at most 720p for A', s2.tier !== null && s2.tier <= 3, s2);
+    await pop.close();
+    await A.evaluate(() => { delete window.__wpPlayHealth; window.__e2eJob = null; });
+    await A.click('[data-wp="settings"]');
+    await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', '');
+    await A.selectOption('[data-wp="setcammax"]', '0');
+    await A.click('[data-wp="settings"]');
+    // the photos step below expects 720p cameras: wait out the 30 s capture hold
+    for (let i = 0; i < 45; i++) { await sleep(1000); const s = await toA(); if (s.capH === 720 && s.camH === 720) break; }
   }
   // ---- call photos: off by default; everyone on -> A photographs Bob (Chrome) and Cara (WebKit)
   // at their cameras' best, saved as a file; the subject sees it; one person off -> no shutter ----

@@ -283,6 +283,9 @@ def test_pure_call_and_photo_fields_pass_the_sanitizer():
                                 "video": "pure", "pure": True, "capH": 1080})
     assert (s["tierV"], s["adaptV"], s["peerDownV"], s["dispV"]) == (4, 4, 4, 4)
     assert (s["video"], s["pure"], s["capH"]) == ("pure", True, 1080)
+    assert calltel.sanitize_stats({"peer": "bob", "free": True})["free"] is True   # 1080p on a free link (10-31)
+    assert calltel.sanitize_stats({"peer": "bob", "codec": "vp9"})["codec"] == "vp9"
+    assert "codec" not in calltel.sanitize_stats({"peer": "bob", "codec": "<script>"})
     assert "tierV" not in calltel.sanitize_stats({"peer": "bob", "tierV": 5})
     e = calltel.sanitize_event({"ev": "photo", "detail": "taken 1920x1080", "data": "AAAA"})
     assert e == {"ev": "photo", "detail": "taken 1920x1080"}

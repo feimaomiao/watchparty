@@ -46,8 +46,10 @@ _STATS_SIGNED = {"avSkewMs": 60000}
 _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
                "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float", "pure"},
                "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"},
-               "prio": {"movie", "cams"}}
-_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure")
+               "prio": {"movie", "cams"},
+               # the camera's codec as sent (call.js preferCodec, 2026-10-31)
+               "codec": {"vp8", "vp9", "av1", "h264", "h265"}}
+_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure", "free")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
                 "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
                 "tile-heal", "photo", "pure", "av-heal"}

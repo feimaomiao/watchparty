@@ -69,8 +69,9 @@
     t.el.style.left = t.el.style.top = t.el.style.width = t.el.style.height = '';
   }
   // Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
-  function renderStagePeople(snap, show) {
-    var box = state.call.stage && state.call.stage.querySelector('[data-wp="stagepeople"]');
+  // stage: the main screen's (state.call.stage) or the video tab's (popOut).
+  function renderStagePeople(stage, snap, show) {
+    var box = stage && stage.querySelector('[data-wp="stagepeople"]');
     if (!box) return;
     var want = dict(), id;
     if (show) for (id in snap.peers) if (own(snap.peers, id)) want[id] = snap.peers[id];
@@ -78,7 +79,7 @@
     for (id in want) {
       var pr = want[id], card = box.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
       if (!card) {
-        card = document.createElement('div'); card.className = 'wp-stage-card'; card.setAttribute('data-id', id);
+        card = box.ownerDocument.createElement('div'); card.className = 'wp-stage-card'; card.setAttribute('data-id', id);
         card.innerHTML = '<span class="wp-stage-initial"></span><span class="wp-stage-name"></span>';
         box.appendChild(card);
       }
@@ -93,6 +94,63 @@
     var n = state.call.stage && state.call.stage.querySelector('[data-wp="stagemovie"]');
     if (n) n.hidden = !(document.body.classList.contains('wp-pure') && moviePlaying(movieVideo()));
   }
+
+  // ---- the call's video in its own tab (the dock's ↗; drag that tab to another screen) ----
+  // window.open('') is about:blank with this page's origin: the tiles themselves (their <video>s
+  // and streams) move into a stage there and back, and the call and its sound stay in this tab.
+  // The window is the truth, checked on every render (popWin); its pagehide only makes that
+  // sooner. It closes with the call, and with this page (a reload ends the streams it shows).
+  function popWin() {
+    var w = state.call.pop, ok = false;
+    try { ok = !!w && !w.closed && !!w.document.querySelector('[data-wp="popstage"]'); } catch (e) {}   // navigated away
+    if (w && !ok) { state.call.pop = state.call.popStage = null; w = null; }
+    return w;
+  }
+  function popOut() {
+    if (popWin()) { closePop(); relayout(); return; }
+    var w = null;
+    try { w = window.open('', 'wp-call-video'); } catch (e) {}
+    if (!w) { callNotify('The browser blocked the new tab: allow pop-ups for this site, then press ↗ again.'); return; }
+    var d = w.document, src = document.documentElement.style, i;
+    // a tab of that name left by an earlier page is rebuilt from scratch
+    d.head.innerHTML = '<meta charset="utf-8"><title>Watch party: call video</title>';
+    var css = d.createElement('link');
+    css.rel = 'stylesheet'; css.href = (window.__wpBase || '') + '/chat-overlay.css';
+    css.addEventListener('load', function () { relayout(); });
+    d.head.appendChild(css);
+    for (i = 0; i < src.length; i++) if (src[i].indexOf('--wp') === 0) d.documentElement.style.setProperty(src[i], src.getPropertyValue(src[i]));   // the theme
+    d.documentElement.className = 'wp-pop';
+    d.body.innerHTML = '<div class="wp-stage wp-popstage" data-wp="popstage">' +
+      '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
+      '<div class="wp-stage-note" data-wp="popnote">Double-click for full screen · close this tab to bring the video back</div></div>';
+    var stg = d.body.firstChild;
+    stg.addEventListener('dblclick', function (e) {
+      if (e.target.closest && e.target.closest('button')) return;
+      if (d.fullscreenElement) d.exitFullscreen().then(null, function () {});
+      else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().then(null, function () {});
+    });
+    setTimeout(function () { var n = stg.querySelector('[data-wp="popnote"]'); if (n) n.hidden = true; }, 8000);
+    w.addEventListener('resize', function () { relayout(); });
+    // a hidden tab (another tab of its window in front) asks for the smallest picture
+    d.addEventListener('visibilitychange', function () { reportDisplaySize(); });
+    w.addEventListener('pagehide', function (e) {
+      if (e.target !== d || state.call.pop !== w) return;
+      state.call.pop = state.call.popStage = null;
+      setTimeout(relayout, 0);                   // the tiles come home
+    });
+    state.call.pop = w; state.call.popStage = stg;
+    relayout();
+  }
+  function closePop() {
+    var w = state.call.pop;
+    state.call.pop = state.call.popStage = null;
+    try { if (w && !w.closed) w.close(); } catch (e) {}
+  }
+  // only the browser's own pagehide (jellyfin-web fires a bubbling one at every in-app navigation)
+  window.addEventListener('pagehide', function (e) {
+    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    closePop();
+  });
 
   // ---- video windows (Floating video): one per camera, remembered per person ----
   // A reusable box: drag from anywhere but its controls, resize from the corner grip, placed
@@ -295,8 +353,8 @@
   }
 
   // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
-  var VIDEO_TIERS = ['off', 'low', 'med', 'high', 'full'];    // 1080p only in pure call
-  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p', full: 'Full HD 1080p (pure call)' };
+  var VIDEO_TIERS = ['off', 'low', 'med', 'high', 'full'];    // 1080p only in pure call or on a free link
+  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p', full: 'Full HD 1080p (pure call, or watching a copy)' };
   var AUDIO_TIERS = [24000, 32000, 64000];
   // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
   function callEl(p, name) {
@@ -383,6 +441,7 @@
       });
     });
     callEl(p, 'callpure').addEventListener('click', function () { setPureCall(!layoutPrefs().pure); });
+    callEl(p, 'callpop').addEventListener('click', function () { popOut(); });       // window.open: in the click
     callEl(p, 'callleave').addEventListener('click', function (e) { var c = C(); if (c) c.leave(leaveWhy(e)); });
     callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
     var sp = state.setPanel;
@@ -890,6 +949,10 @@
       pb.classList.toggle('wp-cb--on', pureOn);
       pb.setAttribute('aria-pressed', pureOn ? 'true' : 'false');
       pb.title = pureOn ? 'End pure call (for everyone)' : 'Pure call for everyone: the call fills the screen (pauses what\'s playing)';
+      var popOn = !!popWin(), ob = callEl(p, 'callpop');
+      ob.classList.toggle('wp-cb--on', popOn);
+      ob.setAttribute('aria-pressed', popOn ? 'true' : 'false');
+      ob.title = popOn ? 'Bring the video back to this tab' : 'Video in a new tab (drag it to another screen)';
     }
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
@@ -922,14 +985,18 @@
   function checkTiles() {
     // fresh: the cached snapshot only refreshes on an emit, and inbound stats (inTier) don't emit
     var C = window.__wpCall, snap = C && C.snapshot && state.callSnap ? C.snapshot() : state.callSnap;
-    if (!snap || !snap.inCall || document.hidden) { state.call.tileBad = {}; return; }
+    // the video tab closed without a pagehide: the tiles come home
+    var hadPop = !!state.call.pop, popW = popWin();
+    if (hadPop && !popW) relayout();
+    // the pictures are in the video tab while it's open: judged while THAT is in sight
+    if (!snap || !snap.inCall || (popW ? popW.document : document).hidden) { state.call.tileBad = {}; return; }
     state.call.tileBad = state.call.tileBad || {};
     var stale = syncPip();
     if (stale.length) {
       for (var si = 0; si < stale.length; si++) reportTileHeal(stale[si], ['pip-stale'], Date.now());
       relayout();
     }
-    var lay = currentLayout(), heal = [], seen = {}, nowMs = Date.now(), floatMode = lay.videoMode === 'float' || lay.pure;
+    var lay = currentLayout(), heal = [], seen = {}, nowMs = Date.now(), floatMode = lay.videoMode === 'float' || lay.pure || !!popW;
     renderStageNote();
     for (var id in snap.peers) {
       if (!own(snap.peers, id)) continue;
@@ -943,11 +1010,11 @@
       // a floating window is never hidden except for picture-in-picture
       if (!floatMode && !(t.el.isConnected && t.el.getClientRects().length)) continue;
       seen[id] = true;
-      var v = t.video, r = t.el.getBoundingClientRect(), bx = state.boxes && state.boxes[id];
+      var v = t.video, r = t.el.getBoundingClientRect(), bx = state.boxes && state.boxes[id], tw = t.el.ownerDocument.defaultView || window;
       var frames = t.frames, prev = state.call.tileBad[id] || { frames: null, n: 0 };
       var flags = tileTrouble({ connected: t.el.isConnected, hidden: !!(bx && bx.el.classList.contains('wp-box--hidden')) || !t.el.getClientRects().length,
                                 w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
-                                vw: window.innerWidth, vh: window.innerHeight,
+                                vw: tw.innerWidth, vh: tw.innerHeight,
                                 srcOk: v.srcObject === pr.stream, paused: v.paused, frames: frames, lastFrames: prev.frames });
       var n = flags.length ? prev.n + 1 : 0;
       state.call.tileBad[id] = { frames: frames, n: n };
@@ -1003,6 +1070,8 @@
     state.boxes = state.boxes || {};
     var grid = callEl(p, 'callgrid'), area = callEl(p, 'call'), id;
     if (!snap || !snap.inCall) {
+      closePop();
+      document.body.classList.remove('wp-callpop');
       dropAllTiles();
       state.call.camRot = null; state.camSpot = null; state.call.camExtra = []; state.call.camMoreOpen = false;
       renderMoreChips(snap);
@@ -1012,6 +1081,9 @@
     }
     var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
     var now = Date.now();
+    // in the video tab (popOut): every picture goes to its stage, and this page's stays hidden
+    var popW = popWin();
+    document.body.classList.toggle('wp-callpop', !!popW);
     var pipFixed = syncPip();
     for (var pf = 0; pf < pipFixed.length; pf++) reportTileHeal(pipFixed[pf], ['pip-stale'], now);
     // tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting
@@ -1066,18 +1138,20 @@
     if (state.call.callTiles[SELF]) state.call.callTiles[SELF].el.classList.remove('wp-tile--large');
     // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
     // window each (Floating) or a section each in the column (Sidebar)
-    var n = 0, spk = speaker && order.length > 0, pure = eff.pure;
-    if (!(spk && floatMode) || pure) dropBox(SPK);
-    if (pure) {
-      // the stage: every camera in it (rects from stageRects), you as a corner inset
-      var stg = ensureStage(), vis = [];
+    var n = 0, spk = speaker && order.length > 0, staged = eff.pure || !!popW;
+    if (!(spk && floatMode) || staged) dropBox(SPK);
+    if (staged) {
+      // the stage (this page's, or the video tab's): every camera in it (rects from stageRects),
+      // you as a corner inset
+      var stg = popW ? state.call.popStage : ensureStage(), vis = [];
       for (i = 0; i < order.length; i++) {
         var pk = order[i], pt = state.call.callTiles[pk];
         dropBox(pk);
         pt.el.classList.toggle('wp-tile--pip', !!pt.pip);
         if (pk !== SELF && !pt.pip) vis.push(pk);
       }
-      var rects = stageRects(vis.length, stg.clientWidth, stg.clientHeight, speaker && vis.length > 1);
+      var rects = stageRects(vis.length, popW ? popW.innerWidth : stg.clientWidth, popW ? popW.innerHeight : stg.clientHeight,
+                             speaker && vis.length > 1);
       for (i = 0; i < vis.length; i++) {
         var vt = state.call.callTiles[vis[i]], rc = rects[i];
         homeTile(vt, stg);                    // positioned absolutely: DOM order doesn't matter
@@ -1085,13 +1159,13 @@
         if (rc) { vt.el.style.left = rc.left + 'px'; vt.el.style.top = rc.top + 'px'; vt.el.style.width = rc.width + 'px'; vt.el.style.height = rc.height + 'px'; }
       }
       if (state.call.callTiles[SELF]) { homeTile(state.call.callTiles[SELF], stg); unstage(state.call.callTiles[SELF]); }
-      renderStagePeople(snap, cams.length === 0);
-      renderStageNote();
+      renderStagePeople(stg, snap, cams.length === 0);
+      if (!popW) renderStageNote();
       spk = false;
       order = [];                            // nothing for the column or the windows
     } else {
       for (var uk in state.call.callTiles) if (state.call.callTiles.hasOwnProperty(uk)) unstage(state.call.callTiles[uk]);
-      renderStagePeople(snap, false);
+      renderStagePeople(state.call.stage, snap, false);
     }
     if (spk) {
       var home = grid, sb = null;
@@ -1201,17 +1275,23 @@
   // picture-in-picture window counts as full size, hidden video as nothing.
   // Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
   // sent at all; a tile tucked away (PiP / hidden) keeps the smallest live tier (1 px).
+  // A tile in the video tab (popOut) is measured in that window; while that tab is out of sight
+  // it counts as hidden.
+  function tileHeight(t) {
+    var d = t.el.ownerDocument, w = d.defaultView;
+    if (!w || (d !== document && d.hidden) || !t.el.isConnected || !t.el.getClientRects().length) return 0;
+    return t.el.getBoundingClientRect().height * (w.devicePixelRatio || 1);
+  }
   function reportDisplaySize() {
     var C = window.__wpCall, snap = state.callSnap;
     if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
-    var max = 0, dpr = window.devicePixelRatio || 1;
+    var max = 0;
     if (C.setDisplayHeights) {
       var per = {};
       for (var pk in state.call.callTiles) {
         if (!state.call.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
         var pt = state.call.callTiles[pk];
-        per[pk] = pt.pip ? Infinity : (!pt.el.isConnected || !pt.el.getClientRects().length) ? 1
-          : Math.max(1, pt.el.getBoundingClientRect().height * dpr);
+        per[pk] = pt.pip ? Infinity : Math.max(1, tileHeight(pt));
       }
       C.setDisplayHeights(per);
       return;
@@ -1220,8 +1300,7 @@
       if (!state.call.callTiles.hasOwnProperty(k) || k === SELF) continue;
       var t = state.call.callTiles[k];
       if (t.pip) { max = Infinity; break; }
-      if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (display:none)
-      max = Math.max(max, t.el.getBoundingClientRect().height * dpr);
+      max = Math.max(max, tileHeight(t));                                  // hidden (display:none): 0
     }
     C.setDisplayHeight(max);
   }

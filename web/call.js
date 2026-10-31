@@ -18,19 +18,21 @@
     { name: 'off', h: 0, fps: 0, bps: 0 },
     { name: 'low', h: 360, fps: 15, bps: 150000 },
     { name: 'med', h: 540, fps: 24, bps: 500000 },
-    { name: 'high', h: 720, fps: 30, bps: 1200000 },      // the ceiling whenever a movie may be on (user, 09-27)
-    // pure call only: the call IS the main screen (user, 10-10). 3.5 Mbps is the least that held
-    // 1080 lines at 30 fps from a noisy webcam-like 1080p source (3.0 Mbps stayed at 720; 10-10)
+    { name: 'high', h: 720, fps: 30, bps: 1200000 },      // the ceiling whenever a movie may stream (user, 09-27)
+    // pure call (the call IS the main screen, user 10-10), or a viewer whose link is free (linkFree,
+    // user 10-31). 3.5 Mbps is the least that held 1080 lines at 30 fps from a noisy webcam-like
+    // 1080p source (3.0 Mbps stayed at 720; 10-10)
     { name: 'full', h: 1080, fps: 30, bps: 3500000 }
   ];
   var AUDIO = [24000, 32000, 64000];                        // Opus; index 0 is the floor
   var MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
-  var MOVIE_V = 3;              // what a viewer receives at most outside pure call: 720p
+  var MOVIE_V = 3;              // what a viewer receives at most outside pure call, link not free: 720p
   var CALM_MS = 10000;                                      // one step up per 10 s of room (~40 s floor->full)
   var STALE_MS = 5000;
   var STALL_HOLD_MS = 10000;
   var BLIP_MS = 30000;          // a squeeze shorter than this comes straight back after CALM_MS
   var REFRESH_MS = 5000;        // pressure + receive caps are re-sent this often (soft state)
+  var FREE_HOLD_MS = 10000;     // a free link stays free this long after it last was (episode changes)
 
   function tierIndex(kind, value) {
     if (kind === 'v') {
@@ -80,8 +82,18 @@
     return tierForDisplay(devicePx, ceil);
   }
   // What a viewer may receive at most: 720p, or 1080p while they are in pure call (the call is
-  // their main screen; outside it a movie may be on, and 720p is the rule there).
-  function receiveCeil(pure) { return pure ? MAX.v : MOVIE_V; }
+  // their main screen) or their link is free (linkFree); otherwise a movie may stream, and 720p
+  // is the rule there.
+  function receiveCeil(top) { return top ? MAX.v : MOVIE_V; }
+  // This viewer's link has room for the call's top tier (user 10-31: with the episodes downloaded
+  // ahead, the cameras are the only traffic): the movie plays from a party copy (fresh health
+  // from stall-telemetry.js, playing or paused) and no copy is downloading (local-copy.js job();
+  // during a call it is paced to up to 2 MB/s, which the call can't see). Anything else streams,
+  // or may: a stream, nothing playing yet, a page without stall-telemetry (the party room).
+  function linkFree(h, job, now) {
+    if (job) return false;
+    return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && h.srcKind === 'copy';
+  }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -245,6 +257,20 @@
   }
 
   // ---- call telemetry (reported over the chat socket; the admin page's Calls section) ----
+  // The camera's codec (user 10-31: 2-person calls for now): VP9 first, which holds the same
+  // picture in ~30-40% fewer bits than Chrome's default VP8 (the most at the small tiers). Profile 0
+  // before profile 2 (10-bit); everything else (VP8, H.264, AV1, rtx/red/fec) after, in the
+  // browser's order, so a side without VP9 still settles on a codec both have. null: no VP9 here.
+  function preferCodec(codecs, mime) {
+    var want = [], rest = [], i, m = String(mime).toLowerCase();
+    for (i = 0; i < (codecs || []).length; i++) (String(codecs[i].mimeType).toLowerCase() === m ? want : rest).push(codecs[i]);
+    if (!want.length) return null;
+    var p0 = function (c) { return /profile-id=(?!0\b)/.test(c.sdpFmtpLine || '') ? 1 : 0; };
+    want = want.map(function (c, j) { return [p0(c), j, c]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; })
+      .map(function (x) { return x[2]; });
+    return want.concat(rest);
+  }
+
   // Cumulative counters for one pair out of an RTCStatsReport's values (an array). The
   // connection in use comes from transport.selectedCandidatePairId, falling back to the
   // nominated succeeded pair (WebKit may not expose the former). Candidate TYPES only —
@@ -255,7 +281,7 @@
     var byId = {}, i, s, pairId = null, pair = null, aPlay = null, vPlay = null;
     var c = { inV: 0, inA: 0, outV: 0, outA: 0, recv: 0, lost: 0, jitterMs: null, level: 0,
               inH: null, inFps: null, outH: null, outFps: null, rttMs: null, cand: null, candRemote: null,
-              avSkewMs: null, vFrames: null, aPkts: null };
+              avSkewMs: null, vFrames: null, aPkts: null, codec: null };
     for (i = 0; i < list.length; i++) byId[list[i].id] = list[i];
     for (i = 0; i < list.length; i++) {
       s = list[i];
@@ -280,6 +306,8 @@
           c.outV += s.bytesSent || 0;
           if (s.frameHeight) c.outH = s.frameHeight;
           if (s.framesPerSecond) c.outFps = s.framesPerSecond;
+          var cod = s.codecId && byId[s.codecId];
+          if (cod && cod.mimeType) c.codec = String(cod.mimeType).split('/').pop().toLowerCase();   // 'vp9'
         } else if (s.kind === 'audio') c.outA += s.bytesSent || 0;
       } else if (s.type === 'transport' && s.selectedCandidatePairId) {
         pairId = s.selectedCandidatePairId;
@@ -362,12 +390,12 @@
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
-                  receiveCeil: receiveCeil, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
+                  receiveCeil: receiveCeil, linkFree: linkFree, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
                   captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn,
-                  withDtx: withDtx };
+                  withDtx: withDtx, preferCodec: preferCodec };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -459,6 +487,8 @@
     // pure call (the overlay owns the setting and says so: setPure): this viewer's receive
     // ceiling goes from 720p to 1080p. capH = the camera's capture height (captureTarget).
     pure: false, capH: 720, fullAt: null, capBusy: false,
+    // the link is free (linkFree, held FREE_HOLD_MS): the same 1080p ceiling as pure call
+    free: false, freeAt: 0,
     // the CALL's pure mode (server-owned: anyone in the call switches it for everyone), who
     // switched it last and whether that paused the movie -- from call-state / joined
     roomPure: { on: false, by: '', paused: false, live: false },
@@ -547,7 +577,7 @@
                       devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
                       proc: { ns: S.proc.ns, ec: S.proc.ec, agc: S.proc.agc }, canSink: CAN_SINK },
              caps: JSON.parse(JSON.stringify(S.caps)), prio: S.prio, pressure: S.myPressure, peers: peers,
-             pure: S.pure, capH: S.capH,
+             pure: S.pure, free: S.free, capH: S.capH,
              roomPure: { on: S.roomPure.on, by: S.roomPure.by, paused: S.roomPure.paused, live: !!S.roomPure.live },
              // off = the OTHER people who haven't turned photos on (I can see my own setting)
              photos: { mine: S.photos, allOn: photosAllOn(S.members), off: off } };
@@ -639,12 +669,23 @@
       if (!kind || tr.stopped) continue;
       if (tr.direction !== 'sendrecv') { try { tr.direction = 'sendrecv'; } catch (e) {} }
       if (!peer.tx[kind]) peer.tx[kind] = tr;
+      if (kind === 'video') preferVp9(tr);                // before the answer is made (it picks the codec)
       if (!peer.grouped[kind] && S.local && typeof tr.sender.setStreams === 'function') {
         try { tr.sender.setStreams(S.local); peer.grouped[kind] = true; } catch (e) { log('setStreams', e); }
       }
       var t = sendTrack(kind);
       if (tr.sender.track !== t) tr.sender.replaceTrack(t).then(null, function (e) { log('replaceTrack', e); });
     }
+  }
+
+  // preferCodec on a video transceiver, where the browser can (both ends do it: the offer lists
+  // codecs in the offerer's order, the answer picks in the answerer's).
+  function preferVp9(tr) {
+    try {
+      if (!tr || !tr.setCodecPreferences || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return;
+      var list = preferCodec((RTCRtpReceiver.getCapabilities('video') || {}).codecs, 'video/VP9');
+      if (list) tr.setCodecPreferences(list);
+    } catch (e) { log('codec', e); }
   }
 
   // announce: a non-offerer that builds its pc on its own (roster, reconcile) asks the offerer
@@ -707,6 +748,7 @@
       // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
       peer.tx.audio = pc.addTransceiver(sendTrack('audio') || 'audio', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
       peer.tx.video = pc.addTransceiver(track('video') || 'video', { direction: 'sendrecv', streams: S.local ? [S.local] : [] });
+      preferVp9(peer.tx.video);
       if (S.local) peer.grouped = { audio: true, video: true };
     } else if (announce !== false) {
       sig(peer, 'restart', null);
@@ -799,6 +841,9 @@
     if (!S.inCall) return;
     var now = Date.now();
     S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
+    var free = linkFree(window.__wpPlayHealth, copyJob(), now);
+    if (free) S.freeAt = now;
+    setFree(free || (S.free && now - S.freeAt < FREE_HOLD_MS));
     if (S.mode === 'sfu') { if (C.sfuTick) C.sfuTick(now); return; }
     if (S.mode !== 'mesh') return;
     var id;
@@ -914,7 +959,7 @@
     if (!who) return;
     data.peer = who;
     if (typeof skew === 'number') data.avSkewMs = skew;
-    ['rttMs', 'jitterMs', 'inH', 'inFps', 'outH', 'outFps', 'cand', 'candRemote'].forEach(function (k) {
+    ['rttMs', 'jitterMs', 'inH', 'inFps', 'outH', 'outFps', 'cand', 'candRemote', 'codec'].forEach(function (k) {
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
     data.pressure = S.myPressure; data.hp = !!S.headphones; data.cam = !!S.cam; data.mic = !!S.mic;
@@ -933,7 +978,7 @@
     // the camera's real height (a camera another page also holds can't be raised: capH says 1080, this 720)
     var cvt = track('video'), ch = 0;
     try { ch = cvt ? cvt.getSettings().height || 0 : 0; } catch (e) {}
-    data.pure = !!S.pure; data.capH = ch || S.capH;
+    data.pure = !!S.pure; data.free = !!S.free; data.capH = ch || S.capH;
     try { var ctx = S.context && S.context(); for (var k in ctx) if (own(ctx, k)) data[k] = ctx[k]; } catch (e) {}
     wsSend({ type: 'call-stats', data: data });
   }
@@ -1514,7 +1559,7 @@
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
   function downCaps(peer) {
     var d = capsIdx(S.caps).down;
-    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV, receiveCeil(S.pure)), a: d.a };
+    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV, receiveCeil(S.pure || S.free)), a: d.a };
   }
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
@@ -1529,7 +1574,7 @@
   // Old form: one height for everybody (the biggest remote picture; 0 = none showing keeps the
   // smallest live tier).
   function setDisplayHeight(devicePx) {
-    var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure));
+    var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure || S.free));
     S.displayV = v;
     for (var id in S.peers) if (own(S.peers, id)) S.peers[id].displayV = v;
     sendDownCaps();
@@ -1541,18 +1586,31 @@
     S.dispPx = map;
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
-      S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure));
+      S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure || S.free));
     }
     if (S.mode === 'sfu') { if (C.sfuApplySubs) C.sfuApplySubs(Date.now(), false); } else sendDownCaps();
   }
-  // Pure call on/off for THIS viewer (the overlay owns the setting): moves the receive ceiling
-  // between 720p and 1080p and re-asks everyone with the sizes last reported.
+  // Pure call on/off for THIS viewer (the overlay owns the setting), or the link free or not
+  // (tick): moves the receive ceiling between 720p and 1080p and re-asks everyone with the sizes
+  // last reported.
+  function reCeil() {
+    if (S.dispPx) setDisplayHeights(S.dispPx); else sendDownCaps();
+    emit();
+  }
   function setPure(on) {
     on = !!on;
     if (on === S.pure) return;
     S.pure = on;
-    if (S.dispPx) setDisplayHeights(S.dispPx); else sendDownCaps();
-    emit();
+    reCeil();
+  }
+  function setFree(on) {
+    if (on === S.free) return;
+    S.free = on;
+    log('link free', on);
+    reCeil();
+  }
+  function copyJob() {
+    try { var lc = window.__wpLocalCopy; return lc && lc.job ? lc.job() : null; } catch (e) { return null; }
   }
 
   function setPrio(p) {

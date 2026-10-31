@@ -854,6 +854,11 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-pure .wp-stage { display: block; }
+/* the call's video in its own tab (popOut): the stage fills that window, and this page's stays hidden */
+html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; background: var(--wp-deep); }
+.wp-stage.wp-popstage { display: block; }
+.wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }   /* picture-in-picture belongs to the watch page */
+body.wp-callpop .wp-stage { display: none; }
 .wp-stage .wp-tile--staged { position: absolute; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .wp-stage .wp-tile--staged.wp-speaking { box-shadow: inset 0 0 0 3px var(--wp-live), 0 10px 30px rgba(0, 0, 0, .45); }
 .wp-stage .wp-tile-name { left: 10px; bottom: 8px; font-size: 13px; padding: 2px 8px; }
