@@ -36,6 +36,8 @@ eq('drift: HLS seeks past 2.5 s', r.driftAction(-2.6, 'hls'), { seek: true, rate
 // ---- ready for the start gate ----
 eq('ready: a file is always', r.readyEnough(0, true), true);
 eq('ready: a stream needs 2 s ahead', [r.readyEnough(1.9, false), r.readyEnough(2, false)], [false, true]);
+eq('ready: the tail of an item needs only what is left', [r.readyEnough(0.8, false, 1), r.readyEnough(0.8, false, 3), r.readyEnough(0, false, 0.2)], [true, false, true]);
+eq('reachable: never past the end', [r.reachable(130, 120), r.reachable(50, 120), r.reachable(130, 0)], [119.95, 50, 130]);
 eq('ahead: inside', r.bufferAhead(ranges([[0, 30]]), 10), 20);
 eq('ahead: copy agrees with stall-telemetry.js',
    [[0, 30], [40, 50]].map((x) => r.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)),

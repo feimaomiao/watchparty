@@ -130,6 +130,27 @@ def test_only_players_count_and_only_players_steer():
     asyncio.run(scenario())
 
 
+def test_a_player_that_gives_up_stops_holding_the_start_and_can_come_back():
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(a, type="tl-load", item=A)
+            t = await _recv_type(a, "timeline")
+            await _send(a, type="tl-ready", rev=t["rev"])
+            await _send(b, type="tl-player", on=False)                 # Bob's player failed
+            assert (await _recv_type(a, "timeline"))["phase"] == "playing"
+            await _send(b, type="tl-cmd", op="pause")                  # no longer steers either
+            with pytest.raises(asyncio.TimeoutError):
+                await _recv_type(a, "timeline", timeout=0.4)
+            await _send(b, type="tl-player", on=True)                  # Retry
+            await _send(b, type="tl-cmd", op="pause")
+            assert (await _recv_type(a, "timeline"))["phase"] == "paused"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_a_stale_seek_gets_the_rooms_real_state_back():
     async def scenario():
         runner, url, _ = await _start()

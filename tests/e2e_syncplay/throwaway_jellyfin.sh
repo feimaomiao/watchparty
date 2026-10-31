@@ -136,7 +136,7 @@ n=0; e=0
 for i in $(seq 1 120); do
   n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
   e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  [ "$n" -ge 3 ] && [ "$e" -ge 5 ] && break
+  [ "$n" -ge 4 ] && [ "$e" -ge 5 ] && break
   sleep 1
 done
 echo "wp-sptest up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"

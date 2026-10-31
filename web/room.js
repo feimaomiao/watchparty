@@ -56,7 +56,13 @@
     } catch (e) {}
     return 0;
   }
-  function readyEnough(ahead, isFile) { return !!isFile || ahead >= READY_AHEAD_S; }
+  // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
+  // can't have READY_AHEAD_S buffered ahead of it
+  function readyEnough(ahead, isFile, left) {
+    return !!isFile || ahead >= (left > 0 ? Math.min(READY_AHEAD_S, Math.max(0, left - 0.25)) : READY_AHEAD_S);
+  }
+  // A position the player can actually reach: never past the item's end (end 0 = unknown).
+  function reachable(pos, end) { return end > 0 ? Math.min(pos, Math.max(0, end - 0.05)) : pos; }
   // How a subtitle stream is drawn: 'text' (VTT from Jellyfin), 'ass', 'pgs', 'burn' (Jellyfin draws
   // it into the picture), or null (not a subtitle we know).
   function subtitleKind(codec) {
@@ -160,7 +166,7 @@
   }
 
   var helpers = { clockOffset: clockOffset, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
-                  readyEnough: readyEnough, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
+                  readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -183,6 +189,22 @@
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
   function sNow() { return Date.now() + clock.offset; }
   function msg(text) { $('wp-msg').textContent = text || ''; }
+  // This player can't play the item: it stops counting for the room's start gate (tl-player off),
+  // so the others aren't held, and offers Retry (which counts it again).
+  var failed = false;
+  function playerFailed(text) {
+    failed = true;
+    send({ type: 'tl-player', on: false });
+    var m = $('wp-msg'), b = document.createElement('button');
+    m.textContent = text + ' The others carry on without you. ';
+    b.type = 'button'; b.textContent = 'Retry'; b.style.pointerEvents = 'auto';
+    b.addEventListener('click', function () {
+      failed = false; msg('');
+      send({ type: 'tl-player', on: true });
+      if (TL && TL.item) loadItem(TL.item, { audio: TL.audio, sub: TL.sub, start: targetPos(TL, sNow()) });
+    });
+    m.appendChild(b);
+  }
   function status(text) { $('wp-status').textContent = text || ''; }
   function err(code, text) { var e = new Error(text || code); e.code = code; return e; }
 
@@ -269,7 +291,7 @@
     ws = new WebSocket(url);
     ws.onopen = function () {
       backoff = 1000;
-      send({ type: 'hello', groupId: 'room:' + roomId, user: A.name || 'guest', token: A.token, player: true });
+      send({ type: 'hello', groupId: 'room:' + roomId, user: A.name || 'guest', token: A.token, player: !failed });
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -300,7 +322,11 @@
     if (tl) delete TL.type;
     renderStatus();
     if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Search above, or open a room link with ?item=.'); return; }
-    if (!P || P.item !== tl.item) { loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) }); return; }
+    if (!P || P.item !== tl.item) {
+      if (failed) { failed = false; msg(''); send({ type: 'tl-player', on: true }); }
+      loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
+      return;
+    }
     apply();
   }
   function renderStatus() { status(statusLine(TL, me)); renderBar(); }
@@ -344,7 +370,8 @@
     } else {
       v.pause();
       v.playbackRate = 1;
-      if (Math.abs(v.currentTime - TL.pos) > 0.3) seekTo(TL.pos);
+      var at = reachable(TL.pos, itemEnd());
+      if (Math.abs(v.currentTime - at) > 0.3) seekTo(at);
       checkReady();
     }
     if (P.reported) report('Progress');
@@ -354,8 +381,9 @@
   function checkReady() {
     var v = P && P.v;
     if (!v || !P.meta || !TL || (TL.phase !== 'loading' && TL.phase !== 'starting') || sentReadyRev === TL.rev) return;
-    if (seeking || v.readyState < 3 || Math.abs(v.currentTime - TL.pos) > 0.5) return;
-    if (!readyEnough(bufferAhead(v.buffered, v.currentTime), P.kind === 'file')) return;
+    var end = itemEnd(), at = reachable(TL.pos, end);
+    if (seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
+    if (!readyEnough(bufferAhead(v.buffered, v.currentTime), P.kind === 'file', end ? end - at : 0)) return;
     sentReadyRev = TL.rev;
     send({ type: 'tl-ready', rev: TL.rev });
   }
@@ -390,9 +418,18 @@
   // -- what the viewer does --
   function togglePlay() {
     if (!TL || !TL.item || (P && P.needGesture)) return;
-    send({ type: 'tl-cmd', op: (TL.phase === 'playing' || TL.phase === 'starting' || TL.phase === 'waiting') ? 'pause' : 'play' });
+    if (TL.phase === 'playing' || TL.phase === 'starting' || TL.phase === 'waiting') { send({ type: 'tl-cmd', op: 'pause' }); return; }
+    var end = itemEnd();
+    // finished (seeks stop a second short of the end, so only the end itself is this close): from the top
+    if (TL.why === 'ended' || (end && TL.pos >= end - 0.5)) send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: TL.rev });
+    send({ type: 'tl-cmd', op: 'play' });
   }
-  function seekRoom(pos) { if (TL && TL.item) send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, pos), rev: TL.rev }); }
+  // never past the last second: a start there could never get everyone ready
+  function seekRoom(pos) {
+    if (!TL || !TL.item) return;
+    var end = itemEnd();
+    send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, end ? Math.min(pos, end - 1) : pos), rev: TL.rev });
+  }
   function curPos() { return TL ? targetPos(TL, sNow()) : 0; }
   // Start an item for the room: paused at Jellyfin's resume position the first time (a room link
   // with ?item=), from the start when picked from the search; episodes queue the rest of the season.
@@ -472,7 +509,7 @@
     }).catch(function (e) {
       if (P !== me0) return;
       if (e.code === 'auth') { setPref('wp_room_auth', null); location.reload(); return; }
-      msg('Can\'t play this: ' + (e.message || e));
+      playerFailed('Can\'t play this here: ' + (e.message || e) + '.');
     });
 
     function begin(pi, v) {
@@ -499,7 +536,7 @@
             if (d.details === 'bufferAppendError' && !P.h264) { loadItem(id, { audio: P.audioPick, sub: P.subPick, start: curPos(), h264: true }); return; }
             if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
             if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
-            msg('Playback failed (' + d.details + ').');
+            playerFailed('Playback failed (' + d.details + ').');
           });
           hls.loadSource(abs(ms.TranscodingUrl));
           hls.attachMedia(v);
@@ -533,7 +570,7 @@
       }, 1000);
     });
     v.addEventListener('ended', function () { if (P && P.v === v) sendEnded(); });
-    v.addEventListener('error', function () { if (P && P.v === v && !P.hls) msg('Playback failed (' + (v.error && v.error.code) + ').'); });
+    v.addEventListener('error', function () { if (P && P.v === v && !P.hls) playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').'); });
     v.addEventListener('click', togglePlay);
     v.addEventListener('dblclick', toggleFullscreen);
   }
@@ -750,7 +787,8 @@
       player: function () { return P ? { item: P.item, kind: P.kind, method: P.method, h264: P.h264, meta: P.meta, sub: P.subNow,
                                           ass: !!P.octo, pgs: !!P.pgs, cues: P.cues ? P.cues.length : null,
                                           t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },
-      sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn }; } } };
+      sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn, failed: failed }; },
+      fail: function (why) { playerFailed(why || 'Test failure.'); } } };
     connect();
     setInterval(tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);

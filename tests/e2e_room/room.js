@@ -11,7 +11,9 @@
 //   4. a transcoded item (mkv with AC3 + embedded subrip -> HLS + VTT): plays in step, its text
 //      subtitles show and follow the room's offset; 4b. ASS with an attached font, drawn by libass
 //   5. B reloads: back in the room at the room's position, playing
-//   6. an episode near its end: the room moves on to the next one by itself
+//   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
+//      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
+//      the start, and Retry brings it back
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
@@ -198,6 +200,40 @@ async function signIn(page, token, url) {
     }))));
     const p6 = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] ? g : null; }, 30000);
     ck('6 ... and it plays', !!p6, p6);
+
+    // 6b. the slider dragged to the very end of an HLS episode while paused, then ▶: no hang at the
+    // start gate (the seek stops a second short of the end; the tail needs less buffered), and it ends
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return g.paused[0] && g.paused[1]; }, 8000);
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
+    await sleep(1500);
+    await A.click('#wp-pp');
+    const e3 = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /E3 /.test(x.title) && /E3 /.test(y.title) ? [x.title, y.title] : null; }, 30000, 500);
+    ck('6b ▶ from the very end of an HLS episode plays it out and moves on', !!e3, e3 || await A.evaluate(() => window.__wpRoom._debug.tl()));
+
+    // 6c. ▶ on a finished movie starts it over for both
+    await A.fill('#wp-search', 'WP Test D');
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /WP Test D/.test(x.title) && /WP Test D/.test(y.title) && x.rs >= 3 && y.rs >= 3; }, 30000);
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
+    await sleep(1000);
+    await A.click('#wp-pp');
+    const fin = await until(async () => { const x = await state(B); return x.status === 'Finished.' ? x : null; }, 20000, 300);
+    ck('6c the movie finished for both ("Finished.")', !!fin, fin || await state(B));
+    await B.click('#wp-pp');
+    const again = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && g.a < 10 ? g : null; }, 20000);
+    ck('6c ▶ after "Finished." starts it over for both', !!again, again || await gap(A, B));
+
+    // 6d. B's player gives up: A can still start; Retry brings B back in step
+    await B.evaluate(() => window.__wpRoom._debug.fail('Test failure.'));
+    if (!(await state(A)).paused) { await A.click('#wp-pp'); await until(async () => (await state(A)).paused, 8000); }
+    await A.click('#wp-pp');
+    const solo = await until(async () => { const x = await state(A); return !x.paused ? x : null; }, 10000);
+    ck('6d with B failed, A still starts (B doesn\'t hold the gate)', !!solo, solo || await A.evaluate(() => window.__wpRoom._debug.tl()));
+    await B.click('#wp-msg button');
+    const rejoined = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null; }, 30000);
+    ck('6d Retry: B plays in step again', !!rejoined, rejoined || await gap(A, B));
 
     // 7. Jellyfin's view (this run's devices only: an earlier run's sessions linger in the throwaway)
     const devs = await Promise.all([A, B].map((p) => p.evaluate(() => localStorage.getItem('wp_room_device'))));

@@ -728,7 +728,7 @@ def hist_wire(entry):
 
 SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended")
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
 
 
 def now_ms():
@@ -1176,7 +1176,15 @@ class Hub:
     async def _timeline_frame(self, room, ws, user, mtype, m):
         tl = room.timeline
         rec = room.clients.get(ws)
-        if tl is None or rec is None or not rec.get("player"):
+        if tl is None or rec is None:
+            return
+        if mtype == "tl-player":
+            # a page whose player gave up stops counting (like leaving), and counts again on Retry
+            rec["player"] = m.get("on") is True
+            if not rec["player"] and tl.leave(now_ms(), self._players(room), id(ws)):
+                await self._send_timeline(room)
+            return
+        if not rec.get("player"):
             return
         now, players, who, rev = now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
         if mtype == "tl-load":
