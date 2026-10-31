@@ -4533,6 +4533,7 @@
   }
   // The server's refusal of a hello: it couldn't confirm who this is.
   var AUTH_TEXT = {
+    'not-invited': 'This room is invite-only.',
     auth: 'Couldn\'t confirm your Jellyfin sign-in. Reload the page (sign in again if it keeps happening).',
     'auth-unavailable': 'Can\'t reach Jellyfin to confirm your sign-in. Retrying…'
   };
@@ -4611,7 +4612,7 @@
       state.typingActive = false;
       if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
       renderTyping([]);
-      if (state.groupId) setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
+      if (state.groupId && state.authFail !== 'not-invited') setTimeout(connect, state.backoff = Math.min(state.backoff * 2, 15000));
     };
     ws.onerror = function () { try { ws.close(); } catch (x) {} };
   }

@@ -1203,18 +1203,40 @@ class Hub:
         await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=now_ms()))
 
     async def _room_meta_frame(self, room, user, m):
-        """room-meta: rename a party room (Edit room). A name keeps it until it's deleted; no name
-        makes it a passing one again (wiped once empty for roomGraceMin)."""
+        """room-meta: Edit room. Anyone in it renames it (a name keeps it until it's deleted; no name
+        makes it a passing one again, wiped once empty for roomGraceMin, and open to anyone). Only its
+        creator changes who may join (access, allowed); anyone no longer allowed is let go."""
         if room.timeline is None:
             return
-        name = room_name(m.get("name"))
-        if name == room.meta.get("name", ""):
+        old = dict(room.meta)
+        meta = dict(room.meta)
+        if "name" in m:
+            meta["name"] = room_name(m.get("name"))
+        creator = meta.get("by") or user
+        if "access" in m and user == creator:
+            if m.get("access") == "list":
+                meta["access"], meta["allowed"] = "list", room_allowed(m.get("allowed"))
+            else:
+                meta.pop("access", None)
+                meta.pop("allowed", None)
+        meta = room_meta(dict(meta, by=creator, created=meta.get("created") or int(time.time())))
+        if meta == old:
             return
-        room.meta = dict(room.meta, name=name, by=room.meta.get("by") or user, created=room.meta.get("created") or int(time.time()))
-        if not name:
-            room.meta = {}
+        room.meta = meta
+        if not meta and room.expire is None and not room.clients:
+            self._arm_expire(room.group, room)
         self.save_history()
         await self._broadcast(room, {"type": "room-meta", "meta": room.meta, "user": user})
+        for ws, rec in list(room.clients.items()):
+            if not room_lets_in(room, rec["user"]):
+                box = self.outboxes.get(ws)
+                if box is not None:
+                    box.put(json.dumps({"type": "error", "reason": "not-invited", "by": meta.get("by", ""), "name": meta.get("name", "")}))
+                    await box.flush(1.0)
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
 
     async def _timeline_frame(self, room, ws, user, mtype, m):
         tl = room.timeline
@@ -1611,6 +1633,12 @@ class Hub:
                     return
             else:
                 user = _clean_field(hello.get("user"), 64) or "guest"
+            existing = self.rooms.get(group)
+            if existing is not None and not room_lets_in(existing, user):
+                self._log_refusal("not-invited", group, ip)
+                await ws.send_str(json.dumps({"type": "error", "reason": "not-invited",
+                                              "by": existing.meta.get("by", ""), "name": existing.meta.get("name", "")}))
+                return
             prof = self.profiles.get(user)
             nick, color = prof["nick"], prof["color"]
             seed_nick = _clean_field(hello.get("nick"), 64)
@@ -1890,13 +1918,37 @@ def room_name(v):
     return _clean_field(v, 60).strip() if isinstance(v, str) else ""
 
 
+ROOM_ALLOWED_MAX = 50
+
+
+def room_allowed(v):
+    """Who may join an invite-only room: Jellyfin user names, cleaned, no repeats."""
+    out = []
+    for n in v if isinstance(v, list) else []:
+        n = _clean_field(n, 64).strip() if isinstance(n, str) else ""
+        if n and n not in out:
+            out.append(n)
+    return out[:ROOM_ALLOWED_MAX]
+
+
 def room_meta(d):
-    """A saved party room's {name, by, created}, or {} (unnamed / malformed)."""
+    """A saved party room's {name, by, created, access, allowed}, or {} (unnamed / malformed).
+    access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in."""
     if not isinstance(d, dict) or not room_name(d.get("name")):
         return {}
     c = d.get("created")
-    return {"name": room_name(d["name"]), "by": _clean_field(d.get("by"), 64),
-            "created": int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0}
+    m = {"name": room_name(d["name"]), "by": _clean_field(d.get("by"), 64),
+         "created": int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0}
+    if d.get("access") == "list":
+        m["access"], m["allowed"] = "list", room_allowed(d.get("allowed"))
+    return m
+
+
+def room_lets_in(room, user):
+    """Whether `user` may join this room: anyone, unless it's a named invite-only room (its creator
+    and the names on its list)."""
+    m = getattr(room, "meta", None) or {}
+    return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
 
 _ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"      # room.js newRoomId's alphabet
@@ -1924,6 +1976,7 @@ def _room_card(rid, room):
             seen.add(rec["user"])
             people.append(_display_name(rec))
     return {"id": rid, "name": room.meta.get("name", ""), "by": room.meta.get("by", ""), "kept": bool(room.meta.get("name")),
+            "access": room.meta.get("access", "anyone"), "allowed": list(room.meta.get("allowed", [])),
             "people": people, "item": tl.item, "phase": tl.phase, "pos": tl.position(now_ms()),
             "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
 
@@ -1931,9 +1984,10 @@ def _room_card(rid, room):
 async def rooms_json(request):
     """The homepage's room list: every party room on the server, people-in-it first, then the
     most recently used (user 10-31: all rooms, to anyone signed in)."""
-    await _rooms_user(request)
+    user = await _rooms_user(request)
     hub = request.app["hub"]
-    cards = [_room_card(g[len(tlmod.ROOM_PREFIX):], r) for g, r in hub.rooms.items() if tlmod.is_room(g) and r.timeline is not None]
+    cards = [_room_card(g[len(tlmod.ROOM_PREFIX):], r) for g, r in hub.rooms.items()
+             if tlmod.is_room(g) and r.timeline is not None and room_lets_in(r, user)]
     cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
     return web.json_response({"rooms": cards}, headers={"Cache-Control": "no-store"})
 
@@ -1955,7 +2009,8 @@ async def rooms_create(request):
         if tlmod.ROOM_PREFIX + rid not in hub.rooms:
             break
     room = hub.room(tlmod.ROOM_PREFIX + rid)
-    room.meta = {"name": name, "by": user, "created": int(time.time())}
+    room.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
+                           "access": body.get("access"), "allowed": body.get("allowed")})
     room.timeline.shows_edit("set", who=user, shows=body.get("shows") if isinstance(body.get("shows"), list) else [])
     room.active_at = time.time()
     hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
@@ -1973,6 +2028,8 @@ async def rooms_delete(request):
     room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
     if room is None:
         raise web.HTTPNotFound()
+    if room.meta.get("by") and user != room.meta["by"]:
+        raise web.HTTPForbidden(text="only the room's creator can delete it")
     hub.rooms.pop(group, None)
     if room.expire is not None:
         room.expire.cancel()

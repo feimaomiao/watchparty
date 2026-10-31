@@ -108,6 +108,13 @@ body.wp-home-mode #wp-room { display: none; }
 .wp-ed-res button:hover { background: #24242b; }
 .wp-ed-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 .wp-ed-foot .wp-danger { margin-right: auto; color: #f87171; }
+.wp-ed-access { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.wp-ed-access > label { display: block; margin: 4px 0; }
+.wp-ed-people { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 6px 22px; }
+.wp-ed-people label { white-space: nowrap; }
+.wp-ed-people[hidden], .wp-ed-addp[hidden] { display: none; }
+.wp-ed-addp { margin-left: 22px; width: calc(100% - 22px); box-sizing: border-box; }
+.wp-ed-note { color: var(--dim); font-size: 12px; margin-top: 4px; }
 .wp-primary { background: var(--accent); color: #0b0b0d; border-color: var(--accent); font-weight: 600; }
 #wp-edit { position: fixed; inset: 0; z-index: 2147483100; background: rgba(5, 5, 8, .8); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .wp-edit-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(640px, 100%); max-height: 90vh; overflow: auto; }

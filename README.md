@@ -263,6 +263,11 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   (season and episode; the default is your Jellyfin Next Up). A **named room stays until someone
   deletes it**; an unnamed one (Watch together's) goes once it has been empty for *Party room kept
   after everyone leaves*.
+- **Who can join** (Create a room, and Edit room for its creator): *Anyone signed in*, or *Only these
+  people*, ticked from Jellyfin's accounts (the full list needs a Jellyfin admin's sign-in; otherwise the
+  users on Jellyfin's sign-in screen) or typed in. An invite-only room (🔒) is hidden from everyone else's
+  homepage, its link tells them it's invite-only and whom to ask, and someone taken off the list is let
+  go at once. Only its creator changes the list or deletes the room; a room needs a name to keep one.
 - **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
   their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
   **← Rooms** goes back to the homepage.

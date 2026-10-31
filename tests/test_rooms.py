@@ -111,3 +111,74 @@ def test_the_homepage_is_the_room_page():
             assert r.status == 200 and "<title>Watch party</title>" in await r.text()
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+# ---- who can join (user 10-31: chosen at creation; only the creator changes it) ----
+
+def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            r = await (await s.post(base + "/rooms", json={"name": "Just us", "access": "list", "allowed": ["bob", "bob", " "]},
+                                    headers={"X-Watchparty-User": "alice"})).json()
+            rid = r["id"]
+            room = app["hub"].rooms["room:" + rid]
+            assert room.meta["access"] == "list" and room.meta["allowed"] == ["bob"]
+            for who, sees in (("alice", True), ("bob", True), ("carol", False)):
+                ids = [x["id"] for x in (await (await s.get(base + "/rooms.json", headers={"X-Watchparty-User": who})).json())["rooms"]]
+                assert (rid in ids) == sees, who
+            ws_url = base.replace("http://", "ws://", 1) + "/ws"
+            async with websockets.connect(ws_url) as c:
+                await c.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "carol"}))
+                m = await _recv_type(c, "error")
+                assert (m["reason"], m["by"], m["name"]) == ("not-invited", "alice", "Just us")
+            assert not room.clients
+            async with websockets.connect(ws_url) as b:
+                await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
+                j = await _recv_type(b, "joined")
+                assert j["meta"]["allowed"] == ["bob"]
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "Ours", "access": "list", "allowed": ["bob", "carol"]},
+                                       headers={"X-Watchparty-User": "alice"})).json())["id"]
+            ws_url = base.replace("http://", "ws://", 1) + "/ws"
+            async with websockets.connect(ws_url) as a, websockets.connect(ws_url) as b, websockets.connect(ws_url) as c:
+                for ws, who in ((a, "alice"), (b, "bob"), (c, "carol")):
+                    await ws.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": who}))
+                    await _recv_type(ws, "joined")
+                await b.send(json.dumps({"type": "room-meta", "name": "Bob's now", "access": "anyone"}))   # a guest renames...
+                m = await _recv_type(a, "room-meta")
+                assert m["meta"]["name"] == "Bob's now" and m["meta"]["access"] == "list"                  # ...but can't open it up
+                await _recv_type(b, "room-meta")                                                          # (his own, back)
+                await a.send(json.dumps({"type": "room-meta", "access": "list", "allowed": ["bob"]}))       # the creator takes carol off
+                assert (await _recv_type(c, "error"))["reason"] == "not-invited"
+                assert (await _recv_type(b, "room-meta"))["meta"]["allowed"] == ["bob"]
+                await asyncio.sleep(0.2)
+                assert sorted(r["user"] for r in app["hub"].rooms["room:" + rid].clients.values()) == ["alice", "bob"]
+                await a.send(json.dumps({"type": "room-meta", "access": "anyone"}))
+                assert "access" not in (await _recv_type(b, "room-meta"))["meta"]
+            assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "bob"})).status == 403
+            assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "alice"})).status == 204
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_who_can_join_survives_a_restart():
+    path = scratch_path("history.json")
+    async def scenario():
+        runner, base, app = await _start(history_path=path)
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "Kept", "access": "list", "allowed": ["bob"]},
+                                       headers={"X-Watchparty-User": "alice"})).json())["id"]
+        await runner.cleanup()
+        runner, base, app = await _start(history_path=path)
+        m = app["hub"].rooms["room:" + rid].meta
+        assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"])
+        await runner.cleanup()
+    asyncio.run(scenario())

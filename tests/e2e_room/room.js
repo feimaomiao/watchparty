@@ -23,6 +23,8 @@
 //   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
 //   11. the homepage: the rooms listed, Create a room (a show, a chosen start), Edit room (rename, a new
 //       start), Delete room
+//   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
+//       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
@@ -455,6 +457,54 @@ async function signIn(page, token, url) {
     await E.waitForURL((u) => new URL(u).pathname === '/', { timeout: 10000 });
     const gone = await until(() => E.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return !/Movie Saturdays/.test(t) && !/Looking/.test(t) ? t : null; }), 15000);
     ck('11 Delete room: back on the homepage, and it\'s gone from the list', !!gone, gone || await E.evaluate(() => document.getElementById('wp-roomlist').innerText));
+
+    // 12. who can join: Alice (E) creates an invite-only room; Bob (F) can't see or enter it; she ticks
+    // him in Edit room and he can; his Edit room has no guest list or Delete; taken off, he's let go
+    await E.goto(WP + '/');
+    await E.waitForSelector('#wp-create .wp-ed-name', { timeout: 10000 });
+    await E.fill('#wp-create .wp-ed-name', 'Just us');
+    await until(() => E.evaluate(() => document.querySelectorAll('#wp-create .wp-ed-people input').length > 0), 10000);
+    await E.evaluate(() => { const r = [...document.querySelectorAll('#wp-create .wp-ed-access input[type=radio]')].find((x) => x.value === 'list'); r.click(); });
+    await E.click('#wp-create .wp-primary');
+    await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
+    const privUrl = E.url();
+    const privMeta = await until(() => E.evaluate(() => { const n = document.getElementById('wp-roomname').textContent; return n === 'Just us' ? n : null; }), 10000);
+    ck('12 Alice created "Just us", invite-only', !!privMeta);
+    const bobTok = await jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: 'wp-bob', Pw: PW }),
+      headers: { 'Content-Type': 'application/json', Authorization: 'MediaBrowser Client="wp-e2e", Device="bob", DeviceId="wp-e2e-approver-bob", Version="1.0"' } });
+    const ctxF = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+    const F = await ctxF.newPage();
+    F.on('pageerror', (e) => log('pageerror F', String(e).slice(0, 200)));
+    await signIn(F, bobTok.AccessToken, WP + '/');
+    const bobList = await until(() => F.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return /Looking/.test(t) ? null : t; }), 15000);
+    ck('12 Bob\'s homepage doesn\'t list it', !!bobList && !/Just us/.test(bobList), bobList);
+    await F.goto(privUrl);
+    const turned = await until(() => F.evaluate(() => { const t = document.getElementById('wp-msg').innerText; return /invite-only/.test(t) ? t : null; }), 15000);
+    ck('12 its link tells Bob it\'s invite-only and whom to ask', !!turned && /ask wp-alice/.test(turned), turned);
+    await E.click('#wp-editbtn');
+    await until(() => E.evaluate(() => [...document.querySelectorAll('#wp-editor .wp-ed-people input')].some((c) => c.value === 'wp-bob')), 10000);
+    await E.evaluate(() => { [...document.querySelectorAll('#wp-editor .wp-ed-people input')].find((c) => c.value === 'wp-bob').click(); });
+    await E.click('#wp-editor .wp-primary');
+    await until(() => E.evaluate(() => { const m = window.__wpRoom._debug; return true; }), 1000);
+    await sleep(800);
+    await F.goto(privUrl);
+    const bobIn = await until(() => F.evaluate(() => document.getElementById('wp-roomname').textContent === 'Just us' && !/invite-only/.test(document.getElementById('wp-msg').innerText)), 15000);
+    ck('12 ticked in Edit room, Bob gets in', !!bobIn, await F.evaluate(() => ({ n: document.getElementById('wp-roomname').textContent, m: document.getElementById('wp-msg').innerText })));
+    await F.click('#wp-editbtn');
+    await F.waitForSelector('#wp-editor .wp-ed-name', { timeout: 8000 });
+    const bobEdit = await F.evaluate(() => ({ access: !!document.querySelector('#wp-editor .wp-ed-access'), del: !!document.querySelector('#wp-editor .wp-danger') }));
+    ck('12 Bob\'s Edit room has no guest list and no Delete (the creator\'s)', !bobEdit.access && !bobEdit.del, bobEdit);
+    await F.evaluate(() => document.querySelector('#wp-editor .wp-ed-foot button:not(.wp-primary):not(.wp-danger)').click());   // Cancel
+    await E.click('#wp-editbtn');
+    await until(() => E.evaluate(() => [...document.querySelectorAll('#wp-editor .wp-ed-people input')].some((c) => c.value === 'wp-bob' && c.checked)), 10000);
+    await E.evaluate(() => { [...document.querySelectorAll('#wp-editor .wp-ed-people input')].find((c) => c.value === 'wp-bob').click(); });
+    await E.click('#wp-editor .wp-primary');
+    const kicked = await until(() => F.evaluate(() => { const t = document.getElementById('wp-msg').innerText; return /invite-only/.test(t) ? t : null; }), 10000);
+    ck('12 taken off again, Bob is let go on the spot', !!kicked, kicked);
+    await E.click('#wp-editbtn');
+    await E.waitForSelector('#wp-editor .wp-danger', { timeout: 8000 });
+    await E.click('#wp-editor .wp-danger');
+    await E.waitForURL((u) => new URL(u).pathname === '/', { timeout: 10000 });
   } catch (e) {
     ck('no exception', false, String(e && e.stack || e).slice(0, 400));
   } finally {

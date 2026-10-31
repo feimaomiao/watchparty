@@ -407,6 +407,16 @@
       }
       else if (m.type === 'clock') onClock(m);
       else if (m.type === 'suboffset') { suboffsets[m.item] = m.s; applyOffset(); }
+      else if (m.type === 'error' && m.reason === 'not-invited') {
+        ws.onclose = null; ws.close();
+        stopItem();
+        msg('');
+        var box = $('wp-msg'), back = document.createElement('a');
+        box.textContent = '“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you. ' : '. ');
+        back.href = BASE + '/'; back.textContent = 'All rooms'; back.style.pointerEvents = 'auto'; back.style.color = 'inherit';
+        box.appendChild(back);
+        status('');
+      }
       else if (m.type === 'error' && m.reason === 'auth') { setPref('wp_room_auth', null); A = null; ws.onclose = null; ws.close(); signIn(); }
     };
     ws.onclose = function () {
@@ -691,17 +701,20 @@
     var q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Add a show…'; q.autocomplete = 'off';
     var res = document.createElement('div'); res.className = 'wp-ed-res'; res.hidden = true;
     find.appendChild(q); find.appendChild(res);
+    var access = opt.access ? accessPicker(init) : null;
     var foot = document.createElement('div'); foot.className = 'wp-ed-foot';
     if (opt.onDelete) { var del = mkBtn('Delete room', 'Delete it for everyone: its chat, shows and place go too', opt.onDelete); del.className = 'wp-danger'; foot.appendChild(del); }
     if (opt.onCancel) foot.appendChild(mkBtn('Cancel', '', opt.onCancel));
     var save = mkBtn(opt.action, '', function () {
       save.disabled = true;
-      Promise.resolve(opt.onSave({ name: name.value.trim(), shows: rows.map(function (r) { return { series: r.series, next: r.next || null }; }) }))
+      var v = { name: name.value.trim(), shows: rows.map(function (r) { return { series: r.series, next: r.next || null }; }) };
+      if (access) { var a = access.get(); v.access = a.access; v.allowed = a.allowed; }
+      Promise.resolve(opt.onSave(v))
         .then(function () { save.disabled = false; }, function (e) { save.disabled = false; window.alert('Couldn\'t save: ' + (e && e.message || e)); });
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    [name, list, find, foot].forEach(function (el) { box.appendChild(el); });
+    [name, list, find].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
     function addRow(series, next, info) {
       if (rows.some(function (r) { return r.series === series; })) return;
       var r = { series: series, next: next }, el = document.createElement('div');
@@ -759,6 +772,52 @@
       }, 250);
     });
   }
+  // Who can join (the room's creator only, user 10-31): anyone signed in, or only the people ticked.
+  // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on
+  // Jellyfin's sign-in screen), plus any typed in.
+  function accessPicker(init) {
+    var el = document.createElement('div'), list = init.access === 'list', ticked = {};
+    (init.allowed || []).forEach(function (n) { ticked[n] = true; });
+    el.className = 'wp-ed-access';
+    el.innerHTML = '<b>Who can join</b>';
+    var mk = function (val, text) {
+      var l = document.createElement('label'), r = document.createElement('input');
+      r.type = 'radio'; r.name = 'wp-acc-' + Math.random().toString(36).slice(2, 7); r.value = val; r.checked = (val === 'list') === list;
+      l.appendChild(r); l.appendChild(document.createTextNode(' ' + text));
+      return { l: l, r: r };
+    };
+    var any = mk('anyone', 'Anyone signed in'), only = mk('list', 'Only these people:');
+    only.r.name = any.r.name;
+    var people = document.createElement('div'); people.className = 'wp-ed-people';
+    var add = document.createElement('input'); add.type = 'text'; add.className = 'wp-ed-addp';
+    add.placeholder = 'Someone else? Their Jellyfin user name, then Enter';
+    var note = document.createElement('div'); note.className = 'wp-ed-note';
+    note.textContent = 'You can always join. A room needs a name to keep a guest list.';
+    [any.l, only.l, people, add, note].forEach(function (x) { el.appendChild(x); });
+    function person(n, on) {
+      if (n === A.name || people.querySelector('input[value="' + n.replace(/"/g, '') + '"]')) return;
+      var l = document.createElement('label'), c = document.createElement('input');
+      c.type = 'checkbox'; c.value = n; c.checked = !!on;
+      l.appendChild(c); l.appendChild(document.createTextNode(' ' + n));
+      people.appendChild(l);
+    }
+    function shown() { people.hidden = add.hidden = !only.r.checked; }
+    any.r.addEventListener('change', shown); only.r.addEventListener('change', shown);
+    add.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var n = add.value.trim(); if (n) person(n, true); add.value = '';
+    });
+    jf('/Users').then(null, function () { return jf('/Users/Public'); }).then(function (users) {
+      (users || []).map(function (u) { return u.Name; }).sort().forEach(function (n) { person(n, ticked[n]); });
+      Object.keys(ticked).forEach(function (n) { person(n, true); });      // (typed in before: not in Jellyfin's list)
+    }, function () { Object.keys(ticked).forEach(function (n) { person(n, true); }); });
+    shown();
+    return { el: el, get: function () {
+      if (!only.r.checked) return { access: 'anyone', allowed: [] };
+      return { access: 'list', allowed: Array.prototype.filter.call(people.querySelectorAll('input'), function (c) { return c.checked; }).map(function (c) { return c.value; }) };
+    } };
+  }
   function roomsApi(method, path, body) {
     var h = { 'X-Jellyfin-Token': A.token };
     if (body) h['Content-Type'] = 'application/json';
@@ -777,14 +836,17 @@
   function openEdit() {
     toggleShows(false);
     $('wp-edit').hidden = false;
-    makeEditor($('wp-editor'), { name: roomMeta.name || '', shows: roomShows() }, {
-      action: 'Save', onCancel: closeEdit,
-      onDelete: function () {
+    var mine = !roomMeta.by || roomMeta.by === me;     // its creator (or nobody's: an unnamed room)
+    makeEditor($('wp-editor'), { name: roomMeta.name || '', shows: roomShows(), access: roomMeta.access, allowed: roomMeta.allowed }, {
+      action: 'Save', onCancel: closeEdit, access: mine,
+      onDelete: !mine ? null : function () {
         if (!window.confirm('Delete this room for everyone? Its chat, shows and place go too.')) return;
         roomsApi('DELETE', '/rooms/' + roomId).then(function () { location.href = BASE + '/'; }, function (e) { window.alert('Couldn\'t delete it: ' + e.message); });
       },
       onSave: function (v) {
-        if (v.name !== (roomMeta.name || '')) send({ type: 'room-meta', name: v.name });
+        var meta = { type: 'room-meta', name: v.name };
+        if (mine) { meta.access = v.access; meta.allowed = v.allowed; }
+        send(meta);
         send({ type: 'tl-shows', op: 'set', shows: v.shows });
         closeEdit();
       }
@@ -804,7 +866,7 @@
       if (id) location.href = BASE + '/room/' + id; else $('wp-joinlink').value = '';
     });
     makeEditor($('wp-create'), { name: '', shows: [] }, {
-      action: 'Create room',
+      action: 'Create room', access: true,
       onSave: function (v) { return roomsApi('POST', '/rooms', v).then(function (r) { location.href = BASE + '/room/' + r.id; }); }
     });
     var gone = new URLSearchParams(location.search).get('deleted');
@@ -839,7 +901,8 @@
     rooms.forEach(function (c) {
       var card = document.createElement('div'), b = document.createElement('div'), t = document.createElement('b'), l1 = document.createElement('span');
       card.className = 'wp-card'; b.className = 'wp-card-b';
-      t.textContent = c.name || 'Unnamed room';
+      t.textContent = (c.access === 'list' ? '🔒 ' : '') + (c.name || 'Unnamed room');
+      if (c.access === 'list') t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
       l1.textContent = cardLine(c, homeItems, now);
       if (c.people.length) l1.classList.add('wp-live');
       b.appendChild(t); b.appendChild(l1);
