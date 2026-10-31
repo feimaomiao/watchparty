@@ -65,9 +65,9 @@
     placeToasts(r);
   }
   function fxLoop() {
-    if (state.fxTimer) return;
-    state.fxTimer = setInterval(function () {
-      if (!fxBusy()) { clearInterval(state.fxTimer); state.fxTimer = null; return; }
+    if (state.stk.fxTimer) return;
+    state.stk.fxTimer = setInterval(function () {
+      if (!fxBusy()) { clearInterval(state.stk.fxTimer); state.stk.fxTimer = null; return; }
       placeFx();
     }, 500);
   }
@@ -216,8 +216,8 @@
     t.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleTray(false); });
     document.body.appendChild(t);
     state.tray = t;
-    if (!state.trayOutside) {
-      state.trayOutside = true;
+    if (!state.stk.trayOutside) {
+      state.stk.trayOutside = true;
       document.addEventListener('mousedown', function (e) {
         var tr = state.tray, b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
         if (tr && tr.style.display !== 'none' && !state.stkDrag && !tr.contains(e.target) && !(b && b.contains(e.target))) toggleTray(false);
@@ -327,19 +327,19 @@
   // server sets the real end; this just greys the preview early).
   function noteOwnDrop() {
     var now = Date.now();
-    state.stkDrops = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
-    state.stkDrops.push(now);
+    state.stk.stkDrops = (state.stk.stkDrops || []).filter(function (t) { return now - t < 10000; });
+    state.stk.stkDrops.push(now);
   }
   function coolLeftMs() {
-    var now = Date.now(), until = state.stkCoolUntil || 0;
-    var d = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
+    var now = Date.now(), until = state.stk.stkCoolUntil || 0;
+    var d = (state.stk.stkDrops || []).filter(function (t) { return now - t < 10000; });
     if (d.length >= 3) until = Math.max(until, d[0] + 10000);
     return Math.max(0, until - now);
   }
   function renderCoolBtn() {
     var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
     if (!b) return;
-    var left = Math.ceil((state.stkCoolUntil || 0) - Date.now());
+    var left = Math.ceil((state.stk.stkCoolUntil || 0) - Date.now());
     b.classList.toggle('wp-stk-cool', left > 0);
     b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
     if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
@@ -413,7 +413,7 @@
     if (!pictureRect()) { stickNote('Nothing playing to stick it on', at); return; }
     if (!(state.ws && state.ws.readyState === 1)) { stickNote('Not connected', at); return; }
     if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, name)) noteRecent(name);
-    state.stkLastAt = at;
+    state.stk.stkLastAt = at;
     state.ws.send(JSON.stringify({ type: 'sticker', e: name, x: x, y: y, s: snapScale(s) }));
   }
   function stickNote(text, at) {
@@ -429,11 +429,11 @@
   }
   function onStickerNo(m) {
     if (m.reason === 'cooldown') {
-      state.stkCoolUntil = Date.now() + (Number(m.retry_ms) || 0);
+      state.stk.stkCoolUntil = Date.now() + (Number(m.retry_ms) || 0);
       renderCoolBtn();
-      stickNote('Cooling down — ' + Math.ceil((Number(m.retry_ms) || 0) / 1000) + ' s', state.stkLastAt);
-    } else if (m.reason === 'full') stickNote('Screen full — try smaller', state.stkLastAt);
-    else stickNote('Can\'t stick that', state.stkLastAt);
+      stickNote('Cooling down — ' + Math.ceil((Number(m.retry_ms) || 0) / 1000) + ' s', state.stk.stkLastAt);
+    } else if (m.reason === 'full') stickNote('Screen full — try smaller', state.stk.stkLastAt);
+    else stickNote('Can\'t stick that', state.stk.stkLastAt);
   }
 
 

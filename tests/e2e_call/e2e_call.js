@@ -141,9 +141,9 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     let err = null; try { T.checkTiles(); } catch (e) { err = String(e && e.stack || e); }
     const tv = document.querySelector('.wp-tile:not(.wp-tile--self)');
     const rr = tv && tv.getClientRects().length; const bc = document.body.className;
-    return { rr, bc, open: T.state.open, err, snapIn: !!(T.state.callSnap && T.state.callSnap.inCall), bad: T && T.state && T.state.tileBad, hidden: document.hidden,
+    return { rr, bc, open: T.state.open, err, snapIn: !!(T.state.callSnap && T.state.callSnap.inCall), bad: T && T.state && T.state.call.tileBad, hidden: document.hidden,
              peers: Object.keys(sn.peers).map(k => [k, sn.peers[k].state, sn.peers[k].hasVideo, sn.peers[k].remoteCam, JSON.stringify(sn.peers[k].inTier)]),
-             tiles: T && T.state && Object.keys(T.state.callTiles || {}) };
+             tiles: T && T.state && Object.keys(T.state.call.callTiles || {}) };
   }));
   let healEv = null;
   for (let i = 0; i < 10 && !healEv; i++) { await sleep(500); healEv = (await calls()).events.find(e => e.ev === 'tile-heal' && e.user === 'Alice'); }

@@ -266,7 +266,7 @@
                 emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
                 call(true);
                 settings(true); $('[data-wp="setvideo"] [data-mode="float"]').click(); settings(false);
-                var ft = T().state.callTiles.p0;
+                var ft = T().state.call.callTiles.p0;
                 ck('13 Floating: a window per camera', !!ft && !!ft.el.closest('.wp-vbox') && vis(ft.el));
                 emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
                 ck('13 on the stage', !!ft.el.closest('.wp-stage') && vis(ft.el));
@@ -275,7 +275,7 @@
                 emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
                 ck('13 still popped out after pure call', !has('wp-pure') && !vis(ft.el));
                 fakePip = null; ft.video.dispatchEvent(new Event('leavepictureinpicture'));
-                ck('13 the same tile, back in its window and shown', T().state.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
+                ck('13 the same tile, back in its window and shown', T().state.call.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
               } catch (e) { fails.push('E threw: ' + e.message); }
               done();
             }, 'image/jpeg');

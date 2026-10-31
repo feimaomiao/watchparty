@@ -220,17 +220,17 @@
           ck('9 settings open beside the default floating chat, not over it',
              sr.right <= cq.left + 1 || sr.left >= cq.right - 1 || sr.bottom <= cq.top + 1 || sr.top >= cq.bottom - 1, JSON.stringify([sr, cq]));
           // a device list that lands while its dropdown is open must not rebuild the options under it
-          var dm = $('[data-wp="devmic"]'), T0 = T.state.devices;
-          T.state.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
+          var dm = $('[data-wp="devmic"]'), T0 = T.state.call.devices;
+          T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
           emit({});
           dm.focus();
           var opt0 = dm.options[0];
-          T.state.devices = { mic: [{ id: 'm1', label: 'Mic One' }, { id: 'm2', label: 'Mic Two' }], cam: [], spk: [], labeled: true };
+          T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }, { id: 'm2', label: 'Mic Two' }], cam: [], spk: [], labeled: true };
           emit({});
           ck('9 device options not rebuilt while the dropdown has focus', dm.options[0] === opt0 && dm.options.length === 2, dm.options.length);
           dm.blur();
           ck('9 the new device list applies once it closes', dm.options.length === 3 && dm.options[2].textContent === 'Mic Two', dm.options.length);
-          T.state.devices = T0;
+          T.state.call.devices = T0;
           settings(false);
           mode('chat', 'sidebar');
           ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));

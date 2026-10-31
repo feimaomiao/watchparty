@@ -931,7 +931,8 @@
   // changes lives on O; a part reads the core's helpers once (they're in place before it loads) and
   // the core calls the parts through O, which only happens after they're in.
   var O = window.__wpOverlayApp = {};
-  var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
+  // call / stk: what only overlay-call.js / overlay-stickers.js keep (they fill them in)
+  var state = { call: {}, stk: {}, groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
                 emoteMap: {}, allGrids: {}, acItems: [], acIndex: -1, recentEmotes: [],

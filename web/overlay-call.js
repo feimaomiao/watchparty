@@ -35,7 +35,7 @@
   // .wp-float: movieVideo() skips the call's <video>s inside it. Sized to the area over the movie
   // (the docked chat column stays beside it); everything else of ours stays on top of it.
   function ensureStage() {
-    if (state.stage && document.body.contains(state.stage)) return state.stage;
+    if (state.call.stage && document.body.contains(state.call.stage)) return state.call.stage;
     var s = document.createElement('div');
     s.className = 'wp-float wp-stage';
     s.setAttribute('data-wp', 'stage');
@@ -43,21 +43,21 @@
       '<div class="wp-stage-note" data-wp="stagemovie" hidden>▶ The movie is still playing behind the call</div>';
     contain(s);
     document.body.appendChild(s);
-    state.stage = s;
+    state.call.stage = s;
     placeStage();
     return s;
   }
   function placeStage() {
-    var s = state.stage;
+    var s = state.call.stage;
     if (!s) return;
     var v = floatView(), key = v.x0 + ',' + v.w + ',' + v.h;
     s.style.left = v.x0 + 'px'; s.style.top = '0px';
     s.style.width = v.w + 'px'; s.style.height = v.h + 'px';
     // the pictures are laid out for the stage's size (renderCall): a new size lays them out again
-    if (key !== state.stageKey) {
-      state.stageKey = key;
-      if (!state.stageRelayout) state.stageRelayout = setTimeout(function () {
-        state.stageRelayout = null;
+    if (key !== state.call.stageKey) {
+      state.call.stageKey = key;
+      if (!state.call.stageRelayout) state.call.stageRelayout = setTimeout(function () {
+        state.call.stageRelayout = null;
         if (state.callSnap && state.callSnap.inCall && currentLayout().pure) { relayout(); reportDisplaySize(); }
       }, 0);
     }
@@ -70,7 +70,7 @@
   }
   // Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
   function renderStagePeople(snap, show) {
-    var box = state.stage && state.stage.querySelector('[data-wp="stagepeople"]');
+    var box = state.call.stage && state.call.stage.querySelector('[data-wp="stagepeople"]');
     if (!box) return;
     var want = dict(), id;
     if (show) for (id in snap.peers) if (own(snap.peers, id)) want[id] = snap.peers[id];
@@ -90,7 +90,7 @@
     box.hidden = !show;
   }
   function renderStageNote() {
-    var n = state.stage && state.stage.querySelector('[data-wp="stagemovie"]');
+    var n = state.call.stage && state.call.stage.querySelector('[data-wp="stagemovie"]');
     if (n) n.hidden = !(document.body.classList.contains('wp-pure') && moviePlaying(movieVideo()));
   }
 
@@ -245,21 +245,21 @@
     t.rvfc = v.requestVideoFrameCallback(function () { t.rvfc = 0; t.frames++; });
   }
   function dropTile(key) {
-    var t = state.callTiles && state.callTiles[key];
+    var t = state.call.callTiles && state.call.callTiles[key];
     if (t) {
       if (t.video === document.pictureInPictureElement && document.exitPictureInPicture) {
         document.exitPictureInPicture().then(null, function () {});
       }
       t.video.srcObject = null;
       t.el.remove();
-      delete state.callTiles[key];
+      delete state.call.callTiles[key];
     }
     dropBox(key);
   }
   function dropAllTiles() {
-    for (var k in state.callTiles) if (state.callTiles.hasOwnProperty(k)) dropTile(k);
+    for (var k in state.call.callTiles) if (state.call.callTiles.hasOwnProperty(k)) dropTile(k);
     for (k in state.boxes) if (state.boxes.hasOwnProperty(k)) dropBox(k);
-    state.callTiles = {};
+    state.call.callTiles = {};
     state.boxes = {};
   }
   // Put a tile in its place; only when that changed (a move pauses the video: re-attach it).
@@ -361,8 +361,8 @@
     callEl(p, 'callbtn').addEventListener('click', function () { toggleCallMenu(); });
     callEl(p, 'callbtnvoice').addEventListener('click', function () { toggleCallMenu(false); joinCall(false); });
     callEl(p, 'callbtncam').addEventListener('click', function () { toggleCallMenu(false); joinCall(true); });
-    if (!state.menuOutside) {                          // once per page: the dock may be rebuilt
-      state.menuOutside = true;
+    if (!state.call.menuOutside) {                          // once per page: the dock may be rebuilt
+      state.call.menuOutside = true;
       document.addEventListener('mousedown', function (e) {
         var d = state.dock, m = d && d.querySelector('[data-wp="callmenu"]'), b = d && d.querySelector('[data-wp="callbtn"]');
         if (m && !m.hidden && !m.contains(e.target) && !(b && b.contains(e.target))) toggleCallMenu(false);
@@ -590,8 +590,8 @@
   function notePureSwitch(snap) {
     var rp = snap && snap.roomPure;
     if (!rp) return;
-    var was = state.pureSeen;
-    state.pureSeen = rp.on;
+    var was = state.call.pureSeen;
+    state.call.pureSeen = rp.on;
     if (was === undefined || was === rp.on || !rp.live || !rp.by || !state.panel) return;
     addSystemLine(state.panel, rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
                                      : '📺 ' + rp.by + ' ended pure call');
@@ -642,9 +642,9 @@
   }
   // blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
   function keepUrl(url) {
-    state.shotUrls = state.shotUrls || [];
-    state.shotUrls.push(url);
-    while (state.shotUrls.length > 12) URL.revokeObjectURL(state.shotUrls.shift());
+    state.call.shotUrls = state.call.shotUrls || [];
+    state.call.shotUrls.push(url);
+    while (state.call.shotUrls.length > 12) URL.revokeObjectURL(state.call.shotUrls.shift());
     return url;
   }
   function savePhoto(blob, filename) {
@@ -654,9 +654,9 @@
     return url;
   }
   function photoCard(url, text, sub) {
-    var box = state.shotBox;
+    var box = state.call.shotBox;
     if (!box || !document.body.contains(box)) {
-      box = state.shotBox = document.createElement('div');
+      box = state.call.shotBox = document.createElement('div');
       box.className = 'wp-shots'; box.setAttribute('aria-live', 'polite');
       document.body.appendChild(box);
     }
@@ -736,7 +736,7 @@
             if (k && d.deviceId) { o[k].push({ id: d.deviceId, label: d.label || '' }); if (d.label) o.labeled = true; } });
           return o; })
       : Promise.resolve({ mic: [], cam: [], spk: [], labeled: false });
-    return p.then(function (d) { state.devices = d; renderSettings(); }, function () {});
+    return p.then(function (d) { state.call.devices = d; renderSettings(); }, function () {});
   }
   var DEV_NAMES = { mic: 'Microphone', cam: 'Camera', spk: 'Speaker' };
   // Options rebuilt only when the list changed, and never while the <select> has focus: replacing
@@ -757,7 +757,7 @@
     if (document.activeElement !== sel) sel.value = cur || '';
   }
   function renderDevices(s, inCall) {
-    var d = state.devices || { mic: [], cam: [], spk: [], labeled: false }, st = devState();
+    var d = state.call.devices || { mic: [], cam: [], spk: [], labeled: false }, st = devState();
     fillDevices(s.querySelector('[data-wp="devmic"]'), 'mic', d.mic, st.dev.mic);
     fillDevices(s.querySelector('[data-wp="devcam"]'), 'cam', d.cam, st.dev.cam);
     fillDevices(s.querySelector('[data-wp="devspk"]'), 'spk', d.spk, st.dev.spk);
@@ -918,8 +918,8 @@
   function checkTiles() {
     // fresh: the cached snapshot only refreshes on an emit, and inbound stats (inTier) don't emit
     var C = window.__wpCall, snap = C && C.snapshot && state.callSnap ? C.snapshot() : state.callSnap;
-    if (!snap || !snap.inCall || document.hidden) { state.tileBad = {}; return; }
-    state.tileBad = state.tileBad || {};
+    if (!snap || !snap.inCall || document.hidden) { state.call.tileBad = {}; return; }
+    state.call.tileBad = state.call.tileBad || {};
     var stale = syncPip();
     if (stale.length) {
       for (var si = 0; si < stale.length; si++) reportTileHeal(stale[si], ['pip-stale'], Date.now());
@@ -932,7 +932,7 @@
       var pr = snap.peers[id];
       if (!pr.remoteCam && videoArriving(pr, snap.mode)) reportTileHeal(id, ['roster-cam'], nowMs);
       if (!pr.hasVideo || pr.state !== 'connected' || !(pr.inTier && pr.inTier.fps > 0)) continue;
-      var t = state.callTiles && state.callTiles[id];
+      var t = state.call.callTiles && state.call.callTiles[id];
       if (!t) continue;                       // outside this viewer's rotation: by choice
       if (t.pip) continue;
       // in the sidebar a tile with no box on screen is tucked away on purpose (column closed);
@@ -940,21 +940,21 @@
       if (!floatMode && !(t.el.isConnected && t.el.getClientRects().length)) continue;
       seen[id] = true;
       var v = t.video, r = t.el.getBoundingClientRect(), bx = state.boxes && state.boxes[id];
-      var frames = t.frames, prev = state.tileBad[id] || { frames: null, n: 0 };
+      var frames = t.frames, prev = state.call.tileBad[id] || { frames: null, n: 0 };
       var flags = tileTrouble({ connected: t.el.isConnected, hidden: !!(bx && bx.el.classList.contains('wp-box--hidden')) || !t.el.getClientRects().length,
                                 w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
                                 vw: window.innerWidth, vh: window.innerHeight,
                                 srcOk: v.srcObject === pr.stream, paused: v.paused, frames: frames, lastFrames: prev.frames });
       var n = flags.length ? prev.n + 1 : 0;
-      state.tileBad[id] = { frames: frames, n: n };
-      if (n >= 2) { heal.push(id); reportTileHeal(id, flags, nowMs); state.tileBad[id].n = 0; }
+      state.call.tileBad[id] = { frames: frames, n: n };
+      if (n >= 2) { heal.push(id); reportTileHeal(id, flags, nowMs); state.call.tileBad[id].n = 0; }
       if (!t.rvfc) armFrames(t);              // it counted a frame since the last check: next one
     }
-    for (var k in state.tileBad) if (state.tileBad.hasOwnProperty(k) && !seen[k]) delete state.tileBad[k];
+    for (var k in state.call.tileBad) if (state.call.tileBad.hasOwnProperty(k) && !seen[k]) delete state.call.tileBad[k];
     if (!heal.length) return;
     relayout();
     for (var j = 0; j < heal.length; j++) {
-      var ht = state.callTiles[heal[j]], hb = state.boxes && state.boxes[heal[j]];
+      var ht = state.call.callTiles[heal[j]], hb = state.boxes && state.boxes[heal[j]];
       if (!ht) continue;
       if (hb) hb.place();
       reattach(ht.video);
@@ -968,18 +968,18 @@
   // right after a pop-out). Returns the keys that were wrong.
   function syncPip() {
     var real = document.pictureInPictureElement || null, fixed = [];
-    for (var k in state.callTiles) {
-      if (!state.callTiles.hasOwnProperty(k)) continue;
-      var t = state.callTiles[k], is = !!real && t.video === real;
+    for (var k in state.call.callTiles) {
+      if (!state.call.callTiles.hasOwnProperty(k)) continue;
+      var t = state.call.callTiles[k], is = !!real && t.video === real;
       if (!!t.pip !== is) { t.pip = is; fixed.push(k); }
     }
     return fixed;
   }
   function reportTileHeal(id, flags, nowMs) {
-    state.tileHealAt = state.tileHealAt || {};
+    state.call.tileHealAt = state.call.tileHealAt || {};
     var key = id + ':' + flags.join(',');
-    if (state.tileHealAt[key] && nowMs - state.tileHealAt[key] < 60000) return;
-    state.tileHealAt[key] = nowMs;
+    if (state.call.tileHealAt[key] && nowMs - state.call.tileHealAt[key] < 60000) return;
+    state.call.tileHealAt[key] = nowMs;
     var C = window.__wpCall;
     if (C && C.reportEvent) {
       var vis = document.fullscreenElement ? ' fs=' + (document.fullscreenElement.tagName || '?').toLowerCase() : '';
@@ -995,12 +995,12 @@
     applyLayout();                 // moves the call area first, so everything below renders in place
     renderDock(snap);
     p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
-    state.callTiles = state.callTiles || {};
+    state.call.callTiles = state.call.callTiles || {};
     state.boxes = state.boxes || {};
     var grid = callEl(p, 'callgrid'), area = callEl(p, 'call'), id;
     if (!snap || !snap.inCall) {
       dropAllTiles();
-      state.camRot = null; state.camSpot = null; state.camExtra = []; state.camMoreOpen = false;
+      state.call.camRot = null; state.camSpot = null; state.call.camExtra = []; state.call.camMoreOpen = false;
       renderMoreChips(snap);
       area.classList.remove('wp-has-video');
       stopMicMeter();
@@ -1019,19 +1019,19 @@
       cams.push({ id: id, user: cp.user || cp.name || id, speaking: cp.level > 0.05 });
     }
     var speaker = prefs.view === 'speaker';
-    var wasExtra = state.camExtra || [];
-    var rot = rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker: speaker }, state.camRot, now);
-    state.camRot = rot.st;
-    state.camExtra = rot.extra;
+    var wasExtra = state.call.camExtra || [];
+    var rot = rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker: speaker }, state.call.camRot, now);
+    state.call.camRot = rot.st;
+    state.call.camExtra = rot.extra;
     var order = rot.shown.slice();
     if (rot.large) { order.splice(order.indexOf(rot.large), 1); order.unshift(rot.large); }
     var mine = !!(snap.local.cam && snap.local.stream && prefs.self);
-    for (id in state.callTiles) {
-      if (state.callTiles.hasOwnProperty(id) && (id === SELF ? !mine : order.indexOf(id) === -1)) dropTile(id);
+    for (id in state.call.callTiles) {
+      if (state.call.callTiles.hasOwnProperty(id) && (id === SELF ? !mine : order.indexOf(id) === -1)) dropTile(id);
     }
     for (var i = 0; i < order.length; i++) {
-      var pr = snap.peers[order[i]], t = state.callTiles[order[i]];
-      if (!t) { t = state.callTiles[order[i]] = makeTile(order[i], false); t.shownAt = wasExtra.indexOf(order[i]) !== -1 ? now : 0; }
+      var pr = snap.peers[order[i]], t = state.call.callTiles[order[i]];
+      if (!t) { t = state.call.callTiles[order[i]] = makeTile(order[i], false); t.shownAt = wasExtra.indexOf(order[i]) !== -1 ? now : 0; }
       t.user = pr.user || pr.name || null;
       setText(t.label, pr.name || pr.user || 'guest');
       attachStream(t.video, pr.stream);
@@ -1053,13 +1053,13 @@
       t.shot.disabled = !!pr.shooting;
     }
     if (mine) {
-      var st = state.callTiles[SELF];
-      if (!st) st = state.callTiles[SELF] = makeTile(SELF, true);
+      var st = state.call.callTiles[SELF];
+      if (!st) st = state.call.callTiles[SELF] = makeTile(SELF, true);
       setText(st.label, 'You');
       attachStream(st.video, snap.local.stream);
       order.push(SELF);
     }
-    if (state.callTiles[SELF]) state.callTiles[SELF].el.classList.remove('wp-tile--large');
+    if (state.call.callTiles[SELF]) state.call.callTiles[SELF].el.classList.remove('wp-tile--large');
     // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
     // window each (Floating) or a section each in the column (Sidebar)
     var n = 0, spk = speaker && order.length > 0, pure = eff.pure;
@@ -1068,25 +1068,25 @@
       // the stage: every camera in it (rects from stageRects), you as a corner inset
       var stg = ensureStage(), vis = [];
       for (i = 0; i < order.length; i++) {
-        var pk = order[i], pt = state.callTiles[pk];
+        var pk = order[i], pt = state.call.callTiles[pk];
         dropBox(pk);
         pt.el.classList.toggle('wp-tile--pip', !!pt.pip);
         if (pk !== SELF && !pt.pip) vis.push(pk);
       }
       var rects = stageRects(vis.length, stg.clientWidth, stg.clientHeight, speaker && vis.length > 1);
       for (i = 0; i < vis.length; i++) {
-        var vt = state.callTiles[vis[i]], rc = rects[i];
+        var vt = state.call.callTiles[vis[i]], rc = rects[i];
         homeTile(vt, stg);                    // positioned absolutely: DOM order doesn't matter
         vt.el.classList.add('wp-tile--staged');
         if (rc) { vt.el.style.left = rc.left + 'px'; vt.el.style.top = rc.top + 'px'; vt.el.style.width = rc.width + 'px'; vt.el.style.height = rc.height + 'px'; }
       }
-      if (state.callTiles[SELF]) { homeTile(state.callTiles[SELF], stg); unstage(state.callTiles[SELF]); }
+      if (state.call.callTiles[SELF]) { homeTile(state.call.callTiles[SELF], stg); unstage(state.call.callTiles[SELF]); }
       renderStagePeople(snap, cams.length === 0);
       renderStageNote();
       spk = false;
       order = [];                            // nothing for the column or the windows
     } else {
-      for (var uk in state.callTiles) if (state.callTiles.hasOwnProperty(uk)) unstage(state.callTiles[uk]);
+      for (var uk in state.call.callTiles) if (state.call.callTiles.hasOwnProperty(uk)) unstage(state.call.callTiles[uk]);
       renderStagePeople(snap, false);
     }
     if (spk) {
@@ -1096,12 +1096,12 @@
         home = sb.inner;
       }
       for (i = 0; i < order.length; i++) {
-        var sk = order[i], stt = state.callTiles[sk];
+        var sk = order[i], stt = state.call.callTiles[sk];
         dropBox(sk);
         stt.el.classList.toggle('wp-tile--pip', !!stt.pip);
         var bef = null;
         for (var jj = i + 1; jj < order.length; jj++) {
-          var nx = state.callTiles[order[jj]];
+          var nx = state.call.callTiles[order[jj]];
           if (nx && nx.el.parentNode === home) { bef = nx.el; break; }
         }
         homeTile(stt, home, bef);
@@ -1113,7 +1113,7 @@
       if (floatMode) n = 0;                  // nothing in the column
     }
     for (i = 0; i < order.length && !spk; i++) {
-      var key = order[i], tt = state.callTiles[key];
+      var key = order[i], tt = state.call.callTiles[key];
       if (floatMode) {
         var bx = tileBox(key, tt, i);
         bx.el.classList.toggle('wp-box--hidden', !!tt.pip);
@@ -1129,7 +1129,7 @@
         // keep the order (people, then you) without moving tiles that are already in place
         var before = null;
         for (var j = i + 1; j < order.length; j++) {
-          var nt = state.callTiles[order[j]];
+          var nt = state.call.callTiles[order[j]];
           if (nt && nt.el.parentNode === grid) { before = nt.el; break; }
         }
         homeTile(tt, grid, before);
@@ -1153,13 +1153,13 @@
   // "+N" in the dock: cameras outside this viewer's rotation. Clicking it lists them as chips;
   // one click on a name pins it (a hidden person's chip shows them again instead).
   function renderMoreChips(snap) {
-    var chips = callEl(state.panel, 'callchips'), extra = (snap && snap.inCall && state.camExtra) || [];
+    var chips = callEl(state.panel, 'callchips'), extra = (snap && snap.inCall && state.call.camExtra) || [];
     if (!chips) return;
-    if (!extra.length) state.camMoreOpen = false;
+    if (!extra.length) state.call.camMoreOpen = false;
     // updated in place (never rebuilt: this runs ~1/s while anyone talks and would eat clicks)
     var want = [], picks = camPicks(), i;
     if (extra.length) want.push({ key: '+', text: '+' + extra.length + ' 📹', title: extra.length + ' more camera' + (extra.length === 1 ? '' : 's') + ' — pick who you see' });
-    if (state.camMoreOpen) extra.forEach(function (id) {
+    if (state.call.camMoreOpen) extra.forEach(function (id) {
       var pr = snap.peers[id];
       if (!pr) return;
       var who = pr.user || pr.name || id, hidden = picks[who] === 'hide';
@@ -1177,8 +1177,8 @@
         b.type = 'button'; b.setAttribute('data-key', w.key);
         b.setAttribute('data-wp', w.key === '+' ? 'camsmore' : 'campick');
         b.addEventListener('click', function () {
-          if (w.key === '+') { state.camMoreOpen = !state.camMoreOpen; relayout(); return; }
-          state.camMoreOpen = false;                      // one pick closes the list
+          if (w.key === '+') { state.call.camMoreOpen = !state.call.camMoreOpen; relayout(); return; }
+          state.call.camMoreOpen = false;                      // one pick closes the list
           setCamPick(b._who, b._hidden ? '' : 'pin');
         });
       }
@@ -1186,7 +1186,7 @@
       b.className = 'wp-call-chip wp-more' + (w.key === '+' ? ' wp-more-n' : '') + (w.speaking ? ' wp-speaking' : '');
       if (b.textContent !== w.text) b.textContent = w.text;
       b.title = w.title;
-      if (w.key === '+') b.setAttribute('aria-expanded', state.camMoreOpen ? 'true' : 'false');
+      if (w.key === '+') b.setAttribute('aria-expanded', state.call.camMoreOpen ? 'true' : 'false');
       if (b.parentNode !== chips) chips.appendChild(b);
       keep[w.key] = true;
     });
@@ -1203,18 +1203,18 @@
     var max = 0, dpr = window.devicePixelRatio || 1;
     if (C.setDisplayHeights) {
       var per = {};
-      for (var pk in state.callTiles) {
-        if (!state.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
-        var pt = state.callTiles[pk];
+      for (var pk in state.call.callTiles) {
+        if (!state.call.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
+        var pt = state.call.callTiles[pk];
         per[pk] = pt.pip ? Infinity : (!pt.el.isConnected || !pt.el.getClientRects().length) ? 1
           : Math.max(1, pt.el.getBoundingClientRect().height * dpr);
       }
       C.setDisplayHeights(per);
       return;
     }
-    for (var k in state.callTiles) {
-      if (!state.callTiles.hasOwnProperty(k) || k === SELF) continue;
-      var t = state.callTiles[k];
+    for (var k in state.call.callTiles) {
+      if (!state.call.callTiles.hasOwnProperty(k) || k === SELF) continue;
+      var t = state.call.callTiles[k];
       if (t.pip) { max = Infinity; break; }
       if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (display:none)
       max = Math.max(max, t.el.getBoundingClientRect().height * dpr);
@@ -1243,9 +1243,9 @@
       if (C.setContext) C.setContext(function () {
         var e = currentLayout(), p = layoutPrefs();
         var shown = 0;
-        for (var tk in state.callTiles) {
-          if (!state.callTiles.hasOwnProperty(tk) || tk === SELF) continue;
-          var te = state.callTiles[tk].el;
+        for (var tk in state.call.callTiles) {
+          if (!state.call.callTiles.hasOwnProperty(tk) || tk === SELF) continue;
+          var te = state.call.callTiles[tk].el;
           if (te.isConnected && te.getClientRects().length) shown++;
         }
         return { chat: e.chat ? e.chatMode : 'off', video: e.pure ? 'pure' : e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax,
