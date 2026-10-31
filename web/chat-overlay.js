@@ -493,6 +493,18 @@
   // (call self-view and tiles) and is usually built before the player, so it comes first in
   // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
   // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  // jellyfin-web's details page for an item: its id from the URL hash, or null
+  function detailsIdFrom(hash) {
+    var m = /^#\/details\?(?:.*&)?id=([0-9a-f]{32})/i.exec(hash || '');
+    return m ? m[1].toLowerCase() : null;
+  }
+  // Which items get the Watch together button: what plays, and a series or season (the room
+  // opens its Next Up / first episode)
+  function watchTogetherFor(item) {
+    if (!item) return false;
+    if (item.Type === 'Series' || item.Type === 'Season') return true;
+    return item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual';
+  }
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {
@@ -854,6 +866,7 @@
     module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        subRound: subRound, subItemKey: subItemKey, subOffsetText: subOffsetText, subOffsetMap: subOffsetMap,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
+                       detailsIdFrom: detailsIdFrom, watchTogetherFor: watchTogetherFor,
                        pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate,
                        rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
@@ -4775,6 +4788,54 @@
     }).catch(function () {});
   }
 
+  // ---- Watch together: a party room for this item (spec 2026-10-30 §6) ----
+  // A button on jellyfin-web's details page, beside Play, when this server has party rooms set up
+  // (config.json jellyfinPublicUrl). It opens watchparty's room page in this tab, with the item.
+  var wtItems = dict();
+  function renderWatchTogether() {
+    if (room()) return;
+    var id = detailsIdFrom(location.hash);
+    var row = id && state.roomsOn && document.querySelector('.itemDetailPage:not(.hide) .mainDetailButtons');
+    var b = document.querySelector('.wp-wt-btn');
+    if (!row) { if (b) b.remove(); return; }
+    if (!(id in wtItems)) {
+      wtItems[id] = null;                       // asked once; a failed lookup shows no button
+      var a = api();
+      try {
+        a.getItem(a.getCurrentUserId(), id).then(function (it) { wtItems[id] = it; renderWatchTogether(); }, function () {});
+      } catch (e) {}
+    }
+    if (!watchTogetherFor(wtItems[id])) { if (b) b.remove(); return; }
+    if (b && b.parentNode !== row) { b.remove(); b = null; }
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'button-flat detailButton emby-button wp-wt-btn';
+      b.title = 'Watch this together in a party room';
+      b.setAttribute('aria-label', 'Watch together');
+      b.innerHTML = '<div class="detailButton-content"><span class="material-icons detailButton-icon" aria-hidden="true">groups</span>' +
+        '<span class="wp-wt-lbl">Watch together</span></div>';
+      b.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        location.href = BASE + '/room?item=' + encodeURIComponent(b.getAttribute('data-id'));
+      });
+      var play = row.querySelector('.btnPlay');
+      row.insertBefore(b, play && play.nextSibling ? play.nextSibling : null);
+    }
+    b.setAttribute('data-id', id);
+    // icon only, like its neighbours, where the label won't fit
+    var key = row.clientWidth + '|' + row.children.length;
+    if (b.getAttribute('data-fit') !== key) {
+      b.setAttribute('data-fit', key);
+      b.classList.remove('wp-wt-compact');
+      var right = row.getBoundingClientRect().right;
+      for (var i = 0; i < row.children.length; i++) {
+        var r = row.children[i].getBoundingClientRect();
+        if (r.width > 0 && r.right > right + 1) { b.classList.add('wp-wt-compact'); break; }
+      }
+    }
+  }
+
   // Room mode: the room page's group is the party, always. (hookVideo stays off: room.js narrates.)
   function roomTick() {
     var r = room();
@@ -4799,6 +4860,7 @@
     if (typeof fetch !== 'function') return;
     fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg) noteBuild(cfg.build);
+      if (cfg) { state.roomsOn = !!cfg.jellyfinPublicUrl; renderWatchTogether(); }
       if (cfg && cfg.instanceName) {
         state.instanceName = cfg.instanceName;
         var t = state.panel && state.panel.querySelector('.wp-title');
@@ -5023,6 +5085,10 @@
     setInterval(checkTiles, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });   // back in front: check now
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
+    if (!room()) {
+      window.addEventListener('hashchange', renderWatchTogether);
+      setInterval(renderWatchTogether, 800);            // jellyfin-web renders the details page late
+    }
     // the offset typed before a tick widened the slider: capture runs ahead of jellyfin-web's own Enter
     ['pointerdown', 'keydown'].forEach(function (k) {
       document.addEventListener(k, function (e) {

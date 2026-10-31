@@ -257,8 +257,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **Signing in:** once per browser, with Quick Connect: the room shows a code, you enter it in
   Jellyfin (your profile → Quick Connect). The room gets its own device in Jellyfin (Dashboard →
   Devices), and **Sign out** ends it.
-- **Starting:** open `/room` (a new room gets an id; **Copy link** shares it), or `/room?item=<id>`
-  for an item, and search for something to play. Everyone in the room controls play, pause and seek.
+- **Starting:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin (next to
+  Play; a series opens its Next Up episode) opens a new room for it. Or open `/room` (a new room gets an
+  id; **Copy link** shares it), or `/room?item=<id>`, and search for something to play. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS

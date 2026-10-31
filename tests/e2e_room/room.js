@@ -16,6 +16,7 @@
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
 //      pause, all inside the room (chat-overlay.js in room mode)
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
+//   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
@@ -278,6 +279,47 @@ async function signIn(page, token, url) {
       return s.every((x) => !x.NowPlayingItem) ? s.length : null;
     }, 10000, 500);
     ck('7 B closing its tab reported Stopped', stopped !== null);
+
+    // 8. Watch together from the REAL jellyfin-web (the overlay injected as production's JavaScript
+    // Injector does): a movie's details page -> its room; a series' page -> a room on an episode
+    // (a fresh sign-in from the same approver device revokes the earlier token: use this one from here)
+    const me = await jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: 'wp-alice', Pw: PW }) });
+    const ctxC = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+    await ctxC.addInitScript(({ origin, token, userId, serverId, wp }) => {
+      if (location.origin !== origin) return;          // jellyfin-web's origin only (not the room's)
+      try {
+        localStorage.setItem('_deviceId2', 'wp-e2e-room-web');
+        localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{ ManualAddress: origin, LocalAddress: origin, Id: serverId,
+          Name: 'wp-sptest', AccessToken: token, UserId: userId, DateLastAccessed: Date.now(), LastConnectionMode: 2 }] }));
+      } catch (e) {}
+      window.__WATCHPARTY_BASE = wp;
+      const add = () => { const s = document.createElement('script'); s.src = wp + '/chat-overlay.js'; document.head.appendChild(s); };
+      if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+    }, { origin: JF, token: me.AccessToken, userId: me.User.Id, serverId: me.ServerId, wp: WP });
+    const C = await ctxC.newPage();
+    C.on('pageerror', (e) => log('pageerror C', String(e).slice(0, 200)));
+    await C.goto(JF + '/web/#/details?id=' + movieA);
+    const btn = await C.waitForSelector('.itemDetailPage:not(.hide) .wp-wt-btn', { timeout: 30000 }).catch(() => null);
+    ck('8 the movie\'s details page has a Watch together button', !!btn);
+    if (btn) {
+      ck('8 ... next to Play', await C.evaluate(() => { const b = document.querySelector('.wp-wt-btn'); return !!(b.previousElementSibling && b.previousElementSibling.matches('.btnPlay')); }));
+      await btn.click();
+      await C.waitForURL(/\/room\?item=/, { timeout: 10000 });
+      ck('8 it opens watchparty\'s room page for the item', C.url().indexOf(WP + '/room') === 0 && C.url().indexOf(movieA) !== -1, C.url());
+      const code = await until(() => C.evaluate(() => { const c = document.getElementById('wp-code'); return c && /^\d{6}$/.test(c.textContent) ? c.textContent : null; }), 20000);
+      await jf('/QuickConnect/Authorize?code=' + code, me.AccessToken, { method: 'POST' });
+      const inRoom = await until(async () => { const x = await state(C); return /WP Test A/.test(x.title) && x.rs >= 3 && /\/room\/[a-z0-9]+/.test(C.url()) ? x : null; }, 30000);
+      ck('8 ... where, after its own sign-in, the movie is loaded in a new room', !!inRoom, inRoom || await state(C));
+    }
+    const series = (await jf('/Items?Recursive=true&IncludeItemTypes=Series&searchTerm=WP%20Show', me.AccessToken)).Items[0].Id;
+    await C.goto(JF + '/web/#/details?id=' + series);
+    const sbtn = await C.waitForSelector('.itemDetailPage:not(.hide) .wp-wt-btn', { timeout: 30000 }).catch(() => null);
+    ck('8 a series page has the button too', !!sbtn);
+    if (sbtn) {
+      await sbtn.click();
+      const ep = await until(async () => { const x = await state(C); return /^WP Show — S1E\d/.test(x.title) && x.rs >= 3 ? x.title : null; }, 30000);
+      ck('8 ... and its room opens an episode of it (Next Up)', !!ep, ep || await state(C));
+    }
   } catch (e) {
     ck('no exception', false, String(e && e.stack || e).slice(0, 400));
   } finally {

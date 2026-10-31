@@ -470,8 +470,27 @@
   function curPos() { return TL ? targetPos(TL, sNow()) : 0; }
   // Start an item for the room: paused at Jellyfin's resume position the first time (a room link
   // with ?item=), from the start when picked from the search; episodes queue the rest of the season.
-  function startItem(id, resume) {
-    jf('/Users/' + A.user + '/Items/' + id).then(function (it) {
+  // A series or a season (Watch together on its page) stands for an episode: the series' Next Up
+  // (else its first episode), the season's first unwatched (else its first).
+  function playableItem(it) {
+    if (it.Type === 'Series') {
+      return jf('/Shows/NextUp?userId=' + A.user + '&seriesId=' + it.Id + '&limit=1').then(function (r) {
+        return (r.Items || [])[0] || jf('/Shows/' + it.Id + '/Episodes?userId=' + A.user + '&limit=1').then(function (e) { return (e.Items || [])[0]; });
+      }).then(function (ep) { if (!ep) throw err('empty', 'this series has no episodes'); return jf('/Users/' + A.user + '/Items/' + ep.Id); });
+    }
+    if (it.Type === 'Season') {
+      return jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + A.user + '&seasonId=' + it.Id + '&fields=').then(function (r) {
+        var eps = r.Items || [], ep = eps.filter(function (e) { return !(e.UserData && e.UserData.Played); })[0] || eps[0];
+        if (!ep) throw err('empty', 'this season has no episodes');
+        return jf('/Users/' + A.user + '/Items/' + ep.Id);
+      });
+    }
+    return Promise.resolve(it);
+  }
+  function startItem(id0, resume) {
+    var id = id0;
+    jf('/Users/' + A.user + '/Items/' + id0).then(playableItem).then(function (it) {
+      id = it.Id;
       var pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
       var q = it.Type === 'Episode' && it.SeriesId
         ? jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + A.user + '&startItemId=' + id + '&limit=30&fields=').then(function (r) {

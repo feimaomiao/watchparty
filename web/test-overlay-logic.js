@@ -875,3 +875,15 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.deepStrictEqual(subOffsetMap(null), {});
 }
 console.log('review 2026-10-10 overlay helpers ok');
+
+// ---- Watch together (details page) ----
+{
+  const h2 = require('./chat-overlay.js');
+  assert.deepStrictEqual([h2.detailsIdFrom('#/details?id=38E9BC40B37A1FC0FD03CB49220692E3&serverId=x'), h2.detailsIdFrom('#/details?serverId=x&id=38e9bc40b37a1fc0fd03cb49220692e3'),
+                          h2.detailsIdFrom('#/home'), h2.detailsIdFrom('#/details?id=short'), h2.detailsIdFrom('')],
+                         ['38e9bc40b37a1fc0fd03cb49220692e3', '38e9bc40b37a1fc0fd03cb49220692e3', null, null, null]);
+  assert.deepStrictEqual([{ Type: 'Movie', MediaType: 'Video' }, { Type: 'Episode', MediaType: 'Video' }, { Type: 'Series' }, { Type: 'Season' },
+                          { Type: 'MusicAlbum' }, { Type: 'TvChannel', MediaType: 'Video' }, { Type: 'Movie', MediaType: 'Video', LocationType: 'Virtual' }, null].map(h2.watchTogetherFor),
+                         [true, true, true, true, false, false, false, false]);
+  console.log('watch together helpers ok');
+}
