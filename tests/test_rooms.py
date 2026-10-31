@@ -261,3 +261,12 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
             assert (await s.post(base + "/rooms", data=huge(), headers=H)).status == 413   # chunked: no length to check
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_the_room_id_alphabets_agree():
+    # room.js makes ids for Watch together (newRoomId), the server for the homepage: one alphabet
+    import os, re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "web", "room.js"), encoding="utf-8").read()
+    js = re.search(r"var ID_CHARS = '([^']+)'", src).group(1)
+    assert js == rooms._ROOM_ID_CHARS
+    assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)       # and every id made of it is one the server takes

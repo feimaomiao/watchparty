@@ -1,0 +1,132 @@
+/* Party room: the room's shows and the Shows panel (what every browser downloads ahead).
+ * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
+ * window.__wpRoomApp (R) it shares. ES5 only. */
+(function () {
+  'use strict';
+  var R = window.__wpRoomApp;
+  var $ = R.$, copyBadge = R.copyBadge, downloadPlan = R.downloadPlan, epLabel = R.epLabel, jf = R.jf,
+    msg = R.msg, pref = R.pref, send = R.send, showInfo = R.showInfo;
+
+  // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
+  var showEps = {}, showsSig = '';  // series id -> {next, n, eps (from next), at}; the list last drawn
+  function roomShows() { return R.SHOWS; }
+  function onShows(list) {
+    R.SHOWS = list || [];
+    var sig = JSON.stringify(R.SHOWS);
+    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
+  }
+  function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
+  // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded (the panel's select is
+  // built first), the same setting read here
+  function aheadN() {
+    var lc = window.__wpLocalCopy;
+    if (lc && lc.ahead) return lc.ahead();
+    var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2;
+  }
+  function myNextUp(series) {
+    return jf('/Shows/NextUp?userId=' + R.A.user + '&seriesId=' + series + '&limit=1').then(function (r) {
+      var up = (r.Items || [])[0];
+      return up ? up.Id : jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&limit=1&fields=').then(function (e) { return ((e.Items || [])[0] || {}).Id || null; });
+    });
+  }
+  function addShow(series, next) {
+    if (showOf(series)) { toggleShows(true); return; }
+    (next ? Promise.resolve(next) : myNextUp(series)).then(function (n) {
+      send({ type: 'shows', op: 'add', series: series, next: n || null });
+      toggleShows(true);
+    }, function () { msg('Couldn\'t look that show up.'); });
+  }
+  function setNext(series, next) { if (next) send({ type: 'shows', op: 'next', series: series, next: next }); }
+  // the room moved on in a listed show: its start is the episode on now (or `by` after it)
+  function advanceShow(series, epId, by) {
+    var sh = showOf(series);
+    if (!sh) return;
+    if (!by) { if (sh.next !== epId) setNext(series, epId); return; }
+    jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&startItemId=' + epId + '&limit=2&fields=').then(function (r) {
+      var e = (r.Items || [])[by];
+      if (e && sh.next !== e.Id) setNext(series, e.Id);
+    }, function () {});
+  }
+  function refreshShows() {
+    if (!R.A) return Promise.resolve();
+    var list = roomShows(), n = Math.max(1, aheadN());
+    var need = list.filter(function (x) { return !showInfo[x.series]; }).map(function (x) { return x.series; });
+    var p1 = need.length ? jf('/Items?userId=' + R.A.user + '&Ids=' + need.join(',')).then(function (r) {
+      (r.Items || []).forEach(function (it) { showInfo[it.Id] = it; });
+    }, function () {}) : Promise.resolve();
+    var p2 = Promise.all(list.map(function (x) {
+      var c = showEps[x.series];
+      if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
+      return jf('/Shows/' + x.series + '/Episodes?userId=' + R.A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=MediaSources').then(function (r) {
+        showEps[x.series] = { next: x.next, n: n, eps: r.Items || [], at: Date.now() };
+      }, function () {});
+    }));
+    return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
+  }
+  function showList(x) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, aheadN()) : []; }
+  function feedCopies() {
+    var lc = window.__wpLocalCopy;
+    if (lc && lc.setRoomList) lc.setRoomList(aheadN() ? downloadPlan(roomShows().map(showList), aheadN()) : []);
+  }
+  function toggleShows(force) {
+    var el = $('wp-shows'), open = force === undefined ? el.hidden : force;
+    el.hidden = !open;
+    if (open) { $('wp-results').hidden = true; refreshShows(); }
+  }
+  function mkIconBtn(icon, title, fn, cls) {
+    var b = mkBtn('', title, fn);
+    b.className = 'wp-icon' + (cls ? ' ' + cls : '');
+    b.setAttribute('aria-label', title);
+    b.innerHTML = '<span class="material-icons">' + icon + '</span>';
+    return b;
+  }
+  function mkBtn(text, title, fn) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.title = title;
+    b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
+    return b;
+  }
+  function renderShows() {
+    var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy;
+    $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
+    if ($('wp-shows').hidden) return;
+    box.innerHTML = '';
+    if (!list.length) {
+      var e = document.createElement('div'); e.id = 'wp-upempty';
+      e.textContent = 'No shows yet: Edit room adds them (or + Show in the search). Every browser here downloads the next episodes of each.';
+      box.appendChild(e);
+      return;
+    }
+    list.forEach(function (x, i) {
+      var info = showInfo[x.series], eps = showList(x), row = document.createElement('div');
+      row.className = 'wp-show';
+      var h = document.createElement('div'); h.className = 'wp-show-h';
+      var name = document.createElement('b'); name.textContent = info ? info.Name : '…'; h.appendChild(name);
+      if (x.next) h.appendChild(mkIconBtn('play_arrow', 'Play the next episode for the room', function () { toggleShows(false); R.startItem(x.next, true); }, 'wp-play'));
+      row.appendChild(h);
+      var n = document.createElement('div'); n.className = 'wp-show-n';
+      var lbl = document.createElement('span');
+      lbl.textContent = x.next ? 'Next: ' + (eps[0] ? epLabel(eps[0]) : '…') : 'All watched';
+      n.appendChild(lbl);
+      row.appendChild(n);
+      if (eps.length && lc && lc.status) {
+        var d = document.createElement('div'); d.className = 'wp-eps';
+        eps.forEach(function (ep) {
+          var st = lc.status(ep.Id), b = document.createElement('span');
+          b.className = 'wp-badge-dl' + (st.state === 'done' ? ' wp-done' : '');
+          b.textContent = 'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st);
+          b.title = epLabel(ep) + ' — ' + (st.state === 'done' ? 'downloaded here' : st.state === 'downloading' ? 'downloading' : st.state === 'partial' ? 'partly downloaded' : 'not downloaded yet');
+          d.appendChild(b);
+        });
+        row.appendChild(d);
+      }
+      box.appendChild(row);
+    });
+  }
+
+  R.addShow = addShow; R.advanceShow = advanceShow; R.aheadN = aheadN; R.feedCopies = feedCopies;
+    R.mkBtn = mkBtn; R.mkIconBtn = mkIconBtn; R.myNextUp = myNextUp; R.onShows = onShows;
+    R.refreshShows = refreshShows; R.renderShows = renderShows; R.roomShows = roomShows;
+    R.toggleShows = toggleShows;
+  R.ready('shows');
+})();
