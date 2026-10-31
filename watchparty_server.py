@@ -734,7 +734,7 @@ def hist_wire(entry):
 
 SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player", "tl-shows")
 
 
 def now_ms():
@@ -1202,6 +1202,8 @@ class Hub:
             changed = tl.mark_ready(now, players, id(ws), rev)
         elif mtype == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
+        elif mtype == "tl-shows":
+            changed = tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user)
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:

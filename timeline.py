@@ -22,6 +22,7 @@ import math, re
 ROOM_PREFIX = "room:"
 START_LEAD_MS = 250
 QUEUE_MAX = 100
+SHOWS_MAX = 30
 POS_MAX = 1e6                 # seconds; no item is eleven days long
 _ITEM_RE = re.compile(r"^[0-9a-f]{32}$")
 PHASES = ("idle", "loading", "starting", "playing", "paused", "waiting")
@@ -63,6 +64,17 @@ def clean_queue(v):
     return [i for i in v if clean_item(i)][:QUEUE_MAX]
 
 
+def clean_shows(v):
+    if not isinstance(v, list):
+        return []
+    out, seen = [], set()
+    for x in v:
+        if isinstance(x, dict) and clean_item(x.get("series")) and x["series"] not in seen:
+            seen.add(x["series"])
+            out.append({"series": x["series"], "next": clean_item(x.get("next")), "by": str(x.get("by") or "")[:64]})
+    return out[:SHOWS_MAX]
+
+
 class Timeline:
     def __init__(self):
         self.item = None
@@ -75,6 +87,7 @@ class Timeline:
         self.audio = None
         self.sub = None
         self.queue = []
+        self.shows = []            # [{series, next, by}]: what every browser downloads ahead (§12)
         self.ready = set()         # player keys ready for this rev (loading/starting)
         self.waiters = set()       # player keys buffering (waiting)
 
@@ -106,14 +119,15 @@ class Timeline:
 
     # ---- what players send ----
     def load(self, now, players, who, item, pos=0, audio=None, sub=None, queue=None, play=True):
-        """tl-load: start an item (anyone in the room). False if the frame is bad."""
+        """tl-load: start an item (anyone in the room). False if the frame is bad. queue None keeps
+        the room's Up next list (less the item now playing); a list replaces it."""
         item, pos = clean_item(item), clean_pos(pos if pos is not None else 0)
         ok_a, audio = clean_track(audio)
         ok_s, sub = clean_track(sub)
         if item is None or pos is None or not (ok_a and ok_s):
             return False
         self.item, self.pos, self.audio, self.sub = item, pos, audio, sub
-        self.queue = [i for i in clean_queue(queue) if i != item]
+        self.queue = [i for i in (self.queue if queue is None else clean_queue(queue)) if i != item]
         self._set("starting" if play else "loading", who, "load")
         self.pos_rev = self.rev
         self._gate(now, players)
@@ -145,6 +159,42 @@ class Timeline:
             self._set("starting" if moving else ("loading" if self.phase == "loading" else "paused"), who, "seek")
             self.pos_rev = self.rev
             self._gate(now, players)
+            return True
+        return False
+
+    def shows_edit(self, op, series=None, next_ep=None, index=None, who=""):
+        """tl-shows: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the next
+        episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
+        added it, then moved on as the room watches, or set by hand). No new rev: nobody's playback
+        changes. add (an id already there: False), remove, move (to index), next (set the episode).
+        False for a bad or no-op edit."""
+        series = clean_item(series)
+        if series is None:
+            return False
+        at = next((k for k, x in enumerate(self.shows) if x["series"] == series), None)
+        if op == "add":
+            if at is not None or len(self.shows) >= SHOWS_MAX:
+                return False
+            self.shows.append({"series": series, "next": clean_item(next_ep), "by": str(who or "")[:64]})
+            return True
+        if at is None:
+            return False
+        if op == "remove":
+            del self.shows[at]
+            return True
+        if op == "move":
+            if not isinstance(index, int) or isinstance(index, bool):
+                return False
+            to = max(0, min(index, len(self.shows) - 1))
+            if to == at:
+                return False
+            self.shows.insert(to, self.shows.pop(at))
+            return True
+        if op == "next":
+            n = clean_item(next_ep)
+            if n is None or self.shows[at]["next"] == n:
+                return False
+            self.shows[at]["next"] = n
             return True
         return False
 
@@ -210,16 +260,21 @@ class Timeline:
         return {"item": self.item, "pos": self.pos, "at": self.at, "phase": self.phase,
                 "paused": self.phase != "playing", "rev": self.rev, "posRev": self.pos_rev,
                 "by": self.by, "byNick": self.by_nick, "why": self.why,
-                "audio": self.audio, "sub": self.sub, "queue": list(self.queue)}
+                "audio": self.audio, "sub": self.sub, "queue": list(self.queue),
+                "shows": [dict(x) for x in self.shows]}
 
     def to_json(self):
-        return None if self.item is None else self.wire()
+        return None if self.item is None and not self.shows else self.wire()
 
     @classmethod
     def from_json(cls, d):
         """A saved timeline (history.json), or a fresh one for anything malformed. Who is ready or
         buffering doesn't survive a restart: a start waits for everyone again."""
         t = cls()
+        if isinstance(d, dict):
+            t.shows = clean_shows(d.get("shows"))        # the room's shows, even before anything played
+        if isinstance(d, dict) and d.get("item") is None and d.get("phase") == "idle":
+            return t
         if not isinstance(d, dict) or clean_item(d.get("item")) is None or d.get("phase") not in PHASES:
             return t
         pos = clean_pos(d.get("pos"))
@@ -235,4 +290,5 @@ class Timeline:
         t.pos_rev = pr if isinstance(pr, int) and not isinstance(pr, bool) else rev
         t.by, t.by_nick, t.why = (str(d.get(k) or "")[:64] for k in ("by", "byNick", "why"))
         t.queue = clean_queue(d.get("queue"))
+        t.shows = clean_shows(d.get("shows"))
         return t

@@ -25,6 +25,33 @@ button:hover { border-color: var(--accent); }
 #wp-results button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 10px; }
 #wp-results button:hover { background: #24242b; }
 #wp-results small { color: var(--dim); }
+#wp-results .wp-res { display: flex; align-items: center; }
+#wp-results .wp-res > button:first-child { flex: 1; }
+#wp-results .wp-res .wp-add { flex: none; width: auto; padding: 8px 10px; color: var(--accent); white-space: nowrap; }
+#wp-upwrap { position: relative; }
+#wp-shows { position: absolute; right: 0; top: 110%; z-index: 21; width: 400px; max-height: 70vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 0 0; }
+#wp-shows[hidden], #wp-results[hidden] { display: none; }
+.wp-up { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.wp-up:hover { background: #24242b; }
+.wp-up .wp-up-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-up button { padding: 2px 7px; }
+.wp-badge-dl { font-size: 12px; color: var(--dim); min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.wp-badge-dl.wp-done { color: #5fd38d; }
+#wp-upempty { padding: 10px; color: var(--dim); }
+.wp-show { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.wp-show-h { display: flex; align-items: center; gap: 6px; }
+.wp-show-h b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-show-n { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--dim); font-size: 13px; }
+.wp-show-n span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-show button { padding: 2px 7px; }
+.wp-eps { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+#wp-upfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--dim); font-size: 13px; }
+#wp-upfoot2 { padding: 0 10px 8px; color: var(--dim); font-size: 13px; }
+#wp-upfoot2 input { vertical-align: middle; }
+#wp-dl { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wp-dl[hidden] { display: none; }
+#wp-copytag { color: #5fd38d; font-size: 12px; margin-left: 8px; font-weight: 400; }
 #wp-stage { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
 #wp-video, #wp-video video { position: absolute; inset: 0; width: 100%; height: 100%; }
 #wp-video video { object-fit: contain; background: #000; }
