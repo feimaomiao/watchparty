@@ -236,6 +236,26 @@
           ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));
           settings(true);
           ck('9 no call: settings open, call quality hidden', vis($('.wp-setpanel')) && !vis($('[data-wp="callqpanel"]')));
+          // settings drag from a heading (not from a control), reopen where left, until the dock moves
+          var sp = $('.wp-setpanel'), hd = $('.wp-set-sec', sp), s0 = R(sp), hr = R(hd), sdy = s0.top > innerHeight / 2 ? -40 : 40;
+          drag(sp, [hr.left + 5, hr.top + 3], [hr.left - 115, hr.top + 3 + sdy], hd);
+          var s1 = R(sp);
+          var wantTop = Math.min(innerHeight - s0.height - 8, Math.max(8, s0.top + sdy));     // (a tall panel can't move down)
+          ck('9 settings drag by a heading', Math.abs(s1.left - (s0.left - 120)) <= 2 && Math.abs(s1.top - wantTop) <= 2 && !!pref('wp_set_pos'),
+             JSON.stringify([s0.left, s0.top, s1.left, s1.top]));
+          var seg = $('[data-wp="setdockhide"] button', sp), sg = R(seg);
+          drag(sp, [sg.left + 5, sg.top + 5], [sg.left + 85, sg.top + 5], seg);
+          ck('9 a control doesn\'t drag the settings', Math.abs(R(sp).left - s1.left) <= 1);
+          settings(false); settings(true);
+          var s2 = R(sp);
+          ck('9 settings reopen where they were left', Math.abs(s2.left - s1.left) <= 2 && Math.abs(s2.top - s1.top) <= 2, JSON.stringify([s1.left, s1.top, s2.left, s2.top]));
+          settings(false);
+          var gr9 = R(grip);
+          drag(dock, [gr9.left + 3, gr9.top + 5], [gr9.left + 3, gr9.top + 25], grip);
+          settings(true);
+          var s3 = R(sp), d3 = R(dock), gapX = Math.max(d3.left - s3.right, s3.left - d3.right), gapY = Math.max(d3.top - s3.bottom, s3.top - d3.bottom);
+          ck('9 moving the dock brings the settings back beside it', !pref('wp_set_pos') && Math.max(gapX, gapY) >= 0 && Math.max(gapX, gapY) <= 12,
+             JSON.stringify([s3.left, s3.top, d3.left, d3.top, gapX, gapY]));
           settings(false);
           // the next call brings the video back where it was set
           mode('video', 'float');

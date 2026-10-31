@@ -611,6 +611,10 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
   font-family: var(--wp-sans); font-size: 12px; line-height: 1.45;
 }
 .wp-setpanel .wp-call-q { padding: 0; }
+/* dragged from anywhere but its controls (chat-overlay.js NO_DRAG); :where keeps their own cursors */
+.wp-setpanel { cursor: grab; touch-action: pan-y; }
+.wp-setpanel.wp-box--drag { cursor: grabbing; }
+:where(.wp-setpanel) :where(button, select, input, label, a, textarea) { cursor: auto; }
 .wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); margin-top: 2px; }
 .wp-set-note { font-size: 11px; color: var(--wp-faint); }
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }

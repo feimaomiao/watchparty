@@ -2569,6 +2569,7 @@
         var changed = side !== sidePref();
         if (changed) prefSet('wp_side', side);
         savePos('wp_dock_pos', d);
+        prefSet('wp_set_pos', '');                   // settings: beside the dock again
         if (changed) O.relayout();
         placeDock(); placeSettings();
       });
@@ -2734,6 +2735,15 @@
       '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>';
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleSettings(false); });
+    // dragged from anywhere but its controls and its scrollbar; it stays where it's left (wp_set_pos)
+    // until the dock is moved, which brings it back beside the dock
+    s.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG)) || (e.target === s && e.offsetX >= s.clientWidth)) return;
+      dragBox(e, s, { view: wholeView }, function (q) {      // (the whole window, as placeSettings)
+        var fr = floatFrac(q.left, q.top, q.width, q.height, window.innerWidth, window.innerHeight, 0);
+        prefSet('wp_set_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
+      });
+    });
     document.body.appendChild(s);
     state.setPanel = s;
     // a click anywhere else closes it (the dock's ⚙ toggles it itself); registered once
@@ -2746,11 +2756,18 @@
     state.setOutside = true;
     return s;
   }
-  // Next to the dock, never over it (its ⚙ must stay clickable to close): above or below it
-  // when there's room, else beside it (on the side facing the middle), clamped to the window.
+  // Where the viewer dragged it, else next to the dock, never over it (its ⚙ must stay clickable
+  // to close): above or below it when there's room, else beside it (on the side facing the
+  // middle), clamped to the window.
   function placeSettings() {
     var s = state.setPanel, d = state.dock;
-    if (!s || !d || s.style.display === 'none') return;
+    if (!s || !d || s.style.display === 'none' || s.classList.contains('wp-box--drag')) return;
+    var pos = savedPos('wp_set_pos');
+    if (pos) {
+      var at = floatPlace(pos[0], pos[1], s.offsetWidth, s.offsetHeight, window.innerWidth, window.innerHeight, 0);
+      s.style.left = at.left + 'px'; s.style.top = at.top + 'px';
+      return;
+    }
     var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, G = 8, vw = window.innerWidth, vh = window.innerHeight;
     var w = s.offsetWidth, h = s.offsetHeight, left, top;
     var above = r.top - G - M >= h, below = vh - r.bottom - G - M >= h;
