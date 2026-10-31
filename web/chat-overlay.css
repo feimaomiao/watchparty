@@ -923,3 +923,12 @@ body.wp-pure .wp-stage { display: block; }
 }
 .wp-subfine-b:hover { background: rgba(255, 255, 255, .22); }
 .wp-subfine-b:focus-visible, .wp-subfine-r:focus-visible { outline: 2px solid #00a4dc; outline-offset: 2px; }
+
+/* ---- Watch together (jellyfin-web's details page; renderWatchTogether) ----
+   an outlined pill like the Party copy button: icon + label, icon only where the row is full */
+.wp-wt-btn.detailButton { width: auto; border-radius: 2em; border: 1px solid rgba(255,255,255,.3); padding: .3em .95em .3em .6em; }
+.wp-wt-btn.detailButton:hover { border-color: rgba(255,255,255,.6); }
+.wp-wt-btn .detailButton-content { display: flex; flex-direction: row; align-items: center; gap: .4em; height: auto; }
+.wp-wt-btn .wp-wt-lbl { font-size: .85em; font-weight: 500; white-space: nowrap; }
+.wp-wt-btn.detailButton.wp-wt-compact { border-color: transparent; }
+.wp-wt-btn.wp-wt-compact .wp-wt-lbl { display: none; }

@@ -458,3 +458,47 @@ def test_the_admin_page_sends_json_on_refresh():
     page = __import__("watchparty_server").render_admin(default_cfg(), __import__("emotes").EmoteCache())
     i = page.index("/refresh-emotes'")
     assert "application/json" in page[i:i + 200]
+
+
+# ---- party room grace (roomGraceMin) ----
+
+def test_admin_room_grace_set_and_kept_by_an_older_form():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
+            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
+            assert 'id="roomGraceMin"' in page and 'value="240"' in page.split('id="roomGraceMin"')[1].split(">", 1)[0]
+            assert "roomGraceMin:" in page                                # the Save handler submits it
+            assert (await post({"roomGraceMin": 720}))[0] == 200
+            assert app["config"]["roomGraceMin"] == 720 and json.load(open(p))["roomGraceMin"] == 720
+            assert (await post({"instanceName": "Friday"}))[0] == 200     # a form from before the field
+            assert app["config"]["roomGraceMin"] == 720
+            assert (await post({"roomGraceMin": 1}))[0] == 400
+            await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_admin_jellyfin_public_url_set_and_kept_by_an_older_form():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
+            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
+            assert 'id="jellyfinPublicUrl"' in page and "jellyfinPublicUrl:" in page
+            assert (await post({"jellyfinPublicUrl": "https://jf.example.ts.net/"}))[0] == 200
+            assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
+            assert json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])["jellyfinPublicUrl"] == "https://jf.example.ts.net"
+            assert (await post({"instanceName": "Friday"}))[0] == 200     # a form from before the field
+            assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
+            assert (await post({"jellyfinPublicUrl": "not a url"}))[0] == 400
+            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
+            assert 'value="https://jf.example.ts.net"' in page
+            await runner.cleanup()
+    asyncio.run(scenario())

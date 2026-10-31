@@ -245,6 +245,34 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 - Browser only; the native Jellyfin apps run no injected script. Switching SyncPlay group ends
   your call.
 
+## Party rooms (in progress)
+
+A watch page of watchparty's own, at `https://your-server/room/<id>`: its own player and its own
+sync, with Jellyfin only as the library and the sign-in. No SyncPlay and no jellyfin-web player.
+Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`.
+
+- **Setup:** in `/admin`, set **Jellyfin address for party rooms** to Jellyfin as viewers' browsers
+  reach it (e.g. `https://jellyfin.example.ts.net`). Jellyfin must allow cross-origin requests (it
+  sends `Access-Control-Allow-Origin: *` by default) and have **Quick Connect** on.
+- **Signing in:** once per browser, with Quick Connect: the room shows a code, you enter it in
+  Jellyfin (your profile → Quick Connect). The room gets its own device in Jellyfin (Dashboard →
+  Devices), and **Sign out** ends it.
+- **Starting:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin (next to
+  Play; a series opens its Next Up episode) opens a new room for it. Or open `/room` (a new room gets an
+  id; **Copy link** shares it), or `/room?item=<id>`, and search for something to play. Everyone in the room controls play, pause and seek.
+  A start waits until every player is ready, and everyone starts from the same instant. If someone
+  buffers, the room waits for them. Episodes move on to the next one by themselves.
+- **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
+  (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +) is the room's,
+  for everyone. Sound, subtitle track and quality are each viewer's own (remembered per show).
+- An empty room keeps its place and chat for **Party room kept after everyone leaves** (`/admin`,
+  default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
+  Continue Watching and Played stay right.
+- **Chat, calls and stickers** are the overlay's own, in the room (it loads there in "room mode"). The
+  chat also gets a line for each thing someone does ("⏸ Bob paused at 12:34", "🎬 Next up: …").
+  Pure call's pause goes through the room, so it pauses everyone.
+- Not yet: party copies and adaptive quality in the room (stage 2 of the design).
+
 ## Party copies (download ahead, play your own copy)
 
 On by default (untick **Party copies** in `/admin` to turn it off). Every movie and episode page gets a
@@ -550,6 +578,7 @@ watchparty/
   config.py                     # config load/save helpers
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
   profiles.py                   # per-user nickname/color store, persisted beside config.json
+  timeline.py                   # party room timeline: server-owned play/pause/seek, start gate, buffering waits
   requirements.txt
   requirements-dev.txt          # + pytest, websockets
   pytest.ini
@@ -559,6 +588,12 @@ watchparty/
   LICENSE
   web/
     chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
+    room.html, room.js, room.css # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
+    test-room-logic.js          # Node unit tests for room.js helpers (clock, drift, VTT, profile; copies agree)
+    hls.min.js                  # vendored hls.js 1.6.13 (hls-NOTICE.txt)
+    subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
+    libpgs.js, libpgs.worker.js # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
+    material-icons.woff2        # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)
     chat-overlay.css            # panel + button styles
     stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)

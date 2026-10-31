@@ -1,0 +1,332 @@
+// End-to-end: the party room (spec docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md).
+// REAL watchparty (watchparty_server.py on :8798, its own origin, like svc:example) serving
+// web/room.html, and the REAL throwaway Jellyfin 10.11 (throwaway_jellyfin.sh) on :18096 — another
+// origin, so every Jellyfin call, stream, segment and subtitle crosses origins like production.
+// Two headless Chromes (separate profiles): wp-alice (A) and wp-bob (B), each signing in with Quick
+// Connect (the code approved through Jellyfin's API as that user, what jellyfin-web's Quick Connect
+// page does). Then:
+//   1. A opens a new room with ?item= (a direct-play mp4): both load it paused, together
+//   2. A presses play: both start from the shared instant; after 20 s the two players agree
+//   3. B pauses (keyboard): A shows "Bob paused at …"; B seeks +10 s: both move
+//   4. a transcoded item (mkv with AC3 + embedded subrip -> HLS + VTT): plays in step, its text
+//      subtitles show and follow the room's offset; 4b. ASS with an attached font, drawn by libass
+//   5. B reloads: back in the room at the room's position, playing
+//   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
+//      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
+//      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
+//      pause, all inside the room (chat-overlay.js in room mode)
+//   7. Jellyfin saw both devices; Stopped when B closes its tab
+//   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
+// Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
+//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
+//   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
+// HEADED=1 shows the browsers.
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const JF = 'http://127.0.0.1:18096', WP = 'http://127.0.0.1:8798';
+const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';       // the throwaway's own test accounts
+const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const t0 = Date.now();
+const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
+const fails = [];
+const ck = (n, c, info) => { log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
+async function until(fn, ms, step) {
+  const end = Date.now() + ms;
+  for (;;) { let v; try { v = await fn(); } catch (e) { v = null; } if (v) return v; if (Date.now() > end) return v; await sleep(step || 250); }
+}
+
+async function jf(pathq, token, opt) {
+  const r = await fetch(JF + pathq, Object.assign({ headers: { Authorization: AUTH + (token ? ', Token="' + token + '"' : ''), 'Content-Type': 'application/json' } }, opt || {}));
+  if (!r.ok) throw new Error(pathq + ' ' + r.status);
+  return r.status === 204 ? null : r.json();
+}
+const login = (u) => jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: u, Pw: PW }) }).then((r) => r.AccessToken);
+async function itemId(token, term, type) {
+  const r = await jf('/Items?Recursive=true&IncludeItemTypes=' + type + '&searchTerm=' + encodeURIComponent(term), token);
+  return r.Items[0] && r.Items[0].Id;
+}
+
+// the page's player, as the room page sees it
+const state = (p) => p.evaluate(() => {
+  const v = document.querySelector('#wp-video video');
+  return { t: v ? v.currentTime : null, paused: v ? v.paused : null, rs: v ? v.readyState : null, now: Date.now(),
+           status: document.getElementById('wp-status').textContent, title: document.getElementById('wp-title').textContent,
+           subs: document.getElementById('wp-textsubs').textContent, msg: document.getElementById('wp-msg').textContent,
+           src: v ? (v.currentSrc || '').slice(0, 5) : '' };
+});
+// the two players' positions at one instant (same machine, same clock)
+async function gap(a, b) {
+  const [x, y] = await Promise.all([state(a), state(b)]);
+  const at = Math.max(x.now, y.now), pa = x.t + (x.paused ? 0 : (at - x.now) / 1000), pb = y.t + (y.paused ? 0 : (at - y.now) / 1000);
+  return { gap: +(pa - pb).toFixed(3), a: +pa.toFixed(2), b: +pb.toFixed(2), paused: [x.paused, y.paused] };
+}
+
+async function signIn(page, token, url) {
+  await page.goto(url);
+  const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
+  if (!code) throw new Error('no Quick Connect code');
+  await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
+  await page.waitForFunction(() => document.getElementById('wp-signin').hidden, null, { timeout: 15000 });
+}
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-room-'));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
+  const srv = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, {
+    WATCHPARTY_PORT: '8798', WATCHPARTY_CONFIG: path.join(dir, 'config.json'), WATCHPARTY_JELLYFIN_URL: JF,
+    WATCHPARTY_NET_SAMPLER: 'off', WATCHPARTY_FFMPEG: 'none', WATCHPARTY_EMOTE_POLL_SEC: '999999' }) });
+  const srvLog = [];
+  srv.stderr.on('data', (d) => srvLog.push(String(d)));
+  const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED,
+    args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'] });
+  try {
+    await until(() => fetch(WP + '/healthz').then((r) => r.ok), 15000);
+    const ta = await login('wp-alice'), tb = await login('wp-bob');
+    const movieA = await itemId(ta, 'WP Test A', 'Movie'), movieC = await itemId(ta, 'WP Test C', 'Movie');
+    const eps = (await jf('/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=IndexNumber&searchTerm=WP%20Show', ta)).Items.map((e) => e.Id);
+    ck('fixtures', movieA && movieC && eps.length >= 2, { movieA, movieC, eps: eps.length });
+    const ctxA = await browser.newContext({ viewport: { width: 1200, height: 760 } }), ctxB = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+    const A = await ctxA.newPage(), B = await ctxB.newPage();
+    for (const [n, p] of [['A', A], ['B', B]]) {
+      p.on('pageerror', (e) => log('pageerror ' + n, String(e).slice(0, 200)));
+      p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) log('console ' + n, m.text().slice(0, 200)); });
+    }
+
+    // 1. A opens a new room for the movie; B follows the link
+    await signIn(A, ta, WP + '/room?item=' + movieA);
+    const room = await until(() => A.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 5000);
+    ck('1 a new room got an id in the URL', !!room, room);
+    await signIn(B, tb, WP + '/room/' + room);
+    const loaded = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return x.rs >= 3 && y.rs >= 3 && /Paused/.test(x.status) && /Paused/.test(y.status) ? [x, y] : null; }, 30000);
+    ck('1 both loaded it, paused, as direct play', loaded && loaded[0].paused && loaded[1].paused && loaded[0].src === 'http:', loaded);
+    ck('1 the title shows', loaded && /WP Test A/.test(loaded[1].title));
+
+    // 2. A presses play
+    await A.click('#wp-pp');
+    const both = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] ? g : null; }, 15000);
+    ck('2 both playing after A pressed play', !!both, both);
+    await sleep(20000);
+    const g2 = await gap(A, B);
+    ck('2 in step after 20 s (< 100 ms apart)', Math.abs(g2.gap) < 0.1 && g2.a > 15, g2);
+
+    // 3. B pauses with the keyboard, then seeks +10 s
+    await B.focus('body'); await B.keyboard.press(' ');
+    const p3 = await until(async () => { const x = await state(A); return x.paused && /^wp-bob paused at/.test(x.status) ? x : null; }, 5000);
+    ck('3 B paused for both; A reads "wp-bob paused at …" (no nickname set: the account name)', !!p3, p3 || await state(A));
+    const before = (await state(A)).t;
+    await B.keyboard.press('ArrowRight');
+    const s3 = await until(async () => { const g = await gap(A, B); return Math.abs(g.a - (before + 10)) < 0.6 && Math.abs(g.gap) < 0.3 ? g : null; }, 8000);
+    ck('3 B moved it 10 s on for both', !!s3, s3 || await gap(A, B));
+    const st3 = await state(A);
+    ck('3 A reads "wp-bob moved to …"', /^wp-bob moved to/.test(st3.status), st3.status);
+
+    // 4. a transcoded item with text subtitles, picked from the search
+    await A.fill('#wp-search', 'WP Test C');
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    const l4 = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /WP Test C/.test(x.title) && /WP Test C/.test(y.title) && x.rs >= 3 && y.rs >= 3 && /Paused/.test(y.status) ? [x, y] : null; }, 40000);
+    ck('4 the new item loaded for both (HLS)', l4 && l4[0].src === 'blob:' && l4[1].src === 'blob:', l4 && l4.map((x) => x.src));
+    const subIdx = await A.evaluate(() => { const o = [...document.querySelectorAll('#wp-sub option')].find((x) => x.value !== '-1'); return o && o.value; });
+    for (const p of [A, B]) await p.selectOption('#wp-sub', subIdx);
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 20000);
+    await sleep(12000);
+    const g4 = await gap(A, B);
+    ck('4 HLS in step after 12 s (< 150 ms apart)', Math.abs(g4.gap) < 0.15 && g4.a > 8, g4);
+    const sub4 = await until(async () => { const x = await state(B); return /^line \d+ at \d:\d\d$/.test(x.subs) ? x : null; }, 12000, 200);
+    ck('4 B shows the text subtitle', !!sub4, sub4 && { t: sub4.t, subs: sub4.subs });
+    if (sub4) {    // the cue says when it starts: "line N at m:ss" from N*10-9 s .. N*10-2 s
+      const m = /at (\d):(\d\d)/.exec(sub4.subs), cueAt = (+m[1]) * 60 + (+m[2]) + 1;
+      ck('4 ... at the right time', sub4.t >= cueAt - 0.3 && sub4.t <= cueAt + 7.3, { t: sub4.t, cueAt });
+    }
+    // +3 s offset for everyone (B's buttons): A's subtitle moves early by 3 s
+    for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="0.5"]');
+    const off = await until(() => A.evaluate(() => document.getElementById('wp-offv').textContent === '+3.0 s'), 5000);
+    ck('4 the offset reached A', !!off);
+    // the first moment a NEW line shows on A: with +3 s it comes 3 s before its own time
+    const was = (await state(A)).subs;
+    const shifted = await until(async () => {
+      const x = await state(A); const m = /at (\d):(\d\d)/.exec(x.subs); if (!m || x.subs === was) return null;
+      const cueAt = (+m[1]) * 60 + (+m[2]) + 1; return { t: +x.t.toFixed(2), cueAt, early: +(cueAt - x.t).toFixed(2), subs: x.subs };
+    }, 15000, 100);
+    ck('4 ... and A shows a new line 3 s early (video + offset)', shifted && Math.abs(shifted.early - 3) <= 0.5, shifted);
+
+    // 4b. ASS with an attached font (libass), A only: subtitle picks are each viewer's own
+    for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="-0.5"]');   // back to 0 for D's check
+    await A.fill('#wp-search', 'WP Test D');
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    await until(async () => { const x = await state(A); return /WP Test D/.test(x.title) && x.rs >= 3; }, 30000);
+    const assIdx = await A.evaluate(() => { const o = [...document.querySelectorAll('#wp-sub option')].find((x) => /ass|eng/i.test(x.textContent) && x.value !== '-1'); return o && o.value; });
+    await A.selectOption('#wp-sub', assIdx);
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 20.5 / 60)); s.dispatchEvent(new Event('change')); });
+    // opaque pixels on libass's canvas = something drawn; A's room is paused at 20.5 s
+    const inked = () => A.evaluate(() => {
+      const c = document.querySelector('canvas.libassjs-canvas'); if (!c || !c.width) return -1;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++;
+      return n;
+    });
+    const ink = await until(async () => { const n = await inked(); return n > 200 ? n : null; }, 15000, 300);
+    ck('4b the room draws ASS subtitles (libass canvas has ink)', !!ink,
+       { ink: ink || await inked(), player: await A.evaluate(() => window.__wpRoom._debug.player()) });
+    await A.selectOption('#wp-sub', '-1');
+    ck('4b ... and stops when turned off', !!await until(async () => (await inked()) <= 0, 5000));
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 20000);
+
+    // 5. B reloads
+    await B.reload();
+    const back = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null; }, 30000);
+    ck('5 B is back in the room, playing in step', !!back, back || await gap(A, B));
+
+    // 6. an episode near its end moves on by itself
+    await A.fill('#wp-search', 'WP Show');
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    const first = await A.evaluate(() => { const b = [...document.querySelectorAll('#wp-results button')].find((x) => /E1 /.test(x.textContent)); if (b) b.click(); return !!b; });
+    ck('6 picked episode 1', first);
+    await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /E1 /.test(x.title) && /E1 /.test(y.title) && x.rs >= 3 && y.rs >= 3; }, 40000);
+    await A.click('#wp-pp');
+    ck('6 playing', !!await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 20000));
+    // seek to 6 s before the end (episodes are 120 s)
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 114 / 120)); s.dispatchEvent(new Event('change')); });
+    const next = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /E2 /.test(x.title) && /E2 /.test(y.title) ? [x.title, y.title] : null; }, 40000, 500);
+    ck('6 the room moved on to episode 2 for both', !!next, next || await Promise.all([A, B].map((p) => p.evaluate(() => {
+      const d = window.__wpRoom._debug, tl = d.tl(); return { phase: tl && tl.phase, why: tl && tl.why, queue: tl && tl.queue.length, p: d.player(), sent: d.sent() };
+    }))));
+    const p6 = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] ? g : null; }, 30000);
+    ck('6 ... and it plays', !!p6, p6);
+
+    // 6b. the slider dragged to the very end of an HLS episode while paused, then ▶: no hang at the
+    // start gate (the seek stops a second short of the end; the tail needs less buffered), and it ends
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return g.paused[0] && g.paused[1]; }, 8000);
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
+    await sleep(1500);
+    await A.click('#wp-pp');
+    const e3 = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /E3 /.test(x.title) && /E3 /.test(y.title) ? [x.title, y.title] : null; }, 30000, 500);
+    ck('6b ▶ from the very end of an HLS episode plays it out and moves on', !!e3, e3 || await A.evaluate(() => window.__wpRoom._debug.tl()));
+
+    // 6c. ▶ on a finished movie starts it over for both
+    await A.fill('#wp-search', 'WP Test D');
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /WP Test D/.test(x.title) && /WP Test D/.test(y.title) && x.rs >= 3 && y.rs >= 3; }, 30000);
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
+    await sleep(1000);
+    await A.click('#wp-pp');
+    const fin = await until(async () => { const x = await state(B); return x.status === 'Finished.' ? x : null; }, 20000, 300);
+    ck('6c the movie finished for both ("Finished.")', !!fin, fin || await state(B));
+    await B.click('#wp-pp');
+    const again = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && g.a < 10 ? g : null; }, 20000);
+    ck('6c ▶ after "Finished." starts it over for both', !!again, again || await gap(A, B));
+
+    // 6d. B's player gives up: A can still start; Retry brings B back in step
+    await B.evaluate(() => window.__wpRoom._debug.fail('Test failure.'));
+    if (!(await state(A)).paused) { await A.click('#wp-pp'); await until(async () => (await state(A)).paused, 8000); }
+    await A.click('#wp-pp');
+    const solo = await until(async () => { const x = await state(A); return !x.paused ? x : null; }, 10000);
+    ck('6d with B failed, A still starts (B doesn\'t hold the gate)', !!solo, solo || await A.evaluate(() => window.__wpRoom._debug.tl()));
+    await B.click('#wp-msg button');
+    const rejoined = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null; }, 30000);
+    ck('6d Retry: B plays in step again', !!rejoined, rejoined || await gap(A, B));
+
+    // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what lines, a call,
+    // and pure call's pause going through the room's timeline
+    const chatText = (p) => p.evaluate(() => { const b = document.querySelector('.wp-panel [data-wp="msgs"]'); return b ? b.innerText : ''; });
+    ck('6e the overlay is in the room (chat panel built, room mode)', await until(() => A.evaluate(() => !!document.querySelector('.wp-panel') && !!window.__wpChat), 10000));
+    await A.evaluate(() => {
+      const ta = document.querySelector('.wp-panel [data-wp="input"]'); ta.value = 'hello from the room';
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    const got = await until(async () => /hello from the room/.test(await chatText(B)), 8000);
+    ck('6e a chat message reaches B', !!got, (await chatText(B)).slice(-200));
+    if (!(await state(A)).paused) await A.click('#wp-pp');
+    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await chatText(B)), 8000);
+    ck('6e B\'s chat says "⏸ wp-alice paused at …"', !!line, (await chatText(B)).slice(-300));
+    ck('6e A\'s own chat says "⏸ You paused at …"', /⏸ You paused at \d/.test(await chatText(A)), (await chatText(A)).slice(-300));
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 15000);
+    await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.join({ cam: false }))));
+    const call = await until(async () => {
+      const s = await Promise.all([A, B].map((p) => p.evaluate(() => { const x = window.__wpCall.snapshot(); return Object.values(x.peers).map((y) => y.state); })));
+      return s[0].includes('connected') && s[1].includes('connected') ? s : null;
+    }, 25000, 500);
+    ck('6e A and B are in a call in the room (peers connected)', !!call, call);
+    await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(true));
+    const purePause = await until(async () => { const g = await gap(A, B); const x = await state(B); return g.paused[0] && g.paused[1] && /wp-alice paused/.test(x.status) ? x.status : null; }, 8000);
+    ck('6e pure call paused the movie for both, through the room', !!purePause, purePause || await state(B));
+    await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(false));
+    await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
+    await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
+    log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
+
+    // 7. Jellyfin's view (this run's devices only: an earlier run's sessions linger in the throwaway)
+    const devs = await Promise.all([A, B].map((p) => p.evaluate(() => localStorage.getItem('wp_room_device'))));
+    const sessions = (await jf('/Sessions', ta)).filter((s) => s.Client === 'watchparty-room' && devs.includes(s.DeviceId));
+    ck('7 Jellyfin sees both room devices playing', sessions.filter((s) => s.NowPlayingItem).length === 2,
+       sessions.map((s) => ({ user: s.UserName, playing: s.NowPlayingItem && s.NowPlayingItem.Name, method: s.PlayState && s.PlayState.PlayMethod })));
+    await B.close();
+    const stopped = await until(async () => {
+      const s = (await jf('/Sessions', ta)).filter((x) => x.DeviceId === devs[1]);
+      return s.every((x) => !x.NowPlayingItem) ? s.length : null;
+    }, 10000, 500);
+    ck('7 B closing its tab reported Stopped', stopped !== null);
+
+    // 8. Watch together from the REAL jellyfin-web (the overlay injected as production's JavaScript
+    // Injector does): a movie's details page -> its room; a series' page -> a room on an episode
+    // (a fresh sign-in from the same approver device revokes the earlier token: use this one from here)
+    const me = await jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: 'wp-alice', Pw: PW }) });
+    const ctxC = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+    await ctxC.addInitScript(({ origin, token, userId, serverId, wp }) => {
+      if (location.origin !== origin) return;          // jellyfin-web's origin only (not the room's)
+      try {
+        localStorage.setItem('_deviceId2', 'wp-e2e-room-web');
+        localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{ ManualAddress: origin, LocalAddress: origin, Id: serverId,
+          Name: 'wp-sptest', AccessToken: token, UserId: userId, DateLastAccessed: Date.now(), LastConnectionMode: 2 }] }));
+      } catch (e) {}
+      window.__WATCHPARTY_BASE = wp;
+      const add = () => { const s = document.createElement('script'); s.src = wp + '/chat-overlay.js'; document.head.appendChild(s); };
+      if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+    }, { origin: JF, token: me.AccessToken, userId: me.User.Id, serverId: me.ServerId, wp: WP });
+    const C = await ctxC.newPage();
+    C.on('pageerror', (e) => log('pageerror C', String(e).slice(0, 200)));
+    await C.goto(JF + '/web/#/details?id=' + movieA);
+    const btn = await C.waitForSelector('.itemDetailPage:not(.hide) .wp-wt-btn', { timeout: 30000 }).catch(() => null);
+    ck('8 the movie\'s details page has a Watch together button', !!btn);
+    if (btn) {
+      ck('8 ... next to Play', await C.evaluate(() => { const b = document.querySelector('.wp-wt-btn'); return !!(b.previousElementSibling && b.previousElementSibling.matches('.btnPlay')); }));
+      await btn.click();
+      await C.waitForURL(/\/room\?item=/, { timeout: 10000 });
+      ck('8 it opens watchparty\'s room page for the item', C.url().indexOf(WP + '/room') === 0 && C.url().indexOf(movieA) !== -1, C.url());
+      const code = await until(() => C.evaluate(() => { const c = document.getElementById('wp-code'); return c && /^\d{6}$/.test(c.textContent) ? c.textContent : null; }), 20000);
+      await jf('/QuickConnect/Authorize?code=' + code, me.AccessToken, { method: 'POST' });
+      const inRoom = await until(async () => { const x = await state(C); return /WP Test A/.test(x.title) && x.rs >= 3 && /\/room\/[a-z0-9]+/.test(C.url()) ? x : null; }, 30000);
+      ck('8 ... where, after its own sign-in, the movie is loaded in a new room', !!inRoom, inRoom || await state(C));
+    }
+    const series = (await jf('/Items?Recursive=true&IncludeItemTypes=Series&searchTerm=WP%20Show', me.AccessToken)).Items[0].Id;
+    await C.goto(JF + '/web/#/details?id=' + series);
+    const sbtn = await C.waitForSelector('.itemDetailPage:not(.hide) .wp-wt-btn', { timeout: 30000 }).catch(() => null);
+    ck('8 a series page has the button too', !!sbtn);
+    if (sbtn) {
+      await sbtn.click();
+      const ep = await until(async () => { const x = await state(C); return /^WP Show — S1E\d/.test(x.title) && x.rs >= 3 ? x.title : null; }, 30000);
+      ck('8 ... and its room opens an episode of it (Next Up)', !!ep, ep || await state(C));
+    }
+  } catch (e) {
+    ck('no exception', false, String(e && e.stack || e).slice(0, 400));
+  } finally {
+    await browser.close();
+    srv.kill();
+    if (fails.length) console.log(srvLog.join('').split('\n').filter((l) => /error|Traceback/i.test(l)).slice(-15).join('\n'));
+    console.log(fails.length ? 'FAILED: ' + fails.join('; ') : 'ALL ROOM E2E CHECKS PASSED');
+    process.exit(fails.length ? 1 : 0);
+  }
+})();

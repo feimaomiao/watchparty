@@ -56,6 +56,28 @@ if [ ! -s "$f" ]; then
     -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
     -metadata:s:s:0 language=eng -disposition:a:0 default "/media/WP Test C (2003).mkv" </dev/null
 fi
+# tests/e2e_room/room.js: styled subtitles the room draws itself (libass): mp4-compatible streams in
+# mkv (direct play in Chrome), an ASS track with a dialogue line and a positioned sign each second,
+# and the font it names attached to the file (as anime releases do)
+f="$DIR/media/WP Test D (2006).mkv"
+if [ ! -s "$f" ]; then
+  mkdir -p "$DIR/gen"
+  {
+    printf '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\n'
+    printf 'Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BorderStyle, Outline, Alignment, MarginV\n'
+    printf 'Style: Main,DejaVu Sans Mono,28,&H0000FFFF,&H00000000,1,2,2,20\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n'
+    for i in $(seq 0 59); do
+      printf 'Dialogue: 0,0:00:%02d.00,0:00:%02d.99,Main,ass line %d\n' $i $i $i
+      printf 'Dialogue: 0,0:00:%02d.00,0:00:%02d.99,Main,{\\pos(160,60)\\frz10}SIGN %d\n' $i $i $i
+    done
+  } > "$DIR/gen/d.ass"
+  docker run --rm --platform "$PLATFORM" -v "$DIR/media:/media" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
+    -nostdin -hide_banner -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=25" \
+    -f lavfi -i "sine=frequency=770:sample_rate=48000" -i /gen/d.ass -t 60 -map 0:v -map 1:a -map 2:s \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -c:s ass -metadata:s:s:0 language=eng \
+    -attach /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf -metadata:s:t:0 mimetype=application/x-truetype-font \
+    "/media/WP Test D (2006).mkv" </dev/null
+fi
 # localcopy.js scenarios 8-9 (episodes downloading ahead by themselves): a show of five 2-minute
 # episodes in C's exact shape, so each copy is a conversion (AC3 alone was NOT enough: Chrome
 # direct-played those as originals, 2026-10-16); its own library at /tv
@@ -114,7 +136,7 @@ n=0; e=0
 for i in $(seq 1 120); do
   n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
   e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  [ "$n" -ge 3 ] && [ "$e" -ge 5 ] && break
+  [ "$n" -ge 4 ] && [ "$e" -ge 5 ] && break
   sleep 1
 done
 echo "wp-sptest up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"
