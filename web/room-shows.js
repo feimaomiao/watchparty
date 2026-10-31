@@ -63,7 +63,8 @@
     }));
     return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
   }
-  function showList(x) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, aheadN()) : []; }
+  // a show's next n episodes as fetched (n: those kept ahead)
+  function showList(x, n) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
   function feedCopies() {
     var lc = window.__wpLocalCopy;
     if (lc && lc.setRoomList) lc.setRoomList(aheadN() ? downloadPlan(roomShows().map(showList), aheadN()) : []);
@@ -90,6 +91,12 @@
     var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy;
     $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
     if ($('wp-shows').hidden) return;
+    // streaming only (the copies dialog): nothing downloads here, so its settings are greyed out
+    var so = !!(lc && lc.streamOnly && lc.streamOnly()), ah = $('wp-ahead'), sh = $('wp-share');
+    ah.disabled = sh.disabled = so;
+    ah.title = sh.title = so ? 'Streaming only is on (Copies…)' : '';
+    var set = lc && lc.aheadSet ? String(lc.aheadSet()) : null;      // (the dialog may have changed it)
+    if (set !== null && ah.value !== set && document.activeElement !== ah) ah.value = set;
     box.innerHTML = '';
     if (!list.length) {
       var e = document.createElement('div'); e.id = 'wp-upempty';
@@ -98,7 +105,7 @@
       return;
     }
     list.forEach(function (x, i) {
-      var info = showInfo[x.series], eps = showList(x), row = document.createElement('div');
+      var info = showInfo[x.series], eps = showList(x), first = showList(x, 1)[0], row = document.createElement('div');
       row.className = 'wp-show';
       var h = document.createElement('div'); h.className = 'wp-show-h';
       var name = document.createElement('b'); name.textContent = info ? info.Name : '…'; h.appendChild(name);
@@ -106,7 +113,7 @@
       row.appendChild(h);
       var n = document.createElement('div'); n.className = 'wp-show-n';
       var lbl = document.createElement('span');
-      lbl.textContent = x.next ? 'Next: ' + (eps[0] ? epLabel(eps[0]) : '…') : 'All watched';
+      lbl.textContent = x.next ? 'Next: ' + (first ? epLabel(first) : '…') : 'All watched';
       n.appendChild(lbl);
       row.appendChild(n);
       if (eps.length && lc && lc.status) {

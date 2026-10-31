@@ -228,6 +228,7 @@ eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
   ok('buttonLook: never Jellyfin\'s download icons', looks.every(l => ['file_download', 'get_app', 'download', 'download_done'].indexOf(l.icon) === -1));
   eq('buttonLook: the downloading tooltip carries the % (the label may be hidden)', [looks[1].title, looks[2].title],
      ['Party copy: downloading (42%) — click to see progress or stop it.', 'Party copy: downloading — click to see progress or stop it.']);
+  eq('buttonLook: streaming only (the way back to the dialog)', [h.buttonLook('streamonly').icon, h.buttonLook('streamonly').label], ['cloud', 'Streaming only']);
   ok('buttonLook: the tooltip says where the copy is NOT', /not in Downloads/.test(h.buttonLook('none').title) && /not in Downloads/.test(h.buttonLook('done').title));
 }
 eq('parts are 32 MiB (a stop loses at most one)', h.PART, 32 * 1024 * 1024);

@@ -17,7 +17,7 @@
     removeMany = LC.removeMany, revoke = LC.revoke, setPref = LC.setPref, share = LC.share,
     shareOn = LC.shareOn, showId = LC.showId, showLangs = LC.showLangs, slotBusy = LC.slotBusy,
     slotSrc = LC.slotSrc, slotText = LC.slotText, smallBps = LC.smallBps, st = LC.st, stop = LC.stop,
-    storeKind = LC.storeKind, supports = LC.supports, trackName = LC.trackName, watchedPct = LC.watchedPct;
+    storeKind = LC.storeKind, streamOnly = LC.streamOnly, supports = LC.supports, trackName = LC.trackName, watchedPct = LC.watchedPct;
 
   // -- the manager (one dialog: this item, settings, all copies) --
   LC.dlg = null;
@@ -75,6 +75,10 @@
       if (t.value === 'folder') {
         folderHandle().then(function (h) { if (h) { setPref('wp_lc_store', 'folder'); switchStore(); } else pickFolder(); }, pickFolder);
       } else { setPref('wp_lc_store', 'browser'); switchStore(); }
+    } else if (t.name === 'wp-lc-stream-only') {
+      setPref('wp_lc_stream_only', t.value);
+      if (t.value === 'on') stop();                       // (a download under way, ahead or by hand)
+      st.note = ''; idle.quietUntil = 0; share.retryAt = 0; emit();
     } else if (t.name === 'wp-lc-play') { setPref('wp_lc_play', t.value); emit(); }
     else if (t.name === 'wp-lc-ahead') { setPref('wp_lc_ahead', t.value); idle.quietUntil = 0; emit(); }
     else if (t.name === 'wp-lc-idle') { setPref('wp_lc_idle', t.checked ? 'on' : 'off'); idle.quietUntil = 0; emit(); }
@@ -110,12 +114,14 @@
     return loadIndex(!!interactive);
   }
 
+  // Built aside and swapped in only when it differs from what's shown: it's asked for every few
+  // seconds and on every change (a slot poll, an index save), and a needless rebuild flickers (hover,
+  // scroll, a line filled in late).
   function renderManager() {
     if (!LC.dlg) return;
     var focus = document.activeElement && LC.dlg.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
     var was = LC.dlg.querySelector('.wp-lc-dlg'), top = was ? was.scrollTop : 0;     // (kept: a rebuild mustn't scroll it back up)
-    LC.dlg.innerHTML = '';
-    var box = LC.dlg.appendChild(el('div', 'wp-lc-dlg'));
+    var box = el('div', 'wp-lc-dlg');
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Party copies');
     var head = box.appendChild(el('div', 'wp-lc-head'));
     head.appendChild(el('b', null, 'Party copies'));
@@ -123,11 +129,63 @@
     box.appendChild(el('div', 'wp-lc-note', 'Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads — moving around Jellyfin in it is fine.'));
     box.appendChild(el('div', 'wp-lc-note', 'Not the same as Jellyfin\'s own ⋯ → Download, which saves the original file to your Downloads folder for other players. A party copy stays here and only Jellyfin\'s player uses it.'));
 
-    var di = dlgItem && st.items[dlgItem];
-    if (di && (di.Type === 'Series' || di.Type === 'Season')) renderShow(box, di);
+    var so = streamOnly(), di = dlgItem && st.items[dlgItem];
+    if (so) {}                                            // (this item: nothing to download)
+    else if (di && (di.Type === 'Series' || di.Type === 'Season')) renderShow(box, di);
     else if (dlgItem) renderItem(box, dlgItem);
     if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
 
+    box.appendChild(el('div', 'wp-lc-sec', 'Downloads'));
+    radio(box, 'wp-lc-stream-only', 'off', !so, 'Download party copies', 'When you press Download, and the next episodes as set below.');
+    radio(box, 'wp-lc-stream-only', 'on', so, 'Streaming only',
+      'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them. Jellyfin and the party room page each have their own setting.');
+    if (!so) renderSettings(box);
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
+    var list = box.appendChild(el('div', 'wp-lc-card'));
+    var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
+    if (!copies.length) list.appendChild(el('div', 'wp-lc-note', st.idx ? so ? 'None.' : 'None yet. Open a movie or episode and press its Party copy button.' : st.idxErr ? 'Can\'t read the copies: ' + explain({ code: st.idxErr }) : 'Loading…'));
+    var g = groupCopies(copies), two = function (n) { return ('0' + n).slice(-2); };
+    g.movies.forEach(function (rec) { copyRow(list, rec, rec.name, false); });
+    g.series.forEach(function (s) {
+      var all = [], sid = null;
+      s.seasons.forEach(function (se) { se.rows.forEach(function (r) { all.push(r.rec.itemId); sid = sid || r.rec.seriesId || null; }); });
+      groupRow(list, s.name, s.count + ' episode' + (s.count === 1 ? '' : 's') + ' · ' + fmtBytes(s.bytes), all, 'series:' + s.key, sid, false);
+      s.seasons.forEach(function (se) {
+        if (s.seasons.length > 1) groupRow(list, 'Season ' + se.season, se.rows.length + ' · ' + fmtBytes(se.bytes),
+          se.rows.map(function (r) { return r.rec.itemId; }), 'season:' + s.key + ':' + se.season, null, true);
+        se.rows.forEach(function (r) { copyRow(list, r.rec, 'S' + two(se.season) + 'E' + two(r.episode) + (r.title ? ' · ' + r.title : ''), true); });
+      });
+    });
+    if (copies.length) list.appendChild(el('div', 'wp-lc-note', copiesTotal())).setAttribute('data-lc-total', '');
+    if (was && looks(was) === looks(box)) return;
+    LC.dlg.innerHTML = '';
+    LC.dlg.appendChild(box);
+    box.scrollTop = top;
+    if (focus) { var f = LC.dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus({ preventScroll: true }); }
+  }
+  // what a built dialog shows: its markup, and its controls' state (a property, not in the markup)
+  function looks(box) {
+    var s = box.innerHTML;
+    [].forEach.call(box.querySelectorAll('input, select'), function (i) { s += '|' + i.checked + i.disabled + i.value; });
+    return s;
+  }
+  // the browser store's free space: asked at most every FREE_MS, shown from the last answer (an
+  // answer that changes what it says builds the dialog again)
+  var FREE_MS = 5000, free = { text: '', at: 0, kind: null };
+  function freeText() {
+    if (free.kind !== storeKind()) free = { text: '', at: 0, kind: storeKind() };     // (a folder: none)
+    if (Date.now() - free.at >= FREE_MS) {
+      free.at = Date.now();
+      freeSpace().then(function (f) {
+        var t = f != null ? fmtBytes(f) + ' free for copies in this browser.' : '';
+        if (t !== free.text) { free.text = t; renderManager(); }
+      });
+    }
+    return free.text;
+  }
+  // what's set for downloading and for copies (not shown while streaming only)
+  function renderSettings(box) {
     box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
     var small = quality() === 'small';
     radio(box, 'wp-lc-quality', 'small', small, 'Smaller — 1080p, ' + fmtRate(smallBps()),
@@ -143,8 +201,7 @@
     if (st.idxErr === 'permission') {
       var al = box.appendChild(el('button', 'wp-lc-b wp-lc-pri', 'Allow access to the folder')); al.setAttribute('data-lc', 'allow');
     }
-    var free = box.appendChild(el('div', 'wp-lc-note'));
-    freeSpace().then(function (f) { if (f != null) free.textContent = fmtBytes(f) + ' free for copies in this browser.'; });
+    box.appendChild(el('div', 'wp-lc-note', freeText()));
 
     box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
     radio(box, 'wp-lc-play', 'copy', playCopies(), 'Play my copy', 'Nothing streams from the server; the group stays in sync.');
@@ -170,26 +227,6 @@
     var mv = box.appendChild(el('label', 'wp-lc-snd'));
     mv.appendChild(el('span', null, 'Movies I\'ve watched:'));
     pick(mv, 'wp-lc-movies', pref('wp_lc_movie_days', '0'), [['0', 'keep them'], ['1', 'delete a day later'], ['7', 'delete a week later'], ['30', 'delete a month later']]);
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
-    var list = box.appendChild(el('div', 'wp-lc-card'));
-    var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [];
-    if (!copies.length) list.appendChild(el('div', 'wp-lc-note', st.idx ? 'None yet. Open a movie or episode and press its Party copy button.' : st.idxErr ? 'Can\'t read the copies: ' + explain({ code: st.idxErr }) : 'Loading…'));
-    var g = groupCopies(copies), two = function (n) { return ('0' + n).slice(-2); };
-    g.movies.forEach(function (rec) { copyRow(list, rec, rec.name, false); });
-    g.series.forEach(function (s) {
-      var all = [], sid = null;
-      s.seasons.forEach(function (se) { se.rows.forEach(function (r) { all.push(r.rec.itemId); sid = sid || r.rec.seriesId || null; }); });
-      groupRow(list, s.name, s.count + ' episode' + (s.count === 1 ? '' : 's') + ' · ' + fmtBytes(s.bytes), all, 'series:' + s.key, sid, false);
-      s.seasons.forEach(function (se) {
-        if (s.seasons.length > 1) groupRow(list, 'Season ' + se.season, se.rows.length + ' · ' + fmtBytes(se.bytes),
-          se.rows.map(function (r) { return r.rec.itemId; }), 'season:' + s.key + ':' + se.season, null, true);
-        se.rows.forEach(function (r) { copyRow(list, r.rec, 'S' + two(se.season) + 'E' + two(r.episode) + (r.title ? ' · ' + r.title : ''), true); });
-      });
-    });
-    if (copies.length) list.appendChild(el('div', 'wp-lc-note', copiesTotal())).setAttribute('data-lc-total', '');
-    box.scrollTop = top;
-    if (focus) { var f = LC.dlg.querySelector('[data-focus="' + focus + '"]'); if (f) f.focus({ preventScroll: true }); }
   }
   function copyRow(list, rec, label, sub) {
     var row = list.appendChild(el('div', 'wp-lc-row' + (sub ? ' wp-lc-sub' : '')));

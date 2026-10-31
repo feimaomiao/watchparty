@@ -29,8 +29,8 @@
  * Copies are kept in 32 MiB parts (each committed when full — a stop or a closed tab loses at
  * most one part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
- * as one file). Per-browser settings: where copies go (wp_lc_store), whether to use them
- * (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
+ * as one file). Per-browser settings: streaming only (wp_lc_stream_only: nothing downloads, no copy
+ * plays), where copies go (wp_lc_store), whether to use them (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
  * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed; alongside a stream that
  * can spare it, wp_lc_stream_share), what goes once watched
  * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
@@ -471,6 +471,9 @@
       title: 'Party copy saved: playing this, alone or in a watch party, uses your copy — nothing streams.' + not };
     if (state === 'partial') return { icon: 'download_for_offline', label: 'Party copy · stopped',
       title: 'Party copy stopped part-way — click to resume or delete it.' };
+    // kept while streaming only: outside a party it's the way back to the dialog (the dock is a party's)
+    if (state === 'streamonly') return { icon: 'cloud', label: 'Streaming only',
+      title: 'Party copies: streaming only is on, so nothing downloads here and no copy plays — click to change it.' };
     if (state === 'stale') return { icon: 'sync_problem', label: 'Party copy · outdated',
       title: 'Party copy outdated: the library file changed, so it isn\'t used — click to download it again.' };
     return { icon: 'download_for_offline', label: 'Party copy',
@@ -651,7 +654,11 @@
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function storeKind() { return pref('wp_lc_store', 'browser') === 'folder' ? 'folder' : 'browser'; }
-  function playCopies() { return pref('wp_lc_play', 'copy') !== 'stream'; }
+  // streaming only (wp_lc_stream_only, off by default): no download of any kind starts here (by hand,
+  // ahead, idle, alongside a stream, the room's list), no series is followed, and no copy plays. The
+  // other settings are left as they were, for when it's turned off; copies already saved stay listed.
+  function streamOnly() { return pref('wp_lc_stream_only', 'off') === 'on'; }
+  function playCopies() { return !streamOnly() && pref('wp_lc_play', 'copy') !== 'stream'; }
   // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
   function partSize() { var n = +pref('wp_lc_partsize', 0); return n >= 1048576 ? n : PART; }
   function quality() { return pref('wp_lc_quality', 'small') === 'full' ? 'full' : 'small'; }
@@ -659,7 +666,8 @@
   // 2 by default since 2026-10-28: on a ~5 Mbps link one copy takes most of an episode to come down,
   // so with only the next one kept, any slow spell meant streaming it
   var AHEAD_DEFAULT = 2;
-  function ahead() {
+  function ahead() { return streamOnly() ? 0 : aheadSet(); }
+  function aheadSet() {                                 // (the setting itself, for the dialog)
     var v = pref('wp_lc_ahead', '');
     if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : AHEAD_DEFAULT;
     var n = Math.floor(+v); return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
@@ -1299,6 +1307,7 @@
   // The item's job lock is held for all of it: another tab's start-up cleanup (loadIndex) leaves a
   // record alone while its lock is held, and two tabs never download one item into one folder.
   function download(itemId, auto) {
+    if (streamOnly()) { st.note = 'Streaming only is on, so nothing downloads.'; emit(); return resolved('streamonly'); }
     if (st.job) return Promise.reject(err('busy'));
     var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning', auto: !!auto };
     st.job = job; st.note = ''; emit();
@@ -1446,7 +1455,7 @@
       if (shared && st.job && st.job.itemId === id) st.job.share = true;   // (download sets st.job at once)
       return dl.then(function (code) {
         if (!code) return 'more';
-        if (code === 'stopped') return 'none';
+        if (code === 'stopped' || code === 'streamonly') return 'none';
         if (code === 'slot' || code === 'slotdown' || code === 'elsewhere') { next.tries[id]--; return 'later'; }
         if (NEXT_HARD[code]) { idle.hardAt = Date.now(); toast('Not downloaded ahead — ' + st.note); return 'none'; }
         return 'later';
@@ -1463,7 +1472,7 @@
   // The group is asked once the item is in: the overlay finds it on a 4 s poll, so a play right
   // after a join or a reload can come before it.
   function followStreamed(itemId, body) {
-    if (!st.enabled || !followStreamedOn()) return;
+    if (!st.enabled || !followStreamedOn() || streamOnly()) return;
     try { if (body && JSON.parse(body).IsPlayback === false) return; } catch (e) {}
     waitApi(function () {
       getItem(itemId).then(function (item) {
@@ -2161,7 +2170,7 @@
     b.setAttribute('data-id', id);
     var rec = st.idx && st.idx.copies[id], job = st.job && st.job.itemId === id ? st.job : null;
     var target = job && job.rec ? (job.rec.expected || job.rec.estimate) : 0;
-    var look = show ? showLook(pref(langKey({ Id: showId(item) }), '')) : buttonLook(job ? 'downloading' : recState(rec),
+    var look = streamOnly() ? buttonLook('streamonly') : show ? showLook(pref(langKey({ Id: showId(item) }), '')) : buttonLook(job ? 'downloading' : recState(rec),
       job && target ? Math.min(99, Math.floor((job.sink ? job.sink.bytes() : 0) / target * 100)) : null);
     var ic = b.querySelector('.material-icons'), cls = 'material-icons detailButton-icon ' + look.icon;
     if (ic.className !== cls) ic.className = cls;
@@ -2206,7 +2215,7 @@
 
   // for the dock's settings panel (chat-overlay.js)
   // what the dialog uses of the core
-  LC.LONG_PAUSE_MS = LONG_PAUSE_MS; LC.SHARE = SHARE; LC.ahead = ahead; LC.api = api; LC.askPlan = askPlan;
+  LC.LONG_PAUSE_MS = LONG_PAUSE_MS; LC.SHARE = SHARE; LC.ahead = ahead; LC.aheadSet = aheadSet; LC.api = api; LC.askPlan = askPlan;
     LC.byIndex = byIndex; LC.cleanOn = cleanOn; LC.copiesTotal = copiesTotal; LC.copyMeta = copyMeta;
     LC.download = download; LC.el = el; LC.emit = emit; LC.ensureStyles = ensureStyles; LC.explain = explain;
     LC.fmtBytes = fmtBytes; LC.fmtRate = fmtRate; LC.folderHandle = folderHandle;
@@ -2219,13 +2228,14 @@
     LC.removeMany = removeMany; LC.revoke = revoke; LC.setPref = setPref; LC.share = share;
     LC.shareOn = shareOn; LC.showId = showId; LC.showLangs = showLangs; LC.slotBusy = slotBusy;
     LC.slotSrc = slotSrc; LC.slotText = slotText; LC.smallBps = smallBps; LC.st = st; LC.stop = stop;
-    LC.storeKind = storeKind; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
+    LC.storeKind = storeKind; LC.streamOnly = streamOnly; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
 
   window.__wpLocalCopy = {
     enabled: function () { return !!st.enabled; },
     open: open,
     summary: function () {
       if (!st.enabled) return '';
+      if (streamOnly()) return 'Streaming only: nothing downloads here.';
       if (st.job) return 'Downloading ' + ((st.job.rec && st.job.rec.name) || '…') + '.';
       if (st.playing) return 'Playing your downloaded copy.';
       var n = st.idx ? Object.keys(st.idx.copies).filter(function (k) { return st.idx.copies[k].complete; }).length : 0;
@@ -2235,6 +2245,8 @@
     isCopyUrl: isCopyUrl,                          // stall-telemetry.js: a copy, not hls.js's MediaSource
     nowItem: nowItem,                              // the jellyfin-web host's nowItem() (see chat-overlay.js)
     ahead: ahead,                                  // episodes of each show kept ahead (the room's Shows panel)
+    aheadSet: aheadSet,                            // the setting behind it (ahead() is 0 while streaming only)
+    streamOnly: streamOnly,                        // nothing downloads here (the dialog sets it)
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
     // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
     // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside
@@ -2292,6 +2304,8 @@
       if (storeKind() === 'folder') folderHandle().then(function (h) { if (h) st.folderName = h.name; }, function () {});
       loadIndex(false).then(readyResolve, readyResolve);
       source(function () { return WATCH_TICK_MS; }, watchTick);
+      // streaming only, turned on in another tab: this tab's download stops too
+      window.addEventListener('storage', function (e) { if (e.key === 'wp_lc_stream_only' && streamOnly()) { stop(); emit(); } });
       if (inRoom()) {
         source(function () { return ROOM_EVERY_MS; }, roomTick);      // the room's shows, not followed series
         source(function () { return SHARE_EVERY_MS; }, shareTick);    // and alongside the room's stream, when on

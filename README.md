@@ -382,6 +382,13 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   way of a watched one (the row says when it goes); *Unmark* keeps it. *Delete season* and *Delete
   all* (a second click confirms) delete a whole season or series, which also stops downloading it
   ahead.
+- **Streaming only** (per browser, at the top of the dialog's settings): nothing downloads, not
+  by hand, not episodes ahead (while watching, idle, alongside a stream, or a party room's shows),
+  and no copy plays; a download under way stops, in every tab. Item pages' Party copy button
+  reads *Streaming only* (it opens the dialog, to turn it back off), and the room's *Episodes ahead*
+  greys out. The other settings are kept for when it's
+  turned off, and copies already saved stay listed (deletable). Jellyfin and the party room page
+  are separate sites, so each has its own switch. To turn copies off for everyone, use `/admin`.
 - **Several tabs** share one list of copies: a save merges with the file instead of overwriting it
   (what this tab changed wins, what other tabs added or deleted stays), and tells the other tabs.
 - Keep the tab open while it downloads; moving around Jellyfin in it is fine. The dock's ⚙ has a
