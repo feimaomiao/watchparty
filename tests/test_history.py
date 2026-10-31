@@ -147,9 +147,9 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
         runner, url, app = await _start(path)
         rooms = app["hub"].rooms
         assert rooms[RID].party.meta["name"] == "Kept" and rooms[RID].active_at == 5
-        assert rooms[RID].party.timeline.shows == shows and rooms[RID].expire is None
+        assert rooms[RID].party.shows == shows and rooms[RID].expire is None
         assert rooms["room:klmnpqrstu"].party.meta["name"] == "Old"
-        assert rooms["room:klmnpqrstu"].party.timeline.shows == shows
+        assert rooms["room:klmnpqrstu"].party.shows == shows
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -159,10 +159,10 @@ def test_an_unnamed_room_with_only_shows_survives_a_restart():
     async def scenario():
         runner, url, app = await _start(path)
         room = app["hub"].room(RID)
-        assert room.party.timeline.shows_edit("add", S1, E1, who="alice")
+        assert room.party.shows_edit("add", S1, E1, who="alice")
         app["hub"].flush_history()
         await runner.cleanup()
         runner, url, app = await _start(path)
-        assert app["hub"].rooms[RID].party.timeline.shows == [{"series": S1, "next": E1, "by": "alice"}]
+        assert app["hub"].rooms[RID].party.shows == [{"series": S1, "next": E1, "by": "alice"}]
         await runner.cleanup()
     asyncio.run(scenario())

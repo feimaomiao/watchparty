@@ -71,27 +71,32 @@ class PartyRooms:
         room = hub.room(tlmod.ROOM_PREFIX + rid)
         room.party.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
                                      "access": access, "allowed": allowed})
-        room.party.timeline.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
+        room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
         room.active_at = time.time()
         hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
         hub.save_history()
-        log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.timeline.shows))
+        log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.shows))
         return rid, name
 
     async def edit(self, room, user, m):
-        """room-meta (Edit room): rename, and from its creator who may join; anyone no longer allowed is
-        let go. False when nothing changed."""
-        party = room.party
+        """room-meta (Edit room's Save, all at once): rename; from its creator, who may join (anyone no
+        longer allowed is let go); with `shows`, the whole list. False when nothing changed."""
+        party, hub = room.party, self.hub
         meta = edit_meta(party.meta, user, m, time.time())
-        if meta == party.meta:
+        new_meta = meta != party.meta
+        new_shows = "shows" in m and party.shows_edit("set", who=user, shows=m.get("shows"))
+        if not (new_meta or new_shows):
             return False
-        party.meta = meta
-        hub = self.hub
-        hub.save_history()
-        await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
-        for ws, rec in list(room.clients.items()):
-            if not party.lets_in(rec["user"]):
-                hub.let_go(ws, self._not_invited(party))
+        if new_meta:
+            party.meta = meta
+            hub.save_history()
+            await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
+        if new_shows:
+            await hub.send_shows(room)
+        if new_meta:
+            for ws, rec in list(room.clients.items()):
+                if not party.lets_in(rec["user"]):
+                    hub.let_go(ws, self._not_invited(party))
         return True
 
     def delete(self, rid, user):
@@ -121,7 +126,7 @@ class PartyRooms:
         return {"id": rid, "name": p.meta.get("name", ""), "by": p.meta.get("by", ""), "kept": p.kept,
                 "access": p.meta.get("access", "anyone"), "allowed": list(p.meta.get("allowed", [])),
                 "people": self.hub._present(room), "item": tl.item, "phase": tl.phase, "pos": tl.position(wire.now_ms()),
-                "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
+                "shows": p.shows_wire(), "chat": len(room.history), "active": int(room.active_at)}
 
     def list_for(self, user):
         """The homepage's room list: every party room `user` may join, people-in-it first, then the most

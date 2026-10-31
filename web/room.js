@@ -267,6 +267,7 @@
   var A = null;                    // {server, user, name, token}: this browser's Quick Connect sign-in
   var roomId = null, ws = null, me = '', backoff = 1000;
   var TL = null;                   // the last timeline frame
+  var SHOWS = [];                  // the room's shows (the shows frame; joined carries them)
   var P = null;                    // the player for the current item
   var clock = { samples: [], offset: 0, rtt: null };
   var suboffsets = {};
@@ -406,10 +407,12 @@
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
         sentReadyRev = -1;
+        onShows(m.shows);                // before the timeline: an ended one moves a show on
         onTimeline(m.timeline, true);
         var want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) startItem(want, true);
       } else if (m.type === 'timeline') onTimeline(m);
+      else if (m.type === 'shows') onShows(m.shows);
       else if (m.type === 'room-meta') {
         roomMeta = m.meta || {}; renderRoomName();
         var who = m.user === me ? 'You' : m.user;
@@ -456,8 +459,6 @@
     if (tl) delete TL.type;
     narrate(tl, quiet);
     renderStatus();
-    var sig = JSON.stringify(roomShows());
-    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
     if (tl && tl.why === 'ended' && P && P.info && P.info.SeriesId) advanceShow(P.info.SeriesId, P.item, 1);
     if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Pick one of the room\'s shows (Shows), or search above.'); return; }
     if (!P || P.item !== tl.item) {
@@ -605,7 +606,12 @@
   }
 
   // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
-  function roomShows() { return (TL && TL.shows) || []; }
+  function roomShows() { return SHOWS; }
+  function onShows(list) {
+    SHOWS = list || [];
+    var sig = JSON.stringify(SHOWS);
+    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
+  }
   function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
   function aheadN() { var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2; }   // local-copy.js ahead()
   function myNextUp(series) {
@@ -617,11 +623,11 @@
   function addShow(series, next) {
     if (showOf(series)) { toggleShows(true); return; }
     (next ? Promise.resolve(next) : myNextUp(series)).then(function (n) {
-      send({ type: 'tl-shows', op: 'add', series: series, next: n || null });
+      send({ type: 'shows', op: 'add', series: series, next: n || null });
       toggleShows(true);
     }, function () { msg('Couldn\'t look that show up.'); });
   }
-  function setNext(series, next) { if (next) send({ type: 'tl-shows', op: 'next', series: series, next: next }); }
+  function setNext(series, next) { if (next) send({ type: 'shows', op: 'next', series: series, next: next }); }
   // the room moved on in a listed show: its start is the episode on now (or `by` after it)
   function advanceShow(series, epId, by) {
     var sh = showOf(series);
@@ -864,10 +870,10 @@
         roomsApi('DELETE', '/rooms/' + roomId).then(function () { location.href = BASE + '/'; }, function (e) { window.alert('Couldn\'t delete it: ' + e.message); });
       },
       onSave: function (v) {
-        var meta = { type: 'room-meta', name: v.name };
+        // one frame: the name, the shows and who can join land together or not at all
+        var meta = { type: 'room-meta', name: v.name, shows: v.shows };
         if (mine) { meta.access = v.access; meta.allowed = v.allowed; }
         send(meta);
-        send({ type: 'tl-shows', op: 'set', shows: v.shows });
         closeEdit();
       }
     });
@@ -1381,7 +1387,7 @@
     window.__wpNowItem = function () {
       return P && P.info ? { Id: P.item, Name: P.info.Name, ParentIndexNumber: P.info.ParentIndexNumber, IndexNumber: P.info.IndexNumber } : null;
     };
-    window.__wpRoom = { _debug: { tl: function () { return TL; }, clock: function () { return clock; },
+    window.__wpRoom = { _debug: { tl: function () { return TL; }, shows: function () { return SHOWS; }, clock: function () { return clock; },
       player: function () { return P ? { item: P.item, kind: P.kind, method: P.method, h264: P.h264, meta: P.meta, sub: P.subNow,
                                           ass: !!P.octo, pgs: !!P.pgs, cues: P.cues ? P.cues.length : null,
                                           t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },

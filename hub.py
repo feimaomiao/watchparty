@@ -32,7 +32,7 @@ PROFILE_SAVE_DELAY_S = 1.0   # a burst of /nick and /color is one profiles.json 
 # It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
 WS_RTT_PING_S = 10
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player", "tl-shows")
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
 
 
 class Room:
@@ -238,7 +238,7 @@ class Hub:
                         "color": self._color_frame, "typing": self._typing_frame,
                         "sticker": self._sticker_frame, "unsticker": self._sticker_frame,
                         "suboffset": self._suboffset_frame, "clock": self._clock_frame,
-                        "room-meta": self._room_meta_frame,
+                        "room-meta": self._room_meta_frame, "shows": self._shows_frame,
                         "call-stats": self._call_stats_frame, "call-event": self._call_event_frame}
         for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
             self._frames[t] = self.calls.frame
@@ -449,6 +449,18 @@ class Hub:
         if c.room.party is not None:
             await self.parties.edit(c.room, c.user, m)
 
+    async def _shows_frame(self, c, m, raw):
+        # the room's shows aren't playback: any member edits them, a page whose player failed too
+        # (review R2: a non-player's edits were dropped, so Edit room half-saved)
+        if c.room.party is not None and c.rec is not None and \
+                c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows")):
+            await self.send_shows(c.room)
+
+    async def send_shows(self, room):
+        room.active_at = time.time()
+        self.save_history()
+        await self._broadcast(room, {"type": "shows", "shows": room.party.shows_wire()})
+
     def let_go(self, ws, frame):
         """Send one last frame, then close the socket: in a task of its own, so whoever caused it (an
         editor's read loop, an HTTP handler) isn't held while the frame drains (review R6)."""
@@ -476,12 +488,6 @@ class Hub:
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
             rec["player"] = m.get("on") is True
             if not rec["player"] and tl.leave(wire.now_ms(), self._players(room), id(ws)):
-                await self._send_timeline(room)
-            return
-        if mtype == "tl-shows":
-            # the room's shows aren't playback: any member edits them, a page whose player failed too
-            # (review R2: a non-player's edits were dropped, so Edit room half-saved)
-            if tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user, m.get("shows")):
                 await self._send_timeline(room)
             return
         if not rec.get("player"):
@@ -710,6 +716,7 @@ class Hub:
                 "suboffsets": dict(room.suboffsets),
                 "timeline": room.party.timeline.wire() if room.party is not None else None,
                 "meta": dict(room.party.meta) if room.party is not None else None,
+                "shows": room.party.shows_wire() if room.party is not None else None,
                 "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)

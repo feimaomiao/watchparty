@@ -1,5 +1,5 @@
-"""A party room's own state (spec 2026-10-30), pure: its timeline and its meta (name, creator, who
-may join). `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
+"""A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
+join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
 import logging
 import timeline as tlmod
@@ -7,6 +7,7 @@ from wire import _clean_field
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
+SHOWS_MAX = 30
 
 
 def room_name(v):
@@ -58,10 +59,22 @@ def edit_meta(meta, user, m, now):
     return room_meta(dict(meta, by=creator, created=meta.get("created") or int(now)))
 
 
+def clean_shows(v):
+    if not isinstance(v, list):
+        return []
+    out, seen = [], set()
+    for x in v:
+        if isinstance(x, dict) and tlmod.clean_item(x.get("series")) and x["series"] not in seen:
+            seen.add(x["series"])
+            out.append({"series": x["series"], "next": tlmod.clean_item(x.get("next")), "by": str(x.get("by") or "")[:64]})
+    return out[:SHOWS_MAX]
+
+
 class PartyRoom:
     def __init__(self):
         self.timeline = tlmod.Timeline()
         self.meta = {}
+        self.shows = []            # [{series, next, by}]: what every browser downloads ahead (§12)
 
     @property
     def kept(self):
@@ -73,13 +86,64 @@ class PartyRoom:
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
+    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None):
+        """The `shows` frame: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the
+        next episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
+        added it, then moved on as the room watches, or set by hand). Not playback: nobody's timeline
+        changes. add (an id already there: False), remove, move (to index), next (set the episode).
+        set (the whole list at once: Edit room's Save; `shows` [{series, next}], each keeping its `by`
+        when it was already listed). False for a bad or no-op edit."""
+        if op == "set":
+            if not isinstance(shows, list):
+                return False
+            old = {x["series"]: x["by"] for x in self.shows}
+            new = clean_shows([dict(x, by=old.get(x.get("series"), who)) if isinstance(x, dict) else x for x in shows])
+            for x in new:
+                x["by"] = x["by"] or str(who or "")[:64]
+            if new == self.shows:
+                return False
+            self.shows = new
+            return True
+        series = tlmod.clean_item(series)
+        if series is None:
+            return False
+        at = next((k for k, x in enumerate(self.shows) if x["series"] == series), None)
+        if op == "add":
+            if at is not None or len(self.shows) >= SHOWS_MAX:
+                return False
+            self.shows.append({"series": series, "next": tlmod.clean_item(next_ep), "by": str(who or "")[:64]})
+            return True
+        if at is None:
+            return False
+        if op == "remove":
+            del self.shows[at]
+            return True
+        if op == "move":
+            if not isinstance(index, int) or isinstance(index, bool):
+                return False
+            to = max(0, min(index, len(self.shows) - 1))
+            if to == at:
+                return False
+            self.shows.insert(to, self.shows.pop(at))
+            return True
+        if op == "next":
+            n = tlmod.clean_item(next_ep)
+            if n is None or self.shows[at]["next"] == n:
+                return False
+            self.shows[at]["next"] = n
+            return True
+        return False
+
+    def shows_wire(self):
+        return [dict(x) for x in self.shows]
+
     def to_json(self, now, active):
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
         last use (the homepage sorts by it)."""
         tl = self.timeline.to_json(now)
-        if tl is None and not self.meta:
+        if tl is None and not self.meta and not self.shows:
             return None
-        d = {"meta": dict(self.meta), "active": active}
+        d = {"meta": dict(self.meta), "shows": self.shows_wire(), "active": active}
         if tl is not None:
             d["timeline"] = tl
         return d
@@ -99,4 +163,7 @@ class PartyRoom:
                 p.timeline = tlmod.Timeline.from_json(d["timeline"])
         except Exception as e:
             log.warning("a saved room's timeline is unreadable (%s)", e)
+        # (before 10-31 the shows were saved inside the timeline)
+        tl = d.get("timeline") if isinstance(d.get("timeline"), dict) else {}
+        p.shows = clean_shows(d["shows"] if "shows" in d else tl.get("shows"))
         return p

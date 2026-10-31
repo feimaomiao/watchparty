@@ -291,14 +291,14 @@ async function signIn(page, token, url) {
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
     const addBtn = await A.evaluate(() => { const r = [...document.querySelectorAll('#wp-results .wp-res')].find((x) => /\(show\)/.test(x.textContent)); const b = r && r.querySelector('.wp-add'); if (b) b.click(); return !!b; });
     ck('9 + Show on the series in the search', addBtn);
-    const listed = await until(() => B.evaluate(() => { const tl = window.__wpRoom._debug.tl(); return tl && tl.shows && tl.shows.length === 1 && tl.shows[0].next ? tl.shows[0] : null; }), 8000);
+    const listed = await until(() => B.evaluate(() => { const sh = window.__wpRoom._debug.shows(); return sh.length === 1 && sh[0].next ? sh[0] : null; }), 8000);
     ck('9 B\'s room has the show, with a start episode (A\'s Next Up)', !!listed, listed);
     await B.click('#wp-showsbtn');
     const panel = await until(() => B.evaluate(() => { const t = document.getElementById('wp-showlist').innerText; return /WP Show/.test(t) && /Next: S1E\d/.test(t) ? t : null; }), 8000);
     ck('9 B\'s Shows panel lists it with its next episode', !!panel, panel);
     const dl9 = await until(async () => {
-      const s2 = await Promise.all([A, B].map((p) => p.evaluate(() => { const lc = window.__wpLocalCopy, tl = window.__wpRoom._debug.tl(); if (!lc || !tl.shows[0]) return null;
-        return lc.status(tl.shows[0].next).state; })));
+      const s2 = await Promise.all([A, B].map((p) => p.evaluate(() => { const lc = window.__wpLocalCopy, sh = window.__wpRoom._debug.shows(); if (!lc || !sh[0]) return null;
+        return lc.status(sh[0].next).state; })));
       return s2[0] === 'done' && s2[1] === 'done' ? s2 : null;
     }, 240000, 2000);
     ck('9 both browsers downloaded the show\'s next episode while the room was paused', !!dl9,
@@ -318,7 +318,7 @@ async function signIn(page, token, url) {
     ck('9 the copies play in step (< 100 ms)', Math.abs(g9.gap) < 0.1, g9);
     // to the end: the room moves on, and the show's start follows
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '1000'; s.dispatchEvent(new Event('change')); });
-    const moved = await until(() => A.evaluate((n) => { const tl = window.__wpRoom._debug.tl(); return tl.item && tl.item !== n && tl.shows[0].next === tl.item ? { item: tl.item, next: tl.shows[0].next } : null; }, nextId), 30000, 500);
+    const moved = await until(() => A.evaluate((n) => { const tl = window.__wpRoom._debug.tl(), sh = window.__wpRoom._debug.shows(); return tl.item && tl.item !== n && sh[0].next === tl.item ? { item: tl.item, next: sh[0].next } : null; }, nextId), 30000, 500);
     ck('9 the room moved to the next episode and the show is up to it', !!moved, moved || await A.evaluate(() => window.__wpRoom._debug.tl()));
 
     // 10. a third browser with no copies (D) joins while the room streams an episode, with "also while
@@ -337,9 +337,9 @@ async function signIn(page, token, url) {
     await cdp.send('Network.enable');
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 500000, uploadThroughput: 500000 });
     const roomNow = await A.evaluate(() => location.pathname);
-    const tlNow = await A.evaluate(() => window.__wpRoom._debug.tl());
+    const showsNow = await A.evaluate(() => window.__wpRoom._debug.shows());
     await signIn(D, ta, WP + roomNow);
-    const want = tlNow.shows[0] && tlNow.shows[0].next;    // the room is on the show's next episode: D downloads the one after
+    const want = showsNow[0] && showsNow[0].next;    // the room is on the show's next episode: D downloads the one after
     const seen = new Set();
     const shared = await until(async () => {
       const x = await D.evaluate(() => { const lc = window.__wpLocalCopy, j = lc && lc.job && lc.job(), dl = document.getElementById('wp-dl');
@@ -352,7 +352,7 @@ async function signIn(page, token, url) {
       const sh = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.share, v = document.querySelector('#wp-video video'), b = v && v.buffered;
       const lc = window.__WP_LC_TEST__;
       return { share: sh && { mode: sh.mode, why: sh.why, busy: sh.busy, retryIn: sh.retryAt - Date.now(), peak: sh.peak, pipe: sh.pipe, left: sh.left, ahead: sh.ahead, looked: sh.looked },
-               note: lc && lc.st.note, copies: lc && lc.st.idx && Object.keys(lc.st.idx.copies), list: window.__wpRoom._debug.tl().shows,
+               note: lc && lc.st.note, copies: lc && lc.st.idx && Object.keys(lc.st.idx.copies), list: window.__wpRoom._debug.shows(),
                enabled: window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st.enabled, idx: !!(window.__WP_LC_TEST__ && window.__WP_LC_TEST__.st.idx),
                t: v && v.currentTime, buf: b && b.length ? [b.start(0), b.end(b.length - 1)] : null, p: window.__wpRoom._debug.player() };
     }));
@@ -439,8 +439,8 @@ async function signIn(page, token, url) {
     const pick2 = await E.evaluate((sel) => { const x = document.querySelector(sel); const o = [...x.options].find((y) => /^E2 /.test(y.textContent)); x.value = o.value; x.dispatchEvent(new Event('change')); return o.value; }, epSel);
     await E.click('#wp-create .wp-primary');
     await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
-    const made = await until(() => E.evaluate(() => { const tl = window.__wpRoom && window.__wpRoom._debug.tl(); const n = document.getElementById('wp-roomname').textContent;
-      return tl && tl.shows.length === 1 && n ? { name: n, next: tl.shows[0].next } : null; }), 15000);
+    const made = await until(() => E.evaluate(() => { const sh = window.__wpRoom && window.__wpRoom._debug.shows(); const n = document.getElementById('wp-roomname').textContent;
+      return sh && sh.length === 1 && n ? { name: n, next: sh[0].next } : null; }), 15000);
     ck('11 Create room: in the new room, named, its show starting at the episode picked', !!made && made.name === 'Film Fridays' && made.next === pick2, { made, pick2 });
     const newRoom = await E.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]);
     await E.click('#wp-editbtn');
@@ -449,9 +449,9 @@ async function signIn(page, token, url) {
     await E.fill('#wp-editor .wp-ed-name', 'Movie Saturdays');
     const pick3 = await E.evaluate(() => { const x = document.querySelectorAll('#wp-editor .wp-ed-row select')[1]; const o = [...x.options].find((y) => /^E3 /.test(y.textContent)); x.value = o.value; x.dispatchEvent(new Event('change')); return o.value; });
     await E.click('#wp-editor .wp-primary');
-    const edited = await until(() => E.evaluate((want) => { const tl = window.__wpRoom._debug.tl(); const n = document.getElementById('wp-roomname').textContent;
-      return n === 'Movie Saturdays' && tl.shows[0].next === want ? n : null; }, pick3), 8000);
-    ck('11 Edit room: renamed, and the show starts at the new episode', !!edited, await E.evaluate(() => ({ n: document.getElementById('wp-roomname').textContent, tl: window.__wpRoom._debug.tl().shows })));
+    const edited = await until(() => E.evaluate((want) => { const sh = window.__wpRoom._debug.shows(); const n = document.getElementById('wp-roomname').textContent;
+      return n === 'Movie Saturdays' && sh[0] && sh[0].next === want ? n : null; }, pick3), 8000);
+    ck('11 Edit room: renamed, and the show starts at the new episode', !!edited, await E.evaluate(() => ({ n: document.getElementById('wp-roomname').textContent, shows: window.__wpRoom._debug.shows() })));
     await E.click('#wp-homelink');
     const listed2 = await until(() => E.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return /Movie Saturdays/.test(t) && /WP Show/.test(t) ? t : null; }), 15000);
     ck('11 the homepage shows it, with its show', !!listed2, listed2);

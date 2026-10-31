@@ -159,33 +159,35 @@ def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob")
-            await _send(b, type="tl-shows", op="add", series=S1, next=E1)   # before anything plays
-            t = await _recv_type(a, "timeline")
-            assert t["shows"] == [{"series": S1, "next": E1, "by": "bob"}] and t["phase"] == "idle" and t["rev"] == 0
-            await _recv_type(b, "timeline")                                  # the sender hears it too
-            await _send(a, type="tl-shows", op="next", series=S1, next=E2)
-            assert (await _recv_type(b, "timeline"))["shows"][0]["next"] == E2
-            await _send(a, type="tl-shows", op="remove", series="9" * 32)    # a no-op: nobody hears of it
+            await _send(b, type="shows", op="add", series=S1, next=E1)       # before anything plays
+            assert (await _recv_type(a, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "bob"}]
+            await _recv_type(b, "shows")                                     # the sender hears it too
+            await _send(a, type="shows", op="next", series=S1, next=E2)
+            assert (await _recv_type(b, "shows"))["shows"][0]["next"] == E2
+            await _send(a, type="shows", op="remove", series="9" * 32)       # a no-op: nobody hears of it
             with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(b, "timeline", timeout=0.4)
+                await _recv_type(b, "shows", timeout=0.4)
+            with pytest.raises(asyncio.TimeoutError):                        # and it isn't playback
+                await _recv_type(b, "timeline", timeout=0.1)
         await runner.cleanup()
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as c:
-            assert (await _join(c, "carol"))["timeline"]["shows"] == [{"series": S1, "next": E2, "by": "bob"}]
+            j = await _join(c, "carol")
+            assert j["shows"] == [{"series": S1, "next": E2, "by": "bob"}] and "shows" not in j["timeline"]
         await runner.cleanup()
     asyncio.run(scenario())
 
 
 def test_a_page_whose_player_failed_still_edits_the_shows():
-    """R2: tl-shows was dropped from a socket that isn't a counted player."""
+    """R2: the shows edit was dropped from a socket that isn't a counted player."""
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob")
             await _send(b, type="tl-player", on=False)
-            await _send(b, type="tl-shows", op="add", series="1" * 32, next="e" * 32)
-            assert (await _recv_type(a, "timeline"))["shows"][0]["series"] == "1" * 32
+            await _send(b, type="shows", op="add", series="1" * 32, next="e" * 32)
+            assert (await _recv_type(a, "shows"))["shows"][0]["series"] == "1" * 32
         await runner.cleanup()
     asyncio.run(scenario())
 

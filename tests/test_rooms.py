@@ -42,15 +42,17 @@ def test_create_list_rename_and_delete_a_room():
             async with websockets.connect(ws_url) as a, websockets.connect(ws_url) as b:
                 await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice", "player": True}))
                 j = await _recv_type(a, "joined")
-                assert j["meta"]["name"] == "Movie nights" and j["timeline"]["shows"][0]["series"] == S1
+                assert j["meta"]["name"] == "Movie nights" and j["shows"][0]["series"] == S1
                 await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
                 await _recv_type(b, "joined")
                 listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
                 assert listed[0]["id"] == rid and sorted(listed[0]["people"]) == ["alice", "bob"]      # people-in-it first
-                await b.send(json.dumps({"type": "room-meta", "name": "Film Fridays"}))
+                # Edit room's Save: the name and the whole list in one frame
+                await b.send(json.dumps({"type": "room-meta", "name": "Film Fridays", "shows": []}))
                 assert (await _recv_type(a, "room-meta"))["meta"]["name"] == "Film Fridays"
-                await a.send(json.dumps({"type": "tl-shows", "op": "set", "shows": []}))
-                assert (await _recv_type(b, "timeline"))["shows"] == []
+                assert (await _recv_type(a, "shows"))["shows"] == [] and (await _recv_type(b, "shows"))["shows"] == []
+                await a.send(json.dumps({"type": "room-meta", "name": "Film Fridays", "shows": [{"series": S1, "next": E1}]}))
+                assert (await _recv_type(b, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "alice"}]   # (no rename to tell)
                 r = await s.delete(base + "/rooms/" + rid, headers=H)
                 assert r.status == 204
                 assert (await _recv_type(a, "room-deleted"))["user"] == "alice"
@@ -89,7 +91,7 @@ def test_a_named_room_survives_a_restart_and_unnaming_it_lets_it_go(monkeypatch)
         runner, base, app = await _start(history_path=path)
         room = app["hub"].rooms.get("room:" + rid)
         assert room is not None and room.party.meta["name"] == "Kept" and room.expire is None
-        assert room.party.timeline.shows[0]["next"] == E1
+        assert room.party.shows[0]["next"] == E1
         ws_url = base.replace("http://", "ws://", 1) + "/ws"
         async with websockets.connect(ws_url) as a:
             await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
