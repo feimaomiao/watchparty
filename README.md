@@ -601,7 +601,13 @@ asserts the results. It is not collected by pytest.
 
 ```
 watchparty/
-  watchparty_server.py          # aiohttp server: WS + static + config + admin
+  watchparty_server.py          # aiohttp app: create_app wires the modules below, static files, main
+  hub.py, calls.py              # the chat WebSocket (Hub, Room, history) and call relay (CallRelay)
+  party.py, rooms.py            # a party room's state (PartyRoom) and its lifecycle + HTTP (PartyRooms)
+  identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
+  stickers.py, telemetry.py     # sticker rules; telemetry sink, live view, RTT
+  copies.py, liveaudio.py       # party copies' conversion slot + cache; live audio tracks
+  sfu.py, admin.py, emotepoll.py, settings.py   # LiveKit proxy, /admin, the 7TV poll, env paths
   config.py                     # config load/save helpers
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
   profiles.py                   # per-user nickname/color store, persisted beside config.json
@@ -615,7 +621,9 @@ watchparty/
   LICENSE
   web/
     chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
+    overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
     room.html, room.js, room.css # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
+    room-sync.js, room-shows.js, room-home.js, room-player.js   # room.js's parts, loaded in order
     test-room-logic.js          # Node unit tests for room.js helpers (clock, drift, VTT, profile; copies agree)
     hls.min.js                  # vendored hls.js 1.6.13 (hls-NOTICE.txt)
     subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
@@ -626,7 +634,9 @@ watchparty/
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
     dash-live.js                # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
     call.js                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
+    call-sfu.js, call-photos.js # its parts, loaded when needed: a call routed through LiveKit; call photos
     local-copy.js               # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
+    local-copy-dialog.js        # its manager dialog, loaded at the first open
     test-localcopy-logic.js     # Node unit tests for local-copy.js (download plan, PlaybackInfo rewrite, part writer)
     test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
     render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)

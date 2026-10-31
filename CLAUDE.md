@@ -44,21 +44,29 @@ each hello, so it runs without a Jellyfin.
 
 ## Architecture
 
-**Server**: `watchparty_server.py`, one aiohttp app on one port. `create_app()` wires
-everything and takes injectable fakes (Jellyfin checks, ffmpeg, notifier, `*_path=None` for
-in-memory state); tests rely on these. `make_app()` is the production wiring. Its parts:
-- `Hub` holds the chat WebSocket (`/ws`): one `Room` per SyncPlay group id. The first frame is
-  `hello`, and with Jellyfin auth on, the user is whoever the hello's Jellyfin token belongs to
-  (`/Users/Me`). Frames dispatch on `type`: chat, react, nick/color, typing, stickers, and
-  call signaling (`call-*`, `rtc`, photo frames). The server only relays call signaling. Media
-  goes P2P (mesh), or through LiveKit when the call is routed to the SFU (`Sfu`, proxied at
-  the SFU path).
-- HTTP endpoints: `/config.json` and `/emotes.json` (7TV sets via `emotes.py`, polled);
-  `/telemetry` (sink) and `/live.json` (the admin dashboard widget, Jellyfin-admin token);
-  `/copies/slot` and `/copies/audio` (party copies: one conversion at a time, and a live
-  ffmpeg audio track); `/admin` (password-gated, server-rendered HTML).
+**Server**: one aiohttp app on one port. `watchparty_server.py` holds `create_app()`, which
+wires everything and takes injectable fakes (Jellyfin checks, ffmpeg, notifier, `*_path=None`
+for in-memory state; tests rely on these), `make_app()` (the production wiring, reading
+`settings.*` at call time) and `main`. The modules:
+- `hub.py`: `Hub` holds the chat WebSocket (`/ws`), one `Room` per group id (a SyncPlay group,
+  or `room:<id>` for a party room). The first frame is `hello`, and with Jellyfin auth on, the
+  user is whoever the hello's Jellyfin token belongs to (`identity.Identity`, `Hub.ident`, which
+  the HTTP routes share). Later frames go through `Hub._frames` (`{type: handler}`, each
+  `(conn, frame, raw)`). `calls.py` (`CallRelay`, `Hub.calls`) only relays call signaling; media
+  goes P2P (mesh), or through LiveKit when the call is routed (`sfu.py`, proxied at the SFU path).
+- Party rooms: `party.py` is a room's own state (`PartyRoom{timeline, meta, shows}` = `Room.party`,
+  None for a SyncPlay group); `rooms.py` is their lifecycle (`PartyRooms` = `Hub.parties`: the
+  hello's admission, create, Edit room, delete, the homepage list) and HTTP; `timeline.py` is the
+  playback timeline. `HistoryStore` (hub.py) saves chat + each room's `party` section.
+- HTTP endpoints: `/config.json` and `/emotes.json` (7TV sets via `emotes.py`, polled in
+  `emotepoll.py`); `/telemetry` and `/live.json` (`telemetry.py`); `/copies/slot` and
+  `/copies/audio` (`copies.py`, `liveaudio.py`); `/rooms.json`, `/rooms` (`rooms.py`); `/admin`
+  (`admin.py`, password-gated). `wire.py` cleans frames (and `read_json_body`), `stickers.py`
+  holds the sticker rules, `settings.py` the env paths.
 - `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
-  `HistoryStore` (chat history) persist JSON beside `WATCHPARTY_CONFIG`.
+  `HistoryStore` persist JSON beside `WATCHPARTY_CONFIG`.
+- A value tests monkeypatch is read through its home module at call time (`identity.JELLYFIN_URL`,
+  `settings.WEB_DIR`, `wire.now_ms()`), never `from x import`ed by value.
 
 **Browser**: plain ES5-style IIFEs in `web/`, with no build step. They are injected into
 jellyfin-web (JavaScript-Injector loader from `/admin`). `chat-overlay.js` is the entry point:
@@ -71,10 +79,23 @@ its own lifecycle and exposes a `window.__wp*` handle:
 - `stall-telemetry.js`, `abr-lite.js` (needs `window.__jfPM` from the ops repo's jellyfin-web
   patch), `dash-live.js` (admin dashboard widget)
 
+The page a module runs in is `window.__wpHost` (see the comment in chat-overlay.js): kind `room`
+(set by room.js) or `jellyfin` (set by the overlay before any sibling loads), with `group()`,
+`apiClient()`, `nowItem()`, `stream()`. Modules read it at call time, never at load.
+
+`room.html` is the party room page (`room.js`). Big files are split into parts that load beside
+them and share one namespace: room.js + `room-sync/shows/home/player.js` (`window.__wpRoomApp`,
+loaded in order), chat-overlay.js + `overlay-call.js`, `overlay-stickers.js` (`__wpOverlayApp`,
+loaded before the second half of `start()`; the SyncPlay hook stays in the core and runs at
+once), call.js + `call-sfu.js`, `call-photos.js` and local-copy.js + `local-copy-dialog.js`
+(`__wpCallApp`, `__wpLocalCopyApp`, loaded when first needed). State a part changes lives on the
+namespace; a part aliases the core's helpers once and calls other parts through it.
+
 Some pure helpers are copied into several modules on purpose, because each module loads on its
 own. The Node tests check that the copies agree, so when you change one, change them all.
 
 **Adding a served web file**: it must go in `_WEB_ASSETS` in the server (the server only
 serves files on that list) and in the deploy `FILES=` list (+ `VERIFY_PAIRS`). If the page loads
-it, also add it to the Dockerfile `gzip` line. `web/` is COPY'd whole; a new **Python** module
-needs its own Dockerfile `COPY`.
+it, also add it to the Dockerfile `gzip` line. `web/` and every top-level `*.py` are COPY'd whole,
+but a new **Python** module still has to go on the deploy `FILES=` list. `tests/test_manifest.py`
+checks the Dockerfile, `_WEB_ASSETS` and the deploy list agree (it fails until they do).
