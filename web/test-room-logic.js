@@ -117,5 +117,14 @@ eq('median copy agrees with abr-lite.js', [[3, 1, 2], [], [5, 1]].map(r.median),
 eq('download line', [r.dlText(null), r.dlText({ name: 'WP Show — S1E4 Four', pct: 37 }), r.dlText({ name: 'WP Show — S1E5', pct: null, share: true }), r.dlText({ name: 'Airplane!', pct: 3 })],
    ['', '↓ S1E4 37%', '↓ S1E5 (alongside)', '↓ Airplane! 3%']);
 
+// ---- the homepage ----
+eq('room from a pasted link', ['https://watchparty.x.ts.net/room/k3x9q2m7pa', 'http://h/wp/room/k3x9q2m7pa?item=1', ' k3x9q2m7pa ', 'room/AB', 'nonsense here', ''].map(r.roomIdFromLink),
+   ['k3x9q2m7pa', 'k3x9q2m7pa', 'k3x9q2m7pa', null, null, null]);
+eq('ago', [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)], ['just now', '10 min ago', '3 h ago', '5 days ago']);
+const items = { m1: { Type: 'Movie', Name: 'Airplane!' } };
+eq('card: people and what\'s on', r.cardLine({ people: ['alice', 'bob'], item: 'm1', phase: 'playing', active: 0 }, items, 100), 'alice, bob here · watching Airplane!');
+eq('card: paused', r.cardLine({ people: ['alice'], item: 'm1', phase: 'paused', active: 0 }, items, 100), 'alice here · on Airplane!');
+eq('card: empty', r.cardLine({ people: [], item: null, active: 1000 }, items, 1000 + 7200), 'Empty · used 2 h ago');
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

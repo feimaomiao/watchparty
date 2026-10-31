@@ -781,6 +781,10 @@ class Room:
         self.stickers = []             # live stickers, oldest first (see plan_sticker)
         self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
         self.timeline = None           # timeline.Timeline for a party room (`room:` id), else None
+        # a party room's name ({name, by, created}): a NAMED room is kept until someone deletes it (the
+        # homepage lists it); an unnamed one (Watch together's) goes after roomGraceMin empty
+        self.meta = {}
+        self.active_at = time.time()   # last join/leave/play/chat: the homepage sorts by it
         self._sticker_seq = 0
         # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
         # through that await all passed the member limit
@@ -841,10 +845,14 @@ class HistoryStore:
         for g, r in rooms.items():
             tl = getattr(r, "timeline", None)
             tl = tl.to_json() if tl is not None else None
-            if r.history or tl:
+            meta = getattr(r, "meta", None) or {}
+            if r.history or tl or meta.get("name"):
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
                 if tl:
                     data[g]["timeline"] = tl
+                if meta.get("name"):
+                    data[g]["meta"] = meta
+                    data[g]["active"] = getattr(r, "active_at", 0)
         tmp = self.path + ".tmp"
         try:
             # backslashreplace: a lone surrogate (UTF-8 can't encode one) is written as its JSON
@@ -923,6 +931,13 @@ class Outbox:
         self.dead = True
         self.q.clear()
         self.task.cancel()
+
+    async def flush(self, timeout):
+        """Wait (up to timeout s) until everything queued has been sent (size counts a frame until
+        its send returns)."""
+        end = time.monotonic() + timeout
+        while self.size > 0 and not self.dead and time.monotonic() < end:
+            await asyncio.sleep(0.02)
 
 
 def _b64u(b):
@@ -1086,6 +1101,10 @@ class Hub:
                 pass
             if r.timeline is not None and d.get("timeline"):
                 r.timeline = tlmod.Timeline.from_json(d["timeline"])
+            if tlmod.is_room(r.group):
+                r.meta = room_meta(d.get("meta"))
+                if isinstance(d.get("active"), (int, float)):
+                    r.active_at = float(d["active"])
             if not r.clients:
                 self._arm_expire(r.group, r)
 
@@ -1102,6 +1121,9 @@ class Hub:
     def _arm_expire(self, group, room):
         if room.expire is not None:
             room.expire.cancel()
+            room.expire = None
+        if room.meta.get("name"):
+            return                                   # a named party room stays until it's deleted
         def expire():
             room.expire = None
             if not room.clients and self.rooms.get(group) is room:
@@ -1176,8 +1198,23 @@ class Hub:
         return {id(w) for w, rec in room.clients.items() if rec.get("player")}
 
     async def _send_timeline(self, room):
+        room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
         await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=now_ms()))
+
+    async def _room_meta_frame(self, room, user, m):
+        """room-meta: rename a party room (Edit room). A name keeps it until it's deleted; no name
+        makes it a passing one again (wiped once empty for roomGraceMin)."""
+        if room.timeline is None:
+            return
+        name = room_name(m.get("name"))
+        if name == room.meta.get("name", ""):
+            return
+        room.meta = dict(room.meta, name=name, by=room.meta.get("by") or user, created=room.meta.get("created") or int(time.time()))
+        if not name:
+            room.meta = {}
+        self.save_history()
+        await self._broadcast(room, {"type": "room-meta", "meta": room.meta, "user": user})
 
     async def _timeline_frame(self, room, ws, user, mtype, m):
         tl = room.timeline
@@ -1203,7 +1240,7 @@ class Hub:
         elif mtype == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
         elif mtype == "tl-shows":
-            changed = tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user)
+            changed = tl.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), user, m.get("shows"))
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
@@ -1599,6 +1636,7 @@ class Hub:
             box = self.outboxes[ws] = Outbox(ws, abort or (lambda: None), "user=%s group=%s" % (user, group))
             # joined goes first on the queue: nothing may be sent to this socket before it
             # player: a party room page with a player (only those count for the timeline's waits)
+            room.active_at = time.time()
             room.clients[ws] = {"user": user, "nick": nick, "color": color, "ip": ip, "lat": lat,
                                 "player": hello.get("player") is True}
             box.put(json.dumps({
@@ -1615,6 +1653,7 @@ class Hub:
                              for st in prune_stickers(room.stickers, time.monotonic())],
                 "suboffsets": dict(room.suboffsets),
                 "timeline": room.timeline.wire() if room.timeline is not None else None,
+                "meta": dict(room.meta) if room.timeline is not None else None,
                 "now": now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
@@ -1698,6 +1737,9 @@ class Hub:
                     if isinstance(c, (int, float)) and not isinstance(c, bool):
                         await self._send(ws, json.dumps({"type": "clock", "c": c, "s": now_ms()}))
                     continue
+                if mtype == "room-meta":
+                    await self._room_meta_frame(room, user, m)
+                    continue
                 if mtype in TIMELINE_FRAMES:
                     await self._timeline_frame(room, ws, user, mtype, m)
                     continue
@@ -1716,6 +1758,7 @@ class Hub:
                          "replyTo": reply_wire(room, m.get("replyTo")),
                          "ts": int(time.time()), "reactions": {}}
                 room.history.append(entry)
+                room.active_at = time.time()
                 self.save_history()
                 await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
         except Exception as e:
@@ -1728,6 +1771,7 @@ class Hub:
                 box.close()
             if room is not None and ws in room.clients:
                 room.clients.pop(ws, None)
+                room.active_at = time.time()
                 room.typing.discard(ws)
                 await self._broadcast(room, {"type": "present", "users": self._present(room)})
                 await self._broadcast(room, self._typing_payload(room))
@@ -1842,8 +1886,113 @@ _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "das
 _ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
 
 
+def room_name(v):
+    return _clean_field(v, 60).strip() if isinstance(v, str) else ""
+
+
+def room_meta(d):
+    """A saved party room's {name, by, created}, or {} (unnamed / malformed)."""
+    if not isinstance(d, dict) or not room_name(d.get("name")):
+        return {}
+    c = d.get("created")
+    return {"name": room_name(d["name"]), "by": _clean_field(d.get("by"), 64),
+            "created": int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0}
+
+
+_ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"      # room.js newRoomId's alphabet
+
+
+async def _rooms_user(request):
+    """Who's asking the room list (X-Jellyfin-Token, the room page's own sign-in): their name, or an
+    HTTP error. With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
+    hub = request.app["hub"]
+    if hub.identify is None:
+        return _clean_field(request.headers.get("X-Watchparty-User"), 64) or "guest"
+    name = await hub._whoami(request.headers.get("X-Jellyfin-Token", ""))
+    if name is None:
+        raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
+    if not name:
+        raise web.HTTPUnauthorized(text="sign in")
+    return name
+
+
+def _room_card(rid, room):
+    tl = room.timeline
+    seen, people = set(), []
+    for rec in room.clients.values():
+        if rec["user"] not in seen:
+            seen.add(rec["user"])
+            people.append(_display_name(rec))
+    return {"id": rid, "name": room.meta.get("name", ""), "by": room.meta.get("by", ""), "kept": bool(room.meta.get("name")),
+            "people": people, "item": tl.item, "phase": tl.phase, "pos": tl.position(now_ms()),
+            "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
+
+
+async def rooms_json(request):
+    """The homepage's room list: every party room on the server, people-in-it first, then the
+    most recently used (user 10-31: all rooms, to anyone signed in)."""
+    await _rooms_user(request)
+    hub = request.app["hub"]
+    cards = [_room_card(g[len(tlmod.ROOM_PREFIX):], r) for g, r in hub.rooms.items() if tlmod.is_room(g) and r.timeline is not None]
+    cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
+    return web.json_response({"rooms": cards}, headers={"Cache-Control": "no-store"})
+
+
+async def rooms_create(request):
+    """Create a named party room (the homepage): {name, shows: [{series, next}]} -> {id}. Named, so it
+    stays until someone deletes it."""
+    user = await _rooms_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise web.HTTPBadRequest(text="JSON body")
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="JSON object")
+    hub = request.app["hub"]
+    name = room_name(body.get("name")) or (user + "'s room")[:60]
+    for _ in range(20):
+        rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
+        if tlmod.ROOM_PREFIX + rid not in hub.rooms:
+            break
+    room = hub.room(tlmod.ROOM_PREFIX + rid)
+    room.meta = {"name": name, "by": user, "created": int(time.time())}
+    room.timeline.shows_edit("set", who=user, shows=body.get("shows") if isinstance(body.get("shows"), list) else [])
+    room.active_at = time.time()
+    hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
+    hub.save_history()
+    log.info("room created id=%s by=%s shows=%d", rid, user, len(room.timeline.shows))
+    return web.json_response({"id": rid, "name": name})
+
+
+async def rooms_delete(request):
+    """Delete a party room (Edit room): everyone in it is told and let go; its chat, shows and place go."""
+    user = await _rooms_user(request)
+    rid = request.match_info["rid"]
+    hub = request.app["hub"]
+    group = tlmod.ROOM_PREFIX + rid
+    room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
+    if room is None:
+        raise web.HTTPNotFound()
+    hub.rooms.pop(group, None)
+    if room.expire is not None:
+        room.expire.cancel()
+    await hub._broadcast(room, {"type": "room-deleted", "user": user})
+    for ws in list(room.clients):
+        box = hub.outboxes.get(ws)
+        if box is not None:
+            await box.flush(1.0)                     # the room-deleted frame first, then the close
+        try:
+            await ws.close()
+        except Exception:
+            pass
+    hub.save_history()
+    log.info("room deleted id=%s by=%s", rid, user)
+    return web.Response(status=204)
+
+
 async def room_page(request):
-    """The party room (web/room.html) at /room and /room/<id>: one page; it reads the id from the URL."""
+    """The party room (web/room.html) at /room and /room/<id>, and the homepage at / (the same page:
+    it reads the id from the URL, and with none shows the rooms)."""
     rid = request.match_info.get("rid")
     if rid is not None and not _ROOM_ID_RE.match(rid):
         raise web.HTTPNotFound()
@@ -3611,6 +3760,10 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app.on_shutdown.append(_copy_cache_shutdown)
     app.add_routes([
         web.get("/healthz", healthz),
+        web.get("/", room_page),
+        web.get("/rooms.json", rooms_json),
+        web.post("/rooms", rooms_create),
+        web.delete("/rooms/{rid}", rooms_delete),
         web.get("/room", room_page),
         web.get("/room/{rid}", room_page),
         web.get("/config.json", config_json),

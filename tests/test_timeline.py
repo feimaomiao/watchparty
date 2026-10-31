@@ -199,3 +199,13 @@ def test_starting_an_item_keeps_the_queue_unless_one_is_given():
     t = started(queue=[B, C])
     assert t.load(T0, set(), ALICE, B) and t.queue == [C]          # B came off it as it started
     assert t.load(T0, set(), ALICE, A, queue=[C, B]) and t.queue == [C, B]
+
+
+def test_edit_room_saves_the_whole_list_at_once_keeping_who_added_each():
+    t = started()
+    t.shows_edit("add", S1, E1, who="alice")
+    assert t.shows_edit("set", who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}, {"series": "junk"}])
+    assert t.shows == [{"series": S2, "next": E2, "by": "bob"}, {"series": S1, "next": E2, "by": "alice"}]
+    assert not t.shows_edit("set", who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}])   # no change
+    assert t.shows_edit("set", who="bob", shows=[]) and t.shows == []
+    assert not t.shows_edit("set", who="bob", shows="nope")

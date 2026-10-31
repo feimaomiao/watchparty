@@ -5,12 +5,36 @@
 <title>Watch party</title>
 <script>
   // The page is served at <base>/room and <base>/room/<id>; everything else sits beside it at <base>/.
-  window.__WATCHPARTY_BASE = location.pathname.replace(/\/room(\/[^\/]*)?\/?$/, '');
+  // (the homepage is <base>/ itself)
+  window.__WATCHPARTY_BASE = location.pathname.replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
   document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/room.css">');
 </script>
 </head><body>
+<div id="wp-home" hidden>
+  <header class="wp-home-top"><h1>Watch party</h1><span class="wp-sp"></span><button id="wp-home-signout" type="button">Sign out</button></header>
+  <main class="wp-home-main">
+    <section>
+      <h2>Join a room</h2>
+      <div id="wp-roomlist"><p class="wp-dim">Looking for rooms…</p></div>
+      <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="…or paste a room link" autocomplete="off"><button type="submit">Join</button></form>
+    </section>
+    <section>
+      <h2>Create a room</h2>
+      <p class="wp-dim">Pick the shows you'll watch and where each starts (your Jellyfin Next Up, or choose). Everyone in the room downloads the next episodes ahead. A named room stays here until someone deletes it.</p>
+      <div id="wp-create"></div>
+    </section>
+  </main>
+</div>
+<div id="wp-edit" hidden>
+  <div class="wp-edit-box">
+    <h2>Edit room</h2>
+    <div id="wp-editor"></div>
+  </div>
+</div>
 <div id="wp-room">
   <header id="wp-top">
+    <a id="wp-homelink" href="#" title="All rooms">← Rooms</a>
+    <span id="wp-roomname"></span>
     <span id="wp-title">Watch party</span>
     <span class="wp-sp"></span>
     <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
@@ -27,6 +51,7 @@
         </div>
       </div>
     </div>
+    <button id="wp-editbtn" type="button" title="Rename the room, choose its shows and where each starts, or delete it">Edit room</button>
     <button id="wp-copy" type="button" title="Copy this room's link">Copy link</button>
     <button id="wp-signout" type="button" title="Forget this browser's Jellyfin sign-in">Sign out</button>
   </header>

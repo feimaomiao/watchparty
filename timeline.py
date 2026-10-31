@@ -162,12 +162,24 @@ class Timeline:
             return True
         return False
 
-    def shows_edit(self, op, series=None, next_ep=None, index=None, who=""):
+    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None):
         """tl-shows: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the next
         episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
         added it, then moved on as the room watches, or set by hand). No new rev: nobody's playback
         changes. add (an id already there: False), remove, move (to index), next (set the episode).
-        False for a bad or no-op edit."""
+        set (the whole list at once: Edit room's Save; `shows` [{series, next}], each keeping its `by`
+        when it was already listed). False for a bad or no-op edit."""
+        if op == "set":
+            if not isinstance(shows, list):
+                return False
+            old = {x["series"]: x["by"] for x in self.shows}
+            new = clean_shows([dict(x, by=old.get(x.get("series"), who)) if isinstance(x, dict) else x for x in shows])
+            for x in new:
+                x["by"] = x["by"] or str(who or "")[:64]
+            if new == self.shows:
+                return False
+            self.shows = new
+            return True
         series = clean_item(series)
         if series is None:
             return False

@@ -21,6 +21,8 @@
 //      alongside the room's stream, and its bar shows it
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
 //   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
+//   11. the homepage: the rooms listed, Create a room (a show, a chosen start), Edit room (rename, a new
+//       start), Delete room
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
@@ -410,6 +412,49 @@ async function signIn(page, token, url) {
       const ep = await until(async () => { const x = await state(C); return /^WP Show — S1E\d/.test(x.title) && x.rs >= 3 ? x.title : null; }, 30000);
       ck('8 ... and its room opens an episode of it (Next Up)', !!ep, ep || await state(C));
     }
+
+    // 11. the homepage: the rooms, Create a room (a show + a chosen start), Edit room, Delete room
+    const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+    const E = await ctxE.newPage();
+    E.on('pageerror', (e) => log('pageerror E', String(e).slice(0, 200)));
+    E.on('dialog', (d) => d.accept());
+    await signIn(E, me.AccessToken, WP + '/');
+    const homeList = await until(() => E.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return /Unnamed room/.test(t) ? t : null; }), 15000);
+    ck('11 the homepage lists the rooms (the e2e\'s own, unnamed, with who\'s in it)', !!homeList, homeList || await E.evaluate(() => document.body.innerText.slice(0, 300)));
+    await E.fill('#wp-create .wp-ed-name', 'Film Fridays');
+    await E.fill('#wp-create .wp-ed-find input', 'WP Show');
+    await E.waitForSelector('#wp-create .wp-ed-res button', { timeout: 8000 });
+    await E.click('#wp-create .wp-ed-res button');
+    const epSel = '#wp-create .wp-ed-row select:nth-of-type(2)';
+    await until(() => E.evaluate((sel) => { const x = document.querySelector(sel); return x && x.options.length >= 5; }, epSel), 10000);
+    const pick2 = await E.evaluate((sel) => { const x = document.querySelector(sel); const o = [...x.options].find((y) => /^E2 /.test(y.textContent)); x.value = o.value; x.dispatchEvent(new Event('change')); return o.value; }, epSel);
+    await E.click('#wp-create .wp-primary');
+    await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
+    const made = await until(() => E.evaluate(() => { const tl = window.__wpRoom && window.__wpRoom._debug.tl(); const n = document.getElementById('wp-roomname').textContent;
+      return tl && tl.shows.length === 1 && n ? { name: n, next: tl.shows[0].next } : null; }), 15000);
+    ck('11 Create room: in the new room, named, its show starting at the episode picked', !!made && made.name === 'Film Fridays' && made.next === pick2, { made, pick2 });
+    const newRoom = await E.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]);
+    await E.click('#wp-editbtn');
+    await E.waitForSelector('#wp-editor .wp-ed-row select', { timeout: 8000 });
+    await until(() => E.evaluate(() => { const x = document.querySelectorAll('#wp-editor .wp-ed-row select')[1]; return x && x.options.length >= 5; }), 10000);
+    await E.fill('#wp-editor .wp-ed-name', 'Movie Saturdays');
+    const pick3 = await E.evaluate(() => { const x = document.querySelectorAll('#wp-editor .wp-ed-row select')[1]; const o = [...x.options].find((y) => /^E3 /.test(y.textContent)); x.value = o.value; x.dispatchEvent(new Event('change')); return o.value; });
+    await E.click('#wp-editor .wp-primary');
+    const edited = await until(() => E.evaluate((want) => { const tl = window.__wpRoom._debug.tl(); const n = document.getElementById('wp-roomname').textContent;
+      return n === 'Movie Saturdays' && tl.shows[0].next === want ? n : null; }, pick3), 8000);
+    ck('11 Edit room: renamed, and the show starts at the new episode', !!edited, await E.evaluate(() => ({ n: document.getElementById('wp-roomname').textContent, tl: window.__wpRoom._debug.tl().shows })));
+    await E.click('#wp-homelink');
+    const listed2 = await until(() => E.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return /Movie Saturdays/.test(t) && /WP Show/.test(t) ? t : null; }), 15000);
+    ck('11 the homepage shows it, with its show', !!listed2, listed2);
+    await E.goto(WP + '/room/' + newRoom);
+    await E.waitForSelector('#wp-editbtn', { timeout: 10000 });
+    await until(() => E.evaluate(() => document.getElementById('wp-roomname').textContent === 'Movie Saturdays'), 10000);
+    await E.click('#wp-editbtn');
+    await E.waitForSelector('#wp-editor .wp-danger', { timeout: 8000 });
+    await E.click('#wp-editor .wp-danger');                 // (the confirm is accepted)
+    await E.waitForURL((u) => new URL(u).pathname === '/', { timeout: 10000 });
+    const gone = await until(() => E.evaluate(() => { const t = document.getElementById('wp-roomlist').innerText; return !/Movie Saturdays/.test(t) && !/Looking/.test(t) ? t : null; }), 15000);
+    ck('11 Delete room: back on the homepage, and it\'s gone from the list', !!gone, gone || await E.evaluate(() => document.getElementById('wp-roomlist').innerText));
   } catch (e) {
     ck('no exception', false, String(e && e.stack || e).slice(0, 400));
   } finally {
