@@ -108,7 +108,7 @@ def test_the_homepage_is_the_room_page():
         runner, base, _ = await _start()
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/")
-            assert r.status == 200 and "<title>Watch party</title>" in await r.text()
+            assert r.status == 200 and "<title>Watch Party</title>" in await r.text()
         await runner.cleanup()
     asyncio.run(scenario())
 
