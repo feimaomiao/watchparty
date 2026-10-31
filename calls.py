@@ -60,7 +60,8 @@ class CallRelay:
     def peers(room, cid):
         return [c for c, x in room.call.items() if c != cid and not x["grace"]]
 
-    async def frame(self, room, ws, mtype, m, raw):
+    async def frame(self, c, m, raw):
+        room, ws, mtype = c.room, c.ws, m.get("type")
         rec = room.clients.get(ws)
         if rec is None:
             return
@@ -168,7 +169,7 @@ class CallRelay:
     def photos_all_on(room):
         return len(room.call) >= 2 and all(e.get("photos") for e in room.call.values())
 
-    async def photo_frame(self, room, ws, mtype, m):
+    async def photo_frame(self, c, m, raw):
         """Call photos. call-photo-req {to, rid} from the photographer: forwarded to the subject
         (with the photographer's server-stamped name) only when both are in the call, the subject
         isn't in grace and EVERYONE in the call has photos on, within a per-photographer rate;
@@ -177,6 +178,7 @@ class CallRelay:
         this server forwarded, from its subject, in sequence and size-capped, to the requester.
         p2p (both on current code, mesh): the requester's req says it takes the bytes on the pair's
         own data channel; the subject then sends them there and only call-photo-end {p2p} here."""
+        room, ws, mtype = c.room, c.ws, m.get("type")
         mine = self.owned(room, ws)
         rid = m.get("rid")
         if mine is None or not isinstance(rid, str) or not PHOTO_RID_RE.match(rid):

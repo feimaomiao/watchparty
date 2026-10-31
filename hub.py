@@ -201,6 +201,18 @@ class Outbox:
             await asyncio.sleep(0.02)
 
 
+class Conn:
+    """A chat socket past its hello: what every frame handler gets (Hub._frames)."""
+    __slots__ = ("room", "ws", "user", "lat")
+
+    def __init__(self, room, ws, user, lat):
+        self.room, self.ws, self.user, self.lat = room, ws, user, lat
+
+    @property
+    def rec(self):
+        return self.room.clients.get(self.ws)
+
+
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
     def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None):
@@ -226,6 +238,19 @@ class Hub:
         self.emotes = None               # EmoteCache (set by make_app): sticker names are checked against it
         self.build = ""                  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.calls = calls.CallRelay(self)    # call + photo frames (calls.py)
+        # what each frame type does: every handler is (conn, frame, raw text)
+        self._frames = {"msg": self._msg_frame, "react": self._react_frame, "nick": self._nick_frame,
+                        "color": self._color_frame, "typing": self._typing_frame,
+                        "sticker": self._sticker_frame, "unsticker": self._sticker_frame,
+                        "suboffset": self._suboffset_frame, "clock": self._clock_frame,
+                        "room-meta": self._room_meta_frame,
+                        "call-stats": self._call_stats_frame, "call-event": self._call_event_frame}
+        for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
+            self._frames[t] = self.calls.frame
+        for t in calls.PHOTO_FRAMES:
+            self._frames[t] = self.calls.photo_frame
+        for t in TIMELINE_FRAMES:
+            self._frames[t] = self._timeline_frame
         self.sticker_rate = {}           # user -> sticker_gate state; per USER so extra tabs don't help
         self.deleted = {}                # party room group -> monotonic time its "deleted" stands until
         self._bg = set()                 # background tasks (let_go), held so they aren't collected
@@ -354,9 +379,10 @@ class Hub:
             grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
-    async def _suboffset_frame(self, room, ws, user, m):
+    async def _suboffset_frame(self, c, m, raw):
         """One subtitle offset per item for the whole room: kept (for a page that joins later) and sent
         to everyone, the sender too -- two people tuning at once both end on the server's last word."""
+        room, ws, user = c.room, c.ws, c.user
         item, s = m.get("item"), sub_offset(m.get("s"))
         if not (isinstance(item, str) and _ITEM_ID_RE.match(item)) or s is None:
             return
@@ -368,7 +394,8 @@ class Hub:
         await self._broadcast(room, {"type": "suboffset", "item": item, "s": s, "user": user,
                                      "nick": _display_name(rec) if rec else user})
 
-    async def _sticker_frame(self, room, ws, user, mtype, m):
+    async def _sticker_frame(self, c, m, raw):
+        room, ws, user, mtype = c.room, c.ws, c.user, m.get("type")
         now = time.monotonic()
         prune_stickers(room.stickers, now)
         if mtype == "unsticker":
@@ -422,10 +449,11 @@ class Hub:
         self.save_history()          # a restart (deploy) mid-party keeps the place
         await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=wire.now_ms()))
 
-    async def _room_meta_frame(self, room, user, m):
+    async def _room_meta_frame(self, c, m, raw):
         """room-meta: Edit room. Anyone in it renames it (a name keeps it until it's deleted; no name
         makes it a passing one again, wiped once empty for roomGraceMin, and open to anyone). Only its
         creator changes who may join (access, allowed); anyone no longer allowed is let go."""
+        room, user = c.room, c.user
         if room.timeline is None:
             return
         old = dict(room.meta)
@@ -466,7 +494,8 @@ class Hub:
         self._bg.add(task)
         task.add_done_callback(self._bg.discard)
 
-    async def _timeline_frame(self, room, ws, user, mtype, m):
+    async def _timeline_frame(self, c, m, raw):
+        room, ws, user, mtype = c.room, c.ws, c.user, m.get("type")
         tl = room.timeline
         rec = room.clients.get(ws)
         if tl is None or rec is None:
@@ -559,6 +588,74 @@ class Hub:
             except Exception:           # socket went away between the check and the send
                 return
             await asyncio.sleep(WS_RTT_PING_S)
+
+    # ---- the frames a joined socket sends (self._frames) ----
+    async def _msg_frame(self, c, m, raw):
+        room, user = c.room, c.user
+        text = _clean_text(m.get("text", "")).strip()[:2000]
+        if not text:
+            return
+        # item is display-only and sanitized; pos is clamped. user, nick and color
+        # are NEVER read from the payload -- identity stays pinned to the profile.
+        item = _clean_field(m.get("item"), 120)
+        rec = c.rec or {}
+        entry = {"id": room.next_id(), "user": user, "text": text,
+                 "nick": rec.get("nick", ""), "pos": _coerce_pos(m.get("pos")),
+                 "item": item, "color": rec.get("color", ""),
+                 "replyTo": reply_wire(room, m.get("replyTo")),
+                 "ts": int(time.time()), "reactions": {}}
+        room.history.append(entry)
+        room.active_at = time.time()
+        self.save_history()
+        await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
+
+    async def _react_frame(self, c, m, raw):
+        emoji, mid = m.get("emoji"), str(m.get("id") or "")
+        if emoji not in self.config.get("reactionSet", []):
+            return
+        entry = c.room.find(mid)
+        if entry is None:
+            return
+        toggle_reaction(entry["reactions"], emoji, c.user)
+        self.save_history()
+        await self._broadcast(c.room, {"type": "react", "id": mid, "emoji": emoji,
+                                       "users": sorted(entry["reactions"].get(emoji, set()))})
+
+    async def _nick_frame(self, c, m, raw):
+        if c.rec is None:
+            return
+        self.profiles.set_nick(c.user, _clean_field(m.get("nick"), 64), save=False)
+        self.save_profiles()
+        await self._send_profile(c.room, c.user)
+        await self._broadcast(c.room, {"type": "present", "users": self._present(c.room)})
+
+    async def _color_frame(self, c, m, raw):
+        if c.rec is None:
+            return
+        self.profiles.set_color(c.user, _normalize_color(m.get("color")), save=False)
+        self.save_profiles()
+        await self._send_profile(c.room, c.user)
+
+    async def _typing_frame(self, c, m, raw):
+        if m.get("state"):
+            c.room.typing.add(c.ws)
+        else:
+            c.room.typing.discard(c.ws)
+        await self._broadcast(c.room, self._typing_payload(c.room))
+
+    # Call telemetry: stored for the admin page, never relayed to anyone. Stats need call
+    # membership; events don't (a join can fail before there is any).
+    async def _call_stats_frame(self, c, m, raw):
+        if self.calls.owned(c.room, c.ws) is not None:
+            self.calllog.client_stats(id(c.ws), c.room.group, c.user, m.get("data"), chat_rtt=rtt_summary(c.lat["rtts"]))
+
+    async def _call_event_frame(self, c, m, raw):
+        self.calllog.client_event(id(c.ws), c.room.group, c.user, m.get("data"))
+
+    async def _clock_frame(self, c, m, raw):
+        t = m.get("c")
+        if isinstance(t, (int, float)) and not isinstance(t, bool):
+            await self._send(c.ws, json.dumps({"type": "clock", "c": t, "s": wire.now_ms()}))
 
     async def handle(self, ws, ip="", abort=None):
         """One chat socket, hello to goodbye. abort: drops the connection at once (the Outbox's
@@ -655,6 +752,7 @@ class Hub:
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
             pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat))
+            conn = Conn(room, ws, user, lat)
             async for msg in ws:
                 if msg.type == WSMsgType.PONG:
                     rtt_note_pong(lat, msg.data, time.monotonic())
@@ -668,95 +766,9 @@ class Hub:
                     m = json.loads(msg.data)
                 except Exception:
                     continue
-                mtype = m.get("type")
-                if mtype in ("sticker", "unsticker"):
-                    await self._sticker_frame(room, ws, user, mtype, m)
-                    continue
-                if mtype == "react":
-                    emoji = m.get("emoji")
-                    mid = str(m.get("id") or "")
-                    if emoji not in self.config.get("reactionSet", []):
-                        continue
-                    entry = room.find(mid)
-                    if entry is None:
-                        continue
-                    toggle_reaction(entry["reactions"], emoji, user)
-                    self.save_history()
-                    await self._broadcast(room, {
-                        "type": "react", "id": mid, "emoji": emoji,
-                        "users": sorted(entry["reactions"].get(emoji, set())),
-                    })
-                    continue
-                if mtype == "nick":
-                    rec = room.clients.get(ws)
-                    if rec is not None:
-                        self.profiles.set_nick(user, _clean_field(m.get("nick"), 64), save=False)
-                        self.save_profiles()
-                        await self._send_profile(room, user)
-                        await self._broadcast(room, {"type": "present", "users": self._present(room)})
-                    continue
-                if mtype == "color":
-                    rec = room.clients.get(ws)
-                    if rec is not None:
-                        self.profiles.set_color(user, _normalize_color(m.get("color")), save=False)
-                        self.save_profiles()
-                        await self._send_profile(room, user)
-                    continue
-                if mtype == "typing":
-                    if m.get("state"):
-                        room.typing.add(ws)
-                    else:
-                        room.typing.discard(ws)
-                    await self._broadcast(room, self._typing_payload(room))
-                    continue
-                if mtype in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
-                    await self.calls.frame(room, ws, mtype, m, msg.data)
-                    continue
-                if mtype in calls.PHOTO_FRAMES:
-                    await self.calls.photo_frame(room, ws, mtype, m)
-                    continue
-                # Call telemetry: stored for the admin page, never relayed to anyone. Stats need
-                # call membership; events don't (a join can fail before there is any).
-                if mtype == "call-stats":
-                    if self.calls.owned(room, ws) is not None:
-                        self.calllog.client_stats(id(ws), room.group, user, m.get("data"),
-                                                  chat_rtt=rtt_summary(lat["rtts"]))
-                    continue
-                if mtype == "call-event":
-                    self.calllog.client_event(id(ws), room.group, user, m.get("data"))
-                    continue
-                if mtype == "suboffset":
-                    await self._suboffset_frame(room, ws, user, m)
-                    continue
-                if mtype == "clock":
-                    c = m.get("c")
-                    if isinstance(c, (int, float)) and not isinstance(c, bool):
-                        await self._send(ws, json.dumps({"type": "clock", "c": c, "s": wire.now_ms()}))
-                    continue
-                if mtype == "room-meta":
-                    await self._room_meta_frame(room, user, m)
-                    continue
-                if mtype in TIMELINE_FRAMES:
-                    await self._timeline_frame(room, ws, user, mtype, m)
-                    continue
-                if mtype != "msg":
-                    continue
-                text = _clean_text(m.get("text", "")).strip()[:2000]
-                if not text:
-                    continue
-                # item is display-only and sanitized; pos is clamped. user, nick and color
-                # are NEVER read from the payload -- identity stays pinned to the profile.
-                item = _clean_field(m.get("item"), 120)
-                rec = room.clients.get(ws) or {}
-                entry = {"id": room.next_id(), "user": user, "text": text,
-                         "nick": rec.get("nick", ""), "pos": _coerce_pos(m.get("pos")),
-                         "item": item, "color": rec.get("color", ""),
-                         "replyTo": reply_wire(room, m.get("replyTo")),
-                         "ts": int(time.time()), "reactions": {}}
-                room.history.append(entry)
-                room.active_at = time.time()
-                self.save_history()
-                await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
+                handler = self._frames.get(m.get("type")) if isinstance(m, dict) else None
+                if handler is not None:
+                    await handler(conn, m, msg.data)
         except Exception as e:
             log.info("conn closed/err: %s", e)
         finally:
