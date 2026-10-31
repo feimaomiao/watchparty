@@ -222,7 +222,8 @@ def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
             assert (await get(bad))[0] == 404, bad
         for f in ("room.js", "room.css", "hls.min.js", "subtitles-octopus.js", "subtitles-octopus-worker.js",
                   "subtitles-octopus-worker.wasm", "libass-default.woff2", "libpgs.js", "libpgs.worker.js",
-                  "hls-NOTICE.txt", "libass-wasm-NOTICE.txt", "libpgs-NOTICE.txt"):
+                  "hls-NOTICE.txt", "libass-wasm-NOTICE.txt", "libpgs-NOTICE.txt",
+                  "material-icons.woff2", "material-icons-NOTICE.txt"):
             st = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + f).status)
             assert st == 200, f
         await runner.cleanup()

@@ -932,8 +932,15 @@
                 reloadPage: function () { location.reload(); } };     // a seam for the harness
 
   function api() { return window.ApiClient; }
+  // Room mode (spec 2026-10-30 §7): the overlay runs inside watchparty's own party room page
+  // (room.js), not jellyfin-web. room.js sets window.__wpRoom before loading this file: the room's
+  // group id, who's signed in (its own Quick Connect token), and a pause() that goes through the
+  // room's timeline. No SyncPlay, no host theme, no jellyfin-web slider, no __jfPM; the room page
+  // narrates playback itself (window.__wpChat.systemLine), so the <video> isn't hooked here.
+  function room() { var r = window.__wpRoom; return r && typeof r.group === 'string' && r.group ? r : null; }
 
   function currentUser() {
+    if (room()) { try { return Promise.resolve(room().user() || null); } catch (e) { return Promise.resolve(null); } }
     try {
       var a = api();
       if (a && a._currentUser && a._currentUser.Name) return Promise.resolve(a._currentUser.Name);
@@ -2124,6 +2131,7 @@
   window.__WATCHPARTY_TEST__.checkTiles = checkTiles;
   window.__WATCHPARTY_TEST__.addSystemLine = function (t) { return addSystemLine(state.panel, t); };
   window.__WATCHPARTY_TEST__.state = state;
+  window.__WATCHPARTY_TEST__.setPureCall = function (on) { setPureCall(on); };
 
   function addMessage(m, replay) {
     if (!state.panel) return;
@@ -3815,6 +3823,7 @@
     if (!moviePlaying(v)) return false;
     var fs = document.fullscreenElement;
     if (fs && fs !== document.documentElement && document.exitFullscreen) document.exitFullscreen().then(null, function () {});
+    if (room()) { try { room().pause(); } catch (e) {} return true; }
     var local = function () {
       try { var pm = window.__jfPM; if (pm && pm.pause) { pm.pause(); return; } } catch (e) {}
       try { v.pause(); } catch (e) {}
@@ -4498,6 +4507,7 @@
   // The page's Jellyfin access token. The server asks Jellyfin whose it is, and THAT account is
   // who this socket is, whatever `user` says (review 2026-10-10: any name could be typed there).
   function accessToken() {
+    if (room()) { try { return String(room().token() || ''); } catch (e) { return ''; } }
     try {
       var a = api(), t = a && typeof a.accessToken === 'function' ? a.accessToken() : null;
       if (t) return String(t);
@@ -4710,6 +4720,7 @@
 
   // ---- main poll loop ----
   function tick() {
+    if (room()) { roomTick(); return; }
     hookSyncPlay();     // even in a hidden tab: a hook that comes late can't vouch for this page
     checkHostTheme();
     widenSubtitleOffset();
@@ -4761,6 +4772,24 @@
           disconnect();
         }
       });
+    }).catch(function () {});
+  }
+
+  // Room mode: the room page's group is the party, always. (hookVideo stays off: room.js narrates.)
+  function roomTick() {
+    var r = room();
+    currentUser().then(function (name) {
+      state.user = name;
+      buildPanel();
+      ensureButton();
+      callBridge();
+      refreshNowPlaying();
+      if (state.groupId !== r.group) {
+        if (state.groupId) callLeave('group switch');
+        disconnect();
+        state.groupId = r.group;
+        connect();
+      }
     }).catch(function () {});
   }
 
@@ -4970,19 +4999,23 @@
     if (started) return;
     started = true;
     // jellyfin-web's ApiClient opens its socket soon after it exists: hook it before that
-    (function hookSoon(n) {
+    if (!room()) (function hookSoon(n) {
       hookSyncPlay();
       if (!state.spApi && n > 0) setTimeout(function () { hookSoon(n - 1); }, 50);
     })(200);
+    // the room page posts its playback lines (who paused, what's on) into the chat
+    if (room()) window.__wpChat = { systemLine: function (text) { if (state.panel) addSystemLine(state.panel, text); } };
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     state.recentEmotes = loadRecent();
     ensureStyles();
-    checkHostTheme();
-    ensureTelemetry();
-    ensureAbr();
+    if (!room()) {           // jellyfin-web only: its theme, its player's telemetry and bitrate, party copies (stage 2 in a room)
+      checkHostTheme();
+      ensureTelemetry();
+      ensureAbr();
+      ensureLocalCopy();
+    }
     ensureCall();
-    ensureLocalCopy();
     window.addEventListener('wp-call-ready', function () { callBridge(); });
     purgeLegacyEmoteCache();
     loadEmotes();

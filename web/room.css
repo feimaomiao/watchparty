@@ -1,3 +1,10 @@
+/* The overlay's icons (chat-overlay.js uses Material Icons ligatures; jellyfin-web loads the font,
+   this page brings its own: web/material-icons-NOTICE.txt) */
+@font-face { font-family: "Material Icons"; font-style: normal; font-weight: 400; font-display: block;
+  src: url("material-icons.woff2") format("woff2"); }
+.material-icons { font-family: "Material Icons"; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; word-wrap: normal; direction: ltr;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "liga"; }
 :root {
   --bg: #0b0b0d; --panel: #16161a; --line: #2a2a31; --text: #e8e8ea; --dim: #9a9aa3; --accent: #7c9cff;
 }
@@ -39,3 +46,8 @@ button:hover { border-color: var(--accent); }
 #wp-code { font: 600 44px/1.2 ui-monospace, monospace; letter-spacing: .3em; margin: 16px 0; color: var(--accent); }
 #wp-signin-note { color: var(--dim); max-width: 34em; }
 @media (max-width: 700px) { #wp-search { width: 130px; } #wp-results { width: 80vw; } .wp-sel select { max-width: 110px; } }
+
+/* The chat docked beside the movie (chat-overlay.js sets these body classes and --wp-w, as it does
+   for jellyfin-web's layers): the room sits beside the column, never under it. */
+body.wp-open #wp-room { width: calc(100vw - var(--wp-w)); }
+body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }

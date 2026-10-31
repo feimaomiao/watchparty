@@ -13,7 +13,8 @@
 //   5. B reloads: back in the room at the room's position, playing
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
-//      the start, and Retry brings it back
+//      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
+//      pause, all inside the room (chat-overlay.js in room mode)
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
@@ -82,7 +83,8 @@ async function signIn(page, token, url) {
     WATCHPARTY_NET_SAMPLER: 'off', WATCHPARTY_FFMPEG: 'none', WATCHPARTY_EMOTE_POLL_SEC: '999999' }) });
   const srvLog = [];
   srv.stderr.on('data', (d) => srvLog.push(String(d)));
-  const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED, args: ['--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED,
+    args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'] });
   try {
     await until(() => fetch(WP + '/healthz').then((r) => r.ok), 15000);
     const ta = await login('wp-alice'), tb = await login('wp-bob');
@@ -234,6 +236,36 @@ async function signIn(page, token, url) {
     await B.click('#wp-msg button');
     const rejoined = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null; }, 30000);
     ck('6d Retry: B plays in step again', !!rejoined, rejoined || await gap(A, B));
+
+    // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what lines, a call,
+    // and pure call's pause going through the room's timeline
+    const chatText = (p) => p.evaluate(() => { const b = document.querySelector('.wp-panel [data-wp="msgs"]'); return b ? b.innerText : ''; });
+    ck('6e the overlay is in the room (chat panel built, room mode)', await until(() => A.evaluate(() => !!document.querySelector('.wp-panel') && !!window.__wpChat), 10000));
+    await A.evaluate(() => {
+      const ta = document.querySelector('.wp-panel [data-wp="input"]'); ta.value = 'hello from the room';
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    const got = await until(async () => /hello from the room/.test(await chatText(B)), 8000);
+    ck('6e a chat message reaches B', !!got, (await chatText(B)).slice(-200));
+    if (!(await state(A)).paused) await A.click('#wp-pp');
+    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await chatText(B)), 8000);
+    ck('6e B\'s chat says "⏸ wp-alice paused at …"', !!line, (await chatText(B)).slice(-300));
+    ck('6e A\'s own chat says "⏸ You paused at …"', /⏸ You paused at \d/.test(await chatText(A)), (await chatText(A)).slice(-300));
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 15000);
+    await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.join({ cam: false }))));
+    const call = await until(async () => {
+      const s = await Promise.all([A, B].map((p) => p.evaluate(() => { const x = window.__wpCall.snapshot(); return Object.values(x.peers).map((y) => y.state); })));
+      return s[0].includes('connected') && s[1].includes('connected') ? s : null;
+    }, 25000, 500);
+    ck('6e A and B are in a call in the room (peers connected)', !!call, call);
+    await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(true));
+    const purePause = await until(async () => { const g = await gap(A, B); const x = await state(B); return g.paused[0] && g.paused[1] && /wp-alice paused/.test(x.status) ? x.status : null; }, 8000);
+    ck('6e pure call paused the movie for both, through the room', !!purePause, purePause || await state(B));
+    await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(false));
+    await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
+    await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
+    log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
 
     // 7. Jellyfin's view (this run's devices only: an earlier run's sessions linger in the throwaway)
     const devs = await Promise.all([A, B].map((p) => p.evaluate(() => localStorage.getItem('wp_room_device'))));

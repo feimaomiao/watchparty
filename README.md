@@ -267,7 +267,10 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - An empty room keeps its place and chat for **Party room kept after everyone leaves** (`/admin`,
   default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
   Continue Watching and Played stay right.
-- Not yet: chat and calls in the room, party copies, adaptive quality (stage 2 of the design).
+- **Chat, calls and stickers** are the overlay's own, in the room (it loads there in "room mode"). The
+  chat also gets a line for each thing someone does ("⏸ Bob paused at 12:34", "🎬 Next up: …").
+  Pure call's pause goes through the room, so it pauses everyone.
+- Not yet: party copies and adaptive quality in the room (stage 2 of the design).
 
 ## Party copies (download ahead, play your own copy)
 
@@ -579,6 +582,7 @@ watchparty/
     hls.min.js                  # vendored hls.js 1.6.13 (hls-NOTICE.txt)
     subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
     libpgs.js, libpgs.worker.js # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
+    material-icons.woff2        # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)
     chat-overlay.css            # panel + button styles
     stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
     abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)

@@ -165,7 +165,31 @@
     return '';
   }
 
-  var helpers = { clockOffset: clockOffset, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
+  // A chat line for a timeline frame (posted through the overlay), or text null for nothing to say.
+  // key: the same person's same action at the same spot is one line, whatever the start gate does
+  // around it. needsTitle: a load/next names the item, once its title is known.
+  function timelineNote(tl, me, title) {
+    if (!tl || !tl.item) return { key: '', text: null };
+    var key = [tl.item, tl.why, tl.by, tl.pos].join('|'), mine = tl.by === me;
+    var who = mine ? 'You' : (tl.byNick || tl.by || 'Someone');
+    var text = null, needsTitle = false;
+    switch (tl.why) {
+      case 'load': needsTitle = true; text = title ? '🎬 ' + who + ' put on ' + title : null; break;
+      case 'next': needsTitle = true; text = title ? '🎬 Next up: ' + title : null; break;
+      case 'play': text = '▶ ' + who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it'); break;
+      case 'pause': text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos); break;
+      case 'seek': text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos); break;
+      case 'buffering': text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)'; break;
+      case 'ended': text = '■ Finished'; break;
+    }
+    return { key: key, text: text, needsTitle: needsTitle };
+  }
+  function itemTitle(it) {
+    if (!it) return '';
+    return it.Type === 'Episode' ? (it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name) : it.Name;
+  }
+
+  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
@@ -184,6 +208,7 @@
   var suboffsets = {};
   var sentReadyRev = -1, sentEndedRev = -1, waitOn = false, waitTimer = null, playTimer = null, seeking = false;
   var bitrate = null;              // measured once per page (or the quality picker's choice)
+  var noteKey = null, noteWaiting = null;   // the last chat line's key; a load waiting for its title
 
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -301,7 +326,7 @@
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
         sentReadyRev = -1;
-        onTimeline(m.timeline);
+        onTimeline(m.timeline, true);
         var want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) startItem(want, true);
       } else if (m.type === 'timeline') onTimeline(m);
@@ -317,9 +342,21 @@
   }
 
   // -- what the room says --
-  function onTimeline(tl) {
+  function chatLine(text) { try { if (text && window.__wpChat) window.__wpChat.systemLine(text); } catch (e) {} }
+  function narrate(tl, quiet) {
+    var title = P && tl && P.item === tl.item && P.info ? itemTitle(P.info) : '';
+    var n = timelineNote(tl, me, title);
+    if (n.key === noteKey) return;
+    noteKey = n.key;
+    noteWaiting = null;
+    if (quiet) return;                                  // what the room was doing when we came in
+    if (n.needsTitle && !n.text) { noteWaiting = tl; return; }
+    chatLine(n.text);
+  }
+  function onTimeline(tl, quiet) {
     TL = tl;
     if (tl) delete TL.type;
+    narrate(tl, quiet);
     renderStatus();
     if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Search above, or open a room link with ?item=.'); return; }
     if (!P || P.item !== tl.item) {
@@ -487,7 +524,8 @@
       if (P.audioPick == null && pref('wp_room_audio_' + show, '') !== '') P.audioPick = o.audio = +pref('wp_room_audio_' + show, '');
       if (P.subPick == null && pref('wp_room_sub_' + show, '') !== '') P.subPick = +pref('wp_room_sub_' + show, '');
       P.duration = (it.RunTimeTicks || 0) / 1e7;
-      $('wp-title').textContent = it.Type === 'Episode' ? (it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name) : it.Name;
+      $('wp-title').textContent = itemTitle(it);
+      if (noteWaiting && noteWaiting.item === id) { chatLine(timelineNote(noteWaiting, me, itemTitle(it)).text); noteWaiting = null; }
       document.title = it.Name + ' · Watch party';
       var v = document.createElement('video');
       var body = { UserId: A.user, DeviceProfile: roomProfile(probeCan(v), P.h264, r[1]), MaxStreamingBitrate: r[1],
@@ -673,7 +711,7 @@
     applyOffset();
   }
   function toggleFullscreen() {
-    var el = $('wp-stage');
+    var el = document.documentElement;        // the whole page: the chat and the call stay with the movie
     if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen();
   }
   function setMediaSession() {
@@ -782,14 +820,21 @@
       history.replaceState(null, '', BASE + '/room/' + roomId + location.search);
     }
     window.__wpSyncGroup = 'room:' + roomId;      // abr-lite / stall-telemetry / local-copy read it as "in a party"
-    window.__wpNowItem = function () { return P && P.info ? { Id: P.item, Name: P.info.Name } : null; };
+    window.__wpNowItem = function () {
+      return P && P.info ? { Id: P.item, Name: P.info.Name, ParentIndexNumber: P.info.ParentIndexNumber, IndexNumber: P.info.IndexNumber } : null;
+    };
     window.__wpRoom = { _debug: { tl: function () { return TL; }, clock: function () { return clock; },
       player: function () { return P ? { item: P.item, kind: P.kind, method: P.method, h264: P.h264, meta: P.meta, sub: P.subNow,
                                           ass: !!P.octo, pgs: !!P.pgs, cues: P.cues ? P.cues.length : null,
                                           t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },
       sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn, failed: failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
+    window.__wpRoom.group = 'room:' + roomId;
+    window.__wpRoom.user = function () { return A && A.name; };
+    window.__wpRoom.token = function () { return A && A.token; };
+    window.__wpRoom.pause = function () { if (TL && (TL.phase === 'playing' || TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); };
     connect();
+    loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
     setInterval(tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
     requestAnimationFrame(drawTextSubs);

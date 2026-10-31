@@ -1828,7 +1828,9 @@ _WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "das
                "hls.min.js", "hls-NOTICE.txt",
                "subtitles-octopus.js", "subtitles-octopus-worker.js", "subtitles-octopus-worker.wasm",
                "libass-default.woff2", "libass-wasm-NOTICE.txt",
-               "libpgs.js", "libpgs.worker.js", "libpgs-NOTICE.txt")
+               "libpgs.js", "libpgs.worker.js", "libpgs-NOTICE.txt",
+               # the overlay's icon font, which jellyfin-web provides and the room page doesn't
+               "material-icons.woff2", "material-icons-NOTICE.txt")
 _ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
 
 

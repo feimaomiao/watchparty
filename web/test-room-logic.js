@@ -84,5 +84,20 @@ eq('status: ended', r.statusLine(tl({ why: 'ended' }), 'alice'), 'Finished.');
 eq('status: playing says nothing', r.statusLine(tl({ phase: 'playing', why: 'play' }), 'alice'), '');
 eq('status: nothing loaded', r.statusLine({ item: null, phase: 'idle' }, 'alice'), 'Nothing playing. Search above to start something.');
 
+// ---- chat lines for the room's timeline ----
+const n = (o, me, title) => r.timelineNote(tl(o), me || 'alice', title);
+eq('note: pause', n({ why: 'pause' }).text, '⏸ Bob paused at 12:34');
+eq('note: my own', n({ why: 'pause', by: 'alice', byNick: 'Ali' }).text, '⏸ You paused at 12:34');
+eq('note: seek', n({ why: 'seek', pos: 90 }).text, '⏩ Bob jumped to 1:30');
+eq('note: play from the top / resume', [n({ why: 'play', pos: 0 }).text, n({ why: 'play' }).text], ['▶ Bob started it', '▶ Bob resumed at 12:34']);
+eq('note: buffering', [n({ why: 'buffering' }).text, n({ why: 'buffering', by: 'alice' }).text], ['⏳ Waiting for Bob (buffering)', '⏳ Waiting for you (buffering)']);
+eq('note: a load waits for its title', [n({ why: 'load' }).text, n({ why: 'load' }).needsTitle, n({ why: 'load' }, 'alice', 'Airplane!').text],
+   [null, true, '🎬 Bob put on Airplane!']);
+eq('note: next', n({ why: 'next' }, 'alice', 'Show — S1E2 Two').text, '🎬 Next up: Show — S1E2 Two');
+eq('note: the gate around one action is one line (same key)', n({ why: 'play', phase: 'starting' }).key, n({ why: 'play', phase: 'playing' }).key);
+eq('note: nothing for resume / nothing loaded', [n({ why: 'resume' }).text, r.timelineNote({ item: null }, 'a').text], [null, null]);
+eq('title', [r.itemTitle({ Type: 'Episode', SeriesName: 'Show A', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Pilot' }), r.itemTitle({ Type: 'Movie', Name: 'Airplane!' }), r.itemTitle(null)],
+   ['Show A — S2E1 Pilot', 'Airplane!', '']);
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');
