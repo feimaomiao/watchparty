@@ -376,6 +376,31 @@
   window.__wpCallStarted = true;
 
   // ---- browser half ----
+  // Two parts of this file load only when first needed, sharing window.__wpCallApp (C): call-sfu.js
+  // (routed through LiveKit) once a call can be routed, call-photos.js at the first photo. part(name)
+  // loads one once (beside this file); the core calls in through C, guarded where it must stay in step.
+  var C = window.__wpCallApp = {};
+  var SELF_DIR = (document.currentScript && document.currentScript.src || '').replace(/[^\/]*$/, '');
+  var partLoads = {};
+  function part(name) {
+    if (!partLoads[name]) partLoads[name] = new Promise(function (resolve, reject) {
+      var base = window.__wpBase ? window.__wpBase.replace(/\/+$/, '') + '/' : SELF_DIR;
+      var sc = document.createElement('script');
+      sc.src = base + 'call-' + name + '.js';
+      sc.onload = function () { if (C.parts && C.parts[name]) resolve(); else reject(new Error(name + ' did not load')); };
+      sc.onerror = function () { reject(new Error(name + ' did not load')); };
+      (document.head || document.documentElement).appendChild(sc);
+    });
+    partLoads[name].then(null, function () { delete partLoads[name]; });     // (a later call tries again)
+    return partLoads[name];
+  }
+  // the server routes the call: LiveKit, once its part is in -- unless the call stopped or moved on meanwhile
+  function startSfu(info) {
+    var gen = S.lkGen;
+    part('sfu').then(function () {
+      if (gen === S.lkGen && S.inCall && S.mode === 'sfu' && !S.lk) C.sfuStart(info);
+    }, function (e) { if (gen === S.lkGen) sfuLost('load: ' + e.message, false); });
+  }
   var GRACE_MS = 15000;          // ICE failed/disconnected this long -> the peer is gone
   var CONNECT_MS = 20000;        // a pair that never reached "connected" is rebuilt after this
   var RESTART_QUIET_MS = 5000;   // an offerer's fresh, still-connecting pc ignores restart requests
@@ -472,7 +497,7 @@
     return track(kind);
   }
   function setAudioSend() {
-    if (S.mode === 'sfu') { sfuPublish(); return; }
+    if (S.mode === 'sfu') { if (C.sfuPublish) C.sfuPublish(); return; }
     var t = sendTrack('audio');
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
@@ -510,7 +535,7 @@
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
                     vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
-                    photos: !!p.photos, shooting: photoPending(id) };
+                    photos: !!p.photos, shooting: !!C.photoPending && C.photoPending(id) };
     }
     var off = [];
     for (var i = 0; i < S.members.length; i++) if (S.members[i].photos !== true && S.members[i].id !== S.id) off.push(S.members[i].nick || S.members[i].user || 'guest');
@@ -644,7 +669,7 @@
     // says the requester has it (takePhoto's p2p); an older peer never gets a byte on it.
     peer.photoCh = pc.createDataChannel('photo', { negotiated: true, id: 1 });
     peer.photoCh.binaryType = 'arraybuffer';
-    peer.photoCh.onmessage = function (e) { onPhotoData(peer, e.data); };
+    peer.photoCh.onmessage = function (e) { var d = e.data; part('photos').then(function () { C.onPhotoData(peer, d); }, function () {}); };
     peer.ctl.onopen = function () {
       peer.sentDown = null;
       sendDownCaps(peer);
@@ -774,7 +799,7 @@
     if (!S.inCall) return;
     var now = Date.now();
     S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
-    if (S.mode === 'sfu') { sfuTick(now); return; }
+    if (S.mode === 'sfu') { if (C.sfuTick) C.sfuTick(now); return; }
     if (S.mode !== 'mesh') return;
     var id;
     // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
@@ -1270,107 +1295,6 @@
     else stopVoiceIso(false);
   }
 
-  // ---- routed through the server: LiveKit (an SFU) on the host (spec 2026-09-28) ----
-  // Each person publishes ONE simulcast camera (720/360/180) and one mic; server forwards to
-  // each viewer the layer their picture needs (setDisplayHeights: not on screen = paused). The
-  // people in the room appear as the same S.peers entries the mesh uses (sfu: true, no pc), so
-  // the UI, volume, speaker and stats code don't care which it is. Anything wrong -> the server
-  // is told (call-sfu-fail) and the whole room drops back to the mesh.
-  var lkLoad = null;
-  function loadLk() {
-    if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
-    if (lkLoad) return lkLoad;
-    lkLoad = new Promise(function (resolve, reject) {
-      var sc = document.createElement('script');
-      sc.src = (window.__wpBase || '').replace(/\/+$/, '') + '/livekit-client.umd.js';
-      sc.async = true;
-      sc.onload = function () { if (window.LivekitClient) resolve(window.LivekitClient); else { lkLoad = null; reject(new Error('no LivekitClient')); } };
-      sc.onerror = function () { lkLoad = null; reject(new Error('livekit-client failed to load')); };
-      (document.head || document.documentElement).appendChild(sc);
-    });
-    return lkLoad;
-  }
-  // wss://<watchparty origin>/sfu: the server proxies it to LiveKit (the page is https)
-  function sfuUrl(path) {
-    var base = (window.__wpBase || location.origin).replace(/\/+$/, '');
-    return base.replace(/^http/, 'ws') + (path || '/sfu');
-  }
-  function sfuStart(info) {
-    var gen = ++S.lkGen;
-    var timer = setTimeout(function () { if (gen === S.lkGen && !(S.lk && S.lk.connected)) sfuLost('connect timeout', false); }, SFU_CONNECT_MS + 2000);
-    loadLk().then(function (L) {
-      if (gen !== S.lkGen || !S.inCall) return;
-      var room = new L.Room({
-        adaptiveStream: false,               // the overlay owns the <video>s: it reports sizes itself
-        dynacast: true, stopLocalTrackOnUnpublish: false, disconnectOnPageLeave: false,
-        publishDefaults: { simulcast: true, videoSimulcastLayers: [L.VideoPresets.h180, L.VideoPresets.h360],
-                           // routed calls stay 720p at most (pure call's 1080p is mesh-only in v1)
-                           videoEncoding: { maxBitrate: VIDEO[MOVIE_V].bps, maxFramerate: 30 }, dtx: true, red: true }
-      });
-      var lk = S.lk = { L: L, room: room, gen: gen, connected: false, pub: {}, busy: {}, upV: -1, upA: -1, statsAt: 0 };
-      var E = L.RoomEvent, sync = function () { if (gen === S.lkGen) { sfuSync(); emit(); } };
-      room.on(E.ParticipantConnected, sync).on(E.ParticipantDisconnected, sync)
-        .on(E.TrackSubscribed, sync).on(E.TrackUnsubscribed, sync)
-        .on(E.TrackMuted, sync).on(E.TrackUnmuted, sync).on(E.TrackPublished, sync).on(E.TrackUnpublished, sync)
-        // The SDK retries for ~45 s before giving up: too long to sit through with no voices. But
-        // signaling alone also drops whenever watchparty restarts (it's proxied) while media
-        // keeps flowing -- so after SFU_RECONNECT_MS only give up if media has stopped too.
-        .on(E.SignalReconnecting, function () { if (gen === S.lkGen) sfuWatchReconnect(lk, gen, false); })
-        .on(E.Reconnecting, function () { if (gen === S.lkGen) sfuWatchReconnect(lk, gen, true); })
-        .on(E.Reconnected, function () { if (gen === S.lkGen) { lk.reconnecting = false; clearTimeout(lk.rcTimer); emit(); } })
-        .on(E.Disconnected, function (reason) {
-          if (gen !== S.lkGen || !S.inCall) return;
-          sfuLost('disconnected' + (reason !== undefined ? ' (' + reason + ')' : ''), lk.everConnected);
-        });
-      // window.__wpSfuRtc: TEST hook (e2e_sfu.js) to make one client's media path unusable
-      return room.connect(sfuUrl(info.path), info.token, { autoSubscribe: true, maxRetries: 1,
-          peerConnectionTimeout: SFU_CONNECT_MS, websocketTimeout: SFU_CONNECT_MS,
-          rtcConfig: window.__wpSfuRtc || undefined }).then(function () {
-        clearTimeout(timer);
-        if (gen !== S.lkGen || !S.inCall) { room.disconnect(false); return; }
-        lk.connected = true;
-        lk.everConnected = true;
-        S.lkRetry = 0;
-        wsSend({ type: 'call-event', data: { ev: 'sfu-ok' } });
-        sfuPublish();
-        sfuSync();
-        emit();
-      });
-    }).then(null, function (e) {
-      clearTimeout(timer);
-      if (gen === S.lkGen) sfuLost('connect: ' + ((e && (e.message || e.name)) || e), false);
-    });
-  }
-  function sfuWatchReconnect(lk, gen, media) {
-    if (media && !lk.reconnecting) { lk.reconnecting = true; emit(); }
-    clearTimeout(lk.rcTimer);
-    var check = function () {
-      if (gen !== S.lkGen || !lk.room || lk.room.state === 'connected') return;
-      sfuRxBytes(lk).then(function (b0) {
-        setTimeout(function () {
-          if (gen !== S.lkGen || !lk.room || lk.room.state === 'connected') return;
-          sfuRxBytes(lk).then(function (b1) {
-            if (gen !== S.lkGen) return;
-            if (b1 > b0) { lk.rcTimer = setTimeout(check, SFU_RECONNECT_MS / 2); return; }   // media still arriving
-            sfuLost('no media, reconnecting > ' + SFU_RECONNECT_MS / 1000 + ' s', true);
-          });
-        }, 1500);
-      });
-    };
-    lk.rcTimer = setTimeout(check, SFU_RECONNECT_MS);
-  }
-  // Bytes received so far over every remote track (does media still arrive through server?).
-  function sfuRxBytes(lk) {
-    var ps = [];
-    lk.room.remoteParticipants.forEach(function (rp) {
-      rp.trackPublications.forEach(function (pub) { if (pub.track && pub.track.getRTCStatsReport) ps.push(pub.track.getRTCStatsReport()); });
-    });
-    return Promise.all(ps).then(function (reps) {
-      var n = 0;
-      reps.forEach(function (r) { if (r) r.forEach(function (x) { if (x.type === 'inbound-rtp') n += x.bytesReceived || 0; }); });
-      return n;
-    }, function () { return 0; });
-  }
   function sfuStop() {
     S.lkGen++;
     var lk = S.lk;
@@ -1410,410 +1334,7 @@
     S.closedAt = dict();
     onRoster(S.members);
   }
-  // Remote participants -> S.peers entries (identity = their call id).
-  function sfuSync() {
-    var lk = S.lk;
-    if (!lk || !lk.connected) return;
-    var seen = {};
-    lk.room.remoteParticipants.forEach(function (rp) {
-      var id = rp.identity;
-      if (!id || id === S.id) return;
-      seen[id] = true;
-      var p = S.peers[id];
-      if (p && !p.sfu) { closePeer(id, 'now routed'); p = null; }
-      if (!p) {
-        p = S.peers[id] = { id: id, sfu: true, part: rp, state: 'connected', remote: new MediaStream(), audioEl: null,
-                            applied: { v: -1, a: -1 }, inTier: null, level: 0, displayV: S.displayV, avFrames: null, avLast: null,
-                            adapt: initialAdapt(), videoSid: null };
-      }
-      p.part = rp;
-      var want = [], vsid = null;
-      rp.trackPublications.forEach(function (pub) {
-        if (pub.track && pub.isSubscribed && pub.track.mediaStreamTrack) {
-          want.push(pub.track.mediaStreamTrack);
-          if (pub.kind === 'video') vsid = pub.trackSid;
-        }
-      });
-      if (vsid !== p.videoSid) { p.videoSid = vsid; p.applied.v = -1; }      // a new camera track: re-apply
-      p.remote.getTracks().forEach(function (t) { if (want.indexOf(t) === -1) p.remote.removeTrack(t); });
-      want.forEach(function (t) { if (p.remote.getTracks().indexOf(t) === -1) p.remote.addTrack(t); });
-      if (p.remote.getAudioTracks().length) playAudio(p);
-    });
-    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].sfu && !seen[id]) closePeer(id, 'left the sfu room');
-    sfuApplySubs(Date.now(), false);
-  }
-  // Publish (or swap, or withdraw) the mic and camera to match S.local / voice isolation.
-  function sfuPublish() {
-    var lk = S.lk;
-    if (!lk || !lk.connected) return;
-    var L = lk.L, lp = lk.room.localParticipant;
-    ['audio', 'video'].forEach(function (kind) {
-      var want = kind === 'audio' ? sendTrack('audio') : (S.cam ? track('video') : null);
-      var pub = lk.pub[kind];
-      if (lk.busy[kind]) { lk.again = true; return; }
-      if (!want) {
-        if (pub) { lk.pub[kind] = null; try { lp.unpublishTrack(pub.track, false); } catch (e) {} }
-        return;
-      }
-      if (pub && pub.track) {
-        if (pub.track.mediaStreamTrack !== want) pub.track.replaceTrack(want, true).then(null, function (e) { reportError('sfu replace', e); });
-        return;
-      }
-      lk.busy[kind] = true;
-      var opts = kind === 'audio' ? { source: L.Track.Source.Microphone, dtx: true, red: true }
-                                  : { source: L.Track.Source.Camera, simulcast: true };
-      lp.publishTrack(want, opts).then(function (np) {
-        lk.busy[kind] = false;
-        if (lk !== S.lk) return;
-        lk.pub[kind] = np;
-        if (kind === 'video') { clampPublishing(np.track); lk.upV = -1; } else lk.upA = -1;
-        if (lk.again) { lk.again = false; sfuPublish(); }
-        else sfuPublish();                    // the wanted track may have changed meanwhile
-      }, function (e) { lk.busy[kind] = false; reportError('sfu publish', e); });
-    });
-  }
-  // The highest layer I send, as our tier (0 = none): my upload setting, lowered while my own
-  // movie is under pressure. Dynacast (LiveKit turning off layers nobody watches) calls
-  // setPublishingLayers; the wrapper keeps anything above this cap off.
-  function sfuUpV() { return Math.min(capsIdx(S.caps).up.v, shedOrder(S.myPressure).v, MOVIE_V); }
-  function clampPublishing(t) {
-    if (!t || t.__wpClamp || typeof t.setPublishingLayers !== 'function') return;
-    var orig = t.setPublishingLayers;
-    t.__wpClamp = true;
-    t.setPublishingLayers = function (isSvc, qualities) {
-      var top = sfuUpV() - 1;                // LiveKit LOW=0 MEDIUM=1 HIGH=2; ours low=1 med=2 high=3
-      qualities = qualities || [];
-      // remember what dynacast ASKED for (before the clamp), to re-apply it when the cap moves
-      t.__wpLast = { isSvc: isSvc, qs: qualities.map(function (q) { return { q: q, en: q && q.enabled }; }) };
-      qualities.forEach(function (q) { if (q && q.quality > top) q.enabled = false; });
-      return orig.call(this, isSvc, qualities);
-    };
-  }
-  // What each remote camera is forwarded to me at: min(my receive setting, the size I show it,
-  // movie-pressure adaptation). 0 = paused (not forwarded at all).
-  function sfuApplySubs(now, adapt) {
-    var lk = S.lk;
-    if (!lk || !lk.connected) return;
-    var Q = lk.L.VideoQuality, down = capsIdx(S.caps).down;
-    for (var id in S.peers) {
-      if (!own(S.peers, id) || !S.peers[id].sfu) continue;
-      var p = S.peers[id];
-      if (adapt) p.adapt = nextTier(p.adapt, S.myPressure, now);
-      var v = Math.min(down.v, p.displayV, p.adapt.v, MOVIE_V), vp = null;   // routed: 720p top (v1)
-      p.applied.a = down.a;
-      if (v === p.applied.v) continue;
-      p.part.trackPublications.forEach(function (pub) { if (pub.kind === 'video') vp = pub; });
-      if (!vp) continue;
-      try {
-        if (v === 0) vp.setEnabled(false);
-        else { vp.setEnabled(true); vp.setVideoQuality([Q.LOW, Q.LOW, Q.MEDIUM, Q.HIGH][v]); }
-        p.applied.v = v;
-      } catch (e) { reportError('sfu subscribe', e); }
-    }
-  }
-  function sfuTick(now) {
-    var lk = S.lk;
-    if (!lk || !lk.connected) return;
-    var changed = false, id;
-    for (id in S.peers) {
-      if (!own(S.peers, id) || !S.peers[id].sfu) continue;
-      var p = S.peers[id], lv = p.part ? (p.part.audioLevel || 0) : 0;
-      if (Math.abs(lv - p.level) > 0.02) { p.level = lv; changed = true; }
-      var st = lk.reconnecting ? 'connecting' : 'connected';
-      if (st !== p.state) { p.state = st; changed = true; }
-    }
-    sfuApplySubs(now, true);
-    // my sending: video layer cap, and the audio bitrate cap (a plain sender, not dynacast's)
-    var up = sfuUpV(), vpub = lk.pub.video, apub = lk.pub.audio;
-    if (vpub && vpub.track && up !== lk.upV) {
-      var was = lk.upV, vt = vpub.track, last = vt.__wpLast;
-      lk.upV = up;
-      try {
-        // re-apply dynacast's own last request under the new cap (never switch on layers nobody
-        // watches); before dynacast has spoken, only ever restrict (or undo our own restriction)
-        if (last) {
-          last.qs.forEach(function (x) { if (x.q) x.q.enabled = x.en; });
-          vt.setPublishingLayers(last.isSvc, last.qs.map(function (x) { return x.q; }));
-        } else if (up < MOVIE_V || was !== -1) vt.setPublishingQuality(up - 1);   // routed top = 720p
-      } catch (e) { reportError('sfu up', e); }
-    }
-    var upA = Math.min(capsIdx(S.caps).up.a, shedOrder(S.myPressure).a);
-    if (apub && apub.track && apub.track.sender && upA !== lk.upA) {
-      lk.upA = upA;
-      var snd = apub.track.sender, prm = snd.getParameters();
-      if (prm.encodings && prm.encodings.length) { prm.encodings[0].maxBitrate = AUDIO[upA]; snd.setParameters(prm).then(null, function () {}); }
-    }
-    if (now - lk.statsAt >= SFU_STATS_MS) { lk.statsAt = now; for (id in S.peers) if (own(S.peers, id) && S.peers[id].sfu) sfuStats(S.peers[id]); }
-    if (changed) emit();
-  }
-  // Per remote person: their audio + video receivers' stats (what reaches me through server).
-  function sfuStats(p) {
-    var ps = [];
-    p.part.trackPublications.forEach(function (pub) { if (pub.track && pub.track.getRTCStatsReport) ps.push(pub.track.getRTCStatsReport()); });
-    if (!ps.length) return;
-    Promise.all(ps).then(function (reps) {
-      var list = [];
-      reps.forEach(function (r) { if (r) r.forEach(function (s) { list.push(s); }); });
-      var c = collectStats(list);
-      p.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
-      noteAv(p, c);
-      maybeReport(p, c, Date.now());
-    }, function () {});
-  }
-
-  // ---- call photos (spec 2026-10-10 §3): like FaceTime's, taken by the SUBJECT's browser ----
-  // Everyone in the call must have photos on. I ask (call-photo-req); the server checks the room
-  // and forwards to the subject, whose browser takes a still from its own camera at the camera's
-  // biggest size and sends it back in base64 parts, relayed (never stored) to me only.
-  function photoPending(id) {
-    for (var r in S.photoReq) if (own(S.photoReq, r) && S.photoReq[r].id === id) return true;
-    return false;
-  }
-  function photoEvent(ev) {
-    for (var i = 0; i < S.photoListeners.length; i++) { try { S.photoListeners[i](ev); } catch (e) { log('photo listener', e); } }
-  }
-  function photoErr(reason) { var e = new Error(reason); e.reason = reason; return e; }
-  function takePhoto(id) {
-    if (!S.inCall || !S.peers[id]) return Promise.reject(photoErr('not-in-call'));
-    if (!photosAllOn(S.members)) return Promise.reject(photoErr('not-everyone'));
-    if (photoPending(id)) return Promise.reject(photoErr('busy'));
-    var rid = 'ph-' + newCallId().slice(1, 24);
-    return new Promise(function (resolve, reject) {
-      var rq = S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject, t0: Date.now() };
-      rq.timer = setTimeout(function () { endPhotoReq(rid, null, 'timeout'); }, PHOTO_WAIT_MS);
-      var ch = S.peers[id].photoCh, req = { type: 'call-photo-req', to: id, rid: rid };
-      if (ch && ch.readyState === 'open') req.p2p = true;
-      wsSend(req);
-      emit();
-    });
-  }
-  // Settle one of my requests: with the photo, or failed (reason).
-  function endPhotoReq(rid, shot, reason) {
-    var rq = S.photoReq[rid];
-    if (!rq) return;
-    delete S.photoReq[rid];
-    clearTimeout(rq.timer);
-    if (shot) rq.resolve(shot);
-    else rq.reject(photoErr(reason || 'failed'));
-    // + how long from the click until the photo was here (its capture + both transfers)
-    wsSend({ type: 'call-event', data: { ev: 'photo', detail: (shot ? 'taken ' + shot.w + 'x' + shot.h : 'no:' + (reason || 'failed')) + ' ' + (Date.now() - rq.t0) + 'ms' } });
-    emit();
-  }
-  function onPhotoFrame(f) {
-    var rq = typeof f.rid === 'string' ? S.photoReq[f.rid] : null;
-    if (f.type === 'call-photo-req') { answerPhoto(f); return; }
-    if (!rq || f.from !== rq.id) return;
-    if (f.type === 'call-photo-no') { endPhotoReq(f.rid, null, String(f.reason || 'declined').slice(0, 40)); return; }
-    if (f.type === 'call-photo-part') {
-      if (f.seq !== rq.parts.length || typeof f.data !== 'string') { endPhotoReq(f.rid, null, 'garbled'); return; }
-      rq.parts.push(f.data);
-      return;
-    }
-    if (f.type === 'call-photo-end') {
-      if (f.p2p) return;                                   // (the bytes come on the photo channel: onPhotoData)
-      var blob = null;
-      try {
-        var bin = atob(rq.parts.join('')), bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        blob = new Blob([bytes], { type: 'image/jpeg' });
-      } catch (e) { endPhotoReq(f.rid, null, 'garbled'); return; }
-      var m = memberOf(rq.id), p = S.peers[rq.id] || {};
-      endPhotoReq(f.rid, { blob: blob, w: f.w | 0, h: f.h | 0, id: rq.id,
-                           user: (m && m.user) || p.user || '', name: (m && (m.nick || m.user)) || p.nick || p.user || '' });
-    }
-  }
-  // Someone asked for a photo of me. My own setting, the room's and my camera decide; the photo
-  // comes from my raw camera track (never what anyone receives), and I'm shown what was taken.
-  function answerPhoto(f) {
-    var rid = typeof f.rid === 'string' ? f.rid : '';
-    var no = function (reason) { wsSend({ type: 'call-photo-no', rid: rid, reason: reason }); };
-    if (!rid || !S.inCall) return;
-    if (!S.photos) { no('off'); return; }
-    if (!photosAllOn(S.members)) { no('not-everyone'); return; }
-    if (!S.cam || !track('video')) { no('camera-off'); return; }
-    if (S.photoBusy) { no('busy'); return; }
-    var t0 = Date.now(), peer = S.peers[f.from], ch = f.p2p && peer && peer.photoCh;
-    capturePhoto().then(function (shot) {
-      var took = Date.now() - t0, p2p = !!(ch && ch.readyState === 'open');
-      var sent = p2p ? sendPhotoP2P(ch, rid, shot) : blobBase64(shot.blob).then(function (b64) {
-        for (var i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++) wsSend({ type: 'call-photo-part', rid: rid, seq: seq, data: b64.slice(i, i + PHOTO_PART) });
-      });
-      return sent.then(function () {
-        var end = { type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h };
-        if (p2p) end.p2p = true;
-        wsSend(end);
-        wsSend({ type: 'call-event', data: { ev: 'photo', detail: 'of-me ' + shot.w + 'x' + shot.h + ' ' + took + 'ms' + (p2p ? ' p2p' : '') + (shot.dark ? ' dark' : '') } });
-        photoEvent({ kind: 'of-me', by: String(f.nick || f.user || 'Someone').slice(0, 64), user: String(f.user || ''),
-                     blob: shot.blob, w: shot.w, h: shot.h });
-      });
-    }).then(null, function (e) { no('failed'); reportError('photo', e); });
-  }
-  // The photo on the pair's photo channel: {t:'photo', rid, w, h, size}, the JPEG in binary
-  // chunks, {t:'end', rid}. Held back while the channel's buffer is full (one photo at a time:
-  // photoBusy), so a slow link never balloons the browser's send queue.
-  var P2P_CHUNK = 64 * 1024, P2P_HIGH = 4 << 20, P2P_LOW = 1 << 20, P2P_MAX = 32 << 20;
-  function sendPhotoP2P(ch, rid, shot) {
-    return blobBytes(shot.blob).then(function (buf) {
-      ch.send(JSON.stringify({ t: 'photo', rid: rid, w: shot.w, h: shot.h, size: buf.byteLength }));
-      var off = 0;
-      return new Promise(function (resolve, reject) {
-        function pump() {
-          if (ch.readyState !== 'open') { ch.onbufferedamountlow = null; reject(new Error('photo channel closed')); return; }
-          try {
-            while (off < buf.byteLength && ch.bufferedAmount < P2P_HIGH) { ch.send(buf.slice(off, off + P2P_CHUNK)); off += P2P_CHUNK; }
-            if (off < buf.byteLength) { ch.bufferedAmountLowThreshold = P2P_LOW; ch.onbufferedamountlow = pump; return; }
-            ch.onbufferedamountlow = null;
-            ch.send(JSON.stringify({ t: 'end', rid: rid }));
-            resolve();
-          } catch (e) { ch.onbufferedamountlow = null; reject(e); }
-        }
-        pump();
-      });
-    });
-  }
-  function blobBytes(blob) {
-    if (blob.arrayBuffer) return blob.arrayBuffer();
-    return new Promise(function (resolve, reject) {
-      var r = new FileReader();
-      r.onload = function () { resolve(r.result); };
-      r.onerror = function () { reject(r.error || new Error('read')); };
-      r.readAsArrayBuffer(blob);
-    });
-  }
-  // the requester's side: only for a request of mine to THIS peer
-  function onPhotoData(peer, d) {
-    var inn = peer.photoIn, j = null;
-    if (typeof d === 'string') {
-      try { j = JSON.parse(d); } catch (e) { return; }
-      if (!j || typeof j.rid !== 'string') return;
-      if (j.t === 'photo') {
-        var rq = S.photoReq[j.rid];
-        peer.photoIn = rq && rq.id === peer.id && j.size > 0 && j.size <= P2P_MAX
-          ? { rid: j.rid, w: j.w | 0, h: j.h | 0, size: j.size, chunks: [], got: 0 } : null;
-        return;
-      }
-      if (j.t !== 'end' || !inn || inn.rid !== j.rid) return;
-      peer.photoIn = null;
-      if (inn.got !== inn.size) { endPhotoReq(j.rid, null, 'garbled'); return; }
-      var m = memberOf(peer.id);
-      endPhotoReq(j.rid, { blob: new Blob(inn.chunks, { type: 'image/jpeg' }), w: inn.w, h: inn.h, id: peer.id,
-                           user: (m && m.user) || peer.user || '', name: (m && (m.nick || m.user)) || peer.nick || peer.user || '' });
-      return;
-    }
-    if (!inn || !d || typeof d.byteLength !== 'number') return;
-    inn.chunks.push(d); inn.got += d.byteLength;
-    if (inn.got > inn.size) { peer.photoIn = null; endPhotoReq(inn.rid, null, 'garbled'); }
-  }
-  function blobBase64(blob) {
-    return new Promise(function (resolve, reject) {
-      var r = new FileReader();
-      r.onload = function () { var s = String(r.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
-      r.onerror = function () { reject(r.error || new Error('read')); };
-      r.readAsDataURL(blob);
-    });
-  }
-  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  // A still at the camera's biggest picture (photoSize): the live track is raised there, a settled
-  // frame of the new size is taken (grabStill), then it goes back to the call's capture size
-  // (S.capH) and every link's encoding is re-applied. Resolves {blob (JPEG), w, h, dark}.
-  function capturePhoto() {
-    var vt = track('video');
-    if (!vt) return Promise.reject(new Error('no camera'));
-    S.photoBusy = true;
-    var cur = {}, caps = {};
-    try { cur = vt.getSettings() || {}; } catch (e) {}
-    try { caps = vt.getCapabilities ? vt.getCapabilities() || {} : {}; } catch (e) {}
-    var big = vt.applyConstraints ? photoSize(cur, caps, PHOTO_MAX) : null, raised = false, want = null;
-    // Chrome restarts the camera at the bigger size only when no other page holds it (checked
-    // 2026-10-10: shared, the track just stays as it was) -- so trust the track, not the promise
-    var up = big ? vt.applyConstraints({ width: { ideal: big.w }, height: { ideal: big.h }, frameRate: { ideal: 30 } })
-      .then(function () {
-        var got = {};
-        try { got = vt.getSettings() || {}; } catch (e) {}
-        raised = got.height > cur.height;
-        if (raised) want = { w: got.width, h: got.height };
-      }, function (e) { log('photo size', e); }) : Promise.resolve();
-    var fin = function () {
-      var back = raised && track('video') === vt ? vt.applyConstraints(sizeConstraints(S.capH)).then(null, function () {}) : Promise.resolve();
-      return back.then(function () { S.photoBusy = false; if (raised) reapplyVideo(); });
-    };
-    return up.then(function () { return grabStill(vt, want); })
-      .then(function (shot) { return fin().then(function () { return shot; }); },
-            function (e) { return fin().then(function () { throw e; }); });
-  }
-  // One frame of the track -> JPEG, the first one stillPick takes (want: the size the camera was
-  // just raised to, if it was). ImageCapture where there is one (Chrome); else an offscreen
-  // <video> (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
-  // A dark ImageCapture result gets one more try through the <video> (grabFrame itself may be what
-  // hands back black), and the brighter of the two is kept.
-  // Resolves {blob, w, h, dark}: dark = the camera never gave a lit frame in time.
-  function grabStill(vt, want) {
-    var pick = null;
-    var take = function (h, src) {
-      var r = stillPick(pick, !want || h >= want.h * 0.95, frameLuma(src), Date.now());
-      pick = r.st;
-      return r.take;
-    };
-    var done = function (shot) { shot.dark = pick.luma !== null && pick.luma < STILL.black; return shot; };
-    var viaVideo = function () {
-      var box = document.createElement('div');
-      box.className = 'wp-float';
-      box.style.cssText = 'position:fixed;left:-10000px;top:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none';
-      var v = document.createElement('video');
-      v.muted = true; v.playsInline = true; v.autoplay = true;
-      box.appendChild(v); document.body.appendChild(box);
-      v.srcObject = new MediaStream([vt]);
-      var pr = v.play(); if (pr && pr.then) pr.then(null, function () {});
-      var t0 = Date.now();
-      pick = null;
-      var wait = function () {
-        if (v.videoWidth > 0 && take(v.videoHeight, v)) return Promise.resolve();
-        if (!(v.videoWidth > 0) && Date.now() - t0 > STILL.maxMs) return Promise.reject(new Error('no frame'));
-        return delay(80).then(wait);
-      };
-      return wait().then(function () {
-        return encodeStill(v, v.videoWidth, v.videoHeight);
-      }).then(function (shot) { box.remove(); return done(shot); }, function (e) { box.remove(); throw e; });
-    };
-    if (typeof ImageCapture === 'function') {
-      var ic = null;
-      try { ic = new ImageCapture(vt); } catch (e) { ic = null; }
-      if (ic && ic.grabFrame) {
-        var once = function () {
-          return ic.grabFrame().then(function (bmp) {
-            if (!take(bmp.height, bmp)) { if (bmp.close) bmp.close(); return delay(80).then(once); }
-            return encodeStill(bmp, bmp.width, bmp.height).then(function (shot) { if (bmp.close) bmp.close(); return done(shot); });
-          });
-        };
-        return once().then(function (shot) {
-          if (!shot.dark) return shot;
-          var luma = pick.luma;
-          return viaVideo().then(function (v) { return !v.dark || pick.luma > luma ? v : shot; }, function () { return shot; });
-        }, viaVideo);
-      }
-    }
-    return viaVideo();
-  }
-  // Mean brightness (0..255) of a frame, from a 32x18 copy; null if it can't be read.
-  var lumaCanvas = null;
-  function frameLuma(src) {
-    try {
-      if (!lumaCanvas) { lumaCanvas = document.createElement('canvas'); lumaCanvas.width = 32; lumaCanvas.height = 18; }
-      var g = lumaCanvas.getContext('2d', { willReadFrequently: true });
-      g.drawImage(src, 0, 0, 32, 18);
-      var d = g.getImageData(0, 0, 32, 18).data, sum = 0;
-      for (var i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-      return sum / (d.length / 4);
-    } catch (e) { return null; }
-  }
-  function encodeStill(src, w, h) {
-    return new Promise(function (resolve, reject) {
-      var c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      c.getContext('2d').drawImage(src, 0, 0, w, h);
-      c.toBlob(function (b) { if (b) resolve({ blob: b, w: w, h: h }); else reject(new Error('encode')); }, 'image/jpeg', 0.92);
-    });
-  }
+  // ---- roster ----
   function setPhotos(on) {
     S.photos = !!on;
     lsSet('wp_call_photos', S.photos ? '1' : '0');
@@ -1821,7 +1342,6 @@
     emit();
   }
 
-  // ---- roster ----
   function onRoster(members) {
     S.members = members || [];
     if (!S.inCall || S.mode !== 'mesh') { emit(); return; }
@@ -1869,7 +1389,7 @@
         // a routed room has no browser-to-browser pairs: drop any (e.g. from before a fall-back)
         for (var k in S.peers) if (own(S.peers, k) && !S.peers[k].sfu) closePeer(k, 'room is routed');
         S.mode = 'sfu';
-        if (!S.lk) sfuStart(f.sfu);            // else already routed/connecting: LiveKit refreshes its own token
+        if (!S.lk) startSfu(f.sfu);            // else already routed/connecting: LiveKit refreshes its own token
       } else {
         if (S.mode === 'sfu') sfuToMesh('server said mesh');
         S.mode = 'mesh';
@@ -1888,7 +1408,7 @@
       var d = f.data || {};
       incoming(f.from, f.kind, d.g, d.d);
     } else if (PHOTO_FRAMES[f.type] && S.inCall) {
-      onPhotoFrame(f);
+      part('photos').then(function () { C.onPhotoFrame(f); }, function () {});
     }
   }
   var PHOTO_FRAMES = { 'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
@@ -1927,7 +1447,7 @@
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       var p = new Promise(function (resolve, reject) { S.joining = { resolve: resolve, reject: reject }; });
       wsSend(joinFrame());
-      if (S.sfuAvail) loadLk().then(null, function () {});   // routing is on: warm the SDK while the server decides
+      if (S.sfuAvail) part('sfu').then(function () { return C.loadLk(); }).then(null, function () {});   // routing is on: warm the SDK while the server decides
       onRoster(S.members);
       return p;
     });
@@ -1942,7 +1462,7 @@
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
     S.dispPx = null; S.fullAt = null;
-    for (var rid in S.photoReq) if (own(S.photoReq, rid)) endPhotoReq(rid, null, 'left');
+    if (C.endPhotoReq) for (var rid in S.photoReq) if (own(S.photoReq, rid)) C.endPhotoReq(rid, null, 'left');
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }
   // why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
@@ -1962,7 +1482,7 @@
   }
 
   function setVideoTrack(t) {
-    if (S.mode === 'sfu') { sfuPublish(); return; }
+    if (S.mode === 'sfu') { if (C.sfuPublish) C.sfuPublish(); return; }
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
       var tr = S.peers[id].tx.video;
@@ -2023,7 +1543,7 @@
       if (!own(S.peers, id)) continue;
       S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure));
     }
-    if (S.mode === 'sfu') sfuApplySubs(Date.now(), false); else sendDownCaps();
+    if (S.mode === 'sfu') { if (C.sfuApplySubs) C.sfuApplySubs(Date.now(), false); } else sendDownCaps();
   }
   // Pure call on/off for THIS viewer (the overlay owns the setting): moves the receive ceiling
   // between 720p and 1080p and re-asks everyone with the sizes last reported.
@@ -2068,6 +1588,17 @@
     if (S.inCall) leave('pagehide');
   });
 
+  // what the parts use of the core
+  C.AUDIO = AUDIO; C.MOVIE_V = MOVIE_V; C.PHOTO_MAX = PHOTO_MAX; C.PHOTO_PART = PHOTO_PART;
+    C.PHOTO_WAIT_MS = PHOTO_WAIT_MS; C.S = S; C.SFU_CONNECT_MS = SFU_CONNECT_MS;
+    C.SFU_RECONNECT_MS = SFU_RECONNECT_MS; C.SFU_STATS_MS = SFU_STATS_MS; C.STILL = STILL; C.VIDEO = VIDEO;
+    C.capsIdx = capsIdx; C.closePeer = closePeer; C.collectStats = collectStats; C.emit = emit;
+    C.initialAdapt = initialAdapt; C.log = log; C.maybeReport = maybeReport; C.memberOf = memberOf;
+    C.newCallId = newCallId; C.nextTier = nextTier; C.noteAv = noteAv; C.own = own; C.photoSize = photoSize;
+    C.photosAllOn = photosAllOn; C.playAudio = playAudio; C.reapplyVideo = reapplyVideo;
+    C.reportError = reportError; C.sendTrack = sendTrack; C.sfuLost = sfuLost; C.shedOrder = shedOrder;
+    C.sizeConstraints = sizeConstraints; C.stillPick = stillPick; C.track = track; C.wsSend = wsSend;
+
   window.__wpCall = {
     attach: function (fn) { S.send = fn; }, onFrame: onFrame, join: join, leave: leave,
     setMic: setMic, setCam: setCam, setCaps: setCaps, setPrio: setPrio, setHeadphones: setHeadphones, on: on,
@@ -2080,7 +1611,7 @@
     setDisplayHeights: setDisplayHeights, setPure: setPure, setRoomPure: setRoomPure,
     // call photos: the setting, a photo of one person (resolves {blob, w, h, id, user, name}),
     // and events for the overlay ({kind: 'of-me', by, user, blob, w, h} when someone took mine)
-    setPhotos: setPhotos, takePhoto: takePhoto,
+    setPhotos: setPhotos, takePhoto: function (id) { return part('photos').then(function () { return C.takePhoto(id); }); },
     onPhoto: function (fn) { S.photoListeners.push(fn); return function () { var i = S.photoListeners.indexOf(fn); if (i !== -1) S.photoListeners.splice(i, 1); }; },
     micConstraints: function () { return audioConstraints(true); },   // the overlay's pre-join mic test
     reportEvent: function (data) { wsSend({ type: 'call-event', data: data }); },

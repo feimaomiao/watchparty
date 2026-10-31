@@ -41,7 +41,8 @@ COPY web ./web
 # sibling to any browser that accepts gzip (~70% smaller: chat-overlay.js 140 KB -> 40 KB).
 # Built here, so they can never go stale against the originals.
 RUN cd web && gzip -k -9 -n chat-overlay.js chat-overlay.css stall-telemetry.js dash-live.js abr-lite.js \
-      call.js local-copy.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm livekit-client.umd.js \
+      call.js call-sfu.js call-photos.js local-copy.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm \
+      livekit-client.umd.js \
       room.html room.js room-sync.js room-shows.js room-home.js room-player.js room.css hls.min.js \
       subtitles-octopus.js subtitles-octopus-worker.js \
       subtitles-octopus-worker.wasm libpgs.js libpgs.worker.js
