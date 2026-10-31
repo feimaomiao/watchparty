@@ -926,6 +926,11 @@
   var COALESCE_MS = 12000;       // same-kind playback lines inside this window fold into one
 
   // ---- browser state ----
+  // Two parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI) and
+  // overlay-stickers.js, loaded beside it, in order, before start()'s second half. State a part
+  // changes lives on O; a part reads the core's helpers once (they're in place before it loads) and
+  // the core calls the parts through O, which only happens after they're in.
+  var O = window.__wpOverlayApp = {};
   var state = { groupId: null, ws: null, user: null, nick: '', color: '', present: [], open: false, unread: 0, newInPanel: 0,
                 emoteRev: 0, emoteMapLoaded: false, emoteFetching: false, emotePending: false,
                 reactionSet: [], rowsById: {}, msgRowCount: 0, backoff: 1000, panel: null, btn: null,
@@ -1799,13 +1804,13 @@
       '</div></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
-      toggle();
+      O.toggle();
     });
     // The call area can move out of the panel (to the camera column); a rebuilt panel brings its
     // own, so an old one left in the column is dropped along with its tiles.
     if (state.callRoot && state.callRoot.parentNode) state.callRoot.remove();
     state.callRoot = p.querySelector('[data-wp="call"]');
-    dropAllTiles();
+    O.dropAllTiles();
     // Floating chat: drag by the header, resize from the corner grip (inert when docked).
     p.querySelector('.wp-head').addEventListener('pointerdown', function (e) { chatPointerDown(e, false); });
     var chatGrip = document.createElement('div');
@@ -2149,10 +2154,10 @@
   window.__WATCHPARTY_TEST__ = window.__WATCHPARTY_TEST__ || {};
   window.__WATCHPARTY_TEST__.appendEmoteRun = appendEmoteRun;
   window.__WATCHPARTY_TEST__.addMessage = addMessage;
-  window.__WATCHPARTY_TEST__.checkTiles = checkTiles;
+  window.__WATCHPARTY_TEST__.checkTiles = function () { return O.checkTiles(); };   // (overlay-call.js)
   window.__WATCHPARTY_TEST__.addSystemLine = function (t) { return addSystemLine(state.panel, t); };
   window.__WATCHPARTY_TEST__.state = state;
-  window.__WATCHPARTY_TEST__.setPureCall = function (on) { setPureCall(on); };
+  window.__WATCHPARTY_TEST__.setPureCall = function (on) { O.setPureCall(on); };
 
   function addMessage(m, replay) {
     if (!state.panel) return;
@@ -2229,7 +2234,7 @@
     }
     if (!chatVisible()) { state.unread++; renderBadge(); if (!replay) wakeDock(); }
     else wakeChat(true);
-    maybeToast(m, replay);
+    O.maybeToast(m, replay);
   }
 
   // live=false dims the status dot, so "reconnecting…" doesn't sit behind a green light.
@@ -2285,7 +2290,7 @@
     if (v === 'pin' || v === 'hide') o[user] = v; else delete o[user];
     prefSet('wp_cam_pick', JSON.stringify(o));
     if (v === 'hide' && state.camSpot === user) state.camSpot = null;
-    relayout();
+    O.relayout();
   }
   function currentLayout() { return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall)); }
   // Messages count as seen only when the chat is on screen (see-through counts).
@@ -2323,16 +2328,16 @@
     // pure call: the stage covers the area over the movie (shown/hidden by this class, never
     // removed: a picture-in-picture tile inside it must not be detached)
     b.classList.toggle('wp-pure', eff.pure);
-    if (eff.pure) ensureStage();
+    if (eff.pure) O.ensureStage();
     var C = window.__wpCall;
     if (C && C.setPure && state.pureSent !== eff.pure) { state.pureSent = eff.pure; C.setPure(eff.pure); }
     var call = state.callRoot;
     if (call) {
-      var home = camColumn ? ensureCamCol() : p;
+      var home = camColumn ? O.ensureCamCol() : p;
       if (call.parentNode !== home) {
         if (home === p) p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
         else home.appendChild(call);
-        callReattach(call);          // a moved <video> pauses: re-attach + play
+        O.callReattach(call);          // a moved <video> pauses: re-attach + play
       }
     }
     if (state.camcol) state.camcol.classList.toggle('wp-in-call', camColumn);
@@ -2351,7 +2356,7 @@
   function placeAll() {
     if (document.body.classList.contains('wp-chat-float')) placeChat(); else unplaceChat();
     for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
-    placeStage();
+    O.placeStage();
     placeDock();
     placeSettings();
   }
@@ -2493,282 +2498,6 @@
     p.classList.remove('wp-chat--grip-left');
   }
 
-  // ---- camera column (Sidebar video when the chat isn't the docked column) ----
-  // .wp-float marks it as ours for movieVideo() (it holds the call's <video>s).
-  function ensureCamCol() {
-    if (state.camcol && document.body.contains(state.camcol)) return state.camcol;
-    var c = document.createElement('div');
-    c.className = 'wp-float wp-camcol';
-    c.setAttribute('data-wp', 'camcol');
-    contain(c);
-    document.body.appendChild(c);
-    state.camcol = c;
-    return c;
-  }
-
-  // ---- pure call: the stage (the call on the main screen, spec 2026-10-10) ----
-  // .wp-float: movieVideo() skips the call's <video>s inside it. Sized to the area over the movie
-  // (the docked chat column stays beside it); everything else of ours stays on top of it.
-  function ensureStage() {
-    if (state.stage && document.body.contains(state.stage)) return state.stage;
-    var s = document.createElement('div');
-    s.className = 'wp-float wp-stage';
-    s.setAttribute('data-wp', 'stage');
-    s.innerHTML = '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
-      '<div class="wp-stage-note" data-wp="stagemovie" hidden>▶ The movie is still playing behind the call</div>';
-    contain(s);
-    document.body.appendChild(s);
-    state.stage = s;
-    placeStage();
-    return s;
-  }
-  function placeStage() {
-    var s = state.stage;
-    if (!s) return;
-    var v = floatView(), key = v.x0 + ',' + v.w + ',' + v.h;
-    s.style.left = v.x0 + 'px'; s.style.top = '0px';
-    s.style.width = v.w + 'px'; s.style.height = v.h + 'px';
-    // the pictures are laid out for the stage's size (renderCall): a new size lays them out again
-    if (key !== state.stageKey) {
-      state.stageKey = key;
-      if (!state.stageRelayout) state.stageRelayout = setTimeout(function () {
-        state.stageRelayout = null;
-        if (state.callSnap && state.callSnap.inCall && currentLayout().pure) { relayout(); reportDisplaySize(); }
-      }, 0);
-    }
-  }
-  // A tile leaving the stage drops the geometry the stage gave it.
-  function unstage(t) {
-    if (!t.el.classList.contains('wp-tile--staged')) return;
-    t.el.classList.remove('wp-tile--staged');
-    t.el.style.left = t.el.style.top = t.el.style.width = t.el.style.height = '';
-  }
-  // Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
-  function renderStagePeople(snap, show) {
-    var box = state.stage && state.stage.querySelector('[data-wp="stagepeople"]');
-    if (!box) return;
-    var want = dict(), id;
-    if (show) for (id in snap.peers) if (own(snap.peers, id)) want[id] = snap.peers[id];
-    [].slice.call(box.children).forEach(function (c) { if (!want[c.getAttribute('data-id')]) c.remove(); });
-    for (id in want) {
-      var pr = want[id], card = box.querySelector('[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
-      if (!card) {
-        card = document.createElement('div'); card.className = 'wp-stage-card'; card.setAttribute('data-id', id);
-        card.innerHTML = '<span class="wp-stage-initial"></span><span class="wp-stage-name"></span>';
-        box.appendChild(card);
-      }
-      var nm = pr.name || pr.user || 'guest';
-      card.querySelector('.wp-stage-initial').textContent = nm.charAt(0).toUpperCase();
-      card.querySelector('.wp-stage-name').textContent = nm + (pr.remoteMic ? '' : ' 🔇');
-      card.classList.toggle('wp-speaking', pr.level > 0.05);
-    }
-    box.hidden = !show;
-  }
-  function renderStageNote() {
-    var n = state.stage && state.stage.querySelector('[data-wp="stagemovie"]');
-    if (n) n.hidden = !(document.body.classList.contains('wp-pure') && moviePlaying(movieVideo()));
-  }
-
-  // ---- video windows (Floating video): one per camera, remembered per person ----
-  // A reusable box: drag from anywhere but its controls, resize from the corner grip, placed
-  // by fractions of the area over the movie. o.defaultAt(w, h, view) places a first-timer.
-  function makeBox(key, o) {
-    var el = document.createElement('div');
-    el.className = 'wp-float wp-vbox';        // .wp-float: movieVideo() skips videos inside
-    el.setAttribute('data-box', key);
-    var grip = document.createElement('div');
-    grip.className = 'wp-box-size'; grip.title = 'Drag to resize';
-    el.appendChild(grip);
-    contain(el);
-    var box = { key: key, el: el, grip: grip };
-    var prefKey = 'wp_box_' + key;
-    el.addEventListener('pointerdown', function (e) {
-      var resize = e.target === grip;
-      if (e.button !== 0 || (!resize && e.target.closest && e.target.closest(NO_DRAG))) return;
-      dragBox(e, el, { resize: resize, left: el.classList.contains('wp-box--grip-left'), width: floatWidth }, function (q) {
-        savePos(prefKey, el, Math.round(q.width));
-        box.place();
-        if (resize) reportDisplaySize();          // a bigger window may want a sharper picture
-      });
-    });
-    box.place = function () {
-      if (el.classList.contains('wp-box--drag') || !el.parentNode) return;
-      var v = floatView(), pos = savedPos(prefKey) || (o.legacy && o.legacy());
-      var w = floatWidth(pos && pos[2] || o.width || 320, v.w);
-      el.style.width = w + 'px';
-      var h = el.offsetHeight || Math.round(w * 9 / 16);
-      var at = pos ? floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0) : o.defaultAt(w, h, v);
-      el.style.left = at.left + 'px';
-      el.style.top = at.top + 'px';
-      // resize grip on the side facing the middle, so it never sits against an edge
-      el.classList.toggle('wp-box--grip-left', at.left + w / 2 > v.x0 + v.w / 2);
-    };
-    document.body.appendChild(el);
-    return box;
-  }
-  var SELF = '__self';
-  // Window for a tile. People stack down the right of the movie (top-right first); your own
-  // camera starts bottom-left. The first person inherits the v16 Theater floater's spot.
-  function tileBox(key, t, index) {
-    state.boxes = state.boxes || {};
-    var bx = state.boxes[key];
-    if (bx) return bx;
-    var persist = key === SELF ? 'self' : 'peer:' + (t.user || key);
-    bx = state.boxes[key] = makeBox(persist, {
-      legacy: index === 0 && key !== SELF ? function () {
-        var p = savedPos('wp_float_pos');
-        return p ? [p[0], p[1], prefGet('wp_float_w', '320')] : null;
-      } : null,
-      defaultAt: function (w, h, v) {
-        var M = FLOAT_MARGIN;
-        if (key === SELF) return { left: v.x0 + 16, top: Math.max(M, v.h - h - 110) };
-        return { left: Math.max(v.x0 + M, v.x0 + v.w - w - 16), top: Math.min(v.h - h - M, 72 + index * (h + 12)) };
-      }
-    });
-    return bx;
-  }
-  function dropBox(key) {
-    var bx = state.boxes && state.boxes[key];
-    if (!bx) return;
-    bx.el.remove();
-    delete state.boxes[key];
-  }
-  // Speaker view, Floating: ONE window holding the large picture and the strip (a grid inside).
-  var SPK = '__speaker';
-  function speakerBox() {
-    state.boxes = state.boxes || {};
-    var bx = state.boxes[SPK];
-    if (bx) return bx;
-    bx = state.boxes[SPK] = makeBox('speaker', {
-      width: 480,
-      defaultAt: function (w, h, v) {
-        // top-left of the movie: the pill and the per-person windows live on the right
-        return { left: v.x0 + 16, top: Math.min(Math.max(FLOAT_MARGIN, v.h - h - FLOAT_MARGIN), 72) };
-      }
-    });
-    bx.el.classList.add('wp-vbox--speaker');
-    bx.inner = document.createElement('div');
-    bx.inner.className = 'wp-call-grid wp-call-grid--speaker';
-    bx.el.insertBefore(bx.inner, bx.grip);
-    bx.fresh = true;
-    return bx;
-  }
-
-  // ---- tiles: one per camera (people, then you) ----
-  function makeTile(key, self) {
-    var d = document, el = d.createElement('div');
-    el.className = 'wp-tile' + (self ? ' wp-tile--self' : '');
-    var v = d.createElement('video');
-    v.muted = true; v.playsInline = true; v.autoplay = true;   // audio plays from call.js, in the tab
-    if (self) v.setAttribute('data-wp', 'callself');
-    var label = d.createElement('span'); label.className = 'wp-tile-name';
-    var note = d.createElement('span'); note.className = 'wp-tile-note';
-    el.appendChild(v); el.appendChild(label); el.appendChild(note);
-    var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0,
-              frames: null, rvfc: 0 };
-    armFrames(t);
-    if (!self) {
-      // pin (always in this viewer's rotation) and, in Speaker view, keep-large
-      var pin = d.createElement('button');
-      pin.type = 'button'; pin.className = 'wp-tile-pip wp-tile-pin'; pin.setAttribute('data-wp', 'pin'); pin.textContent = '📌';
-      pin.setAttribute('aria-label', 'Pin');
-      pin.addEventListener('click', function () {
-        var who = t.user || key;
-        setCamPick(who, camPicks()[who] === 'pin' ? '' : 'pin');
-      });
-      var spot = d.createElement('button');
-      spot.type = 'button'; spot.className = 'wp-tile-pip wp-tile-spot'; spot.setAttribute('data-wp', 'spot'); spot.hidden = true;
-      spot.setAttribute('aria-label', 'Keep large');
-      spot.addEventListener('click', function () {
-        var who = t.user || key;
-        state.camSpot = state.camSpot === who ? null : who;
-        relayout();
-      });
-      el.appendChild(spot); el.appendChild(pin);
-      t.pin = pin; t.spot = spot;
-      // call photos: shown only while everyone in the call allows them (renderCall)
-      var shot = d.createElement('button');
-      shot.type = 'button'; shot.className = 'wp-tile-pip wp-tile-shot'; shot.setAttribute('data-wp', 'shot'); shot.hidden = true;
-      shot.textContent = '📸'; shot.title = 'Take a photo'; shot.setAttribute('aria-label', 'Take a photo');
-      shot.addEventListener('click', function () { shootTile(t); });
-      el.appendChild(shot);
-      t.shot = shot;
-      var pip = d.createElement('button');
-      pip.type = 'button'; pip.className = 'wp-tile-pip'; pip.setAttribute('data-wp', 'pip');
-      pip.title = 'Picture-in-picture'; pip.setAttribute('aria-label', 'Picture-in-picture'); pip.textContent = '⧉';
-      pip.addEventListener('click', function () {
-        if (v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
-      });
-      el.appendChild(pip);
-    }
-    // In the browser's own picture-in-picture window the tile's box or section hides entirely,
-    // and comes back when that window closes. Never moved or re-attached meanwhile: either
-    // would end the picture-in-picture.
-    v.addEventListener('enterpictureinpicture', function () { t.pip = true; relayout(); });
-    v.addEventListener('leavepictureinpicture', function () { t.pip = false; relayout(); });
-    return t;
-  }
-  // Painted-frame counter for the watchdog (null where requestVideoFrameCallback is missing:
-  // then "stuck" is never judged). ONE callback per arm: it counts the next painted frame and
-  // stops; checkTiles re-arms every check. A callback re-armed on every frame of every tile (self
-  // view included) cost ~5x the main-thread time, for a number read once per POLL_MS.
-  function armFrames(t) {
-    var v = t.video;
-    if (!v.requestVideoFrameCallback) { t.frames = null; return; }
-    if (t.frames === null) t.frames = 0;
-    if (t.rvfc && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(t.rvfc);
-    t.rvfc = v.requestVideoFrameCallback(function () { t.rvfc = 0; t.frames++; });
-  }
-  function dropTile(key) {
-    var t = state.callTiles && state.callTiles[key];
-    if (t) {
-      if (t.video === document.pictureInPictureElement && document.exitPictureInPicture) {
-        document.exitPictureInPicture().then(null, function () {});
-      }
-      t.video.srcObject = null;
-      t.el.remove();
-      delete state.callTiles[key];
-    }
-    dropBox(key);
-  }
-  function dropAllTiles() {
-    for (var k in state.callTiles) if (state.callTiles.hasOwnProperty(k)) dropTile(k);
-    for (k in state.boxes) if (state.boxes.hasOwnProperty(k)) dropBox(k);
-    state.callTiles = {};
-    state.boxes = {};
-  }
-  // Put a tile in its place; only when that changed (a move pauses the video: re-attach it).
-  function homeTile(t, parent, before) {
-    if (t.pip) return;                       // never disturb a picture-in-picture video
-    if (t.el.parentNode === parent && (before === undefined || t.el.nextSibling === before)) return;
-    parent.insertBefore(t.el, before || null);
-    reattach(t.video);
-  }
-
-  function toggle() {
-    state.open = !state.open;
-    applyLayout();
-    if (state.open) { state.unread = 0; renderBadge();
-      wakeChat(true);
-      var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
-      if (inp) inp.focus();
-    } else {
-      clearNewbar(state.panel);
-      clearDivider();          // you've seen them; the next batch away gets a fresh marker
-    }
-  }
-  // The chat button opens the chat; with the chat switched off (in a call) it switches it back on.
-  function chatButtonClick() {
-    if (!currentLayout().chat) { setChatOn(true); return; }
-    toggle();
-  }
-  function setChatOn(on) {
-    prefSet('wp_chat', on ? '1' : '0');
-    if (on) { state.unread = 0; if (!state.open) toggle(); }
-    relayout();
-    if (on) wakeChat(true);
-  }
-
   // ---- chat button: always on screen, draggable; where it sits picks the sidebar's side ----
   // ---- the pill: chat button + settings + call controls in one draggable dock ----
   // The chat button is the pill's first button (unread badge on it); the pill is dragged by
@@ -2783,7 +2512,7 @@
     b.setAttribute('aria-label', 'Watch Party chat');
     b.innerHTML = '<span class="material-icons" aria-hidden="true">chat</span><span class="wp-btn-label">Chat</span>' +
       '<span class="wp-badge" style="display:none"></span>';
-    b.addEventListener('click', chatButtonClick);
+    b.addEventListener('click', O.chatButtonClick);
     d.insertBefore(b, d.querySelector('[data-wp="sepcall"]'));
     state.btn = b;
     placeDock();
@@ -2791,12 +2520,12 @@
   }
   function removeButton() {
     state.btn = null;                                  // it lives in the dock, removed below
-    stopMicTest();
+    O.stopMicTest();
     ['dock', 'setPanel'].forEach(function (k) {
       if (state[k] && state[k].parentNode) state[k].parentNode.removeChild(state[k]);
       state[k] = null;
     });
-    stopMicMeter();
+    O.stopMicMeter();
   }
 
   // ---- control dock: settings + the call controls, always on screen and draggable ----
@@ -2839,17 +2568,17 @@
         var changed = side !== sidePref();
         if (changed) prefSet('wp_side', side);
         savePos('wp_dock_pos', d);
-        if (changed) relayout();
+        if (changed) O.relayout();
         placeDock(); placeSettings();
       });
     });
     document.body.appendChild(d);
     state.dock = d;
     ensureSettings();
-    refreshDevices();              // ready before Settings first opens (enumerateDevices can be slow)
-    wireDock();
+    O.refreshDevices();              // ready before Settings first opens (enumerateDevices can be slow)
+    O.wireDock();
     wireDockHide(d);
-    renderDock(state.callSnap);
+    O.renderDock(state.callSnap);
     placeDock();
     return d;
   }
@@ -2927,425 +2656,6 @@
     }
     state.dockAwake = false;
     wakeDock();
-  }
-
-  // ---- over the movie: stickers (drag an emote onto the picture) + message pop-ups ----
-  // One layer fitted to the PICTURE (contentRect of the movie <video>), under all our boxes.
-  // The server owns the sticker board (watchparty_server.py plan_sticker): budget, eviction,
-  // cooldown; this side only draws it and previews a drop.
-  function fxPref(k) { return prefGet(k, '1') !== '0'; }
-  function ensureFx() {
-    if (state.fx && document.body.contains(state.fx)) return state.fx;
-    var f = document.createElement('div');
-    f.className = 'wp-fx';
-    f.setAttribute('aria-hidden', 'true');
-    f.innerHTML = '<div class="wp-stickers"></div><div class="wp-toasts"></div>';
-    document.body.appendChild(f);
-    state.fx = f;
-    return f;
-  }
-  function pictureRect() {
-    var v = movieVideo();
-    if (!v) return null;
-    var r = v.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0)) return null;
-    return contentRect(r, v.videoWidth, v.videoHeight);
-  }
-  function fxBusy() {
-    return Object.keys(state.stickers || {}).some(function (id) { return !!state.stickers[id].el; }) ||
-           !!(state.fx && state.fx.querySelector('.wp-toast'));
-  }
-  // Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
-  // 500 ms while anything is showing (the player moves/resizes the video on its own).
-  function placeFx() {
-    var f = state.fx;
-    if (!f) return;
-    var r = pictureRect();
-    if (!r) { f.style.display = 'none'; return; }
-    f.style.display = '';
-    f.style.left = r.left + 'px'; f.style.top = r.top + 'px';
-    f.style.width = r.width + 'px'; f.style.height = r.height + 'px';
-    var local = { left: 0, top: 0, width: r.width, height: r.height };
-    Object.keys(state.stickers || {}).forEach(function (id) {
-      var st = state.stickers[id];
-      if (!st.el) return;
-      var b = stickerBox(local, st.x, st.y, st.s);
-      st.el.style.left = b.left + 'px'; st.el.style.top = b.top + 'px';
-      st.el.style.width = st.el.style.height = b.size + 'px';
-      st.el.style.fontSize = (b.size * 0.8) + 'px';
-    });
-    placeToasts(r);
-  }
-  function fxLoop() {
-    if (state.fxTimer) return;
-    state.fxTimer = setInterval(function () {
-      if (!fxBusy()) { clearInterval(state.fxTimer); state.fxTimer = null; return; }
-      placeFx();
-    }, 500);
-  }
-  // An emote name (7TV) or a glyph -> the element that draws it.
-  function stickerFace(e) {
-    var m = state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, e) && state.emoteMap[e];
-    if (m) { var img = mkEmoteImg({ name: e, url: m.url, srcset: m.srcset }); img.className = 'wp-stk-img'; img.alt = ''; return img; }
-    var sp = document.createElement('span');
-    sp.className = 'wp-stk-glyph';
-    sp.textContent = e;                // textContent — XSS-safe
-    return sp;
-  }
-  function addSticker(m) {
-    if (!m || !m.id) return;
-    (m.evicted || []).forEach(function (id) { removeSticker(id, true); });
-    var mine = !!(state.user && m.user === state.user);
-    if (state.stickers[m.id]) removeSticker(m.id, true);
-    var ttl0 = Math.max(0, Number(m.ttl_ms) || 0);
-    if (!mine && !fxPref('wp_fx_stickers')) {
-      // not drawn, but still on the board: the drop preview's budget must count it
-      var hid = { cost: stickerCost(snapScale(m.s)), user: m.user, el: null, timers: [] };
-      hid.timers.push(setTimeout(function () { removeSticker(m.id, false); }, ttl0));
-      state.stickers[m.id] = hid;
-      return;
-    }
-    var f = ensureFx(), el = document.createElement('div');
-    el.className = 'wp-stk' + (mine ? ' wp-stk--mine' : '');
-    el.appendChild(stickerFace(m.e));
-    var who = document.createElement('span');
-    who.className = 'wp-stk-who';
-    who.textContent = displayName(m.nick, m.user);
-    who.style.color = validColor(m.color) || colorForUser(m.user);
-    el.appendChild(who);
-    if (mine) {
-      el.title = 'Click to remove';
-      el.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify({ type: 'unsticker', id: m.id }));
-      });
-    }
-    var ttl = Math.max(0, Number(m.ttl_ms) || 0), FADE = 4000;
-    var st = { x: Number(m.x) || 0, y: Number(m.y) || 0, s: snapScale(m.s), el: el, user: m.user,
-               cost: stickerCost(snapScale(m.s)), timers: [] };
-    state.stickers[m.id] = st;
-    f.querySelector('.wp-stickers').appendChild(el);
-    st.timers.push(setTimeout(function () {
-      el.style.transitionDuration = Math.min(FADE, ttl) + 'ms';
-      el.classList.add('wp-stk--fade');
-    }, Math.max(0, ttl - FADE)));
-    st.timers.push(setTimeout(function () { removeSticker(m.id, false); }, ttl));
-    if (mine && !m.replayed) noteOwnDrop();
-    placeFx(); fxLoop();
-  }
-  function removeSticker(id, quick) {
-    var st = state.stickers && state.stickers[id];
-    if (!st) return;
-    delete state.stickers[id];
-    st.timers.forEach(clearTimeout);
-    if (!st.el) return;
-    if (!quick) { if (st.el.parentNode) st.el.parentNode.removeChild(st.el); return; }
-    st.el.style.transitionDuration = '300ms';
-    st.el.classList.add('wp-stk--fade');
-    setTimeout(function () { if (st.el.parentNode) st.el.parentNode.removeChild(st.el); }, 320);
-  }
-  function clearStickers() {
-    Object.keys(state.stickers || {}).forEach(function (id) { removeSticker(id, false); });
-    state.stickers = {};
-  }
-  function stickersUsed() {
-    var u = 0;
-    Object.keys(state.stickers || {}).forEach(function (id) { u += state.stickers[id].cost; });
-    return u;
-  }
-
-  // Message pop-ups: Jellyfin's toast look, bottom-LEFT (Jellyfin's subtitles are bottom-centre),
-  // lifted over the player controls and over any subtitle line that reaches them.
-  function maybeToast(m, replay) {
-    if (!fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
-    var f = ensureFx(), box = f.querySelector('.wp-toasts');
-    var t = document.createElement('div');
-    var names = myNames();
-    var mention = !!((m.replyTo && state.user && m.replyTo.user === state.user) || mentionsMe(m.text, names));
-    t.className = 'wp-toast' + (mention ? ' wp-toast--mention' : '');
-    if (m.replyTo) {
-      var q = document.createElement('div');
-      q.className = 'wp-toast-re';
-      q.textContent = '↩ ' + displayName(m.replyTo.nick, m.replyTo.user);
-      t.appendChild(q);
-    }
-    var body = document.createElement('div');
-    body.className = 'wp-toast-body';
-    var who = document.createElement('span');
-    who.className = 'wp-toast-who';
-    who.textContent = displayName(m.nick, m.user);
-    who.style.color = validColor(m.color) || colorForUser(m.user);
-    body.appendChild(who);
-    body.appendChild(document.createTextNode(': '));
-    appendTokens(body, tokenizeEmotes(m.text, state.emoteMap), names);
-    t.appendChild(body);
-    box.appendChild(t);
-    var all = box.querySelectorAll('.wp-toast:not(.wp-toast--out)');
-    for (var i = 0; i < all.length - 3; i++) dropToast(all[i]);
-    setTimeout(function () { dropToast(t); }, toastDurationMs(m.text));
-    placeFx(); fxLoop();
-  }
-  function dropToast(t) {
-    if (!t || t.classList.contains('wp-toast--out')) return;
-    t.classList.add('wp-toast--out');
-    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 320);
-  }
-  function shown(el) {
-    if (!el) return false;
-    var cs = getComputedStyle(el), r = el.getBoundingClientRect();
-    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05 && r.height > 0;
-  }
-  function placeToasts(pic) {
-    var box = state.fx && state.fx.querySelector('.wp-toasts');
-    if (!box || !box.firstChild) return;
-    var bottom = 16, picBottom = pic.top + pic.height;
-    var tb = box.getBoundingClientRect();
-    var osd = document.querySelector('.videoOsdBottom');
-    if (osd && !osd.classList.contains('hide') && !osd.classList.contains('videoOsdBottom-hidden') && shown(osd)) {
-      bottom = Math.max(bottom, picBottom - osd.getBoundingClientRect().top + 8);
-    }
-    var subs = document.querySelectorAll('.videoSubtitlesInner');
-    for (var i = 0; i < subs.length; i++) {
-      var sr = subs[i].getBoundingClientRect();
-      if (!String(subs[i].textContent || '').trim() || !shown(subs[i])) continue;
-      if (sr.left < tb.right && sr.right > tb.left) bottom = Math.max(bottom, picBottom - sr.top + 8);
-    }
-    if (nativeCueShowing(movieVideo())) bottom = Math.max(bottom, pic.height * NATIVE_CUE_LIFT);
-    box.style.bottom = Math.min(bottom, pic.height * 0.7) + 'px';
-  }
-
-  // ---- the sticker tray (😀 in the dock) and drag-and-drop ----
-  function ensureTray() {
-    if (state.tray && document.body.contains(state.tray)) return state.tray;
-    var t = document.createElement('div');
-    t.className = 'wp-stktray';
-    t.style.display = 'none';
-    t.innerHTML = '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search emotes" aria-label="Search emotes">' +
-      '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
-      '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
-    contain(t, '[data-wp="stkscroll"]');
-    t.querySelector('[data-wp="stksearch"]').addEventListener('input', debounced(function (e) { renderTray(e.target.value); }, SEARCH_DEBOUNCE_MS));
-    t.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleTray(false); });
-    document.body.appendChild(t);
-    state.tray = t;
-    if (!state.trayOutside) {
-      state.trayOutside = true;
-      document.addEventListener('mousedown', function (e) {
-        var tr = state.tray, b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
-        if (tr && tr.style.display !== 'none' && !state.stkDrag && !tr.contains(e.target) && !(b && b.contains(e.target))) toggleTray(false);
-      });
-    }
-    return t;
-  }
-  function toggleTray(force) {
-    var t = ensureTray(), open = typeof force === 'boolean' ? force : t.style.display === 'none';
-    t.style.display = open ? '' : 'none';
-    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
-    if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.classList.toggle('wp-cb--on', open); }
-    if (open) {
-      toggleSettings(false); toggleCallMenu(false);
-      var q = t.querySelector('[data-wp="stksearch"]'); q.value = '';
-      renderTray(''); placeTray(); q.focus();
-    }
-    renderDockLook();
-  }
-  function placeTray() {
-    var s = state.tray, d = state.dock;
-    if (!s || !d || s.style.display === 'none') return;
-    var r = d.getBoundingClientRect(), M = FLOAT_MARGIN, G = 8, vw = window.innerWidth, vh = window.innerHeight;
-    var w = s.offsetWidth, h = s.offsetHeight, left, top;
-    var above = r.top - G - M >= h, below = vh - r.bottom - G - M >= h;
-    if (above || below) {
-      left = Math.min(vw - w - M, Math.max(M, r.right - w));
-      top = above && (r.top > vh / 2 || !below) ? r.top - h - G : r.bottom + G;
-    } else {
-      left = r.left + r.width / 2 > vw / 2 ? r.left - w - G : r.right + G;
-      left = Math.min(vw - w - M, Math.max(M, left));
-      top = Math.min(vh - h - M, Math.max(M, r.bottom - h));
-    }
-    s.style.left = left + 'px'; s.style.top = top + 'px';
-  }
-  // Tray items: {name: what goes on the wire, url/srcset for 7TV, char for a glyph, title}.
-  function trayItems(q) {
-    var out = [], seen = {}, add = function (sec, it) { if (seen[it.name]) return; seen[it.name] = 1; sec.items.push(it); };
-    var map = state.emoteMap || {};
-    var mk7 = function (n) { return { name: n, url: map[n].url, srcset: map[n].srcset, title: n }; };
-    if (!q) {
-      var rec = { head: 'Recent', items: [] };
-      state.recentEmotes.forEach(function (n) {
-        if (Object.prototype.hasOwnProperty.call(map, n)) add(rec, mk7(n));
-        else if (state.reactionSet.indexOf(n) !== -1) add(rec, { name: n, char: n, title: n });
-      });
-      if (rec.items.length) out.push(rec);
-      var rs = { head: 'Reactions', items: [] };
-      state.reactionSet.forEach(function (c) { add(rs, { name: c, char: c, title: c }); });
-      if (rs.items.length) out.push(rs);
-    }
-    var ic = { head: 'Emoticons', items: [] };
-    emoticonList(q || '', 0).forEach(function (e) { add(ic, { name: e.char, char: e.char, title: e.name + ' · ' + e.label }); });
-    if (ic.items.length) out.push(ic);
-    // "All emotes": the cached grid (allGrid), filtered in place
-    out.push({ head: q ? '' : 'All emotes', all: true, items: [] });
-    return out;
-  }
-  function trayButtons(grid) {
-    grid.addEventListener('pointerdown', function (ev) { var hit = pickedName(ev, grid); if (hit) startStickDrag(ev, hit.name, hit.el); });
-    grid.addEventListener('keydown', function (ev) {
-      var hit = pickedName(ev, grid);
-      if (hit && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); dropSticker(hit.name, 0.5, 0.5, 1, null); }
-    });
-    var imgs = grid.querySelectorAll('img');
-    for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
-  }
-  function renderTray(q) {
-    var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
-    if (!sc) return;
-    sc.innerHTML = '';
-    var secs = trayItems(String(q || '')), cache = allGrid('tray', trayButtons);
-    if (!filterAll(cache, q)) secs = secs.filter(function (sec) { return !sec.all; });
-    if (!secs.length) {
-      var e = document.createElement('div'); e.className = 'wp-emote-empty';
-      e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
-      sc.appendChild(e); return;
-    }
-    secs.forEach(function (sec) {
-      if (sec.head) sc.appendChild(mkEmoteHead(sec.head));
-      if (sec.all) { sc.appendChild(cache.grid); return; }
-      var grid = document.createElement('div');
-      grid.className = 'wp-emote-grid';
-      sec.items.forEach(function (it) {
-        var b = document.createElement('button');
-        b.type = 'button'; b.className = 'wp-emote-pick'; b.title = it.title;
-        if (it.url) {
-          var img = document.createElement('img');
-          img.className = 'wp-emote'; img.src = it.url; img.alt = it.name; img.loading = 'lazy';
-          if (it.srcset) img.srcset = it.srcset;
-          img.draggable = false;
-          b.appendChild(img);
-        } else {
-          var sp = document.createElement('span'); sp.className = 'wp-emoji'; sp.textContent = it.char;
-          b.appendChild(sp);
-        }
-        b.addEventListener('pointerdown', function (ev) { startStickDrag(ev, it.name, b); });
-        b.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); dropSticker(it.name, 0.5, 0.5, 1, null); }
-        });
-        grid.appendChild(b);
-      });
-      sc.appendChild(grid);
-    });
-  }
-  // Cooldown as the server will judge it: 3 drops in 10 s, then 10 s off (a refusal from the
-  // server sets the real end; this just greys the preview early).
-  function noteOwnDrop() {
-    var now = Date.now();
-    state.stkDrops = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
-    state.stkDrops.push(now);
-  }
-  function coolLeftMs() {
-    var now = Date.now(), until = state.stkCoolUntil || 0;
-    var d = (state.stkDrops || []).filter(function (t) { return now - t < 10000; });
-    if (d.length >= 3) until = Math.max(until, d[0] + 10000);
-    return Math.max(0, until - now);
-  }
-  function renderCoolBtn() {
-    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
-    if (!b) return;
-    var left = Math.ceil((state.stkCoolUntil || 0) - Date.now());
-    b.classList.toggle('wp-stk-cool', left > 0);
-    b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
-    if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
-  }
-  function startStickDrag(e, name, btn) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.stopPropagation();
-    var x0 = e.clientX, y0 = e.clientY, ghost = null, scale = 1;
-    var drag = state.stkDrag = { name: name, scale: 1 };
-    function size() { var r = pictureRect(); return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale); }
-    function paint(cx, cy) {
-      var sz = size(), cost = stickerCost(scale), used = stickersUsed();
-      ghost.style.width = ghost.style.height = sz + 'px';
-      ghost.style.fontSize = (sz * 0.8) + 'px';
-      ghost.style.left = (cx - sz / 2) + 'px'; ghost.style.top = (cy - sz / 2) + 'px';
-      var cool = coolLeftMs(), over = used + cost > STICKER_BUDGET + 1e-9;
-      ghost.classList.toggle('wp-stk-ghost--cool', cool > 0);
-      ghost.classList.toggle('wp-stk-ghost--over', !cool && over);
-      ghost.querySelector('.wp-stk-cost').textContent = cool > 0 ? 'wait ' + Math.ceil(cool / 1000) + ' s'
-        : (scale + '× · ' + (Math.round(Math.min(used + cost, 99) * 100) / 100) + '/' + STICKER_BUDGET + (over ? ' · bumps oldest' : ''));
-      drag.cx = cx; drag.cy = cy;
-    }
-    function move(ev) {
-      if (!ghost) {
-        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
-        ghost = document.createElement('div');
-        ghost.className = 'wp-stk-ghost';
-        ghost.appendChild(stickerFace(name));
-        var c = document.createElement('span'); c.className = 'wp-stk-cost'; ghost.appendChild(c);
-        document.body.appendChild(ghost);
-      }
-      paint(ev.clientX, ev.clientY);
-    }
-    function wheel(ev) {
-      if (!ghost) return;
-      ev.preventDefault(); ev.stopPropagation();
-      scale = snapScale(scale + (ev.deltaY < 0 ? STICKER_S_STEP : -STICKER_S_STEP));
-      drag.scale = scale; paint(drag.cx, drag.cy);
-    }
-    function key(ev) {
-      if (!ghost) return;
-      if (ev.key === '+' || ev.key === '=' || ev.key === '-' || ev.key === '−') {
-        ev.preventDefault(); ev.stopPropagation();
-        scale = snapScale(scale + (ev.key === '-' || ev.key === '−' ? -STICKER_S_STEP : STICKER_S_STEP));
-        drag.scale = scale; paint(drag.cx, drag.cy);
-      } else if (ev.key === 'Escape') { ev.stopPropagation(); end(null); }
-    }
-    function end(ev) {
-      btn.removeEventListener('pointermove', move);
-      btn.removeEventListener('pointerup', end);
-      btn.removeEventListener('pointercancel', cancel);
-      document.removeEventListener('wheel', wheel, true);
-      document.removeEventListener('keydown', key, true);
-      if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
-      state.stkDrag = null;
-      if (!ev) return;
-      if (!ghost) { dropSticker(name, 0.5, 0.5, 1, null); return; }    // a plain click: centre, 1x
-      var at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
-      if (at) dropSticker(name, at.x, at.y, scale, { x: ev.clientX, y: ev.clientY });
-    }
-    function cancel() { end(null); }
-    try { btn.setPointerCapture(e.pointerId); } catch (x) {}
-    btn.addEventListener('pointermove', move);
-    btn.addEventListener('pointerup', end);
-    btn.addEventListener('pointercancel', cancel);
-    document.addEventListener('wheel', wheel, { capture: true, passive: false });
-    document.addEventListener('keydown', key, true);
-    e.preventDefault();
-  }
-  function dropSticker(name, x, y, s, at) {
-    if (!pictureRect()) { stickNote('Nothing playing to stick it on', at); return; }
-    if (!(state.ws && state.ws.readyState === 1)) { stickNote('Not connected', at); return; }
-    if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, name)) noteRecent(name);
-    state.stkLastAt = at;
-    state.ws.send(JSON.stringify({ type: 'sticker', e: name, x: x, y: y, s: snapScale(s) }));
-  }
-  function stickNote(text, at) {
-    var n = document.createElement('div');
-    n.className = 'wp-stk-note';
-    n.textContent = text;
-    document.body.appendChild(n);
-    var r = pictureRect(), x = at ? at.x : (r ? r.left + r.width / 2 : window.innerWidth / 2),
-        y = at ? at.y : (r ? r.top + r.height / 2 : window.innerHeight / 2);
-    n.style.left = Math.max(8, Math.min(window.innerWidth - n.offsetWidth - 8, x - n.offsetWidth / 2)) + 'px';
-    n.style.top = Math.max(8, y - n.offsetHeight / 2) + 'px';
-    setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, 2200);
-  }
-  function onStickerNo(m) {
-    if (m.reason === 'cooldown') {
-      state.stkCoolUntil = Date.now() + (Number(m.retry_ms) || 0);
-      renderCoolBtn();
-      stickNote('Cooling down — ' + Math.ceil((Number(m.retry_ms) || 0) / 1000) + ' s', state.stkLastAt);
-    } else if (m.reason === 'full') stickNote('Screen full — try smaller', state.stkLastAt);
-    else stickNote('Can\'t stick that', state.stkLastAt);
   }
 
   // ---- settings panel (⚙ in the dock): every setting in one place ----
@@ -3469,10 +2779,10 @@
     var s = state.setPanel;
     if (!s) return;
     var open = typeof force === 'boolean' ? force : s.style.display === 'none';
-    if (open) { toggleCallMenu(false); if (state.tray) toggleTray(false); }
+    if (open) { O.toggleCallMenu(false); if (state.tray) O.toggleTray(false); }
     s.style.display = open ? '' : 'none';
-    if (open) { refreshDevices(); renderSettings(); placeSettings(); }
-    else { stopMicTest(); stopMicMeter(); renderSettings(); }
+    if (open) { O.refreshDevices(); renderSettings(); placeSettings(); }
+    else { O.stopMicTest(); O.stopMicMeter(); renderSettings(); }
     renderDockLook();
   }
   // Mirrors the prefs into the panel whenever the layout is applied (in or out of a call).
@@ -3489,8 +2799,8 @@
       for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-checked', bs[i].getAttribute('data-mode') === cur ? 'true' : 'false');
     };
     seg('setdockhide', String(dockIdleMs() / 1000));
-    s.querySelector('[data-wp="setfxstk"]').checked = fxPref('wp_fx_stickers');
-    s.querySelector('[data-wp="setfxtoast"]').checked = fxPref('wp_fx_toasts');
+    s.querySelector('[data-wp="setfxstk"]').checked = O.fxPref('wp_fx_stickers');
+    s.querySelector('[data-wp="setfxtoast"]').checked = O.fxPref('wp_fx_toasts');
     // party copies (local-copy.js): only when the server allows them
     var lc = window.__wpLocalCopy, lcOn = !!(lc && lc.enabled());
     s.querySelector('[data-wp="setcopysec"]').style.display = lcOn ? '' : 'none';
@@ -3525,1003 +2835,16 @@
     // call quality needs a call: shown (with the live mic meter) only while in one
     var q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
-    if (inCall) renderCallQuality();
-    renderDevices(s, inCall);
-    renderPeople(s, inCall);
+    if (inCall) O.renderCallQuality();
+    O.renderDevices(s, inCall);
+    O.renderPeople(s, inCall);
     // the level meter: your live call mic, or the pre-join test stream
     var snapL = state.callSnap && state.callSnap.local;
     var live = inCall && snapL && snapL.stream ? snapL.stream.getAudioTracks()[0] : state.micTest ? state.micTest.getAudioTracks()[0] : null;
-    if (live && (!meter || meter.track !== live)) startMicMeter(live);
-    else if (!live && meter) stopMicMeter();
+    if (live && (!O.meter || O.meter.track !== live)) O.startMicMeter(live);
+    else if (!live && O.meter) O.stopMicMeter();
     // rows come and go (slider, call quality): re-place so it never grows over the dock
     if (s.offsetHeight !== state.setH) { state.setH = s.offsetHeight; placeSettings(); }
-  }
-
-  // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
-  var VIDEO_TIERS = ['off', 'low', 'med', 'high', 'full'];    // 1080p only in pure call
-  var VIDEO_LABELS = { off: 'Off', low: 'Low 360p', med: 'Medium 540p', high: 'High 720p', full: 'Full HD 1080p (pure call)' };
-  var AUDIO_TIERS = [24000, 32000, 64000];
-  // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
-  function callEl(p, name) {
-    var sel = '[data-wp="' + name + '"]', roots = [p, state.callRoot, state.dock, state.setPanel];
-    for (var i = 0; i < roots.length; i++) {
-      var r = roots[i];
-      if (!r) continue;
-      if (r.matches && r.matches(sel)) return r;
-      var hit = r.querySelector(sel);
-      if (hit) return hit;
-    }
-    return null;
-  }
-  // (a "hide video" dock button used to set wp_call_video=0; it's gone, so drop the leftover)
-  try { localStorage.removeItem('wp_call_video'); } catch (e) {}
-  function attachStream(v, stream) {
-    if (v.srcObject !== stream) v.srcObject = stream || null;
-    if (stream && v.paused) { var pr = v.play(); if (pr && pr.then) pr.then(null, function () {}); }
-  }
-  // renderCall runs about once a second in a call: writes only what changed (an unchanged
-  // textContent write still replaces the text node and dirties layout)
-  function setText(el, v) { if (el.textContent !== v) el.textContent = v; }
-  function setTitle(el, v) { if (el.title !== v) el.title = v; }
-  // A <video> that moved in the DOM can stall: re-attaching its stream and calling play()
-  // restarts it. Never for one in picture-in-picture (that would end it). Voice is unaffected
-  // either way: call.js plays remote audio from the tab.
-  function reattach(v) {
-    var s = v.srcObject;
-    if (!s || v === document.pictureInPictureElement) return;
-    v.srcObject = null;
-    attachStream(v, s);
-  }
-  function callReattach(root) {
-    if (!root) return;
-    var vids = root.querySelectorAll('.wp-tile video');
-    for (var i = 0; i < vids.length; i++) reattach(vids[i]);
-  }
-  function fillSelect(sel, values, labels, cur) {
-    if (!sel.options.length) {
-      for (var i = 0; i < values.length; i++) {
-        var o = sel.ownerDocument.createElement('option');
-        o.value = String(values[i]);
-        o.textContent = labels ? labels[values[i]] : (values[i] / 1000) + ' kbps';
-        sel.appendChild(o);
-      }
-    }
-    sel.value = String(cur);
-  }
-  function callSelectedCaps() {
-    var p = state.panel;
-    return { up: { v: callEl(p, 'cap-up-v').value, a: Number(callEl(p, 'cap-up-a').value) },
-             down: { v: callEl(p, 'cap-down-v').value, a: Number(callEl(p, 'cap-down-a').value) } };
-  }
-  function callNotify(text) { if (state.panel) addSystemLine(state.panel, text); }
-
-  function wireDock() {
-    var p = state.panel, C = function () { return window.__wpCall; };
-    callEl(p, 'settings').addEventListener('click', function () { toggleSettings(); });
-    callEl(p, 'stickbtn').addEventListener('click', function () { toggleTray(); });
-    // Call / Join opens the voice-or-video menu; picking one joins (inside that click, which
-    // voice isolation's AudioContext needs)
-    callEl(p, 'callbtn').addEventListener('click', function () { toggleCallMenu(); });
-    callEl(p, 'callbtnvoice').addEventListener('click', function () { toggleCallMenu(false); joinCall(false); });
-    callEl(p, 'callbtncam').addEventListener('click', function () { toggleCallMenu(false); joinCall(true); });
-    if (!state.menuOutside) {                          // once per page: the dock may be rebuilt
-      state.menuOutside = true;
-      document.addEventListener('mousedown', function (e) {
-        var d = state.dock, m = d && d.querySelector('[data-wp="callmenu"]'), b = d && d.querySelector('[data-wp="callbtn"]');
-        if (m && !m.hidden && !m.contains(e.target) && !(b && b.contains(e.target))) toggleCallMenu(false);
-      });
-    }
-    state.dock.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggleCallMenu(false); });
-    callEl(p, 'callmic').addEventListener('click', function () {
-      var c = C(), snap = state.callSnap;
-      if (c && snap) c.setMic(!snap.local.mic);
-    });
-    callEl(p, 'callcam').addEventListener('click', function () {
-      var c = C(), snap = state.callSnap;
-      if (!c || !snap) return;
-      var r = c.setCam(!snap.local.cam);
-      if (r && r.then) r.then(null, function (e) {
-        if (c.reportEvent) c.reportEvent({ ev: 'cam-fail', err: String((e && (e.name || e.message)) || e) });
-        callNotify('Camera unavailable (permission denied or in use).');
-      });
-    });
-    callEl(p, 'callpure').addEventListener('click', function () { setPureCall(!layoutPrefs().pure); });
-    callEl(p, 'callleave').addEventListener('click', function (e) { var c = C(); if (c) c.leave(leaveWhy(e)); });
-    callEl(p, 'callaudio').addEventListener('click', function () { var c = C(); if (c) c.resumeAudio(); });
-    var sp = state.setPanel;
-    sp.querySelector('[data-wp="setdockhide"]').addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-mode]');
-      if (!b) return;
-      prefSet('wp_dock_hide', b.getAttribute('data-mode'));
-      state.dockWokeAt = 0;                            // restart the countdown with the new delay
-      wakeDock(); renderDockLook(); renderSettings();
-    });
-    sp.querySelector('[data-wp="setfxstk"]').addEventListener('change', function (e) {
-      prefSet('wp_fx_stickers', e.target.checked ? '1' : '0');
-      if (!e.target.checked) Object.keys(state.stickers).forEach(function (id) {
-        var st = state.stickers[id];
-        if (st.user === state.user || !st.el) return;
-        var el = st.el;              // keep counting it for the budget, just stop drawing it
-        st.el = null;
-        el.style.transitionDuration = '300ms'; el.classList.add('wp-stk--fade');
-        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 320);
-      });
-    });
-    sp.querySelector('[data-wp="setfxtoast"]').addEventListener('change', function (e) {
-      prefSet('wp_fx_toasts', e.target.checked ? '1' : '0');
-      if (!e.target.checked && state.fx) { var ts = state.fx.querySelectorAll('.wp-toast'); for (var i = 0; i < ts.length; i++) dropToast(ts[i]); }
-    });
-    sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-mode]');
-      if (!b) return;
-      prefSet('wp_chat_mode', b.getAttribute('data-mode'));
-      relayout();
-      wakeChat(true);
-    });
-    sp.querySelector('[data-wp="setvideo"]').addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-mode]');
-      if (!b) return;
-      prefSet('wp_video_mode', b.getAttribute('data-mode'));
-      relayout();
-    });
-    sp.querySelector('[data-wp="setview"]').addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-mode]');
-      if (!b) return;
-      prefSet('wp_video_view', b.getAttribute('data-mode'));
-      relayout();
-    });
-    sp.querySelector('[data-wp="setcammax"]').addEventListener('change', function (e) {
-      prefSet('wp_cam_max', e.target.value);
-      relayout();
-    });
-    // The resting (see-through) background opacity. While sliding, show the resting look so the
-    // change is visible even though the chat would otherwise be solid.
-    sp.querySelector('[data-wp="layalpha"]').addEventListener('input', function (e) {
-      prefSet('wp_chat_alpha', String(Number(e.target.value) / 100));
-      applyChatAlpha();
-      sp.querySelector('[data-wp="layalphaval"]').textContent = e.target.value + '%';
-      if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
-      if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
-    });
-    // in the click handler on purpose: call.js creates its AudioContext right here (see there)
-    sp.querySelector('[data-wp="setvoiceiso"]').addEventListener('change', function (e) {
-      var c = C();
-      if (c && c.setVoiceIso) c.setVoiceIso(!!e.target.checked);
-      else prefSet('wp_voiceiso', e.target.checked ? '1' : '0');
-      relayout();
-    });
-    sp.querySelector('[data-wp="layself"]').addEventListener('change', function (e) {
-      prefSet('wp_selfview', e.target.checked ? '1' : '0');
-      relayout();
-    });
-    sp.querySelector('[data-wp="setpure"]').addEventListener('change', function (e) { setPureCall(!!e.target.checked); });
-    sp.querySelector('[data-wp="setphotos"]').addEventListener('change', function (e) {
-      var c = C();
-      if (c && c.setPhotos) c.setPhotos(!!e.target.checked);
-      else prefSet('wp_call_photos', e.target.checked ? '1' : '0');
-      relayout();
-    });
-    ['mic', 'cam', 'spk'].forEach(function (kind) {
-      sp.querySelector('[data-wp="dev' + kind + '"]').addEventListener('change', function (e) {
-        var c = C(), v = e.target.value;
-        if (c && c.setDevice) c.setDevice(kind, v).then(null, function () {});
-        else prefSet('wp_dev_' + kind, v);
-        if (kind === 'mic' && state.micTest) startMicTest();               // test the newly chosen mic
-        relayout();
-      });
-      // a list that changed while it was open is applied once it closes (see fillDevices)
-      sp.querySelector('[data-wp="dev' + kind + '"]').addEventListener('blur', function () { renderSettings(); });
-    });
-    ['ns', 'ec', 'agc'].forEach(function (k) {
-      sp.querySelector('[data-wp="proc' + k + '"]').addEventListener('change', function (e) {
-        var c = C(), o = {};
-        o[k] = !!e.target.checked;
-        if (c && c.setMicProcessing) c.setMicProcessing(o);
-        else prefSet('wp_mic_' + k, o[k] ? '1' : '0');
-        if (state.micTest) startMicTest();
-        relayout();
-      });
-    });
-    sp.querySelector('[data-wp="mictest"]').addEventListener('click', function () {
-      if (state.micTest) { stopMicTest(); renderSettings(); } else startMicTest();
-    });
-    sp.querySelector('[data-wp="setcopies"]').addEventListener('click', function () {
-      if (window.__wpLocalCopy) { toggleSettings(false); window.__wpLocalCopy.open(); }
-    });
-    sp.querySelector('[data-wp="spktest"]').addEventListener('click', function () {
-      var c = C();
-      if (c && c.testSpeaker) c.testSpeaker();
-    });
-    var people = sp.querySelector('[data-wp="people"]');
-    people.addEventListener('change', function (e) {
-      var row = e.target.closest && e.target.closest('.wp-person');
-      if (row && e.target.classList.contains('wp-person-pick')) setCamPick(row.getAttribute('data-user'), e.target.value);
-    });
-    people.addEventListener('input', function (e) {
-      if (e.target.tagName === 'SELECT') return;
-      var row = e.target.closest && e.target.closest('.wp-person'), c = C();
-      if (row && c && c.setPeerVolume) c.setPeerVolume(row.getAttribute('data-user'), Number(e.target.value) / 100);
-    });
-    people.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('.wp-person-mute'), c = C();
-      if (!b || !c || !c.setPeerVolume) return;
-      c.setPeerVolume(b.parentNode.getAttribute('data-user'), null, b.getAttribute('aria-pressed') !== 'true');
-    });
-    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-      navigator.mediaDevices.addEventListener('devicechange', function () { if (state.setPanel && state.setPanel.style.display !== 'none') refreshDevices(); });
-    }
-    sp.querySelector('[data-wp="callqpanel"]').addEventListener('change', function (e) {
-      var c = C();
-      if (!c) return;
-      if (e.target && e.target.getAttribute('data-wp') === 'prio') { if (c.setPrio) c.setPrio(e.target.value); return; }
-      c.setCaps(callSelectedCaps());
-    });
-  }
-  // The Call menu (voice only / video) opens beside the Call button: below it when the pill is
-  // in the top half of the screen, above it otherwise; never together with settings.
-  function toggleCallMenu(force) {
-    var d = state.dock, m = d && d.querySelector('[data-wp="callmenu"]'), btn = d && d.querySelector('[data-wp="callbtn"]');
-    if (!m) return;
-    var open = typeof force === 'boolean' ? force : m.hidden;
-    if (open && (btn.hidden || btn.disabled)) open = false;
-    if (open === !m.hidden) return;
-    m.hidden = !open;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (!open) return;
-    toggleSettings(false);
-    var live = btn.dataset.state === 'live';
-    d.querySelector('[data-wp="callbtnvoice"]').textContent = live ? '🎙 Join with voice only' : '🎙 Voice only';
-    d.querySelector('[data-wp="callbtncam"]').textContent = live ? '📹 Join with video' : '📹 Video';
-    var r = d.getBoundingClientRect();
-    m.classList.toggle('wp-callmenu--up', r.top > window.innerHeight / 2);
-    // under the Call button, shifted left if it would run off the screen's right edge
-    var left = Math.max(0, btn.offsetLeft), room = window.innerWidth - FLOAT_MARGIN - r.left - m.offsetWidth;
-    m.style.left = Math.max(-r.left + FLOAT_MARGIN, Math.min(left, room)) + 'px';
-    var first = m.querySelector('button');
-    if (first) first.focus();
-  }
-  // Re-render after a settings change: renderCall when there is a snapshot (it re-applies the
-  // layout first), else just the layout.
-  function relayout() { if (state.callSnap) renderCall(state.callSnap); else applyLayout(); }
-  // Join (or start) the call, camera on or off. A camera that is denied or busy (FaceTime,
-  // Zoom) fails getUserMedia for the whole join, so that case retries with voice only.
-  // Resolves true once in the call; failures get a chat line.
-  var MEDIA_ERRORS = { NotAllowedError: 1, NotReadableError: 1, NotFoundError: 1, OverconstrainedError: 1, AbortError: 1, SecurityError: 1 };
-  function joinCall(cam) {
-    var c = window.__wpCall, snap = state.callSnap;
-    if (!c || !snap || snap.inCall || callButtonView(snap).disabled) return Promise.resolve(false);
-    stopMicTest();                                     // never hold the mic twice (some USB mics refuse)
-    var method = cam ? 'video' : 'voice';
-    var tell = function (ev, e) {
-      if (c.reportEvent) c.reportEvent({ ev: ev, method: method, err: e ? String(e.name || e.message || e) : undefined });
-    };
-    var fail = function (e) {
-      tell('join-fail', e);
-      callNotify(e && e.message === 'full' ? 'The call is full.'
-        : e && e.name === 'InsecureContextError' ? 'Calls need a secure page — open Jellyfin at its https:// address (browsers block the microphone on ' + location.protocol + '//' + location.host + ').'
-        : e && e.name === 'NotSupportedError' ? 'Couldn\'t join the call — this browser has no microphone access.'
-        : 'Couldn\'t join the call — the microphone permission is needed.');
-      return false;
-    };
-    // join() runs synchronously inside the click (call.js creates its AudioContext there); a
-    // synchronous throw still lands in fail() (reported + a chat line), never a dead button
-    var first;
-    try { first = c.join({ cam: !!cam }); } catch (e) { first = Promise.reject(e); }
-    return first.then(function () { tell('join-ok'); return true; }, function (e) {
-      if (!cam || !e || !MEDIA_ERRORS[e.name]) return fail(e);
-      return c.join({ cam: false }).then(function () {
-        tell('join-fallback', e);
-        callNotify('Camera unavailable — joined with voice only.');
-        return true;
-      }, fail);
-    });
-  }
-  // ---- pure call on/off (dock ⛶ or Settings; spec 2026-10-10 §2) ----
-  // It's the whole call's mode: the switch goes to the server, and everyone's stage follows the
-  // call-state that comes back. On while something plays: this page pauses the group's playback
-  // (SyncPlay, so everyone stays in step) and leaves a player fullscreen that would hide the
-  // stage. Off never resumes the movie.
-  function setPureCall(on) {
-    var c = window.__wpCall;
-    if (!c || !c.setRoomPure || !(state.callSnap && state.callSnap.inCall)) return;
-    var paused = on ? pauseForPure() : false;
-    c.setRoomPure(on, paused);
-    if (c.reportEvent) c.reportEvent({ ev: 'pure', detail: (on ? 'on' : 'off') + (paused ? ' paused' : '') });
-  }
-  // Everyone in the room (in the call or not) is told who switched it, and whether that paused
-  // the movie; the state as found on (re)connect is applied silently.
-  function notePureSwitch(snap) {
-    var rp = snap && snap.roomPure;
-    if (!rp) return;
-    var was = state.pureSeen;
-    state.pureSeen = rp.on;
-    if (was === undefined || was === rp.on || !rp.live || !rp.by || !state.panel) return;
-    addSystemLine(state.panel, rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
-                                     : '📺 ' + rp.by + ' ended pure call');
-  }
-  function pauseForPure() {
-    var v = movieVideo();
-    if (!moviePlaying(v)) return false;
-    var fs = document.fullscreenElement;
-    if (fs && fs !== document.documentElement && document.exitFullscreen) document.exitFullscreen().then(null, function () {});
-    if (room()) { try { room().pause(); } catch (e) {} return true; }
-    var local = function () {
-      try { var pm = window.__jfPM; if (pm && pm.pause) { pm.pause(); return; } } catch (e) {}
-      try { v.pause(); } catch (e) {}
-    };
-    // jellyfin-apiclient's own requestSyncPlayPause is exactly this POST (checked in the 10.11 bundle)
-    var a = api();
-    if (state.groupId && a && (a.requestSyncPlayPause || (a.ajax && a.getUrl))) {
-      var r;
-      try { r = a.requestSyncPlayPause ? a.requestSyncPlayPause() : a.ajax({ type: 'POST', url: a.getUrl('SyncPlay/Pause') }); } catch (e) { r = null; }
-      if (r && r.then) r.then(null, local); else local();
-    } else local();
-    return true;
-  }
-
-  // ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
-  var PHOTO_REASONS = { off: 'they have call photos off', 'not-everyone': 'not everyone in the call has photos on',
-                        'camera-off': 'their camera is off', busy: 'their camera is busy', 'slow-down': 'one at a time',
-                        timeout: 'no answer', gone: 'they left the call', failed: 'their camera couldn\'t take it' };
-  function shootTile(t) {
-    var c = window.__wpCall;
-    if (!c || !c.takePhoto || t.shot.disabled) return;
-    t.el.classList.remove('wp-tile--flash'); void t.el.offsetWidth; t.el.classList.add('wp-tile--flash');
-    setTimeout(function () { t.el.classList.remove('wp-tile--flash'); }, 450);
-    var who = t.label.textContent || 'them';
-    c.takePhoto(t.key).then(function (shot) {
-      var name = shot.name || who, url = savePhoto(shot.blob, photoFileName(name, new Date()));
-      photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
-      callNotify('📸 Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')');
-    }, function (e) {
-      callNotify('📸 Couldn\'t take a photo of ' + who + ' — ' + (PHOTO_REASONS[e && e.reason] || (e && e.reason) || 'it failed') + '.');
-    });
-  }
-  // Someone took a photo of me: I see what they got (the subject always knows).
-  function onPhotoEvent(ev) {
-    if (!ev || ev.kind !== 'of-me' || !ev.blob) return;
-    photoCard(keepUrl(URL.createObjectURL(ev.blob)), '📸 ' + ev.by + ' took a photo of you', ev.w + '×' + ev.h);
-    callNotify('📸 ' + ev.by + ' took a photo of you');
-  }
-  // blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
-  function keepUrl(url) {
-    state.shotUrls = state.shotUrls || [];
-    state.shotUrls.push(url);
-    while (state.shotUrls.length > 12) URL.revokeObjectURL(state.shotUrls.shift());
-    return url;
-  }
-  function savePhoto(blob, filename) {
-    var url = keepUrl(URL.createObjectURL(blob)), a = document.createElement('a');
-    a.href = url; a.download = filename; a.style.display = 'none';
-    document.body.appendChild(a); a.click(); a.remove();
-    return url;
-  }
-  function photoCard(url, text, sub) {
-    var box = state.shotBox;
-    if (!box || !document.body.contains(box)) {
-      box = state.shotBox = document.createElement('div');
-      box.className = 'wp-shots'; box.setAttribute('aria-live', 'polite');
-      document.body.appendChild(box);
-    }
-    var card = document.createElement('div'), img = document.createElement('img'), txt = document.createElement('div');
-    card.className = 'wp-shot';
-    img.src = url; img.alt = text; img.title = 'Open the photo';
-    img.addEventListener('click', function () { window.open(url, '_blank'); });
-    txt.className = 'wp-shot-text'; txt.textContent = text;
-    var s2 = document.createElement('div'); s2.className = 'wp-shot-sub'; s2.textContent = sub || '';
-    txt.appendChild(s2);
-    var x = document.createElement('button');
-    x.type = 'button'; x.className = 'wp-shot-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Dismiss');
-    x.addEventListener('click', function () { card.remove(); });
-    card.appendChild(img); card.appendChild(txt); card.appendChild(x);
-    box.appendChild(card);
-    while (box.children.length > 3) box.removeChild(box.firstChild);
-    setTimeout(function () { card.remove(); }, 8000);
-  }
-
-  function renderCallQuality() {
-    var snap = state.callSnap, p = state.panel;
-    if (!snap || !snap.caps) return;
-    fillSelect(callEl(p, 'cap-up-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.up.v);
-    fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
-    fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
-    fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, null, snap.caps.down.a);
-    var pr = callEl(p, 'prio');
-    if (pr && snap.prio && pr.value !== snap.prio) pr.value = snap.prio;
-  }
-  var meter = null;
-  // Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
-  // that track changes (a device or processing switch swaps it).
-  function startMicMeter(t) {
-    stopMicMeter();
-    if (!t || !window.AudioContext) return;
-    try {
-      var ac = new AudioContext(), an = ac.createAnalyser();
-      an.fftSize = 512;
-      ac.createMediaStreamSource(new MediaStream([t])).connect(an);
-      var buf = new Float32Array(an.fftSize), bar = callEl(state.panel, 'callmeter');
-      meter = { ac: ac, raf: 0, track: t };
-      var step = function () {
-        an.getFloatTimeDomainData(buf);
-        var sum = 0;
-        for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-        bar.style.width = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 400)) + '%';
-        meter.raf = requestAnimationFrame(step);
-      };
-      step();
-      ac.resume().then(null, function () {});
-    } catch (e) { meter = null; }
-  }
-  function stopMicMeter() {
-    if (!meter) return;
-    try { cancelAnimationFrame(meter.raf); meter.ac.close(); } catch (e) {}
-    meter = null;
-    var bar = callEl(state.panel, 'callmeter');
-    if (bar) bar.style.width = '0%';
-  }
-
-  // ---- devices, the pre-join mic test, per-person volume ----
-  function stored(k, def) { return prefGet(k, def); }
-  function devState() {
-    var l = state.callSnap && state.callSnap.local;
-    if (l && l.dev) return { dev: l.dev, miss: l.devMiss, proc: l.proc, canSink: l.canSink };
-    return { dev: { mic: stored('wp_dev_mic', ''), cam: stored('wp_dev_cam', ''), spk: stored('wp_dev_spk', '') },
-             miss: {}, canSink: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
-             proc: { ns: stored('wp_mic_ns', '1') !== '0', agc: stored('wp_mic_agc', '1') !== '0',
-                     ec: stored('wp_mic_ec', null) !== null ? stored('wp_mic_ec', '1') !== '0' : stored('wp_call_hp', '0') !== '1' } };
-  }
-  function refreshDevices() {
-    var C = window.__wpCall;
-    var p = C && C.listDevices ? C.listDevices() : navigator.mediaDevices && navigator.mediaDevices.enumerateDevices
-      ? navigator.mediaDevices.enumerateDevices().then(function (ds) {
-          var o = { mic: [], cam: [], spk: [], labeled: false };
-          ds.forEach(function (d) { var k = { audioinput: 'mic', videoinput: 'cam', audiooutput: 'spk' }[d.kind];
-            if (k && d.deviceId) { o[k].push({ id: d.deviceId, label: d.label || '' }); if (d.label) o.labeled = true; } });
-          return o; })
-      : Promise.resolve({ mic: [], cam: [], spk: [], labeled: false });
-    return p.then(function (d) { state.devices = d; renderSettings(); }, function () {});
-  }
-  var DEV_NAMES = { mic: 'Microphone', cam: 'Camera', spk: 'Speaker' };
-  // Options rebuilt only when the list changed, and never while the <select> has focus: replacing
-  // the options closes an open dropdown under the user (the first click after opening Settings,
-  // while enumerateDevices was still answering). The blur/change handlers re-render.
-  // "System default" first; a chosen device that's gone stays listed as missing.
-  function fillDevices(sel, kind, list, cur) {
-    var ids = list.filter(function (d) { return d.id !== 'default' && d.id !== 'communications'; });
-    var sig = kind + '|' + cur + '|' + ids.map(function (d) { return d.id + ':' + d.label; }).join(',');
-    if (sel.getAttribute('data-sig') !== sig && (document.activeElement !== sel || !sel.options.length)) {
-      sel.setAttribute('data-sig', sig);
-      sel.textContent = '';
-      var add = function (v, text) { var o = document.createElement('option'); o.value = v; o.textContent = text; sel.appendChild(o); };
-      add('', 'System default');
-      ids.forEach(function (d, i) { add(d.id, d.label || DEV_NAMES[kind] + ' ' + (i + 1)); });
-      if (cur && !ids.some(function (d) { return d.id === cur; })) add(cur, '(chosen device — not connected)');
-    }
-    if (document.activeElement !== sel) sel.value = cur || '';
-  }
-  function renderDevices(s, inCall) {
-    var d = state.devices || { mic: [], cam: [], spk: [], labeled: false }, st = devState();
-    fillDevices(s.querySelector('[data-wp="devmic"]'), 'mic', d.mic, st.dev.mic);
-    fillDevices(s.querySelector('[data-wp="devcam"]'), 'cam', d.cam, st.dev.cam);
-    fillDevices(s.querySelector('[data-wp="devspk"]'), 'spk', d.spk, st.dev.spk);
-    s.querySelector('[data-wp="spksec"]').style.display = st.canSink ? '' : 'none';
-    var note = function (name, text) { var el = s.querySelector('[data-wp="' + name + '"]'); el.textContent = text; el.style.display = text ? '' : 'none'; };
-    note('micnote', st.miss && st.miss.mic ? 'Chosen microphone not found — using the system default.' : '');
-    note('camnote', st.miss && st.miss.cam ? 'Chosen camera not found — using the system default.' : '');
-    note('spknote', st.miss && st.miss.spk ? 'Chosen speaker not available — using the system default.' : '');
-    note('devnote', d.labeled ? '' : 'Device names appear once the microphone is allowed (Test mic, or join the call).');
-    ['ns', 'ec', 'agc'].forEach(function (k) { s.querySelector('[data-wp="proc' + k + '"]').checked = !!st.proc[k]; });
-    var mt = s.querySelector('[data-wp="mictest"]');
-    mt.style.display = inCall ? 'none' : '';
-    mt.textContent = state.micTest ? 'Stop test' : 'Test mic';
-    mt.classList.toggle('wp-cb--on', !!state.micTest);
-  }
-  // Rows keyed by person, updated in place (this runs ~1/s in a call; a rebuild would make a
-  // slider jump while it's dragged).
-  function renderPeople(s, inCall) {
-    var box = s.querySelector('[data-wp="people"]'), snap = state.callSnap, seen = dict();
-    s.querySelector('[data-wp="peoplesec"]').style.display = inCall ? '' : 'none';
-    if (inCall && snap) {
-      for (var id in snap.peers) {
-        if (!own(snap.peers, id)) continue;
-        var pr = snap.peers[id], user = pr.user || id;
-        if (seen[user]) continue;
-        seen[user] = true;
-        var row = box.querySelector('[data-user="' + (window.CSS && CSS.escape ? CSS.escape(user) : user) + '"]');
-        if (!row) {
-          row = document.createElement('div'); row.className = 'wp-person'; row.setAttribute('data-user', user);
-          var nm = document.createElement('span'); nm.className = 'wp-person-name';
-          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '200'; sl.step = '5';
-          sl.setAttribute('aria-label', 'Volume');
-          var pc = document.createElement('span'); pc.className = 'wp-person-pct';
-          var mb = document.createElement('button'); mb.type = 'button'; mb.className = 'wp-cb wp-person-mute';
-          var pk = document.createElement('select'); pk.className = 'wp-set-sel wp-person-pick'; pk.setAttribute('aria-label', 'Camera');
-          [['', 'Auto'], ['pin', 'Pin'], ['hide', 'Hide']].forEach(function (o) {
-            var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; pk.appendChild(op);
-          });
-          pk.title = 'Camera: Auto = rotates in when they talk; Pin = always shown; Hide = never shown (voice still plays)';
-          row.appendChild(nm); row.appendChild(sl); row.appendChild(pc); row.appendChild(mb); row.appendChild(pk);
-          box.appendChild(row);
-        }
-        row.querySelector('.wp-person-name').textContent = pr.name || user;
-        var slider = row.querySelector('input'), v = String(Math.round((pr.vol === undefined ? 1 : pr.vol) * 100));
-        if (document.activeElement !== slider && slider.value !== v) slider.value = v;
-        var shown = (document.activeElement === slider ? slider.value : v) + '%';
-        slider.title = 'Volume ' + shown + ' (only for you; past 100% boosts their voice)';
-        var pcEl = row.querySelector('.wp-person-pct');
-        if (pcEl && pcEl.textContent !== shown) pcEl.textContent = shown;
-        var pks = row.querySelector('.wp-person-pick'), pv = camPicks()[user] || '';
-        if (document.activeElement !== pks && pks.value !== pv) pks.value = pv;
-        var mute = row.querySelector('.wp-person-mute');
-        mute.textContent = pr.localMute ? '🔇' : '🔈';
-        mute.title = pr.localMute ? 'Unmute (only for you)' : 'Mute (only for you)';
-        mute.setAttribute('aria-pressed', pr.localMute ? 'true' : 'false');
-      }
-    }
-    [].slice.call(box.children).forEach(function (r) { if (!seen[r.getAttribute('data-user')]) r.remove(); });
-  }
-  function startMicTest() {
-    var C = window.__wpCall;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    var c = C && C.micConstraints ? C.micConstraints() : true;
-    navigator.mediaDevices.getUserMedia({ audio: c }).then(null, function () {
-      return navigator.mediaDevices.getUserMedia({ audio: true });           // chosen mic gone: default
-    }).then(function (st) {
-      stopMicTest();
-      state.micTest = st;
-      refreshDevices();                                                      // names appear now
-      renderSettings();
-    }, function () { callNotify('Couldn\'t open the microphone for a test (permission?).'); });
-  }
-  // Released on stop, when settings close, on join (never hold the mic twice) and on group leave.
-  function stopMicTest() {
-    if (!state.micTest) return;
-    state.micTest.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
-    state.micTest = null;
-    if (meter && !(state.callSnap && state.callSnap.inCall)) stopMicMeter();
-  }
-
-  // The dock's buttons for this snapshot. Every toggle gets a real boolean:
-  // classList.toggle(name, undefined) FLIPS the class instead of setting it.
-  function renderDock(snap) {
-    var d = state.dock, p = state.panel;
-    if (!d) return;
-    var view = callButtonView(snap), inCall = !!(snap && snap.inCall);
-    var btn = callEl(p, 'callbtn');
-    btn.hidden = view.state === 'hidden' || inCall;
-    btn.dataset.state = view.state;
-    btn.textContent = (view.state === 'full' ? '' : '📞 ') + view.text;
-    btn.title = view.state === 'idle' ? 'Start a call — voice or video' : view.state === 'live' ? view.title + ' — voice or video' : view.title;
-    btn.setAttribute('aria-label', btn.title || 'Call');
-    btn.disabled = !!view.disabled;
-    callEl(p, 'dkcall').hidden = !inCall;
-    // the call segment (and its separator) only exist once call.js is there
-    var noCall = view.state === 'hidden' && !inCall;
-    callEl(p, 'callseg').hidden = noCall;
-    callEl(p, 'sepcall').hidden = noCall;
-    if (inCall || view.disabled) toggleCallMenu(false);
-    var menu = callEl(p, 'callmenu');
-    if (!menu.hidden) {
-      callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? '🎙 Join with voice only' : '🎙 Voice only';
-      callEl(p, 'callbtncam').textContent = view.state === 'live' ? '📹 Join with video' : '📹 Video';
-    }
-    var chips = callEl(p, 'callchips'), firstMore = chips.querySelector('.wp-more');
-    [].slice.call(chips.children).forEach(function (c) { if (!c.classList.contains('wp-more')) c.remove(); });
-    if (inCall) {
-      var eff = currentLayout(), id;
-      for (id in snap.peers) {
-        if (!own(snap.peers, id)) continue;
-        var vp = snap.peers[id];
-        if (vp.remoteCam) continue;
-        // voice-only people (names via textContent)
-        var chip = document.createElement('span');
-        chip.className = 'wp-call-chip' + (vp.level > 0.05 ? ' wp-speaking' : '') + (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
-        chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
-        chips.insertBefore(chip, firstMore);
-      }
-      var mic = callEl(p, 'callmic'), cam = callEl(p, 'callcam');
-      mic.textContent = snap.local.mic ? '🎙' : '🔇';
-      mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
-      mic.title = snap.local.mic ? 'Mute' : 'Unmute';
-      cam.classList.toggle('wp-cb--on', !!snap.local.cam);
-      cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
-      var pureOn = !!eff.pure, pb = callEl(p, 'callpure');
-      pb.classList.toggle('wp-cb--on', pureOn);
-      pb.setAttribute('aria-pressed', pureOn ? 'true' : 'false');
-      pb.title = pureOn ? 'End pure call (for everyone)' : 'Pure call for everyone: the call fills the screen (pauses what\'s playing)';
-    }
-    callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
-    callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
-    renderDockLook();   // "Enable call audio" holds it open
-    // the dock grows while you're in a call: keep it on screen (and its corner) as it does
-    if (d.offsetWidth !== state.dockW) { placeDock(); placeSettings(); }
-  }
-
-  // After a reload mid-call: call.js says (once, when the room is known) whether this tab left a
-  // call in this room moments ago; if so join again the same way (camera on/off).
-  function maybeRejoin(snap) {
-    var c = window.__wpCall;
-    if (!c || !c.takeRejoin || !snap || snap.inCall) return;
-    var plan = c.takeRejoin();
-    if (!plan) return;
-    setTimeout(function () {
-      if (c.reportEvent) c.reportEvent({ ev: 'rejoin', method: plan.cam ? 'video' : 'voice' });
-      joinCall(plan.cam).then(function (ok) { if (ok) callNotify('Rejoined the call after the page reloaded.'); });
-    }, 0);
-  }
-  // Video plainly arriving (track unmuted, frames decoding) — mesh only: SFU keeps the last
-  // inTier after a camera unpublishes. Telemetry for "the roster says camera off but its
-  // picture is arriving" (one candidate for 2026-10-05 22:25, no cameras on screen).
-  function videoArriving(pr, mode) { return mode === 'mesh' && !!(pr && pr.flowing && pr.inTier && pr.inTier.fps > 0); }
-  // ---- camera watchdog: a tile that should be showing a live picture, but isn't ----
-  // Every POLL_MS in a call: each remote tile with a live camera is checked on screen (attached,
-  // visible, inside the window, playing, frames advancing). Two bad checks in a row heal it
-  // (re-render, re-place its window, re-attach the stream) and report what was wrong, so the
-  // cause shows up in telemetry instead of as "toggle your camera".
-  function checkTiles() {
-    // fresh: the cached snapshot only refreshes on an emit, and inbound stats (inTier) don't emit
-    var C = window.__wpCall, snap = C && C.snapshot && state.callSnap ? C.snapshot() : state.callSnap;
-    if (!snap || !snap.inCall || document.hidden) { state.tileBad = {}; return; }
-    state.tileBad = state.tileBad || {};
-    var stale = syncPip();
-    if (stale.length) {
-      for (var si = 0; si < stale.length; si++) reportTileHeal(stale[si], ['pip-stale'], Date.now());
-      relayout();
-    }
-    var lay = currentLayout(), heal = [], seen = {}, nowMs = Date.now(), floatMode = lay.videoMode === 'float' || lay.pure;
-    renderStageNote();
-    for (var id in snap.peers) {
-      if (!own(snap.peers, id)) continue;
-      var pr = snap.peers[id];
-      if (!pr.remoteCam && videoArriving(pr, snap.mode)) reportTileHeal(id, ['roster-cam'], nowMs);
-      if (!pr.hasVideo || pr.state !== 'connected' || !(pr.inTier && pr.inTier.fps > 0)) continue;
-      var t = state.callTiles && state.callTiles[id];
-      if (!t) continue;                       // outside this viewer's rotation: by choice
-      if (t.pip) continue;
-      // in the sidebar a tile with no box on screen is tucked away on purpose (column closed);
-      // a floating window is never hidden except for picture-in-picture
-      if (!floatMode && !(t.el.isConnected && t.el.getClientRects().length)) continue;
-      seen[id] = true;
-      var v = t.video, r = t.el.getBoundingClientRect(), bx = state.boxes && state.boxes[id];
-      var frames = t.frames, prev = state.tileBad[id] || { frames: null, n: 0 };
-      var flags = tileTrouble({ connected: t.el.isConnected, hidden: !!(bx && bx.el.classList.contains('wp-box--hidden')) || !t.el.getClientRects().length,
-                                w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
-                                vw: window.innerWidth, vh: window.innerHeight,
-                                srcOk: v.srcObject === pr.stream, paused: v.paused, frames: frames, lastFrames: prev.frames });
-      var n = flags.length ? prev.n + 1 : 0;
-      state.tileBad[id] = { frames: frames, n: n };
-      if (n >= 2) { heal.push(id); reportTileHeal(id, flags, nowMs); state.tileBad[id].n = 0; }
-      if (!t.rvfc) armFrames(t);              // it counted a frame since the last check: next one
-    }
-    for (var k in state.tileBad) if (state.tileBad.hasOwnProperty(k) && !seen[k]) delete state.tileBad[k];
-    if (!heal.length) return;
-    relayout();
-    for (var j = 0; j < heal.length; j++) {
-      var ht = state.callTiles[heal[j]], hb = state.boxes && state.boxes[heal[j]];
-      if (!ht) continue;
-      if (hb) hb.place();
-      reattach(ht.video);
-      armFrames(ht);
-    }
-  }
-  // The browser's own picture-in-picture element is the truth; t.pip only mirrors it from the
-  // enter/leave events. A missed leave left t.pip stuck true: the tile's window stayed hidden
-  // and never re-homed while its "size" read as full screen (top tier still sent) — "no cameras
-  // on screen" with healthy stats until the other person toggled their camera (2026-10-05 22:25,
-  // right after a pop-out). Returns the keys that were wrong.
-  function syncPip() {
-    var real = document.pictureInPictureElement || null, fixed = [];
-    for (var k in state.callTiles) {
-      if (!state.callTiles.hasOwnProperty(k)) continue;
-      var t = state.callTiles[k], is = !!real && t.video === real;
-      if (!!t.pip !== is) { t.pip = is; fixed.push(k); }
-    }
-    return fixed;
-  }
-  function reportTileHeal(id, flags, nowMs) {
-    state.tileHealAt = state.tileHealAt || {};
-    var key = id + ':' + flags.join(',');
-    if (state.tileHealAt[key] && nowMs - state.tileHealAt[key] < 60000) return;
-    state.tileHealAt[key] = nowMs;
-    var C = window.__wpCall;
-    if (C && C.reportEvent) {
-      var vis = document.fullscreenElement ? ' fs=' + (document.fullscreenElement.tagName || '?').toLowerCase() : '';
-      C.reportEvent({ ev: 'tile-heal', detail: flags.join(',') + vis + ' view=' + layoutPrefs().view + '/' + currentLayout().videoMode });
-    }
-  }
-  function renderCall(snap) {
-    state.callSnap = snap;
-    notePureSwitch(snap);
-    maybeRejoin(snap);
-    var p = state.panel;
-    if (!p) return;
-    applyLayout();                 // moves the call area first, so everything below renders in place
-    renderDock(snap);
-    p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
-    state.callTiles = state.callTiles || {};
-    state.boxes = state.boxes || {};
-    var grid = callEl(p, 'callgrid'), area = callEl(p, 'call'), id;
-    if (!snap || !snap.inCall) {
-      dropAllTiles();
-      state.camRot = null; state.camSpot = null; state.camExtra = []; state.camMoreOpen = false;
-      renderMoreChips(snap);
-      area.classList.remove('wp-has-video');
-      stopMicMeter();
-      return;
-    }
-    var eff = currentLayout(), prefs = layoutPrefs(), floatMode = eff.videoMode === 'float';
-    var now = Date.now();
-    var pipFixed = syncPip();
-    for (var pf = 0; pf < pipFixed.length; pf++) reportTileHeal(pipFixed[pf], ['pip-stale'], now);
-    // tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting
-    // camera shows a note), then you. In Speaker view the large one comes first.
-    var cams = [];
-    for (id in snap.peers) {
-      if (!own(snap.peers, id) || !snap.peers[id].remoteCam) continue;
-      var cp = snap.peers[id];
-      cams.push({ id: id, user: cp.user || cp.name || id, speaking: cp.level > 0.05 });
-    }
-    var speaker = prefs.view === 'speaker';
-    var wasExtra = state.camExtra || [];
-    var rot = rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker: speaker }, state.camRot, now);
-    state.camRot = rot.st;
-    state.camExtra = rot.extra;
-    var order = rot.shown.slice();
-    if (rot.large) { order.splice(order.indexOf(rot.large), 1); order.unshift(rot.large); }
-    var mine = !!(snap.local.cam && snap.local.stream && prefs.self);
-    for (id in state.callTiles) {
-      if (state.callTiles.hasOwnProperty(id) && (id === SELF ? !mine : order.indexOf(id) === -1)) dropTile(id);
-    }
-    for (var i = 0; i < order.length; i++) {
-      var pr = snap.peers[order[i]], t = state.callTiles[order[i]];
-      if (!t) { t = state.callTiles[order[i]] = makeTile(order[i], false); t.shownAt = wasExtra.indexOf(order[i]) !== -1 ? now : 0; }
-      t.user = pr.user || pr.name || null;
-      setText(t.label, pr.name || pr.user || 'guest');
-      attachStream(t.video, pr.stream);
-      // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
-      var showing = pr.hasVideo;
-      setText(t.note, pr.state !== 'connected' ? 'Connecting…'
-        : (showing || now - t.shownAt < 4000 ? '' : 'Camera paused to protect the movie'));
-      var who = t.user || order[i], pinned = prefs.pick[who] === 'pin';
-      t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
-      setTitle(t.pin, pinned ? 'Unpin' : 'Pin (always show this camera)');
-      t.spot.hidden = !speaker;
-      var spotOn = !!state.camSpot && state.camSpot === who;
-      setText(t.spot, spotOn ? '⤡' : '⤢');
-      setTitle(t.spot, spotOn ? 'Back to whoever is talking' : 'Keep this camera large');
-      t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
-      t.el.classList.toggle('wp-tile--quiet', !showing);
-      t.el.classList.toggle('wp-speaking', pr.level > 0.05);
-      t.shot.hidden = !(snap.photos && snap.photos.allOn && showing);
-      t.shot.disabled = !!pr.shooting;
-    }
-    if (mine) {
-      var st = state.callTiles[SELF];
-      if (!st) st = state.callTiles[SELF] = makeTile(SELF, true);
-      setText(st.label, 'You');
-      attachStream(st.video, snap.local.stream);
-      order.push(SELF);
-    }
-    if (state.callTiles[SELF]) state.callTiles[SELF].el.classList.remove('wp-tile--large');
-    // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
-    // window each (Floating) or a section each in the column (Sidebar)
-    var n = 0, spk = speaker && order.length > 0, pure = eff.pure;
-    if (!(spk && floatMode) || pure) dropBox(SPK);
-    if (pure) {
-      // the stage: every camera in it (rects from stageRects), you as a corner inset
-      var stg = ensureStage(), vis = [];
-      for (i = 0; i < order.length; i++) {
-        var pk = order[i], pt = state.callTiles[pk];
-        dropBox(pk);
-        pt.el.classList.toggle('wp-tile--pip', !!pt.pip);
-        if (pk !== SELF && !pt.pip) vis.push(pk);
-      }
-      var rects = stageRects(vis.length, stg.clientWidth, stg.clientHeight, speaker && vis.length > 1);
-      for (i = 0; i < vis.length; i++) {
-        var vt = state.callTiles[vis[i]], rc = rects[i];
-        homeTile(vt, stg);                    // positioned absolutely: DOM order doesn't matter
-        vt.el.classList.add('wp-tile--staged');
-        if (rc) { vt.el.style.left = rc.left + 'px'; vt.el.style.top = rc.top + 'px'; vt.el.style.width = rc.width + 'px'; vt.el.style.height = rc.height + 'px'; }
-      }
-      if (state.callTiles[SELF]) { homeTile(state.callTiles[SELF], stg); unstage(state.callTiles[SELF]); }
-      renderStagePeople(snap, cams.length === 0);
-      renderStageNote();
-      spk = false;
-      order = [];                            // nothing for the column or the windows
-    } else {
-      for (var uk in state.callTiles) if (state.callTiles.hasOwnProperty(uk)) unstage(state.callTiles[uk]);
-      renderStagePeople(snap, false);
-    }
-    if (spk) {
-      var home = grid, sb = null;
-      if (floatMode) {
-        sb = speakerBox();
-        home = sb.inner;
-      }
-      for (i = 0; i < order.length; i++) {
-        var sk = order[i], stt = state.callTiles[sk];
-        dropBox(sk);
-        stt.el.classList.toggle('wp-tile--pip', !!stt.pip);
-        var bef = null;
-        for (var jj = i + 1; jj < order.length; jj++) {
-          var nx = state.callTiles[order[jj]];
-          if (nx && nx.el.parentNode === home) { bef = nx.el; break; }
-        }
-        homeTile(stt, home, bef);
-        if (!stt.pip) n++;
-      }
-      home.style.gridTemplateColumns = 'repeat(' + speakerCols(n) + ', minmax(0, 1fr))';
-      home.classList.add('wp-call-grid--speaker');
-      if (sb && sb.fresh) { sb.fresh = false; sb.place(); }
-      if (floatMode) n = 0;                  // nothing in the column
-    }
-    for (i = 0; i < order.length && !spk; i++) {
-      var key = order[i], tt = state.callTiles[key];
-      if (floatMode) {
-        var bx = tileBox(key, tt, i);
-        bx.el.classList.toggle('wp-box--hidden', !!tt.pip);
-        // the stage or the column set this while it was popped out; left on, the tile came back
-        // into its window invisible until it was rebuilt (2026-10-10, pop-out across pure call)
-        tt.el.classList.toggle('wp-tile--pip', !!tt.pip);
-        var fresh = tt.el.parentNode !== bx.el;
-        homeTile(tt, bx.el, bx.grip);
-        if (fresh && !tt.pip) bx.place();
-      } else {
-        dropBox(key);
-        tt.el.classList.toggle('wp-tile--pip', !!tt.pip);
-        // keep the order (people, then you) without moving tiles that are already in place
-        var before = null;
-        for (var j = i + 1; j < order.length; j++) {
-          var nt = state.callTiles[order[j]];
-          if (nt && nt.el.parentNode === grid) { before = nt.el; break; }
-        }
-        homeTile(tt, grid, before);
-        if (!tt.pip) n++;
-      }
-    }
-    // Sidebar: each section is its 16:9 picture (you smaller, see the CSS); two across from 4
-    if (!(spk && !floatMode)) {
-      var lay = gridLayout(n);
-      grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
-      grid.classList.remove('wp-call-grid--speaker');
-      grid.classList.toggle('wp-call-grid--scroll', !!lay.scroll);
-    } else grid.classList.remove('wp-call-grid--scroll');
-    grid.style.gridTemplateRows = '';
-    area.classList.toggle('wp-has-video', !floatMode && n > 0);
-    renderMoreChips(snap);
-    renderBadge();
-    renderSettings();
-    reportDisplaySize();
-  }
-  // "+N" in the dock: cameras outside this viewer's rotation. Clicking it lists them as chips;
-  // one click on a name pins it (a hidden person's chip shows them again instead).
-  function renderMoreChips(snap) {
-    var chips = callEl(state.panel, 'callchips'), extra = (snap && snap.inCall && state.camExtra) || [];
-    if (!chips) return;
-    if (!extra.length) state.camMoreOpen = false;
-    // updated in place (never rebuilt: this runs ~1/s while anyone talks and would eat clicks)
-    var want = [], picks = camPicks(), i;
-    if (extra.length) want.push({ key: '+', text: '+' + extra.length + ' 📹', title: extra.length + ' more camera' + (extra.length === 1 ? '' : 's') + ' — pick who you see' });
-    if (state.camMoreOpen) extra.forEach(function (id) {
-      var pr = snap.peers[id];
-      if (!pr) return;
-      var who = pr.user || pr.name || id, hidden = picks[who] === 'hide';
-      want.push({ key: 'u:' + who, who: who, hidden: hidden, speaking: pr.level > 0.05,
-                  text: (hidden ? '👁 ' : '📌 ') + (pr.name || who),
-                  title: hidden ? 'Show this camera again' : 'Pin — always show this camera' });
-    });
-    var have = {}, els = chips.querySelectorAll('.wp-more');
-    for (i = 0; i < els.length; i++) have[els[i].getAttribute('data-key')] = els[i];
-    var keep = {};
-    want.forEach(function (w) {
-      var b = have[w.key];
-      if (!b) {
-        b = document.createElement('button');
-        b.type = 'button'; b.setAttribute('data-key', w.key);
-        b.setAttribute('data-wp', w.key === '+' ? 'camsmore' : 'campick');
-        b.addEventListener('click', function () {
-          if (w.key === '+') { state.camMoreOpen = !state.camMoreOpen; relayout(); return; }
-          state.camMoreOpen = false;                      // one pick closes the list
-          setCamPick(b._who, b._hidden ? '' : 'pin');
-        });
-      }
-      b._who = w.who; b._hidden = w.hidden;
-      b.className = 'wp-call-chip wp-more' + (w.key === '+' ? ' wp-more-n' : '') + (w.speaking ? ' wp-speaking' : '');
-      if (b.textContent !== w.text) b.textContent = w.text;
-      b.title = w.title;
-      if (w.key === '+') b.setAttribute('aria-expanded', state.camMoreOpen ? 'true' : 'false');
-      if (b.parentNode !== chips) chips.appendChild(b);
-      keep[w.key] = true;
-    });
-    for (var k in have) if (!keep[k]) have[k].remove();
-  }
-  // Tell call.js how big the other people's pictures really are on screen, so they send no more
-  // than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
-  // picture-in-picture window counts as full size, hidden video as nothing.
-  // Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
-  // sent at all; a tile tucked away (PiP / hidden) keeps the smallest live tier (1 px).
-  function reportDisplaySize() {
-    var C = window.__wpCall, snap = state.callSnap;
-    if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
-    var max = 0, dpr = window.devicePixelRatio || 1;
-    if (C.setDisplayHeights) {
-      var per = {};
-      for (var pk in state.callTiles) {
-        if (!state.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
-        var pt = state.callTiles[pk];
-        per[pk] = pt.pip ? Infinity : (!pt.el.isConnected || !pt.el.getClientRects().length) ? 1
-          : Math.max(1, pt.el.getBoundingClientRect().height * dpr);
-      }
-      C.setDisplayHeights(per);
-      return;
-    }
-    for (var k in state.callTiles) {
-      if (!state.callTiles.hasOwnProperty(k) || k === SELF) continue;
-      var t = state.callTiles[k];
-      if (t.pip) { max = Infinity; break; }
-      if (!t.el.isConnected || !t.el.getClientRects().length) continue;   // hidden (display:none)
-      max = Math.max(max, t.el.getBoundingClientRect().height * dpr);
-    }
-    C.setDisplayHeight(max);
-  }
-
-  // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
-  // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
-  // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
-  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-full': 1, 'call-error': 1, 'rtc': 1,
-                      'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
-  var callQueue = [], callAttached = false;
-  function callSend(obj) {
-    if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
-    return false;
-  }
-  function callBridge() {
-    var C = window.__wpCall;
-    if (!C) return null;
-    if (!callAttached) {
-      C.attach(callSend); callAttached = true; C.on(renderCall);
-      if (C.onPhoto) C.onPhoto(onPhotoEvent);
-      // call telemetry: the stats reports carry the layout this viewer is using (the overlay
-      // owns those settings; call.js only relays them)
-      if (C.setContext) C.setContext(function () {
-        var e = currentLayout(), p = layoutPrefs();
-        var shown = 0;
-        for (var tk in state.callTiles) {
-          if (!state.callTiles.hasOwnProperty(tk) || tk === SELF) continue;
-          var te = state.callTiles[tk].el;
-          if (te.isConnected && te.getClientRects().length) shown++;
-        }
-        return { chat: e.chat ? e.chatMode : 'off', video: e.pure ? 'pure' : e.videoMode, self: !!p.self, view: p.view, camMax: p.camMax,
-                 tiles: shown };
-      });
-    }
-    while (callQueue.length) C.onFrame(callQueue.shift());
-    return C;
-  }
-  function toCall(m) {
-    var C = callBridge();
-    if (C) { C.onFrame(m); return; }
-    callQueue.push(m);
-    if (callQueue.length > 16) callQueue.shift();
-  }
-  // A deliberate SyncPlay leave or group switch ends the call (a reconnect does not — call.js
-  // keeps the call across a new `joined` for the same room).
-  function callLeave(why) {
-    var C = callBridge();
-    if (C) C.leave(why);
-  }
-  // A Leave click, described for the call telemetry: a real mouse (trusted, detail > 0, where),
-  // or a script/keyboard (detail 0) -- then the stack names who clicked it.
-  function leaveWhy(e) {
-    var d = state.dock, look = d ? (d.classList.contains('wp-dock--gone') ? 'gone' : 'shown') : '-';
-    var st = '';
-    try {
-      st = String(new Error().stack || '').split('\n').slice(2, 6).map(function (l) {
-        return l.replace(/^\s*at\s*/, '').replace(/https?:\/\/[^\s)]*\//g, '').replace(/\?[^:\s)]*/g, '');
-      }).join(' < ');
-    } catch (x) {}
-    return 'button t=' + (e && e.isTrusted ? 1 : 0) + ' d=' + (e ? e.detail : '-') + ' xy=' + (e ? Math.round(e.clientX) + ',' + Math.round(e.clientY) : '-') +
-      ' dock=' + look + ' shown=' + (state.dockShownAt ? Date.now() - state.dockShownAt : '-') + ' | ' + st;
   }
 
   // ---- WS lifecycle ----
@@ -4579,9 +2902,9 @@
     state.unread = 0; renderBadge();
     clearNewbar(state.panel);
     if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
-    toCall({ type: 'joined', room: m.room, call: m.call });
-    clearStickers();
-    (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
+    O.toCall({ type: 'joined', room: m.room, call: m.call });
+    O.clearStickers();
+    (m.stickers || []).forEach(function (x) { x.replayed = true; O.addSticker(x); });
     state.subOffsets = subOffsetMap(m.suboffsets);
     noteBuild(m.build);
   }
@@ -4600,8 +2923,8 @@
     typing: function (m) { renderTyping(m.users || []); },
     emotes: function (m) { if (m.rev !== state.emoteRev) loadEmotes(); },
     profile: function (m) { applyProfile(m, true); },
-    sticker: function (m) { addSticker(m); }, unsticker: function (m) { removeSticker(m.id, true); },
-    'sticker-no': function (m) { onStickerNo(m); },
+    sticker: function (m) { O.addSticker(m); }, unsticker: function (m) { O.removeSticker(m.id, true); },
+    'sticker-no': function (m) { O.onStickerNo(m); },
     suboffset: function (m) { onSubOffset(m); },
     'room-deleted': function () { state.authFail = 'room-deleted'; }
   };
@@ -4621,7 +2944,7 @@
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'error' && AUTH_TEXT[m.reason]) { onAuthError(m); return; }
       var t = String(m.type);                       // (own keys only: a 'constructor' frame is nothing)
-      var h = own(CALL_FRAMES, t) ? toCall : own(FRAMES, t) ? FRAMES[t] : null;
+      var h = own(O.CALL_FRAMES, t) ? O.toCall : own(FRAMES, t) ? FRAMES[t] : null;
       if (h) h(m);
     };
     ws.onclose = function () {
@@ -4636,7 +2959,7 @@
   }
 
   function disconnect() {
-    clearStickers();
+    O.clearStickers();
     state.typingActive = false;
     if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
     renderTyping([]);              // onclose is unhooked below: "X is typing" would ride into the next room
@@ -4785,10 +3108,10 @@
         if (gid) {
           buildPanel();
           ensureButton();
-          callBridge();      // subscribes the call UI once call.js has loaded
+          O.callBridge();      // subscribes the call UI once call.js has loaded
           refreshNowPlaying();
           if (gid !== state.groupId) {
-            if (state.groupId) callLeave('group switch');
+            if (state.groupId) O.callLeave('group switch');
             disconnect();
             state.groupId = gid;
             connect();
@@ -4797,8 +3120,8 @@
                          // that left the video unhooked until the next poll 4s later
         } else {
           removeButton();
-          if (state.open) toggle();
-          if (state.groupId) callLeave('no group');
+          if (state.open) O.toggle();
+          if (state.groupId) O.callLeave('no group');
           disconnect();
         }
       });
@@ -4860,10 +3183,10 @@
       state.user = name;
       buildPanel();
       ensureButton();
-      callBridge();
+      O.callBridge();
       refreshNowPlaying();
       if (state.groupId !== r.group()) {
-        if (state.groupId) callLeave('group switch');
+        if (state.groupId) O.callLeave('group switch');
         disconnect();
         state.groupId = r.group();
         connect();
@@ -5062,6 +3385,49 @@
   // The injected loader script may run before OR after DOMContentLoaded depending on
   // injection method (plugin in-flight vs. on-disk loader). The `started` guard ensures
   // we set up exactly one poll loop regardless of how many times start() is reached.
+  // what the parts use of the core
+  O.FLOAT_MARGIN = FLOAT_MARGIN; O.NATIVE_CUE_LIFT = NATIVE_CUE_LIFT; O.NO_DRAG = NO_DRAG;
+    O.SEARCH_DEBOUNCE_MS = SEARCH_DEBOUNCE_MS; O.STICKER_BASE = STICKER_BASE; O.STICKER_BUDGET = STICKER_BUDGET;
+    O.STICKER_S_STEP = STICKER_S_STEP; O.addSystemLine = addSystemLine; O.allGrid = allGrid; O.api = api;
+    O.appendTokens = appendTokens; O.applyChatAlpha = applyChatAlpha; O.applyLayout = applyLayout;
+    O.callButtonView = callButtonView; O.camPicks = camPicks; O.clearDivider = clearDivider;
+    O.clearNewbar = clearNewbar; O.colorForUser = colorForUser; O.contain = contain;
+    O.contentRect = contentRect; O.currentLayout = currentLayout; O.debounced = debounced; O.dict = dict;
+    O.displayName = displayName; O.dragBox = dragBox; O.emoticonList = emoticonList; O.filterAll = filterAll;
+    O.floatPlace = floatPlace; O.floatView = floatView; O.floatWidth = floatWidth; O.gridLayout = gridLayout;
+    O.layoutPrefs = layoutPrefs; O.mentionsMe = mentionsMe; O.mkEmoteHead = mkEmoteHead;
+    O.mkEmoteImg = mkEmoteImg; O.moviePlaying = moviePlaying; O.movieVideo = movieVideo; O.myNames = myNames;
+    O.nativeCueShowing = nativeCueShowing; O.noteRecent = noteRecent; O.own = own;
+    O.photoFileName = photoFileName; O.pickedName = pickedName; O.placeDock = placeDock;
+    O.placeSettings = placeSettings; O.prefGet = prefGet; O.prefSet = prefSet; O.renderBadge = renderBadge;
+    O.renderDockLook = renderDockLook; O.renderSettings = renderSettings; O.room = room;
+    O.rotateCams = rotateCams; O.savePos = savePos; O.savedPos = savedPos; O.setCamPick = setCamPick;
+    O.snapScale = snapScale; O.speakerCols = speakerCols; O.stageRects = stageRects; O.state = state;
+    O.stickerBox = stickerBox; O.stickerCost = stickerCost; O.stickerFrac = stickerFrac;
+    O.tileTrouble = tileTrouble; O.toastDurationMs = toastDurationMs; O.toastShouldShow = toastShouldShow;
+    O.toggleSettings = toggleSettings; O.tokenizeEmotes = tokenizeEmotes; O.validColor = validColor;
+    O.wakeChat = wakeChat; O.wakeDock = wakeDock;
+  // the parts, in order (async = false); a part that won't load is asked for again
+  var PARTS = ['call', 'stk'], partsIn = {}, partsDone = null;
+  O.ready = function (part) {
+    partsIn[part] = true;
+    if (partsDone && PARTS.every(function (p) { return partsIn[p]; })) { var f = partsDone; partsDone = null; f(); }
+  };
+  function loadParts(done, tries) {
+    partsDone = done;
+    ['overlay-call.js', 'overlay-stickers.js'].forEach(function (f, i) {
+      if (partsIn[PARTS[i]]) return;
+      var s = document.createElement('script');
+      s.src = BASE + '/' + f;
+      s.async = false;
+      s.onerror = function () {
+        if (s.parentNode) s.parentNode.removeChild(s);
+        if ((tries || 0) < 5) setTimeout(function () { loadParts(done, (tries || 0) + 1); }, 2000 * ((tries || 0) + 1));
+      };
+      (document.head || document.documentElement).appendChild(s);
+    });
+  }
+
   var started = false;
   function start() {
     if (started) return;
@@ -5071,6 +3437,10 @@
       hookSyncPlay();
       if (!state.spApi && n > 0) setTimeout(function () { hookSoon(n - 1); }, 50);
     })(200);
+    loadParts(startRest);
+  }
+  // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
+  function startRest() {
     // the room page posts its playback lines (who paused, what's on) into the chat
     if (room()) window.__wpChat = { systemLine: function (text) { if (state.panel) addSystemLine(state.panel, text); } };
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
@@ -5084,10 +3454,10 @@
       ensureLocalCopy();
     }
     ensureCall();
-    window.addEventListener('wp-call-ready', function () { callBridge(); });
+    window.addEventListener('wp-call-ready', function () { O.callBridge(); });
     loadEmotes();
     setInterval(tick, POLL_MS);
-    setInterval(checkTiles, POLL_MS);
+    setInterval(O.checkTiles, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });   // back in front: check now
     window.addEventListener('hashchange', ensureDashLive);   // dashboard nav: don't wait a tick
     if (!room()) {
@@ -5110,7 +3480,7 @@
     document.addEventListener('keydown', subJfChanged, true);
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
-    var onView = function () { state.viewSig = null; applyLayout(); reportDisplaySize(); placeFx(); placeTray(); };
+    var onView = function () { state.viewSig = null; applyLayout(); O.reportDisplaySize(); O.placeFx(); O.placeTray(); };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
     tick();

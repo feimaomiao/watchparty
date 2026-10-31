@@ -96,7 +96,8 @@ _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": 
 
 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
-_WEB_ASSETS = ("chat-overlay.js", "chat-overlay.css", "stall-telemetry.js", "dash-live.js",
+_WEB_ASSETS = ("chat-overlay.js", "overlay-call.js", "overlay-stickers.js", "chat-overlay.css",
+               "stall-telemetry.js", "dash-live.js",
                "abr-lite.js", "call.js", "call-sfu.js", "call-photos.js", "local-copy.js",
                # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
                "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm",
