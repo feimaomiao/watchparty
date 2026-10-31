@@ -213,8 +213,8 @@
     return '·';
   }
 
-  // The stream's speed, for downloads alongside it (local-copy.js reads window.__wpAbr, as from abr-lite
-  // in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
+  // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream(), abr-lite's
+  // __wpAbr in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
   function median(a) { if (!a || !a.length) return null; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; }
   // Per-fragment throughput samples {t, bps, shared} since t0, as bps. shared: loaded while a party
   // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
@@ -613,7 +613,13 @@
     if (sig !== showsSig) { showsSig = sig; refreshShows(); }
   }
   function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
-  function aheadN() { var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2; }   // local-copy.js ahead()
+  // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded (the panel's select is
+  // built first), the same setting read here
+  function aheadN() {
+    var lc = window.__wpLocalCopy;
+    if (lc && lc.ahead) return lc.ahead();
+    var v = pref('wp_lc_ahead', ''), n = v === '' ? 2 : Math.floor(+v); return n >= 0 && n <= 9 ? n : 2;
+  }
   function myNextUp(series) {
     return jf('/Shows/NextUp?userId=' + A.user + '&seriesId=' + series + '&limit=1').then(function (r) {
       var up = (r.Items || [])[0];
@@ -1383,36 +1389,16 @@
       roomId = newRoomId();
       history.replaceState(null, '', BASE + '/room/' + roomId + location.search);
     }
-    window.__wpSyncGroup = 'room:' + roomId;      // abr-lite / stall-telemetry / local-copy read it as "in a party"
-    window.__wpNowItem = function () {
-      return P && P.info ? { Id: P.item, Name: P.info.Name, ParentIndexNumber: P.info.ParentIndexNumber, IndexNumber: P.info.IndexNumber } : null;
-    };
     window.__wpRoom = { _debug: { tl: function () { return TL; }, shows: function () { return SHOWS; }, clock: function () { return clock; },
       player: function () { return P ? { item: P.item, kind: P.kind, method: P.method, h264: P.h264, meta: P.meta, sub: P.subNow,
                                           ass: !!P.octo, pgs: !!P.pgs, cues: P.cues ? P.cues.length : null,
                                           t: P.v && P.v.currentTime, rs: P.v && P.v.readyState, end: itemEnd() } : null; },
       sent: function () { return { ready: sentReadyRev, ended: sentEndedRev, waitOn: waitOn, failed: failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
-    // the stream's pipe (median of the clean samples of the last 120 s; the last such value while none
-    // come in) and its content rate, bps, for local-copy.js's downloads alongside it
+    // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
+    // part is), set before either loads.
     var lastPipe = null;
-    window.__wpAbr = {
-      pipeBps: function () { var a = P && P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
-      contentBps: function () {
-        var fr = P && P.abr ? P.abr.frags.slice(-10) : [], by = 0, du = 0;
-        for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; }
-        return du > 0 ? by * 8 / du : null;
-      }
-    };
-    window.__wpRoom.group = 'room:' + roomId;
-    window.__wpRoom.user = function () { return A && A.name; };
-    window.__wpRoom.token = function () { return A && A.token; };
-    window.__wpRoom.pause = function () { if (TL && (TL.phase === 'playing' || TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); };
-    connect();
-    loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
-    // party copies (local-copy.js, room mode): the room's shows download ahead. It asks Jellyfin
-    // through these few ApiClient calls (jellyfin-web's in the overlay's home).
-    if (!window.ApiClient) window.ApiClient = {
+    var apiClient = {              // the few ApiClient calls local-copy.js makes (jellyfin-web's in the overlay's home)
       accessToken: function () { return A && A.token; },
       getUrl: function (path) { return JF + '/' + String(path).replace(/^\//, ''); },
       getCurrentUserId: function () { return A && A.user; },
@@ -1420,6 +1406,31 @@
       getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
       _currentUser: { Name: A && A.name }
     };
+    window.__wpHost = {
+      kind: 'room',
+      group: function () { return 'room:' + roomId; },
+      user: function () { return A && A.name; },
+      token: function () { return A && A.token; },
+      pause: function () { if (TL && (TL.phase === 'playing' || TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); },
+      apiClient: function () { return apiClient; },
+      nowItem: function () {
+        return P && P.info ? { Id: P.item, Name: P.info.Name, ParentIndexNumber: P.info.ParentIndexNumber, IndexNumber: P.info.IndexNumber } : null;
+      },
+      // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
+      // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
+      stream: function () { return stream; }
+    };
+    var stream = {
+      pipeBps: function () { var a = P && P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
+      contentBps: function () {
+        var fr = P && P.abr ? P.abr.frags.slice(-10) : [], by = 0, du = 0;
+        for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; }
+        return du > 0 ? by * 8 / du : null;
+      }
+    };
+    connect();
+    loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
+    // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(function () {
       if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { renderShows(); });
       feedCopies();

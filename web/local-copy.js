@@ -661,7 +661,14 @@
   }
   // a lower Smaller cap for tests only (the throwaway's movies are ~1 Mbps)
   function smallBps() { var n = +pref('wp_lc_cap', 0); return n >= 1e5 ? n : SMALL_BPS; }
-  function api() { return window.ApiClient || null; }
+  // The page this runs in (window.__wpHost: room.js or the overlay sets it before loading this; read
+  // at call time, see chat-overlay.js). None (a harness): jellyfin-web's ApiClient, and no party.
+  var NO_HOST = { kind: 'jellyfin', group: function () { return null; }, apiClient: function () { return window.ApiClient || null; },
+                  nowItem: function () { return undefined; }, stream: function () { return null; } };
+  function host() { return window.__wpHost || NO_HOST; }
+  function api() { return host().apiClient() || null; }
+  function inRoom() { return host().kind === 'room'; }
+  function partyGroup() { try { return host().group() || null; } catch (e) { return null; } }
   function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
   function resolved(v) { return Promise.resolve(v); }
 
@@ -707,7 +714,7 @@
       }, go);
   };
 
-  // What's playing, for the chat's episode label and stall telemetry (window.__wpNowItem), with
+  // What's playing, for the chat's episode label and stall telemetry (nowItem: the jellyfin-web host's), with
   // party copies on or off: the item jellyfin-web last asked PlaybackInfo for to play, while its
   // player shows a video. Without the patched jellyfin-web's __jfPM (a copy, a direct play, a
   // reload) both used to ask /Sessions every minute, and a playing session there is ~670 KB;
@@ -725,11 +732,9 @@
     }
     return null;
   }
-  // In a party room (room.js), the room says what's playing (and sets __wpNowItem itself)
-  function inRoom() { return !!(window.__wpRoom && window.__wpRoom.group); }
-  if (!inRoom()) window.__wpNowItem = function () {
+  function nowItem() {
     return nowPlayed && st.items[nowPlayed] && st.items[nowPlayed].Id && playerVideo() ? st.items[nowPlayed] : null;
-  };
+  }
 
   function decide(xhr, itemId, body) {
     if (!st.enabled) return null;
@@ -1447,7 +1452,7 @@
     try { if (body && JSON.parse(body).IsPlayback === false) return; } catch (e) {}
     waitApi(function () {
       getItem(itemId).then(function (item) {
-        if (!st.idx || !window.__wpSyncGroup || !streamFollows(item, st.idx.follow[item.SeriesId])) return;
+        if (!st.idx || !partyGroup() || !streamFollows(item, st.idx.follow[item.SeriesId])) return;
         follow(item);
         return saveIndex();
       }).then(null, function () {});
@@ -1615,7 +1620,7 @@
   function playingId() {
     if (!inRoom()) return nowPlayed;
     var it = null;
-    try { it = window.__wpNowItem && window.__wpNowItem(); } catch (e) {}
+    try { it = host().nowItem(); } catch (e) {}
     if (it && it.Id) { st.items[String(it.Id).toLowerCase()] = st.items[String(it.Id).toLowerCase()] || it; return String(it.Id).toLowerCase(); }
     return null;
   }
@@ -1625,7 +1630,7 @@
     return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
   }
   function shareReport(action, fields) {
-    var rec = { type: 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!window.__wpSyncGroup };
+    var rec = { type: 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!partyGroup() };
     try { var a = api(); if (a && a._currentUser && a._currentUser.Name) rec.user = a._currentUser.Name; } catch (e) {}
     for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
     var body = JSON.stringify(rec);
@@ -1678,7 +1683,8 @@
     if (a > share.peak) share.peak = a;              // the deepest bank this item: its tail's length
     var g = shareGate({ ahead: a, toEnd: dur > 0 ? Math.max(0, dur - v.currentTime - a) : Infinity,
                         calmMs: now - share.calmAt, fall: top - a, sharing: !!j }, P);
-    var abr = window.__wpAbr;
+    var abr = null;
+    try { abr = host().stream(); } catch (e) {}
     share.mode = g.go ? g.mode : null; share.ahead = a; share.left = dur > 0 ? Math.max(0, dur - v.currentTime) : 0;
     share.pipe = abr ? abr.pipeBps() : null; share.content = abr ? abr.contentBps() : null;
     share.rateBps = share.mode === 'mid' ? sharePace(share.pipe, share.content, P) : 0;
@@ -2522,6 +2528,8 @@
     },
     onChange: function (f) { listeners.push(f); },
     isCopyUrl: isCopyUrl,                          // stall-telemetry.js: a copy, not hls.js's MediaSource
+    nowItem: nowItem,                              // the jellyfin-web host's nowItem() (see chat-overlay.js)
+    ahead: ahead,                                  // episodes of each show kept ahead (the room's Shows panel)
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
     // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
     // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside

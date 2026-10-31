@@ -938,12 +938,27 @@
                 reloadPage: function () { location.reload(); } };     // a seam for the harness
 
   function api() { return window.ApiClient; }
-  // Room mode (spec 2026-10-30 §7): the overlay runs inside watchparty's own party room page
-  // (room.js), not jellyfin-web. room.js sets window.__wpRoom before loading this file: the room's
-  // group id, who's signed in (its own Quick Connect token), and a pause() that goes through the
-  // room's timeline. No SyncPlay, no host theme, no jellyfin-web slider, no __jfPM; the room page
-  // narrates playback itself (window.__wpChat.systemLine), so the <video> isn't hooked here.
-  function room() { var r = window.__wpRoom; return r && typeof r.group === 'string' && r.group ? r : null; }
+  // The page this runs in: window.__wpHost, which every module here reads at call time. kind 'room':
+  // watchparty's own party room page (spec 2026-10-30 §7), where room.js set it before loading this
+  // file, with who's signed in (user, token: its own Quick Connect sign-in) and a pause() that goes
+  // through the room's timeline. There: no SyncPlay, no host theme, no jellyfin-web slider, no __jfPM;
+  // the room page narrates playback itself (window.__wpChat.systemLine), so no <video> is hooked here.
+  // kind 'jellyfin': jellyfin-web, set here before any sibling module loads.
+  //   group()      the party (SyncPlay group / room:<id>) this page is in, or null
+  //   apiClient()  the Jellyfin client it signs in with (jellyfin-web's ApiClient; the room's own few calls)
+  //   nowItem()    what its player is playing, null for nothing; undefined: nobody here can tell
+  //   stream()     the stream's speed {pipeBps(), contentBps()} (abr-lite's __wpAbr), or null
+  if (!window.__wpHost) window.__wpHost = {
+    kind: 'jellyfin',
+    group: function () { return state.groupId || null; },
+    apiClient: function () { return window.ApiClient || null; },
+    // local-copy.js knows it from jellyfin-web's PlaybackInfo request
+    nowItem: function () { var lc = window.__wpLocalCopy; return lc && lc.nowItem ? lc.nowItem() : undefined; },
+    stream: function () { return window.__wpAbr || null; }
+  };
+  function host() { return window.__wpHost; }
+  function room() { return host().kind === 'room' ? host() : null; }
+  function hostNowItem() { try { return host().nowItem(); } catch (e) { return null; } }
 
   function currentUser() {
     if (room()) { try { return Promise.resolve(room().user() || null); } catch (e) { return Promise.resolve(null); } }
@@ -1249,11 +1264,10 @@
   function refreshNowPlaying() {
     var np = localNowPlaying();
     if (np || window.__jfPM) { if (np) state.nowPlaying = np; return; }
-    // without __jfPM (a party copy, a direct play, a reload): local-copy.js knows the item from
-    // jellyfin-web's PlaybackInfo request -- no /Sessions at all
-    if (typeof window.__wpNowItem === 'function') {
-      var it = null;
-      try { it = window.__wpNowItem(); } catch (e) {}
+    // without __jfPM (a party copy, a direct play, a reload): the page knows the item (local-copy.js
+    // from jellyfin-web's PlaybackInfo request; the room page) -- no /Sessions at all
+    var it = hostNowItem();
+    if (it !== undefined) {
       if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
       return;
     }
@@ -4619,7 +4633,6 @@
     if (state.typingTimer) { clearTimeout(state.typingTimer); state.typingTimer = null; }
     renderTyping([]);              // onclose is unhooked below: "X is typing" would ride into the next room
     state.groupId = null;
-    window.__wpSyncGroup = null;
     if (state.ws) {
       try {
         state.ws.onopen = state.ws.onmessage = state.ws.onerror = state.ws.onclose = null;
@@ -4646,7 +4659,7 @@
   function nowItemKey() {
     var it = null;
     try { var pm = window.__jfPM; if (pm) it = pm.currentItem(pm.getCurrentPlayer()); } catch (e) {}
-    if (!it && typeof window.__wpNowItem === 'function') { try { it = window.__wpNowItem(); } catch (e) {} }
+    if (!it) it = hostNowItem();
     return subItemKey(it && it.Id);
   }
   function addSubFine(s) {
@@ -4770,7 +4783,6 @@
             if (state.groupId) callLeave('group switch');
             disconnect();
             state.groupId = gid;
-            window.__wpSyncGroup = gid;
             connect();
           }
           hookVideo();   // after groupId is set: it bails without one, and on the first tick
@@ -4842,10 +4854,10 @@
       ensureButton();
       callBridge();
       refreshNowPlaying();
-      if (state.groupId !== r.group) {
+      if (state.groupId !== r.group()) {
         if (state.groupId) callLeave('group switch');
         disconnect();
-        state.groupId = r.group;
+        state.groupId = r.group();
         connect();
       }
     }).catch(function () {});

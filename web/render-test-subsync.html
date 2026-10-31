@@ -17,11 +17,12 @@
     getUrl: function (p) { return '/' + p; },
     getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
   };
-  window.__wpNowItem = function () { return { Id: nowItem.toUpperCase().replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') }; };
+  window.__wpLocalCopy = { enabled: function () { return false; }, open: function () {},
+    nowItem: function () { return { Id: nowItem.toUpperCase().replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') }; } };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
   window.__wpCallStarted = true;   // no call.js
-  window.__wpLcLoaded = true;      // no local-copy.js (its __wpNowItem is stubbed above, dashed and upper-case)
+  window.__wpLcLoaded = true;      // no local-copy.js (its nowItem() is stubbed above, dashed and upper-case)
   try { localStorage.clear(); } catch (e) {}
   window.__wpSocket = null;
   function FakeWebSocket(url) {

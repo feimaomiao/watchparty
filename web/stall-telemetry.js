@@ -260,6 +260,10 @@
     if (!pm) return null;
     try { var it = pm.currentItem(pm.getCurrentPlayer()); return it ? itemLabel(it) : null; } catch (e) { return null; }
   }
+  // The page this runs in (window.__wpHost, see chat-overlay.js), read at call time: its party and
+  // what's on (undefined: it can't tell). None: neither.
+  function hostNowItem() { try { var h = window.__wpHost; return h ? h.nowItem() : undefined; } catch (e) { return null; } }
+  function inParty() { try { var h = window.__wpHost; return !!(h && h.group()); } catch (e) { return false; } }
   function refreshItem() {
     var now = Date.now();
     if (window.__jfPM) {
@@ -267,9 +271,8 @@
       if (local !== null) { itemCache.name = local; itemCache.at = now; }
       return;
     }
-    if (typeof window.__wpNowItem === 'function') {     // local-copy.js: no /Sessions (~670 KB a poll)
-      var it = null;
-      try { it = window.__wpNowItem(); } catch (e) {}
+    var it = hostNowItem();
+    if (it !== undefined) {                              // the page knows (local-copy.js, the room): no /Sessions (~670 KB a poll)
       if (it) { itemCache.name = itemLabel(it); itemCache.at = now; }
       return;
     }
@@ -519,7 +522,7 @@
   function onResource(e) {
     var path = normPath(e.name), m = resMark(path);
     if (m === null || e.initiatorType === 'img' || ownRequest(m, e.initiatorType)) return;
-    if (!trace && m === 'pbinfo') startTrace('pbinfo', !!window.__wpSyncGroup, e.startTime);
+    if (!trace && m === 'pbinfo') startTrace('pbinfo', inParty(), e.startTime);
     if (!trace || e.startTime < trace.t0 - 50) return;
     if (m) { mark(m + '_s', e.startTime); mark(m + '_e', e.responseEnd || e.startTime); }
     if (m === 'seg' && ++trace.segs > 3) return;         // the first few segments tell the story

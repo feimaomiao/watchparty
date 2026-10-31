@@ -151,7 +151,8 @@
   function nowS() { return Date.now() / 1000; }
   function userName() { try { var a = window.ApiClient; if (a && a._currentUser && a._currentUser.Name) return a._currentUser.Name; } catch (e) {} return ''; }
   function deviceId() { try { var a = window.ApiClient; if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256); } catch (e) {} return ''; }
-  function inSyncPlay() { return !!window.__wpSyncGroup; }
+  // in a party (window.__wpHost, the overlay's: see chat-overlay.js)
+  function inSyncPlay() { try { var h = window.__wpHost; return !!(h && h.group()); } catch (e) { return false; } }
   function post(action, fields) {
     if (!TEL || posted >= MAX_POSTS) return;
     posted++;
