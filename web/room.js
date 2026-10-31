@@ -122,6 +122,38 @@
     }
     return c;
   }
+  // A sound track's place among the FILE's audio streams (ffmpeg -map 0:a:<pos>), -1 for an external
+  // one or none: Jellyfin numbers an external subtitle first, so its Index is not ffmpeg's (the same
+  // count as local-copy.js's audioTracks; test-room-logic.js checks they agree).
+  function audioPos(ms, index) {
+    var pos = 0, a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio'; });
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].Index === index) return a[i].IsExternal ? -1 : pos;
+      if (!a[i].IsExternal) pos++;
+    }
+    return -1;
+  }
+  // ffsubsync moves the subtitle by x s (later when x > 0); the room's offset is added to the video's
+  // time before the subtitle is looked up (cuesAt(cues, t + off), and libass / libpgs's timeOffset),
+  // so a positive offset shows them EARLIER and the same fix as an offset is -x.
+  function toRoomOffset(x) { return Math.round(-x * 100) / 100 + 0; }
+  // What the subtitle timing row says of a sync answer (subsync.py; null: nothing to say):
+  // {text, act: 'apply' | 'undo' | null, hint: worth pointing at}. cur: the room's offset now;
+  // fileKey: the synced file the room plays for this subtitle, if any; prev: the offset before an
+  // Apply here (undo puts it back).
+  function syncView(j, cur, fileKey, prev) {
+    if (!j) return null;
+    if (j.state === 'queued' || j.state === 'running') return { text: 'Checking the subtitles against the sound…', act: null, hint: false };
+    if (j.state !== 'done') return { text: 'Couldn\'t check the subtitles against the sound' + (j.error ? ' (' + j.error + ')' : '') + '.', act: null, hint: false };
+    var undo = prev != null ? 'undo' : null;
+    if (Math.abs(j.scale - 1) >= 0.0005) {
+      if (fileKey && fileKey === j.key) return { text: 'Synced to this sound (they ran ×' + j.scale.toFixed(3) + ').', act: undo || 'undo', hint: false };
+      return { text: 'The subtitles drift against this sound (×' + j.scale.toFixed(3) + ').', act: 'apply', hint: true };
+    }
+    var d = toRoomOffset(j.offset) - cur;
+    if (fileKey || Math.abs(d) < 0.1) return { text: 'In step with this sound.', act: undo, hint: false };
+    return { text: 'The subtitles are ' + Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early') + ' for this sound.', act: 'apply', hint: true };
+  }
   function profileSounds(p) {
     var out = {};
     (p.DirectPlayProfiles || []).forEach(function (d) {
@@ -296,7 +328,7 @@
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
-                  roomProfile: roomProfile, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
+                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -320,6 +352,8 @@
   R.P = null;                    // the player for the current item
   var clock = { samples: [], offset: 0, rtt: null };
   R.suboffsets = {};
+  R.subfiles = {};               // item -> {sub, key, fmt}: a subtitle the room plays synced to the sound (subsync.py)
+  R.subsyncOn = false;           // config.json subsync: this server can check subtitles against the sound
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
   R.waitOn = false;
@@ -495,7 +529,7 @@
       else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
       if (m.type === 'joined') {
         chans.forEach(openChan);
-        R.me = m.you; R.suboffsets = m.suboffsets || {};
+        R.me = m.you; R.suboffsets = m.suboffsets || {}; R.subfiles = m.subfiles || {};
         copyPref(m.streamOnly === true);
         R.roomMeta = m.meta || {}; R.renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
@@ -519,6 +553,11 @@
       }
       else if (m.type === 'clock') onClock(m);
       else if (m.type === 'suboffset') { R.suboffsets[m.item] = m.s; R.applyOffset(); }
+      else if (m.type === 'subfile') {        // the room plays a subtitle from its synced copy, or Jellyfin's again
+        if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt }; else delete R.subfiles[m.item];
+        R.chatLine('💬 ' + (m.user === R.me ? 'You' : (m.nick || m.user)) + (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'));
+        if (R.P && R.P.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
+      }
       else if (m.type === 'error' && m.reason === 'room-deleted') {       // deleted moments ago: refused (review R5)
         ws.onclose = null;
         location.href = BASE + '/?deleted=';
@@ -579,6 +618,7 @@
       R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264 });
     });
     $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
+    $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
     R.applyVolume();
     $('wp-sub').addEventListener('change', function () {
       if (!R.P) return;
@@ -769,6 +809,7 @@
     wireUi();
     fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
+      R.subsyncOn = !!cfg.subsync;
       if (cfg.instanceName) { R.appName = cfg.instanceName; $('wp-home-title').textContent = R.appName; document.title = R.appName; }
       if (!R.JF) { msg('Party rooms aren\'t set up on this server yet: its admin sets the Jellyfin address in /admin.'); return; }
       if (!loadAuth()) { signIn(); return; }
@@ -785,7 +826,8 @@
   // what the parts use of the core
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
-    R.clipCurve = clipCurve; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
+    R.audioPos = audioPos; R.clipCurve = clipCurve; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
+    R.syncView = syncView; R.toRoomOffset = toRoomOffset;
     R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
     R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;

@@ -1,5 +1,7 @@
 # ffmpeg for party copies' live audio, built to just what audio_cmd() runs: the original over http
-# from Jellyfin, the library's containers and audio codecs in, AAC stereo out as ADTS. Debian's
+# from Jellyfin, the library's containers and audio codecs in, AAC stereo out as ADTS; and for the
+# party room's subtitle sync (subsync.py): one track out as 16 kHz mono WAV, which ffsubsync reads
+# back as raw s16le. Debian's
 # ffmpeg package links 212 libraries (LLVM alone 118 MB): image 580 MB with it, ~175 MB with this.
 # A container or audio codec not listed here = that file's live track fails (the copy's own sound
 # plays on). 7.1.5 = the version live audio was measured on; the tarball's signature (FFmpeg
@@ -19,13 +21,15 @@ RUN ./configure --disable-everything --disable-autodetect --enable-zlib --disabl
       --enable-demuxer=matroska,mov,mpegts,mpegps,rm,avi,flac,ogg,wav \
       --enable-decoder=aac,aac_latm,ac3,eac3,dca,truehd,mlp,flac,opus,vorbis,mp3,mp3float,mp2,mp2float,cook,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,pcm_bluray,pcm_dvd \
       --enable-parser=aac,aac_latm,ac3,dca,mlp,flac,opus,vorbis,mpegaudio,h264,hevc,mpegvideo,av1 \
-      --enable-encoder=aac --enable-muxer=adts --enable-filter=aresample,aformat,anull,atrim \
+      --enable-encoder=aac,pcm_s16le --enable-muxer=adts,wav,pcm_s16le --enable-filter=aresample,aformat,anull,atrim \
     && make -j"$(nproc)" ffmpeg
 # the live command's shape on a 5.1 wav (seek, downmix, aac, adts): a build that can't run it fails here
 RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(12 * 48000 * 3))" \
     && ./ffmpeg -nostdin -hide_banner -loglevel error -readrate 1.25 -readrate_initial_burst 10 -ss 1 -i t.wav \
          -map 0:a:0 -vn -ac 2 -c:a aac -b:a 160k -f adts t.aac \
-    && test -s t.aac && ./ffmpeg -hide_banner -h full | grep -q readrate_initial_burst
+    && test -s t.aac && ./ffmpeg -hide_banner -h full | grep -q readrate_initial_burst \
+    && ./ffmpeg -nostdin -hide_banner -loglevel error -t 5 -i t.wav -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le -f wav t16.wav \
+    && ./ffmpeg -nostdin -loglevel fatal -i t16.wav -f s16le -ac 1 -acodec pcm_s16le -af aresample=async=1 -ar 48000 - | wc -c | grep -qv '^0$'
 
 FROM python:3.13-slim
 WORKDIR /app
@@ -34,6 +38,12 @@ WORKDIR /app
 COPY --from=ffmpeg /build/ffmpeg /usr/local/bin/ffmpeg
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+# ffsubsync for the party room's subtitle sync (subsync.py runs its command as a subprocess, never imports it;
+# the tests don't need it). Pinned to the set measured with it; all wheels or pure Python, no compiler.
+RUN pip install --no-cache-dir ffsubsync==0.5.1 numpy==2.5.4 webrtcvad-wheels==2.0.14.post1 auditok==0.1.5 \
+      pysubs2==1.9.1 srt==3.5.3 ffmpeg-python==0.2.0 chardet==7.7.0 charset_normalizer==3.5.2 faust-cchardet==3.2.0 \
+      rich==15.0.0 pygments==2.21.0 markdown-it-py==4.2.0 mdurl==0.1.2 tqdm==4.70.1 typing_extensions==4.16.0 future==1.0.0 \
+    && ffsubsync --version
 # every top-level module: a new one can't be left out of the image (tests/test_manifest.py)
 COPY *.py ./
 COPY web ./web

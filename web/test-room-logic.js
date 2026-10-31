@@ -69,6 +69,38 @@ eq('profile: after the browser refused HEVC, H.264 only', r.roomProfile(can, tru
   eq('clip: symmetric', +(at(1.2) + at(-1.2)).toFixed(6), 0);
 }
 
+// ---- subtitle sync (subsync.py's answers) ----
+{
+  // Show A's file: an external subtitle numbered first, then eng + jpn sound (production numbering)
+  const showB = { MediaStreams: [{ Index: 0, Type: 'Subtitle', IsExternal: true }, { Index: 1, Type: 'Video' },
+                               { Index: 2, Type: 'Audio', Language: 'eng' }, { Index: 3, Type: 'Audio', Language: 'jpn' },
+                               { Index: 4, Type: 'Audio', Language: 'fre', IsExternal: true }, { Index: 5, Type: 'Audio', Language: 'ger' }] };
+  eq('sync: the track\'s place among the file\'s sound streams', [2, 3, 4, 5, 9].map((i) => r.audioPos(showB, i)), [0, 1, -1, 2, -1]);
+  eq('sync: audioPos copy agrees with local-copy.js', [2, 3, 4, 5].map((i) => r.audioPos(showB, i)),
+     lc.audioTracks(showB).map((t) => t.pos));
+  // the sign: ffsubsync's file (moved by x) shows what the original shows with the room's offset
+  const srt = '﻿1\r\n00:00:10,000 --> 00:00:12,000\r\nHello\r\n\r\n2\r\n00:01:00,500 --> 00:01:02,000\r\nThere\r\n';
+  const orig = r.parseVtt(srt);
+  eq('sync: ffsubsync\'s SRT (BOM, CRLF, index lines) parses', orig, [{ start: 10, end: 12, text: 'Hello' }, { start: 60.5, end: 62, text: 'There' }]);
+  for (const x of [-46.58, 2.5]) {
+    const moved = orig.map((c) => ({ start: c.start + x, end: c.end + x, text: c.text }));
+    const ts = [0, 9, 11, 12.5, 56, 59, 61, 63.5].map((t) => t + Math.max(0, x));
+    eq('sync: the room\'s offset for a move of ' + x + ' s shows the same', ts.map((t) => r.cuesAt(orig, t + r.toRoomOffset(x))), ts.map((t) => r.cuesAt(moved, t)));
+  }
+  eq('sync: no -0', Object.is(r.toRoomOffset(0), 0), true);
+  // what the timing row says
+  const done = (offset, scale, key) => ({ state: 'done', offset, scale, key: key || 'k'.repeat(24), fmt: 'srt' });
+  eq('sync view: nothing asked', r.syncView(null, 0, null, null), null);
+  eq('sync view: checking', r.syncView({ state: 'running' }, 0, null, null).act, null);
+  eq('sync view: failed says why', r.syncView({ state: 'failed', error: 'sound' }, 0, null, null).text, 'Couldn\'t check the subtitles against the sound (sound).');
+  eq('sync view: late by the sound', r.syncView(done(-2.34, 1), 0, null, null), { text: 'The subtitles are 2.3 s late for this sound.', act: 'apply', hint: true });
+  eq('sync view: counts the offset already set', r.syncView(done(-2.34, 1), 3, null, null).text, 'The subtitles are 0.7 s early for this sound.');
+  eq('sync view: in step, nothing to do', r.syncView(done(-2.34, 1), 2.3, null, null), { text: 'In step with this sound.', act: null, hint: false });
+  eq('sync view: in step after an Apply here: Undo', r.syncView(done(-2.34, 1), 2.34, null, 0).act, 'undo');
+  eq('sync view: a drift wants the synced file', r.syncView(done(1.1, 1.0427), 0, null, null), { text: 'The subtitles drift against this sound (×1.043).', act: 'apply', hint: true });
+  eq('sync view: the synced file playing: Undo', r.syncView(done(1.1, 1.0427), 0, 'k'.repeat(24), null), { text: 'Synced to this sound (they ran ×1.043).', act: 'undo', hint: false });
+}
+
 // ---- will Jellyfin's offer sound here (production 2026-10-31: an E-AC3 MKV offered for direct play) ----
 const eac3 = { MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc' }, { Index: 1, Type: 'Audio', Codec: 'eac3', IsDefault: true }] };
 const twoA = { MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'aac' }, { Index: 2, Type: 'Audio', Codec: 'ac3', IsDefault: true },

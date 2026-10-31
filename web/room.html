@@ -76,10 +76,13 @@
         <label class="wp-sel" title="Volume, in this browser only (↑ / ↓; past 100% the sound is boosted)"><span id="wp-volicon" class="material-icons">volume_up</span><input id="wp-vol" type="range" min="0" max="150" step="5" value="100" aria-label="Volume"><span id="wp-volv">100%</span></label>
         <label class="wp-sel"><span class="material-icons">audiotrack</span><select id="wp-audio" aria-label="Sound"></select></label>
         <label class="wp-sel"><span class="material-icons">subtitles</span><select id="wp-sub" aria-label="Subtitles"></select></label>
-        <span id="wp-off" title="Subtitle offset for everyone in the room">
+        <span id="wp-off" title="Subtitle offset for everyone in the room: + shows them earlier, − later">
           <span class="wp-off-l">Subtitle timing</span>
-          <button type="button" data-d="-0.5" aria-label="Subtitles 0.5 s earlier">−½</button><button type="button" data-d="-0.1" aria-label="Subtitles 0.1 s earlier">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.1" aria-label="Subtitles 0.1 s later">+</button><button type="button" data-d="0.5" aria-label="Subtitles 0.5 s later">+½</button>
+          <button type="button" data-d="-0.5" aria-label="Subtitles 0.5 s later">−½</button><button type="button" data-d="-0.1" aria-label="Subtitles 0.1 s later">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.1" aria-label="Subtitles 0.1 s earlier">+</button><button type="button" data-d="0.5" aria-label="Subtitles 0.5 s earlier">+½</button>
         </span>
+        <div id="wp-sync" hidden title="Checked by lining the subtitles up with the speech in the sound track you picked (ffsubsync); Apply sets it for everyone in the room">
+          <span id="wp-synct"></span> <button id="wp-syncbtn" type="button" hidden>Apply</button>
+        </div>
         <label class="wp-sel"><span class="material-icons">high_quality</span><select id="wp-quality" aria-label="Quality"></select></label>
       </div>
     </div>

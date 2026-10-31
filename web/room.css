@@ -126,6 +126,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #wp-vol { flex: 1; min-width: 0; max-width: 260px; }
 #wp-volv { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
 #wp-volv.wp-boost { color: rgb(var(--wp-accent-rgb)); }
+#wp-sync { font-size: 13px; color: var(--dim); max-width: 300px; }
+#wp-sync[hidden] { display: none; }
+#wp-syncbtn { margin-left: 4px; }
+#wp-syncbtn[hidden] { display: none; }
+#wp-avbtn.wp-hint::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+  background: rgb(var(--wp-accent-rgb)); }
+#wp-avbtn { position: relative; }
 #wp-offv { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--dim); }
 
 /* fullscreen (the whole page): the bars lie over the picture and go after 3 s without the mouse */

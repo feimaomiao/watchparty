@@ -13,6 +13,7 @@ from emotepoll import _emote_ctx  # noqa: F401
 from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
 from liveaudio import _audio_ctx, _audio_shutdown, copies_audio, copies_audio_ticket, find_ffmpeg  # noqa: F401
+import subsync
 from rooms import room_page, rooms_create, rooms_delete, rooms_json  # noqa: F401
 import settings
 from sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root  # noqa: F401
@@ -56,6 +57,7 @@ async def config_json(request):
     # public + cookie-less, so "*" is safe.
     pub = cfgmod.public_subset(request.app["config"])
     pub["liveAudio"] = bool(request.app["audio_cmd"])     # this server can play another track beside a copy
+    pub["subsync"] = request.app["subsync"]["run"] is not None   # the party room can line subtitles up with the sound
     pub["build"] = request.app["hub"].build
     return web.json_response(pub, headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
 
@@ -152,7 +154,8 @@ async def _profiles_ctx(app):
 def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
                config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
                admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None,
-               copy_notify=None, audio_cmd=False, copy_cache_dir=None, copy_cache_bytes=None, copy_access=None):
+               copy_notify=None, audio_cmd=False, copy_cache_dir=None, copy_cache_bytes=None, copy_access=None,
+               subsync_run=None, subsync_dir=None):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin)."""
     app = web.Application()
@@ -187,6 +190,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["audio_cmd"] = find_ffmpeg() if audio_cmd is False else audio_cmd
     app["audio_burst"] = None                # does it take -readrate_initial_burst (asked at start)
     app["audio_tickets"] = {}
+    # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
+    subsync.setup(app, subsync_run, subsync_dir)
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
@@ -224,6 +229,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app.cleanup_ctx.append(_copy_cache_ctx)
     app.on_shutdown.append(_close_sockets)
     app.on_shutdown.append(_audio_shutdown)
+    app.on_shutdown.append(subsync.subsync_shutdown)
     app.on_shutdown.append(_copy_cache_shutdown)
     app.add_routes([
         web.get("/healthz", healthz),
@@ -253,6 +259,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.options("/copies/audio/ticket", copies_slot_options),
         web.get("/copies/audio", copies_audio),
         web.get("/copies/file", copies_file),
+        web.post("/subsync", subsync.subsync_post),
+        web.get("/subsync/file/{name}", subsync.subsync_file),
         web.get(SFU_PATH, sfu_root),
         web.get(SFU_PATH + "/{tail:.*}", sfu_proxy),
         web.options(SFU_PATH + "/{tail:.*}", sfu_options),
@@ -283,7 +291,8 @@ def make_app():
                       config_on_disk_ok=config_on_disk_ok, profiles_path=settings.PROFILES_PATH,
                       history_path=settings.HISTORY_PATH, telemetry_path=settings.TELEMETRY_PATH,
                       identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
-                      copy_cache_dir=os.path.join(os.path.dirname(os.path.abspath(settings.CONFIG_PATH)), "copies"))
+                      copy_cache_dir=os.path.join(os.path.dirname(os.path.abspath(settings.CONFIG_PATH)), "copies"),
+                      subsync_dir=os.path.join(os.path.dirname(os.path.abspath(settings.CONFIG_PATH)), "subsync"))
 
 
 def main():

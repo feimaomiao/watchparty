@@ -4,11 +4,12 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, BASE = R.BASE, abs = R.abs, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt,
+  var $ = R.$, BASE = R.BASE, abs = R.abs, audioPos = R.audioPos, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt,
     deviceId = R.deviceId, directSoundOk = R.directSoundOk, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
     loadScriptOnce = R.loadScriptOnce, msg = R.msg, parseVtt = R.parseVtt, playerFailed = R.playerFailed,
     pref = R.pref, probeCan = R.probeCan, roomProfile = R.roomProfile, sNow = R.sNow, send = R.send,
-    setPref = R.setPref, streamSoundOk = R.streamSoundOk, subtitleKind = R.subtitleKind, timelineNote = R.timelineNote, withKey = R.withKey;
+    setPref = R.setPref, streamSoundOk = R.streamSoundOk, subtitleKind = R.subtitleKind, syncView = R.syncView, timelineNote = R.timelineNote,
+    toRoomOffset = R.toRoomOffset, withKey = R.withKey;
 
   // -- the player --
   var waitTimer = null;
@@ -27,6 +28,7 @@
     clearTimeout(R.playTimer);
     if (!R.P) return;
     var p = R.P; R.P = null;
+    clearTimeout(p.syncT);
     if (p.reported) report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
@@ -234,15 +236,18 @@
     R.P.subNow = index;
     var s = streams('Subtitle').filter(function (x) { return x.Index === index; })[0];
     $('wp-off').hidden = !s;                     // the room's subtitle timing: only with a subtitle on
+    var kind = s ? subtitleKind(s.Codec) : null, p = R.P, off = subOffset();
+    scheduleSync(p, s ? index : null, kind);
     if (!s) return;
-    var kind = subtitleKind(s.Codec), p = R.P, off = subOffset();
     if (kind === 'burn') {
       if (R.P.burn !== index) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, burn: index });
       return;
     }
     if (R.P.burn != null) { loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264 }); return; }
-    if (!s.DeliveryUrl) return;
-    var url = withKey(s.DeliveryUrl);
+    // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
+    var sf = R.subfiles[p.item], synced = sf && sf.sub === index && sf.fmt === syncFmt(kind);
+    if (!synced && !s.DeliveryUrl) return;
+    var url = synced ? location.origin + BASE + '/subsync/file/' + sf.key + '.' + sf.fmt : withKey(s.DeliveryUrl);
     if (kind === 'text') {
       fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) p.cues = parseVtt(t); });
     } else if (kind === 'ass') {
@@ -265,9 +270,69 @@
   function applyOffset() {
     var off = subOffset();
     $('wp-offv').textContent = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
+    renderSync();
     if (!R.P) return;
     if (R.P.octo) R.P.octo.timeOffset = off;
     if (R.P.pgs) R.P.pgs.timeOffset = off;
+  }
+  // -- the subtitles against the sound (subsync.py) --
+  // Asked once a text or ASS subtitle has been on SYNC_AFTER_MS and the room plays with this player
+  // well buffered (the server then reads the whole original, beside a stream that's under way), for
+  // the subtitle and sound track this player has; polled to the answer. The answer is only offered:
+  // Apply sets the room's offset (a plain shift), or plays the synced file for everyone (a fix that
+  // changes speed, which an offset can't make).
+  var SYNC_AFTER_MS = 20000, SYNC_POLL_MS = 4000, syncSig = '';
+  function syncFmt(kind) { return kind === 'text' ? 'srt' : kind === 'ass' ? 'ass' : null; }
+  function scheduleSync(p, index, kind) {
+    var a = p.audioPick != null && p.audioPick >= 0 ? p.audioPick : p.ms.DefaultAudioStreamIndex, pos = audioPos(p.ms, a);
+    var want = R.subsyncOn && index != null && index >= 0 && syncFmt(kind) && pos >= 0 ? index + ':' + pos + ':' + syncFmt(kind) : null;
+    if (p.syncFor === want) return;               // (the same subtitle again: a reload of it keeps its answer)
+    clearTimeout(p.syncT);
+    p.syncFor = want; p.sync = null; p.syncPrev = null;
+    if (want) p.syncT = setTimeout(function () { checkSync(p, want); }, SYNC_AFTER_MS);
+    renderSync();
+  }
+  function checkSync(p, want) {
+    if (R.P !== p || p.syncFor !== want) return;
+    var again = function (ms) { p.syncT = setTimeout(function () { checkSync(p, want); }, ms); };
+    if (!p.sync && (!R.TL || R.TL.phase !== 'playing' || !p.v || p.v.readyState < 3)) { again(5000); return; }
+    var w = want.split(':');
+    fetch(BASE + '/subsync', { method: 'POST', cache: 'no-store',
+                               body: JSON.stringify({ token: R.A.token, item: p.item, msid: p.ms.Id, sub: +w[0], pos: +w[1], fmt: w[2] }) })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (R.P !== p || p.syncFor !== want) return;
+        p.sync = j;
+        renderSync();
+        if (j.state === 'queued' || j.state === 'running') again(SYNC_POLL_MS);
+      }, function () { if (R.P === p && p.syncFor === want) again(30000); });
+  }
+  function syncFileKey(p) { var sf = p && R.subfiles[p.item]; return sf && sf.sub === p.subNow ? sf.key : null; }
+  function renderSync() {
+    var p = R.P, v = p ? syncView(p.sync, subOffset(), syncFileKey(p), p.syncPrev) : null;
+    var sig = v ? v.text + '|' + v.act + '|' + v.hint : '';
+    if (sig === syncSig) return;                   // (called with every bar render)
+    syncSig = sig;
+    $('wp-sync').hidden = !v;
+    $('wp-synct').textContent = v ? v.text : '';
+    $('wp-syncbtn').hidden = !v || !v.act;
+    $('wp-syncbtn').textContent = v && v.act === 'undo' ? 'Undo' : 'Apply';
+    $('wp-avbtn').classList.toggle('wp-hint', !!(v && v.hint));
+  }
+  function applySync() {
+    var p = R.P, j = p && p.sync, v = p ? syncView(j, subOffset(), syncFileKey(p), p.syncPrev) : null;
+    if (!v || !v.act) return;
+    if (v.act === 'undo') {
+      if (syncFileKey(p)) send({ type: 'subfile', item: p.item, key: null });
+      send({ type: 'suboffset', item: p.item, s: p.syncPrev != null ? p.syncPrev : 0 });
+      p.syncPrev = null;
+    } else {
+      p.syncPrev = subOffset();
+      if (Math.abs(j.scale - 1) >= 0.0005) {
+        send({ type: 'subfile', item: p.item, sub: p.subNow, key: j.key, fmt: j.fmt });
+        send({ type: 'suboffset', item: p.item, s: 0 });
+      } else send({ type: 'suboffset', item: p.item, s: toRoomOffset(j.offset) });
+    }
+    renderSync();
   }
   function drawTextSubs() {
     if (R.P && R.P.cues && R.P.v) {
@@ -355,7 +420,7 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
+  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
     R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

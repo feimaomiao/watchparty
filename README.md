@@ -277,8 +277,17 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
-  (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +) is the room's,
-  for everyone. Sound, subtitle track and quality are each viewer's own (remembered per show).
+  (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
+  + shows them earlier) is the room's, for everyone. Sound, subtitle track, quality and volume
+  (0–150 %, ↑ / ↓) are each viewer's own (remembered per show; volume per browser).
+- **Subtitles against the sound:** 20 s into a text or ASS subtitle, while the room plays, the server
+  lines it up with the speech in the sound track that viewer picked (ffsubsync, in the Docker image;
+  `subsync.py`, ~20–40 s, one at a time, kept per episode, subtitle and track). The timing row then
+  says what it found, e.g. *2.3 s late for this sound* · **Apply** (the tune button gets a dot); nothing
+  moves until someone applies it, for the whole room, and **Undo** puts it back. A plain shift sets the
+  room's offset; a subtitle that drifts (a different frame rate) is played for everyone from a synced
+  copy of it. ffsubsync's answers aren't always right (the library sweep confirmed ~40 % of its shifts),
+  and an answer at its ±60 s limit is refused.
 - An empty room keeps its place, chat and shows for **Party room kept after everyone leaves** (`/admin`,
   default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
   Continue Watching and Played stay right.
@@ -616,6 +625,7 @@ watchparty/
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   stickers.py, telemetry.py     # sticker rules; telemetry sink, live view, RTT
   copies.py, liveaudio.py       # party copies' conversion slot + cache; live audio tracks
+  subsync.py                    # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
   sfu.py, admin.py, emotepoll.py, settings.py   # LiveKit proxy, /admin, the 7TV poll, env paths
   config.py                     # config load/save helpers
   emotes.py                     # 7TV set fetch/merge/hash + EmoteCache

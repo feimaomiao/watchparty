@@ -1,5 +1,5 @@
 """The chat hub: rooms, their sockets, history on disk, and the frames clients send."""
-import asyncio, json, logging, os, time
+import asyncio, json, logging, os, re, time
 from collections import deque
 import aiohttp
 from aiohttp import web, WSMsgType
@@ -31,7 +31,8 @@ PROFILE_SAVE_DELAY_S = 1.0   # a burst of /nick and /color is one profiles.json 
 # protocol-level pong (automatic in every browser, so cached overlays need no change).
 # It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
 WS_RTT_PING_S = 10
-SUB_OFFSETS_MAX = 32            # items a room remembers an offset for
+SUB_OFFSETS_MAX = 32            # items a room remembers an offset for (and a synced subtitle)
+_SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")   # subsync.py's file keys
 TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
 
 
@@ -55,6 +56,7 @@ class Room:
         self.expire = None             # TimerHandle while empty: wipes the room (Hub._arm_expire)
         self.stickers = []             # live stickers, oldest first (see plan_sticker)
         self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
+        self.subfiles = {}             # item id -> {sub, key, fmt}: a subtitle the room plays synced (subsync.py)
         self.party = None              # party.PartyRoom for a party room (`room:` id), else None
         self.active_at = time.time()   # last join/leave/play/chat: the homepage sorts by it
         self._sticker_seq = 0
@@ -236,7 +238,7 @@ class Hub:
         self._frames = {"msg": self._msg_frame, "react": self._react_frame, "nick": self._nick_frame,
                         "color": self._color_frame, "typing": self._typing_frame,
                         "sticker": self._sticker_frame, "unsticker": self._sticker_frame,
-                        "suboffset": self._suboffset_frame, "clock": self._clock_frame,
+                        "suboffset": self._suboffset_frame, "subfile": self._subfile_frame, "clock": self._clock_frame,
                         "room-meta": self._room_meta_frame, "shows": self._shows_frame,
                         "copy-pref": self._copy_pref_frame,
                         "call-stats": self._call_stats_frame, "call-event": self._call_event_frame}
@@ -365,6 +367,29 @@ class Hub:
             room.suboffsets.pop(next(iter(room.suboffsets)))
         rec = room.clients.get(ws) or {}
         await self._broadcast(room, {"type": "suboffset", "item": item, "s": s, "user": user,
+                                     "nick": _display_name(rec) if rec else user})
+
+    async def _subfile_frame(self, c, m, raw):
+        """A party room plays one of an item's subtitles from its synced copy (subsync.py: a fix that
+        changes speed, which an offset can't), or (key None) Jellyfin's again. For everyone, like the
+        offset; the key names a file /subsync/file serves, so a made-up one just finds nothing."""
+        room, ws, user = c.room, c.ws, c.user
+        item, sub, key, fmt = m.get("item"), m.get("sub"), m.get("key"), m.get("fmt")
+        if room.party is None or not (isinstance(item, str) and _ITEM_ID_RE.match(item)):
+            return
+        if key is None:
+            room.subfiles.pop(item, None)
+            sub = fmt = None
+        elif (isinstance(sub, int) and not isinstance(sub, bool) and 0 <= sub < 1000 and fmt in ("srt", "ass")
+              and isinstance(key, str) and _SUBFILE_KEY_RE.match(key)):
+            room.subfiles.pop(item, None)
+            room.subfiles[item] = {"sub": sub, "key": key, "fmt": fmt}
+            while len(room.subfiles) > SUB_OFFSETS_MAX:
+                room.subfiles.pop(next(iter(room.subfiles)))
+        else:
+            return
+        rec = room.clients.get(ws) or {}
+        await self._broadcast(room, {"type": "subfile", "item": item, "sub": sub, "key": key, "fmt": fmt, "user": user,
                                      "nick": _display_name(rec) if rec else user})
 
     async def _sticker_frame(self, c, m, raw):
@@ -701,6 +726,7 @@ class Hub:
                 "stickers": [sticker_wire(st, time.monotonic())
                              for st in prune_stickers(room.stickers, time.monotonic())],
                 "suboffsets": dict(room.suboffsets),
+                "subfiles": dict(room.subfiles) if room.party is not None else None,
                 "timeline": room.party.timeline.wire() if room.party is not None else None,
                 "meta": dict(room.party.meta) if room.party is not None else None,
                 "shows": room.party.shows_wire() if room.party is not None else None,
