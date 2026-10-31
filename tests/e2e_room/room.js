@@ -263,6 +263,9 @@ async function signIn(page, token, url) {
     });
     const got = await until(async () => /hello from the room/.test(await chatText(B)), 8000);
     ck('6e a chat message reaches B', !!got, (await chatText(B)).slice(-200));
+    // one socket per tab (review S6): the overlay rides the room page's socket, so two tabs are two clients
+    const joins = srvLog.join('').split('\n').filter((l) => l.indexOf('join group=room:' + room + ' ') >= 0);
+    ck('6e one socket per tab: the room never held more clients than tabs', joins.length >= 2 && !joins.some((l) => / clients=([3-9]|\d\d)/.test(l)), joins.slice(-4));
     if (!(await state(A)).paused) await A.click('#wp-pp');
     const line = await until(async () => /⏸ wp-alice paused at \d/.test(await chatText(B)), 8000);
     ck('6e B\'s chat says "⏸ wp-alice paused at …"', !!line, (await chatText(B)).slice(-300));

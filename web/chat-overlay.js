@@ -948,6 +948,7 @@
   //   apiClient()  the Jellyfin client it signs in with (jellyfin-web's ApiClient; the room's own few calls)
   //   nowItem()    what its player is playing, null for nothing; undefined: nobody here can tell
   //   stream()     the stream's speed {pipeBps(), contentBps()} (abr-lite's __wpAbr), or null
+  //   socket()     (a room only) a WebSocket-shaped channel on the page's own socket, for connect()
   if (!window.__wpHost) window.__wpHost = {
     kind: 'jellyfin',
     group: function () { return state.groupId || null; },
@@ -4551,7 +4552,8 @@
   function connect() {
     if (state.ws || !state.groupId) return;
     setStatus(connStatus('connecting…'));
-    var ws = new WebSocket(WS_URL);
+    // (a party room page hands over a channel on its own socket: one socket per tab)
+    var ws = host().socket ? host().socket() : new WebSocket(WS_URL);
     state.ws = ws;
     ws.onopen = function () {
       if (!state.authFail) state.backoff = 1000;

@@ -384,6 +384,37 @@
 
   // -- the watchparty socket --
   function send(o) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) {} }
+  // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
+  // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
+  // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
+  // closes when the room's socket does, and the overlay reconnects the way it always has.
+  var joinedRaw = null, chans = [];
+  function openChannel() {
+    var ch = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null,
+      send: function (data) {
+        if (ch.readyState !== 1) return;
+        if (/^\{"type":\s*"hello"/.test(data)) {           // the room's hello stands for it
+          setTimeout(function () { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: joinedRaw }); }, 0);
+          return;
+        }
+        try { if (ws && ws.readyState === 1) ws.send(data); } catch (e) {}
+      },
+      close: function () { dropChannel(ch); } };
+    chans.push(ch);
+    if (joinedRaw) setTimeout(function () { openChan(ch); }, 0);
+    return ch;
+  }
+  function openChan(ch) {
+    if (ch.readyState !== 0) return;
+    ch.readyState = 1;
+    if (ch.onopen) ch.onopen({});
+  }
+  function dropChannel(ch) {
+    var was = ch.readyState;
+    ch.readyState = 3;
+    chans = chans.filter(function (x) { return x !== ch; });
+    if (was !== 3 && ch.onclose) ch.onclose({});
+  }
   function clockPing() { send({ type: 'clock', c: Date.now() }); }
   function onClock(m) {
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
@@ -400,7 +431,10 @@
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.type === 'joined') joinedRaw = e.data;
+      else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
       if (m.type === 'joined') {
+        chans.forEach(openChan);
         me = m.you; suboffsets = m.suboffsets || {};
         roomMeta = m.meta || {}; renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
@@ -437,6 +471,8 @@
     };
     ws.onclose = function () {
       ws = null;
+      joinedRaw = null;
+      chans.slice().forEach(dropChannel);
       status('Reconnecting…');
       setTimeout(function () { if (A) connect(); }, backoff = Math.min(backoff * 2, 15000));
     };
@@ -1418,7 +1454,8 @@
       },
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
-      stream: function () { return stream; }
+      stream: function () { return stream; },
+      socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {
       pipeBps: function () { var a = P && P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
