@@ -8,13 +8,14 @@ import calltel
 import profiles as profilesmod
 import timeline as tlmod
 
-from calls import CALL_GRACE_S, CALL_ID_RE, PHOTO_B64_RE, PHOTO_EVERY_S, PHOTO_FRAMES, PHOTO_OPEN_MAX, PHOTO_PART_MAX, PHOTO_RID_RE, PHOTO_TOTAL_MAX, PHOTO_TTL_S, RTC_KINDS, RTC_MAX_BYTES
+import calls
 from identity import IDENTITY_CACHE_BAD_S, IDENTITY_CACHE_MAX, IDENTITY_CACHE_OK_S, _TOKEN_RE
 from rooms import _ROOM_ID_RE, room_allowed, room_lets_in, room_meta, room_name
 from sfu import SFU_PATH
 from stickers import clamp01, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok, sticker_wire
 from telemetry import rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
-from wire import _CTRL_CHARS, _ITEM_ID_RE, _clean_field, _clean_text, _coerce_pos, _display_name, _normalize_color, _restore_entry, hist_wire, now_ms, reply_wire, sub_offset, toggle_reaction
+import wire
+from wire import _CTRL_CHARS, _ITEM_ID_RE, _clean_field, _clean_text, _coerce_pos, _display_name, _normalize_color, _restore_entry, hist_wire, reply_wire, sub_offset, toggle_reaction
 
 log = logging.getLogger("watchparty")
 ROOM_EMPTY_GRACE_S = 120
@@ -23,7 +24,7 @@ GROUP_ID_MAX = 128           # a SyncPlay GroupId is a 36-char GUID
 # Each chat socket's frames go out through its own queue (Outbox), so a receiver that reads slowly
 # or not at all delays only itself. Sizes are in characters, about bytes: every frame is ASCII
 # JSON. The cap holds every photo a viewer may have open at once, plus everything else.
-OUTBOX_MAX_BYTES = PHOTO_OPEN_MAX * PHOTO_TOTAL_MAX + (8 << 20)
+OUTBOX_MAX_BYTES = calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + (8 << 20)
 OUTBOX_SEND_TIMEOUT_S = 30   # one frame not taken this long: the receiver is gone
 PROFILE_SAVE_DELAY_S = 1.0   # a burst of /nick and /color is one profiles.json write
 # Chat-socket round trip: the server pings each chat WebSocket and times the browser's
@@ -105,7 +106,7 @@ class HistoryStore:
         data = {}
         for g, r in rooms.items():
             tl = getattr(r, "timeline", None)
-            tl = tl.to_json(now_ms()) if tl is not None else None
+            tl = tl.to_json(wire.now_ms()) if tl is not None else None
             meta = getattr(r, "meta", None) or {}
             if r.history or tl or meta.get("name"):
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
@@ -419,7 +420,7 @@ class Hub:
     async def _send_timeline(self, room):
         room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
-        await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=now_ms()))
+        await self._broadcast(room, dict(room.timeline.wire(), type="timeline", now=wire.now_ms()))
 
     async def _room_meta_frame(self, room, user, m):
         """room-meta: Edit room. Anyone in it renames it (a name keeps it until it's deleted; no name
@@ -473,7 +474,7 @@ class Hub:
         if mtype == "tl-player":
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
             rec["player"] = m.get("on") is True
-            if not rec["player"] and tl.leave(now_ms(), self._players(room), id(ws)):
+            if not rec["player"] and tl.leave(wire.now_ms(), self._players(room), id(ws)):
                 await self._send_timeline(room)
             return
         if mtype == "tl-shows":
@@ -484,7 +485,7 @@ class Hub:
             return
         if not rec.get("player"):
             return
-        now, players, who, rev = now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
+        now, players, who, rev = wire.now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
         if mtype == "tl-load":
             changed = tl.load(now, players, who, m.get("item"), m.get("pos"), m.get("audio"), m.get("sub"),
                               m.get("queue"), m.get("play", True) is not False)
@@ -544,7 +545,7 @@ class Hub:
             return
         mine = self._call_owned(room, ws)
         if mtype == "rtc":
-            if len(raw.encode("utf-8")) > RTC_MAX_BYTES or m.get("kind") not in RTC_KINDS:
+            if len(raw.encode("utf-8")) > calls.RTC_MAX_BYTES or m.get("kind") not in calls.RTC_KINDS:
                 return
             to = room.call.get(m.get("to")) if isinstance(m.get("to"), str) else None
             if mine is None or to is None or to["grace"] or m.get("to") == mine:
@@ -594,7 +595,7 @@ class Hub:
             return
         mine = self._call_owned(room, ws)
         cid = m.get("id")
-        if not isinstance(cid, str) or not CALL_ID_RE.match(cid):
+        if not isinstance(cid, str) or not calls.CALL_ID_RE.match(cid):
             await self._send(ws, json.dumps({"type": "call-error", "reason": "bad-id"}))
             return
         if mine == cid:                                      # already in with this id
@@ -657,10 +658,10 @@ class Hub:
         own data channel; the subject then sends them there and only call-photo-end {p2p} here."""
         mine = self._call_owned(room, ws)
         rid = m.get("rid")
-        if mine is None or not isinstance(rid, str) or not PHOTO_RID_RE.match(rid):
+        if mine is None or not isinstance(rid, str) or not calls.PHOTO_RID_RE.match(rid):
             return
         now = time.monotonic()
-        for old in [r for r, p in room.photos.items() if now - p["t"] > PHOTO_TTL_S]:
+        for old in [r for r, p in room.photos.items() if now - p["t"] > calls.PHOTO_TTL_S]:
             room.photos.pop(old, None)
         if mtype == "call-photo-req":
             to = m.get("to") if isinstance(m.get("to"), str) else ""
@@ -670,8 +671,8 @@ class Hub:
                 reason = "gone"
             elif not self._photos_all_on(room):
                 reason = "not-everyone"
-            elif (rid in room.photos or now - me.get("photo_t", -1e9) < PHOTO_EVERY_S
-                  or sum(1 for p in room.photos.values() if p["from"] == mine) >= PHOTO_OPEN_MAX):
+            elif (rid in room.photos or now - me.get("photo_t", -1e9) < calls.PHOTO_EVERY_S
+                  or sum(1 for p in room.photos.values() if p["from"] == mine) >= calls.PHOTO_OPEN_MAX):
                 reason = "slow-down"
             if reason is not None:
                 await self._send(ws, json.dumps({"type": "call-photo-no", "from": to, "rid": rid, "reason": reason}))
@@ -695,8 +696,8 @@ class Hub:
         if mtype == "call-photo-part":
             data, seq = m.get("data"), m.get("seq")
             if (type(seq) is not int or seq != p["seq"] or not isinstance(data, str)
-                    or len(data) > PHOTO_PART_MAX or p["bytes"] + len(data) > PHOTO_TOTAL_MAX
-                    or not PHOTO_B64_RE.match(data)):
+                    or len(data) > calls.PHOTO_PART_MAX or p["bytes"] + len(data) > calls.PHOTO_TOTAL_MAX
+                    or not calls.PHOTO_B64_RE.match(data)):
                 room.photos.pop(rid, None)
                 await self._send(req["ws"], json.dumps({"type": "call-photo-no", "from": mine, "rid": rid, "reason": "garbled"}))
                 return
@@ -755,7 +756,7 @@ class Hub:
 
     async def _call_disconnect(self, room, ws):
         """The chat socket went away. Media may still be flowing peer-to-peer, so the member
-        keeps its slot (and counts toward the limit) for CALL_GRACE_S, awaiting a rejoin with
+        keeps its slot (and counts toward the limit) for calls.CALL_GRACE_S, awaiting a rejoin with
         the same id. A socket whose entry was already taken over owns nothing: no-op."""
         cid = self._call_owned(room, ws)
         if cid is None:
@@ -765,7 +766,7 @@ class Hub:
 
         def expire():
             asyncio.ensure_future(self._call_expire(room, cid, entry))
-        entry["timer"] = asyncio.get_running_loop().call_later(CALL_GRACE_S, expire)
+        entry["timer"] = asyncio.get_running_loop().call_later(calls.CALL_GRACE_S, expire)
         await self._call_state(room)
 
     async def _call_expire(self, room, cid, entry):
@@ -922,7 +923,7 @@ class Hub:
                 "suboffsets": dict(room.suboffsets),
                 "timeline": room.timeline.wire() if room.timeline is not None else None,
                 "meta": dict(room.meta) if room.timeline is not None else None,
-                "now": now_ms(),
+                "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
@@ -984,7 +985,7 @@ class Hub:
                 if mtype in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
                     await self._call_frame(room, ws, mtype, m, msg.data)
                     continue
-                if mtype in PHOTO_FRAMES:
+                if mtype in calls.PHOTO_FRAMES:
                     await self._photo_frame(room, ws, mtype, m)
                     continue
                 # Call telemetry: stored for the admin page, never relayed to anyone. Stats need
@@ -1003,7 +1004,7 @@ class Hub:
                 if mtype == "clock":
                     c = m.get("c")
                     if isinstance(c, (int, float)) and not isinstance(c, bool):
-                        await self._send(ws, json.dumps({"type": "clock", "c": c, "s": now_ms()}))
+                        await self._send(ws, json.dumps({"type": "clock", "c": c, "s": wire.now_ms()}))
                     continue
                 if mtype == "room-meta":
                     await self._room_meta_frame(room, user, m)
@@ -1049,7 +1050,7 @@ class Hub:
                 await self._call_disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
             if room is not None and room.timeline is not None and \
-                    room.timeline.leave(now_ms(), self._players(room), id(ws)):
+                    room.timeline.leave(wire.now_ms(), self._players(room), id(ws)):
                 await self._send_timeline(room)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.

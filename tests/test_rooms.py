@@ -33,8 +33,8 @@ def test_create_list_rename_and_delete_a_room():
             assert r.status == 200
             rid = (await r.json())["id"]
             assert rooms._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
-            rooms = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
-            assert [(x["id"], x["name"], x["by"], x["kept"], x["shows"], x["people"]) for x in rooms] == \
+            listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
+            assert [(x["id"], x["name"], x["by"], x["kept"], x["shows"], x["people"]) for x in listed] == \
                 [(rid, "Movie nights", "alice", True, [{"series": S1, "next": E1, "by": "alice"}], [])]
             room = app["hub"].rooms["room:" + rid]
             assert room.expire is None                                  # named: kept, no wipe timer
@@ -47,8 +47,8 @@ def test_create_list_rename_and_delete_a_room():
                 assert j["meta"]["name"] == "Movie nights" and j["timeline"]["shows"][0]["series"] == S1
                 await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
                 await _recv_type(b, "joined")
-                rooms = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
-                assert rooms[0]["id"] == rid and sorted(rooms[0]["people"]) == ["alice", "bob"]      # people-in-it first
+                listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
+                assert listed[0]["id"] == rid and sorted(listed[0]["people"]) == ["alice", "bob"]      # people-in-it first
                 await b.send(json.dumps({"type": "room-meta", "name": "Film Fridays"}))
                 assert (await _recv_type(a, "room-meta"))["meta"]["name"] == "Film Fridays"
                 await a.send(json.dumps({"type": "tl-shows", "op": "set", "shows": []}))
@@ -74,8 +74,8 @@ def test_the_room_list_needs_a_jellyfin_sign_in():
             assert (await s.post(base + "/rooms", json={}, headers={"X-Jellyfin-Token": "badtoken0123456789"})).status == 401
             assert (await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "g00dtoken0123456789"})).status == 200
             r = await (await s.post(base + "/rooms", json={"name": "x"}, headers={"X-Jellyfin-Token": "g00dtoken0123456789"})).json()
-            rooms = (await (await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "g00dtoken0123456789"})).json())["rooms"]
-            assert rooms[0]["id"] == r["id"] and rooms[0]["by"] == "alice"
+            listed = (await (await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "g00dtoken0123456789"})).json())["rooms"]
+            assert listed[0]["id"] == r["id"] and listed[0]["by"] == "alice"
         await runner.cleanup()
     asyncio.run(scenario())
 

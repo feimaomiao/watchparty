@@ -259,13 +259,13 @@ def test_an_empty_room_waits_room_grace_min_and_a_syncplay_group_the_usual_grace
     async def scenario():
         cfg = dict(default_cfg() or {}, roomGraceMin=90)
         runner, url, app = await _start(cfg=cfg)
-        hub = app["hub"]
+        h = app["hub"]
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob", group="0f8fad5b-d9cb-469f-a165-70867728950e")
         await asyncio.sleep(0.2)
         loop = asyncio.get_running_loop()
-        room, group = hub.rooms[ROOM], hub.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
+        room, group = h.rooms[ROOM], h.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
         assert abs(room.expire.when() - loop.time() - 90 * 60) < 5
         assert abs(group.expire.when() - loop.time() - hub.ROOM_EMPTY_GRACE_S) < 5
         await runner.cleanup()

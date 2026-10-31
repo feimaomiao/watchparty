@@ -456,7 +456,7 @@ def test_refresh_emotes_needs_the_json_content_type_like_save():
 
 
 def test_the_admin_page_sends_json_on_refresh():
-    page = __import__("watchparty_server").render_admin(default_cfg(), __import__("emotes").EmoteCache())
+    page = __import__("admin").render_admin(default_cfg(), __import__("emotes").EmoteCache())
     i = page.index("/refresh-emotes'")
     assert "application/json" in page[i:i + 200]
 

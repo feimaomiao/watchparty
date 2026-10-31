@@ -3,8 +3,9 @@ import logging, os, re, secrets, time
 from aiohttp import web
 import timeline as tlmod
 
-from settings import WEB_DIR
-from wire import _clean_field, _display_name, now_ms
+import settings
+import wire
+from wire import _clean_field, _display_name
 
 log = logging.getLogger("watchparty")
 _ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
@@ -80,7 +81,7 @@ def _room_card(rid, room):
             people.append(_display_name(rec))
     return {"id": rid, "name": room.meta.get("name", ""), "by": room.meta.get("by", ""), "kept": bool(room.meta.get("name")),
             "access": room.meta.get("access", "anyone"), "allowed": list(room.meta.get("allowed", [])),
-            "people": people, "item": tl.item, "phase": tl.phase, "pos": tl.position(now_ms()),
+            "people": people, "item": tl.item, "phase": tl.phase, "pos": tl.position(wire.now_ms()),
             "shows": [dict(x) for x in tl.shows], "chat": len(room.history), "active": int(room.active_at)}
 
 
@@ -154,4 +155,4 @@ async def room_page(request):
     rid = request.match_info.get("rid")
     if rid is not None and not _ROOM_ID_RE.match(rid):
         raise web.HTTPNotFound()
-    return web.FileResponse(os.path.join(WEB_DIR, "room.html"), headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(os.path.join(settings.WEB_DIR, "room.html"), headers={"Cache-Control": "no-cache"})

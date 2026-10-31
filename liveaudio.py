@@ -3,7 +3,8 @@ import asyncio, json, logging, os, re, secrets, time
 from aiohttp import web
 
 from copies import COPY_SLOT_BODY_MAX, _SLOT_CORS, _TICKET_RE, _slot_json
-from identity import JELLYFIN_URL, _TOKEN_RE
+import identity
+from identity import _TOKEN_RE
 from wire import _CTRL_CHARS, _ITEM_ID_RE, _clean_field
 
 log = logging.getLogger("watchparty")
@@ -43,7 +44,7 @@ def audio_cmd(prefix, token, item, pos, start, burst=True):
                           "-headers", "X-Emby-Token: %s\r\n" % token, "-readrate", AUDIO_READRATE]
     if burst:
         cmd += ["-readrate_initial_burst", AUDIO_BURST_S]
-    return cmd + ["-ss", "%.3f" % start, "-i", "%s/Items/%s/Download" % (JELLYFIN_URL, item),
+    return cmd + ["-ss", "%.3f" % start, "-i", "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
                   "-map", "0:a:%d" % pos, "-vn", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-f", "adts", "pipe:1"]
 
 

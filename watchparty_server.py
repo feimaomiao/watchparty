@@ -18,7 +18,7 @@ from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
 from liveaudio import _audio_ctx, _audio_shutdown, audio_cmd, copies_audio, copies_audio_ticket, find_ffmpeg  # noqa: F401
 from rooms import room_page, rooms_create, rooms_delete, rooms_json  # noqa: F401
-from settings import ADMIN_PW, CONFIG_PATH, HISTORY_PATH, HOST, PORT, PROFILES_PATH, TELEMETRY_PATH, WEB_DIR  # noqa: F401
+import settings
 from sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root  # noqa: F401
 from telemetry import _net_ctx, live_json, live_options, telemetry_options, telemetry_post  # noqa: F401
                        # 7TV outage at startup would otherwise leave every viewer without
@@ -125,7 +125,7 @@ def web_build(names=_WEB_ASSETS, web_dir=None):
     for name in sorted(names):
         h.update(name.encode() + b"\0")
         try:
-            with open(os.path.join(web_dir or WEB_DIR, name), "rb") as f:
+            with open(os.path.join(web_dir or settings.WEB_DIR, name), "rb") as f:
                 h.update(f.read())
         except OSError:
             h.update(b"-")
@@ -133,7 +133,7 @@ def web_build(names=_WEB_ASSETS, web_dir=None):
 
 
 def _web_asset(name):
-    path = os.path.join(WEB_DIR, name)
+    path = os.path.join(settings.WEB_DIR, name)
 
     async def handler(request):
         return web.FileResponse(path, headers=_OVERLAY_HEADERS)
@@ -262,17 +262,17 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
 
 
 def make_app():
-    cfg = cfgmod.load_config(CONFIG_PATH)
+    cfg = cfgmod.load_config(settings.CONFIG_PATH)
     config_on_disk_ok = True
-    if not os.path.exists(CONFIG_PATH):
+    if not os.path.exists(settings.CONFIG_PATH):
         try:
-            cfgmod.save_config(CONFIG_PATH, cfg)
+            cfgmod.save_config(settings.CONFIG_PATH, cfg)
         except OSError as e:
             log.warning("cannot write %s (%s); running with in-memory defaults. "
-                        "If you bind-mount a host dir, make it writable by uid 1000.", CONFIG_PATH, e)
+                        "If you bind-mount a host dir, make it writable by uid 1000.", settings.CONFIG_PATH, e)
     else:
         try:
-            with open(CONFIG_PATH, encoding="utf-8") as f:
+            with open(settings.CONFIG_PATH, encoding="utf-8") as f:
                 _, err = cfgmod.validate_config(json.load(f))
             if err:
                 log.warning("config.json rejected (%s); running with defaults until fixed/saved", err)
@@ -280,18 +280,18 @@ def make_app():
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
-    return create_app(cfg, CONFIG_PATH, ADMIN_PW, emote_poll=True,
-                      config_on_disk_ok=config_on_disk_ok, profiles_path=PROFILES_PATH,
-                      history_path=HISTORY_PATH, telemetry_path=TELEMETRY_PATH,
+    return create_app(cfg, settings.CONFIG_PATH, settings.ADMIN_PW, emote_poll=True,
+                      config_on_disk_ok=config_on_disk_ok, profiles_path=settings.PROFILES_PATH,
+                      history_path=settings.HISTORY_PATH, telemetry_path=settings.TELEMETRY_PATH,
                       identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
-                      copy_cache_dir=os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "copies"))
+                      copy_cache_dir=os.path.join(os.path.dirname(os.path.abspath(settings.CONFIG_PATH)), "copies"))
 
 
 def main():
     log.info("watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
-             HOST, PORT, CONFIG_PATH, PROFILES_PATH, "on" if ADMIN_PW else "DISABLED",
+             settings.HOST, settings.PORT, settings.CONFIG_PATH, settings.PROFILES_PATH, "on" if settings.ADMIN_PW else "DISABLED",
              JELLYFIN_URL if JELLYFIN_AUTH else "OFF")
-    web.run_app(make_app(), host=HOST, port=PORT, print=None, access_log_class=AccessLog)
+    web.run_app(make_app(), host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,8 @@ import asyncio, hashlib, hmac, json, logging, os, re, secrets, shutil, time
 import aiohttp
 from aiohttp import web
 
-from identity import JELLYFIN_URL, _TOKEN_RE
+import identity
+from identity import _TOKEN_RE
 from wire import _ITEM_ID_RE, _clean_field
 
 log = logging.getLogger("watchparty")
@@ -104,7 +105,7 @@ async def jellyfin_stop_encoding(token, device, session):
     timeout = aiohttp.ClientTimeout(total=10)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.delete(JELLYFIN_URL + "/Videos/ActiveEncodings",
+            async with s.delete(identity.JELLYFIN_URL + "/Videos/ActiveEncodings",
                                 params={"deviceId": device, "playSessionId": session},
                                 headers={"X-Emby-Token": token}) as r:
                 return r.status
@@ -538,7 +539,7 @@ class CopyCache:
             f = await loop.run_in_executor(None, lambda: open(tmp, "wb", buffering=0))
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=COPY_FILL_READ_S)
             async with aiohttp.ClientSession(timeout=timeout) as s:
-                async with s.get(JELLYFIN_URL + fill.src, headers={"X-Emby-Token": fill.token}) as r:
+                async with s.get(identity.JELLYFIN_URL + fill.src, headers={"X-Emby-Token": fill.token}) as r:
                     if r.status != 200:
                         raise IOError("Jellyfin answered HTTP %d" % r.status)
                     buf = bytearray()
@@ -628,7 +629,7 @@ async def jellyfin_can_see(token, item):
     timeout = aiohttp.ClientTimeout(total=10)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.get(JELLYFIN_URL + "/Items", params={"ids": item, "Limit": "1", "EnableImages": "false"},
+            async with s.get(identity.JELLYFIN_URL + "/Items", params={"ids": item, "Limit": "1", "EnableImages": "false"},
                              headers={"X-Emby-Token": token}) as r:
                 if r.status in (401, 403):
                     return False
