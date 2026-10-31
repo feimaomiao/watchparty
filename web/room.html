@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Watch party</title>
+<title>Watch Party</title>
 <script>
   // The page is served at <base>/room and <base>/room/<id>; everything else sits beside it at <base>/.
   // (the homepage is <base>/ itself)
@@ -11,16 +11,19 @@
 </script>
 </head><body>
 <div id="wp-home" hidden>
-  <header class="wp-home-top"><h1>Watch party</h1><span class="wp-sp"></span><button id="wp-home-signout" type="button">Sign out</button></header>
+  <header class="wp-home-top">
+    <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
+    <button id="wp-home-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
+  </header>
   <main class="wp-home-main">
-    <section>
-      <h2>Join a room</h2>
+    <section class="wp-home-rooms">
+      <h2>Rooms</h2>
       <div id="wp-roomlist"><p class="wp-dim">Looking for rooms…</p></div>
-      <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="…or paste a room link" autocomplete="off"><button type="submit">Join</button></form>
+      <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Or paste a room link" autocomplete="off"><button type="submit">Join</button></form>
     </section>
-    <section>
-      <h2>Create a room</h2>
-      <p class="wp-dim">Pick the shows you'll watch and where each starts (your Jellyfin Next Up, or choose). Everyone in the room downloads the next episodes ahead. A named room stays here until someone deletes it.</p>
+    <section class="wp-home-new">
+      <h2>New room</h2>
+      <p class="wp-dim">Its shows download ahead for everyone in it. A named room stays until deleted.</p>
       <div id="wp-create"></div>
     </section>
   </main>
@@ -33,9 +36,9 @@
 </div>
 <div id="wp-room">
   <header id="wp-top">
-    <a id="wp-homelink" href="#" title="All rooms">← Rooms</a>
+    <a id="wp-homelink" href="#" title="All rooms"><span class="material-icons">arrow_back</span>Rooms</a>
     <span id="wp-roomname"></span>
-    <span id="wp-title">Watch party</span>
+    <span id="wp-title">Watch Party</span>
     <span class="wp-sp"></span>
     <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
     <div id="wp-upwrap"><button id="wp-showsbtn" type="button" title="The room's shows: each browser downloads their next episodes ahead">Shows</button>
@@ -52,34 +55,40 @@
       </div>
     </div>
     <button id="wp-editbtn" type="button" title="Rename the room, choose its shows and where each starts, or delete it">Edit room</button>
-    <button id="wp-copy" type="button" title="Copy this room's link">Copy link</button>
-    <button id="wp-signout" type="button" title="Forget this browser's Jellyfin sign-in">Sign out</button>
+    <button id="wp-copy" class="wp-icon" type="button" title="Copy this room's link" aria-label="Copy link"><span class="material-icons">link</span></button>
+    <button id="wp-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>
   <main id="wp-stage">
     <div id="wp-video"></div>
     <div id="wp-textsubs" aria-live="off"></div>
     <div id="wp-msg"></div>
+    <div id="wp-status"></div>
   </main>
   <footer id="wp-bar">
-    <button id="wp-pp" type="button" title="Play / pause (space)">▶</button>
-    <span id="wp-time">0:00 / 0:00</span>
     <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
-    <label class="wp-sel" title="Sound">🔊 <select id="wp-audio"></select></label>
-    <label class="wp-sel" title="Subtitles">💬 <select id="wp-sub"></select></label>
-    <span id="wp-off" title="Subtitle offset for everyone in the room">
-      <button type="button" data-d="-0.5">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.5">+</button>
-    </span>
-    <label class="wp-sel" title="Quality">⚙ <select id="wp-quality"></select></label>
+    <button id="wp-pp" class="wp-icon" type="button" title="Play / pause (space)" aria-label="Play or pause"><span class="material-icons">play_arrow</span></button>
+    <span id="wp-time">0:00 / 0:00</span>
     <button id="wp-dl" type="button" hidden title="This browser's party copy downloading now"></button>
-    <button id="wp-fs" type="button" title="Full screen (f)">⛶</button>
+    <div id="wp-avwrap">
+      <button id="wp-avbtn" class="wp-icon" type="button" title="Sound, subtitles and quality" aria-label="Sound, subtitles and quality"><span class="material-icons">tune</span></button>
+      <div id="wp-avpop" hidden>
+        <label class="wp-sel"><span class="material-icons">volume_up</span><select id="wp-audio" aria-label="Sound"></select></label>
+        <label class="wp-sel"><span class="material-icons">subtitles</span><select id="wp-sub" aria-label="Subtitles"></select></label>
+        <span id="wp-off" title="Subtitle offset for everyone in the room">
+          <span class="wp-off-l">Subtitle timing</span>
+          <button type="button" data-d="-0.5" aria-label="Subtitles earlier">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.5" aria-label="Subtitles later">+</button>
+        </span>
+        <label class="wp-sel"><span class="material-icons">high_quality</span><select id="wp-quality" aria-label="Quality"></select></label>
+      </div>
+    </div>
+    <button id="wp-fs" class="wp-icon" type="button" title="Full screen (f)" aria-label="Full screen"><span class="material-icons">fullscreen</span></button>
   </footer>
-  <div id="wp-status"></div>
-  <div id="wp-signin" hidden>
-    <h2>Sign in with Jellyfin</h2>
-    <p>Open Jellyfin, go to your profile → <b>Quick Connect</b>, and enter this code:</p>
-    <div id="wp-code">······</div>
-    <p id="wp-signin-note"></p>
-  </div>
+</div>
+<div id="wp-signin" hidden>
+  <h2>Sign in with Jellyfin</h2>
+  <p>Open Jellyfin, go to your profile → <b>Quick Connect</b>, and enter this code:</p>
+  <div id="wp-code">······</div>
+  <p id="wp-signin-note"></p>
 </div>
 <script>
   (function () {

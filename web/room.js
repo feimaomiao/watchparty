@@ -279,22 +279,35 @@
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
   function sNow() { return Date.now() + clock.offset; }
-  function msg(text) { $('wp-msg').textContent = text || ''; }
+  // What the page has to say on the stage, as a small panel; action {label, href | fn} is its button.
+  function msg(text, action) {
+    var box = $('wp-msg');
+    box.innerHTML = '';
+    if (!text) return;
+    var p = document.createElement('div');
+    p.className = 'wp-msgbox';
+    p.appendChild(document.createTextNode(text));
+    if (action) {
+      var a = document.createElement(action.href ? 'a' : 'button');
+      a.className = 'wp-primary'; a.textContent = action.label;
+      if (action.href) a.href = action.href; else { a.type = 'button'; a.addEventListener('click', action.fn); }
+      p.appendChild(document.createElement('br'));
+      p.appendChild(a);
+    }
+    box.appendChild(p);
+  }
+  var appName = 'Watch Party';      // config.json instanceName (the chat panel's title too)
   // This player can't play the item: it stops counting for the room's start gate (tl-player off),
   // so the others aren't held, and offers Retry (which counts it again).
   var failed = false;
   function playerFailed(text) {
     failed = true;
     send({ type: 'tl-player', on: false });
-    var m = $('wp-msg'), b = document.createElement('button');
-    m.textContent = text + ' The others carry on without you. ';
-    b.type = 'button'; b.textContent = 'Retry'; b.style.pointerEvents = 'auto';
-    b.addEventListener('click', function () {
+    msg(text + ' The others carry on without you.', { label: 'Retry', fn: function () {
       failed = false; msg('');
       send({ type: 'tl-player', on: true });
       if (TL && TL.item) loadItem(TL.item, { audio: TL.audio, sub: TL.sub, start: targetPos(TL, sNow()) });
-    });
-    m.appendChild(b);
+    } });
   }
   function status(text) { $('wp-status').textContent = text || ''; }
   function err(code, text) { var e = new Error(text || code); e.code = code; return e; }
@@ -410,11 +423,7 @@
       else if (m.type === 'error' && m.reason === 'not-invited') {
         ws.onclose = null; ws.close();
         stopItem();
-        msg('');
-        var box = $('wp-msg'), back = document.createElement('a');
-        box.textContent = '“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you. ' : '. ');
-        back.href = BASE + '/'; back.textContent = 'All rooms'; back.style.pointerEvents = 'auto'; back.style.color = 'inherit';
-        box.appendChild(back);
+        msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), { label: 'All rooms', href: BASE + '/' });
         status('');
       }
       else if (m.type === 'error' && m.reason === 'auth') { setPref('wp_room_auth', null); A = null; ws.onclose = null; ws.close(); signIn(); }
@@ -446,7 +455,7 @@
     var sig = JSON.stringify(roomShows());
     if (sig !== showsSig) { showsSig = sig; refreshShows(); }
     if (tl && tl.why === 'ended' && P && P.info && P.info.SeriesId) advanceShow(P.info.SeriesId, P.item, 1);
-    if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Search above, or open a room link with ?item=.'); return; }
+    if (!tl || !tl.item) { stopItem(); msg('Nothing playing yet. Pick one of the room\'s shows (Shows), or search above.'); return; }
     if (!P || P.item !== tl.item) {
       if (failed) { failed = false; msg(''); send({ type: 'tl-player', on: true }); }
       loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
@@ -454,7 +463,7 @@
     }
     apply();
   }
-  function renderStatus() { status(statusLine(TL, me)); renderBar(); }
+  function renderStatus() { status(TL && TL.item ? statusLine(TL, me) : ''); renderBar(); }      // (nothing on: the stage says so)
   function seekTo(t) {
     if (!P || !P.v) return;
     seeking = true;
@@ -645,6 +654,13 @@
     el.hidden = !open;
     if (open) { $('wp-results').hidden = true; refreshShows(); }
   }
+  function mkIconBtn(icon, title, fn, cls) {
+    var b = mkBtn('', title, fn);
+    b.className = 'wp-icon' + (cls ? ' ' + cls : '');
+    b.setAttribute('aria-label', title);
+    b.innerHTML = '<span class="material-icons">' + icon + '</span>';
+    return b;
+  }
   function mkBtn(text, title, fn) {
     var b = document.createElement('button');
     b.type = 'button'; b.textContent = text; b.title = title;
@@ -667,7 +683,7 @@
       row.className = 'wp-show';
       var h = document.createElement('div'); h.className = 'wp-show-h';
       var name = document.createElement('b'); name.textContent = info ? info.Name : '…'; h.appendChild(name);
-      if (x.next) h.appendChild(mkBtn('▶', 'Play the next episode for the room', function () { toggleShows(false); startItem(x.next, true); }));
+      if (x.next) h.appendChild(mkIconBtn('play_arrow', 'Play the next episode for the room', function () { toggleShows(false); startItem(x.next, true); }, 'wp-play'));
       row.appendChild(h);
       var n = document.createElement('div'); n.className = 'wp-show-n';
       var lbl = document.createElement('span');
@@ -721,10 +737,10 @@
       el.className = 'wp-ed-row';
       var nm = document.createElement('b'), season = document.createElement('select'), ep = document.createElement('select');
       nm.textContent = info ? info.Name : '…';
-      var up = mkBtn('↑', 'Earlier in the list (its episodes download first)', function () {
+      var up = mkIconBtn('arrow_upward', 'Earlier in the list (its episodes download first)', function () {
         var k = rows.indexOf(r); if (k > 0) { rows.splice(k, 1); rows.splice(k - 1, 0, r); list.insertBefore(el, rows[k].el); }
       });
-      var rm = mkBtn('✕', 'Take it off', function () { rows.splice(rows.indexOf(r), 1); list.removeChild(el); });
+      var rm = mkIconBtn('close', 'Take it off', function () { rows.splice(rows.indexOf(r), 1); list.removeChild(el); });
       [nm, season, ep, up, rm].forEach(function (x) { el.appendChild(x); });
       r.el = el; rows.push(r); list.appendChild(el);
       if (!info) jf('/Users/' + A.user + '/Items/' + series).then(function (it) { nm.textContent = it.Name; }, function () {});
@@ -830,7 +846,7 @@
   function renderRoomName() {
     var n = roomMeta && roomMeta.name ? roomMeta.name : '';
     $('wp-roomname').textContent = n;
-    if (n) document.title = n + ' · Watch party';
+    if (n) document.title = n + ' · ' + appName;
   }
   function closeEdit() { $('wp-edit').hidden = true; $('wp-editor').innerHTML = ''; }
   function openEdit() {
@@ -858,7 +874,7 @@
   function startHome() {
     document.body.classList.add('wp-home-mode');
     $('wp-home').hidden = false;
-    document.title = 'Watch party';
+    document.title = appName;
     $('wp-home-signout').addEventListener('click', signOut);
     $('wp-joinform').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -901,8 +917,12 @@
     rooms.forEach(function (c) {
       var card = document.createElement('div'), b = document.createElement('div'), t = document.createElement('b'), l1 = document.createElement('span');
       card.className = 'wp-card'; b.className = 'wp-card-b';
-      t.textContent = (c.access === 'list' ? '🔒 ' : '') + (c.name || 'Unnamed room');
-      if (c.access === 'list') t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
+      if (c.access === 'list') {
+        var lock = document.createElement('span'); lock.className = 'material-icons'; lock.textContent = 'lock';
+        t.appendChild(lock);
+        t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
+      }
+      t.appendChild(document.createTextNode(c.name || 'Unnamed room'));
       l1.textContent = cardLine(c, homeItems, now);
       if (c.people.length) l1.classList.add('wp-live');
       b.appendChild(t); b.appendChild(l1);
@@ -912,8 +932,9 @@
         b.appendChild(l2);
       }
       card.appendChild(b);
-      card.appendChild(mkBtn('Join', '', function () { location.href = BASE + '/room/' + c.id; }));
-      card.addEventListener('click', function () { location.href = BASE + '/room/' + c.id; });
+      var join = mkBtn('Join', 'Go into ' + (c.name || 'this room'), function () { location.href = BASE + '/room/' + c.id; });
+      join.className = c.people.length ? 'wp-primary' : '';
+      card.appendChild(join);
       box.appendChild(card);
     });
   }
@@ -961,7 +982,7 @@
       $('wp-title').textContent = itemTitle(it);
       if (it.Type === 'Episode' && it.SeriesId) advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
       if (noteWaiting && noteWaiting.item === id) { chatLine(timelineNote(noteWaiting, me, itemTitle(it)).text); noteWaiting = null; }
-      document.title = it.Name + ' · Watch party';
+      document.title = it.Name + ' · ' + appName;
       var v = document.createElement('video');
       var body = { UserId: A.user, DeviceProfile: roomProfile(probeCan(v), P.h264, r[1]), MaxStreamingBitrate: r[1],
                    AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true };
@@ -1126,6 +1147,7 @@
     dropSubs();
     P.subNow = index;
     var s = streams('Subtitle').filter(function (x) { return x.Index === index; })[0];
+    $('wp-off').hidden = !s;                     // the room's subtitle timing: only with a subtitle on
     if (!s) return;
     var kind = subtitleKind(s.Codec), p = P, off = subOffset();
     if (kind === 'burn') {
@@ -1173,7 +1195,8 @@
   var dragging = false;
   function renderBar() {
     var dur = (P && P.duration) || 0, pos = P && P.v && P.meta ? P.v.currentTime : (TL ? TL.pos : 0);
-    $('wp-pp').textContent = TL && (TL.phase === 'playing' || TL.phase === 'starting') ? '⏸' : '▶';
+    var ppi = $('wp-pp').firstChild, pp = TL && (TL.phase === 'playing' || TL.phase === 'starting') ? 'pause' : 'play_arrow';
+    if (ppi.textContent !== pp) ppi.textContent = pp;
     $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
     if (!dragging && dur) $('wp-seek').value = String(Math.round(1000 * pos / dur));
     applyOffset();
@@ -1195,6 +1218,30 @@
   function wireUi() {
     $('wp-pp').addEventListener('click', togglePlay);
     $('wp-fs').addEventListener('click', toggleFullscreen);
+    $('wp-off').hidden = true;
+    $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
+    document.addEventListener('click', function (e) {          // a click elsewhere closes the popover
+      if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
+    });
+    // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
+    var IDLE_MS = 3000, idleT = null;
+    function wake() {
+      document.body.classList.remove('wp-idle');
+      clearTimeout(idleT);
+      if (!document.body.classList.contains('wp-fs')) return;
+      idleT = setTimeout(function () {
+        var busy = !$('wp-avpop').hidden || !$('wp-shows').hidden || !$('wp-results').hidden ||
+          /INPUT|SELECT|TEXTAREA/.test((document.activeElement && document.activeElement.tagName) || '');
+        if (busy) wake(); else document.body.classList.add('wp-idle');
+      }, IDLE_MS);
+    }
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (k) { document.addEventListener(k, wake, true); });
+    document.addEventListener('fullscreenchange', function () {
+      var fs = !!document.fullscreenElement;
+      document.body.classList.toggle('wp-fs', fs);
+      $('wp-fs').firstChild.textContent = fs ? 'fullscreen_exit' : 'fullscreen';
+      wake();
+    });
     var seek = $('wp-seek');
     seek.addEventListener('input', function () {
       dragging = true;
@@ -1231,7 +1278,8 @@
     $('wp-copy').addEventListener('click', function () {
       var link = location.origin + BASE + '/room/' + roomId, b = this;
       (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () {
-        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 1500);
+        b.firstChild.textContent = 'check'; b.classList.add('wp-done'); b.title = 'Copied';
+        setTimeout(function () { b.firstChild.textContent = 'link'; b.classList.remove('wp-done'); b.title = 'Copy this room\'s link'; }, 1500);
       }, function () { window.prompt('Room link:', link); });
     });
     $('wp-signout').addEventListener('click', signOut);
@@ -1376,6 +1424,7 @@
     wireUi();
     fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
       JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
+      if (cfg.instanceName) { appName = cfg.instanceName; $('wp-home-title').textContent = appName; document.title = appName; }
       if (!JF) { msg('Party rooms aren\'t set up on this server yet: its admin sets the Jellyfin address in /admin.'); return; }
       if (!loadAuth()) { signIn(); return; }
       jf('/Users/Me').then(function (u) {

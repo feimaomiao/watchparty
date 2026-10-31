@@ -76,6 +76,9 @@ async function gap(a, b) {
   return { gap: +(pa - pb).toFixed(3), a: +pa.toFixed(2), b: +pb.toFixed(2), paused: [x.paused, y.paused] };
 }
 
+// the bar's settings popover (sound, subtitles, timing, quality): open, for the controls inside
+async function openAv(p) { if (await p.evaluate(() => document.getElementById('wp-avpop').hidden)) await p.click('#wp-avbtn'); }
+
 async function signIn(page, token, url) {
   await page.goto(url);
   const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
@@ -142,7 +145,7 @@ async function signIn(page, token, url) {
     const l4 = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /WP Test C/.test(x.title) && /WP Test C/.test(y.title) && x.rs >= 3 && y.rs >= 3 && /Paused/.test(y.status) ? [x, y] : null; }, 40000);
     ck('4 the new item loaded for both (HLS)', l4 && l4[0].src === 'blob:' && l4[1].src === 'blob:', l4 && l4.map((x) => x.src));
     const subIdx = await A.evaluate(() => { const o = [...document.querySelectorAll('#wp-sub option')].find((x) => x.value !== '-1'); return o && o.value; });
-    for (const p of [A, B]) await p.selectOption('#wp-sub', subIdx);
+    for (const p of [A, B]) { await openAv(p); await p.selectOption('#wp-sub', subIdx); }
     await A.click('#wp-pp');
     await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 20000);
     await sleep(12000);
@@ -155,6 +158,7 @@ async function signIn(page, token, url) {
       ck('4 ... at the right time', sub4.t >= cueAt - 0.3 && sub4.t <= cueAt + 7.3, { t: sub4.t, cueAt });
     }
     // +3 s offset for everyone (B's buttons): A's subtitle moves early by 3 s
+    await openAv(B);
     for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="0.5"]');
     const off = await until(() => A.evaluate(() => document.getElementById('wp-offv').textContent === '+3.0 s'), 5000);
     ck('4 the offset reached A', !!off);
@@ -167,12 +171,14 @@ async function signIn(page, token, url) {
     ck('4 ... and A shows a new line 3 s early (video + offset)', shifted && Math.abs(shifted.early - 3) <= 0.5, shifted);
 
     // 4b. ASS with an attached font (libass), A only: subtitle picks are each viewer's own
+    await openAv(B);
     for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="-0.5"]');   // back to 0 for D's check
     await A.fill('#wp-search', 'WP Test D');
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
     await A.click('#wp-results button');
     await until(async () => { const x = await state(A); return /WP Test D/.test(x.title) && x.rs >= 3; }, 30000);
     const assIdx = await A.evaluate(() => { const o = [...document.querySelectorAll('#wp-sub option')].find((x) => /ass|eng/i.test(x.textContent) && x.value !== '-1'); return o && o.value; });
+    await openAv(A);
     await A.selectOption('#wp-sub', assIdx);
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 20.5 / 60)); s.dispatchEvent(new Event('change')); });
     // opaque pixels on libass's canvas = something drawn; A's room is paused at 20.5 s
@@ -185,6 +191,7 @@ async function signIn(page, token, url) {
     const ink = await until(async () => { const n = await inked(); return n > 200 ? n : null; }, 15000, 300);
     ck('4b the room draws ASS subtitles (libass canvas has ink)', !!ink,
        { ink: ink || await inked(), player: await A.evaluate(() => window.__wpRoom._debug.player()) });
+    await openAv(A);
     await A.selectOption('#wp-sub', '-1');
     ck('4b ... and stops when turned off', !!await until(async () => (await inked()) <= 0, 5000));
     await A.click('#wp-pp');
@@ -297,7 +304,7 @@ async function signIn(page, token, url) {
     ck('9 both browsers downloaded the show\'s next episode while the room was paused', !!dl9,
        dl9 || await Promise.all([A, B].map((p) => p.evaluate(() => document.getElementById('wp-showlist') && document.getElementById('wp-showlist').innerText))));
     const nextId = listed && listed.next;
-    await B.evaluate(() => { const b = [...document.querySelectorAll('#wp-showlist .wp-show-h button')].find((x) => x.textContent === '▶'); if (b) b.click(); });
+    await B.evaluate(() => { const b = document.querySelector('#wp-showlist .wp-show-h .wp-play'); if (b) b.click(); });
     const fromCopy = await until(async () => {
       const x = await Promise.all([A, B].map((p) => p.evaluate(() => { const d = window.__wpRoom._debug.player(); const v = document.querySelector('#wp-video video');
         return d && v ? { item: d.item, src: (v.currentSrc || '').slice(0, 5), rs: v.readyState, tag: !!document.getElementById('wp-copytag') } : null; })));
