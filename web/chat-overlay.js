@@ -4549,6 +4549,63 @@
   function connStatus(fallback) {
     return state.authFail === 'auth' ? 'not signed in' : state.authFail ? 'waiting for Jellyfin…' : fallback;
   }
+  // What each chat-socket frame does (connect's onmessage); call frames go to call.js (toCall).
+  function onAuthError(m) {
+    // said once per episode, not per retry; the socket closes and retries with backoff
+    if (state.authFail !== m.reason && state.panel) addSystemLine(state.panel, '— ' + AUTH_TEXT[m.reason] + ' —');
+    state.authFail = m.reason;
+    state.backoff = Math.max(state.backoff, 8000);
+  }
+  function onJoined(m) {
+    state.authFail = null;
+    renderTyping([]);
+    setPresence(m.present || []);
+    applyProfile(m, false);
+    state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
+    state.rowsById = {};
+    state.msgRowCount = 0;
+    state.lastMsgMeta = null;
+    state.dividerShown = false;
+    // A fresh Room's next_id() restarts at 1 (see reply_wire's docstring server-side),
+    // so a chip held across a reconnect points at an id that now belongs to some other
+    // message, or none at all. The chip lives in the form, not in [data-wp="msgs"], so
+    // it survives this reset on its own and must be cleared alongside it.
+    cancelReply();
+    var box = state.panel.querySelector('[data-wp="msgs"]');
+    box.innerHTML = '';
+    // forEach passes the index as the 2nd argument — wrap it, or every history message
+    // but the first would be treated as a live arrival.
+    (m.history || []).forEach(function (hm) { addMessage(hm, true); });
+    state.unread = 0; renderBadge();
+    clearNewbar(state.panel);
+    if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
+    toCall({ type: 'joined', room: m.room, call: m.call });
+    clearStickers();
+    (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
+    state.subOffsets = subOffsetMap(m.suboffsets);
+    noteBuild(m.build);
+  }
+  function onReact(m) {
+    var rrow = state.rowsById[String(m.id)];
+    if (rrow) {
+      rrow._wpReactions = rrow._wpReactions || {};
+      if (m.users && m.users.length) rrow._wpReactions[m.emoji] = m.users;
+      else delete rrow._wpReactions[m.emoji];
+      renderReacts(rrow);
+    }
+  }
+  var FRAMES = {
+    joined: onJoined, msg: function (m) { addMessage(m); }, react: onReact,
+    present: function (m) { setPresence(m.users || []); },
+    typing: function (m) { renderTyping(m.users || []); },
+    emotes: function (m) { if (m.rev !== state.emoteRev) loadEmotes(); },
+    profile: function (m) { applyProfile(m, true); },
+    sticker: function (m) { addSticker(m); }, unsticker: function (m) { removeSticker(m.id, true); },
+    'sticker-no': function (m) { onStickerNo(m); },
+    suboffset: function (m) { onSubOffset(m); },
+    'room-deleted': function () { state.authFail = 'room-deleted'; }
+  };
+
   function connect() {
     if (state.ws || !state.groupId) return;
     setStatus(connStatus('connecting…'));
@@ -4562,61 +4619,10 @@
     };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.type === 'error' && AUTH_TEXT[m.reason]) {
-        // said once per episode, not per retry; the socket closes and retries with backoff
-        if (state.authFail !== m.reason && state.panel) addSystemLine(state.panel, '— ' + AUTH_TEXT[m.reason] + ' —');
-        state.authFail = m.reason;
-        state.backoff = Math.max(state.backoff, 8000);
-        return;
-      }
-      if (m.type === 'joined') {
-        state.authFail = null;
-        renderTyping([]);
-        setPresence(m.present || []);
-        applyProfile(m, false);
-        state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
-        state.rowsById = {};
-        state.msgRowCount = 0;
-        state.lastMsgMeta = null;
-        state.dividerShown = false;
-        // A fresh Room's next_id() restarts at 1 (see reply_wire's docstring server-side),
-        // so a chip held across a reconnect points at an id that now belongs to some other
-        // message, or none at all. The chip lives in the form, not in [data-wp="msgs"], so
-        // it survives this reset on its own and must be cleared alongside it.
-        cancelReply();
-        var box = state.panel.querySelector('[data-wp="msgs"]');
-        box.innerHTML = '';
-        // forEach passes the index as the 2nd argument — wrap it, or every history message
-        // but the first would be treated as a live arrival.
-        (m.history || []).forEach(function (hm) { addMessage(hm, true); });
-        state.unread = 0; renderBadge();
-        clearNewbar(state.panel);
-        if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
-        toCall({ type: 'joined', room: m.room, call: m.call });
-        clearStickers();
-        (m.stickers || []).forEach(function (x) { x.replayed = true; addSticker(x); });
-        state.subOffsets = subOffsetMap(m.suboffsets);
-        noteBuild(m.build);
-      } else if (CALL_FRAMES[m.type]) { toCall(m); }
-      else if (m.type === 'msg') { addMessage(m); }
-      else if (m.type === 'present') { setPresence(m.users || []); }
-      else if (m.type === 'typing') { renderTyping(m.users || []); }
-      else if (m.type === 'emotes') { if (m.rev !== state.emoteRev) loadEmotes(); }
-      else if (m.type === 'profile') { applyProfile(m, true); }
-      else if (m.type === 'sticker') { addSticker(m); }
-      else if (m.type === 'suboffset') { onSubOffset(m); }
-      else if (m.type === 'room-deleted') { state.authFail = 'room-deleted'; }
-      else if (m.type === 'unsticker') { removeSticker(m.id, true); }
-      else if (m.type === 'sticker-no') { onStickerNo(m); }
-      else if (m.type === 'react') {
-        var rrow = state.rowsById[String(m.id)];
-        if (rrow) {
-          rrow._wpReactions = rrow._wpReactions || {};
-          if (m.users && m.users.length) rrow._wpReactions[m.emoji] = m.users;
-          else delete rrow._wpReactions[m.emoji];
-          renderReacts(rrow);
-        }
-      }
+      if (m.type === 'error' && AUTH_TEXT[m.reason]) { onAuthError(m); return; }
+      var t = String(m.type);                       // (own keys only: a 'constructor' frame is nothing)
+      var h = own(CALL_FRAMES, t) ? toCall : own(FRAMES, t) ? FRAMES[t] : null;
+      if (h) h(m);
     };
     ws.onclose = function () {
       state.ws = null; setStatus(connStatus('reconnecting…'));
