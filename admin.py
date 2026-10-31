@@ -109,7 +109,7 @@ async def admin_calls_json(request):
     if guard is not None:
         return guard
     hub = request.app["hub"]
-    return web.json_response(hub.calllog.view(hub.call_rosters()),
+    return web.json_response(hub.calllog.view(hub.calls.rosters()),
                              headers={"Cache-Control": "no-store"})
 
 
