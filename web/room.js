@@ -105,6 +105,47 @@
                           { Format: 'pgssub', Method: 'External' }, { Format: 'dvdsub', Method: 'Encode' }, { Format: 'dvbsub', Method: 'Encode' }];
     return p;
   }
+  // Whether Jellyfin's offer will sound here. It has offered direct play of a file whose sound the
+  // profile doesn't list (production 2026-10-31: an E-AC3 MKV, picture and no sound), so the
+  // room checks: a direct-play <video> plays the file's default-flagged track (else the first); a
+  // stream copies the source's sound when its TranscodingUrl's AudioCodec lists that codec, else
+  // makes the first one listed.
+  // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
+  // sound scaled by 1/max): exactly linear below 0.6 of full scale, peaks rounded off above it (the
+  // shape call.js's boosted voices use; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
+  function clipCurve(max, n) {
+    n = n || 4097;
+    var c = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = (i / (n - 1) * 2 - 1) * max, a = Math.abs(u);
+      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    return c;
+  }
+  function profileSounds(p) {
+    var out = {};
+    (p.DirectPlayProfiles || []).forEach(function (d) {
+      String(d.AudioCodec || '').toLowerCase().split(',').forEach(function (c) { if (c) out[c] = true; });
+    });
+    return out;
+  }
+  function fileSound(ms, index) {
+    var a = (ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    if (index != null) return a.filter(function (s) { return s.Index === index; })[0] || null;
+    return a.filter(function (s) { return s.IsDefault; })[0] || a[0] || null;
+  }
+  function directSoundOk(ms, profile) {
+    var t = fileSound(ms);
+    return !t || !!profileSounds(profile)[String(t.Codec || '').toLowerCase()];
+  }
+  function streamSoundOk(ms, profile) {
+    var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
+    if (!m) return true;
+    var list = decodeURIComponent(m[1]).toLowerCase().split(',').filter(Boolean);
+    var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl), t = fileSound(ms, ai ? +ai[1] : null);
+    var src = t ? String(t.Codec || '').toLowerCase() : '', out = src && list.indexOf(src) >= 0 ? src : list[0];
+    return !t || !out || !!profileSounds(profile)[out];
+  }
   function vttTime(s) {
     var m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/.exec(s.trim());
     if (!m) return null;
@@ -255,7 +296,7 @@
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
-                  roomProfile: roomProfile, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
+                  roomProfile: roomProfile, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -537,6 +578,8 @@
       setPref('wp_room_audio_' + R.P.show, this.value);
       R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264 });
     });
+    $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
+    R.applyVolume();
     $('wp-sub').addEventListener('change', function () {
       if (!R.P) return;
       R.P.subPick = +this.value;
@@ -636,6 +679,10 @@
       else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? 5 : -5)) / 100);
+      }
     });
     // the browser's own pagehide only (not a synthetic one): Jellyfin hears Stopped, the transcode ends
     window.addEventListener('pagehide', function (e) {
@@ -738,6 +785,7 @@
   // what the parts use of the core
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
+    R.clipCurve = clipCurve; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
     R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
     R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;

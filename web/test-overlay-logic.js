@@ -887,3 +887,12 @@ console.log('review 2026-10-10 overlay helpers ok');
                          [true, true, true, true, false, false, false, false]);
   console.log('watch together helpers ok');
 }
+
+// ---- movie volume: the soft clipper is the same copy as the party room's ----
+{
+  const ov = require('./chat-overlay.js'), rm = require('./room.js');
+  for (const [max, n] of [[1.5, 4097], [2, 257], [1.5, 9]]) {
+    assert.deepStrictEqual(Array.from(ov.clipCurve(max, n)), Array.from(rm.clipCurve(max, n)), 'clipCurve copies agree at ' + max + 'x');
+  }
+  console.log('movie volume clipper ok');
+}

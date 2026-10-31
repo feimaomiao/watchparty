@@ -512,6 +512,17 @@
     }
     return null;
   }
+  // A soft clipper's curve for a sound boosted up to max x (the same copy as room.js's; test-overlay-logic.js
+  // checks they agree): linear below 0.6 of full scale, peaks rounded off above it.
+  function clipCurve(max, n) {
+    n = n || 4097;
+    var c = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = (i / (n - 1) * 2 - 1) * max, a = Math.abs(u);
+      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    return c;
+  }
 
   // ---- call UI (the call itself lives in call.js) ----
   // Sidebar video: the column splits into one section per camera (people first, you last).
@@ -868,7 +879,7 @@
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        detailsIdFrom: detailsIdFrom, watchTogetherFor: watchTogetherFor,
                        pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate,
-                       rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, clipCurve: clipCurve, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
@@ -2660,6 +2671,48 @@
     wakeDock();
   }
 
+  // ---- movie volume: Jellyfin's player (the party room has its own, in its tune panel) ----
+  // 0..MOVIE_VOL_MAX of jellyfin-web's own volume, this browser's (wp_movie_vol): a gain and a soft
+  // clipper in an AudioContext, so jellyfin-web's slider and live audio's mute shadow work as before.
+  // An element is routed only once it's not 100% and the context runs (a click after a reload); then
+  // it stays routed (createMediaElementSource is once per element, and jellyfin-web reuses its
+  // <video> across items: el.__wpMv keeps its nodes). Live audio (local-copy.js: another sound track
+  // over a copy) plays from its own <audio>, outside this.
+  var MOVIE_VOL_MAX = 1.5, mvol = { ctx: null, waiting: false };
+  function movieVol() { var v = +prefGet('wp_movie_vol', '1'); return isFinite(v) ? Math.max(0, Math.min(MOVIE_VOL_MAX, v)) : 1; }
+  function applyMovieVol() {
+    var el = room() ? null : movieVideo(), v = movieVol(), b = el && el.__wpMv;
+    if (!el || (!b && v === 1)) return;
+    if (!mvol.ctx && window.AudioContext) {
+      try { mvol.ctx = new AudioContext(); mvol.ctx.onstatechange = applyMovieVol; } catch (e) { return; }
+    }
+    var ctx = mvol.ctx;
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      ctx.resume().then(null, function () {});
+      if (!mvol.waiting) {
+        mvol.waiting = true;
+        document.addEventListener('pointerdown', function () { mvol.waiting = false; ctx.resume().then(applyMovieVol, function () {}); },
+                                  { once: true, capture: true });
+      }
+      if (!b) return;
+    }
+    if (!b) {
+      try {
+        var src = ctx.createMediaElementSource(el), gain = ctx.createGain(), lim = ctx.createWaveShaper();
+        lim.curve = clipCurve(MOVIE_VOL_MAX);
+        src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+        b = el.__wpMv = { gain: gain };
+      } catch (e) { return; }
+    }
+    b.gain.gain.value = v / MOVIE_VOL_MAX;           // (the curve scales it back up)
+  }
+  function setMovieVol(v) {
+    v = Math.max(0, Math.min(MOVIE_VOL_MAX, +v || 0));
+    if (v === 1) { try { localStorage.removeItem('wp_movie_vol'); } catch (e) {} } else prefSet('wp_movie_vol', String(v));
+    applyMovieVol();                                // (from the slider's input: a gesture, so the context runs)
+  }
+
   // ---- settings panel (⚙ in the dock): every setting in one place ----
   function ensureSettings() {
     if (state.setPanel && document.body.contains(state.setPanel)) return state.setPanel;
@@ -2676,6 +2729,11 @@
       '<div class="wp-set-sec">Over the video</div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
+      '<div data-wp="setmvolsec"><div class="wp-set-sec">Movie volume</div>' +
+      '<label class="wp-lay-alpha"><span>Volume</span>' +
+      '<input type="range" min="0" max="150" step="5" data-wp="setmvol" aria-label="Movie volume, on top of Jellyfin\'s own">' +
+      '<output data-wp="setmvolval"></output></label>' +
+      '<div class="wp-set-note">On top of Jellyfin\'s own volume, in this browser only. Past 100% the sound is boosted.</div></div>' +
       '<div data-wp="setcopysec" style="display:none"><div class="wp-set-sec">Party copies</div>' +
       '<div class="wp-set-row"><span class="wp-set-note" data-wp="setcopynote"></span>' +
       '<button type="button" class="wp-cb wp-set-btn" data-wp="setcopies">Manage…</button></div></div>' +
@@ -2819,6 +2877,11 @@
     seg('setdockhide', String(dockIdleMs() / 1000));
     s.querySelector('[data-wp="setfxstk"]').checked = O.fxPref('wp_fx_stickers');
     s.querySelector('[data-wp="setfxtoast"]').checked = O.fxPref('wp_fx_toasts');
+    // movie volume: Jellyfin's player only (a party room's is in its own tune panel)
+    s.querySelector('[data-wp="setmvolsec"]').style.display = room() ? 'none' : '';
+    var mv = s.querySelector('[data-wp="setmvol"]'), mvPct = String(Math.round(movieVol() * 100));
+    if (mv.value !== mvPct && document.activeElement !== mv) mv.value = mvPct;
+    s.querySelector('[data-wp="setmvolval"]').textContent = mv.value + '%';
     // party copies (local-copy.js): only when the server allows them
     var lc = window.__wpLocalCopy, lcOn = !!(lc && lc.enabled());
     s.querySelector('[data-wp="setcopysec"]').style.display = lcOn ? '' : 'none';
@@ -3419,7 +3482,7 @@
     O.photoFileName = photoFileName; O.pickedName = pickedName; O.placeDock = placeDock;
     O.placeSettings = placeSettings; O.prefGet = prefGet; O.prefSet = prefSet; O.renderBadge = renderBadge;
     O.renderDockLook = renderDockLook; O.renderSettings = renderSettings; O.room = room;
-    O.rotateCams = rotateCams; O.savePos = savePos; O.savedPos = savedPos; O.setCamPick = setCamPick;
+    O.rotateCams = rotateCams; O.savePos = savePos; O.savedPos = savedPos; O.setCamPick = setCamPick; O.setMovieVol = setMovieVol;
     O.snapScale = snapScale; O.speakerCols = speakerCols; O.stageRects = stageRects; O.state = state;
     O.stickerBox = stickerBox; O.stickerCost = stickerCost; O.stickerFrac = stickerFrac;
     O.tileTrouble = tileTrouble; O.toastDurationMs = toastDurationMs; O.toastShouldShow = toastShouldShow;
@@ -3495,6 +3558,7 @@
       document.addEventListener(k, function () { sub.held = false; }, true);
     });
     document.addEventListener('change', subJfChanged, true);
+    if (!room()) document.addEventListener('playing', applyMovieVol, true);   // (media events don't bubble: capture)
     document.addEventListener('keydown', subJfChanged, true);
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.

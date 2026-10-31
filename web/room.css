@@ -123,6 +123,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #wp-off { display: flex; align-items: center; gap: 4px; }
 #wp-off[hidden] { display: none; }
 .wp-off-l { flex: 1; color: var(--dim); font-size: 13px; }
+#wp-vol { flex: 1; min-width: 0; max-width: 260px; }
+#wp-volv { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+#wp-volv.wp-boost { color: rgb(var(--wp-accent-rgb)); }
 #wp-offv { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--dim); }
 
 /* fullscreen (the whole page): the bars lie over the picture and go after 3 s without the mouse */

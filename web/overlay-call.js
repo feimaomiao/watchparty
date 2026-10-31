@@ -440,6 +440,10 @@
       if (state.chatIdleTimer) { clearTimeout(state.chatIdleTimer); state.chatIdleTimer = null; }
       if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
     });
+    sp.querySelector('[data-wp="setmvol"]').addEventListener('input', function (e) {
+      O.setMovieVol(Number(e.target.value) / 100);
+      sp.querySelector('[data-wp="setmvolval"]').textContent = e.target.value + '%';
+    });
     // in the click handler on purpose: call.js creates its AudioContext right here (see there)
     sp.querySelector('[data-wp="setvoiceiso"]').addEventListener('change', function (e) {
       var c = C();

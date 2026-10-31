@@ -60,6 +60,32 @@ const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
 eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec, 'h264,hevc,vp9');
 eq('profile: after the browser refused HEVC, H.264 only', r.roomProfile(can, true).TranscodingProfiles[0].VideoCodec, 'h264');
+
+// ---- the volume boost's soft clipper: linear below 0.6, bounded by ±1, odd ----
+{
+  const c = r.clipCurve(1.5, 4097), at = (x) => c[Math.round((x / 1.5 + 1) / 2 * 4096)];   // the curve at sound level x
+  eq('clip: linear below 0.6', [at(0), at(0.3), at(-0.5)].map((x) => +x.toFixed(3)), [0, 0.3, -0.5]);
+  eq('clip: peaks rounded, never past 1', [at(1.5) < 1, at(1.5) > 0.95, at(1) < 1, at(1) > 0.85], [true, true, true, true]);
+  eq('clip: symmetric', +(at(1.2) + at(-1.2)).toFixed(6), 0);
+}
+
+// ---- will Jellyfin's offer sound here (production 2026-10-31: an E-AC3 MKV offered for direct play) ----
+const eac3 = { MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc' }, { Index: 1, Type: 'Audio', Codec: 'eac3', IsDefault: true }] };
+const twoA = { MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'aac' }, { Index: 2, Type: 'Audio', Codec: 'ac3', IsDefault: true },
+                              { Index: 3, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }] };
+eq('sound: direct play of E-AC3 is silent', r.directSoundOk(eac3, p), false);
+eq('sound: direct play plays the default track (AC3 here), not the first', r.directSoundOk(twoA, p), false);
+eq('sound: direct play of AAC / Opus / no sound at all', [
+  r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'AAC' }] }, p),
+  r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'opus' }] }, p),
+  r.directSoundOk({ MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }] }, p)], [true, true, true]);
+const tu = (q) => Object.assign({}, eac3, { TranscodingUrl: '/videos/x/master.m3u8?VideoCodec=h264&' + q + '&TranscodeReasons=AudioCodecNotSupported' });
+eq('sound: a stream that makes AAC', r.streamSoundOk(tu('AudioCodec=aac&AudioStreamIndex=1'), p), true);
+eq('sound: a stream that would copy the E-AC3', r.streamSoundOk(tu('AudioCodec=eac3,aac&AudioStreamIndex=1'), p), false);
+eq('sound: a stream that would make E-AC3', r.streamSoundOk(tu('AudioCodec=eac3'), p), false);
+eq('sound: copies a listed decodable source (AAC track 1 of twoA)',
+   r.streamSoundOk(Object.assign({}, twoA, { TranscodingUrl: '/m.m3u8?AudioCodec=ac3%2Caac&AudioStreamIndex=1' }), p), true);
+eq('sound: no AudioCodec in the URL: Jellyfin decides', r.streamSoundOk(Object.assign({}, eac3, { TranscodingUrl: '/m.m3u8?x=1' }), p), true);
 eq('profile: subtitles as the room draws them', p.SubtitleProfiles.map((s) => s.Format + ':' + s.Method),
    ['vtt:External', 'ass:External', 'ssa:External', 'pgssub:External', 'dvdsub:Encode', 'dvbsub:Encode']);
 eq('profile: no cap = 1e9', r.roomProfile(can, false).MaxStreamingBitrate, 1e9);

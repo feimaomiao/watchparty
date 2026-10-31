@@ -4,11 +4,11 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, BASE = R.BASE, abs = R.abs, authHeader = R.authHeader, clamp = R.clamp, cuesAt = R.cuesAt,
-    deviceId = R.deviceId, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
+  var $ = R.$, BASE = R.BASE, abs = R.abs, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt,
+    deviceId = R.deviceId, directSoundOk = R.directSoundOk, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
     loadScriptOnce = R.loadScriptOnce, msg = R.msg, parseVtt = R.parseVtt, playerFailed = R.playerFailed,
     pref = R.pref, probeCan = R.probeCan, roomProfile = R.roomProfile, sNow = R.sNow, send = R.send,
-    setPref = R.setPref, subtitleKind = R.subtitleKind, timelineNote = R.timelineNote, withKey = R.withKey;
+    setPref = R.setPref, streamSoundOk = R.streamSoundOk, subtitleKind = R.subtitleKind, timelineNote = R.timelineNote, withKey = R.withKey;
 
   // -- the player --
   var waitTimer = null;
@@ -30,16 +30,17 @@
     if (p.reported) report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
+    if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
     if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
     try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
     if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
   }
-  // o: {audio, sub, start, h264, burn}: tracks the room asked for, where to start, and the fallbacks
+  // o: {audio, sub, start, h264, burn, noDirect}: tracks the room asked for, where to start, and the fallbacks
   function loadItem(id, o) {
     o = o || {};
     stopItem();
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
-    R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn };
+    R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect };
     msg('Loading…');
     var me0 = R.P;
     Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
@@ -57,16 +58,19 @@
       document.title = it.Name + ' · ' + R.appName;
       var v = document.createElement('video');
       var body = { UserId: R.A.user, DeviceProfile: roomProfile(probeCan(v), R.P.h264, r[1]), MaxStreamingBitrate: r[1],
-                   AutoOpenLiveStream: true, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true };
+                   AutoOpenLiveStream: true, EnableDirectPlay: !o.noDirect, EnableDirectStream: true, EnableTranscoding: true };
       if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
       if (o.burn != null) body.SubtitleStreamIndex = o.burn;
       return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi) {
         if (R.P !== me0) return;
         var ms = pi.MediaSources && pi.MediaSources[0];
         if (!ms) throw err('nosource', 'no way to play this item');
-        // a non-default sound track can't be picked on a direct-play <video>: ask again without it
+        // a non-default sound track can't be picked on a direct-play <video>, nor a sound this
+        // browser doesn't decode be played on one: ask again without it
         var defA = ms.DefaultAudioStreamIndex;
-        if (ms.SupportsDirectPlay && o.audio != null && o.audio >= 0 && defA != null && o.audio !== defA && !o.noDirect) {
+        R.P.profile = body.DeviceProfile;
+        if (ms.SupportsDirectPlay && !o.noDirect && (!directSoundOk(ms, body.DeviceProfile) ||
+            (o.audio != null && o.audio >= 0 && defA != null && o.audio !== defA))) {
           o.noDirect = true; body.EnableDirectPlay = false;
           return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi2) { return begin(pi2, v); });
         }
@@ -85,6 +89,7 @@
       v.playsInline = true; v.preload = 'auto';
       $('wp-video').appendChild(v);
       wireVideo(v);
+      applyVolume();
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
       // sound track than the copy's: those stream)
       var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&
@@ -106,9 +111,11 @@
       var ms = R.P.ms, v = R.P.v, pi = { PlaySessionId: R.P.psid }, startAt = o.start || 0;
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         R.P.kind = 'file'; R.P.method = 'DirectPlay';
+        v.crossOrigin = 'anonymous';         // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
         v.src = R.JF + '/Videos/' + id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(ms.Id) + '&deviceId=' + encodeURIComponent(deviceId()) +
           '&api_key=' + R.A.token + '&PlaySessionId=' + encodeURIComponent(pi.PlaySessionId) + (ms.ETag ? '&Tag=' + ms.ETag : '');
       } else if (ms.TranscodingUrl) {
+        if (!streamSoundOk(ms, R.P.profile)) throw err('nosound', 'Jellyfin would send its sound in a format this browser can\'t play');
         R.P.kind = 'hls'; R.P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
         loadScriptOnce('hls.min.js').then(function () {
           if (R.P !== me0) return;
@@ -168,7 +175,15 @@
       }, 1000);
     });
     v.addEventListener('ended', function () { if (R.P && R.P.v === v) R.sendEnded(); });
-    v.addEventListener('error', function () { if (R.P && R.P.v === v && !R.P.hls) playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').'); });
+    v.addEventListener('error', function () {
+      if (!R.P || R.P.v !== v || R.P.hls) return;
+      // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
+      if (R.P.method === 'DirectPlay' && !R.P.copy && !R.P.noDirect) {
+        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noDirect: true });
+        return;
+      }
+      playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').');
+    });
     v.addEventListener('click', R.togglePlay);
     v.addEventListener('dblclick', toggleFullscreen);
   }
@@ -262,6 +277,59 @@
     requestAnimationFrame(drawTextSubs);
   }
 
+  // -- volume: 0..VOL_MAX, this browser's own (wp_room_vol; never the room's) --
+  // Up to 100% it's the <video>'s own volume. Past it an element can't go, so the sound goes through
+  // a gain and a soft clipper in an AudioContext -- only while boosted (the graph adds output
+  // latency) and only once the context runs (it needs a click after a reload: 100% until then).
+  // An element routed into it stays routed (createMediaElementSource is once per element, and a
+  // routed element sounds only through the graph), so after that its gain does all of it.
+  var VOL_MAX = 1.5, volCtx = null, volWaiting = false;
+  function volume() { var v = +pref('wp_room_vol', 1); return isFinite(v) ? clamp(v, 0, VOL_MAX) : 1; }
+  function volContext() {
+    if (volCtx || !window.AudioContext) return volCtx;
+    try { volCtx = new AudioContext(); } catch (e) { return null; }
+    volCtx.onstatechange = function () { applyVolume(); };
+    return volCtx;
+  }
+  function volOnClick() {
+    if (volWaiting) return;
+    volWaiting = true;
+    document.addEventListener('pointerdown', function () {
+      volWaiting = false;
+      if (volCtx) volCtx.resume().then(function () { applyVolume(); }, function () {});
+    }, { once: true, capture: true });
+  }
+  function applyVolume() {
+    var p = R.P, v = volume();
+    renderVolume(v);
+    if (!p || !p.v) return;
+    var ctx = p.boost || v > 1 ? volContext() : null;
+    if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); volOnClick(); }
+    if (!p.boost && ctx && ctx.state === 'running') {
+      try {
+        var src = ctx.createMediaElementSource(p.v), gain = ctx.createGain(), lim = ctx.createWaveShaper();
+        lim.curve = clipCurve(VOL_MAX);
+        src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+        p.boost = { src: src, gain: gain, lim: lim };
+      } catch (e) {}
+    }
+    if (p.boost) { p.v.volume = 1; p.boost.gain.gain.value = v / VOL_MAX; }       // (the curve scales it back up)
+    else p.v.volume = Math.min(1, v);
+  }
+  function renderVolume(v) {
+    var pct = Math.round(v * 100), el = $('wp-vol'), lab = $('wp-volv');
+    if (document.activeElement !== el) el.value = String(pct);
+    lab.textContent = pct + '%';
+    lab.classList.toggle('wp-boost', pct > 100);
+    $('wp-volicon').textContent = pct === 0 ? 'volume_off' : pct < 50 ? 'volume_down' : 'volume_up';
+  }
+  function setVolume(v) {
+    v = clamp(+v || 0, 0, VOL_MAX);
+    setPref('wp_room_vol', v === 1 ? null : String(v));
+    if (v > 1) volContext();               // made during the slider's own input (a gesture), so it runs
+    applyVolume();
+  }
+
   // -- the bar --
   R.dragging = false;
   function renderBar() {
@@ -287,8 +355,8 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
-    R.report = report; R.setSub = setSub; R.stopItem = stopItem; R.subOffset = subOffset;
+  R.applyOffset = applyOffset; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
+    R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');
 })();
