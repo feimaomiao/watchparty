@@ -5,6 +5,7 @@ import websockets
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
+import calls, hub
 
 
 def _mask_frame(payload, opcode=0x1):
@@ -83,7 +84,7 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room():
 
 def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
     # a cap well above what a reading socket ever holds mid-burst (one read stretch, ~64 KB)
-    monkeypatch.setattr(wps, "OUTBOX_MAX_BYTES", 1_000_000)
+    monkeypatch.setattr(hub, "OUTBOX_MAX_BYTES", 1_000_000)
 
     async def scenario():
         runner, url, port, app = await _start()
@@ -117,4 +118,4 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
 
 def test_the_send_cap_holds_every_photo_a_viewer_may_have_open():
     # A slow viewer with PHOTO_OPEN_MAX whole photos in flight must not be cut off for it.
-    assert wps.OUTBOX_MAX_BYTES > wps.PHOTO_OPEN_MAX * wps.PHOTO_TOTAL_MAX + 2 * wps.PHOTO_PART_MAX
+    assert hub.OUTBOX_MAX_BYTES > calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + 2 * calls.PHOTO_PART_MAX

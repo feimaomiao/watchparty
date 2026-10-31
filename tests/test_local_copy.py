@@ -23,13 +23,14 @@ def test_local_copy_js_is_served_like_the_other_overlay_assets():
 # ---- /copies/slot: one conversion at a time ----
 import json
 import watchparty_server as wps
+import copies, liveaudio
 
 ITEM_A, ITEM_B = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
 DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
 
 
 def test_copy_slot_rules():
-    s = wps.CopySlot(ttl=90)
+    s = copies.CopySlot(ttl=90)
     assert s.view(0) == {"busy": False}
     ok, lease, old = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 100)
     assert ok and old is None and lease["user"] == "alice"
@@ -137,18 +138,18 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name():
 
 def test_copy_notice_texts():
     lease = {"user": "alice", "name": "Dune", "size": 5.69e8, "since": 0}
-    assert wps.copy_notice("taken", lease, 0) == ("alice started a party copy", "Dune (about 569 MB)", 2, ["arrow_down"])
-    assert wps.copy_notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
-    assert wps.copy_notice("taken", dict(lease, auto=True), 0)[:2] == ("alice is downloading the next episode", "Dune (about 569 MB)")
-    t, m, p, _ = wps.copy_notice("lapsed", lease, 180)
+    assert copies.copy_notice("taken", lease, 0) == ("alice started a party copy", "Dune (about 569 MB)", 2, ["arrow_down"])
+    assert copies.copy_notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
+    assert copies.copy_notice("taken", dict(lease, auto=True), 0)[:2] == ("alice is downloading the next episode", "Dune (about 569 MB)")
+    t, m, p, _ = copies.copy_notice("lapsed", lease, 180)
     assert t == "alice's party copy stopped checking in" and "after 3 min" in m and p == 3
-    assert wps.copy_notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == \
+    assert copies.copy_notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == \
         ("alice's party copy is ready", "Dune (4.2 GB in 10 min)")
-    assert wps.copy_notice("freed", lease, 40, outcome="stopped")[:3] == ("alice stopped a party copy", "Dune, after 40 s", 2)
-    assert wps.copy_notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1] == \
+    assert copies.copy_notice("freed", lease, 40, outcome="stopped")[:3] == ("alice stopped a party copy", "Dune, after 40 s", 2)
+    assert copies.copy_notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1] == \
         "Dune: out of storage space., after 40 s"
-    assert wps.copy_notice("freed", lease, 40)[0] == "alice finished or stopped a party copy"   # an older overlay
-    assert wps.copy_notice("replaced", lease, 40) is None
+    assert copies.copy_notice("freed", lease, 40)[0] == "alice finished or stopped a party copy"   # an older overlay
+    assert copies.copy_notice("replaced", lease, 40) is None
 
 
 def test_copy_slot_notices_follow_the_booking():
@@ -237,12 +238,12 @@ def test_ntfy_publish_wire_format(monkeypatch):
         app = web.Application()
         app.add_routes([web.post("/", root)])
         runner, base = await serve(app)
-        monkeypatch.setattr(wps, "NTFY_URL", base)
-        monkeypatch.setattr(wps, "NTFY_TOKEN", "tk_secret")
-        monkeypatch.setattr(wps, "NTFY_TOPIC", "server-watchparty")
-        assert await wps.ntfy_publish("alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
-        monkeypatch.setattr(wps, "NTFY_URL", "http://127.0.0.1:9")            # nothing listens: no raise
-        assert await wps.ntfy_publish("t", "m", 3, []) is None
+        monkeypatch.setattr(copies, "NTFY_URL", base)
+        monkeypatch.setattr(copies, "NTFY_TOKEN", "tk_secret")
+        monkeypatch.setattr(copies, "NTFY_TOPIC", "server-watchparty")
+        assert await copies.ntfy_publish("alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
+        monkeypatch.setattr(copies, "NTFY_URL", "http://127.0.0.1:9")            # nothing listens: no raise
+        assert await copies.ntfy_publish("t", "m", 3, []) is None
         await runner.cleanup()
         assert got == [("/", "Bearer tk_secret", {"topic": "server-watchparty", "title": "alice started a party copy",
                                                   "message": "Dune", "priority": 2, "tags": ["arrow_down"]})]
@@ -325,12 +326,12 @@ def test_live_audio_answers_busy_when_ffmpeg_wont_start(monkeypatch):
         async with aiohttp.ClientSession() as s:
             r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A}))
             t = (await r.json())["ticket"]
-            real = wps.audio_cmd
-            monkeypatch.setattr(wps, "audio_cmd", lambda *a, **k: ["/nonexistent/ffmpeg"])   # gone since startup
+            real = liveaudio.audio_cmd
+            monkeypatch.setattr(liveaudio, "audio_cmd", lambda *a, **k: ["/nonexistent/ffmpeg"])   # gone since startup
             r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
             assert r.status == 503 and r.headers.get("Access-Control-Allow-Origin") == "*"
             assert app["audio_tickets"][t]["proc"] is None
-            monkeypatch.setattr(wps, "audio_cmd", real)       # the ticket still works once ffmpeg does
+            monkeypatch.setattr(liveaudio, "audio_cmd", real)       # the ticket still works once ffmpeg does
             r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
             assert r.status == 200 and json.loads(await r.content.readline())
             r.close()
@@ -339,7 +340,7 @@ def test_live_audio_answers_busy_when_ffmpeg_wont_start(monkeypatch):
 
 
 def test_live_audio_caps_tracks_and_ends_them_on_shutdown(monkeypatch):
-    monkeypatch.setattr(wps, "AUDIO_MAX", 1)
+    monkeypatch.setattr(liveaudio, "AUDIO_MAX", 1)
     async def scenario():
         app = _live_app()
         runner, base = await serve(app)
@@ -380,8 +381,8 @@ def test_live_audio_logs_why_a_track_never_sounded(monkeypatch, caplog):
 
 def test_live_audio_ends_a_silent_ffmpeg_and_one_whose_listener_left(monkeypatch, caplog):
     monkeypatch.setenv("FAKE_FFMPEG_MODE", "silent")
-    monkeypatch.setattr(wps, "AUDIO_FIRST_S", 0.6)
-    monkeypatch.setattr(wps, "AUDIO_POLL_S", 0.2)
+    monkeypatch.setattr(liveaudio, "AUDIO_FIRST_S", 0.6)
+    monkeypatch.setattr(liveaudio, "AUDIO_POLL_S", 0.2)
     async def scenario():
         app = _live_app()
         runner, base = await serve(app)

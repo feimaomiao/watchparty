@@ -4,7 +4,9 @@ import pytest
 import websockets
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
-from watchparty_server import create_app, sub_offset
+from watchparty_server import create_app
+from wire import sub_offset
+import hub
 
 ITEM, ITEM2 = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
 
@@ -69,7 +71,7 @@ def test_a_bad_offset_frame_goes_nowhere():
 
 
 def test_a_room_remembers_offsets_for_its_latest_items_only(monkeypatch):
-    monkeypatch.setattr(wps, "SUB_OFFSETS_MAX", 2)
+    monkeypatch.setattr(hub, "SUB_OFFSETS_MAX", 2)
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a:

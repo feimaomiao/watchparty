@@ -3,8 +3,8 @@ import asyncio, json
 import pytest
 import websockets
 from helpers import default_cfg, scratch_path, serve
-from watchparty_server import (STICKER_COOLDOWN_S, STICKER_TTL_S, create_app, plan_sticker,
-                               prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok)
+from stickers import STICKER_COOLDOWN_S, STICKER_TTL_S, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok
+from watchparty_server import create_app
 
 
 def st(sid, user, cost, t=0.0):
@@ -209,7 +209,7 @@ def test_emoticon_glyphs_match_the_overlay():
     """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js -- a drifted glyph (e.g.
     a heart without U+FE0F) would have its sticker refused as "bad"."""
     import os, re
-    from watchparty_server import EMOTICON_GLYPHS
+    from stickers import EMOTICON_GLYPHS
     src = open(os.path.join(os.path.dirname(__file__), "..", "web", "chat-overlay.js"), encoding="utf-8").read()
     table = src[src.index("var EMOTICONS = ["):src.index("];", src.index("var EMOTICONS = ["))]
     js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", table)}

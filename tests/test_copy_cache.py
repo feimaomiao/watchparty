@@ -6,6 +6,7 @@ from aiohttp import web
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
+import copies, identity
 
 ITEM = "85bf5a793047af6ad04258be4ff9ffb2"
 OTHER = "38e9bc40b37a1fc0fd03cb49220692e3"
@@ -23,18 +24,18 @@ def src(device="dev-alice-wpcopy", session="wpcopy1", item=ITEM, bitrate="500000
 
 
 def test_copy_src_key_ignores_the_viewer_ids_and_keeps_what_the_copy_is():
-    a = wps.copy_src(src(), ITEM)
-    b = wps.copy_src(src(device="dev-bob-wpcopy", session="wpcopy9"), ITEM)
+    a = copies.copy_src(src(), ITEM)
+    b = copies.copy_src(src(device="dev-bob-wpcopy", session="wpcopy9"), ITEM)
     assert a and b and a[1] == b[1]
-    assert wps.copy_src(src(bitrate="8000000"), ITEM)[1] != a[1]
+    assert copies.copy_src(src(bitrate="8000000"), ITEM)[1] != a[1]
     assert "api_key" not in a[0] and "DeviceId=dev-alice-wpcopy" in a[0]   # the token goes as a header
-    assert wps.copy_src(src(), OTHER) is None                                # another item's URL
-    assert wps.copy_src("/Items/%s/Download" % ITEM, ITEM) is None
-    assert wps.copy_src("http://evil/videos/%s/stream.mp4" % ITEM, ITEM) is None
-    assert wps.copy_src(src(), None)[1] == a[1]                              # (GET /copies/slot?src=)
+    assert copies.copy_src(src(), OTHER) is None                                # another item's URL
+    assert copies.copy_src("/Items/%s/Download" % ITEM, ITEM) is None
+    assert copies.copy_src("http://evil/videos/%s/stream.mp4" % ITEM, ITEM) is None
+    assert copies.copy_src(src(), None)[1] == a[1]                              # (GET /copies/slot?src=)
     plain = src().replace(guid(ITEM), ITEM)                                  # a GUID without dashes is the same item
-    assert wps.copy_src(plain, ITEM)[1] == a[1]
-    assert wps.copy_src(None) is None and wps.copy_src(12) is None
+    assert copies.copy_src(plain, ITEM)[1] == a[1]
+    assert copies.copy_src(None) is None and copies.copy_src(12) is None
 
 
 class FakeJellyfin:
@@ -71,8 +72,8 @@ class FakeJellyfin:
 async def _setup(monkeypatch, body, cap=10 ** 9, access=None):
     jf = FakeJellyfin(body)
     jrunner, jbase = await serve(jf.app())
-    monkeypatch.setattr(wps, "JELLYFIN_URL", jbase)
-    monkeypatch.setattr(wps, "COPY_CACHE_RESERVE", 0)
+    monkeypatch.setattr(identity, "JELLYFIN_URL", jbase)
+    monkeypatch.setattr(copies, "COPY_CACHE_RESERVE", 0)
     cleaned = []
 
     async def cleanup(token, device, session):
@@ -157,7 +158,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             assert jf.hits == 1
             r = await s.get(base + "/copies/slot?src=" + aiohttp.helpers.quote(src(), safe=""))
             assert (await r.json()).get("ready") is True
-            assert sorted(os.listdir(cdir)) == sorted([wps.copy_src(src())[1] + ".mp4", wps.copy_src(src())[1] + ".json"])
+            assert sorted(os.listdir(cdir)) == sorted([copies.copy_src(src())[1] + ".mp4", copies.copy_src(src())[1] + ".json"])
         await runner.cleanup()
         await jrunner.cleanup()
     asyncio.run(scenario())
@@ -249,7 +250,7 @@ def test_cap_evicts_the_least_recently_read_and_no_room_means_direct(monkeypatch
                 await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
                 await asyncio.sleep(0.02)
             keys = set(app["copy_cache"].entries)
-            assert wps.copy_src(src(bitrate="1"))[1] not in keys and len(keys) == 2
+            assert copies.copy_src(src(bitrate="1"))[1] not in keys and len(keys) == 2
             # bigger than the whole cache: the tab fetches it from Jellyfin itself, as before
             st, a = await _post(s, base, _take("tokenAlice-1234", size=10 ** 7, src=src(bitrate="9")))
             assert st == 200 and a["lease"] and "file" not in a
@@ -271,7 +272,7 @@ def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
         open(os.path.join(d, "k1.mp4.part"), "wb").write(b"x")
         open(os.path.join(d, "k2.mp4"), "wb").write(b"abc")
         open(os.path.join(d, "k3.json"), "w").write("{}")
-        c = wps.CopyCache(d, 10 ** 9).load()
+        c = copies.CopyCache(d, 10 ** 9).load()
         assert sorted(os.listdir(d)) == ["k2.mp4"] and c.entries["k2"].size == 3
     asyncio.run(scenario())
 
@@ -323,5 +324,5 @@ def test_a_stopped_download_resumes_from_the_same_file_only(monkeypatch, caplog)
         await runner.cleanup()
         await jrunner.cleanup()
         # the ver is the file's for good: the same after a restart
-        assert wps.CopyCache(cdir, 10 ** 9).load().entries[wps.copy_src(src())[1]].ver == ver
+        assert copies.CopyCache(cdir, 10 ** 9).load().entries[copies.copy_src(src())[1]].ver == ver
     asyncio.run(scenario())

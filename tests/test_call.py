@@ -6,6 +6,7 @@ import websockets
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
+import calls, hub
 
 
 async def _start(cfg=None):
@@ -146,7 +147,7 @@ def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
             await a.send(_rtc(C))                                   # non-member target
             await a.send(_rtc(A))                                   # to self
             await a.send(_rtc(B, kind="evil"))                      # kind outside the whitelist
-            await a.send(_rtc(B, data={"sdp": "x" * wps.RTC_MAX_BYTES}))   # oversize
+            await a.send(_rtc(B, data={"sdp": "x" * calls.RTC_MAX_BYTES}))   # oversize
             await a.send(json.dumps({"type": "msg", "text": "mark"}))
             assert not [f for f in await _frames_until_marker(b, "mark") if f["type"] == "rtc"]
             assert not [f for f in await _frames_until_marker(c, "mark") if f["type"] == "rtc"]
@@ -301,7 +302,7 @@ def test_server_restart_rejoin_with_same_ids_no_duplicates():
 
 
 def test_grace_expires_and_is_announced(monkeypatch):
-    monkeypatch.setattr(wps, "CALL_GRACE_S", 0.2)
+    monkeypatch.setattr(calls, "CALL_GRACE_S", 0.2)
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as b:
@@ -317,8 +318,8 @@ def test_grace_expires_and_is_announced(monkeypatch):
 
 
 def test_room_cleanup_with_pending_grace(monkeypatch):
-    monkeypatch.setattr(wps, "CALL_GRACE_S", 0.2)
-    monkeypatch.setattr(wps, "ROOM_EMPTY_GRACE_S", 0.1)
+    monkeypatch.setattr(calls, "CALL_GRACE_S", 0.2)
+    monkeypatch.setattr(hub, "ROOM_EMPTY_GRACE_S", 0.1)
     async def scenario():
         runner, url, app = await _start()
         a = await websockets.connect(url)

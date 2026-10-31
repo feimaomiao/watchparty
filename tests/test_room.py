@@ -6,6 +6,7 @@ import watchparty_server as wps
 from helpers import default_cfg, http, scratch_path, serve
 from watchparty_server import create_app
 from timeline import START_LEAD_MS
+import hub, wire
 
 A, B = "a" * 32, "b" * 32
 ROOM = "room:k3x9q2m7pa"
@@ -194,7 +195,7 @@ def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch
     """R3: it came back playing from its old `at`, jumped ahead by the downtime."""
     path = scratch_path("history.json")
     clock = {"now": 1_700_000_000_000}
-    monkeypatch.setattr(wps, "now_ms", lambda: clock["now"])
+    monkeypatch.setattr(wire, "now_ms", lambda: clock["now"])
     async def scenario():
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as a:
@@ -266,7 +267,7 @@ def test_an_empty_room_waits_room_grace_min_and_a_syncplay_group_the_usual_grace
         loop = asyncio.get_running_loop()
         room, group = hub.rooms[ROOM], hub.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
         assert abs(room.expire.when() - loop.time() - 90 * 60) < 5
-        assert abs(group.expire.when() - loop.time() - wps.ROOM_EMPTY_GRACE_S) < 5
+        assert abs(group.expire.when() - loop.time() - hub.ROOM_EMPTY_GRACE_S) < 5
         await runner.cleanup()
     asyncio.run(scenario())
 

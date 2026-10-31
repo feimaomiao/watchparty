@@ -6,7 +6,9 @@ from aiohttp import web
 
 import watchparty_server as srv
 from helpers import default_cfg, scratch_path, serve, start
-from watchparty_server import (append_telemetry, create_app, sanitize_telemetry)
+from telemetry import append_telemetry, sanitize_telemetry
+from watchparty_server import create_app
+import settings, telemetry
 
 
 VALID = {"type": "stall", "ts": "2026-08-24T19:08:32Z", "user": "bob",
@@ -68,7 +70,7 @@ def test_sanitize_truncates_long_strings():
 def test_append_rotates_once_at_cap(monkeypatch):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "telemetry.jsonl")
-        monkeypatch.setattr(srv, "TELEMETRY_MAX_BYTES", 100)
+        monkeypatch.setattr(telemetry, "TELEMETRY_MAX_BYTES", 100)
         append_telemetry(path, {"a": "x" * 120})
         append_telemetry(path, {"b": 1})          # first is over cap -> rotates
         assert os.path.exists(path + ".1")
@@ -159,7 +161,7 @@ def test_post_rejects_junk_oversize_and_bad_type():
 def test_rate_limit_429_after_burst(monkeypatch):
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            monkeypatch.setattr(srv, "TELEMETRY_RATE_PER_MIN", 3)
+            monkeypatch.setattr(telemetry, "TELEMETRY_RATE_PER_MIN", 3)
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
@@ -243,13 +245,13 @@ def _counters(peers):
 
 
 def test_parse_ts_peers_maps_hostname_to_counters():
-    got = _counters(srv.parse_ts_peers(TS_STATUS))
+    got = _counters(telemetry.parse_ts_peers(TS_STATUS))
     assert got == {"desktop": (1000000, 5000), "laptop": (200, 100), "idle": (0, 0)}
 
 
 def test_parse_ts_peers_tolerates_empty_and_missing_fields():
-    assert srv.parse_ts_peers(json.dumps({})) == {}
-    got = srv.parse_ts_peers(json.dumps({"Peer": {"k": {"HostName": "x"}}}))
+    assert telemetry.parse_ts_peers(json.dumps({})) == {}
+    got = telemetry.parse_ts_peers(json.dumps({"Peer": {"k": {"HostName": "x"}}}))
     assert _counters(got) == {"x": (0, 0)}
 
 
@@ -261,7 +263,7 @@ def test_net_deltas_rates_floor_reset_and_baseline():
     prev = {"desktop": _c(1000, 100), "laptop": _c(5000, 0), "reset": _c(9000, 0)}
     cur = {"desktop": _c(2049000, 4196), "laptop": _c(5100, 50), "reset": _c(500, 0),
            "newpeer": _c(777777, 0)}
-    recs = srv.net_deltas(prev, cur, 20.0, floor_bytes=65536)
+    recs = telemetry.net_deltas(prev, cur, 20.0, floor_bytes=65536)
     # laptop under floor; reset went backwards (tailscaled restart); newpeer no baseline
     assert [r["peer"] for r in recs] == ["desktop"]
     r = recs[0]
@@ -271,7 +273,7 @@ def test_net_deltas_rates_floor_reset_and_baseline():
 
 
 def test_net_deltas_zero_dt_emits_nothing():
-    assert srv.net_deltas({"a": _c(0, 0)}, {"a": _c(10**7, 0)}, 0) == []
+    assert telemetry.net_deltas({"a": _c(0, 0)}, {"a": _c(10**7, 0)}, 0) == []
 
 
 def test_net_sample_once_baselines_then_emits_with_sv_ts():
@@ -290,11 +292,11 @@ def test_net_sample_once_baselines_then_emits_with_sv_ts():
                 calls["n"] += 1
                 return out
             state = {"prev": None, "prev_t": 0.0}
-            n1 = await srv.net_sample_once(state, fake_status, path, now=1000.0)
-            n2 = await srv.net_sample_once(state, fake_status, path, now=1020.0)
+            n1 = await telemetry.net_sample_once(state, fake_status, path, now=1000.0)
+            n2 = await telemetry.net_sample_once(state, fake_status, path, now=1020.0)
             # a stale baseline (idle gap since prev) must re-baseline, not emit a giant delta
-            n3 = await srv.net_sample_once(state, fake_status, path,
-                                           now=1020.0 + srv.NET_BASELINE_MAX_S + 1)
+            n3 = await telemetry.net_sample_once(state, fake_status, path,
+                                           now=1020.0 + telemetry.NET_BASELINE_MAX_S + 1)
             assert (n1, n2, n3) == (0, 1, 0)
             with open(path) as f:
                 rows = [json.loads(line) for line in f]
@@ -305,11 +307,11 @@ def test_net_sample_once_baselines_then_emits_with_sv_ts():
 
 
 def test_parse_proof_name_extracts_port_and_token():
-    assert srv.parse_proof_name("sameuserproof-60764-b39bb189982ed1730538") == \
+    assert telemetry.parse_proof_name("sameuserproof-60764-b39bb189982ed1730538") == \
         (60764, "b39bb189982ed1730538")
-    assert srv.parse_proof_name("sameuserproof-abc-x") is None
-    assert srv.parse_proof_name("sameuserproof-60764-") is None
-    assert srv.parse_proof_name("otherfile-60764-tok") is None
+    assert telemetry.parse_proof_name("sameuserproof-abc-x") is None
+    assert telemetry.parse_proof_name("sameuserproof-60764-") is None
+    assert telemetry.parse_proof_name("otherfile-60764-tok") is None
 
 
 def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
@@ -318,20 +320,20 @@ def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
         raise FileNotFoundError("/bin/zsh")
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, "sameuserproof-49169-tok123"), "w").close()
-        monkeypatch.setattr(srv, "TS_PROOF_GLOB", os.path.join(d, "sameuserproof-*"))
+        monkeypatch.setattr(telemetry, "TS_PROOF_GLOB", os.path.join(d, "sameuserproof-*"))
         monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", no_zsh)
-        got = asyncio.run(srv._zsh_proof_path())
+        got = asyncio.run(telemetry._zsh_proof_path())
         assert os.path.basename(got) == "sameuserproof-49169-tok123"
-        monkeypatch.setattr(srv, "TS_PROOF_GLOB", os.path.join(d, "nothing-*"))
-        assert asyncio.run(srv._zsh_proof_path()) is None
+        monkeypatch.setattr(telemetry, "TS_PROOF_GLOB", os.path.join(d, "nothing-*"))
+        assert asyncio.run(telemetry._zsh_proof_path()) is None
 
 
 def test_net_sampler_off_starts_no_task(monkeypatch):
-    monkeypatch.setattr(srv, "NET_SAMPLER", False)
+    monkeypatch.setattr(telemetry, "NET_SAMPLER", False)
     started = []
-    monkeypatch.setattr(srv, "_net_poll_loop", lambda app: started.append(1))
+    monkeypatch.setattr(telemetry, "_net_poll_loop", lambda app: started.append(1))
     async def scenario():
-        gen = srv._net_ctx({})
+        gen = telemetry._net_ctx({})
         await gen.__anext__()
         try:
             await gen.__anext__()
@@ -381,7 +383,7 @@ def test_sanitize_startup_trace_keeps_valid_marks_only():
 
 def test_sanitize_startup_caps_marks_and_ignores_marks_elsewhere():
     rec, _ = sanitize_telemetry({"type": "startup", "marks": {"m%d" % i: i for i in range(100)}})
-    assert len(rec["marks"]) == srv._MARKS_MAX
+    assert len(rec["marks"]) == telemetry._MARKS_MAX
     rec, _ = sanitize_telemetry({"type": "stall", "marks": {"a": 1}})
     assert "marks" not in rec
     rec, _ = sanitize_telemetry({"type": "startup", "marks": [1, 2]})
@@ -409,7 +411,7 @@ def test_absurd_numbers_are_dropped_not_a_500():
 def test_an_app_without_a_telemetry_path_writes_nothing():
     # Tests (and any embedder) used to fall back to the repo's own telemetry.jsonl.
     async def scenario():
-        root = srv.TELEMETRY_PATH
+        root = settings.TELEMETRY_PATH
         before = os.path.getsize(root) if os.path.exists(root) else None
         app = create_app(default_cfg(), os.path.join(tempfile.mkdtemp(), "config.json"), "")
         assert app["telemetry_path"] is None

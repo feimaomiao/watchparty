@@ -6,6 +6,7 @@ import aiohttp
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
+import rooms
 
 S1, E1 = "1" * 32, "e" * 32
 
@@ -31,7 +32,7 @@ def test_create_list_rename_and_delete_a_room():
             r = await s.post(base + "/rooms", json={"name": "  Movie nights ", "shows": [{"series": S1, "next": E1}, {"series": "junk"}]}, headers=H)
             assert r.status == 200
             rid = (await r.json())["id"]
-            assert wps._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
+            assert rooms._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
             rooms = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
             assert [(x["id"], x["name"], x["by"], x["kept"], x["shows"], x["people"]) for x in rooms] == \
                 [(rid, "Movie nights", "alice", True, [{"series": S1, "next": E1, "by": "alice"}], [])]
@@ -229,7 +230,7 @@ def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
 
 def test_named_rooms_are_capped(monkeypatch):
     """R7: history.json is rewritten whole at every save."""
-    monkeypatch.setattr(wps, "ROOMS_MAX", 2)
+    monkeypatch.setattr(rooms, "ROOMS_MAX", 2)
     async def scenario():
         runner, base, _ = await _start()
         async with aiohttp.ClientSession() as s:

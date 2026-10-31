@@ -5,6 +5,7 @@ import websockets
 import watchparty_server as wps
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
+import hub
 
 
 async def _start(history_path):
@@ -66,8 +67,8 @@ def test_quick_rejoin_keeps_history():
 
 
 def test_empty_room_is_wiped_after_the_grace(monkeypatch):
-    monkeypatch.setattr(wps, "ROOM_EMPTY_GRACE_S", 0.1)
-    monkeypatch.setattr(wps, "HISTORY_SAVE_DELAY_S", 0.05)
+    monkeypatch.setattr(hub, "ROOM_EMPTY_GRACE_S", 0.1)
+    monkeypatch.setattr(hub, "HISTORY_SAVE_DELAY_S", 0.05)
     path = scratch_path("history.json")
     async def scenario():
         runner, url, app = await _start(path)
@@ -84,7 +85,7 @@ def test_empty_room_is_wiped_after_the_grace(monkeypatch):
 
 
 def test_restored_room_nobody_returns_to_is_wiped(monkeypatch):
-    monkeypatch.setattr(wps, "ROOM_EMPTY_GRACE_S", 0.1)
+    monkeypatch.setattr(hub, "ROOM_EMPTY_GRACE_S", 0.1)
     path = scratch_path("history.json")
     with open(path, "w") as f:
         json.dump({"OLD": {"seq": 3, "entries": [{"id": "3", "user": "x", "text": "t", "ts": 1, "reactions": {}}]},
@@ -113,7 +114,7 @@ def test_an_unencodable_entry_does_not_freeze_history_for_every_room():
     # The debounced writer runs in a timer callback: an exception there is invisible, and it used
     # to fire on every save until the bad entry aged out.
     path = scratch_path("history.json")
-    store = wps.HistoryStore(path)
+    store = hub.HistoryStore(path)
 
     class R:
         _seq = 2

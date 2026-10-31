@@ -6,6 +6,7 @@ import asyncio, base64, json
 import websockets
 import watchparty_server as wps
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
+import calls
 
 
 async def _no_frame(ws, types, timeout=0.3):
@@ -121,7 +122,7 @@ def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
         no = await _recv_type(a, "call-photo-no")
         assert (no["from"], no["reason"]) == (B, "garbled")
         # not base64 (the relay is not a general-purpose pipe)
-        await asyncio.sleep(wps.PHOTO_EVERY_S + 0.1)
+        await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-x2"))
         await _recv_type(b, "call-photo-req")
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-x2", "seq": 0, "data": "<script>"}))
@@ -145,7 +146,7 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "slow-down"
         assert await _no_frame(b, ("call-photo-req",))
         # not yourself, not someone outside the call
-        await asyncio.sleep(wps.PHOTO_EVERY_S + 0.1)
+        await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(A, "ph-d3"))
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "gone"
         for ws in (a, b):
@@ -155,7 +156,7 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
 
 
 def test_size_cap_and_expiry(monkeypatch):
-    monkeypatch.setattr(wps, "PHOTO_TOTAL_MAX", 8000)
+    monkeypatch.setattr(calls, "PHOTO_TOTAL_MAX", 8000)
     async def scenario():
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
@@ -166,8 +167,8 @@ def test_size_cap_and_expiry(monkeypatch):
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-s1", "seq": 1, "data": "A" * 6000}))
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "garbled"
         # an open request with no progress expires: a late answer goes nowhere
-        monkeypatch.setattr(wps, "PHOTO_TTL_S", 0.2)
-        await asyncio.sleep(wps.PHOTO_EVERY_S + 0.1)
+        monkeypatch.setattr(calls, "PHOTO_TTL_S", 0.2)
+        await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-s2"))
         await _recv_type(b, "call-photo-req")
         await asyncio.sleep(0.4)
@@ -246,7 +247,7 @@ def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-p1", "seq": 0, "data": "AAAA"}))
         assert await _no_frame(a, ("call-photo-part",))
         # without the flag (an older requester): none forwarded
-        await asyncio.sleep(wps.PHOTO_EVERY_S + 0.1)
+        await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-p2"))
         m = await _recv_type(b, "call-photo-req")
         assert "p2p" not in m

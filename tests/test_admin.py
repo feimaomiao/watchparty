@@ -2,7 +2,8 @@ import asyncio, base64, json, os, tempfile
 from aiohttp import web
 import config as cfgmod
 from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
-from watchparty_server import create_app, refresh_emotes
+from watchparty_server import create_app
+from emotepoll import refresh_emotes
 
 def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
     cfg = cfg if cfg is not None else default_cfg()

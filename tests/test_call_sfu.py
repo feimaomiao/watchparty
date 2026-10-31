@@ -5,7 +5,9 @@ import aiohttp
 import websockets
 from aiohttp import web, WSMsgType
 from helpers import default_cfg, scratch_path, serve
-from watchparty_server import create_app, Sfu, livekit_token
+from watchparty_server import create_app
+from sfu import Sfu, livekit_token
+import sfu
 
 A, B, C = "call-aaaa1111", "call-bbbb2222", "call-cccc3333"
 KEY, SECRET = "APItest", "s3cret-s3cret-s3cret-s3cret-s3cret"
@@ -313,7 +315,7 @@ def test_proxy_answers_an_upstream_refusal_with_its_status_not_a_clean_close():
 
 def test_proxy_gives_up_on_a_livekit_that_never_answers(monkeypatch):
     import watchparty_server as wps
-    monkeypatch.setattr(wps, "SFU_HANDSHAKE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(sfu, "SFU_HANDSHAKE_TIMEOUT_S", 0.5)
 
     async def scenario():
         async def hang(reader, writer):
