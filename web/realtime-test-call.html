@@ -25,7 +25,7 @@
   function win(n) { return document.getElementById(n).contentWindow; }
   function deliver(n, frame) { win(n).postMessage({ to: n, cmd: 'frame', frame: frame, rid: -1 }, '*'); }
   function state() {
-    return { type: 'call-state', limit: null, members: relay.roster.map(function (m) {
+    return { type: 'call-state', members: relay.roster.map(function (m) {
       return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }) };
   }
   function broadcast() { var s = state(); NAMES.forEach(function (n) { deliver(n, s); }); }
@@ -90,7 +90,7 @@
     var t0;
     return until(function () { return ready.A && ready.B && ready.C; }, 10000, 'fixtures ready')
     .then(function () {           // the overlay always has a joined (room G) before Join
-      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [], limit: null } }); });
+      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [] } }); });
       return sleep(200);
     })
     .then(function () { return cmd('A', 'join', { cam: true }); })
@@ -161,7 +161,7 @@
       ck('5 A->B untouched by C pressure (still B cap 150k, audio 64k)', peerOf(sts[0], 'B').outA.maxBitrate === 64000);
       // 6. chat-socket reconnect for A: joined -> same id re-sent, peer connections kept
       relay.joins = [];
-      deliver('A', { type: 'joined', room: 'G', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }), limit: null } });
+      deliver('A', { type: 'joined', room: 'G', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }) } });
       return sleep(1500).then(statusAll);
     })
     .then(function (sts) {
@@ -171,7 +171,7 @@
       // 7. server RESTART: roster wiped, everyone gets joined and rejoins with the same id
       var ids = { A: relay.cidOf.A, B: relay.cidOf.B, C: relay.cidOf.C };
       relay.roster = [];
-      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [], limit: null } }); });
+      NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [] } }); });
       return sleep(3000).then(function () { return [ids, statusAll()]; });
     })
     .then(function (arr) {
@@ -224,7 +224,7 @@
       ck('10 full mesh back after rejoin with a lost first offer (C offering)', ok);
       // 11. A switches SyncPlay group: the call ends for A, and A does not re-join the call
       relay.joins = [];
-      deliver('A', { type: 'joined', room: 'G2', call: { members: [], limit: null } });
+      deliver('A', { type: 'joined', room: 'G2', call: { members: [] } });
       return sleep(1500).then(statusAll);
     })
     .then(function (sts) {

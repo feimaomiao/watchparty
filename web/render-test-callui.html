@@ -26,7 +26,7 @@
   window.__wpCallStarted = true;
   var calls = { join: [], leave: 0, setCam: [], setMic: [], setCaps: [], hp: [], resume: 0, proc: [], dev: [], vol: [], spk: 0 };
   var listeners = [];
-  var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
+  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
                local: { stream: null, mic: true, cam: false, headphones: false },
                caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
   function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
@@ -109,10 +109,8 @@
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
       emit({ members: mem(2) });
       ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === '📞 Join · 2', btn.textContent);
-      emit({ limit: 4 });
-      ck('2 live with limit shows n/limit', btn.textContent === '📞 Join · 2/4', btn.textContent);
-      emit({ members: mem(4) });
-      ck('3 full: greyed + disabled, no menu', btn.dataset.state === 'full' && btn.disabled === true && !vis(menu));
+      emit({ members: mem(12) });
+      ck('3 no participant limit: a big call stays joinable', btn.dataset.state === 'live' && btn.disabled === false && btn.textContent === '📞 Join · 12', btn.textContent);
       emit({ members: mem(2) });
       btn.click();
       ck('4 Join opens the voice/video menu (no join yet)', vis(menu) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&

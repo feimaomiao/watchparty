@@ -45,7 +45,7 @@
   // ---- __wpCall stub (the real call.js sees __wpCallStarted and stays inert) ----
   window.__wpCallStarted = true;
   var leaves = [], listeners = [];
-  var SNAP = { inCall: false, id: null, members: [], limit: null, full: false, audioBlocked: false, pressure: 0,
+  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
                local: { stream: null, mic: true, cam: false, headphones: false }, peers: {} };
   function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
   window.__wpCall = {

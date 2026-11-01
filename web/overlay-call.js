@@ -434,7 +434,7 @@
     callEl(p, 'callcam').addEventListener('click', function () {
       var c = C(), snap = state.callSnap;
       if (!c || !snap) return;
-      var r = c.setCam(!snap.local.cam);
+      var r = c.setCam(!(snap.local.cam || snap.local.camPending));   // a click while asking cancels
       if (r && r.then) r.then(null, function (e) {
         if (c.reportEvent) c.reportEvent({ ev: 'cam-fail', err: String((e && (e.name || e.message)) || e) });
         callNotify('Camera unavailable (permission denied or in use).');
@@ -616,9 +616,9 @@
       if (c.reportEvent) c.reportEvent({ ev: ev, method: method, err: e ? String(e.name || e.message || e) : undefined });
     };
     var fail = function (e) {
+      if (e && e.name === 'JoinCancelled') return false;   // left while the browser asked: nothing to say
       tell('join-fail', e);
-      callNotify(e && e.message === 'full' ? 'The call is full.'
-        : e && e.name === 'InsecureContextError' ? 'Calls need a secure page — open Jellyfin at its https:// address (browsers block the microphone on ' + location.protocol + '//' + location.host + ').'
+      callNotify(e && e.name === 'InsecureContextError' ? 'Calls need a secure page — open Jellyfin at its https:// address (browsers block the microphone on ' + location.protocol + '//' + location.host + ').'
         : e && e.name === 'NotSupportedError' ? 'Couldn\'t join the call — this browser has no microphone access.'
         : 'Couldn\'t join the call — the microphone permission is needed.');
       return false;
@@ -884,9 +884,12 @@
     var C = window.__wpCall;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     var c = C && C.micConstraints ? C.micConstraints() : true;
+    var gen = state.call.micTestGen = (state.call.micTestGen || 0) + 1;
     navigator.mediaDevices.getUserMedia({ audio: c }).then(null, function () {
       return navigator.mediaDevices.getUserMedia({ audio: true });           // chosen mic gone: default
     }).then(function (st) {
+      // stopped (settings closed, Join, a newer test) while the browser asked: never hold the mic twice
+      if (gen !== state.call.micTestGen) { st.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); return; }
       stopMicTest();
       state.micTest = st;
       refreshDevices();                                                      // names appear now
@@ -895,6 +898,7 @@
   }
   // Released on stop, when settings close, on join (never hold the mic twice) and on group leave.
   function stopMicTest() {
+    state.call.micTestGen = (state.call.micTestGen || 0) + 1;              // a test still being asked won't land
     if (!state.micTest) return;
     state.micTest.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     state.micTest = null;
@@ -910,7 +914,7 @@
     var btn = callEl(p, 'callbtn');
     btn.hidden = view.state === 'hidden' || inCall;
     btn.dataset.state = view.state;
-    btn.textContent = (view.state === 'full' ? '' : '📞 ') + view.text;
+    btn.textContent = '📞 ' + view.text;
     btn.title = view.state === 'idle' ? 'Start a call — voice or video' : view.state === 'live' ? view.title + ' — voice or video' : view.title;
     btn.setAttribute('aria-label', btn.title || 'Call');
     btn.disabled = !!view.disabled;
@@ -1308,7 +1312,7 @@
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----
   // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
   // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
-  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-full': 1, 'call-error': 1, 'rtc': 1,
+  var CALL_FRAMES = { 'call-state': 1, 'call-ok': 1, 'call-error': 1, 'rtc': 1,
                       'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
   var callQueue = [], callAttached = false;
   function callSend(obj) {

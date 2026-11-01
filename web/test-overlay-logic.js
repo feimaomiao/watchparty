@@ -471,15 +471,13 @@ console.log('overlay logic OK');
     { cols: 0, rows: 0, scroll: false }, { cols: 1, rows: 1, scroll: false }, { cols: 1, rows: 2, scroll: false },
     { cols: 1, rows: 3, scroll: false }, { cols: 2, rows: 2, scroll: false }, { cols: 2, rows: 3, scroll: false },
     { cols: 2, rows: 3, scroll: false }, { cols: 2, rows: 4, scroll: true }]);
-  const S = (o) => Object.assign({ inCall: false, members: [], limit: null, full: false }, o);
+  const S = (o) => Object.assign({ inCall: false, members: [] }, o);
   const M = (n) => Array.from({ length: n }, (_, i) => ({ id: 'c' + i }));
   assert.deepStrictEqual(callButtonView(null), { state: 'hidden', text: '', title: '', disabled: true });
   assert.deepStrictEqual(callButtonView(S({})), { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false });
   assert.deepStrictEqual(callButtonView(S({ members: M(2) })), { state: 'live', text: 'Join · 2', title: '2 in the call — join', disabled: false });
-  assert.deepStrictEqual(callButtonView(S({ members: M(2), limit: 4 })), { state: 'live', text: 'Join · 2/4', title: '2 in the call — join', disabled: false });
-  assert.deepStrictEqual(callButtonView(S({ members: M(4), limit: 4 })), { state: 'full', text: 'Full · 4/4', title: 'Call full (limit 4)', disabled: true });
-  // a refused join (server says full) greys it even before the roster catches up
-  assert.deepStrictEqual(callButtonView(S({ members: M(1), limit: 2, full: true })).state, 'full');
+  // no participant limit: a big call stays joinable
+  assert.deepStrictEqual(callButtonView(S({ members: M(12) })), { state: 'live', text: 'Join · 12', title: '12 in the call — join', disabled: false });
   assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), { state: 'in', text: 'In call', title: 'In the call (3) — show or hide the video', disabled: false });
   console.log('call UI helpers ok');
 }

@@ -63,12 +63,9 @@ async def admin_post(request):
         data = await request.json()
     except Exception:
         return web.json_response({"error": "invalid JSON"}, status=400)
-    # A form that predates the call-limit field (an admin tab left open across a deploy) omits
-    # the key; keep the current limit rather than let the defaults merge clear it. Clearing is
-    # an explicit null.
-    if isinstance(data, dict) and "callMaxMembers" not in data:
-        data["callMaxMembers"] = request.app["config"].get("callMaxMembers")
-    if isinstance(data, dict) and "callSfu" not in data:          # same for the routing switch
+    # A form that predates a field (an admin tab left open across a deploy) omits its key; keep the
+    # current value rather than let the defaults merge reset it.
+    if isinstance(data, dict) and "callSfu" not in data:          # the routing switch
         data["callSfu"] = request.app["config"].get("callSfu", False)
     if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
         data["partyCopies"] = request.app["config"].get("partyCopies", True)
@@ -249,7 +246,6 @@ def render_admin(cfg, cache, sfu_status=""):
 <div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>
 <div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
-<label>Call participant limit (empty = no limit)</label><input id="callMaxMembers" type="number" min="2" max="20" value="{call_max}">
 <label>Call routing</label>
 <div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
@@ -284,7 +280,6 @@ def render_admin(cfg, cache, sfu_status=""):
      reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
      sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
      historySize:parseInt($('historySize').value,10),
-     callMaxMembers:($('callMaxMembers').value.trim()===''?null:Number($('callMaxMembers').value)),
      callSfu:$('callSfu').checked,
      partyCopies:$('partyCopies').checked,
      roomGraceMin:parseInt($('roomGraceMin').value,10),
@@ -305,7 +300,6 @@ def render_admin(cfg, cache, sfu_status=""):
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
         history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
-        call_max=("" if cfg.get("callMaxMembers") is None else int(cfg["callMaxMembers"])),
         sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),

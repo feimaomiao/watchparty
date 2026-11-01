@@ -28,7 +28,7 @@
 
   window.__wpCallStarted = true;
   var listeners = [];
-  var SNAP = { inCall: true, id: 'me', members: [{id:'me',user:'Alice',cam:false,mic:true},{id:'b',user:'Bob',cam:false,mic:true}], limit: null, full: false, audioBlocked: false, pressure: 0,
+  var SNAP = { inCall: true, id: 'me', members: [{id:'me',user:'Alice',cam:false,mic:true},{id:'b',user:'Bob',cam:false,mic:true}], audioBlocked: false, pressure: 0,
                local: { stream: null, mic: true, cam: false, headphones: false },
                caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
   function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }

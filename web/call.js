@@ -497,7 +497,10 @@
     photos: lsGet('wp_call_photos') === '1', photoReq: {}, photoBusy: false, photoListeners: [],
     headphones: false,
     displayV: MOVIE_V,           // receive cap from how big the pictures are shown (setDisplayHeight)
-    members: [], limit: null, full: false,
+    members: [],
+    // a getUserMedia still being asked (join / camera on): the gen it must still match when the
+    // browser answers -- a leave or camera-off meanwhile bumps it (review 2026-10-10 #6)
+    joinGen: 0, joinWait: null, camGen: 0, camWait: null,
     peers: dict(), myPressure: 0, sentPressure: -1, listeners: [], timer: null,
     room: null, lastRoom: null, closedAt: dict(), avWatch: dict(), audioBlocked: false, forceId: null,
     // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
@@ -569,9 +572,9 @@
     }
     var off = [];
     for (var i = 0; i < S.members.length; i++) if (S.members[i].photos !== true && S.members[i].id !== S.id) off.push(S.members[i].nick || S.members[i].user || 'guest');
-    return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), limit: S.limit, full: S.full, mode: S.mode,
+    return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), mode: S.mode,
              audioBlocked: S.audioBlocked,
-             local: { stream: S.local, mic: S.mic, cam: S.cam, headphones: S.headphones,
+             local: { stream: S.local, mic: S.mic, cam: S.cam, camPending: !!S.camWait, headphones: S.headphones,
                       voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
                       dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
                       devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
@@ -1414,20 +1417,18 @@
       if (S.inCall && S.room !== null && S.lastRoom !== S.room) { teardown(false); S.members = []; emit(); return; }
       // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
       // the call: same id, peer connections, tracks, caps.
-      S.full = false; S.members = [];
-      if (f.call) { S.limit = f.call.limit === undefined ? null : f.call.limit; notePure(f.call); onRoster(f.call.members); }
+      S.members = [];
+      if (f.call) { notePure(f.call); onRoster(f.call.members); }
       // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
       if (f.call) S.sfuAvail = !!f.call.sfu;
       if (S.inCall) wsSend(joinFrame(S.mode));
       emit();
     } else if (f.type === 'call-state') {
-      S.limit = f.limit === undefined ? null : f.limit;
       if (f.sfu !== undefined) S.sfuAvail = !!f.sfu;
       if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
       notePure(f, true);
       onRoster(f.members);
     } else if (f.type === 'call-ok') {
-      S.full = false;
       if (S.joining) { var j = S.joining; S.joining = null; j.resolve(); }
       if (f.mode === 'sfu' && f.sfu) {
         S.pendingRtc = [];
@@ -1444,10 +1445,9 @@
         for (var n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
       }
       emit();
-    } else if (f.type === 'call-full' || f.type === 'call-error') {
+    } else if (f.type === 'call-error') {
       var wasJoining = S.joining;
-      if (f.type === 'call-full') { S.full = true; S.limit = f.limit; }
-      if (wasJoining) { S.joining = null; teardown(false); wasJoining.reject(new Error(f.type === 'call-full' ? 'full' : (f.reason || 'error'))); }
+      if (wasJoining) { S.joining = null; teardown(false); wasJoining.reject(new Error(f.reason || 'error')); }
       emit();
     } else if (f.type === 'rtc' && S.inCall && typeof f.from === 'string') {
       var d = f.data || {};
@@ -1471,21 +1471,29 @@
 
   function join(opts) {
     if (S.inCall) return Promise.resolve();
+    if (S.joinWait) return S.joinWait;                 // clicked again while the browser asks: the same join
     var wantCam = !!(opts && opts.cam);
     rejoinMark(null);
     // inside the click (see startVoiceIso). With no user activation (the automatic rejoin after a
     // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
     var gesture = !navigator.userActivation || navigator.userActivation.isActive;
     var viAc = S.vi.want && gesture ? viContext() : null;
-    return getMedia(true, wantCam).then(null, function (e) {
+    var gen = ++S.joinGen;
+    var w = getMedia(true, wantCam).then(null, function (e) {
       if (viAc) viAc.close().then(null, function () {});
       throw e;
     }).then(function (stream) {
+      if (gen !== S.joinGen) {                         // left (or changed group) while the browser asked
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        if (viAc) viAc.close().then(null, function () {});
+        var gone = new Error('join cancelled'); gone.name = 'JoinCancelled';
+        throw gone;
+      }
       S.local = stream; S.cam = wantCam; S.mic = true;
       stream.getAudioTracks().forEach(function (t) { watchEnded(t, 'mic'); });
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
-      S.inCall = true; S.full = false; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.avWatch = dict(); S.mode = null;
+      S.inCall = true; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.avWatch = dict(); S.mode = null;
       S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       else if (S.vi.want) viOnGesture();
@@ -1496,9 +1504,14 @@
       onRoster(S.members);
       return p;
     });
+    S.joinWait = w;
+    var settled = function () { if (S.joinWait === w) S.joinWait = null; };
+    w.then(settled, settled);
+    return w;
   }
 
   function teardown(tellServer) {
+    S.joinGen++; S.camGen++; S.joinWait = null; S.camWait = null;   // a pending join / camera won't land
     sfuStop();
     for (var id in S.peers) if (own(S.peers, id)) { ctlSend(S.peers[id], { t: 'bye' }); closePeer(id, 'leave'); }
     stopVoiceIso(true);
@@ -1536,8 +1549,10 @@
   }
   function setCam(on) {
     on = !!on;
-    if (!S.inCall || on === S.cam) return Promise.resolve();
+    if (!S.inCall) return Promise.resolve();
     if (!on) {
+      if (S.camWait) { S.camGen++; S.camWait = null; emit(); }   // the camera still being asked won't land
+      if (!S.cam) return Promise.resolve();
       var old = track('video');
       if (old) { S.local.removeTrack(old); old.stop(); }
       S.cam = false; setVideoTrack(null);
@@ -1545,15 +1560,22 @@
       emit();
       return Promise.resolve();
     }
-    return getMedia(false, true).then(function (st) {
+    if (S.cam) return Promise.resolve();
+    if (S.camWait) return S.camWait;                   // a second "on" while asking: the same request
+    var gen = ++S.camGen;
+    var w = getMedia(false, true).then(function (st) {
+      if (S.camWait === w) S.camWait = null;
       var t = st.getVideoTracks()[0];
-      if (!S.inCall) { t.stop(); return; }
+      if (!S.inCall || gen !== S.camGen || S.cam) { st.getTracks().forEach(function (x) { x.stop(); }); emit(); return; }
       S.local.addTrack(t); S.cam = true; setVideoTrack(t);
       watchEnded(t, 'cam');
       reapplyVideo();
       wsSend(mediaFrame());
       emit();
-    });
+    }, function (e) { if (S.camWait === w) S.camWait = null; emit(); throw e; });
+    S.camWait = w;
+    emit();
+    return w;
   }
 
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.

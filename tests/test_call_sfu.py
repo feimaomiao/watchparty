@@ -44,7 +44,7 @@ async def _call_join(ws, cid, **extra):
     await ws.send(json.dumps(dict({"type": "call-join", "id": cid}, **extra)))
     while True:
         m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
-        if m["type"] in ("call-ok", "call-full", "call-error"):
+        if m["type"] in ("call-ok", "call-error"):
             return m
 
 
@@ -375,29 +375,3 @@ def test_livekit_tokens_never_reach_the_log(caplog):
     assert "/sfu/rtc/v1" in text                  # the access log lines were captured at all
     assert "SECRETJWT" not in text
 
-
-def test_simultaneous_first_joins_cannot_exceed_the_limit():
-    # The limit was checked before the (awaited) LiveKit health probe a first join makes, so joins
-    # racing into an empty routed call all passed it.
-    async def scenario():
-        async def slow_health():
-            await asyncio.sleep(0.3)
-            return True
-        cfg = default_cfg()
-        cfg["callSfu"] = True
-        cfg["callMaxMembers"] = 2
-        app = create_app(cfg, scratch_path(), "pw", sfu=Sfu(url="http://127.0.0.1:9", key=KEY, secret=SECRET,
-                                                               health=slow_health),
-                         telemetry_path=scratch_path("telemetry.jsonl"))
-        runner, base = await serve(app)
-        url = base.replace("http://", "ws://", 1) + "/ws"
-        async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
-            for ws, u in ((a, "Alice"), (b, "Bob"), (c, "Cara")):
-                await _join(ws, "G", u)
-            got = await asyncio.gather(_call_join(a, A, sfu=True), _call_join(b, B, sfu=True),
-                                       _call_join(c, C, sfu=True))
-            kinds = sorted(m["type"] for m in got)
-            assert kinds == ["call-full", "call-ok", "call-ok"], kinds
-            assert len(app["hub"].rooms["G"].call) == 2
-        await runner.cleanup()
-    asyncio.run(scenario())

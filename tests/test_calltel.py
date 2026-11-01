@@ -157,6 +157,10 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
             await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 30}}))
             await _call_join(a, "call-aaaa1111"); await _call_join(b, "call-bbbb2222")
             await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 31, "user": "Mallory", "inKbps": 800}}))
+            # a peer who isn't in this call (made up, or Alice herself) is no pair: dropped
+            for fake in ("Zed", "Alice", ""):
+                await a.send(json.dumps({"type": "call-stats", "data": {"peer": fake, "rttMs": 5}}))
+            await a.send(json.dumps({"type": "call-stats", "data": "junk"}))
             await a.send(json.dumps({"type": "msg", "text": "marker"}))
             seen_by_b = await _drain_until(b, "marker")
             assert not [m for m in seen_by_b if m["type"] in ("call-stats", "call-event")]
@@ -165,6 +169,7 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
             assert len(log.stats) == 1
             row = log.stats[0]
             assert row["user"] == "Alice" and row["peer"] == "Bob" and row["rttMs"] == 31 and row["group"] == "G"
+            assert set(log.latest) == {("G", "Alice", "Bob")}
             assert list(log.events)[0]["ev"] == "join-fail" and list(log.events)[0]["user"] == "Alice"
         await runner.cleanup()
     asyncio.run(scenario())

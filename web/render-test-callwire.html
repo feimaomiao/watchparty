@@ -38,16 +38,15 @@
     setTimeout(function () {
       ck('socket opened', !!window.__wpSocket && window.__wpSocket.readyState === 1);
       deliver({ type: 'joined', room: 'g1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice', 'Bobby'],
-                reactionSet: [], emoteRev: 0, call: { members: [MEM], limit: 4 } });
+                reactionSet: [], emoteRev: 0, call: { members: [MEM] } });
       setTimeout(function () {
         var C = window.__wpCall;
         ck('call.js loaded', !!C);
         if (!C) return done();
         var snap = C.snapshot();
         ck('joined.call reached call.js (members)', snap.members.length === 1 && snap.members[0].id === MEM.id);
-        ck('joined.call reached call.js (limit)', snap.limit === 4);
         ck('joined.room reached call.js', C._debug.S.lastRoom === 'g1');
-        deliver({ type: 'call-state', members: [MEM, { id: 'ccccc-3333', user: 'Cara', nick: '', cam: false, mic: true, grace: false }], limit: 4 });
+        deliver({ type: 'call-state', members: [MEM, { id: 'ccccc-3333', user: 'Cara', nick: '', cam: false, mic: true, grace: false }] });
         ck('call-state reached call.js', C.snapshot().members.length === 2);
         // call.js -> chat socket
         var n0 = window.__wpSocket.sent.length;

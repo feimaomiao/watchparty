@@ -321,10 +321,19 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   font-family: var(--wp-sans); font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums;
   line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--wp-bg);
 }
-.wp-btn--alert { border-color: rgba(255, 77, 109, .5); animation: wp-pulse 1.6s ease-in-out infinite; }
+/* Unread: a ring that grows and fades -- a ::after animating only transform + opacity, which the
+   compositor runs without repainting (the old box-shadow keyframes repainted the button 60x a second
+   for as long as chat stayed hidden; review 2026-10-10 #13). isolation keeps the ring (z -1, under
+   the badge) above the button's own background, in the dock too. */
+.wp-btn--alert { border-color: rgba(255, 77, 109, .5); isolation: isolate; }
+.wp-btn--alert::after {
+  content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 3px rgba(255, 77, 109, .5);
+  animation: wp-pulse 1.6s ease-out infinite;
+}
 @keyframes wp-pulse {
-  0%, 100% { box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 0 0 rgba(255, 77, 109, .5); }
-  50%      { box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 0 9px rgba(255, 77, 109, 0); }
+  0%   { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.3); opacity: 0; }
 }
 
 .wp-newbar {
@@ -421,7 +430,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 @media (prefers-reduced-motion: reduce) {
   .wp-panel { transition: none; }
   .wp-msg, .wp-sys, .wp-flash { animation: none; }
-  .wp-btn--alert { animation: none; }
+  .wp-btn--alert::after { animation: none; }   /* a still ring */
   .wp-btn:hover { transform: translateY(-50%); }
   .wp-dock .wp-btn:hover { transform: none; }
 }
@@ -485,7 +494,6 @@ body.wp-open .videoOsdBottom { width: calc(100vw - var(--wp-w) - 1.8em) !importa
 .wp-callbtn[data-state="live"] { color: var(--wp-on-accent); background: var(--wp-accent); border-color: var(--wp-accent); font-weight: 650; }
 .wp-callbtn[data-state="live"]:hover { background: var(--wp-accent-hi); color: var(--wp-on-accent); }
 .wp-callbtn[data-state="in"] { color: var(--wp-accent); border-color: rgba(var(--wp-accent-rgb), .5); background: var(--wp-accent-soft); }
-.wp-callbtn[data-state="full"] { opacity: .5; cursor: not-allowed; }
 .wp-callbtn:focus-visible, .wp-cb:focus-visible, .wp-tile-pip:focus-visible, .wp-call-audio:focus-visible {
   outline: 2px solid var(--wp-accent); outline-offset: 1px;
 }

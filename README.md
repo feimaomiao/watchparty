@@ -95,8 +95,6 @@ The `/admin` page (password-gated) lets you change:
   stacked on the preceding emote. Emotes render at retina resolution on 2x displays (each
   image ships a `srcset` with 1x and 2x variants).
 - **History size** — how many messages to buffer per room
-- **Call participant limit** — the most people in one room's voice/video call; empty means no
-  limit. Lowering it never removes anyone already in the call, it only refuses new joins.
 
 Changes apply live; no server restart needed. Reaction-set changes reach clients the next time
 they join a room. Emote sets are resolved **on the server**: it fetches each configured 7TV set, merges them
@@ -191,7 +189,7 @@ typing a value (then Enter) is still exact to 0.1 s.
 An opt-in call among the people in a SyncPlay group, inside the chat panel.
 
 - **Joining:** the header's **Call** button. When a call is live, it turns amber and shows the
-  count (`Join · 2`, or `Join · 2/4` with a limit). There's no chat line and no sound: the call
+  count (`Join · 2`). There's no participant limit: who can be in the room decides who can call. There's no chat line and no sound: the call
   appears silently. Joining asks for the microphone (required, see below) and starts
   voice-only; the camera is a separate button.
 - **Layout:** while anyone's camera is on, video takes the **top half** of the panel, docked or

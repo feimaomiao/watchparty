@@ -43,7 +43,7 @@ class CallRelay:
             members.append({"id": cid, "user": m["user"], "nick": nick,
                             "cam": m["cam"], "mic": m["mic"], "grace": m["grace"],
                             "photos": bool(m.get("photos"))})
-        return {"members": members, "limit": self.hub.config.get("callMaxMembers"),
+        return {"members": members,
                 "mode": room.call_mode or "mesh",
                 "pure": room.call_pure, "pureBy": room.call_pure_by, "purePaused": room.call_pure_paused,
                 # routing is on here: clients warm the SDK on Join only then
@@ -131,12 +131,6 @@ class CallRelay:
         if existing is not None and existing["user"] != rec["user"]:
             await self.hub._send(ws, json.dumps({"type": "call-error", "reason": "id-taken"}))
             return
-        if existing is None:
-            limit = self.hub.config.get("callMaxMembers")
-            # grace members still count: their media may be flowing, the slot is theirs
-            if limit is not None and len(room.call) - (1 if mine is not None else 0) >= limit:
-                await self.hub._send(ws, json.dumps({"type": "call-full", "limit": limit}))
-                return
         switched = mine is not None
         # a resume into an empty call (the server restarted) brings the call's pure mode back
         if not room.call and m.get("mode") is not None and m.get("pure") is True:

@@ -41,7 +41,7 @@ async def _call_join(ws, cid, **extra):
     await ws.send(json.dumps(dict({"type": "call-join", "id": cid}, **extra)))
     while True:
         m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
-        if m["type"] in ("call-ok", "call-full", "call-error"):
+        if m["type"] in ("call-ok", "call-error"):
             return m
 
 
@@ -64,7 +64,7 @@ def test_joined_carries_empty_call():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a:
             ja = await _join(a, "G", "Alice")
-            assert ja["call"] == {"members": [], "limit": None, "mode": "mesh", "sfu": False,
+            assert ja["call"] == {"members": [], "mode": "mesh", "sfu": False,
                                   "pure": False, "pureBy": "", "purePaused": False}
         await runner.cleanup()
     asyncio.run(scenario())
@@ -157,38 +157,18 @@ def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
     asyncio.run(scenario())
 
 
-def test_limit_refuses_join_and_lowering_it_kicks_nobody():
+def test_no_participant_limit_and_two_tabs_are_two_members():
+    # callMaxMembers is gone (2026-10-31): a stale key in the config refuses nobody
     async def scenario():
         cfg = default_cfg(); cfg["callMaxMembers"] = 2
         runner, url, app = await _start(cfg)
-        async with websockets.connect(url) as a, websockets.connect(url) as b, \
-                websockets.connect(url) as c, websockets.connect(url) as d:
-            for ws, u in ((a, "A"), (b, "B"), (c, "C"), (d, "D")):
-                await _join(ws, "G", u)
-            await _call_join(a, A); await _call_join(b, B)
-            assert (await _call_join(c, C)) == {"type": "call-full", "limit": 2}
-            app["config"]["callMaxMembers"] = 3               # live config dict, as admin POST does
-            assert (await _call_join(c, C))["type"] == "call-ok"
-            app["config"]["callMaxMembers"] = 2               # lowered below the current size
-            await a.send(json.dumps({"type": "call-media", "cam": True, "mic": True}))
-            st = await _state_where(d, lambda s: len(s["members"]) == 3 and s["members"][0]["cam"])
-            assert st["limit"] == 2                           # nobody kicked
-            assert (await _call_join(d, D)) == {"type": "call-full", "limit": 2}
-        await runner.cleanup()
-    asyncio.run(scenario())
-
-
-def test_same_user_two_tabs_counts_twice():
-    async def scenario():
-        cfg = default_cfg(); cfg["callMaxMembers"] = 2
-        runner, url, _ = await _start(cfg)
         async with websockets.connect(url) as a1, websockets.connect(url) as a2, \
-                websockets.connect(url) as b:
-            for ws, u in ((a1, "Alice"), (a2, "Alice"), (b, "Bob")):
+                websockets.connect(url) as b, websockets.connect(url) as c:
+            for ws, u in ((a1, "Alice"), (a2, "Alice"), (b, "Bob"), (c, "Cara")):
                 await _join(ws, "G", u)
-            await _call_join(a1, A)
-            assert (await _call_join(a2, C))["type"] == "call-ok"   # its own id = its own peer
-            assert (await _call_join(b, B))["type"] == "call-full"
+            for ws, cid in ((a1, A), (a2, D), (b, B), (c, C)):
+                assert (await _call_join(ws, cid))["type"] == "call-ok"
+            assert list(app["hub"].rooms["G"].call) == [A, D, B, C]   # each tab its own peer
         await runner.cleanup()
     asyncio.run(scenario())
 
@@ -222,8 +202,7 @@ def test_leave_removes_without_grace():
 
 def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
     async def scenario():
-        cfg = default_cfg(); cfg["callMaxMembers"] = 2
-        runner, url, _ = await _start(cfg)
+        runner, url, _ = await _start()
         async with websockets.connect(url) as b, websockets.connect(url) as c:
             a = await websockets.connect(url)
             await _join(a, "G", "Alice"); await _join(b, "G", "Bob"); await _join(c, "G", "Cara")
@@ -231,7 +210,7 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
             await a.close()                                   # chat-socket blip
             st = await _state_where(b, lambda s: any(m["grace"] for m in s["members"]))
             assert (st["members"][0]["id"], st["members"][0]["grace"]) == (A, True)
-            assert (await _call_join(c, C))["type"] == "call-full"   # grace still holds the slot
+            assert [m["id"] for m in st["members"]] == [A, B]  # grace keeps A's entry (and its place)
             async with websockets.connect(url) as a2:
                 await _join(a2, "G", "Alice")
                 ok = await _call_join(a2, A)
@@ -245,15 +224,14 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
 def test_takeover_while_old_socket_still_open():
     # Wi-Fi drop: the client reconnects before the server notices the old socket is dead.
     async def scenario():
-        cfg = default_cfg(); cfg["callMaxMembers"] = 2
-        runner, url, app = await _start(cfg)
+        runner, url, app = await _start()
         async with websockets.connect(url) as b:
             a_old = await websockets.connect(url)
             await _join(a_old, "G", "Alice"); await _join(b, "G", "Bob")
             await _call_join(a_old, A); await _call_join(b, B)
             async with websockets.connect(url) as a_new:
                 await _join(a_new, "G", "Alice")
-                ok = await _call_join(a_new, A)            # limit reached, but it's a takeover
+                ok = await _call_join(a_new, A)            # a takeover: same entry, not a second one
                 assert ok["type"] == "call-ok" and ok["peers"] == [B]
                 call = app["hub"].rooms["G"].call
                 assert list(call) == [A, B]

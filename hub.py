@@ -639,7 +639,13 @@ class Hub:
     # Call telemetry: stored for the admin page, never relayed to anyone. Stats need call
     # membership; events don't (a join can fail before there is any).
     async def _call_stats_frame(self, c, m, raw):
-        if self.calls.owned(c.room, c.ws) is not None:
+        """A member's report on one of its links. `peer` must be someone else in this call (a
+        member in grace counts: the report can trail a leave): any other name would be a made-up
+        pair on /admin, and a new row in calllog.latest per name (review 2026-10-10 #8)."""
+        mine = self.calls.owned(c.room, c.ws)
+        data = m.get("data")
+        peer = data.get("peer") if isinstance(data, dict) else None
+        if mine is not None and any(cid != mine and e["user"] == peer for cid, e in c.room.call.items()):
             self.calllog.client_stats(id(c.ws), c.room.group, c.user, m.get("data"), chat_rtt=rtt_summary(c.lat["rtts"]))
 
     async def _call_event_frame(self, c, m, raw):
