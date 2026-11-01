@@ -88,8 +88,12 @@ class PartyRooms:
         if not (new_meta or new_shows):
             return False
         if new_meta:
+            old_name = party.meta.get("name", "")
             party.meta = meta
             hub.save_history()
+            if meta.get("name", "") != old_name:
+                log.info("room renamed id=%s by=%s %r -> %r", room.group[len(tlmod.ROOM_PREFIX):], user,
+                         old_name, meta.get("name", ""))
             await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
         if new_shows:
             await hub.send_shows(room)

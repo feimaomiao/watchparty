@@ -22,7 +22,8 @@ async def _recv_type(ws, t, timeout=2.0):
             return m
 
 
-def test_create_list_rename_and_delete_a_room():
+def test_create_list_rename_and_delete_a_room(caplog):
+    caplog.set_level("INFO", logger="watchparty")
     async def scenario():
         runner, base, app = await _start()
         H = {"X-Watchparty-User": "alice"}
@@ -53,6 +54,8 @@ def test_create_list_rename_and_delete_a_room():
                 assert (await _recv_type(a, "shows"))["shows"] == [] and (await _recv_type(b, "shows"))["shows"] == []
                 await a.send(json.dumps({"type": "room-meta", "name": "Film Fridays", "shows": [{"series": S1, "next": E1}]}))
                 assert (await _recv_type(b, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "alice"}]   # (no rename to tell)
+                renames = [r.getMessage() for r in caplog.records if "room renamed" in r.getMessage()]
+                assert renames == ["room renamed id=%s by=bob 'Movie nights' -> 'Film Fridays'" % rid]   # who renamed it, logged once
                 r = await s.delete(base + "/rooms/" + rid, headers=H)
                 assert r.status == 204
                 assert (await _recv_type(a, "room-deleted"))["user"] == "alice"
