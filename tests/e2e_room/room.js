@@ -16,7 +16,8 @@
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
 //      pause, all inside the room (chat-overlay.js in room mode)
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
-//      paused, ▶ plays them from each one's copy in step, and the show follows the room along
+//      paused (9b. one deleted by hand comes back with Download now, Streaming only too: warned, then off), ▶ plays them from each one's copy
+//      in step, and the show follows the room along
 //   10. (before 7) a third browser with no copies, "also while streaming" on: it downloads the next episode
 //      alongside the room's stream, and its bar shows it
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
@@ -253,10 +254,10 @@ async function signIn(page, token, url) {
     const rejoined = await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null; }, 30000);
     ck('6d Retry: B plays in step again', !!rejoined, rejoined || await gap(A, B));
 
-    // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what lines, a call,
-    // and pure call's pause going through the room's timeline
+    // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what notices (pop-ups),
+    // a call, and pure call's pause going through the room's timeline
     const chatText = (p) => p.evaluate(() => { const b = document.querySelector('.wp-panel [data-wp="msgs"]'); return b ? b.innerText : ''; });
-    ck('6e the overlay is in the room (chat panel built, room mode)', await until(() => A.evaluate(() => !!document.querySelector('.wp-panel') && !!window.__wpChat), 10000));
+    ck('6e the overlay is in the room (chat panel built, room mode)', await until(() => A.evaluate(() => !!document.querySelector('.wp-panel') && !!window.__wpNotice), 10000));
     await A.evaluate(() => {
       const ta = document.querySelector('.wp-panel [data-wp="input"]'); ta.value = 'hello from the room';
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -267,9 +268,10 @@ async function signIn(page, token, url) {
     const joins = srvLog.join('').split('\n').filter((l) => l.indexOf('join group=room:' + room + ' ') >= 0);
     ck('6e one socket per tab: the room never held more clients than tabs', joins.length >= 2 && !joins.some((l) => / clients=([3-9]|\d\d)/.test(l)), joins.slice(-4));
     if (!(await state(A)).paused) await A.click('#wp-pp');
-    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await chatText(B)), 8000);
-    ck('6e B\'s chat says "⏸ wp-alice paused at …"', !!line, (await chatText(B)).slice(-300));
-    ck('6e A\'s own chat says "⏸ You paused at …"', /⏸ You paused at \d/.test(await chatText(A)), (await chatText(A)).slice(-300));
+    const noticeText = (p) => p.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map((n) => n.text).join('\n'));
+    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await noticeText(B)), 8000);
+    ck('6e B gets the notice "⏸ wp-alice paused at …"', !!line, (await noticeText(B)).slice(-300));
+    ck('6e A\'s own notice says "⏸ You paused at …"', /⏸ You paused at \d/.test(await noticeText(A)), (await noticeText(A)).slice(-300));
     await A.click('#wp-pp');
     await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 15000);
     await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.join({ cam: false }))));
@@ -307,6 +309,25 @@ async function signIn(page, token, url) {
     ck('9 both browsers downloaded the show\'s next episode while the room was paused', !!dl9,
        dl9 || await Promise.all([A, B].map((p) => p.evaluate(() => document.getElementById('wp-showlist') && document.getElementById('wp-showlist').innerText))));
     const nextId = listed && listed.next;
+    // a copy deleted here by hand isn't fetched ahead again, but Download now fetches it (10-31: the
+    // room's episodes, deleted while not wanting copies, stayed blocked and the button said "all downloaded")
+    const del9 = await B.evaluate((id) => window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState()), nextId);
+    ck('9b B deletes its copy: Download now can fetch it again', del9 && del9.can === true, del9);
+    await B.click('#wp-dlnow');
+    const back9 = await until(() => B.evaluate((id) => window.__wpLocalCopy.status(id).state === 'done', nextId), 120000, 1000);
+    ck('9b Download now brought the deleted episode back', !!back9, back9 || await B.evaluate((id) => window.__wpLocalCopy.status(id), nextId));
+    // with Streaming only on, Download now still downloads: a first click warns it turns Streaming only
+    // off (nothing changes), the second does that and downloads
+    const so9 = await B.evaluate((id) => { window.__wpLocalCopyApp.setStreamOnly(true);
+      return window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState()); }, nextId);
+    ck('9b Streaming only on: Download now is still offered', so9 && so9.can === true && so9.why === 'streamonly', so9);
+    await B.click('#wp-dlnow');
+    const warn9 = await B.evaluate(() => ({ text: document.getElementById('wp-dlnow').textContent, so: window.__wpLocalCopy.streamOnly(), job: window.__wpLocalCopy.job() }));
+    ck('9b first click: the button warns, Streaming only still on, nothing downloading', /Turn off Streaming only/.test(warn9.text) && warn9.so && !warn9.job, warn9);
+    await B.click('#wp-dlnow');
+    const back9b = await until(() => B.evaluate((id) => !window.__wpLocalCopy.streamOnly() && window.__wpLocalCopy.status(id).state === 'done', nextId), 120000, 1000);
+    ck('9b second click: Streaming only off and the episode downloaded', !!back9b,
+       back9b || await B.evaluate((id) => ({ so: window.__wpLocalCopy.streamOnly(), st: window.__wpLocalCopy.status(id) }), nextId));
     await B.evaluate(() => { const b = document.querySelector('#wp-showlist .wp-show-h .wp-play'); if (b) b.click(); });
     const fromCopy = await until(async () => {
       const x = await Promise.all([A, B].map((p) => p.evaluate(() => { const d = window.__wpRoom._debug.player(); const v = document.querySelector('#wp-video video');

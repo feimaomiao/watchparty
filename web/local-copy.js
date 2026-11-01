@@ -668,7 +668,10 @@
     if (inRoom()) { if (host().setStreamOnly) host().setStreamOnly(on); }    // (room.js calls prefChanged)
     else { userPref.on = on; setPref(soKey(), on ? 'on' : 'off'); postPref(on); prefChanged(); }
   }
-  function prefChanged() { if (streamOnly()) stop(); share.retryAt = 0; emit(); }
+  function prefChanged() {
+    if (streamOnly()) { stop(); if (room) { clearTimeout(room.waitT); room.waitT = null; room.waited = false; } }
+    share.retryAt = 0; emit();
+  }
   // the account's choice: asked of the server at start, when the dialog opens, when the tab comes back,
   // and before an automatic download (at most every PREF_AGE_MS); kept here per account (soKey)
   var PREF_AGE_MS = 60000, userPref = { on: null, at: 0, ask: null };
@@ -2229,7 +2232,7 @@
   // isn't streaming (paused, nothing on, or playing a copy) for ROOM_QUIET_MS. A stream starting
   // pauses it (the capture listener above: pauseAuto); it resumes from its last part.
   var ROOM_EVERY_MS = 5000, ROOM_QUIET_MS = 15000;
-  var room = { list: [], quietAt: Date.now(), busy: false };   // (quiet counted from page load: it may be about to stream)
+  var room = { list: [], quietAt: Date.now(), busy: false, waitT: null, waited: false };   // (waitT: Download now waiting for the slot)   // (quiet counted from page load: it may be about to stream)
   function roomStreaming() { var v = playerVideo(); return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src)); }
   function roomTick() {
     if (roomStreaming()) { room.quietAt = Date.now(); return; }
@@ -2242,33 +2245,58 @@
     var more = function () { return autoFetch(eps, still).then(function (r) { return r === 'more' && still() ? more() : r; }); };
     more().then(function () { room.busy = false; }, function () { room.busy = false; });
   }
-  // Download now (the room's Shows panel): the first item of the list not saved here (nor deleted here by
-  // hand), downloaded at once as if picked by hand -- no quiet wait, and a stream doesn't pause it. The
-  // same item already coming down ahead just stops being pausable.
+  // Download now (the room's Shows panel): the first item of the list not saved here, downloaded at once
+  // as if picked by hand -- no quiet wait, and a stream doesn't pause it. The same item already coming
+  // down ahead just stops being pausable. Nothing else holds it back (10-31): Streaming only is turned
+  // off for this user in the room (they asked for copies), and items of the list deleted here by hand
+  // (idx.done) count too, their marks lifted so downloading ahead fetches the rest. The server's one
+  // conversion slot it waits for: someone else's, it books again every NOW_WAIT_MS, starting by itself.
   function roomNext() {
     for (var i = 0; i < room.list.length; i++) {
-      var id = String(room.list[i].Id).toLowerCase(), rec = st.idx && st.idx.copies[id];
-      if (recState(rec) !== 'done' && !(st.idx && st.idx.done && st.idx.done[id] > 0)) return id;
+      var id = String(room.list[i].Id).toLowerCase();
+      if (recState(st.idx && st.idx.copies[id]) !== 'done') return id;
     }
     return null;
   }
-  // -> {can, why: '' | off | streamonly | downloading | none (all saved, or no list)}
+  function liftRoomMarks() {
+    var lifted = 0;
+    room.list.forEach(function (x) {
+      var id = String(x.Id).toLowerCase();
+      if (st.idx && st.idx.done && st.idx.done[id] > 0) { st.idx.done[id] = -Date.now(); lifted++; }
+    });
+    return lifted ? saveIndex() : resolved();
+  }
+  // -> {can, why: '' | off | downloading | waiting (for the slot) | none (all saved, or no list) | streamonly (on: Download now turns it off)}
   function nowState() {
     if (!st.enabled || !st.idx) return { can: false, why: 'off' };
-    if (streamOnly()) return { can: false, why: 'streamonly' };
     if (st.job) return { can: !!st.job.auto, why: 'downloading' };
-    return roomNext() ? { can: true, why: '' } : { can: false, why: 'none' };
+    if (room.waitT) return { can: false, why: 'waiting' };
+    if (!roomNext()) return { can: false, why: 'none' };
+    return { can: true, why: streamOnly() ? 'streamonly' : '' };
   }
+  var NOW_WAIT_MS = 10000;
   function downloadNow() {
+    clearTimeout(room.waitT); room.waitT = null;
+    if (streamOnly()) setStreamOnly(false);
     var j = st.job;
     if (j) {                                          // (ahead, or alongside a stream: now as if by hand, full speed)
       var was = j.auto;
       j.auto = false; j.share = false;
       if (was) emit();
-      return resolved(was ? null : 'busy');
+      return liftRoomMarks().then(function () { return was ? null : 'busy'; });
     }
     var id = roomNext();
-    return id && !streamOnly() ? download(id, false) : resolved('none');
+    if (!id || streamOnly()) return resolved('none');
+    return liftRoomMarks().then(function () { return download(id, false); }).then(function (r) {
+      if (r === 'slot' && !streamOnly()) {
+        st.note = 'Waiting for the server: ' + slotText(st.slot && st.slot.v) + ' Download now starts it by itself.';
+        if (!room.waited) toast(st.note);           // (once a wait, not every retry)
+        room.waited = true;
+        room.waitT = setTimeout(function () { room.waitT = null; downloadNow(); }, NOW_WAIT_MS);
+        emit();
+      } else room.waited = false;
+      return r;
+    }, function (e) { if (e && e.code === 'busy') return downloadNow(); throw e; });   // (one came down ahead meanwhile)
   }
   // this browser's copy of an item: {state: done|partial|stale|downloading|none, pct}
   function copyStatus(itemId) {

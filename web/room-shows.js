@@ -89,8 +89,10 @@
     b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
     return b;
   }
+  var fedN = 0;   // the episodes ahead last looked up: Streaming only off, or a new count, looks again
   function renderShows() {
-    var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy;
+    var box = $('wp-showlist'), list = roomShows(), lc = window.__wpLocalCopy, n = Math.max(1, aheadN());
+    if (n !== fedN) { fedN = n; refreshShows(); }
     $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
     if ($('wp-shows').hidden) return;
     // streaming only (the copies dialog): nothing downloads here, so its settings are greyed out
@@ -101,7 +103,12 @@
     if (set !== null && ah.value !== set && document.activeElement !== ah) ah.value = set;
     var dn = $('wp-dlnow'), ns = lc && lc.nowState ? lc.nowState() : { can: false, why: 'off' };
     dn.disabled = !ns.can;
-    dn.title = ns.why === 'streamonly' ? 'Streaming only is on for you in this room (Copies…)' : ns.why === 'none' ? 'The next episodes of the room\'s shows are all downloaded here'
+    var sure = ns.why === 'streamonly' && Date.now() < (R.dlConfirmUntil || 0);   // (room.js: the first click)
+    var label = sure ? 'Turn off Streaming only and download?' : 'Download now';
+    if (dn.textContent !== label) dn.textContent = label;
+    dn.title = ns.why === 'streamonly' ? 'Streaming only is on for you in this room: Download now turns it off and downloads the next episode'
+      : ns.why === 'none' ? 'The next episodes of the room\'s shows are all downloaded here'
+      : ns.why === 'waiting' ? 'Waiting for the server (it converts one episode at a time): starts by itself'
       : ns.why === 'downloading' ? (ns.can ? 'Downloading ahead already: keep it going even while you stream' : 'Downloading now') : ns.why === 'off' ? 'Party copies aren\'t ready here'
       : 'Download the next episode of the room\'s shows now, even while you stream';
     box.innerHTML = '';

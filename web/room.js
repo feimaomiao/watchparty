@@ -657,8 +657,19 @@
     [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
+    // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so
+    // on the button, and a second within DLNOW_CONFIRM_MS goes ahead
+    var DLNOW_CONFIRM_MS = 4000;
+    R.dlConfirmUntil = 0;
     $('wp-dlnow').addEventListener('click', function () {
-      var lc = window.__wpLocalCopy;
+      var lc = window.__wpLocalCopy, ns = lc && lc.nowState ? lc.nowState() : null;
+      if (ns && ns.why === 'streamonly' && Date.now() >= R.dlConfirmUntil) {
+        R.dlConfirmUntil = Date.now() + DLNOW_CONFIRM_MS;
+        setTimeout(R.renderShows, DLNOW_CONFIRM_MS + 100);
+        R.renderShows();
+        return;
+      }
+      R.dlConfirmUntil = 0;
       if (lc && lc.downloadNow) lc.downloadNow().then(R.renderShows, R.renderShows);
       R.renderShows();
     });
