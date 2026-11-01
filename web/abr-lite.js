@@ -29,9 +29,9 @@
     ladder: LADDER, floorBps: 420e3,
     tteMin: 90, aheadMax: 150, thinAhead: 30, minHeadroom: 1.3, settle: 40,
     downCooldown: 60, maxDownPerSession: 4, downHeadroom: 0.8,
-    upCooldown: 300, upWindow: 90, upMinAhead: 180, upFactor: 2.0,
+    upCooldown: 300, upWindow: 90, upMinAhead: 180, upFactor: 2.0, upKeep: 1.5,
     tpWindow: 45, slopeWindow: 60, prebuffer: 6, prebufferFrags: 2, prebufferMax: 12, prebufferAbort: 30,
-    startApplyWithin: 8
+    startApplyWithin: 8, recMaxAgeMs: 20 * 60000
   };
 
   // ---- pure helpers (node-tested in test-abr-logic.js) ----
@@ -94,6 +94,29 @@
     }
     return null;
   }
+  // A standing recommendation (in a group it waits for the next item's start) is withdrawn only once
+  // the pipe stops carrying it: p25 under upKeep x the rung over >= 3 samples. Fewer samples keep it:
+  // near an item's end the bank holds the rest and nothing is fetched. 10-30: it was dropped every
+  // time a tick didn't re-recommend (bank under upMinAhead at the end, p25 dipping), so three Show A
+  // episodes ran at 720 kbps on a ~3 Mbps pipe with up to 600 s banked, and none started higher.
+  function keepRecommendation(recBps, upSamples, p) {
+    if (!recBps) return false;
+    if (!upSamples || upSamples.length < 3) return true;
+    return pct(upSamples, 0.25) >= recBps * p.upKeep;
+  }
+  // The recommendation after this tick: a higher proposal replaces the standing one; a lower one only
+  // once the standing one is withdrawn (10-30: it flapped 1000 <-> 1500 every 2-4 s around p25/2).
+  function nextRecommendation(standing, proposed, upSamples, p) {
+    if (proposed && (!standing || proposed > standing)) return proposed;
+    if (standing && keepRecommendation(standing, upSamples, p)) return standing;
+    return proposed || null;
+  }
+  // The viewer picked a quality by hand: the ceiling isn't the one we last set (lineage.setBps). Then
+  // the lineage is theirs to drop -- it capped upgrades at the old quality, or pushed a lowered pick
+  // back up (review 2026-10-10 #12). Rungs are >= 420 kbps apart, so 1 kbps of slack is plenty.
+  function manualChange(lineage, curBps) {
+    return !!(lineage && lineage.setBps && curBps > 0 && Math.abs(curBps - lineage.setBps) > 1000);
+  }
 
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
@@ -129,7 +152,8 @@
 
   var helpers = { median: median, movieVideo: movieVideo, cleanBps: cleanBps, pct: pct, bufferAhead: bufferAhead, inBuffered: inBuffered,
                   stepDownTarget: stepDownTarget, stepUpTarget: stepUpTarget, decide: decide, mayRestart: mayRestart,
-                  pauseAfterRestart: pauseAfterRestart,
+                  pauseAfterRestart: pauseAfterRestart, keepRecommendation: keepRecommendation,
+                  nextRecommendation: nextRecommendation, manualChange: manualChange,
                   P: P, LADDER: LADDER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -202,7 +226,8 @@
     if (!mayRestart(inSyncPlay(), !!(mv && mv.paused))) return false;   // would wedge the group
     var from = currentBps();
     var lineage = loadLineage();
-    if (why === 'down' && !lineage) { lineage = { origBps: from, origAuto: isAuto(), loweredAt: Date.now() }; saveLineage(lineage); }
+    if (why === 'down' && !lineage) lineage = { origBps: from, origAuto: isAuto(), loweredAt: Date.now() };
+    if (why === 'down') { lineage.recommended = null; saveLineage(lineage); }   // the pipe just failed the rung below it
     cur.switching = true; cur.lastSwitch = nowS(); cur.recommended = null;
     var restoreAuto = why !== 'down' && lineage && lineage.origAuto && bps >= lineage.origBps;
     log('switch', why, from, '->', bps, restoreAuto ? '(auto)' : '', extra);
@@ -213,6 +238,7 @@
       if (restoreAuto) pm.setMaxStreamingBitrate({ enableAutomaticBitrateDetection: true });
       else pm.setMaxStreamingBitrate({ maxBitrate: bps });
     } catch (e) { cur.switching = false; log('switch failed', e); return false; }
+    if (lineage) { lineage.setBps = bps; saveLineage(lineage); }   // what manualChange compares against
     if (why !== 'down' && lineage && bps >= lineage.origBps) saveLineage(null);   // back where the viewer had it
     if (why === 'down') cur.downCount++;
     var prevH = cur.h, wantHold = why === 'down' && !inSyncPlay();
@@ -275,12 +301,20 @@
     cur.aheadHist.push({ t: t, ahead: a }); if (cur.aheadHist.length > 200) cur.aheadHist.shift();
     if (cur.switching || cur.hold) return;
     var curBps = currentBps(), lineage = loadLineage();
+    if (lineage && !lineage.setBps && curBps > 0) { lineage.setBps = curBps; saveLineage(lineage); }   // saved before setBps existed
+    if (manualChange(lineage, curBps)) {
+      post('manual', { fromKbps: Math.round(lineage.setBps / 1000), toKbps: Math.round(curBps / 1000) });
+      saveLineage(null); lineage = null; cur.recommended = null;
+    }
     var capBps = lineage ? lineage.origBps : curBps;      // upgrades only back to where the viewer had it
     // start of a new item while a recommendation from the last one is pending → apply once, early (cheap)
     // (in a group the window opens when the item actually starts PLAYING: a group start sits paused or
     // Waiting for 5-19 s, and a restart while paused would wedge it)
     var startRef = inSyncPlay() ? cur.playT : cur.startT;
+    // (a recommendation the pipe last carried over recMaxAgeMs ago -- another night, maybe another
+    // network -- is not applied blind: the new item earns its own)
     if (!cur.appliedAtStart && lineage && lineage.recommended && lineage.recommended > curBps && startRef !== null &&
+        !(lineage.recAt && Date.now() - lineage.recAt > P.recMaxAgeMs) &&
         t - startRef < P.startApplyWithin && mayRestart(inSyncPlay(), !!v.paused)) {
       cur.appliedAtStart = true; var rec = lineage.recommended; lineage.recommended = null; saveLineage(lineage);
       applyBitrate(rec, 'up', { reason: 'up-at-start' }); return;
@@ -292,18 +326,30 @@
                waitedRecently: t - cur.lastWait < 10, currentBps: curBps, capBps: capBps, paused: !!v.paused,
                downCount: cur.downCount, upSamples: tpSince(P.upWindow), sourceBps: sourceBps() };
     var d = decide(st, P);
-    if (!d) { if (cur.recommended && lineage) { lineage.recommended = null; saveLineage(lineage); } cur.recommended = null; return; }
-    if (d.action === 'down') {
+    if (d && d.action === 'down') {
       applyBitrate(d.targetBps, 'down', { reason: d.reason, tp: tp, cr: cr, headroom: d.extra.headroom, tte: d.extra.tte, ahead: Math.round(a), pos: Math.round(v.currentTime) });
-    } else if (d.action === 'recommend') {
-      if (!cur.recommended || cur.recommended.targetBps !== d.targetBps) {
-        cur.recommended = { targetBps: d.targetBps, at: t };
-        if (lineage) { lineage.recommended = d.targetBps; saveLineage(lineage); }
-        post('recommend', { toKbps: Math.round(d.targetBps / 1000), fromKbps: Math.round(curBps / 1000), pipeKbps: Math.round(d.extra.p25 / 1000), ahead: Math.round(a) });
-      }
-      // in a group the rung is kept in the lineage and applied at the start of the next item instead
-      if (v.paused && !inSyncPlay()) applyBitrate(d.targetBps, 'up', { reason: 'up-paused', pos: Math.round(v.currentTime) });
+      return;
     }
+    var standing = cur.recommended ? cur.recommended.targetBps : ((lineage && lineage.recommended) || null);
+    if (standing && standing <= curBps) standing = null;  // reached
+    var p25 = pct(st.upSamples, 0.25);
+    var target = nextRecommendation(standing, d ? d.targetBps : null, st.upSamples, P);
+    if (target !== standing) {
+      post(target ? 'recommend' : 'withdraw', { toKbps: Math.round((target || standing) / 1000), fromKbps: Math.round(curBps / 1000),
+                                                pipeKbps: p25 ? Math.round(p25 / 1000) : undefined, ahead: Math.round(a) });
+    }
+    cur.recommended = target ? { targetBps: target, at: t } : null;
+    if (lineage) {
+      var seen = target && st.upSamples.length >= 3 && (!lineage.recAt || Date.now() - lineage.recAt > 60000);
+      if ((lineage.recommended || null) !== target || seen) {
+        lineage.recommended = target;
+        if (target && (seen || !lineage.recAt)) lineage.recAt = Date.now();   // the pipe last carried it
+        saveLineage(lineage);
+      }
+    }
+    // in a group the rung is kept in the lineage and applied at the start of the next item instead;
+    // solo it's applied while paused, on fresh evidence only (this tick recommended it)
+    if (d && target && v.paused && !inSyncPlay()) applyBitrate(target, 'up', { reason: 'up-paused', pos: Math.round(v.currentTime) });
   }
   setInterval(tick, 2000);
 
