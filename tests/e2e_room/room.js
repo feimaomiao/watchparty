@@ -365,12 +365,16 @@ async function signIn(page, token, url) {
     await signIn(D, ta, WP + roomNow);
     const want = showsNow[0] && showsNow[0].next;    // the room is on the show's next episode: D downloads the one after
     const seen = new Set();
+    // job.share is only ever set for a download alongside a stream (local-copy.js shareTick), so it alone
+    // is the check. It used to also need D's video NOT paused: on 10-31 every sample with a share job
+    // had D paused by a room-wide wait (any phase but playing pauses the player), and the step failed
+    // although the copy was saved. Paused is kept in the detail instead.
     const shared = await until(async () => {
       const x = await D.evaluate(() => { const lc = window.__wpLocalCopy, j = lc && lc.job && lc.job(), dl = document.getElementById('wp-dl');
         const v = document.querySelector('#wp-video video');
         return { job: j && { item: j.itemId, share: j.share, mode: j.mode }, dl: dl && !dl.hidden ? dl.textContent : '', src: v ? (v.currentSrc || '').slice(0, 5) : '', paused: v ? v.paused : null }; });
       if (x.dl) seen.add(x.dl);
-      return x.job && x.job.share && x.job.item !== want && !x.paused ? x : null;
+      return x.job && x.job.share && x.job.item !== want ? x : null;
     }, 90000, 300);
     ck('10 D (streaming, no copies) downloads the next episode alongside the stream', !!shared, shared || await D.evaluate(() => {
       const sh = window.__WP_LC_TEST__ && window.__WP_LC_TEST__.share, v = document.querySelector('#wp-video video'), b = v && v.buffered;
