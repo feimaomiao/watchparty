@@ -171,12 +171,34 @@
     return isFinite(duration) && duration > 0 && pos + ahead >= duration - 0.5;
   }
   function stallWorthPosting(durationMs) { return durationMs >= STALL_MIN_MS; }
+  // What the viewer was doing when the stall began. 'startup' rows are the item's first buffering
+  // (77 of 255 stalls 10-06..10-30 began < 2 s after the load, 75 of them hint 'unknown').
+  function stallPhase(sinceSeekMs, isStarting) {
+    return sinceSeekMs !== null ? 'seek' : (isStarting ? 'startup' : 'play');
+  }
+  // The buffer at the playhead: how many ranges, and the hole (s) between the playhead and the range
+  // bufferAhead counted (it takes one starting up to 0.25 s later), null when none holds it. A
+  // 'not-network' stall "with 5 s in hand" can be a playhead parked at such a gap.
+  function bufferShape(buffered, t) {
+    var out = { ranges: 0, gapAhead: null };
+    try {
+      out.ranges = buffered.length;
+      for (var i = 0; i < buffered.length; i++) {
+        if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) {
+          out.gapAhead = Math.round(Math.max(0, buffered.start(i) - t) * 1000) / 1000;
+          break;
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
 
   var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
                   ownRequest: ownRequest, stallWorthPosting: stallWorthPosting, reachesEnd: reachesEnd,
                   itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
-                  traceDone: traceDone, resString: resString, inStartup: inStartup };
+                  traceDone: traceDone, resString: resString, inStartup: inStartup,
+                  stallPhase: stallPhase, bufferShape: bufferShape };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_TELEMETRY_TEST__ = helpers;
@@ -359,6 +381,11 @@
               lastSample: null, seekSinceSample: false, lastStallAt: 0, lastStallKind: '',
               loadAt: 0, playedAt: 0 };
   function starting(now) { return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0); }
+  // The SyncPlay group's last state (the socket's StateUpdate, see onSocketMessage), '' outside one.
+  var groupState = '';
+  function framesOf(v) {
+    try { var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality(); return q ? q.totalVideoFrames : null; } catch (e) { return null; }
+  }
   // A new src on the same element (next episode, quality change, abr-lite restart): its ingest
   // history, stall verdict, last sample, seek and item name belong to the old stream -- as on an
   // element swap (tick). The first sample after an episode change used to compute its rate
@@ -393,13 +420,26 @@
     } catch (e) {}
   }
 
-  function finishStall(recovered) {
+  // endedBy: 'playing' (recovered), 'loadstart' (a new src), 'swap' (the element went away),
+  // 'hidden' / 'pagehide'. The rest says whether the stall was a freeze at all: the time spent
+  // paused inside it (it stays open until 'playing'), how far the playhead and the frames moved,
+  // and what had arrived by the end (the 10-23 / 10-26 stalls: 95-230 s with 4-10 s in hand).
+  function finishStall(recovered, endedBy) {
     var st = cur.stall;
     if (!st) return;
     cur.stall = null;
-    var rec = st.rec;
-    rec.durationMs = Math.max(0, Date.now() - st.at);
+    var rec = st.rec, now = Date.now(), v = st.v;
+    rec.durationMs = Math.max(0, now - st.at);
     rec.recovered = !!recovered;
+    rec.endedBy = endedBy;
+    rec.pausedMs = st.pausedMs + (st.pausedAt ? now - st.pausedAt : 0);
+    if (st.groupStates.length) rec.groupStates = st.groupStates.join('>');
+    try {
+      rec.posMoved = Math.round((v.currentTime - st.pos) * 100) / 100;
+      rec.aheadAtEnd = Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100;
+      var f = framesOf(v);
+      if (f !== null && st.frames !== null) rec.framesDuring = f - st.frames;
+    } catch (e) {}
     if (stallWorthPosting(rec.durationMs)) post(rec);
   }
 
@@ -415,17 +455,32 @@
       rec.sinceSeekMs = (sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS) ? sinceSeek : null;
       rec.hint = classifyStall(ahead, rate);
       if (cur.loadAt) rec.sinceLoadMs = Date.now() - cur.loadAt;
-      cur.stall = { at: Date.now(), rec: rec };
-      cur.lastStallAt = cur.stall.at;
-      cur.lastStallKind = rec.sinceSeekMs !== null ? 'seek' : (starting(cur.stall.at) ? 'startup' : rec.hint);
+      var now = Date.now();
+      rec.phase = stallPhase(rec.sinceSeekMs, starting(now));
+      var shape = bufferShape(v.buffered, v.currentTime);
+      rec.ranges = shape.ranges;
+      if (shape.gapAhead !== null) rec.gapAhead = shape.gapAhead;
+      rec.readyState = v.readyState; rec.networkState = v.networkState;
+      if (groupState && inParty()) rec.groupState = groupState;
+      cur.stall = { at: now, rec: rec, v: v, pos: v.currentTime, frames: framesOf(v),
+                    pausedMs: 0, pausedAt: 0, groupStates: [] };
+      cur.lastStallAt = now;
+      cur.lastStallKind = rec.phase === 'play' ? rec.hint : rec.phase;
       publishHealth(v);
+    });
+    v.addEventListener('pause', function () {
+      if (cur.v === v && cur.stall && !cur.stall.pausedAt) cur.stall.pausedAt = Date.now();
+    });
+    v.addEventListener('play', function () {
+      var st = cur.stall;
+      if (cur.v === v && st && st.pausedAt) { st.pausedMs += Date.now() - st.pausedAt; st.pausedAt = 0; }
     });
     v.addEventListener('playing', function () {
       if (cur.v !== v) return;
       if (!cur.playedAt) cur.playedAt = Date.now();
-      finishStall(true); publishHealth(v);
+      finishStall(true, 'playing'); publishHealth(v);
     });
-    v.addEventListener('loadstart', function () { if (cur.v === v) { finishStall(false); newLoad(); publishHealth(v); } });
+    v.addEventListener('loadstart', function () { if (cur.v === v) { finishStall(false, 'loadstart'); newLoad(); publishHealth(v); } });
     v.addEventListener('seeking', function () {
       if (cur.v !== v) return;
       cur.lastSeekAt = Date.now(); cur.seekSinceSample = true;
@@ -482,7 +537,7 @@
   function tick() {
     var v = movieVideo();
     if (v !== cur.v) {
-      finishStall(false);                        // old element died mid-stall
+      finishStall(false, 'swap');                // old element died mid-stall
       cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0; cur.lastStallKind = '';
       cur.lastSample = null; cur.seekSinceSample = false;
       cur.loadAt = v ? Date.now() : 0; cur.playedAt = v && !v.paused ? Date.now() : 0;
@@ -548,7 +603,11 @@
     if (msg.MessageType === 'SyncPlayGroupUpdate') {
       var d = msg.Data, inner = d.Data || {};
       if (d.Type === 'PlayQueue' && QUEUE_REASONS[inner.Reason]) startTrace(inner.Reason, true, t);
-      else if (d.Type === 'StateUpdate' && inner.State) mark('st_' + String(inner.State).toLowerCase().slice(0, 12), t);
+      else if (d.Type === 'StateUpdate' && inner.State) {
+        groupState = String(inner.State).toLowerCase().slice(0, 12);
+        mark('st_' + groupState, t);
+        if (cur.stall && cur.stall.groupStates.length < 6) cur.stall.groupStates.push(groupState);
+      }
     } else if (msg.MessageType === 'SyncPlayCommand' && msg.Data.Command === 'Unpause' && trace && !trace.unpaused) {
       trace.unpaused = true; mark('unpause', t);
     }
@@ -574,15 +633,15 @@
   }
   setInterval(traceTick, 250);
 
-  function flush() { finishStall(false); if (trace) finishTrace('pagehide'); }
+  function flush(why) { finishStall(false, why); if (trace) finishTrace('pagehide'); }
   // Only the browser's own pagehide (a PageTransitionEvent at the document): jellyfin-web fires
   // its own bubbling "pagehide" at every in-app navigation (same guard as call.js).
   window.addEventListener('pagehide', function (e) {
     if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
-    flush();
+    flush('pagehide');
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') flush();
+    if (document.visibilityState === 'hidden') flush('hidden');
   });
 
   setInterval(tick, SAMPLE_MS);

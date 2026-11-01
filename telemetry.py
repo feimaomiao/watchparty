@@ -63,7 +63,10 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "trigger": 16, "res": 2000,
             # copyshare: which window the download used ("tail": the stream holds the rest of the
             # item; "mid": paced, under a deep bank)
-            "mode": 8}
+            "mode": 8,
+            # stall: what the viewer was doing (startup/seek/play), what ended it, and the SyncPlay
+            # group's state at the start / the states it went through ("waiting>playing")
+            "phase": 8, "endedBy": 12, "groupState": 12, "groupStates": 80}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
@@ -72,7 +75,10 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
             "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags",
             # copyshare: the pace (0: unpaced) and what the spell brought down
-            "rateKbps", "mb"}
+            "rateKbps", "mb",
+            # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
+            # end), and the buffer's shape at the start (ranges, the hole before the counted one)
+            "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
@@ -457,10 +463,12 @@ async def telemetry_post(request):
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))
     if rec["type"] == "stall":
-        log.info("telemetry stall user=%s item=%s pos=%s ahead=%s rate=%s dur=%sms hint=%s",
+        log.info("telemetry stall user=%s item=%s pos=%s ahead=%s rate=%s dur=%sms hint=%s phase=%s "
+                 "ended=%s paused=%sms moved=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("pos"),
                  rec.get("aheadAtStall"), rec.get("ingestRate"),
-                 rec.get("durationMs"), rec.get("hint"))
+                 rec.get("durationMs"), rec.get("hint"), rec.get("phase"),
+                 rec.get("endedBy"), rec.get("pausedMs"), rec.get("posMoved"))
     return web.Response(status=204, headers=_TEL_CORS)
 
 

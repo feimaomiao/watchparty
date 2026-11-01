@@ -35,6 +35,17 @@ def test_sanitize_keeps_since_load_ms():
     assert err is None and rec["sinceLoadMs"] == 1234
 
 
+def test_sanitize_keeps_stall_diagnostics():
+    # stall-telemetry: phase, what ended it, time paused inside it, buffer shape, group state
+    extra = {"phase": "startup", "endedBy": "playing", "pausedMs": 2100, "posMoved": 0.4,
+             "framesDuring": 12, "aheadAtEnd": 6.5, "ranges": 2, "gapAhead": 0.2, "networkState": 2,
+             "readyState": 2, "groupState": "waiting", "groupStates": "waiting>playing"}
+    rec, err = sanitize_telemetry(dict(VALID, **extra))
+    assert err is None
+    for k, v in extra.items():
+        assert rec[k] == v, k
+
+
 def test_sanitize_rejects_non_object_and_bad_type():
     assert sanitize_telemetry([1, 2])[0] is None
     assert sanitize_telemetry({"type": "chat"})[0] is None

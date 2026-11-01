@@ -114,5 +114,18 @@ eq('startup: trace, then the new item played 8 s', t.inStartup(30000, 12000, 200
 eq('startup: trace 60 s old (wedged) -> not startup any more', t.inStartup(70000, 0, 0, 9000), false);
 eq('startup: mid-episode, played long ago, old trace', t.inStartup(900000, 5000, 7000, 3000), false);
 
+// stallPhase(sinceSeekMs, starting): what the viewer was doing when the stall began
+eq('phase: just seeked', t.stallPhase(1200, true), 'seek');
+eq('phase: item starting', t.stallPhase(null, true), 'startup');
+eq('phase: mid-play', t.stallPhase(null, false), 'play');
+
+// bufferShape(buffered, t): range count + the hole before the range bufferAhead counted
+const tr = (pairs) => ({ length: pairs.length, start: (i) => pairs[i][0], end: (i) => pairs[i][1] });
+eq('shape: inside a range -> no gap', JSON.stringify(t.bufferShape(tr([[0, 30]]), 12)), '{"ranges":1,"gapAhead":0}');
+eq('shape: parked 0.2 s before the next range', JSON.stringify(t.bufferShape(tr([[0, 11.8], [12, 40]]), 11.8)), '{"ranges":2,"gapAhead":0.2}');
+eq('shape: nothing at the playhead', JSON.stringify(t.bufferShape(tr([[50, 60]]), 12)), '{"ranges":1,"gapAhead":null}');
+eq('shape: empty', JSON.stringify(t.bufferShape(tr([]), 0)), '{"ranges":0,"gapAhead":null}');
+eq('shape: agrees with bufferAhead on the gap case', t.bufferAhead(tr([[0, 11.8], [12, 40]]), 11.8) > 2, true);
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all telemetry logic tests passed');
