@@ -2165,6 +2165,9 @@
   }
   var toastT = null;
   function toast(msg) {
+    // the overlay's pop-up stack when it's there (read now: it may load after this), so the
+    // party's notices and this one stack instead of covering each other; else a box of our own
+    if (window.__wpNotice) { window.__wpNotice.show(msg, 'lc'); return; }
     ensureStyles();
     var t = document.querySelector('.wp-lc-toast') || document.body.appendChild(el('div', 'wp-lc-toast'));
     t.textContent = msg; t.style.opacity = '1';

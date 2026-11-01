@@ -245,8 +245,8 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     await D.waitForFunction(() => { const b = document.querySelector('[data-wp="callbtn"]'); return b && !b.hidden; }, null, { timeout: 15000 });
     await D.click('[data-wp="callbtn"]'); await D.click('[data-wp="callbtnvoice"]');
     await sleep(1500);
-    const said = await D.evaluate(() => [].map.call(document.querySelectorAll('.wp-panel *'), e => e.textContent).filter(t => /secure page/.test(t)).length > 0);
-    ck('insecure page: Join explains the https:// requirement in chat', said);
+    const said = await D.evaluate(() => [].map.call(document.querySelectorAll('.wp-notice'), e => e.textContent).filter(t => /secure page/.test(t)).length > 0);
+    ck('insecure page: Join explains the https:// requirement (a notice)', said);
     ck('insecure page: the failed join is reported', (await calls()).events.some(e => e.user === 'Dan' && e.ev === 'join-fail' && /InsecureContext/.test(e.err || '')),
        (await calls()).events.filter(e => e.user === 'Dan'));
     await ctx.close();
@@ -297,7 +297,7 @@ const portTaken = port => new Promise(res => { const c = require('net').connect(
     let others = [];
     for (let i = 0; i < 20; i++) { await sleep(300); others = await purePages(); if (others.every(Boolean)) break; }
     ck('pure: everyone in the call switches with Alice', others.every(Boolean), others);
-    const told = await B.evaluate(() => [].map.call(document.querySelectorAll('.wp-sys'), e => e.textContent).join(' | '));
+    const told = await B.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(n => n.text).join(' | '));   // (pop-ups since 10-31)
     ck('pure: the others are told who switched', /Alice switched the call to pure call/.test(told), told.slice(-160));
     let s1 = null, inH = 0;
     for (let i = 0; i < 90; i++) { await sleep(1000); s1 = await toA(); inH = await inFromB(); if (s1.tier === 4 && s1.capH === 1080 && inH >= 1000) break; }

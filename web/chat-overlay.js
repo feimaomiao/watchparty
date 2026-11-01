@@ -959,7 +959,7 @@
   // watchparty's own party room page (spec 2026-10-30 §7), where room.js set it before loading this
   // file, with who's signed in (user, token: its own Quick Connect sign-in) and a pause() that goes
   // through the room's timeline. There: no SyncPlay, no host theme, no jellyfin-web slider, no __jfPM;
-  // the room page narrates playback itself (window.__wpChat.systemLine), so no <video> is hooked here.
+  // the room page narrates playback itself (window.__wpNotice), so no <video> is hooked here.
   // kind 'jellyfin': jellyfin-web, set here before any sibling module loads.
   //   group()      the party (SyncPlay group / room:<id>) this page is in, or null
   //   apiClient()  the Jellyfin client it signs in with (jellyfin-web's ApiClient; the room's own few calls)
@@ -1099,7 +1099,7 @@
     clearTimeout(r.timer);
     state.rj = null;
     if (outcome) rjReport(r, outcome);
-    if (line && state.panel) addSystemLine(state.panel, line);
+    if (line) notice(line);
   }
   function rjStep() {
     var r = state.rj, a = api();
@@ -1169,7 +1169,7 @@
         if (!sameGroup(gid, r.group)) { rjEnd('other'); return; }      // they picked another group
         r.step = 'joined';
         rjLater(RJ_QUEUE_MS);
-        if (state.panel) addSystemLine(state.panel, 'Rejoined the SyncPlay group after ' +
+        notice('Rejoined the SyncPlay group after ' +
           (r.why === 'reload' ? 'the page reloaded.' : 'the connection dropped.'));
       } else if (d.Type === 'GroupLeft') {
         rjEnd('left');
@@ -1339,9 +1339,9 @@
   // sent over the WebSocket. Hooked once per <video> element (it can outlive group membership).
   //
   // Everything here exists to keep a burst of raw <video> events from becoming a wall of
-  // system lines. Three defences, in order of how much they matter:
-  //   1. same-kind lines inside COALESCE_MS overwrite the previous row instead of stacking
-  //      (scrubbing the timeline shows ONE "— jumped to … —" that keeps updating);
+  // notices. Three defences, in order of how much they matter:
+  //   1. same-kind lines inside COALESCE_MS overwrite the notice still showing instead of stacking
+  //      (scrubbing the timeline shows ONE "jumped to …" that keeps updating);
   //   2. a pause is held for PAUSE_HOLD_MS and cancelled outright if playback resumes inside
   //      it — SyncPlay corrections and buffering pause→seek→play, and none of that is an
   //      event a viewer wants narrated;
@@ -1352,25 +1352,16 @@
     if (!v || v.dataset.wpHooked) return;
     v.dataset.wpHooked = '1';
     var pb = { hookedAt: Date.now(), lastAnnounceKind: null, lastAnnounceAt: null,
-               row: null, pauseTimer: null, seekTimer: null, toggleAt: 0, loading: false };
+               key: null, pauseTimer: null, seekTimer: null, toggleAt: 0, loading: false };
     function announce(kind, pos) {
-      if (!state.groupId || !state.panel) return;
+      if (!state.groupId) return;
       var now = Date.now();
       var line = playbackEventLine(kind, pos, now, pb);
       if (!line) return;
-      var box = state.panel.querySelector('[data-wp="msgs"]');
       var plan = planPlaybackLine(kind, now,
         { kind: pb.lastAnnounceKind, at: pb.lastAnnounceAt }, COALESCE_MS);
-      // Fold into the previous row only while it is still the last thing in the log: a chat
-      // message may have landed in between, and overwriting someone's message would be a bug.
-      if (plan.op === 'replace' && box && pb.row && pb.row === box.lastElementChild) {
-        var atBottom = nearBottom(box);
-        var t = pb.row.querySelector('.wp-sys-t');
-        if (t) t.textContent = sysDisplayText(line); // textContent — XSS-safe
-        if (atBottom) box.scrollTop = box.scrollHeight;
-      } else {
-        pb.row = addSystemLine(state.panel, line);
-      }
+      // a replace folds into the notice still showing (once it has gone, a new one pops up)
+      pb.key = notice(line, plan.op === 'replace' ? pb.key : null);
       pb.lastAnnounceKind = kind;
       pb.lastAnnounceAt = now;
     }
@@ -1460,6 +1451,54 @@
   function sysDisplayText(text) {
     return String(text == null ? '' : text).replace(/^—\s*/, '').replace(/\s*—$/, '');
   }
+  // What happened in the party (who paused, renamed the room, synced subtitles, joined the call...):
+  // a black pop-up at the bottom, like the copies' "Downloading ahead", not a line in the chat
+  // (user 10-31). The chat keeps what answers the viewer (/help, nick, not connected, auth, reload).
+  // A key folds a notice into the one still showing with that key (playback's coalescing; the
+  // copies' single toast). window.__wpNotice is the stack, for local-copy.js too.
+  var NOTICE_MS = 5000, NOTICE_MAX = 4, noticeSeq = 0;
+  var notices = [];                    // the ones showing: {key, el, timer}
+  function noticeBox() {
+    var box = document.querySelector('.wp-notices');
+    if (!box) { box = document.createElement('div'); box.className = 'wp-notices'; document.body.appendChild(box); }
+    return box;
+  }
+  function notice(text, key) {
+    text = sysDisplayText(text);
+    if (!text) return null;
+    var n = key != null ? notices.filter(function (x) { return x.key === key; })[0] : null;
+    noticeLog(!!n, key != null ? key : 'n' + (noticeSeq + 1), text);
+    if (!n) {
+      n = { key: key != null ? key : 'n' + (++noticeSeq), el: document.createElement('div'), timer: null };
+      n.el.className = 'wp-notice';
+      noticeBox().appendChild(n.el);
+      notices.push(n);
+      while (notices.length > NOTICE_MAX) dropNotice(notices[0]);
+    }
+    n.el.textContent = text;           // textContent — XSS-safe
+    clearTimeout(n.timer);
+    n.timer = setTimeout(function () {
+      n.el.classList.add('wp-notice-out');
+      n.timer = setTimeout(function () { dropNotice(n); }, 400);
+    }, NOTICE_MS);
+    return n.key;
+  }
+  // the harnesses' record (they run on compressed time: a pop-up may be gone before they look):
+  // __WATCHPARTY_TEST__.notices = [{key, text}], a fold updating its notice's entry
+  function noticeLog(fold, key, text) {
+    var T = window.__WATCHPARTY_TEST__;
+    if (!T) return;
+    var log = T.notices = T.notices || [];
+    for (var i = log.length - 1; fold && i >= 0; i--) if (log[i].key === key) { log[i].text = text; return; }
+    log.push({ key: key, text: text });
+    if (log.length > 200) log.shift();          // (the hook object exists in production too)
+  }
+  function dropNotice(n) {
+    clearTimeout(n.timer);
+    notices = notices.filter(function (x) { return x !== n; });
+    if (n.el.parentNode) n.el.parentNode.removeChild(n.el);
+  }
+  window.__wpNotice = { show: notice };
   function addSystemLine(p, text) {
     var box = p && p.querySelector('[data-wp="msgs"]');
     if (!box) return null;
@@ -3146,11 +3185,11 @@
     if (!item || v === null) return;
     state.subOffsets[item] = v;                     // (our own comes back too: the server's order wins)
     subApply();
-    if (!m.user || m.user === state.user || !state.panel) return;
+    if (!m.user || m.user === state.user) return;
     var who = m.nick || m.user;
     clearTimeout(sub.noteT[m.user]);                // one line once they stop dragging, not one per step
     sub.noteT[m.user] = setTimeout(function () {
-      if (state.subOffsets[item] === v) addSystemLine(state.panel, '💬 ' + who + ' set the subtitle offset to ' + subOffsetText(v));
+      if (state.subOffsets[item] === v) notice('💬 ' + who + ' set the subtitle offset to ' + subOffsetText(v));
     }, SUB_NOTE_MS);
   }
 
@@ -3308,14 +3347,9 @@
       // covers the empty -> full transition after a cold start or a 7TV outage: as long as
       // state.emoteMap was empty, that's indistinguishable from a genuine first load, so it
       // stays silent too (the || {} guards state.emoteMap before its first assignment below).
-      if (state.emoteMapLoaded && state.panel && Object.keys(state.emoteMap || {}).length) {
+      if (state.emoteMapLoaded && Object.keys(state.emoteMap || {}).length) {
         var lines = emoteChangeLines(state.emoteMap, next, 6);
-        if (lines.length) {
-          lines.forEach(function (t) { addSystemLine(state.panel, t); });
-          // addSystemLine deliberately doesn't touch the badge (only addMessage does), so
-          // opt in here — once per change event, not once per line.
-          if (!state.open) { state.unread++; renderBadge(); }
-        }
+        if (lines.length) notice(lines.map(sysDisplayText).join(' · '));     // one pop-up per change
       }
       state.emoteMap = next;
       state.emoteMapLoaded = true;
@@ -3470,7 +3504,7 @@
   // what the parts use of the core
   O.FLOAT_MARGIN = FLOAT_MARGIN; O.NATIVE_CUE_LIFT = NATIVE_CUE_LIFT; O.NO_DRAG = NO_DRAG;
     O.SEARCH_DEBOUNCE_MS = SEARCH_DEBOUNCE_MS; O.STICKER_BASE = STICKER_BASE; O.STICKER_BUDGET = STICKER_BUDGET;
-    O.STICKER_S_STEP = STICKER_S_STEP; O.addSystemLine = addSystemLine; O.allGrid = allGrid; O.api = api;
+    O.STICKER_S_STEP = STICKER_S_STEP; O.addSystemLine = addSystemLine; O.notice = notice; O.allGrid = allGrid; O.api = api;
     O.appendTokens = appendTokens; O.applyChatAlpha = applyChatAlpha; O.applyLayout = applyLayout;
     O.callButtonView = callButtonView; O.camPicks = camPicks; O.clearDivider = clearDivider;
     O.clearNewbar = clearNewbar; O.colorForUser = colorForUser; O.contain = contain;
@@ -3523,8 +3557,6 @@
   }
   // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
   function startRest() {
-    // the room page posts its playback lines (who paused, what's on) into the chat
-    if (room()) window.__wpChat = { systemLine: function (text) { if (state.panel) addSystemLine(state.panel, text); } };
     try { state.nick = localStorage.getItem('wp_nick') || ''; } catch (e) { state.nick = ''; }
     try { state.color = localStorage.getItem('wp_color') || ''; } catch (e) { state.color = ''; }
     state.recentEmotes = loadRecent();

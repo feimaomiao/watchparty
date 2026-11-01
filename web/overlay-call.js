@@ -5,12 +5,12 @@
 (function () {
   'use strict';
   var O = window.__wpOverlayApp;
-  var FLOAT_MARGIN = O.FLOAT_MARGIN, NO_DRAG = O.NO_DRAG, addSystemLine = O.addSystemLine, api = O.api,
+  var FLOAT_MARGIN = O.FLOAT_MARGIN, NO_DRAG = O.NO_DRAG, api = O.api,
     applyChatAlpha = O.applyChatAlpha, applyLayout = O.applyLayout, callButtonView = O.callButtonView,
     camPicks = O.camPicks, clearDivider = O.clearDivider, clearNewbar = O.clearNewbar, contain = O.contain,
     currentLayout = O.currentLayout, dict = O.dict, dragBox = O.dragBox, floatPlace = O.floatPlace,
     floatView = O.floatView, floatWidth = O.floatWidth, gridLayout = O.gridLayout, layoutPrefs = O.layoutPrefs,
-    moviePlaying = O.moviePlaying, movieVideo = O.movieVideo, own = O.own, photoFileName = O.photoFileName,
+    moviePlaying = O.moviePlaying, movieVideo = O.movieVideo, notice = O.notice, own = O.own, photoFileName = O.photoFileName,
     placeDock = O.placeDock, placeSettings = O.placeSettings, prefGet = O.prefGet, prefSet = O.prefSet,
     renderBadge = O.renderBadge, renderDockLook = O.renderDockLook, renderSettings = O.renderSettings,
     room = O.room, rotateCams = O.rotateCams, savePos = O.savePos, savedPos = O.savedPos,
@@ -408,7 +408,7 @@
     return { up: { v: callEl(p, 'cap-up-v').value, a: Number(callEl(p, 'cap-up-a').value) },
              down: { v: callEl(p, 'cap-down-v').value, a: Number(callEl(p, 'cap-down-a').value) } };
   }
-  function callNotify(text) { if (state.panel) addSystemLine(state.panel, text); }
+  function callNotify(text) { notice(text); }       // a pop-up (chat-overlay.js notice), not a chat line
 
   function wireDock() {
     var p = state.panel, C = function () { return window.__wpCall; };
@@ -655,8 +655,8 @@
     if (!rp) return;
     var was = state.call.pureSeen;
     state.call.pureSeen = rp.on;
-    if (was === undefined || was === rp.on || !rp.live || !rp.by || !state.panel) return;
-    addSystemLine(state.panel, rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
+    if (was === undefined || was === rp.on || !rp.live || !rp.by) return;
+    notice(rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
                                      : '📺 ' + rp.by + ' ended pure call');
   }
   function pauseForPure() {

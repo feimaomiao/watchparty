@@ -10,7 +10,8 @@
 
   // -- what the room says --
   var noteKey = null;              // the last chat line's key
-  function chatLine(text) { try { if (text && window.__wpChat) window.__wpChat.systemLine(text); } catch (e) {} }
+  // (a pop-up, chat-overlay.js's notice: what happened in the room isn't a chat line)
+  function notice(text) { try { if (text && window.__wpNotice) window.__wpNotice.show(text); } catch (e) {} }
   function narrate(tl, quiet) {
     var title = R.P && tl && R.P.item === tl.item && R.P.info ? itemTitle(R.P.info) : '';
     var n = timelineNote(tl, R.me, title);
@@ -19,7 +20,7 @@
     R.noteWaiting = null;
     if (quiet) return;                                  // what the room was doing when we came in
     if (n.needsTitle && !n.text) { R.noteWaiting = tl; return; }
-    chatLine(n.text);
+    notice(n.text);
   }
   function onTimeline(tl, quiet) {
     R.TL = tl;
@@ -172,7 +173,7 @@
     }).catch(function (e) { msg('Couldn\'t open that item (' + (e.message || e) + ').'); });
   }
 
-  R.apply = apply; R.chatLine = chatLine; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd;
+  R.apply = apply; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd; R.notice = notice;
     R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
     R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
   R.ready('sync');

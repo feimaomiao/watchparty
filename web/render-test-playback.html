@@ -5,7 +5,7 @@
 <script>
   // Regression harness for the playback system-line clutter. Drives the REAL <video> event
   // sequences that produced it — a SyncPlay/buffering pause→play churn, and a slow scrub over
-  // the timeline that settles several times — and asserts how many .wp-sys rows survive.
+  // the timeline that settles several times — and asserts how many notices (pop-ups) it makes.
   // Timers are real; the runner compresses them with Chrome's --virtual-time-budget.
   var vid = document.createElement('video');
   var _t = 0;
@@ -14,10 +14,12 @@
   });
   document.body.appendChild(vid);
   function fire(name) { vid.dispatchEvent(new Event(name)); }
-  function sysRows() { return document.querySelectorAll('.wp-panel .wp-sys'); }
+  // the playback notices (pop-ups since 10-31, gone after 5 s: the overlay's record of them,
+  // a coalesced one being one entry that ends on its last text)
+  function sysRows() { var T = window.__WATCHPARTY_TEST__; return (T && T.notices) || []; }
   function sysText(i) {
     var r = sysRows()[i];
-    return r ? r.textContent : '';
+    return r ? r.text : '';
   }
 
   window.ApiClient = {
@@ -66,7 +68,7 @@
     res.pauseRows = sysRows().length;                                   // want 2
     res.pauseText = sysText(1);
   });
-  function allText() { return [].map.call(sysRows(), function (r) { return r.textContent; }).join(' | '); }
+  function allText() { return sysRows().map(function (r) { return r.text; }).join(' | '); }
 
   // (4) SyncPlay's pause: pause, then a seek that lines everyone up on the same frame. One line,
   //     the pause -- not also "jumped to" (review 2026-10-10).

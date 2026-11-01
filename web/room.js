@@ -546,7 +546,7 @@
       else if (m.type === 'room-meta') {
         R.roomMeta = m.meta || {}; R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
-        R.chatLine(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
+        R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
@@ -555,7 +555,7 @@
       else if (m.type === 'suboffset') { R.suboffsets[m.item] = m.s; R.applyOffset(); }
       else if (m.type === 'subfile') {        // the room plays a subtitle from its synced copy, or Jellyfin's again
         if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt }; else delete R.subfiles[m.item];
-        R.chatLine('💬 ' + (m.user === R.me ? 'You' : (m.nick || m.user)) + (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'));
+        R.notice('💬 ' + (m.user === R.me ? 'You' : (m.nick || m.user)) + (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'));
         if (R.P && R.P.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
       }
       else if (m.type === 'error' && m.reason === 'room-deleted') {       // deleted moments ago: refused (review R5)

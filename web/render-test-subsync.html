@@ -64,7 +64,8 @@
   function fine() { return document.querySelector('.wp-subfine-r'); }
   function last(a) { return a[a.length - 1]; }
   function sysLines() {
-    return Array.prototype.map.call(document.querySelectorAll('.wp-sys-t'), function (e) { return e.textContent; })
+    var T = window.__WATCHPARTY_TEST__;           // (the notices: pop-ups since 10-31, the overlay's record)
+    return ((T && T.notices) || []).map(function (n) { return n.text; })
       .filter(function (t) { return /subtitle offset/.test(t); });
   }
   function ev(el, type, init) {

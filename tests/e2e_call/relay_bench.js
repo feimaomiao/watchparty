@@ -88,7 +88,7 @@ async function run(mode, local, remote) {
     for (const [n, p] of [['laptop', A], ['server', B]]) console.log(n, JSON.stringify(await p.evaluate(async () => {
       const pr = Object.values(__wpCall._debug.peers())[0];
       if (!pr) { const sn = __wpCall.snapshot(); return { noPeer: true, inCall: sn.inCall, members: sn.members.map(m => m.user), secure: window.isSecureContext,
-        md: !!navigator.mediaDevices, sys: [...document.querySelectorAll('.wp-sys')].map(e => e.textContent).slice(-3), ws: !!window.__WATCHPARTY_BASE && window.__WATCHPARTY_BASE }; }
+        md: !!navigator.mediaDevices, sys: ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(n => n.text).slice(-3), ws: !!window.__WATCHPARTY_BASE && window.__WATCHPARTY_BASE }; }
       const c = []; (await pr.pc.getStats()).forEach(s => { if (/candidate$/.test(s.type)) c.push(s.type[0] + ':' + s.candidateType + ':' + s.address + ':' + s.protocol);
         if (s.type === 'candidate-pair') c.push('pair:' + s.state); });
       return { ice: pr.pc.iceConnectionState, conn: pr.pc.connectionState, gather: pr.pc.iceGatheringState, c };

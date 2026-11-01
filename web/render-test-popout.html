@@ -83,7 +83,8 @@
     var a = rs[i], b = rs[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false; } return true; }
   function T() { return window.__WATCHPARTY_TEST__; }
   function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
-  function sysText() { return $$('.wp-sys', T().state.panel).map(function (e) { return e.textContent; }).join(' | '); }
+  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
+  function sysText() { return (T().notices || []).map(function (n) { return n.text; }).join(' | '); }
   var NAMES = ['Bob', 'Cara', 'Dan'], STREAMS = {};
   function call() {
     var peers = {};

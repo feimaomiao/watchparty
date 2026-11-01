@@ -179,6 +179,19 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .wp-sys-reload:hover { background: rgba(255, 255, 255, .1); }
 
+/* ---- notices: what happened in the party, popped up (chat-overlay.js notice; the copies' toasts too) ---- */
+.wp-notices {
+  position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483001;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none; max-width: min(560px, calc(100vw - 32px));
+}
+.wp-notice {
+  background: rgba(20, 21, 24, .92); color: #fff; padding: 8px 14px; border-radius: 18px;
+  font: 13px system-ui, sans-serif; text-align: center; transition: opacity .4s;
+  animation: wp-in .16s ease-out backwards;     /* (not both: a held end would block the fade-out) */
+}
+.wp-notice-out { opacity: 0; }
+
 /* Unread divider: where you left off while the panel was closed. */
 .wp-divider {
   display: flex; align-items: center; gap: 8px; margin: 6px 0 2px;

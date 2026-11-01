@@ -105,7 +105,8 @@
            local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers,
            photos: photos || { mine: false, allOn: false, off: ['Bob', 'Cara', 'Dan'] } });
   }
-  function sysText() { return $$('.wp-sys', T().state.panel).map(function (e) { return e.textContent; }).join(' | '); }
+  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
+  function sysText() { return (T().notices || []).map(function (n) { return n.text; }).join(' | '); }
   function T() { return window.__WATCHPARTY_TEST__; }
   function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
 

@@ -56,7 +56,7 @@
       R.P.duration = (it.RunTimeTicks || 0) / 1e7;
       $('wp-title').textContent = itemTitle(it);
       if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
-      if (R.noteWaiting && R.noteWaiting.item === id) { R.chatLine(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text); R.noteWaiting = null; }
+      if (R.noteWaiting && R.noteWaiting.item === id) { R.notice(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text); R.noteWaiting = null; }
       document.title = it.Name + ' · ' + R.appName;
       var v = document.createElement('video');
       var body = { UserId: R.A.user, DeviceProfile: roomProfile(probeCan(v), R.P.h264, r[1]), MaxStreamingBitrate: r[1],

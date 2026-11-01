@@ -104,7 +104,7 @@ in order (first set wins on a name conflict), and serves the result at `/emotes.
 background poll refreshes every 20 minutes (`WATCHPARTY_EMOTE_POLL_SEC`), and when the
 resolved map actually changes the server bumps `emoteRev` and pushes a small
 `{"type":"emotes","rev":N}` frame to every connected client, which re-fetches the map.
-**New emotes therefore appear without a page reload**, and viewers see a system line naming
+**New emotes therefore appear without a page reload**, and viewers see a notice naming
 what was added or removed (up to 6 names per side, then `(+N more)`). That notice stays
 silent until the client already has a non-empty map, so it never fires on a client's own
 first load, nor when the map goes from empty to populated after a cold start or a 7TV
@@ -140,12 +140,17 @@ Each message is stamped with your local time at the moment it was sent; hover th
   see the season/episode (e.g. `S01E05 · The Reveal`).
 - **Typing indicator** — a line above the input shows when others are composing a message.
 - **`/help`** — lists the available chat commands.
-- **Playback event lines** — local system lines ("paused at 12:35", "resumed at …",
-  "jumped to …") appear in your chat when the video pauses, resumes, or seeks. These are
+- **Notices** — what happens in the party pops up as a black notice at the bottom of the
+  screen for 5 s (like the party copies' "Downloading ahead"), not as a chat line: who paused,
+  resumed or jumped, renamed the room or synced the subtitles, call and pure-call events,
+  photos, a SyncPlay rejoin, emote changes. Up to 4 stack. Replies to you (`/help`, nickname,
+  color, "not connected", sign-in trouble, the reload offer after an update) stay in the chat.
+- **Playback notices** ("paused at 12:35", "resumed at …", "jumped to …") appear when the
+  video pauses, resumes, or seeks. These are
   generated client-side from your own `<video>` element and are never sent to other viewers.
-  They are deliberately hard to spam: repeated events of the same kind fold into the line
+  They are deliberately hard to spam: repeated events of the same kind fold into the notice
   already on screen (scrubbing the timeline shows **one** "jumped to …" that keeps updating
-  rather than a line per settle), and a pause that is undone within ~1.2s is treated as
+  rather than one per settle), and a pause that is undone within ~1.2s is treated as
   churn and never announced at all — SyncPlay corrections and buffering pause and resume
   constantly, and none of that is worth narrating.
 - **Mentions** — a message containing your Jellyfin username or your `/nickname` highlights
@@ -201,7 +206,7 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
   the most you receive unless you're in pure call.
 - **Pure call** (the dock's ⛶, or ⚙ → Video during a call): the call takes the main screen,
   where the movie plays, and can go up to **1080p**. It's the whole call's mode: when anyone
-  switches it, **everyone in the call switches**, and the room gets a chat line saying who did.
+  switches it, **everyone in the call switches**, and everyone gets a notice saying who did.
   It stays on until someone turns it off, or the call empties. Switching it on while something
   plays pauses the group's playback (SyncPlay); switching it off never resumes it. Cameras follow your Speaker / Everyone view, you're an inset in the corner,
   and voice-only people show as name cards. The 1080p tier is 3.5 Mbps, the least that held

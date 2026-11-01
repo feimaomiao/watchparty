@@ -336,10 +336,10 @@
     } catch (e) { fails.push('exception: ' + e.message + ' @ ' + String(e.stack).split('\n')[1]); return done(); }
     setTimeout(function () {
       try {
-        var T = window.__WATCHPARTY_TEST__, p = T.state.panel, n = calls.join.length;
+        var T = window.__WATCHPARTY_TEST__, n = calls.join.length;
         ck('16 busy camera -> retried with voice only', n >= 2 && calls.join[n - 2].cam === true && calls.join[n - 1].cam === false,
            JSON.stringify(calls.join.slice(-2)));
-        ck('16 ...and says so in the chat', /Camera unavailable — joined with voice only/.test(p.textContent));
+        ck('16 ...and says so (a notice)', /Camera unavailable — joined with voice only/.test((T.notices || []).map(function (x) { return x.text; }).join(' | ')));
         // leaving the SyncPlay group removes the chat button, the dock and settings
         // ...after a grace (one empty or failed SyncPlay/List poll is not proof: 2026-10-05)
         window.ApiClient.getJSON = function () { return Promise.resolve([]); };
