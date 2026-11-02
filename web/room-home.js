@@ -149,6 +149,7 @@
     var n = R.roomMeta && R.roomMeta.name ? R.roomMeta.name : '';
     $('wp-roomname').textContent = n;
     if (n) document.title = n + ' · ' + R.appName;
+    R.renderInfo();                  // (an empty room's lobby says its name)
   }
   function closeEdit() { $('wp-edit').hidden = true; $('wp-editor').innerHTML = ''; }
   function openEdit() {

@@ -62,6 +62,35 @@
       }, 0);
     }
   }
+  // The party room's own place for the call (__wpHost.callSlot(): its info view's right half, while
+  // that's up), used when nothing else stages the call: the video tab and pure call come first.
+  function slotEl() {
+    if (popWin() || currentLayout().pure || !(state.callSnap && state.callSnap.inCall)) return null;
+    var h = room(), el = null;
+    try { el = h && h.callSlot ? h.callSlot() : null; } catch (e) {}
+    return el && el.isConnected ? el : null;
+  }
+  // Its stage: kept once made (a picture-in-picture tile in it must never be detached), laid out
+  // again when the slot changes size.
+  function ensureSlotStage(slot) {
+    var s = state.call.slotStage;
+    if (!s) {
+      s = state.call.slotStage = document.createElement('div');
+      s.className = 'wp-float wp-stage wp-slotstage';
+      s.setAttribute('data-wp', 'slotstage');
+      s.innerHTML = '<div class="wp-stage-people" data-wp="stagepeople"></div>';
+      contain(s);
+      if (window.ResizeObserver) new window.ResizeObserver(function () {
+        if (state.call.slotRelayout) return;
+        state.call.slotRelayout = setTimeout(function () {
+          state.call.slotRelayout = null;
+          if (slotEl()) { relayout(); reportDisplaySize(); }
+        }, 0);
+      }).observe(s);
+    }
+    if (s.parentNode !== slot) slot.appendChild(s);
+    return s;
+  }
   // A tile leaving the stage drops the geometry the stage gave it.
   function unstage(t) {
     if (!t.el.classList.contains('wp-tile--staged')) return;
@@ -1142,12 +1171,12 @@
     if (state.call.callTiles[SELF]) state.call.callTiles[SELF].el.classList.remove('wp-tile--large');
     // homes: Speaker view = one grid (the column, or one window when Floating); Everyone = a
     // window each (Floating) or a section each in the column (Sidebar)
-    var n = 0, spk = speaker && order.length > 0, staged = eff.pure || !!popW;
+    var slot = slotEl(), n = 0, spk = speaker && order.length > 0, staged = eff.pure || !!popW || !!slot;
     if (!(spk && floatMode) || staged) dropBox(SPK);
     if (staged) {
-      // the stage (this page's, or the video tab's): every camera in it (rects from stageRects),
-      // you as a corner inset
-      var stg = popW ? state.call.popStage : ensureStage(), vis = [];
+      // the stage (this page's, the video tab's, or the room's slot): every camera in it (rects from
+      // stageRects), you as a corner inset
+      var stg = popW ? state.call.popStage : slot ? ensureSlotStage(slot) : ensureStage(), vis = [];
       for (i = 0; i < order.length; i++) {
         var pk = order[i], pt = state.call.callTiles[pk];
         dropBox(pk);
@@ -1171,6 +1200,7 @@
       for (var uk in state.call.callTiles) if (state.call.callTiles.hasOwnProperty(uk)) unstage(state.call.callTiles[uk]);
       renderStagePeople(state.call.stage, snap, false);
     }
+    if (state.call.slotStage && stg !== state.call.slotStage) renderStagePeople(state.call.slotStage, snap, false);
     if (spk) {
       var home = grid, sb = null;
       if (floatMode) {
@@ -1372,7 +1402,7 @@
   O.CALL_FRAMES = CALL_FRAMES; O.callBridge = callBridge; O.callLeave = callLeave;
     O.callReattach = callReattach; O.chatButtonClick = chatButtonClick; O.checkTiles = checkTiles;
     O.dropAllTiles = dropAllTiles; O.ensureCamCol = ensureCamCol; O.ensureStage = ensureStage;
-    O.placeStage = placeStage; O.refreshDevices = refreshDevices; O.relayout = relayout;
+    O.placeStage = placeStage; O.slotEl = slotEl; O.refreshDevices = refreshDevices; O.relayout = relayout;
     O.renderCallQuality = renderCallQuality; O.renderDevices = renderDevices; O.renderDock = renderDock;
     O.renderPeople = renderPeople; O.reportDisplaySize = reportDisplaySize; O.setPureCall = setPureCall;
     O.startMicMeter = startMicMeter; O.stopMicMeter = stopMicMeter; O.stopMicTest = stopMicTest;

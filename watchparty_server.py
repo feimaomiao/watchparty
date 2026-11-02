@@ -106,7 +106,7 @@ _WEB_ASSETS = ("chat-overlay.js", "overlay-call.js", "overlay-stickers.js", "cha
                # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
                "livekit-client.umd.js", "livekit-NOTICE.txt",
                # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
-               "room.html", "room.js", "room-sync.js", "room-shows.js", "room-home.js", "room-player.js", "room.css",
+               "room.html", "room.js", "room-sync.js", "room-shows.js", "room-home.js", "room-player.js", "room-info.js", "room.css",
                # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
                "hls.min.js", "hls-NOTICE.txt",
                "subtitles-octopus.js", "subtitles-octopus-worker.js", "subtitles-octopus-worker.wasm",

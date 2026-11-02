@@ -13,7 +13,7 @@
   function onShows(list) {
     R.SHOWS = list || [];
     var sig = JSON.stringify(R.SHOWS);
-    if (sig !== showsSig) { showsSig = sig; refreshShows(); }
+    if (sig !== showsSig) { showsSig = sig; refreshShows(); R.renderInfo(); }
   }
   function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
   // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded (the panel's select is

@@ -184,5 +184,39 @@ eq('card: people and what\'s on', r.cardLine({ people: ['alice', 'bob'], item: '
 eq('card: paused', r.cardLine({ people: ['alice'], item: 'm1', phase: 'paused', active: 0 }, items, 100), 'alice here · on Airplane!');
 eq('card: empty', r.cardLine({ people: [], item: null, active: 1000 }, items, 1000 + 7200), 'Empty · used 2 h ago');
 
+// ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
+const sampleEp = { Id: 'e1', Type: 'Episode', Name: 'Chapter Three', ParentIndexNumber: 2, IndexNumber: 3, ProductionYear: 2017,
+  OfficialRating: 'TV-MA', CommunityRating: 8.424, RunTimeTicks: 14520830000, Genres: ['Animation', 'Action', 'Adventure', 'Drama'],
+  ImageTags: { Primary: 'p1' }, BackdropImageTags: [], ParentLogoItemId: 's1', ParentLogoImageTag: 'lg',
+  ParentBackdropItemId: 's1', ParentBackdropImageTags: ['bd'], ParentThumbItemId: 's1', ParentThumbImageTag: 'th' };
+eq('art: an episode takes its series\' logo and backdrop', r.infoArt(sampleEp), {
+  backdrop: { id: 's1', type: 'Backdrop', tag: 'bd', index: 0 }, logo: { id: 's1', type: 'Logo', tag: 'lg', index: null },
+  thumb: { id: 's1', type: 'Thumb', tag: 'th', index: null } });
+eq('art: no backdrop anywhere: an episode\'s still', r.infoArt({ Id: 'e2', Type: 'Episode', ImageTags: { Primary: 'p' } }).backdrop,
+  { id: 'e2', type: 'Primary', tag: 'p', index: null });
+eq('art: a movie\'s poster is never its backdrop', r.infoArt({ Id: 'm', Type: 'Movie', ImageTags: { Primary: 'p' } }), { backdrop: null, logo: null, thumb: null });
+eq('art: no thumb: the backdrop stands in', r.infoArt({ Id: 's', Type: 'Series', ImageTags: { Logo: 'l' }, BackdropImageTags: ['b'] }).thumb,
+  { id: 's', type: 'Backdrop', tag: 'b', index: 0 });
+eq('art: none for nothing', r.infoArt(null), { backdrop: null, logo: null, thumb: null });
+eq('image url', r.imageUrl('https://jf', { id: 's1', type: 'Backdrop', tag: 'bd', index: 0 }, 1920),
+  'https://jf/Items/s1/Images/Backdrop/0?tag=bd&maxWidth=1920&quality=85');
+eq('image url: no index', r.imageUrl('https://jf', { id: 's1', type: 'Logo', tag: 'a b', index: null }, 800), 'https://jf/Items/s1/Images/Logo?tag=a%20b&maxWidth=800&quality=85');
+eq('image url: none', r.imageUrl('https://jf', null, 800), null);
+eq('runtime', [r.runtimeText(14520830000), r.runtimeText(67200000000), r.runtimeText(72000000000), r.runtimeText(0)], ['24 min', '1 h 52 min', '2 h', '']);
+eq('meta: an episode', r.infoMeta(sampleEp).map((x) => x.t), ['2017', 'TV-MA', '★ 8.4', '24 min', 'Animation, Action, Adventure']);
+eq('meta: an ended show\'s run, no runtime', r.infoMeta({ Type: 'Series', ProductionYear: 2013, Status: 'Ended', EndDate: '2022-04-04T07:00:00Z', RunTimeTicks: 1e10 }),
+  [{ k: 'year', t: '2013–2022' }]);
+eq('meta: a show still going', r.infoMeta({ Type: 'Series', ProductionYear: 2022, Status: 'Continuing' }), [{ k: 'year', t: '2022–' }]);
+eq('meta: a one-year show', r.infoMeta({ Type: 'Series', ProductionYear: 2019, Status: 'Ended', EndDate: '2019-12-01' }), [{ k: 'year', t: '2019' }]);
+eq('meta: a premiere date only', r.infoMeta({ Type: 'Movie', PremiereDate: '1980-07-02T00:00:00Z' }), [{ k: 'year', t: '1980' }]);
+eq('episode place', [r.episodePlace(sampleEp), r.episodePlace({ Type: 'Episode', ParentIndexNumber: 0, IndexNumber: 2 }), r.episodePlace({ Type: 'Movie' })],
+  ['Season 2, episode 3', 'Special 2', '']);
+eq('here: alone', r.hereLine(['Alice'], 'Alice'), 'Just you here so far');
+eq('here: two', r.hereLine(['Alice', 'Bob'], 'Alice'), 'You and Bob are here');
+eq('here: three', r.hereLine(['Bob', 'Alice', 'Carol'], 'Alice'), 'You, Bob and Carol are here');
+eq('here: four', r.hereLine(['Alice', 'Bob', 'Carol', 'Dan'], 'Alice'), 'You, Bob, Carol and Dan are here');
+eq('here: a crowd', r.hereLine(['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 'Alice'), 'You, Bob, Carol and 2 others are here');
+eq('here: before the names come', r.hereLine([], 'Alice'), 'Just you here so far');
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

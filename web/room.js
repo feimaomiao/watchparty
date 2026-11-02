@@ -262,6 +262,60 @@
     return it.Type === 'Episode' ? (it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name) : it.Name;
   }
 
+  // -- the room info view's words and pictures (room-info.js), from a Jellyfin item (/Users/{u}/Items/{id}) --
+  // Its pictures as {id, type, tag, index} (only ones Jellyfin has a tag for): an episode's logo and
+  // backdrop are its series' (Parent*); the backdrop falls back to a thumb, and an episode's to its still.
+  function infoArt(it) {
+    var none = { backdrop: null, logo: null, thumb: null };
+    if (!it) return none;
+    var tags = it.ImageTags || {}, bd = it.BackdropImageTags || [], pbd = it.ParentBackdropImageTags || [];
+    var ref = function (id, type, tag, index) { return id && tag ? { id: id, type: type, tag: tag, index: index == null ? null : index } : null; };
+    var backdrop = ref(it.Id, 'Backdrop', bd[0], 0) || ref(it.ParentBackdropItemId, 'Backdrop', pbd[0], 0);
+    var thumb = ref(it.Id, 'Thumb', tags.Thumb) || ref(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag);
+    return { backdrop: backdrop || thumb || (it.Type === 'Episode' ? ref(it.Id, 'Primary', tags.Primary) : null),
+             logo: ref(it.Id, 'Logo', tags.Logo) || ref(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag),
+             thumb: thumb || backdrop };
+  }
+  function imageUrl(base, ref, w) {
+    if (!ref) return null;
+    return base + '/Items/' + ref.id + '/Images/' + ref.type + (ref.index != null ? '/' + ref.index : '') +
+      '?tag=' + encodeURIComponent(ref.tag) + '&maxWidth=' + w + '&quality=85';
+  }
+  function runtimeText(ticks) {
+    var m = Math.round((ticks || 0) / 6e8);
+    if (m <= 0) return '';
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '');
+  }
+  // The facts under the title, as [{k, t}]: year (a show's run), content rating, score, runtime (not
+  // a show's), up to three genres.
+  function infoMeta(it) {
+    if (!it) return [];
+    var out = [], y = it.ProductionYear || (it.PremiereDate ? +String(it.PremiereDate).slice(0, 4) : 0);
+    if (it.Type === 'Series' && y) {
+      var end = it.EndDate ? +String(it.EndDate).slice(0, 4) : 0;
+      out.push({ k: 'year', t: it.Status === 'Ended' ? (end && end !== y ? y + '–' + end : String(y)) : y + '–' });
+    } else if (y) out.push({ k: 'year', t: String(y) });
+    if (it.OfficialRating) out.push({ k: 'rating', t: it.OfficialRating });
+    if (it.CommunityRating) out.push({ k: 'score', t: '★ ' + (Math.round(it.CommunityRating * 10) / 10).toFixed(1) });
+    if (it.Type !== 'Series' && runtimeText(it.RunTimeTicks)) out.push({ k: 'runtime', t: runtimeText(it.RunTimeTicks) });
+    if (it.Genres && it.Genres.length) out.push({ k: 'genres', t: it.Genres.slice(0, 3).join(', ') });
+    return out;
+  }
+  // An episode's place in its show ("Season 2, episode 3"; a special: "Special"), '' for anything else.
+  function episodePlace(it) {
+    if (!it || it.Type !== 'Episode') return '';
+    if (!it.ParentIndexNumber) return 'Special' + (it.IndexNumber ? ' ' + it.IndexNumber : '');
+    return 'Season ' + it.ParentIndexNumber + (it.IndexNumber != null ? ', episode ' + it.IndexNumber : '');
+  }
+  // Who's in the room (the present frame's names), from this viewer's side. mine: this viewer's name there.
+  function hereLine(names, mine) {
+    var others = (names || []).slice(), i = others.indexOf(mine);
+    if (i !== -1) others.splice(i, 1);
+    if (!others.length) return 'Just you here so far';
+    if (others.length > 3) return 'You, ' + others.slice(0, 2).join(', ') + ' and ' + (others.length - 2) + ' others are here';
+    return (others.length === 1 ? 'You and ' : 'You, ' + others.slice(0, -1).join(', ') + ' and ') + others[others.length - 1] + ' are here';
+  }
+
   // The room's shows -> what this browser downloads: each show's next n episodes (lists, in the room's
   // order, each starting at the show's next episode), one round per position, so every show's next
   // episode comes before any show's second.
@@ -329,7 +383,8 @@
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
-                  fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S };
+                  fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
+                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -363,6 +418,9 @@
   R.noteWaiting = null;          // a load's chat line waiting for its title
   var showInfo = {};               // series id -> item
   R.roomMeta = {};                // the room's {name, by, created, access, allowed} (named: kept until deleted)
+  R.joined = false;               // the room has answered (joined) at least once
+  R.present = [];                 // who's in the room (present frames), and this viewer's name among them
+  R.myName = '';
 
   function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
@@ -530,6 +588,7 @@
       if (m.type === 'joined') {
         chans.forEach(openChan);
         R.me = m.you; R.suboffsets = m.suboffsets || {}; R.subfiles = m.subfiles || {};
+        R.present = m.present || []; R.myName = m.nick || m.you;     // (present lists display names)
         copyPref(m.streamOnly === true);
         R.roomMeta = m.meta || {}; R.renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
@@ -537,12 +596,14 @@
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
         R.sentReadyRev = -1;
         R.onShows(m.shows);                // before the timeline: an ended one moves a show on
+        R.joined = true;                   // (the info view waits for the timeline: no lobby flashes up first)
         R.onTimeline(m.timeline, true);
         var want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
       } else if (m.type === 'timeline') R.onTimeline(m);
       else if (m.type === 'shows') R.onShows(m.shows);
       else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
+      else if (m.type === 'present') { R.present = m.users || []; R.renderInfo(); }
       else if (m.type === 'room-meta') {
         R.roomMeta = m.meta || {}; R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
@@ -794,6 +855,9 @@
       // Streaming only, this user's choice for this room (the server keeps it per user per room)
       streamOnly: function () { return R.streamOnly; },
       setStreamOnly: function (on) { copyPref(!!on); send({ type: 'copy-pref', streamOnly: !!on }); },
+      // where the call's cameras go while the room info view is up (its right half), else null; the
+      // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
+      callSlot: function () { return R.infoSlot(); },
       socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {
@@ -846,8 +910,9 @@
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
     R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
+    R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'player'], have = {};
+  var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};
   R.ready = function (part) {
     have[part] = true;
     if (!PARTS.every(function (p) { return have[p]; })) return;

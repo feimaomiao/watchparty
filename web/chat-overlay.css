@@ -880,6 +880,10 @@ html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; backg
 .wp-stage.wp-popstage { display: block; }
 .wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }   /* picture-in-picture belongs to the watch page */
 body.wp-callpop .wp-stage { display: none; }
+/* the party room's info view gives the call its right half (__wpHost.callSlot()): a stage in that box,
+   on the page's own backdrop */
+.wp-stage.wp-slotstage { position: absolute; inset: 0; width: auto; height: auto; z-index: auto; display: block; background: none; }
+.wp-slotstage .wp-stage-initial { width: clamp(72px, 9vw, 128px); height: clamp(72px, 9vw, 128px); font-size: clamp(30px, 3.6vw, 52px); }
 .wp-stage .wp-tile--staged { position: absolute; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .wp-stage .wp-tile--staged.wp-speaking { box-shadow: inset 0 0 0 3px var(--wp-live), 0 10px 30px rgba(0, 0, 0, .45); }
 .wp-stage .wp-tile-name { left: 10px; bottom: 8px; font-size: 13px; padding: 2px 8px; }

@@ -43,7 +43,7 @@
     stopItem();
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
     R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect };
-    msg('Loading…');
+    if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
     var me0 = R.P;
     Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
       if (R.P !== me0) return;
@@ -164,6 +164,7 @@
       R.apply();
     });
     v.addEventListener('seeked', function () { R.seeking = false; R.checkReady(); });
+    v.addEventListener('playing', function () { if (R.P && R.P.v === v) R.infoPlayed(); });
     v.addEventListener('canplay', R.checkReady);
     v.addEventListener('progress', R.checkReady);
     // a stall that lasts: the room waits for us (no cap; spec §10 Q4)

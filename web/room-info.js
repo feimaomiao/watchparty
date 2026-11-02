@@ -1,0 +1,226 @@
+/* Party room: the room info view, what the stage shows before there's a picture (instead of a blank black canvas). Nothing playing: the lobby, one of the room's
+ * shows featured (its Jellyfin backdrop and logo, the next episode, Play for the room) with the others
+ * in a strip to feature instead; no shows: how to start. An item that hasn't started here yet: its
+ * title card, with what the room is doing, until its picture plays (joining a room that's well into
+ * an item shows none). In a call, the cameras take the right half: __wpHost.callSlot() is #wp-infocall
+ * while the view is up, and 'wp-callslot' on window says it changed (overlay-call.js stages them there).
+ * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
+ * window.__wpRoomApp (R) it shares. ES5 only. */
+(function () {
+  'use strict';
+  var R = window.__wpRoomApp;
+  var $ = R.$, episodePlace = R.episodePlace, epLabel = R.epLabel, hereLine = R.hereLine, imageUrl = R.imageUrl,
+    infoArt = R.infoArt, infoMeta = R.infoMeta, jf = R.jf, sNow = R.sNow, statusLine = R.statusLine, targetPos = R.targetPos;
+
+  var CARD_LATE_S = 3;      // further into the item than this when it came on here: no title card
+  var OUT_MS = 600;         // the card's fade as the picture comes up (room.css)
+  var SLOT_WAIT_MS = 2000;  // a title card gives the call its half only once it has been up this long: the
+                            // start gate before the next episode (1-3 s) mustn't bounce the cameras over and back
+  var got = {}, asked = {}; // id -> the item (Users/Items: overview, image tags); ids already asked for
+  var card = null;          // {item, on}: the item a title card is for, and whether it still shows
+  var feat = 0;             // which of the room's shows the lobby features (this viewer's pick)
+  var mode = null;          // 'lobby' | 'card' | null (the picture)
+  var sig = '', outT = null, artOn = null, artLayer = 0;
+  var slotAt = 0, slotT = null, slotWas = false;   // when the call may take the half; what 'wp-callslot' last said
+  var ART_W = Math.min(1920, Math.ceil(window.innerWidth * (window.devicePixelRatio || 1) / 480) * 480);
+
+  function getItem(id) {
+    if (!id || got[id] || asked[id] || !R.A) return;
+    asked[id] = true;
+    jf('/Users/' + R.A.user + '/Items/' + id).then(function (it) { got[id] = it; render(); },
+                                                 function () { delete asked[id]; });
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function button(key, label, icon, fn, primary) {
+    var b = el('button', primary ? 'wp-primary' : 'wp-info-quiet');
+    b.type = 'button'; b.setAttribute('data-k', key);
+    if (icon) { var i = el('span', 'material-icons', icon); i.setAttribute('aria-hidden', 'true'); b.appendChild(i); }
+    b.appendChild(document.createTextNode(label));
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  // -- which view --
+  function whichMode() {
+    var tl = R.TL;
+    if (!R.joined) return null;
+    if (!tl || !tl.item) { card = null; return 'lobby'; }
+    if (!card || card.item !== tl.item) card = { item: tl.item, on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S) };
+    return card.on ? 'card' : null;
+  }
+  function slotOn() { return mode === 'lobby' || (mode === 'card' && Date.now() >= slotAt); }
+  function slotCheck() {
+    if (slotOn() === slotWas) return;
+    slotWas = !slotWas;
+    try { window.dispatchEvent(new Event('wp-callslot')); } catch (e) {}
+  }
+  function setMode(m) {
+    if (m === mode) return;
+    var box = $('wp-info'), was = mode;
+    mode = m;
+    clearTimeout(slotT);
+    if (m === 'card' && !slotWas) { slotAt = Date.now() + SLOT_WAIT_MS; slotT = setTimeout(slotCheck, SLOT_WAIT_MS + 20); }
+    document.body.classList.toggle('wp-info-on', !!m);
+    clearTimeout(outT);
+    if (m) { box.hidden = false; box.classList.remove('wp-info-out'); }
+    else {
+      box.classList.add('wp-info-out');          // the picture comes up from behind it
+      outT = setTimeout(function () { if (!mode) { box.hidden = true; sig = ''; } }, OUT_MS);
+    }
+    slotCheck();
+  }
+
+  // -- the backdrop: two layers, the new one fading in over the old once it has loaded --
+  function setArt(url) {
+    if (url === artOn) return;
+    artOn = url;
+    var layers = $('wp-info').querySelectorAll('.wp-info-art');
+    if (!url) { layers[0].classList.remove('wp-in'); layers[1].classList.remove('wp-in'); return; }
+    var im = new Image();
+    im.onload = function () {
+      if (artOn !== url) return;
+      artLayer ^= 1;
+      var next = layers[artLayer], prev = layers[artLayer ^ 1];
+      next.style.backgroundImage = 'url("' + url + '")';
+      next.classList.add('wp-in');
+      prev.classList.remove('wp-in');
+    };
+    im.src = url;
+  }
+
+  // -- the parts of the body --
+  function titleBlock(it, name) {
+    var h = el('h2', 'wp-info-title'), u = imageUrl(R.JF, infoArt(it).logo, 800);
+    if (!u) { h.textContent = name; return h; }
+    var img = el('img', 'wp-info-logo');
+    img.alt = name;
+    img.onerror = function () { h.textContent = name; h.classList.remove('wp-has-logo'); };
+    img.src = u;
+    h.classList.add('wp-has-logo');
+    h.appendChild(img);
+    return h;
+  }
+  function episodeBlock(ep, upNext) {
+    var p = el('p', 'wp-info-ep'), where = episodePlace(ep);
+    if (ep.Name) p.appendChild(el('span', 'wp-info-epname', ep.Name));
+    if (where) p.appendChild(el('span', 'wp-info-where', upNext ? 'Up next: ' + where.charAt(0).toLowerCase() + where.slice(1) : where));
+    return p;
+  }
+  function metaBlock(it) {
+    var m = infoMeta(it);
+    if (!m.length) return null;
+    var p = el('p', 'wp-info-meta');
+    m.forEach(function (x) { p.appendChild(el('span', 'wp-info-' + x.k, x.t)); });
+    return p;
+  }
+  function add(box, node) { if (node) box.appendChild(node); }
+  function here() { return el('p', 'wp-info-here', hereLine(R.present, R.myName)); }
+
+  function lobby(body) {
+    var shows = R.roomShows();
+    if (!shows.length) {
+      setArt(null);
+      add(body, el('h2', 'wp-info-title', R.roomMeta.name || 'Nothing on yet'));
+      add(body, el('p', 'wp-info-over', (R.roomMeta.name ? 'Nothing on yet. ' : '') +
+        'Search for something to watch together, or choose the room\'s shows so everyone\'s next episodes download ahead of time.'));
+      var row = el('div', 'wp-info-act');
+      row.appendChild(button('find', 'Find something to play', 'search', function () { $('wp-search').focus(); }, true));
+      row.appendChild(button('edit', 'Choose shows', null, function () { R.openEdit(); }));
+      body.appendChild(row);
+      body.appendChild(here());
+      return;
+    }
+    if (feat >= shows.length) feat = 0;
+    var x = shows[feat], s = got[x.series], ep = x.next ? got[x.next] : null;
+    shows.forEach(function (y) { getItem(y.series); getItem(y.next); });
+    if (s) setArt(imageUrl(R.JF, infoArt(s).backdrop, ART_W));
+    if (!s || (x.next && !ep)) return;              // (the art first; the words once both are in)
+    add(body, titleBlock(s, s.Name));
+    if (ep) add(body, episodeBlock(ep, true));
+    add(body, metaBlock(ep || s));
+    var over = (ep && ep.Overview) || s.Overview;
+    if (over) add(body, el('p', 'wp-info-over', over));
+    var act = el('div', 'wp-info-act');
+    if (x.next) act.appendChild(button('play', 'Play for the room', 'play_arrow', function () {
+      var b = this;
+      b.disabled = true;                              // (once: the room's answer redraws the view; a failure says so)
+      setTimeout(function () { b.disabled = false; }, 4000);
+      R.startItem(x.next, true);
+    }, true));
+    else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
+    act.appendChild(here());
+    body.appendChild(act);
+    if (shows.length > 1) body.appendChild(strip(shows));
+  }
+  function strip(shows) {
+    var box = el('div', 'wp-info-strip');
+    box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The room\'s shows');
+    shows.forEach(function (y, i) {
+      var s = got[y.series], nx = y.next ? got[y.next] : null, b = el('button', 'wp-info-tile');
+      b.type = 'button'; b.setAttribute('data-k', 'tile-' + i);
+      b.setAttribute('aria-pressed', i === feat ? 'true' : 'false');
+      var pic = el('span', 'wp-info-pic'), u = s ? imageUrl(R.JF, infoArt(s).thumb, 480) : null;
+      if (u) pic.style.backgroundImage = 'url("' + u + '")';
+      b.appendChild(pic);
+      b.appendChild(el('span', 'wp-info-tname', s ? s.Name : '…'));
+      b.appendChild(el('span', 'wp-info-tnext', y.next ? (nx ? epLabel(nx) : '…') : 'All watched'));
+      b.addEventListener('click', function () { feat = i; render(); });
+      box.appendChild(b);
+    });
+    return box;
+  }
+
+  function titleCard(body) {
+    var tl = R.TL, it = got[tl.item];
+    getItem(tl.item);
+    if (!it) return;
+    setArt(imageUrl(R.JF, infoArt(it).backdrop, ART_W));
+    add(body, titleBlock(it, it.SeriesName || it.Name));
+    if (it.Type === 'Episode') add(body, episodeBlock(it, false));
+    add(body, metaBlock(it));
+    if (it.Overview) add(body, el('p', 'wp-info-over', it.Overview));
+    var act = el('div', 'wp-info-act');
+    if (tl.phase === 'paused') {
+      var label = tl.why === 'ended' ? 'Play again' : tl.pos < 1 ? 'Play for the room' : 'Resume for the room';
+      act.appendChild(button('play', label, 'play_arrow', function () { R.togglePlay(); }, true));
+    }
+    act.appendChild(el('span', 'wp-info-state', cardState(tl)));
+    body.appendChild(act);
+    body.appendChild(here());
+  }
+  // what the room is doing, said on the card (the stage's status line is hidden while it's up)
+  function cardState(tl) {
+    if (tl.phase === 'paused' && tl.pos < 1 && tl.why !== 'ended') return 'Press play when everyone\'s here.';
+    return statusLine(tl, R.me) || 'Starting…';
+  }
+
+  // -- drawing it: the body again only when what it says changed (a rebuilt button loses focus) --
+  function render() {
+    var m = whichMode();
+    setMode(m);
+    if (!m) return;
+    var tl = R.TL || {}, s = [m, feat, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
+                              Object.keys(got).length, R.present.join('\n'), R.roomMeta.name || ''].join('|');
+    if (s === sig) return;
+    sig = s;
+    var body = $('wp-info-body'), focusKey = body.contains(document.activeElement) && document.activeElement.getAttribute('data-k');
+    body.innerHTML = '';
+    if (m === 'lobby') lobby(body); else titleCard(body);
+    body.className = 'wp-info-' + m;
+    if (focusKey) { var f = body.querySelector('[data-k="' + focusKey + '"]'); if (f) f.focus(); }
+  }
+  // the item's picture is playing here: its title card goes
+  function played() {
+    if (card && R.P && card.item === R.P.item && card.on) { card.on = false; render(); }
+  }
+
+  R.renderInfo = render; R.infoPlayed = played;
+  R.infoShown = function () { return !!mode; };
+  R.infoSlot = function () { return slotOn() ? $('wp-infocall') : null; };
+  R.ready('info');
+})();

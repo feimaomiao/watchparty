@@ -27,8 +27,9 @@
     if (tl) delete R.TL.type;
     narrate(tl, quiet);
     renderStatus();
+    R.renderInfo();                                     // (before loadItem: a title card stands for "Loading…")
     if (tl && tl.why === 'ended' && R.P && R.P.info && R.P.info.SeriesId) R.advanceShow(R.P.info.SeriesId, R.P.item, 1);
-    if (!tl || !tl.item) { R.stopItem(); msg('Nothing playing yet. Pick one of the room\'s shows (Shows), or search above.'); return; }
+    if (!tl || !tl.item) { R.stopItem(); msg(''); return; }        // nothing on: the stage shows the lobby (room-info.js)
     if (!R.P || R.P.item !== tl.item) {
       if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); }
       R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
@@ -36,7 +37,7 @@
     }
     apply();
   }
-  function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); R.renderBar(); }      // (nothing on: the stage says so)
+  function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); R.renderBar(); }      // (nothing on: the stage says so; room.css hides it under the info view)
   function seekTo(t) {
     if (!R.P || !R.P.v) return;
     R.seeking = true;

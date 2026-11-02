@@ -2456,7 +2456,9 @@
     // The column: the chat panel when the chat is docked and open (cameras on top of it with
     // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
     var panelDocked = eff.chat && !eff.chatFloat && state.open;
-    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure;
+    // the party room's info view can give the call half the page (overlay-call.js slotEl): no column then
+    var slot = !!(O.slotEl && O.slotEl());
+    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure && !slot;
     // Switching sides moves the HIDDEN panel from off-screen right to off-screen left (or back);
     // with its slide transition it would sweep across the screen. No animation for that jump.
     var left = sidePref() === 'left';
@@ -2473,6 +2475,7 @@
     // removed: a picture-in-picture tile inside it must not be detached)
     b.classList.toggle('wp-pure', eff.pure);
     if (eff.pure) O.ensureStage();
+    b.classList.toggle('wp-callslot', slot);         // (room.css splits the info view on it)
     var C = window.__wpCall;
     if (C && C.setPure && state.pureSent !== eff.pure) { state.pureSent = eff.pure; C.setPure(eff.pure); }
     var call = state.callRoot;
@@ -2490,7 +2493,7 @@
     b.classList.toggle('wp-chat-float', eff.chatFloat && state.open);
     // Everything floating is placed relative to the area over the movie: re-place it all when
     // that area (or the floating chat's presence) changes, not on every snapshot.
-    var sig = [sidePref(), window.innerWidth, window.innerHeight, columnWidth(), b.classList.contains('wp-chat-float'), eff.pure].join();
+    var sig = [sidePref(), window.innerWidth, window.innerHeight, columnWidth(), b.classList.contains('wp-chat-float'), eff.pure, slot].join();
     if (sig !== state.viewSig) { state.viewSig = sig; placeAll(); }
     applyChatAlpha();
     armChatIdle();
@@ -3691,6 +3694,7 @@
     var onView = function () { state.viewSig = null; applyLayout(); O.reportDisplaySize(); O.placeFx(); O.placeTray(); };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
+    window.addEventListener('wp-callslot', function () { O.relayout(); });   // the room's place for the call came or went
     tick();
   }
   window.addEventListener('DOMContentLoaded', start);
