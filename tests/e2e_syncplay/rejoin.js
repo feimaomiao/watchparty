@@ -8,8 +8,9 @@
 //   1. a blip with nothing changing in the queue (tonight's case)   2. the group moves to the
 //   next item while B is out   2b. a 90 s stall: bytes stop both ways, nothing closes (measured
 //   2026-10-11: Jellyfin keeps such a member, so no rejoin, and B is back in sync after ~50 s of
-//   jellyfin-web's own recovery)   3. B reloads   4. B leaves on purpose: it must stay out
-// Manual, not in run-tests.sh (needs the throwaway server and ~4 min).
+//   jellyfin-web's own recovery)   2c. the same stall with B's Buffering POST lost: the overlay's
+//   drift resync puts B back in step   3. B reloads   4. B leaves on purpose: it must stay out
+// Manual, not in run-tests.sh (needs the throwaway server and ~7 min).
 // Usage (repo root), on the laptop's own docker:  export WP_SPTEST_DIR=/tmp/wp-sptest WP_SPTEST_PLATFORM=linux/arm64
 //   bash tests/e2e_syncplay/throwaway_jellyfin.sh;  node tests/e2e_syncplay/rejoin.js
 //   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
@@ -157,7 +158,7 @@ const portTaken = port => new Promise(res => { const c = net.connect(port, '127.
     await waitFor('B in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
     await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [idA, idB]);
     const s0 = await waitFor('both playing movie A in sync', async () => { const s = await inSync(A, B, idA); return s && s.a > 5 ? s : null; }, 60000);
-    ck('setup: both play movie A in sync', !!s0, s0);
+    ck('setup: both play movie A in sync', !!s0, s0 || { a: await movie(A), b: await movie(B), rjB: await rj(B) });
     ck('setup: the group is Playing with both', JSON.stringify(await members(A)) === JSON.stringify({ state: 'Playing', who: ['wp-alice', 'wp-bob'] }), await members(A));
 
     // ---- 1. a 25 s blip, nothing changes in the queue ----
@@ -217,7 +218,28 @@ const portTaken = port => new Promise(res => { const c = net.connect(port, '127.
     ck('2b after a 90 s stall B is back in the group and in sync', !!back2b && !!s2b, { s2b, secondsAfterTheNetwork: took });
     await waitFor('B rejoin settled', async () => (await rj(B)) === null, 60000);
     rows = syncplayRows();
-    log('2b telemetry', JSON.stringify(rows.slice(2)));
+    log('2b telemetry', JSON.stringify(rows.slice(2)), '(a resync row here = the Buffering was lost by accident)');
+
+    // ---- 2c. the same stall, and B's one Buffering POST is lost (11-01: ERR_NETWORK_CHANGED mid-outage) ----
+    // Jellyfin never hears B ran dry: the group stays Playing and B plays on behind. The overlay's
+    // drift resync tells the server what it missed (Buffering + Ready at B's position).
+    const n2c = rows.length;
+    await B.route('**/SyncPlay/Buffering*', r => r.abort('internetdisconnected'));
+    px.stall();
+    log('B stalled, its Buffering blocked');
+    await sleep(90000);
+    px.unstall();
+    await sleep(3000);
+    await B.unroute('**/SyncPlay/Buffering*');
+    const tBack2c = Date.now();
+    const off2c = await (async () => { const [a, b] = await Promise.all([movie(A), movie(B)]); return a && b ? +(a.t - b.t).toFixed(1) : null; })();
+    log('2c B behind A by', off2c, 's; group', JSON.stringify(await members(A)));
+    const s2c = await waitFor('in sync after the lost Buffering', () => inSync(A, B, idB), 120000);
+    ck('2c after a lost Buffering B is back in sync', !!s2c, { s2c, behindAtTheNetwork: off2c, seconds: ((Date.now() - tBack2c) / 1000).toFixed(1) });
+    rows = syncplayRows();
+    const r2c = rows.slice(n2c).filter(r => r.action === 'resync');
+    // (B's buffer may outlast the stall: then it never fell behind and there was nothing to fix)
+    ck('2c B resynced itself once (telemetry), only if it had fallen behind', off2c !== null && off2c > 8 ? r2c.length === 1 && r2c[0].user === 'wp-bob' && r2c[0].reason === 'behind' : r2c.length === 0, { off2c, rows: rows.slice(n2c) });
 
     // ---- 3. B reloads: Jellyfin drops it, the reloaded page rejoins ----
     await B.reload();

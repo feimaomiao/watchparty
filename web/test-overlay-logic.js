@@ -894,3 +894,32 @@ console.log('review 2026-10-10 overlay helpers ok');
   }
   console.log('movie volume clipper ok');
 }
+
+// ---- drift resync (a lost SyncPlay/Buffering POST leaves a page behind a group that's Playing) ----
+{
+  const { groupPosAt, driftDue } = require('./chat-overlay.js');
+  // the group's position from its last command
+  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: true }, 31000), 42.5);
+  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: true }, 500), 12.5);    // before its start
+  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: false }, 99000), 12.5); // paused
+  const O = { windowMs: 10000, minS: 8, wobbleS: 3, graceMs: 20000 };
+  const run = (ds, step = 2000) => ds.map((d, i) => ({ t: i * step, d }));
+  const at = (ds, step = 2000) => (ds.length - 1) * step;
+  // 2b's lost-Buffering mode: 42 s behind, steady, the last state change long ago -> due
+  const lost = run([42, 42.1, 41.9, 42, 42.2, 42]);
+  assert.strictEqual(driftDue(lost, at([1, 2, 3, 4, 5, 6]), 120000, O), 42);
+  // ahead works the same way (negative)
+  assert.strictEqual(driftDue(run([-20, -20, -20, -20, -20, -20]), 10000, 120000, O), -20);
+  // not a full window yet
+  assert.strictEqual(driftDue(run([42, 42, 42]), 4000, 120000, O), null);
+  // small drift: SyncPlay's own business
+  assert.strictEqual(driftDue(run([5, 5, 5, 5, 5, 5]), 10000, 120000, O), null);
+  // shrinking 1 s/s: the server is holding the others while this page catches up (2b recovers)
+  assert.strictEqual(driftDue(run([42, 40, 38, 36, 34, 32]), 10000, 120000, O), null);
+  // steady, but the group changed state too recently for its own catch-up to be over (42 s + 20 s)
+  assert.strictEqual(driftDue(lost, 10000, 50000, O), null);
+  // a sign flip in the window
+  assert.strictEqual(driftDue(run([9, 9, -9, 9, 9, 9]), 10000, 120000, O), null);
+  assert.strictEqual(driftDue([], 10000, 120000, O), null);
+  console.log('drift resync ok');
+}

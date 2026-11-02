@@ -76,6 +76,23 @@
     return { When: new Date(now).toISOString(), PositionTicks: Math.max(0, Math.round((Number(posSec) || 0) * 1e7)),
              IsPlaying: false, PlaylistItemId: q.Playlist[q.PlayingItemIndex].PlaylistItemId };
   }
+  // Where the group is (s) at server time nowMs, from its last command c = {pos, when, playing}.
+  function groupPosAt(c, nowMs) { return c.pos + (c.playing ? Math.max(0, nowMs - c.when) / 1000 : 0); }
+  // Resync this page (see driftTick)? samples = [{t, d}], oldest first: d = the group's position
+  // minus this page's (s). Due when the drift held past minS, one sign, steady within wobbleS, for
+  // the whole window -- a drift that shrinks is the server's own catch-up (it holds the others
+  // until the late page reaches them: 2b's 42 s hold) -- and the group's last state change is older
+  // than that catch-up could take. Returns the drift (s) or null.
+  function driftDue(samples, now, quietMs, o) {
+    if (!samples.length || now - samples[0].t < o.windowMs) return null;
+    var first = samples[0].d, d = samples[samples.length - 1].d;
+    for (var i = 0; i < samples.length; i++) {
+      var x = samples[i].d;
+      if (Math.abs(x) < o.minS || (x > 0) !== (first > 0) || Math.abs(x - first) > o.wobbleS) return null;
+    }
+    if (quietMs < Math.abs(d) * 1000 + o.graceMs) return null;
+    return d;
+  }
   // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
   // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
   function tileTrouble(i) {
@@ -877,7 +894,7 @@
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        detailsIdFrom: detailsIdFrom, watchTogetherFor: watchTogetherFor,
                        pickGroupId: pickGroupId, noGroupPlan: noGroupPlan, pageGroupId: pageGroupId, syncPlayUpdate: syncPlayUpdate,
-                       rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, tileTrouble: tileTrouble, movieVideo: movieVideo, clipCurve: clipCurve, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
+                       rejoinQueuePlan: rejoinQueuePlan, rejoinReady: rejoinReady, groupPosAt: groupPosAt, driftDue: driftDue, tileTrouble: tileTrouble, movieVideo: movieVideo, clipCurve: clipCurve, gridLayout: gridLayout, rotateCams: rotateCams, speakerCols: speakerCols, callButtonView: callButtonView,
                        stageRects: stageRects, moviePlaying: moviePlaying, photoFileName: photoFileName, photoStatus: photoStatus,
                        effectiveLayout: effectiveLayout, floatPlace: floatPlace, floatFrac: floatFrac, floatWidth: floatWidth,
                        chatWidth: chatWidth, chatHeight: chatHeight,
@@ -949,7 +966,7 @@
                 typingActive: false, lastTypingSent: 0, typingTimer: null, nowPlaying: null,
                 subOffsets: {},          // item id -> the room's subtitle offset (s) for it
                 stickers: {}, fx: null, tray: null, stkDrag: null,
-                rj: null, spQueueAt: 0, unloading: false,
+                rj: null, spQueueAt: 0, unloading: false, spd: null,
                 reloadPage: function () { location.reload(); } };     // a seam for the harness
 
   function api() { return window.ApiClient; }
@@ -1027,6 +1044,7 @@
       message: function (e, msg) {
         state.spLive = true;
         rjOnMessage(msg);
+        spdOnMessage(msg);
         var g = syncPlayUpdate(msg);
         if (g === undefined) return;
         // the answer a page that is on its way back gets (rjStart): not a leave
@@ -1230,6 +1248,7 @@
       if (r && !r.own && r.step === 'settle') rjEnd('synced');
     });
     wrap('requestSyncPlaySetIgnoreWait', function (req) {
+      spd().ignoreWait = !!(req && req.IgnoreWait);       // not following the group: no drift fixes
       var r = state.rj;
       if (r && req && req.IgnoreWait === true && (r.step === 'settle' || r.step === 'joined')) rjEnd('halt', RJ_HALT_LINE);
     });
@@ -1247,6 +1266,82 @@
     try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return; } catch (e) {}
     try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }); } catch (e) {}
   }
+  // ---- back in step when the group never heard this page fall behind ----
+  // A member whose player runs dry reports Buffering and the group waits for it. When that one POST
+  // is lost (a network change mid-outage: rejoin.js 2b, 2026-11-01), Jellyfin keeps the group Playing
+  // and the page plays on 40+ s behind with nothing to bring it back: it's still in the group (no
+  // rejoin) and jellyfin-web's own sync correction is off by default. The page knows where the group
+  // is from its last command (the position at When, server time; EmittedAt gives the clock) and
+  // tells the server what it missed: Buffering, then a Ready at its real position -- what reached
+  // the server in the runs that recovered (it then holds the others until this page catches up).
+  // (a second 'resync' row within minutes of the first = the first didn't take)
+  var SPD = { tickMs: 2000, windowMs: 10000, minS: 8, wobbleS: 3, graceMs: 20000, coolMs: 120000 };
+  function spd() {
+    return state.spd || (state.spd = { pos: 0, when: 0, playing: false, item: '', offs: [], state: '', stateAt: 0,
+                                       samples: [], lastFix: 0, ignoreWait: false });
+  }
+  // server clock minus ours (ms): a command's EmittedAt is at most its transit before its arrival,
+  // so the largest of the recent ones is the closest
+  function spdOffset(s) { return s.offs.length ? Math.max.apply(null, s.offs) : 0; }
+  function spdOnMessage(msg) {
+    var d = msg && msg.Data, s = spd(), now = Date.now();
+    if (!d) return;
+    if (msg.MessageType === 'SyncPlayCommand') {
+      var emitted = Date.parse(d.EmittedAt);
+      if (emitted === emitted) { s.offs.push(emitted - now); if (s.offs.length > 8) s.offs.shift(); }
+      var when = Date.parse(d.When);
+      s.pos = (Number(d.PositionTicks) || 0) / 1e7; s.when = when === when ? when : 0;
+      s.playing = d.Command === 'Unpause'; s.item = d.PlaylistItemId || s.item;
+      s.samples = [];
+    } else if (msg.MessageType === 'SyncPlayGroupUpdate') {
+      // a state change can come without a command for this page (2b: the group's new Unpause went to
+      // the others only): the timeline is unknown until the next command
+      if (d.Type === 'StateUpdate' && d.Data) { s.state = String(d.Data.State || '').toLowerCase(); s.stateAt = now; s.samples = []; s.playing = false; }
+      else if (d.Type === 'GroupJoined' || d.Type === 'GroupLeft' || d.Type === 'NotInGroup' || d.Type === 'PlayQueue') {
+        s.samples = []; s.stateAt = now;
+        if (d.Type !== 'PlayQueue') { s.state = ''; s.playing = false; s.ignoreWait = false; }
+      }
+    }
+  }
+  function spdReport(action, reason, ms) {
+    var body = JSON.stringify({ type: 'syncplay', action: action, reason: reason, durationMs: Math.round(ms), user: state.user || '' });
+    try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return; } catch (e) {}
+    try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }); } catch (e) {}
+  }
+  // How far this page is from the group now (s, + = behind), or null when that isn't a fair question:
+  // not in a group (or on its way back in), the group not playing or still before its start, this
+  // page paused, seeking or short of data, or not following the group.
+  function spdDrift(s, v) {
+    if (!state.spGroup || state.rj || s.ignoreWait || s.state !== 'playing' || !s.playing || !s.item) return null;
+    if (!v || v.paused || v.seeking || v.ended || v.readyState < 3) return null;
+    var srv = Date.now() + spdOffset(s);
+    if (srv < s.when + 3000) return null;
+    var d = groupPosAt(s, srv) - v.currentTime;
+    return Math.abs(d) < 3600 ? d : null;
+  }
+  function spdTick() {
+    var s = state.spd, v = movieVideo(), a = api(), now = Date.now();
+    if (!s || !a) return;
+    var d = spdDrift(s, v);
+    if (d === null) { s.samples = []; return; }
+    s.samples.push({ t: now, d: d });
+    while (s.samples.length > 1 && now - s.samples[1].t >= SPD.windowMs) s.samples.shift();
+    if (now - s.lastFix < SPD.coolMs) return;
+    var due = driftDue(s.samples, now, now - s.stateAt, SPD);
+    if (due === null || typeof a.requestSyncPlayBuffering !== 'function') return;
+    s.lastFix = now; s.samples = [];
+    var req = function () {
+      return { When: new Date(Date.now() + spdOffset(s)).toISOString(), PositionTicks: Math.max(0, Math.round(v.currentTime * 1e7)),
+               IsPlaying: !v.paused, PlaylistItemId: s.item };
+    };
+    try { a.requestSyncPlayBuffering(req()); } catch (e) {}
+    setTimeout(function () { try { a.requestSyncPlayReady(req()); } catch (e) {} }, 1000);
+    var secs = Math.round(Math.abs(due)), why = due > 0 ? 'behind' : 'ahead';
+    spdReport('resync', why, Math.abs(due) * 1000);
+    notice('⏱ You were ' + secs + ' s ' + (due > 0 ? 'behind' : 'ahead of') + ' the group: getting back in step.');
+  }
+  setInterval(spdTick, SPD.tickMs);
+
   // Only the browser's own pagehide (see call.js: jellyfin-web fires a bubbling one at every
   // in-app navigation). The page's sockets close right after it: not a drop to chase here,
   // but a page that was in a group leaves a mark for the reloaded one.
