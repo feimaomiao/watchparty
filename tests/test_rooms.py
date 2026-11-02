@@ -335,3 +335,37 @@ def test_a_rooms_streaming_only_choices_survive_a_restart():
         assert app["hub"].rooms["room:" + rid].party.stream_only == {"alice"}
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_each_member_says_how_much_of_the_movie_their_browser_holds():
+    # 2026-11-02 movies in pieces: each browser's own budget decides how much it holds; the room hears all
+    async def scenario():
+        runner, base, app = await _start()
+        async with aiohttp.ClientSession() as s:
+            rid = (await (await s.post(base + "/rooms", json={"name": "M"}, headers={"X-Watchparty-User": "alice"})).json())["id"]
+        ws_url = base.replace("http://", "ws://", 1) + "/ws"
+
+        async def join(group, user):
+            w = await websockets.connect(ws_url)
+            await w.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
+            await _recv_type(w, "joined")
+            return w
+        a, b = await join("room:" + rid, "alice"), await join("room:" + rid, "bob")
+        await a.send(json.dumps({"type": "copy-state", "item": "a" * 32, "mode": "pieces", "ahead": 1800.4,
+                                 "held": 2e9, "budget": 8e9}))
+        m = await _recv_type(b, "copy-states")
+        assert m["users"] == [{"item": "a" * 32, "mode": "pieces", "ahead": 1800, "held": 2000000000,
+                               "budget": 8000000000, "user": "alice", "name": "alice"}]
+        await _recv_type(a, "copy-states")                                 # (her own, heard too)
+        await b.send(json.dumps({"type": "copy-state", "item": "nope", "mode": "evil", "ahead": -5, "held": "x", "budget": True}))
+        m = await _recv_type(a, "copy-states")
+        assert sorted(u["user"] for u in m["users"]) == ["alice", "bob"]
+        bob = [u for u in m["users"] if u["user"] == "bob"][0]
+        assert bob["item"] is None and bob["mode"] == "stream" and bob["ahead"] == bob["held"] == bob["budget"] == 0
+        g = await join("syncplay-group-1", "cara")                         # a SyncPlay group: nothing
+        await g.send(json.dumps({"type": "copy-state", "item": "a" * 32, "mode": "pieces"}))
+        await g.send(json.dumps({"type": "typing", "state": False}))
+        for w in (a, b, g):
+            await w.close()
+        await runner.cleanup()
+    asyncio.run(scenario())

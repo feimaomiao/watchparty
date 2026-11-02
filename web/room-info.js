@@ -160,10 +160,11 @@
       return;
     }
     if (feat >= shows.length) feat = 0;
-    var x = shows[feat], s = got[x.series], ep = x.next ? got[x.next] : null;
-    shows.forEach(function (y) { getItem(y.series); getItem(y.next); });
+    var x = shows[feat], s = got[x.series || x.movie], ep = x.next ? got[x.next] : null;
+    shows.forEach(function (y) { getItem(y.series || y.movie); getItem(y.next); });
     if (s) setArt(imageUrl(R.JF, infoArt(s).backdrop, ART_W));
     if (!s || (x.next && !ep)) return;              // (the art first; the words once both are in)
+    if (x.movie) { movieLobby(body, x, s, shows); return; }
     add(body, titleBlock(s, s.Name));
     if (ep) add(body, episodeBlock(ep, true));
     add(body, metaBlock(ep || s));
@@ -182,18 +183,35 @@
     add(body, together());
     if (shows.length > 1) body.appendChild(strip(shows));
   }
+  // a listed movie featured: its title, what it is, Play for the room
+  function movieLobby(body, x, m, shows) {
+    add(body, titleBlock(m, m.Name));
+    add(body, metaBlock(m));
+    if (m.Overview) add(body, el('p', 'wp-info-over', m.Overview));
+    var act = el('div', 'wp-info-act');
+    act.appendChild(button('play', 'Play for the room', 'play_arrow', function () {
+      var b = this;
+      b.disabled = true;
+      setTimeout(function () { b.disabled = false; }, 4000);
+      R.startItem(x.movie, false);
+    }, true));
+    act.appendChild(here());
+    body.appendChild(act);
+    add(body, together());
+    if (shows.length > 1) body.appendChild(strip(shows));
+  }
   function strip(shows) {
     var box = el('div', 'wp-info-strip');
     box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The room\'s shows');
     shows.forEach(function (y, i) {
-      var s = got[y.series], nx = y.next ? got[y.next] : null, b = el('button', 'wp-info-tile');
+      var s = got[y.series || y.movie], nx = y.next ? got[y.next] : null, b = el('button', 'wp-info-tile');
       b.type = 'button'; b.setAttribute('data-k', 'tile-' + i);
       b.setAttribute('aria-pressed', i === feat ? 'true' : 'false');
       var pic = el('span', 'wp-info-pic'), u = s ? imageUrl(R.JF, infoArt(s).thumb, 480) : null;
       if (u) pic.style.backgroundImage = 'url("' + u + '")';
       b.appendChild(pic);
       b.appendChild(el('span', 'wp-info-tname', s ? s.Name : '…'));
-      b.appendChild(el('span', 'wp-info-tnext', y.next ? (nx ? epLabel(nx) : '…') : 'All watched'));
+      b.appendChild(el('span', 'wp-info-tnext', y.movie ? 'Movie' + (s && s.ProductionYear ? ' · ' + s.ProductionYear : '') : y.next ? (nx ? epLabel(nx) : '…') : 'All watched'));
       b.addEventListener('click', function () { feat = i; render(); });
       box.appendChild(b);
     });

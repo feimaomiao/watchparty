@@ -1,10 +1,11 @@
-/* Party room: the room's shows and the Shows panel (what every browser downloads ahead).
+/* Party room: the room's shows and movies, and the Shows panel (what every browser downloads ahead:
+ * the next episodes of each show, whole, and the start of each movie, in pieces -- local-copy-roll.js).
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, copyBadge = R.copyBadge, downloadPlan = R.downloadPlan, epLabel = R.epLabel, jf = R.jf,
+  var $ = R.$, copyBadge = R.copyBadge, downloadPlan = R.downloadPlan, epLabel = R.epLabel, fmtTime = R.fmtTime, jf = R.jf,
     msg = R.msg, pref = R.pref, send = R.send, showInfo = R.showInfo;
 
   // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
@@ -15,7 +16,12 @@
     var sig = JSON.stringify(R.SHOWS);
     if (sig !== showsSig) { showsSig = sig; refreshShows(); R.renderInfo(); }
   }
-  function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (l[i].series === series) return l[i]; return null; }
+  function keyOf(x) { return x.series || x.movie; }
+  function showOf(series) { var l = roomShows(); for (var i = 0; i < l.length; i++) if (keyOf(l[i]) === series) return l[i]; return null; }
+  function addMovie(id) {
+    if (!showOf(id)) send({ type: 'shows', op: 'add', movie: id });
+    toggleShows(true);
+  }
   // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded (the panel's select is
   // built first), the same setting read here
   function aheadN() {
@@ -50,11 +56,12 @@
   function refreshShows() {
     if (!R.A) return Promise.resolve();
     var list = roomShows(), n = Math.max(1, aheadN());
-    var need = list.filter(function (x) { return !showInfo[x.series]; }).map(function (x) { return x.series; });
+    var need = list.filter(function (x) { return !showInfo[keyOf(x)]; }).map(keyOf);
     var p1 = need.length ? jf('/Items?userId=' + R.A.user + '&Ids=' + need.join(',')).then(function (r) {
       (r.Items || []).forEach(function (it) { showInfo[it.Id] = it; });
     }, function () {}) : Promise.resolve();
     var p2 = Promise.all(list.map(function (x) {
+      if (!x.series) return null;
       var c = showEps[x.series];
       if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
       return jf('/Shows/' + x.series + '/Episodes?userId=' + R.A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=MediaSources').then(function (r) {
@@ -64,13 +71,40 @@
     return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
   }
   // a show's next n episodes as fetched (n: those kept ahead)
-  function showList(x, n) { var c = showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
+  function showList(x, n) { var c = x.series && showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
+  // the list's movies (their start, or where the room is in the one on now), then the shows' episodes
   function feedCopies() {
     var lc = window.__wpLocalCopy;
     // (at least each show's next one: Download now picks from it; downloading ahead by itself still needs aheadN())
     var n = Math.max(1, aheadN());
-    if (lc && lc.setRoomList) lc.setRoomList(downloadPlan(roomShows().map(function (x) { return showList(x, n); }), n));
+    var movies = roomShows().filter(function (x) { return x.movie; }).map(function (x) {
+      return { Id: x.movie, Type: 'Movie', Name: showInfo[x.movie] ? showInfo[x.movie].Name : '', pos: R.TL && R.TL.item === x.movie ? R.curPos() : 0 };
+    });
+    if (lc && lc.setRoomList) lc.setRoomList(movies.concat(downloadPlan(roomShows().map(function (x) { return showList(x, n); }), n)));
   }
+  // What this page holds of what the room plays, for everyone's Shows panel (the copy-state frame):
+  // a movie in pieces, how far past the room its parts reach; a whole copy, the rest of it; a stream,
+  // what the player has buffered.
+  function sendCopyState() {
+    var P = R.P, lc = window.__wpLocalCopy;
+    if (!P || !P.v || !R.TL || R.TL.item !== P.item) return;
+    var v = P.v, st = { type: 'copy-state', item: P.item, budget: lc && lc.budget ? lc.budget() : 0, held: 0 };
+    if (P.roll) { var i = P.roll.info(); st.mode = 'pieces'; st.ahead = i.aheadS; st.held = i.held; }
+    else if (P.copy) { st.mode = 'copy'; st.ahead = Math.max(0, (P.duration || v.duration || 0) - v.currentTime); }
+    else {
+      st.mode = 'stream';
+      try { for (var k = 0; k < v.buffered.length; k++) if (v.buffered.start(k) <= v.currentTime + 0.25 && v.currentTime < v.buffered.end(k)) st.ahead = v.buffered.end(k) - v.currentTime; } catch (e) {}
+      st.ahead = st.ahead || 0;
+    }
+    send(st);
+  }
+  function holderLine(u) {
+    var who = u.name || u.user;
+    if (u.mode === 'pieces') return who + ': ' + fmtTime(u.ahead) + ' downloaded ahead (' + gb(u.held) + ' of ' + gb(u.budget) + ')';
+    if (u.mode === 'copy') return who + ': the whole thing downloaded';
+    return who + ': streaming (' + fmtTime(u.ahead) + ' buffered)';
+  }
+  function gb(n) { return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB'; }
   function toggleShows(force) {
     var el = $('wp-shows'), open = force === undefined ? el.hidden : force;
     el.hidden = !open;
@@ -95,6 +129,13 @@
     if (n !== fedN) { fedN = n; refreshShows(); }
     $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
     if ($('wp-shows').hidden) return;
+    var used = $('wp-used'), bud = $('wp-budget');
+    if (lc && lc.usedBytes) used.textContent = gb(lc.usedBytes()) + ' used';
+    bud.disabled = !!(lc && lc.streamOnly && lc.streamOnly());
+    // who holds how much of what's on (each browser's own storage decides): from the copy-states frame
+    var hold = $('wp-holders'), on = (R.HOLDERS || []).filter(function (u) { return R.TL && u.item === R.TL.item; });
+    hold.hidden = !on.length;
+    hold.textContent = on.length ? 'Now playing — ' + on.map(holderLine).join(' · ') : '';
     // streaming only (the copies dialog): nothing downloads here, so its settings are greyed out
     var so = !!(lc && lc.streamOnly && lc.streamOnly()), ah = $('wp-ahead'), sh = $('wp-share');
     ah.disabled = sh.disabled = so;
@@ -114,11 +155,12 @@
     box.innerHTML = '';
     if (!list.length) {
       var e = document.createElement('div'); e.id = 'wp-upempty';
-      e.textContent = 'No shows yet: Edit room adds them (or + Show in the search). Every browser here downloads the next episodes of each.';
+      e.textContent = 'Nothing listed yet: Edit room adds shows and movies (or + Show, + Movie in the search). Every browser here downloads the next episodes of each show, and the start of each movie.';
       box.appendChild(e);
       return;
     }
     list.forEach(function (x, i) {
+      if (x.movie) { box.appendChild(movieRow(x, lc)); return; }
       var info = showInfo[x.series], eps = showList(x), first = showList(x, 1)[0], row = document.createElement('div');
       row.className = 'wp-show';
       var h = document.createElement('div'); h.className = 'wp-show-h';
@@ -145,7 +187,24 @@
     });
   }
 
-  R.addShow = addShow; R.advanceShow = advanceShow; R.aheadN = aheadN; R.feedCopies = feedCopies;
+  // a listed movie: its name, Play, and how much of it is here (in pieces: as much as the storage allows)
+  function movieRow(x, lc) {
+    var info = showInfo[x.movie], row = document.createElement('div'), h = document.createElement('div');
+    row.className = 'wp-show';
+    h.className = 'wp-show-h';
+    var name = document.createElement('b'); name.textContent = (info ? info.Name : '…') + (info && info.ProductionYear ? ' (' + info.ProductionYear + ')' : ''); h.appendChild(name);
+    h.appendChild(mkIconBtn('play_arrow', 'Play it for the room', function () { toggleShows(false); R.startItem(x.movie, false); }, 'wp-play'));
+    row.appendChild(h);
+    var n = document.createElement('div'), st = lc && lc.rollStatus ? lc.rollStatus(x.movie) : null, whole = lc && lc.status ? lc.status(x.movie) : null;
+    n.className = 'wp-show-n';
+    n.textContent = whole && whole.state === 'done' ? 'Movie · downloaded here, whole'
+      : st && st.held ? 'Movie · ' + gb(st.held) + ' of it here' + (st.open && st.aheadS ? ', ' + fmtTime(st.aheadS) + ' ahead of the room' : '') + (st.fetching ? ' · downloading' : '')
+      : 'Movie · not downloaded here yet' + (lc && lc.streamOnly && lc.streamOnly() ? ' (Streaming only)' : '');
+    row.appendChild(n);
+    return row;
+  }
+
+  R.addMovie = addMovie; R.sendCopyState = sendCopyState; R.addShow = addShow; R.advanceShow = advanceShow; R.aheadN = aheadN; R.feedCopies = feedCopies;
     R.mkBtn = mkBtn; R.mkIconBtn = mkIconBtn; R.myNextUp = myNextUp; R.onShows = onShows;
     R.refreshShows = refreshShows; R.renderShows = renderShows; R.roomShows = roomShows;
     R.toggleShows = toggleShows;

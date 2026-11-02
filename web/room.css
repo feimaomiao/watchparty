@@ -87,6 +87,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #wp-upfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--dim); font-size: 13px; }
 #wp-upfoot2 { padding: 0 10px 8px; color: var(--dim); font-size: 13px; }
 #wp-upfoot2 input { vertical-align: middle; }
+#wp-upfoot3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px 8px; color: var(--dim); font-size: 13px; }
+#wp-holders { padding: 6px 10px 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 1.5; }
 #wp-copytag { color: var(--wp-live); font: 12px var(--wp-sans); margin-left: 8px; }
 #wp-copy.wp-done { color: var(--wp-live); }
 

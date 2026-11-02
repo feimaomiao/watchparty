@@ -147,7 +147,7 @@ async def rooms_json(request):
 
 
 async def rooms_create(request):
-    """Create a named party room (the homepage): {name, shows: [{series, next}], access, allowed} -> {id, name}."""
+    """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed} -> {id, name}."""
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
     if why == "size":

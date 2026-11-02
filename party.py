@@ -65,14 +65,27 @@ def edit_meta(meta, user, m, now):
     return room_meta(dict(meta, by=creator, created=meta.get("created") or int(now)))
 
 
+def show_key(x):
+    """A listed show's series id, or a listed movie's id."""
+    return x.get("series") or x.get("movie")
+
+
 def clean_shows(v):
+    """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by} (each browser
+    downloads a movie's first stretch ahead, in pieces: web/local-copy-roll.js)."""
     if not isinstance(v, list):
         return []
     out, seen = [], set()
     for x in v:
-        if isinstance(x, dict) and tlmod.clean_item(x.get("series")) and x["series"] not in seen:
+        if not isinstance(x, dict):
+            continue
+        by = str(x.get("by") or "")[:64]
+        if tlmod.clean_item(x.get("series")) and x["series"] not in seen:
             seen.add(x["series"])
-            out.append({"series": x["series"], "next": tlmod.clean_item(x.get("next")), "by": str(x.get("by") or "")[:64]})
+            out.append({"series": x["series"], "next": tlmod.clean_item(x.get("next")), "by": by})
+        elif not x.get("series") and tlmod.clean_item(x.get("movie")) and x["movie"] not in seen:
+            seen.add(x["movie"])
+            out.append({"movie": x["movie"], "by": by})
     return out[:SHOWS_MAX]
 
 
@@ -80,7 +93,7 @@ class PartyRoom:
     def __init__(self):
         self.timeline = tlmod.Timeline()
         self.meta = {}
-        self.shows = []            # [{series, next, by}]: what every browser downloads ahead (§12)
+        self.shows = []            # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
         self.stream_only = set()   # who downloads nothing in this room (their own choice; the rest download)
 
     @property
@@ -93,32 +106,35 @@ class PartyRoom:
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
-    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None):
+    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None, movie=None):
         """The `shows` frame: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the
         next episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
         added it, then moved on as the room watches, or set by hand). Not playback: nobody's timeline
         changes. add (an id already there: False), remove, move (to index), next (set the episode).
-        set (the whole list at once: Edit room's Save; `shows` [{series, next}], each keeping its `by`
-        when it was already listed). False for a bad or no-op edit."""
+        set (the whole list at once: Edit room's Save; `shows` [{series, next} | {movie}], each keeping
+        its `by` when it was already listed). A movie (`movie` instead of `series`) is added, removed
+        and moved the same way; it has no next. False for a bad or no-op edit."""
         if op == "set":
             if not isinstance(shows, list):
                 return False
-            old = {x["series"]: x["by"] for x in self.shows}
-            new = clean_shows([dict(x, by=old.get(x.get("series"), who)) if isinstance(x, dict) else x for x in shows])
+            old = {show_key(x): x["by"] for x in self.shows}
+            new = clean_shows([dict(x, by=old.get(show_key(x), who)) if isinstance(x, dict) else x for x in shows])
             for x in new:
                 x["by"] = x["by"] or str(who or "")[:64]
             if new == self.shows:
                 return False
             self.shows = new
             return True
-        series = tlmod.clean_item(series)
-        if series is None:
+        is_movie = series is None and movie is not None
+        key = tlmod.clean_item(movie if is_movie else series)
+        if key is None:
             return False
-        at = next((k for k, x in enumerate(self.shows) if x["series"] == series), None)
+        at = next((k for k, x in enumerate(self.shows) if show_key(x) == key), None)
         if op == "add":
             if at is not None or len(self.shows) >= SHOWS_MAX:
                 return False
-            self.shows.append({"series": series, "next": tlmod.clean_item(next_ep), "by": str(who or "")[:64]})
+            by = str(who or "")[:64]
+            self.shows.append({"movie": key, "by": by} if is_movie else {"series": key, "next": tlmod.clean_item(next_ep), "by": by})
             return True
         if at is None:
             return False
@@ -135,7 +151,7 @@ class PartyRoom:
             return True
         if op == "next":
             n = tlmod.clean_item(next_ep)
-            if n is None or self.shows[at]["next"] == n:
+            if n is None or "series" not in self.shows[at] or self.shows[at]["next"] == n:
                 return False
             self.shows[at]["next"] = n
             return True

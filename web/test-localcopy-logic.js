@@ -370,6 +370,16 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('mergeIndex: a tombstone cleared here (a newer -when) beats the file\'s older one', un.done.e1, -8);
   eq('mergeIndex: ...and a newer tombstone there beats an older clearing here',
      h.mergeIndex({ copies: {}, done: { e1: 12 } }, { copies: {}, done: { e1: -8 } }, {}).done.e1, 12);
+  // movies in pieces (idx.rolls, local-copy-roll.js): the same rules, their own base keys, apart from copies
+  const r1 = { itemId: 'm1', parts: { 0: 5 } }, r2 = { itemId: 'm2', parts: {} };
+  const rb = { a: J(a), 'roll:m1': J(r1), 'roll:m2': J(r2) };
+  const rm = h.mergeIndex({ copies: { a: rec('a') }, rolls: { m1: r1, m2: Object.assign({}, r2, { parts: { 3: 7 } }) } },
+                          { copies: { a: rec('a') }, rolls: { m1: Object.assign({}, r1, { parts: { 0: 5, 1: 5 } }) } }, rb);
+  eq('mergeIndex: rolls -- this tab\'s part kept, its deletion of one stays deleted', [rm.rolls.m1.parts, 'm2' in rm.rolls], [{ 0: 5, 1: 5 }, false]);
+  eq('mergeIndex: rolls never land among the copies, nor copies among them', [Object.keys(rm.copies), Object.keys(rm.rolls)], [['a'], ['m1']]);
+  eq('mergeIndex: a roll\'s base stays under its own key', [rm.base['roll:m1'], 'm1' in rm.base], [J(r1), false]);
+  eq('mergeIndex: another tab\'s new roll kept', Object.keys(h.mergeIndex({ copies: {}, rolls: { m9: r2 } }, { copies: {}, rolls: {} }, {}).rolls), ['m9']);
+  eq('mergeIndex: an index from before rolls (none) is fine', h.mergeIndex({ copies: {} }, { copies: {} }, {}).rolls, {});
 }
 
 // ---- audio tracks: production Show A S1E4 (2026-10-16) -- an EXTERNAL subtitle takes Index 0 ----

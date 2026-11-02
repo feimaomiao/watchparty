@@ -325,3 +325,68 @@ def test_a_stopped_download_resumes_from_the_same_file_only(monkeypatch, caplog)
         # the ver is the file's for good: the same after a restart
         assert copies.CopyCache(cdir, 10 ** 9).load().entries[copies.copy_src(src())[1]].ver == ver
     asyncio.run(scenario())
+
+
+FRAG = os.path.join(os.path.dirname(__file__), "..", "web", "fixtures", "frag.mp4")
+
+
+def test_a_movie_fetched_in_pieces_has_an_index_and_ranged_reads(monkeypatch):
+    # web/local-copy-roll.js: where each moment is (/copies/index), then one part at a time (&to=)
+    async def scenario():
+        with open(FRAG, "rb") as f:
+            body = f.read()
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.chunk = 4096
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
+            ver = a["ver"]
+            # mid-fetch: only what's here so far, not done
+            r = await s.get(base + "/copies/index?t=" + a["file"])
+            j = await r.json()
+            assert r.status == 200 and r.headers["Access-Control-Allow-Origin"] == "*"
+            assert j["ok"] and j["done"] is False and j["ver"] == ver and j["n"] == 0
+            # a part that isn't fetched yet waits for it
+            r = await s.get(base + "/copies/file?t=%s&from=1355&to=20695&ver=%s" % (a["file"], ver))
+            assert r.status == 206 and r.headers["Content-Length"] == str(20695 - 1355)
+            assert r.headers["Content-Range"] == "bytes 1355-20694/*"
+            got = asyncio.ensure_future(r.read())
+            await asyncio.sleep(0.1)
+            assert not got.done()
+            jf.gate.set()
+            assert await got == body[1355:20695]
+            await _until(lambda: not app["copy_cache"].entries[copies.copy_src(src())[1]].fill)
+            r = await s.get(base + "/copies/index?t=%s&from=6" % a["file"])
+            j = await r.json()
+            assert j["done"] is True and j["n"] == 8 and j["init"] == 1355 and j["size"] == len(body)
+            assert [f[2] for f in j["frags"]] == [6.0, 7.0] and j["from"] == 6
+            # from the cache: exact length, clamped to the file; past the end 416; junk refused
+            r = await s.get(base + "/copies/file?t=%s&from=80000&to=99999999&ver=%s" % (a["file"], ver))
+            assert r.status == 206 and r.headers["Content-Range"] == "bytes 80000-%d/%d" % (len(body) - 1, len(body))
+            assert await r.read() == body[80000:]
+            assert (await s.get(base + "/copies/file?t=%s&from=%d&to=%d&ver=%s" % (a["file"], len(body), len(body) + 9, ver))).status == 416
+            assert (await s.get(base + "/copies/file?t=%s&from=10&to=10&ver=%s" % (a["file"], ver))).status == 400
+            assert (await s.get(base + "/copies/file?t=%s&from=10&to=20&ver=nope" % a["file"])).status == 409
+            assert (await s.get(base + "/copies/index?t=nope-nope-nope-nope")).status == 403
+            assert (await s.get(base + "/copies/index?t=%s&from=x" % a["file"])).status == 400
+        await runner.cleanup()
+        await jrunner.cleanup()
+        # after a restart the index is read from the file on disk at the first ask
+        cache = copies.CopyCache(cdir, 10 ** 9).load()
+        ent = cache.entries[copies.copy_src(src())[1]]
+        assert ent.index is None
+    asyncio.run(scenario())
+
+
+def test_a_movie_read_in_pieces_lately_is_not_evicted(monkeypatch):
+    cdir = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+    for k in ("a" * 32, "b" * 32):
+        with open(os.path.join(cdir, k + ".mp4"), "wb") as f:
+            f.write(b"x" * 1000)
+    cache = copies.CopyCache(cdir, 10 ** 9).load()
+    old, new = cache.entries["a" * 32], cache.entries["b" * 32]
+    old.used, new.used = 1.0, 2.0
+    old.rolled = __import__("time").time()                 # someone's movie: read in pieces just now
+    cache.cap = 1500
+    cache.evict(0)
+    assert "a" * 32 in cache.entries and "b" * 32 not in cache.entries

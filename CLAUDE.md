@@ -60,7 +60,8 @@ for in-memory state; tests rely on these), `make_app()` (the production wiring, 
   playback timeline. `HistoryStore` (hub.py) saves chat + each room's `party` section.
 - HTTP endpoints: `/config.json` and `/emotes.json` (7TV sets via `emotes.py`, polled in
   `emotepoll.py`); `/telemetry` and `/live.json` (`telemetry.py`); `/copies/slot` and
-  `/copies/audio` (`copies.py`, `liveaudio.py`); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms` (`rooms.py`); `/admin`
+  `/copies/audio`, `/copies/index` (`copies.py`, `liveaudio.py`; `fmp4.py` indexes a conversion's
+  fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms` (`rooms.py`); `/admin`
   (`admin.py`, password-gated). `wire.py` cleans frames (and `read_json_body`), `stickers.py`
   holds the sticker rules, `settings.py` the env paths.
 - `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
@@ -87,7 +88,7 @@ The page a module runs in is `window.__wpHost` (see the comment in chat-overlay.
 them and share one namespace: room.js + `room-sync/shows/home/player.js` (`window.__wpRoomApp`,
 loaded in order), chat-overlay.js + `overlay-call.js`, `overlay-stickers.js` (`__wpOverlayApp`,
 loaded before the second half of `start()`; the SyncPlay hook stays in the core and runs at
-once), call.js + `call-sfu.js`, `call-photos.js` and local-copy.js + `local-copy-dialog.js`
+once), call.js + `call-sfu.js`, `call-photos.js` and local-copy.js + `local-copy-dialog.js`, `local-copy-roll.js` (movies in pieces)
 (`__wpCallApp`, `__wpLocalCopyApp`, loaded when first needed). State a part changes lives on the
 namespace; a part aliases the core's helpers once and calls other parts through it.
 
