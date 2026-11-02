@@ -221,7 +221,7 @@ _ADMIN_CALLS = r"""
 
 
 def render_admin(cfg, cache, sfu_status=""):
-    return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title>
+    return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
  body{{background:#16161a;color:#eee;font:14px/1.4 system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}}
