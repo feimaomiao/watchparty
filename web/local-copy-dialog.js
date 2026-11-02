@@ -53,6 +53,7 @@
     else if (a === 'download') download(id);
     else if (a === 'stop') stop();
     else if (a === 'delete') remove(id);
+    else if (a === 'delroll') LC.removeRoll(id).then(emit, emit);
     else if (a === 'watched' || a === 'unwatched') markWatched(id, a === 'watched');
     else if (a === 'delgroup') {                        // a season or a series: a second click confirms
       var key = b.getAttribute('data-key');
@@ -86,6 +87,7 @@
     else if (t.name === 'wp-lc-follow-streamed') { setPref('wp_lc_follow_streamed', t.checked ? 'on' : 'off'); emit(); }
     else if (t.name === 'wp-lc-movies') { setPref('wp_lc_movie_days', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
+    else if (t.name === 'wp-lc-budget') { setPref('wp_lc_budget_gb', t.value); emit(); }
     else if (t.name === 'wp-lc-quality') {
       setPref('wp_lc_quality', t.value);
       var it = dlgItem;                                   // its plan follows; a download under way doesn't
@@ -229,6 +231,26 @@
     var mv = box.appendChild(el('label', 'wp-lc-snd'));
     mv.appendChild(el('span', null, 'Movies I\'ve watched:'));
     pick(mv, 'wp-lc-movies', pref('wp_lc_movie_days', '0'), [['0', 'keep them'], ['1', 'delete a day later'], ['7', 'delete a week later'], ['30', 'delete a month later']]);
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Storage'));
+    var bg = box.appendChild(el('label', 'wp-lc-snd')), set = String(LC.budgetSet()), opts = ['2', '5', '10', '20', '40', '80', '160'];
+    if (opts.indexOf(set) < 0) opts.push(set);
+    bg.appendChild(el('span', null, 'Party copies may use up to'));
+    pick(bg, 'wp-lc-budget', set, opts.sort(function (a, b) { return a - b; }).map(function (g) { return [g, g + ' GB']; }));
+    bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
+    box.appendChild(el('div', 'wp-lc-note', 'In a party room a movie comes in pieces: as much of it ahead of the room as this leaves, the parts the room has watched deleted as it goes. Downloading episodes ahead stops short of it too, once you\'ve picked a size here.'));
+    // the movies in pieces here (local-copy-roll.js; not opened for 14 days, they go by themselves)
+    var rolls = st.idx && st.idx.rolls ? Object.keys(st.idx.rolls).map(function (k) { return st.idx.rolls[k]; }) : [];
+    if (rolls.length) {
+      var rl = box.appendChild(el('div', 'wp-lc-card'));
+      rolls.forEach(function (r) {
+        var row = rl.appendChild(el('div', 'wp-lc-row')), held = (r.init || 0);
+        Object.keys(r.parts || {}).forEach(function (i) { held += r.parts[i] || 0; });
+        row.appendChild(el('span', null, r.name || 'A movie')).title = r.name || '';
+        row.appendChild(el('small', null, 'in pieces: ' + fmtBytes(held)));
+        var d = row.appendChild(el('button', 'wp-lc-b wp-lc-sm', 'Delete')); d.setAttribute('data-lc', 'delroll'); d.setAttribute('data-id', r.itemId);
+      });
+    }
   }
   function copyRow(list, rec, label, sub) {
     var row = list.appendChild(el('div', 'wp-lc-row' + (sub ? ' wp-lc-sub' : '')));

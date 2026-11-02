@@ -346,15 +346,20 @@
   // from copies: seriesId -> {name, at, off: no longer, its copies deleted}) keep the latest entry of
   // both -- so an entry is never removed, only overtaken. -> {copies, done, follow, base}: base for
   // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
+  // rolls (movies in pieces, local-copy-roll.js) merge the same way, their base under 'roll:' + id.
   function mergeIndex(disk, mem, base) {
-    var dc = (disk && disk.copies) || {}, mc = mem.copies || {}, out = { copies: {}, done: {}, follow: {}, base: {} }, ids = {};
-    [dc, mc, base].forEach(function (o) { Object.keys(o).forEach(function (k) { ids[k] = 1; }); });
-    Object.keys(ids).forEach(function (k) {
-      var m = mc[k], b = base[k], d = dc[k];
-      var mine = m ? JSON.stringify(m) !== b : b !== undefined;
-      var r = mine ? m : d && m && JSON.stringify(d) === JSON.stringify(m) ? m : d;   // (an unchanged copy keeps its object)
-      if (r) out.copies[k] = r;
-      if (mine) { if (b !== undefined) out.base[k] = b; } else if (d) out.base[k] = JSON.stringify(d);
+    var out = { copies: {}, rolls: {}, done: {}, follow: {}, base: {} };
+    [['copies', ''], ['rolls', 'roll:']].forEach(function (f) {
+      var dc = (disk && disk[f[0]]) || {}, mc = mem[f[0]] || {}, ids = {}, pre = f[1];
+      [dc, mc].forEach(function (o) { Object.keys(o).forEach(function (k) { ids[k] = 1; }); });
+      Object.keys(base).forEach(function (k) { if (pre ? k.indexOf(pre) === 0 : k.indexOf('roll:') !== 0) ids[k.slice(pre.length)] = 1; });
+      Object.keys(ids).forEach(function (k) {
+        var m = mc[k], b = base[pre + k], d = dc[k];
+        var mine = m ? JSON.stringify(m) !== b : b !== undefined;
+        var r = mine ? m : d && m && JSON.stringify(d) === JSON.stringify(m) ? m : d;   // (an unchanged copy keeps its object)
+        if (r) out[f[0]][k] = r;
+        if (mine) { if (b !== undefined) out.base[pre + k] = b; } else if (d) out.base[pre + k] = JSON.stringify(d);
+      });
     });
     var at = function (v) { return typeof v === 'number' ? Math.abs(v) : (v && v.at) || 0; };
     ['done', 'follow'].forEach(function (f) {
@@ -719,6 +724,36 @@
   function followStreamedOn() { return pref('wp_lc_follow_streamed', 'on') !== 'off'; }
   // also while streaming, when the stream can spare it (wp_lc_stream_share, off by default; shareTick)
   function shareOn() { return pref('wp_lc_stream_share', 'off') === 'on'; }
+  // What party copies may use in this browser, all of them (wp_lc_budget_gb, the copies dialog and the
+  // room's panel; 10 GB by default): a movie held in pieces (local-copy-roll.js) keeps as much of itself
+  // as the rest leaves, and downloading ahead stops short of it once the viewer has picked a size. Never more than ~80% of what the
+  // browser lets this site keep (navigator.storage.estimate, a folder store aside).
+  var BUDGET_GB_DEFAULT = 10, quota = { at: 0, bytes: 0 };
+  function budgetSet() { var g = +pref('wp_lc_budget_gb', BUDGET_GB_DEFAULT); return g > 0 && g <= 100000 ? g : BUDGET_GB_DEFAULT; }
+  function budget() {
+    var b = budgetSet() * 1073741824, now = Date.now();
+    if (storeKind() === 'browser' && navigator.storage && navigator.storage.estimate && now - quota.at > 60000) {
+      quota.at = now;
+      navigator.storage.estimate().then(function (e) { quota.bytes = e && e.quota ? e.quota * 0.8 : 0; }, function () {});
+    }
+    return storeKind() === 'browser' && quota.bytes > 0 ? Math.min(b, quota.bytes) : b;
+  }
+  // bytes the copies here hold: whole ones (as far as they got) and movies in pieces
+  function usedBytes() {
+    var t = 0;
+    if (st.idx) Object.keys(st.idx.copies).forEach(function (k) { var r = st.idx.copies[k]; t += st.job && st.job.itemId === k && st.job.sink ? st.job.sink.bytes() : r.bytes || 0; });
+    return t + rollHeld();
+  }
+  // bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
+  function rollHeld() {
+    var t = 0, r = st.idx && st.idx.rolls || {};
+    Object.keys(r).forEach(function (k) { var p = r[k].parts || {}; Object.keys(p).forEach(function (i) { t += p[i] || 0; }); t += r[k].init || 0; });
+    return t;
+  }
+  // a movie in pieces deleted (the copies dialog): its parts, its record
+  function removeRoll(itemId) { return part('roll').then(function () { return LC.rollRemove(itemId); }); }
+  // a movie in pieces' folder: its own, beside a whole copy of it (OWN_DIR_RE: swept if orphaned)
+  function rollDir(item) { return dirName(item).replace(/ \[([0-9a-f]{8})\]$/, ' (in pieces) [$1]'); }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
   function movieMs() {
     var t = +pref('wp_lc_movie_ms', 0); if (t > 0) return t;
@@ -944,12 +979,15 @@
   function snapBase() {
     idxBase = {};
     Object.keys(st.idx.copies).forEach(function (k) { idxBase[k] = JSON.stringify(st.idx.copies[k]); });
+    Object.keys(st.idx.rolls || {}).forEach(function (k) { idxBase['roll:' + k] = JSON.stringify(st.idx.rolls[k]); });
   }
   function withLock(name, fn) { return navigator.locks && navigator.locks.request ? navigator.locks.request(name, fn) : fn(); }
   function takeMerged(m) {
-    st.idx.copies = m.copies; st.idx.done = m.done; st.idx.follow = m.follow;
+    st.idx.copies = m.copies; st.idx.done = m.done; st.idx.follow = m.follow; st.idx.rolls = m.rolls;
     var j = st.job;                                   // a download under way keeps writing to its own record
     if (j && j.rec && m.copies[j.itemId] && m.copies[j.itemId] !== j.rec) m.copies[j.itemId] = j.rec;
+    var r = LC.liveRoll && LC.liveRoll();             // (and so does the movie held in pieces now)
+    if (r && m.rolls[r.itemId] !== r) m.rolls[r.itemId] = r;
     Object.keys(st.idx.done).forEach(function (k) { if (Date.now() - Math.abs(st.idx.done[k]) > 180 * 86400000) delete st.idx.done[k]; });
   }
   function saveIndex() {
@@ -998,7 +1036,7 @@
     }
   }
   function useIndex(j) {
-    j.done = j.done || {}; j.follow = j.follow || {};
+    j.done = j.done || {}; j.follow = j.follow || {}; j.rolls = j.rolls || {};
     st.idx = j; st.idxErr = null; snapBase();
   }
   // Start-up cleanup, for records no tab is downloading (heldJobs: another tab's download is left
@@ -1034,6 +1072,7 @@
             dir.removeEntry(r.dir, { recursive: true }).catch(function () {});
           }
         });
+        Object.keys(j.rolls).forEach(function (k) { used[j.rolls[k].dir] = true; });
         names.forEach(function (n) {
           var m = OWN_DIR_RE.exec(n);
           if (m && !used[n] && !busy[n.slice(-9, -1)]) dir.removeEntry(n, { recursive: true }).catch(function () {});
@@ -1390,6 +1429,8 @@
         var have = prev && prev.kind === plan.how && prev.msId === plan.msId && !prev.stale ? prev.bytes : 0;
         var need = (plan.expected || plan.estimate || 0) - have;
         if (free != null && need > free * 0.95) throw err('space', 'needs ' + fmtBytes(need) + ', this browser\'s storage has ' + fmtBytes(free) + ' free');
+        // (whole copies only once a size was picked: one set by default would stop what downloaded ahead before it existed)
+        if (auto && pref('wp_lc_budget_gb', '') !== '' && usedBytes() + need > budget()) throw err('budget', 'needs ' + fmtBytes(need) + ', and party copies here may use ' + fmtBytes(budget()) + ' (' + fmtBytes(usedBytes()) + ' used)');
         if (navigator.storage && navigator.storage.persist) return navigator.storage.persist().catch(function () {});
       });
     }).then(function () {
@@ -1471,7 +1512,7 @@
   // viewer's bandwidth with the stream. Never fetched by themselves: copies deleted here, watched or
   // by hand (idx.done). One automatic download at a time across tabs (a lock).
   var NEXT_DELAY_MS = 15000, NEXT_RETRY_MS = 60000, NEXT_GIVE_UP_MS = 30 * 60000, NEXT_TRIES = 2;
-  var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1 };
+  var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1, budget: 1 };
   var next = { from: null, since: 0, t: null, tries: {} };
   function withLockIfFree(name, fn, busy) {
     if (!(navigator.locks && navigator.locks.request)) return resolved().then(fn);
@@ -1764,7 +1805,7 @@
     var still = function () { return shareOn() && share.mode !== null && playingId() === fromId && !!playerVideo(); };
     share.busy = true; share.why = null;
     // what comes next: the episodes after this one, or in a party room the room's shows' list
-    (inRoom() ? resolved(room.list.filter(function (e) { return String(e.Id).toLowerCase() !== fromId; })) : getItem(fromId).then(function (item) {
+    (inRoom() ? resolved(room.list.filter(function (e) { return e.Type !== 'Movie' && String(e.Id).toLowerCase() !== fromId; })) : getItem(fromId).then(function (item) {
       return item.Type === 'Episode' && item.SeriesId && still() ? episodesFrom(item.SeriesId, fromId, ahead(), false) : [];
     })).then(function (eps) {
       var c = shareCandidates(eps);
@@ -2129,7 +2170,9 @@
   function copiesTotal() {
     var copies = st.idx ? Object.keys(st.idx.copies).map(function (k) { return st.idx.copies[k]; }) : [], total = 0;
     copies.forEach(function (rec) { total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes; });
-    return copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) + '.';
+    var rolled = rollHeld(), nr = st.idx ? Object.keys(st.idx.rolls || {}).length : 0;
+    return copies.length + ' cop' + (copies.length === 1 ? 'y' : 'ies') + ', ' + fmtBytes(total) +
+      (nr ? '; ' + nr + ' movie' + (nr === 1 ? '' : 's') + ' in pieces, ' + fmtBytes(rolled) : '') + ' (party copies may use ' + fmtBytes(budget()) + ').';
   }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function ensureStyles() {
@@ -2238,7 +2281,14 @@
     if (roomStreaming()) { room.quietAt = Date.now(); return; }
     if (!st.enabled || !st.idx || st.job || room.busy || !ahead() || !token()) return;
     if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', 0) || ROOM_QUIET_MS)) return;
-    var eps = room.list;                         // (room.js already took ahead() episodes per show)
+    if (LC.rollBusy && LC.rollBusy()) return;   // (a movie's pieces coming in: one thing at a time)
+    // the list's movies come in pieces (local-copy-roll.js: the first window of each), the rest whole
+    var movies = room.list.filter(function (x) { return x.Type === 'Movie'; });
+    var eps = room.list.filter(function (x) { return x.Type !== 'Movie'; });
+    if (movies.length && !streamOnly() && playCopies()) {
+      if (!LC.rollPrefetch) { part('roll').then(null, function () {}); return; }   // (loaded: on the next tick)
+      for (var i = 0; i < movies.length; i++) if (LC.rollPrefetch(movies[i], movies[i].pos || 0)) return;   // the movies first
+    }
     if (!eps.length) return;
     var still = function () { return ahead() > 0 && !roomStreaming(); };
     room.busy = true;
@@ -2253,6 +2303,7 @@
   // conversion slot it waits for: someone else's, it books again every NOW_WAIT_MS, starting by itself.
   function roomNext() {
     for (var i = 0; i < room.list.length; i++) {
+      if (room.list[i].Type === 'Movie') continue;   // (a movie comes in pieces, ahead: never whole from here)
       var id = String(room.list[i].Id).toLowerCase();
       if (recState(st.idx && st.idx.copies[id]) !== 'done') return id;
     }
@@ -2326,6 +2377,10 @@
     LC.removeMany = removeMany; LC.revoke = revoke; LC.setPref = setPref; LC.share = share;
     LC.shareOn = shareOn; LC.showId = showId; LC.showLangs = showLangs; LC.slotBusy = slotBusy;
     LC.slotSrc = slotSrc; LC.slotText = slotText; LC.smallBps = smallBps; LC.st = st; LC.stop = stop;
+    LC.CALL_PACE = { max: CALL_PACE_MAX, share: CALL_PACE_SHARE };
+    LC.BASE = BASE; LC.bookSlot = bookSlot; LC.budget = budget; LC.callOn = callOn; LC.err = err; LC.getPlan = getPlan;
+    LC.itemName = itemName; LC.paceRate = paceRate; LC.partSize = partSize; LC.releaseSlot = releaseSlot; LC.resolved = resolved;
+    LC.rollDir = rollDir; LC.removeRoll = removeRoll; LC.rollHeld = rollHeld; LC.root = root; LC.saveIndex = saveIndex; LC.toast = toast; LC.usedBytes = usedBytes; LC.budgetSet = budgetSet;
     LC.inRoom = inRoom; LC.setStreamOnly = setStreamOnly; LC.storeKind = storeKind; LC.streamOnly = streamOnly; LC.syncPref = syncPref; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
 
   window.__wpLocalCopy = {
@@ -2365,6 +2420,18 @@
     },
     status: copyStatus,
     nowState: nowState, downloadNow: downloadNow,  // the room's Download now
+    // A movie in pieces (local-copy-roll.js), for the room's player: {loaders() (hls.js's pLoader and
+    // fLoader), url, at(t, seek), info(), close()}, or null (not a movie, copies off, can't here).
+    // o: {pos} where it starts.
+    roll: function (itemId, o) {
+      return ready.then(function () { return part('roll'); }).then(function () {
+        return LC.rollOpen(itemId, { play: true, pos: o && o.pos });
+      }, function () { return null; });
+    },
+    // a movie of the list: {held bytes, aheadS, open, fetching, size} or null (nothing of it here)
+    rollStatus: function (itemId) { return LC.rollStatus ? LC.rollStatus(itemId) : null; },
+    budget: budget, budgetSet: budgetSet, usedBytes: usedBytes,
+    setBudget: function (gb) { var g = +gb; if (g > 0) { setPref('wp_lc_budget_gb', String(g)); emit(); } },
     copyUrlFor: function (itemId) {
       var id = String(itemId || '').toLowerCase();
       return ready.then(function () {

@@ -25,7 +25,7 @@
     if (opt.onCancel) foot.appendChild(R.mkBtn('Cancel', '', opt.onCancel));
     var save = R.mkBtn(opt.action, '', function () {
       save.disabled = true;
-      var v = { name: name.value.trim(), shows: rows.map(function (r) { return { series: r.series, next: r.next || null }; }) };
+      var v = { name: name.value.trim(), shows: rows.map(function (r) { return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null }; }) };
       if (access) { var a = access.get(); v.access = a.access; v.allowed = a.allowed; }
       Promise.resolve(opt.onSave(v))
         .then(function () { save.disabled = false; }, function (e) { save.disabled = false; window.alert('Couldn\'t save: ' + (e && e.message || e)); });
@@ -33,6 +33,21 @@
     save.className = 'wp-primary';
     foot.appendChild(save);
     [name, list, find].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
+    // a movie: its name, up, off (no season or episode to pick: everyone downloads its start)
+    function addMovieRow(movie, info) {
+      if (rows.some(function (r) { return r.movie === movie; })) return;
+      var r = { movie: movie }, el = document.createElement('div'), nm = document.createElement('b'), kind = document.createElement('span');
+      el.className = 'wp-ed-row';
+      nm.textContent = info ? info.Name : '…';
+      kind.className = 'wp-dim'; kind.textContent = 'Movie';
+      var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (it downloads first)', function () {
+        var k = rows.indexOf(r); if (k > 0) { rows.splice(k, 1); rows.splice(k - 1, 0, r); list.insertBefore(el, rows[k].el); }
+      });
+      var rm = R.mkIconBtn('close', 'Take it off', function () { rows.splice(rows.indexOf(r), 1); list.removeChild(el); });
+      [nm, kind, up, rm].forEach(function (x) { el.appendChild(x); });
+      r.el = el; rows.push(r); list.appendChild(el);
+      if (!info) jf('/Users/' + R.A.user + '/Items/' + movie).then(function (it) { nm.textContent = it.Name; }, function () {});
+    }
     function addRow(series, next, info) {
       if (rows.some(function (r) { return r.series === series; })) return;
       var r = { series: series, next: next }, el = document.createElement('div');
@@ -70,18 +85,21 @@
       season.addEventListener('change', function () { episodes(season.value, null); });
       ep.addEventListener('change', function () { r.next = ep.value; });
     }
-    (init.shows || []).forEach(function (x) { addRow(x.series, x.next, showInfo[x.series]); });
+    (init.shows || []).forEach(function (x) { if (x.movie) addMovieRow(x.movie, showInfo[x.movie]); else addRow(x.series, x.next, showInfo[x.series]); });
     var t = null;
     q.addEventListener('input', function () {
       clearTimeout(t);
       var term = q.value.trim();
       if (term.length < 2) { res.hidden = true; return; }
       t = setTimeout(function () {
-        jf('/Items?userId=' + R.A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series&Recursive=true&Limit=10&Fields=ProductionYear').then(function (j) {
+        jf('/Items?userId=' + R.A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear').then(function (j) {
           res.innerHTML = '';
           (j.Items || []).forEach(function (it) {
-            res.appendChild(R.mkBtn(it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : ''), 'Add it, starting at your Jellyfin Next Up', function () {
+            var movie = it.Type === 'Movie';
+            res.appendChild(R.mkBtn(it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
+                                    movie ? 'Add it: everyone downloads its start ahead' : 'Add it, starting at your Jellyfin Next Up', function () {
               res.hidden = true; q.value = '';
+              if (movie) { addMovieRow(it.Id, it); return; }
               R.myNextUp(it.Id).then(function (n) { addRow(it.Id, n, it); }, function () { addRow(it.Id, null, it); });
             }));
           });
@@ -202,7 +220,7 @@
       var rooms = j.rooms || [], need = {};
       rooms.forEach(function (c) {
         if (c.item && !homeItems[c.item]) need[c.item] = 1;
-        c.shows.forEach(function (x) { if (!homeItems[x.series]) need[x.series] = 1; });
+        c.shows.forEach(function (x) { var k = x.series || x.movie; if (!homeItems[k]) need[k] = 1; });
       });
       var ids = Object.keys(need);
       return (ids.length ? jf('/Items?userId=' + R.A.user + '&Ids=' + ids.join(',')).then(function (r) {
@@ -231,7 +249,7 @@
       b.appendChild(t); b.appendChild(l1);
       if (c.shows.length) {
         var l2 = document.createElement('span');
-        l2.textContent = c.shows.map(function (x) { return homeItems[x.series] ? homeItems[x.series].Name : '…'; }).join(' · ');
+        l2.textContent = c.shows.map(function (x) { var k = x.series || x.movie; return homeItems[k] ? homeItems[k].Name : '…'; }).join(' · ');
         b.appendChild(l2);
       }
       card.appendChild(b);

@@ -71,3 +71,24 @@ def test_each_member_chooses_streaming_only_for_this_room_alone():
     assert p.set_stream_only("bob", False) and p.to_json(0, 0) is None
     assert PartyRoom.from_json({"streamOnly": ["bob", "bob", 3, ""]}).stream_only == {"bob"}
     assert PartyRoom.from_json({"streamOnly": "bob"}).stream_only == set()
+
+
+def test_movies_go_on_the_rooms_list_beside_shows():
+    # 2026-11-02: a movie listed is downloaded ahead in pieces by every browser (web/local-copy-roll.js)
+    M1, M2 = "a" * 32, "b" * 32
+    p = PartyRoom()
+    assert p.shows_edit("add", S1, E1, who="alice")
+    assert p.shows_edit("add", movie=M1, who="bob") and p.shows[-1] == {"movie": M1, "by": "bob"}
+    assert not p.shows_edit("add", movie=M1)                    # already there
+    assert not p.shows_edit("next", movie=M1, next_ep=E2)       # a movie has no next episode
+    assert p.shows_edit("move", movie=M1, index=0) and [x.get("movie") or x["series"] for x in p.shows] == [M1, S1]
+    assert p.shows_edit("remove", movie=M1) and p.shows == [{"series": S1, "next": E1, "by": "alice"}]
+    assert not p.shows_edit("add", movie="junk")
+    # Edit room's Save: movies and shows together, each keeping who listed it
+    p.shows_edit("add", movie=M2, who="cara")
+    assert p.shows_edit("set", who="dan", shows=[{"movie": M2}, {"series": S1, "next": E1}, {"movie": M1}, {"movie": M2}])
+    assert p.shows == [{"movie": M2, "by": "cara"}, {"series": S1, "next": E1, "by": "alice"}, {"movie": M1, "by": "dan"}]
+    # saved and read back
+    q = PartyRoom.from_json(p.to_json(0, 1))
+    assert q.shows == p.shows
+    assert clean_shows([{"series": S1, "movie": M1, "next": E1}]) == [{"series": S1, "next": E1, "by": ""}]   # a show wins

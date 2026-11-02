@@ -210,6 +210,13 @@ class Conn:
         return self.room.clients.get(self.ws)
 
 
+def _copy_num(v, cap):
+    """A copy-state number: a finite non-negative one, at most cap, else 0."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
+        return 0
+    return int(min(v, cap))
+
+
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
     def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None):
@@ -240,7 +247,7 @@ class Hub:
                         "sticker": self._sticker_frame, "unsticker": self._sticker_frame,
                         "suboffset": self._suboffset_frame, "subfile": self._subfile_frame, "clock": self._clock_frame,
                         "room-meta": self._room_meta_frame, "shows": self._shows_frame,
-                        "copy-pref": self._copy_pref_frame,
+                        "copy-pref": self._copy_pref_frame, "copy-state": self._copy_state_frame,
                         "call-stats": self._call_stats_frame, "call-event": self._call_event_frame}
         for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
             self._frames[t] = self.calls.frame
@@ -455,7 +462,8 @@ class Hub:
         # the room's shows aren't playback: any member edits them, a page whose player failed too
         # (review R2: a non-player's edits were dropped, so Edit room half-saved)
         if c.room.party is not None and c.rec is not None and \
-                c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows")):
+                c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows"),
+                                       m.get("movie")):
             await self.send_shows(c.room)
 
     async def _copy_pref_frame(self, c, m, raw):
@@ -470,6 +478,29 @@ class Hub:
         for ws, rec in list(c.room.clients.items()):
             if rec["user"] == c.user:
                 await self._send(ws, data)
+
+    async def _copy_state_frame(self, c, m, raw):
+        """What a page holds of what the room plays (web/local-copy-roll.js: a movie in pieces, as much
+        as that browser's storage budget allows): {item, mode stream|copy|pieces, ahead s here past
+        the room, held bytes, budget bytes}. The room hears everyone's (copy-states), so who would be
+        next to stall shows before it happens. Only in party rooms; a page that stops sending drops out
+        with its socket."""
+        if c.room.party is None or c.rec is None:
+            return
+        item = m.get("item")
+        mode = m.get("mode")
+        c.rec["copy"] = {"item": item if isinstance(item, str) and _ITEM_ID_RE.match(item) else None,
+                         "mode": mode if mode in ("stream", "copy", "pieces") else "stream",
+                         "ahead": _copy_num(m.get("ahead"), 1e6), "held": _copy_num(m.get("held"), 1e15),
+                         "budget": _copy_num(m.get("budget"), 1e15)}
+        await self._broadcast(c.room, self._copy_states(c.room))
+
+    def _copy_states(self, room):
+        users = []
+        for rec in room.clients.values():
+            if rec.get("copy"):
+                users.append(dict(rec["copy"], user=rec["user"], name=_display_name(rec)))
+        return {"type": "copy-states", "users": users}
 
     async def send_shows(self, room):
         room.active_at = time.time()

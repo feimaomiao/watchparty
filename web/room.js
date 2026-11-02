@@ -610,6 +610,7 @@
       } else if (m.type === 'timeline') R.onTimeline(m);
       else if (m.type === 'shows') R.onShows(m.shows);
       else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
+      else if (m.type === 'copy-states') { R.HOLDERS = m.users || []; R.renderShows(); }
       else if (m.type === 'present') { R.present = m.users || []; R.renderInfo(); }
       else if (m.type === 'room-meta') {
         R.roomMeta = m.meta || {}; R.renderRoomName();
@@ -725,6 +726,15 @@
     [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
+    var bud = $('wp-budget'), budNow = +pref('wp_lc_budget_gb', 10) || 10;
+    [2, 5, 10, 20, 40, 80, 160].concat([2, 5, 10, 20, 40, 80, 160].indexOf(budNow) < 0 ? [budNow] : []).sort(function (a, b) { return a - b; })
+      .forEach(function (g) { bud.appendChild(new Option(g + ' GB', String(g), false, g === budNow)); });
+    bud.addEventListener('change', function () {
+      var lc = window.__wpLocalCopy;
+      if (lc && lc.setBudget) lc.setBudget(bud.value); else setPref('wp_lc_budget_gb', bud.value);
+      R.renderShows();
+    });
+    setInterval(R.sendCopyState, 15000);           // how much of what's on this browser holds (the room's Shows panel)
     // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so
     // on the button, and a second within DLNOW_CONFIRM_MS goes ahead
     var DLNOW_CONFIRM_MS = 4000;
@@ -774,6 +784,14 @@
             b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
             b.addEventListener('click', function () { results.hidden = true; search.value = ''; R.startItem(it.Id, it.Type === 'Series'); });
             row.appendChild(b);
+            // a movie goes on the room's list too: everyone downloads its start ahead, in pieces
+            if (it.Type === 'Movie') {
+              var addm = document.createElement('button');
+              addm.type = 'button'; addm.className = 'wp-add'; addm.textContent = '+ Movie';
+              addm.title = 'Add to the room\'s list: every browser downloads the start of it ahead, as much as its storage allows';
+              addm.addEventListener('click', function () { results.hidden = true; search.value = ''; R.addMovie(it.Id); });
+              row.appendChild(addm);
+            }
             // a show (or an episode: the show, starting there) goes on the room's list
             if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
               var add = document.createElement('button');
@@ -832,7 +850,8 @@
     window.__wpRoom = { _debug: { tl: function () { return R.TL; }, shows: function () { return R.SHOWS; }, clock: function () { return clock; },
       player: function () { return R.P ? { item: R.P.item, kind: R.P.kind, method: R.P.method, h264: R.P.h264, meta: R.P.meta, sub: R.P.subNow,
                                           ass: !!R.P.octo, pgs: !!R.P.pgs, cues: R.P.cues ? R.P.cues.length : null,
-                                          t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd() } : null; },
+                                          t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd(),
+                                          roll: R.P.roll ? R.P.roll.info() : null } : null; },
       sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, waitOn: R.waitOn, failed: R.failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each

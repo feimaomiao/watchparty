@@ -8,7 +8,8 @@
 //   1. A opens a new room with ?item= (a direct-play mp4): both load it paused, together
 //   2. A presses play: both start from the shared instant; after 20 s the two players agree
 //   3. B pauses (keyboard): A shows "Bob paused at …"; B seeks +10 s: both move
-//   4. a transcoded item (mkv with AC3 + embedded subrip -> HLS + VTT): plays in step, its text
+//   4. a converted movie (mkv with AC3 + embedded subrip -> since 11-02 in pieces, hls.js over the
+//      server's conversion: tests/e2e_room/movie_pieces.js; + VTT): plays in step, its text
 //      subtitles show and follow the room's offset; 4b. ASS with an attached font, drawn by libass
 //   5. B reloads: back in the room at the room's position, playing
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
@@ -144,7 +145,7 @@ async function signIn(page, token, url) {
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
     await A.click('#wp-results button');
     const l4 = await until(async () => { const [x, y] = await Promise.all([state(A), state(B)]); return /WP Test C/.test(x.title) && /WP Test C/.test(y.title) && x.rs >= 3 && y.rs >= 3 && /Paused/.test(y.status) ? [x, y] : null; }, 40000);
-    ck('4 the new item loaded for both (HLS)', l4 && l4[0].src === 'blob:' && l4[1].src === 'blob:', l4 && l4.map((x) => x.src));
+    ck('4 the new item loaded for both (HLS)', l4 && l4[0].src === 'blob:' && l4[1].src === 'blob:', l4 ? l4.map((x) => x.src) : await Promise.all([A, B].map(async (p) => Object.assign(await state(p), { p: await p.evaluate(() => window.__wpRoom._debug.player()) }))));
     const subIdx = await A.evaluate(() => { const o = [...document.querySelectorAll('#wp-sub option')].find((x) => x.value !== '-1'); return o && o.value; });
     for (const p of [A, B]) { await openAv(p); await p.selectOption('#wp-sub', subIdx); }
     await A.click('#wp-pp');

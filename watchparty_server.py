@@ -8,7 +8,7 @@ import calltel
 import emotes as emotesmod
 import profiles as profilesmod
 from admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes  # noqa: F401
-from copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_prefs_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish  # noqa: F401
+from copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_index, copies_prefs_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish  # noqa: F401
 from emotepoll import _emote_ctx  # noqa: F401
 from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
@@ -100,7 +100,7 @@ _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
 _WEB_ASSETS = ("chat-overlay.js", "overlay-call.js", "overlay-stickers.js", "chat-overlay.css",
                "stall-telemetry.js", "dash-live.js",
-               "abr-lite.js", "call.js", "call-sfu.js", "call-photos.js", "local-copy.js", "local-copy-dialog.js",
+               "abr-lite.js", "call.js", "call-sfu.js", "call-photos.js", "local-copy.js", "local-copy-dialog.js", "local-copy-roll.js",
                # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
                "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm",
                # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
@@ -259,6 +259,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.options("/copies/audio/ticket", copies_slot_options),
         web.get("/copies/audio", copies_audio),
         web.get("/copies/file", copies_file),
+        web.get("/copies/index", copies_index),
         web.post("/subsync", subsync.subsync_post),
         web.get("/subsync/file/{name}", subsync.subsync_file),
         web.get(SFU_PATH, sfu_root),

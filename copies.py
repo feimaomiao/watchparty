@@ -4,6 +4,7 @@ import asyncio, hashlib, hmac, json, logging, os, re, secrets, shutil, time
 import aiohttp
 from aiohttp import web
 
+import fmp4
 import identity
 from identity import _TOKEN_RE
 from wire import _ITEM_ID_RE, _clean_field, read_json_body
@@ -405,6 +406,9 @@ COPY_TICKETS_MAX = 512
 COPY_READ_CHUNK = 1 << 20
 COPY_WRITE_BATCH = 4 << 20
 COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
+# a conversion read this recently is a movie someone is watching in pieces (web/local-copy-roll.js):
+# its tab fetches the next part as the movie plays, so evicting it would cut the movie off
+COPY_PIN_S = 3 * 3600
 # (Jellyfin writes the item id in the URL as a dashed GUID: /videos/85bf5a79-3047-af6a-.../stream.mp4)
 _COPY_SRC_RE = re.compile(r"^/videos/([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/stream(\.[a-z0-9]{1,8})?$", re.I)
 _COPY_VER_RE = re.compile(r"^[0-9a-z]{1,32}$")
@@ -451,6 +455,8 @@ class CopyEntry:
         self.key, self.path, self.item, self.name = key, path, item, name
         self.size, self.used, self.fill, self.need, self.readers = size, used, fill, need, 0
         self.ver = ver or secrets.token_hex(6)
+        self.index = None      # fmp4.FragIndex: fed as it's fetched; for one on disk, read on first ask
+        self.rolled = 0.0      # when it was last read in pieces (/copies/index, a ranged read): pinned a while
 
 
 def _write_all(f, b):
@@ -504,9 +510,11 @@ class CopyCache:
         log.info("copy cache: dropped %s (%s)", e.name or e.key, _fmt_size(e.size))
 
     def evict(self, need):
-        """Room for `need` more bytes, least recently read first; never one being read or fetched."""
+        """Room for `need` more bytes, least recently read first; never one being read or fetched, nor
+        one read in pieces in the last COPY_PIN_S (a movie being watched: its next part is asked for later)."""
         now = time.time()
-        idle = sorted((e for e in self.entries.values() if e.fill is None and e.readers == 0), key=lambda e: e.used)
+        idle = sorted((e for e in self.entries.values() if e.fill is None and e.readers == 0 and now - e.rolled > COPY_PIN_S),
+                      key=lambda e: e.used)
         for e in idle:
             if self.max_age and now - e.used > self.max_age:
                 self._drop(e)
@@ -542,6 +550,7 @@ class CopyCache:
         fill = CopyFill(key, src, owner, token, lease_id, dl)
         ent = self.entries[key] = CopyEntry(key, os.path.join(self.dir, key + ".mp4"), item, name,
                                             used=time.time(), fill=fill, need=need)
+        ent.index = fmp4.FragIndex()
         fill.task = asyncio.ensure_future(self._run(ent, fill, on_end))
         log.info("copy cache: fetching %s from Jellyfin for %s (%s)", name, owner, _fmt_size(need) or "size unknown")
         return fill
@@ -551,6 +560,7 @@ class CopyCache:
         t0 = time.monotonic()
         try:
             f = await loop.run_in_executor(None, lambda: open(tmp, "wb", buffering=0))
+            ix = ent.index
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=COPY_FILL_READ_S)
             async with aiohttp.ClientSession(timeout=timeout) as s:
                 async with s.get(identity.JELLYFIN_URL + fill.src, headers={"X-Emby-Token": fill.token}) as r:
@@ -562,10 +572,12 @@ class CopyCache:
                         if len(buf) >= COPY_WRITE_BATCH:
                             data, buf = bytes(buf), bytearray()
                             await loop.run_in_executor(None, _write_all, f, data)
+                            ix.feed(data)
                             fill.size += len(data)
                             fill.poke()
                     if buf:
                         await loop.run_in_executor(None, _write_all, f, bytes(buf))
+                        ix.feed(bytes(buf))
                         fill.size += len(buf)
             if not fill.size:
                 raise IOError("Jellyfin sent nothing")
@@ -660,7 +672,9 @@ async def copies_file(request):
     that fails mid-way cuts the connection (never a clean end the tab could take for the whole).
     &from=<byte>&ver=<the ver the slot gave>: the rest of a download that stopped part-way, as 206 --
     only from that very file; another fetch of it (ver changed) comes whole, as 200, and the tab
-    starts over. Query, not a Range header: the request stays simple (no preflight), like the ticket."""
+    starts over. Query, not a Range header: the request stays simple (no preflight), like the ticket.
+    &to=<byte> (with &ver): only up to there, exclusive -- one part of a movie fetched in pieces
+    (web/local-copy-roll.js), as 206, waiting for the fetch from Jellyfin to get there if need be."""
     cache = request.app["copy_cache"]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
@@ -682,6 +696,19 @@ async def copies_file(request):
             pos = 0
         elif fill is None and pos > ent.size:
             return web.Response(status=416, headers=dict(_SLOT_CORS, **{"Content-Range": "bytes */%d" % ent.size}))
+    stop = None
+    if "to" in request.query:
+        try:
+            stop = int(request.query["to"])
+        except ValueError:
+            stop = -1
+        if stop <= pos or request.query.get("ver", "") != ent.ver:
+            return web.Response(status=400 if stop <= pos else 409, headers=_SLOT_CORS)
+        if fill is None:
+            if pos >= ent.size:
+                return web.Response(status=416, headers=dict(_SLOT_CORS, **{"Content-Range": "bytes */%d" % ent.size}))
+            stop = min(stop, ent.size)
+        ent.rolled = time.time()
     try:
         f = await loop.run_in_executor(None, open, ent.path if fill is None else ent.path + ".part", "rb")
         if pos:
@@ -690,8 +717,11 @@ async def copies_file(request):
         return web.Response(status=404, headers=_SLOT_CORS)
     ent.readers += 1
     ent.used = time.time()
-    resp = web.StreamResponse(status=206 if pos else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"}))
-    if fill is None:
+    resp = web.StreamResponse(status=206 if pos or stop is not None else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"}))
+    if stop is not None:
+        resp.content_length = stop - pos                   # (cut off, not ended, if the fetch stops short)
+        resp.headers["Content-Range"] = "bytes %d-%d/%s" % (pos, stop - 1, ent.size if fill is None else "*")
+    elif fill is None:
         resp.content_length = ent.size - pos
         if pos and pos < ent.size:
             resp.headers["Content-Range"] = "bytes %d-%d/%d" % (pos, ent.size - 1, ent.size)
@@ -703,6 +733,13 @@ async def copies_file(request):
                 broken = "shutting down"
                 break
             have = ent.size if fill is None else fill.size
+            if stop is not None:
+                if pos >= stop:
+                    break
+                have = min(have, stop)
+                if fill is not None and fill.done and pos >= have and have < stop:
+                    broken = "short"                       # (the conversion ended before `to`)
+                    break
             if pos < have:
                 data = await loop.run_in_executor(None, f.read, min(COPY_READ_CHUNK, have - pos))
                 if not data:
@@ -729,6 +766,7 @@ async def copies_file(request):
         broken = broken or "gone"
     finally:
         ent.readers -= 1
+        ent.used = time.time()
         await loop.run_in_executor(None, f.close)
         if fill is None and pos >= ent.size:
             try:
@@ -743,6 +781,37 @@ async def copies_file(request):
         if request.transport is not None:
             request.transport.abort()
     return resp
+
+
+async def copies_index(request):
+    """GET ?t=<ticket>[&from=n] -> where each moment of the converted copy is in its bytes (fmp4.py):
+    {ver, init, frags [[offset, length, start s, length s]] from the n-th on, n, end, done, size}.
+    While the server fetches it, only what it has so far (done false): asked again, it has more."""
+    cache = request.app["copy_cache"]
+    q = request.query.get("t", "")
+    t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
+    if t is None or t["exp"] <= time.monotonic():
+        return _slot_json({"ok": False, "error": "ticket"}, 403)
+    ent = cache.entries.get(t["key"])
+    if ent is None:
+        return _slot_json({"ok": False, "error": "gone"}, 404)
+    try:
+        since = max(0, int(request.query.get("from", "0")))
+    except ValueError:
+        return _slot_json({"ok": False, "error": "from"}, 400)
+    if ent.index is None:
+        if ent.fill is not None:
+            return _slot_json({"ok": False, "error": "gone"}, 404)
+        path = ent.path
+        try:
+            ent.index = await asyncio.get_running_loop().run_in_executor(None, fmp4.scan_file, path)
+        except OSError:
+            return _slot_json({"ok": False, "error": "gone"}, 404)
+    ent.used = ent.rolled = time.time()
+    done = ent.fill is None
+    out = ent.index.view(done, since)
+    out.update(ok=True, ver=ent.ver, size=ent.size if done else ent.fill.size)
+    return _slot_json(out)
 
 
 async def _copy_cache_ctx(app):

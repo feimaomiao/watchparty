@@ -34,6 +34,7 @@
     dropSubs(p);
     if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
     if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
+    if (p.roll) { try { p.roll.close(); } catch (e) {} p.roll = null; }
     try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
     if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
   }
@@ -106,8 +107,57 @@
           fillTracks(); R.P.loading = false; setMediaSession();
           return;
         }
+        // a movie with no whole copy here: in pieces (local-copy-roll.js) if it can be, else streamed
+        if (copyOk && R.P.info && R.P.info.Type === 'Movie' && lc.roll) {
+          return lc.roll(id, { pos: o.start || 0 }).then(function (sess) {
+            if (R.P !== me0) { if (sess) sess.close(); return; }
+            if (sess) inPieces(sess); else stream();
+          });
+        }
         stream();
       });
+    }
+    // The movie in pieces: hls.js plays a byte-range playlist of the server's conversion through the
+    // roll's loaders (a fragment here is read from disk, one that isn't from the server's cache). It
+    // hears where the room is, so the parts ahead come in and the ones played go.
+    function inPieces(sess) {
+      var v = R.P.v, startAt = o.start || 0;
+      R.P.kind = 'hls'; R.P.method = 'DirectPlay'; R.P.copy = true; R.P.roll = sess;
+      var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy (in pieces)';
+      tag.title = 'Played from the parts of this movie downloaded here; more come in ahead, the ones played go';
+      $('wp-title').appendChild(tag);
+      // the room past what the server has converted (a seek far ahead while it converts): the rest streams
+      function front() {
+        if (!R.P || R.P.roll !== sess || sess.done() || R.P !== me0) return false;
+        var want = R.curPos();
+        if (!(want > sess.front() - sess.frontLead)) return false;
+        sess.toStream(); R.P.roll = null;
+        loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: want, h264: R.P.h264, noCopy: true });
+        return true;
+      }
+      v.addEventListener('timeupdate', function () { if (R.P && R.P.roll === sess && !front()) sess.at(v.currentTime); });
+      v.addEventListener('seeking', function () { if (R.P && R.P.roll === sess && !front()) sess.at(R.curPos(), true); });
+      var frontT = setInterval(function () { if (!R.P || R.P.roll !== sess) clearInterval(frontT); else front(); }, 1000);
+      loadScriptOnce('hls.min.js').then(function () {
+        if (R.P !== me0) return;
+        var L = sess.loaders();
+        // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
+        var hls = R.P.hls = new window.Hls({ startPosition: startAt, pLoader: L.pLoader, fLoader: L.fLoader,
+                                             maxBufferLength: 60, maxMaxBufferLength: 120, backBufferLength: 30 });
+        var recovered = 0;
+        hls.on(window.Hls.Events.ERROR, function (_, d) {
+          if (!d.fatal || R.P !== me0) return;
+          if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
+          if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
+          // the copy won't play (its video refused, the server's file gone): the same place, streamed
+          loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true });
+        });
+        hls.loadSource(sess.url);
+        hls.attachMedia(v);
+      });
+      fillTracks();
+      R.P.loading = false;
+      setMediaSession();
     }
     function stream() {
       var ms = R.P.ms, v = R.P.v, pi = { PlaySessionId: R.P.psid }, startAt = o.start || 0;

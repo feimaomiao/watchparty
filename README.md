@@ -310,6 +310,19 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   room, and anyone with the whole copy plays it from disk ("· your copy"). These are party copies
   (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
   watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.
+- **Movies, in pieces** (spec `docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`): a
+  movie played in a room, or listed with **+ Movie** (search, or Edit room), doesn't wait for a whole
+  copy. Its conversion (the server's copy cache) comes down in 32 MiB parts, each in its own file, as
+  many ahead of where the room is as this browser's **Storage for copies** leaves (Shows panel or the
+  Copies dialog; 10 GB by default, each person's own): a burst while the link allows, then nothing until
+  a quarter of it has played, so the link is the call's. In a call a burst is paced to half of what the
+  link brings (measured from the parts themselves, quick to fall when the link turns bad), unless the
+  movie has under 2 minutes here. Parts more than 2 minutes behind the room are
+  deleted. A seek plays at once (a fragment not here comes from the server's cache) and the window moves
+  there. A listed movie's first window downloads ahead whenever the page is quiet. The title reads
+  "· your copy (in pieces)", and the Shows panel lists how far ahead each person holds it. Only Jellyfin
+  *conversions* come in pieces (a file the browser plays as is streams, as before), only in party
+  rooms, and a room past what the server has converted so far streams instead.
 - Not yet: adaptive quality in the room.
 
 ## Party copies (download ahead, play your own copy)
@@ -593,6 +606,9 @@ More manual checks, for what no harness can fake:
   header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
   the group moving on meanwhile, a 90 s stall (bytes stop, nothing closes: Jellyfin keeps the
   member and no rejoin is needed), a reload, and a deliberate leave. About 4 minutes.
+- `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
+  from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
+  a second viewer from the server's cache, the per-person panel, a listed movie downloaded ahead.
 - `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
   downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
@@ -628,6 +644,7 @@ watchparty/
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   stickers.py, telemetry.py     # sticker rules; telemetry sink, live view, RTT
   copies.py, liveaudio.py       # party copies' conversion slot + cache; live audio tracks
+  fmp4.py                       # a converted copy's fragment index (time -> bytes), for movies in pieces
   subsync.py                    # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
   sfu.py, admin.py, emotepoll.py, settings.py   # LiveKit proxy, /admin, the 7TV poll, env paths
   config.py                     # config load/save helpers
@@ -659,6 +676,8 @@ watchparty/
     call-sfu.js, call-photos.js # its parts, loaded when needed: a call routed through LiveKit; call photos
     local-copy.js               # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
     local-copy-dialog.js        # its manager dialog, loaded at the first open
+    local-copy-roll.js          # its movies in pieces: parts within a storage budget, hls.js loaders (party rooms)
+    test-localcopy-roll-logic.js  # Node unit tests for local-copy-roll.js (MSE patch, playlist, window, bursts)
     test-localcopy-logic.js     # Node unit tests for local-copy.js (download plan, PlaybackInfo rewrite, part writer)
     test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
     render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)

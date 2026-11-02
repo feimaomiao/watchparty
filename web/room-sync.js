@@ -96,6 +96,8 @@
     send({ type: 'tl-ready', rev: R.TL.rev });
   }
   function itemEnd() {
+    // a movie in pieces still converting: its player knows only as far as the server has converted
+    if (R.P && R.P.roll && !R.P.roll.done() && R.P.duration) return R.P.duration;
     var d = R.P && R.P.v ? R.P.v.duration : NaN;
     return isFinite(d) && d > 0 ? Math.min(d, R.P.duration || d) : (R.P && R.P.duration) || 0;
   }
