@@ -1406,6 +1406,6 @@
     O.renderCallQuality = renderCallQuality; O.renderDevices = renderDevices; O.renderDock = renderDock;
     O.renderPeople = renderPeople; O.reportDisplaySize = reportDisplaySize; O.setPureCall = setPureCall;
     O.startMicMeter = startMicMeter; O.stopMicMeter = stopMicMeter; O.stopMicTest = stopMicTest;
-    O.toCall = toCall; O.toggle = toggle; O.toggleCallMenu = toggleCallMenu; O.wireDock = wireDock;
+    O.joinCall = joinCall; O.toCall = toCall; O.toggle = toggle; O.toggleCallMenu = toggleCallMenu; O.wireDock = wireDock;
   O.ready('call');
 })();

@@ -155,6 +155,19 @@ body.wp-info-on #wp-status { display: none; }
 .wp-info-here { margin: 0; font-size: 13.5px; color: var(--dim); }
 .wp-info-act + .wp-info-here { margin-top: 12px; }
 
+/* the overlay's call, chat and stickers as plain buttons (window.__wpOverlay): quieter than Play, louder
+   than the dock; who's already in a call leads, in the call's live green */
+.wp-info-together { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; margin-top: 18px; }
+.wp-info-together button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px 6px 10px; border-radius: 8px;
+  font-size: 14px; background: rgba(var(--wp-base-rgb), .62); border-color: rgba(255, 255, 255, .14); }
+.wp-info-together button:hover { background: rgba(var(--wp-base-rgb), .8); }
+.wp-info-together .material-icons { font-size: 18px; color: var(--dim); }
+.wp-info-live { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; margin-bottom: 2px; font-size: 14px; color: var(--wp-live); }
+.wp-info-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 0 4px rgba(110, 231, 168, .18); }
+.wp-info-badge { min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--accent); color: var(--wp-on-accent);
+  font: 600 11.5px/18px var(--wp-sans); text-align: center; font-variant-numeric: tabular-nums; }
+
 /* the lobby's other shows: each a picture you can feature instead (aria-pressed: the one shown) */
 .wp-info-strip { display: flex; gap: 12px; margin: 30px 0 0; padding-bottom: 4px; overflow-x: auto; scrollbar-width: none; }
 .wp-info-tile { flex: none; width: 168px; display: grid; gap: 3px; padding: 0; border: 0; background: none; text-align: left; border-radius: 0; }

@@ -315,6 +315,13 @@
     if (others.length > 3) return 'You, ' + others.slice(0, 2).join(', ') + ' and ' + (others.length - 2) + ' others are here';
     return (others.length === 1 ? 'You and ' : 'You, ' + others.slice(0, -1).join(', ') + ' and ') + others[others.length - 1] + ' are here';
   }
+  // Who's in the call this viewer isn't in (the overlay's view().members), '' for nobody.
+  function callLine(names) {
+    var n = (names || []).length;
+    if (!n) return '';
+    if (n > 3) return names.slice(0, 2).join(', ') + ' and ' + (n - 2) + ' others are in a call';
+    return (n === 1 ? names[0] + ' is' : names.slice(0, -1).join(', ') + ' and ' + names[n - 1] + ' are') + ' in a call';
+  }
 
   // The room's shows -> what this browser downloads: each show's next n episodes (lists, in the room's
   // order, each starting at the show's next episode), one round per position, so every show's next
@@ -384,7 +391,7 @@
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
-                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine };
+                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -858,6 +865,10 @@
       // where the call's cameras go while the room info view is up (its right half), else null; the
       // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
       callSlot: function () { return R.infoSlot(); },
+      // the info view is up ('wp-infoview' on window when that changes): no movie, so the overlay's dock
+      // stays; and where stickers land while there's no <video> (the stage)
+      infoUp: function () { return R.infoShown(); },
+      picture: function () { return R.infoShown() ? $('wp-stage') : null; },
       socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {
@@ -910,7 +921,7 @@
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
     R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
-    R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine;
+    R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in
   var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};
   R.ready = function (part) {

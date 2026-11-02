@@ -2406,7 +2406,34 @@
     state.btn.classList.toggle('wp-btn--alert', on);
     if (on) { b.textContent = state.unread > 99 ? '99+' : state.unread; b.style.display = ''; }
     else { b.style.display = 'none'; }
+    announce();
   }
+  // The overlay's actions and what they show, for the page it runs in (window.__wpOverlay; the party
+  // room's info view offers them as buttons): view() {chat: open, unread, inCall, members: the names of
+  // who's in the call (one each), canCall}. 'wp-overlay' on window says the view changed (from renderBadge, which every
+  // layout change, message and call snapshot passes through).
+  function overlayView() {
+    var snap = state.callSnap, cv = callButtonView(snap), names = [];
+    (snap && snap.members || []).forEach(function (m) {
+      var n = m && (m.nick || m.user);
+      if (n && names.indexOf(n) === -1) names.push(n);
+    });
+    return { chat: !!chatVisible(), unread: state.unread || 0, inCall: !!(snap && snap.inCall),
+             members: names, canCall: cv.state !== 'hidden' && !cv.disabled };
+  }
+  var announced = '';
+  function announce() {
+    var s = JSON.stringify(overlayView());
+    if (s === announced) return;
+    announced = s;
+    try { window.dispatchEvent(new Event('wp-overlay')); } catch (e) {}
+  }
+  window.__wpOverlay = {
+    view: overlayView,
+    chat: function () { O.toggle(); },
+    call: function (cam) { return O.joinCall ? O.joinCall(!!cam) : Promise.resolve(false); },   // (in the click: the mic prompt)
+    stickers: function () { if (O.toggleTray) O.toggleTray(true); }
+  };
 
   // ---- layout (see effectiveLayout): where the chat and the cameras go ----
   function prefGet(k, def) { try { var v = localStorage.getItem(k); return v === null ? def : v; } catch (e) { return def; } }
@@ -2752,6 +2779,12 @@
   // or the browser wants a click to enable call audio).
   // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = never
   function dockIdleMs() { var v = prefGet('wp_dock_hide', '3'); return v === '0' ? 0 : v === '10' ? 10000 : 3000; }
+  // ...and stays while the page has no movie to keep out of (the party room's info view: __wpHost.infoUp())
+  function dockHideMs() {
+    var h = room(), calm = false;
+    try { calm = !!(h && h.infoUp && h.infoUp()); } catch (e) {}
+    return calm ? 0 : dockIdleMs();
+  }
   function dockBusy() {
     var d = state.dock, s = state.setPanel, m = d && d.querySelector('[data-wp="callmenu"]');
     // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
@@ -2765,7 +2798,7 @@
   function renderDockLook() {
     var d = state.dock;
     if (!d) return;
-    var shown = !dockIdleMs() || dockBusy() || state.dockHover || state.dockAwake;
+    var shown = !dockHideMs() || dockBusy() || state.dockHover || state.dockAwake;
     if (shown && !state.dockAwake) wakeDock();     // busy: count down again once it's done
     // Reappearing under a still-moving mouse: the click aimed at the Jellyfin page beneath it
     // must not land on Leave, so for a moment only the chat button takes a click.
@@ -2779,11 +2812,11 @@
     state.dockWokeAt = now;
     if (state.dockIdleTimer) clearTimeout(state.dockIdleTimer);
     state.dockIdleTimer = null;
-    if (dockIdleMs()) state.dockIdleTimer = setTimeout(function () {
+    if (dockHideMs()) state.dockIdleTimer = setTimeout(function () {
       state.dockIdleTimer = null;
       state.dockAwake = false;
       renderDockLook();
-    }, dockIdleMs());
+    }, dockHideMs());
     if (!state.dockAwake) { state.dockAwake = true; renderDockLook(); }
   }
   function wireDockHide(d) {
@@ -3695,6 +3728,7 @@
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
     window.addEventListener('wp-callslot', function () { O.relayout(); });   // the room's place for the call came or went
+    window.addEventListener('wp-infoview', function () { renderDockLook(); O.placeFx(); });   // its info view came or went
     tick();
   }
   window.addEventListener('DOMContentLoaded', start);

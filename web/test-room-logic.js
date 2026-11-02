@@ -217,6 +217,8 @@ eq('here: three', r.hereLine(['Bob', 'Alice', 'Carol'], 'Alice'), 'You, Bob and 
 eq('here: four', r.hereLine(['Alice', 'Bob', 'Carol', 'Dan'], 'Alice'), 'You, Bob, Carol and Dan are here');
 eq('here: a crowd', r.hereLine(['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 'Alice'), 'You, Bob, Carol and 2 others are here');
 eq('here: before the names come', r.hereLine([], 'Alice'), 'Just you here so far');
+eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol']), r.callLine(['Bob', 'Carol', 'Dan']), r.callLine(['Bob', 'Carol', 'Dan', 'Eve'])],
+  ['', 'Bob is in a call', 'Bob and Carol are in a call', 'Bob, Carol and Dan are in a call', 'Bob, Carol and 2 others are in a call']);
 
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

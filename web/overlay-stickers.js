@@ -12,7 +12,7 @@
     mentionsMe = O.mentionsMe, mkEmoteHead = O.mkEmoteHead, mkEmoteImg = O.mkEmoteImg,
     movieVideo = O.movieVideo, myNames = O.myNames, nativeCueShowing = O.nativeCueShowing,
     noteRecent = O.noteRecent, pickedName = O.pickedName, prefGet = O.prefGet,
-    renderDockLook = O.renderDockLook, snapScale = O.snapScale, state = O.state, stickerBox = O.stickerBox,
+    renderDockLook = O.renderDockLook, room = O.room, snapScale = O.snapScale, state = O.state, stickerBox = O.stickerBox,
     stickerCost = O.stickerCost, stickerFrac = O.stickerFrac, toastDurationMs = O.toastDurationMs,
     toastShouldShow = O.toastShouldShow, toggleSettings = O.toggleSettings, tokenizeEmotes = O.tokenizeEmotes,
     validColor = O.validColor;
@@ -34,10 +34,18 @@
   }
   function pictureRect() {
     var v = movieVideo();
-    if (!v) return null;
+    if (!v) return hostPicture();
     var r = v.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return null;
     return contentRect(r, v.videoWidth, v.videoHeight);
+  }
+  // No movie: the page's own picture, if it has one (the party room's info view: __wpHost.picture()),
+  // so stickers land on the lobby too.
+  function hostPicture() {
+    var h = room(), el = null;
+    try { el = h && h.picture ? h.picture() : null; } catch (e) {}
+    var r = el && el.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
   function fxBusy() {
     return Object.keys(state.stickers || {}).some(function (id) { return !!state.stickers[id].el; }) ||

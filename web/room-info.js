@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, episodePlace = R.episodePlace, epLabel = R.epLabel, hereLine = R.hereLine, imageUrl = R.imageUrl,
+  var $ = R.$, callLine = R.callLine, episodePlace = R.episodePlace, epLabel = R.epLabel, hereLine = R.hereLine, imageUrl = R.imageUrl,
     infoArt = R.infoArt, infoMeta = R.infoMeta, jf = R.jf, sNow = R.sNow, statusLine = R.statusLine, targetPos = R.targetPos;
 
   var CARD_LATE_S = 3;      // further into the item than this when it came on here: no title card
@@ -73,6 +73,7 @@
       outT = setTimeout(function () { if (!mode) { box.hidden = true; sig = ''; } }, OUT_MS);
     }
     slotCheck();
+    if (!!was !== !!m) { try { window.dispatchEvent(new Event('wp-infoview')); } catch (e) {} }
   }
 
   // -- the backdrop: two layers, the new one fading in over the old once it has loaded --
@@ -119,6 +120,28 @@
     return p;
   }
   function add(box, node) { if (node) box.appendChild(node); }
+  // The overlay's chat, call and stickers (window.__wpOverlay), as plain buttons: the dock is small and
+  // off at the edge, and on this view there's nothing to keep out of the way of.
+  function overlayView() { var o = window.__wpOverlay; try { return o ? o.view() : null; } catch (e) { return null; } }
+  function together() {
+    var o = window.__wpOverlay, v = overlayView();
+    if (!v) return null;
+    var box = el('div', 'wp-info-together'), who = v.inCall ? '' : callLine(v.members);
+    if (who) box.appendChild(el('span', 'wp-info-live', who));
+    if (!v.inCall && v.canCall) {
+      box.appendChild(button('voice', who ? 'Join with voice' : 'Voice call', 'call', function () { o.call(false); }));
+      box.appendChild(button('video', who ? 'Join with video' : 'Video call', 'videocam', function () { o.call(true); }));
+    }
+    var chat = button('chat', v.chat ? 'Hide chat' : 'Chat', 'chat', function () { o.chat(); });
+    if (v.unread && !v.chat) {
+      var n = el('span', 'wp-info-badge', v.unread > 99 ? '99+' : String(v.unread));
+      n.setAttribute('aria-label', v.unread + ' unread');
+      chat.appendChild(n);
+    }
+    box.appendChild(chat);
+    box.appendChild(button('stickers', 'Stickers', 'emoji_emotions', function (e) { e.stopPropagation(); o.stickers(); }));
+    return box;
+  }
   function here() { return el('p', 'wp-info-here', hereLine(R.present, R.myName)); }
 
   function lobby(body) {
@@ -133,6 +156,7 @@
       row.appendChild(button('edit', 'Choose shows', null, function () { R.openEdit(); }));
       body.appendChild(row);
       body.appendChild(here());
+      add(body, together());
       return;
     }
     if (feat >= shows.length) feat = 0;
@@ -155,6 +179,7 @@
     else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
     act.appendChild(here());
     body.appendChild(act);
+    add(body, together());
     if (shows.length > 1) body.appendChild(strip(shows));
   }
   function strip(shows) {
@@ -192,6 +217,7 @@
     act.appendChild(el('span', 'wp-info-state', cardState(tl)));
     body.appendChild(act);
     body.appendChild(here());
+    add(body, together());
   }
   // what the room is doing, said on the card (the stage's status line is hidden while it's up)
   function cardState(tl) {
@@ -205,7 +231,7 @@
     setMode(m);
     if (!m) return;
     var tl = R.TL || {}, s = [m, feat, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
-                              Object.keys(got).length, R.present.join('\n'), R.roomMeta.name || ''].join('|');
+                              Object.keys(got).length, R.present.join('\n'), R.roomMeta.name || '', JSON.stringify(overlayView())].join('|');
     if (s === sig) return;
     sig = s;
     var body = $('wp-info-body'), focusKey = body.contains(document.activeElement) && document.activeElement.getAttribute('data-k');
@@ -219,6 +245,7 @@
     if (card && R.P && card.item === R.P.item && card.on) { card.on = false; render(); }
   }
 
+  window.addEventListener('wp-overlay', render);     // the overlay's chat / call state changed
   R.renderInfo = render; R.infoPlayed = played;
   R.infoShown = function () { return !!mode; };
   R.infoSlot = function () { return slotOn() ? $('wp-infocall') : null; };
