@@ -112,8 +112,27 @@ def test_a_player_leaving_stops_counting_for_the_gate_and_the_wait():
     t.mark_ready(T0, {1, 2}, 1, t.rev)
     assert t.leave(T0, {1}, 2) and t.phase == "playing"   # the one we waited for closed its tab
     t.wait(T0 + START_LEAD_MS, {1}, 1, ALICE, t.rev, True)
-    assert t.leave(T0, set(), 1) and t.phase == "playing"   # the waiter left; nobody else to wait for
+    assert t.leave(T0, set(), 1) and t.phase == "starting"  # the waiter left; nobody else to wait for
     assert not t.leave(T0, set(), 99)
+
+
+def test_the_last_player_out_stops_the_clock_and_the_room_holds_its_place():
+    t = started({1})
+    t.mark_ready(T0, {1}, 1, t.rev)
+    now = T0 + START_LEAD_MS + 10_000
+    assert t.leave(now, set(), 1) and (t.phase, t.pos) == ("starting", 10.0)
+    assert t.position(now + 3_600_000) == 10.0             # an hour later it hasn't moved
+    assert not t.leave(now, set(), 2)                      # a chat page going: nothing more to do
+    assert t.mark_ready(now + 3_600_000, {3}, 3, t.rev) and t.phase == "playing"   # the first one back
+    assert t.position(t.at + 2000) == 12.0
+
+
+def test_the_last_player_out_of_a_load_or_a_start_leaves_it_for_whoever_comes_back():
+    t = started({1})
+    assert not t.leave(T0, set(), 1) and t.phase == "starting"
+    t = Timeline()
+    t.load(T0, {1}, ALICE, A, play=False)
+    assert not t.leave(T0, set(), 1) and t.phase == "loading"
 
 
 def test_the_end_moves_on_to_the_queue_with_the_same_tracks_then_stops():

@@ -385,7 +385,23 @@
     return 'Empty · used ' + ago(nowS - card.active) + (on ? ' · was on ' + on : '');
   }
 
-  var helpers = { clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
+  // Edit room's Save: what this dialog changed from `opened`, applied to the room's list as it is now
+  // (it was moved on or added to while the dialog stood open, and Save writes the whole list).
+  function mergeShows(opened, mine, now) {
+    function key(x) { return x.series || x.movie; }
+    function byKey(l) { var o = Object.create(null); l.forEach(function (x) { o[key(x)] = x; }); return o; }
+    var was = byKey(opened), cur = byKey(now), have = byKey(mine), out = [];
+    mine.forEach(function (x) {
+      var b = was[key(x)], c = cur[key(x)];
+      if (b && !c) return;                                  // someone took it off
+      out.push(x.series && b && c && (x.next || null) === (b.next || null) ? { series: x.series, next: c.next || null } : x);
+    });
+    now.forEach(function (x) {
+      if (!was[key(x)] && !have[key(x)]) out.push(x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null });
+    });
+    return out;
+  }
+  var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
@@ -410,6 +426,7 @@
   R.me = '';
   var backoff = 1000;
   R.TL = null;                   // the last timeline frame
+  R.advanceTo = null;            // the item the room just moved on to (room-player.js: a listed show follows)
   R.SHOWS = [];                  // the room's shows (the shows frame; joined carries them)
   R.P = null;                    // the player for the current item
   var clock = { samples: [], offset: 0, rtt: null };
@@ -637,14 +654,14 @@
         msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), { label: 'All rooms', href: BASE + '/' });
         status('');
       }
-      else if (m.type === 'error' && m.reason === 'auth') { setPref('wp_room_auth', null); R.A = null; ws.onclose = null; ws.close(); signIn(); }
+      else if (m.type === 'error' && m.reason === 'auth') { R.stopItem(); setPref('wp_room_auth', null); R.A = null; ws.close(); signIn(); }
     };
     ws.onclose = function () {
       ws = null;
       joinedRaw = null;
       chans.slice().forEach(dropChannel);
-      status('Reconnecting…');
-      setTimeout(function () { if (R.A) connect(); }, backoff = Math.min(backoff * 2, 15000));
+      status(R.A ? 'Reconnecting…' : '');
+      setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
     };
   }
 
@@ -842,7 +859,10 @@
   function afterSignIn() {
     if (R.roomId || new URLSearchParams(location.search).get('item')) start(); else R.startHome();
   }
+  var started = false;
   function start() {
+    if (started) { if (!ws) connect(); return; }      // signed in again: the page is up, only the socket went
+    started = true;
     if (!R.roomId) {
       R.roomId = newRoomId();
       history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
@@ -938,7 +958,7 @@
     R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;
     R.reachable = reachable; R.readyEnough = readyEnough; R.roomIdFromLink = roomIdFromLink;
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
-    R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
+    R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in

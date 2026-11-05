@@ -220,5 +220,19 @@ eq('here: before the names come', r.hereLine([], 'Alice'), 'Just you here so far
 eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol']), r.callLine(['Bob', 'Carol', 'Dan']), r.callLine(['Bob', 'Carol', 'Dan', 'Eve'])],
   ['', 'Bob is in a call', 'Bob and Carol are in a call', 'Bob, Carol and Dan are in a call', 'Bob, Carol and 2 others are in a call']);
 
+// ---- Edit room's Save: only what the dialog changed, on the list as it is now ----
+{
+  const S1 = { series: 's1', next: 'e1' }, S2 = { series: 's2', next: 'x' }, M = { movie: 'm' };
+  eq('mergeShows: added meanwhile survives a rename', r.mergeShows([S1], [S1], [S1, M]), [S1, M]);
+  eq('mergeShows: moved on meanwhile survives a rename', r.mergeShows([S1], [S1], [{ series: 's1', next: 'e2' }]), [{ series: 's1', next: 'e2' }]);
+  eq('mergeShows: a next changed here wins', r.mergeShows([S1], [{ series: 's1', next: 'e9' }], [{ series: 's1', next: 'e2' }]), [{ series: 's1', next: 'e9' }]);
+  eq('mergeShows: taken off here stays off', r.mergeShows([S1, S2], [S2], [S1, S2]), [S2]);
+  eq('mergeShows: taken off meanwhile stays off', r.mergeShows([S1, S2], [S1, S2], [S2]), [S2]);
+  eq('mergeShows: added here', r.mergeShows([S1], [S1, M], [S1]), [S1, M]);
+  eq('mergeShows: order here wins', r.mergeShows([S1, S2], [S2, S1], [S1, S2]), [S2, S1]);
+  eq('mergeShows: a next nobody set', r.mergeShows([{ series: 's1' }], [{ series: 's1', next: null }], [{ series: 's1', next: 'e1' }]), [{ series: 's1', next: 'e1' }]);
+  eq('mergeShows: a show id like a built-in', r.mergeShows([], [{ movie: 'constructor' }], []), [{ movie: 'constructor' }]);
+}
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

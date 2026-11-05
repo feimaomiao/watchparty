@@ -15,7 +15,8 @@ Phases:
     waiting   paused at `pos` because someone is buffering; when nobody is, back to `starting`
 
 Waiting has no time cap (user, 2026-10-30): a start waits for every player, and a socket that
-leaves stops counting, so a closed tab can't hold the room.
+leaves stops counting, so a closed tab can't hold the room. The last player out stops the clock
+instead: the room holds its place as `starting`, and whoever comes back lines up there.
 """
 import math, re
 
@@ -192,9 +193,20 @@ class Timeline:
         changed = key in self.waiters
         self.ready.discard(key)
         self.waiters.discard(key)
+        if not players:
+            return self._hold(now)
         if changed and self._resume_if_clear(now, players):
             return True
         return self._gate(now, players)
+
+    def _hold(self, now):
+        """Nobody left to play it: the room stays where it had reached, as over a restart (to_json),
+        not running on by the time everyone was away."""
+        if self.phase not in ("playing", "waiting"):
+            return False
+        self.pos = self.position(now)
+        self._set("starting", (self.by, self.by_nick), "resume")
+        return True
 
     def _resume_if_clear(self, now, players):
         if self.phase != "waiting" or self.waiters:

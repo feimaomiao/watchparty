@@ -42,6 +42,8 @@
   function loadItem(id, o) {
     o = o || {};
     stopItem();
+    // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
+    if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
     R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect };
     if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
@@ -56,7 +58,9 @@
       if (R.P.subPick == null && pref('wp_room_sub_' + show, '') !== '') R.P.subPick = +pref('wp_room_sub_' + show, '');
       R.P.duration = (it.RunTimeTicks || 0) / 1e7;
       $('wp-title').textContent = itemTitle(it);
-      if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0);   // a listed show is up to this one now
+      // the room moved on to this episode: a listed show is up to it now (a page coming in, or
+      // reloading what's on, moves nothing: Edit room's choice stands)
+      if (R.advanceTo === id) { R.advanceTo = null; if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0); }
       if (R.noteWaiting && R.noteWaiting.item === id) { R.notice(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text); R.noteWaiting = null; }
       document.title = it.Name + ' · ' + R.appName;
       var v = document.createElement('video');
@@ -289,7 +293,10 @@
     $('wp-off').hidden = !s;                     // the room's subtitle timing: only with a subtitle on
     var kind = s ? subtitleKind(s.Codec) : null, p = R.P, off = subOffset();
     scheduleSync(p, s ? index : null, kind);
-    if (!s) return;
+    if (!s) {
+      if (R.P.burn != null) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264 });
+      return;
+    }
     if (kind === 'burn') {
       if (R.P.burn !== index) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, burn: index });
       return;

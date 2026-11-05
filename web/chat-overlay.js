@@ -69,6 +69,11 @@
     if (!(Date.parse(q.LastUpdate) <= baseline)) return 'jf';
     return live ? 'ready' : 'reload';
   }
+  // Whether a rejoin that ended this way leaves the page outside the group. Given up once it got
+  // in (joined, settle) it's a member still, only stuck.
+  function rejoinLeftOut(outcome, step) {
+    return outcome === 'gone' || outcome === 'denied' || (outcome === 'gave-up' && step !== 'joined' && step !== 'settle');
+  }
   // The Ready jellyfin-web would have sent: paused, at the movie's position. Reporting it paused
   // makes the server check that position: within its tolerance the group resumes; otherwise it
   // sends a Seek, which jellyfin-web carries out and answers with a Ready of its own.
@@ -889,7 +894,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
+    module.exports = { rejoinLeftOut: rejoinLeftOut, parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        subRound: subRound, subItemKey: subItemKey, subOffsetText: subOffsetText, subOffsetMap: subOffsetMap,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        detailsIdFrom: detailsIdFrom, watchTogetherFor: watchTogetherFor,
@@ -1114,6 +1119,10 @@
     if (!r) return;
     clearTimeout(r.timer);
     state.rj = null;
+    if (rejoinLeftOut(outcome, r.step)) {          // (NotInGroup was held back while it tried)
+      state.spGroup = null;
+      try { sessionStorage.removeItem(SP_KEY); } catch (e) {}
+    }
     if (outcome) rjReport(r, outcome);
     if (line) notice(line);
   }

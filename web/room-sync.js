@@ -32,6 +32,7 @@
     if (!tl || !tl.item) { R.stopItem(); msg(''); return; }        // nothing on: the stage shows the lobby (room-info.js)
     if (!R.P || R.P.item !== tl.item) {
       if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); }
+      R.advanceTo = quiet ? null : tl.item;
       R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
       return;
     }
@@ -171,6 +172,8 @@
         }, function () { return []; })
         : Promise.resolve([]);
       return q.then(function (queue) {
+        // a failed player picking something is its Retry: it steers again, and what it picked loads
+        if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); R.stopItem(); }
         send({ type: 'tl-load', item: id, pos: Math.round(pos * 1000) / 1000, queue: queue, play: false });
       });
     }).catch(function (e) { msg('Couldn\'t open that item (' + (e.message || e) + ').'); });

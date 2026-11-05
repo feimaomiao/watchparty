@@ -537,6 +537,22 @@ function fakeDir() {
        { url: '/Items/x/Download', range: 'bytes=' + (64 << 20) + '-', from: 64 << 20 });
     eq('fetchFrom: nothing yet', h.fetchFrom(Object.assign({}, conv, { bytes: 0 }), U, 'abc123'), { url: U, from: 0 });
   }
+  // open() twice for one movie (a fill ahead, then Play): both get the session's API
+  {
+    const vm = require('vm');
+    const ix = { ok: true, ver: 'v1', init: 100, frags: [[100, 10, 0, 1000]], from: 0, end: 1e9, size: 1e9, done: false };
+    const LC = { BASE: '', bookSlot: (job) => { job.file = 't'.repeat(20); job.ver = 'v1'; return Promise.resolve(); }, callOn: () => false, emit() {},
+      err: (c) => Object.assign(new Error(c), { code: c }), explain: String, fmtBytes: String, freeSpace: () => Promise.resolve(null), budget: () => 1e10,
+      getItem: () => Promise.resolve({ Type: 'Movie', RunTimeTicks: 1e10, Name: 'M', Id: 'a'.repeat(32) }), getPlan: () => Promise.resolve({ how: 'convert', cap: null }),
+      itemName: (i) => i.Name, paceRate: () => 1, partSize: () => 32 * 1048576, playCopies: () => true, releaseSlot() {}, resolved: (v) => Promise.resolve(v),
+      rollDir: (i) => i.Name, root: () => Promise.resolve({ getDirectoryHandle: () => Promise.resolve({}), removeEntry: () => Promise.resolve() }),
+      saveIndex() {}, st: { enabled: true, idx: { rolls: {}, copies: {} } }, streamOnly: () => false, toast() {}, usedBytes: () => 0 };
+    vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: LC }, navigator: {}, setTimeout: () => 0, setInterval: () => 0,
+      clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }), Blob: function () {}, AbortController, performance: { now: () => 0 } });
+    const id = 'a'.repeat(32), fill = LC.rollOpen(id, { pos: 0 }), play = LC.rollOpen(id, { play: true, pos: 0 });
+    const got = await Promise.all([fill, play]);
+    eq('rollOpen: Play over a fill ahead gets the same API', [typeof got[1].loaders, typeof got[1].close, got[0] === got[1]], ['function', 'function', true]);
+  }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');
 })();
