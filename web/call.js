@@ -441,6 +441,7 @@
   // call photos (spec 2026-10-10): relayed by the server in base64 parts, never stored there
   var PHOTO_MAX = { w: 3840, h: 2160 };
   var PHOTO_PART = 192 * 1024;   // base64 chars per call-photo-part frame (server cap 256 KB)
+  var MIC_RETRY_MS = 5000;       // how often a mic that's gone is asked for again
   var PHOTO_WAIT_MS = 20000;     // a photo that hasn't arrived by then has failed
   var SFU_CONNECT_MS = 8000;     // LiveKit signaling + first media path, else the room goes mesh
   var SFU_STATS_MS = 5000;
@@ -475,6 +476,7 @@
     // chosen devices (deviceId, '' = system default) and whether the chosen one was missing
     dev: { mic: lsGet('wp_dev_mic') || '', cam: lsGet('wp_dev_cam') || '', spk: lsGet('wp_dev_spk') || '' },
     devMiss: { mic: false, cam: false, spk: false },
+    micGone: false, micRetryAt: 0,                 // the mic stopped and none came back: tick keeps trying
     // the browser's own mic processing; echo cancellation off = the old "Headphones" setting
     proc: { ns: lsGet('wp_mic_ns') !== '0', agc: lsGet('wp_mic_agc') !== '0',
             ec: lsGet('wp_mic_ec') !== null ? lsGet('wp_mic_ec') !== '0' : lsGet('wp_call_hp') !== '1' },
@@ -540,9 +542,10 @@
   }
   function wsSend(obj) { try { if (S.send) S.send(obj); } catch (e) { log('send failed', e); } }
   // What the server keeps about me in the roster: camera, mic, and whether I allow call photos.
-  function mediaFrame() { return { type: 'call-media', cam: S.cam, mic: S.mic, photos: S.photos }; }
+  function mediaFrame() { return { type: 'call-media', cam: S.cam, mic: micOn(), photos: S.photos }; }
+  function micOn() { return S.mic && !S.micGone; }
   function joinFrame(mode) {
-    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: S.mic, sfu: true, photos: S.photos };
+    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: micOn(), sfu: true, photos: S.photos };
     // a resume (mode given) also says whether the call was in pure mode: after a server restart
     // the first one back restores it, as it restores the routing mode
     if (mode !== undefined) { f.mode = mode; f.pure = !!S.roomPure.on; }
@@ -574,7 +577,7 @@
     for (var i = 0; i < S.members.length; i++) if (S.members[i].photos !== true && S.members[i].id !== S.id) off.push(S.members[i].nick || S.members[i].user || 'guest');
     return { inCall: S.inCall, id: S.id, room: S.room, members: S.members.slice(), mode: S.mode,
              audioBlocked: S.audioBlocked,
-             local: { stream: S.local, mic: S.mic, cam: S.cam, camPending: !!S.camWait, headphones: S.headphones,
+             local: { stream: S.local, mic: S.mic, micGone: S.micGone, cam: S.cam, camPending: !!S.camWait, headphones: S.headphones,
                       voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
                       dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
                       devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
@@ -847,6 +850,7 @@
     var free = linkFree(window.__wpPlayHealth, copyJob(), now);
     if (free) S.freeAt = now;
     setFree(free || (S.free && now - S.freeAt < FREE_HOLD_MS));
+    if (S.micGone && now >= S.micRetryAt) { S.micRetryAt = now + MIC_RETRY_MS; reacquireMic().then(null, function () {}); }
     if (S.mode === 'sfu') { if (C.sfuTick) C.sfuTick(now); return; }
     if (S.mode !== 'mesh') return;
     var id;
@@ -1046,7 +1050,7 @@
       if (!S.inCall || track(kind === 'mic' ? 'audio' : 'video') !== t) return;
       S.devMiss[kind] = true;
       wsSend({ type: 'call-event', data: { ev: 'device-lost', detail: kind + ' ended' } });
-      if (kind === 'mic') reacquireMic();
+      if (kind === 'mic') reacquireMic().then(null, function () {});
       else reacquireCam().then(null, function () { setCam(false); });
     });
   }
@@ -1056,6 +1060,13 @@
   // the same device: while the old capture is open Chrome hands the new track that capture's
   // processing (echo cancellation stayed off; checked 2026-09-28). Costs a moment of silence;
   // a device switch keeps make-before-break.
+  // No new mic and the old one is stopped: nothing is going out. The roster says so, and tick tries again.
+  function micDown() {
+    var t = track('audio');
+    if (S.micGone || !S.inCall || (t && t.readyState === 'live')) return;
+    S.micGone = true; S.micRetryAt = Date.now() + MIC_RETRY_MS;
+    wsSend(mediaFrame());
+  }
   function reacquireMic(breakFirst) {
     if (!S.inCall || !S.local) return Promise.resolve();
     if (breakFirst) { var was = track('audio'); if (was) was.stop(); }
@@ -1069,8 +1080,9 @@
       watchEnded(nt, 'mic');
       if (S.vi.node && S.vi.ac) rebindVoiceIso();
       else setAudioSend();
+      if (S.micGone) { S.micGone = false; wsSend(mediaFrame()); }
       emit();
-    }, function (e) { reportError('mic', e); emit(); throw e; });
+    }, function (e) { reportError('mic', e); micDown(); emit(); throw e; });
   }
   function reacquireCam() {
     if (!S.inCall || !S.cam) return Promise.resolve();
@@ -1418,7 +1430,9 @@
       // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
       // the call: same id, peer connections, tracks, caps.
       S.members = [];
-      if (f.call) { notePure(f.call); onRoster(f.call.members); }
+      // (a member keeps its pure mode here: a restarted server knows none, and the resume below brings it back)
+      if (f.call && (!S.inCall || f.call.pure)) notePure(f.call);
+      if (f.call) onRoster(f.call.members);
       // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
       if (f.call) S.sfuAvail = !!f.call.sfu;
       if (S.inCall) wsSend(joinFrame(S.mode));
@@ -1519,7 +1533,7 @@
     stopLocal();
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false; S.id = null; S.cam = false; S.room = null; S.audioBlocked = false; S.mode = null; S.pendingRtc = [];
-    S.dispPx = null; S.fullAt = null;
+    S.dispPx = null; S.fullAt = null; S.micGone = false;
     if (C.endPhotoReq) for (var rid in S.photoReq) if (own(S.photoReq, rid)) C.endPhotoReq(rid, null, 'left');
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
   }

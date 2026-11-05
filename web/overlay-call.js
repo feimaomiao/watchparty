@@ -688,6 +688,12 @@
     notice(rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
                                      : '📺 ' + rp.by + ' ended pure call');
   }
+  function noteMicGone(snap) {
+    var gone = !!(snap && snap.local && snap.local.micGone);
+    if (gone === !!state.call.micGone) return;
+    state.call.micGone = gone;
+    if (gone || snap.inCall) notice(gone ? '🎤 Your mic stopped: nobody can hear you. Trying to get it back…' : '🎤 Your mic is back');
+  }
   function pauseForPure() {
     var v = movieVideo();
     if (!moviePlaying(v)) return false;
@@ -1093,6 +1099,7 @@
   function renderCall(snap) {
     state.callSnap = snap;
     notePureSwitch(snap);
+    noteMicGone(snap);
     maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;

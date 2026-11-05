@@ -174,6 +174,7 @@
     R.toggleShows(false);
     $('wp-edit').hidden = false;
     var mine = !R.roomMeta.by || R.roomMeta.by === R.me;     // its creator (or nobody's: an unnamed room)
+    var opened = R.roomShows().slice();                      // what this dialog's rows started from
     makeEditor($('wp-editor'), { name: R.roomMeta.name || '', shows: R.roomShows(), access: R.roomMeta.access, allowed: R.roomMeta.allowed }, {
       action: 'Save', onCancel: closeEdit, access: mine,
       onDelete: !mine ? null : function () {
@@ -182,7 +183,7 @@
       },
       onSave: function (v) {
         // one frame: the name, the shows and who can join land together or not at all
-        var meta = { type: 'room-meta', name: v.name, shows: v.shows };
+        var meta = { type: 'room-meta', name: v.name, shows: R.mergeShows(opened, v.shows, R.roomShows()) };
         if (mine) { meta.access = v.access; meta.allowed = v.allowed; }
         send(meta);
         closeEdit();

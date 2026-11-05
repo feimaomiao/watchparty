@@ -923,3 +923,11 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.strictEqual(driftDue([], 10000, 120000, O), null);
   console.log('drift resync ok');
 }
+{
+  const { rejoinLeftOut } = require('./chat-overlay.js');
+  ['gone', 'denied'].forEach((o) => assert.strictEqual(rejoinLeftOut(o, 'check'), true));
+  assert.strictEqual(rejoinLeftOut('gave-up', 'join'), true);
+  ['joined', 'settle'].forEach((s) => assert.strictEqual(rejoinLeftOut('gave-up', s), false));   // it got in
+  ['synced', 'still-in', 'halt', 'other', 'left', 'reload', null].forEach((o) => assert.strictEqual(rejoinLeftOut(o, 'join'), false));
+  console.log('rejoin outcomes ok');
+}

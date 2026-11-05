@@ -189,7 +189,7 @@
     o = o || {};
     var id = String(itemId || '').toLowerCase();
     if (!st.enabled || !st.idx || streamOnly() || !playCopies()) return resolved(null);
-    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return cur.ready; }
+    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return cur.ready.then(function (x) { return x ? x.api : null; }); }
     if (cur && !cur.play) close(cur);              // (filling another movie ahead: this one comes first)
     if (cur && !cur.closed) return resolved(null);
     var s = cur = { itemId: id, play: !!o.play, pos: o.pos || 0, closed: false, files: {}, fetch: null, bursting: false,

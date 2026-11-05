@@ -1054,7 +1054,9 @@
       dir = d;
       return listDirs(d);
     }).then(function (n) { names = n; return heldJobs(); }).then(function (held) {
-      return readIndex(dir).then(function (j) {
+      // strict, and under the lock saves take (a save landing mid-read leaves the read unreadable):
+      // an index that can't be read isn't an empty one, which the cleanup below takes for no copies
+      return withLock('wp-lc-index', function () { return readIndex(dir, true); }).then(function (j) {
         useIndex(j);
         var changed = false, used = {}, busy = {};
         Object.keys(held).forEach(function (k) { busy[k.slice(0, 8)] = true; });
