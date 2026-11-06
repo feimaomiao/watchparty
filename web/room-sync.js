@@ -28,12 +28,13 @@
     narrate(tl, quiet);
     renderStatus();
     R.renderInfo();                                     // (before loadItem: a title card stands for "Loading…")
+    R.feedCopies();                                     // (what's queued downloads ahead, listed or not)
     if (tl && tl.why === 'ended' && R.P && R.P.info && R.P.info.SeriesId) R.advanceShow(R.P.info.SeriesId, R.P.item, 1);
     if (!tl || !tl.item) { R.stopItem(); msg(''); return; }        // nothing on: the stage shows the lobby (room-info.js)
     if (!R.P || R.P.item !== tl.item) {
       if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); }
       R.advanceTo = quiet ? null : tl.item;
-      R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()) });
+      R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()), trigger: quiet ? 'join' : 'item' });
       return;
     }
     apply();

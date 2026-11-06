@@ -617,7 +617,41 @@
     return 0;
   }
 
-  var helpers = { downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
+  // -- the party room's player: whether a whole copy plays, and if not why (the `reason` of its play row) --
+  // o: {enabled (null until config.json answers), idx (the index is read), streamOnly, playOff, rec,
+  //     downloading, deleted (by hand here), gaveUp (tried out), listed (on the room's list)}. '': it can
+  function copyWhy(o) {
+    if (o.enabled === false) return 'off';
+    if (!o.enabled || !o.idx) return 'not-ready';
+    if (o.streamOnly) return 'streaming-only';
+    if (o.playOff) return 'play-off';
+    var state = recState(o.rec);
+    if (state === 'done') return '';
+    if (o.downloading) return 'downloading';
+    if (state !== 'none') return state;                  // (stale, partial)
+    return o.deleted ? 'deleted-here' : o.gaveUp ? 'gave-up' : o.listed ? 'queued' : 'not-listed';
+  }
+  // What changed about the file a copy was made of, by its PlaybackInfo source: 'size' (the file itself:
+  // the same test rewritePlaybackInfo does, stale), 'id' (another source of the item: only not this
+  // copy's), '' (nothing)
+  function sourceDiff(rec, ms) {
+    if (String(ms.Id).toLowerCase() !== String(rec.msId).toLowerCase()) return 'id';
+    return rec.sourceSize && ms.Size && ms.Size !== rec.sourceSize ? 'size' : '';
+  }
+  // whether a copy plays the sound asked for (want: a track's index; null or negative: none asked for).
+  // What it plays is its own track, not Jellyfin's default: a show's sound can be set to another
+  function soundFits(rec, ms, want) {
+    return want == null || want < 0 || want === (rec.audio ? rec.audio.index : ms.DefaultAudioStreamIndex);
+  }
+  // a copy that can't be read is lost only if a part is the wrong size or isn't there: anything else
+  // (the folder's permission, a busy disk) may pass, and a stale copy is deleted in 2 days
+  function copyGone(e) { return !!e && (e.code === 'damaged' || e.name === 'NotFoundError'); }
+  // What roomTick serves now: the episodes on the list before its movies, whose first window can be the
+  // whole movie at the default budget and would starve them. wanted(ep): autoFetch would fetch it.
+  function roomOrder(eps, movies, wanted) { return eps.some(wanted) ? 'eps' : movies.length ? 'movies' : ''; }
+
+  var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
+                  downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
                   liveLeadFor: liveLeadFor, canResume: canResume, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
@@ -1522,14 +1556,12 @@
   }
   // The first of eps that isn't saved, deleted here, or tried out, downloaded automatically while
   // still() holds. -> 'none' (nothing to do, or stopped), 'more' (one saved: look again), 'later'.
+  function autoWanted(ep) {
+    var id = String(ep.Id).toLowerCase(), rec = st.idx && st.idx.copies[id];
+    return !((rec && recState(rec) === 'done') || (st.idx && st.idx.done && st.idx.done[id] > 0) || (next.tries[id] || 0) >= NEXT_TRIES);
+  }
   function autoFetch(eps, still, shared) {
-    var ep = null, id;
-    for (var i = 0; i < eps.length && !ep; i++) {
-      id = String(eps[i].Id).toLowerCase();
-      var rec = st.idx && st.idx.copies[id];
-      if ((rec && recState(rec) === 'done') || (st.idx && st.idx.done && st.idx.done[id] > 0) || (next.tries[id] || 0) >= NEXT_TRIES) continue;
-      ep = eps[i];
-    }
+    var ep = eps.filter(autoWanted)[0] || null, id = ep && String(ep.Id).toLowerCase();
     if (!ep) return resolved('none');
     if (st.job) return resolved('later');
     return syncPref(PREF_AGE_MS).then(function () { return streamOnly() ? 'none' : withLockIfFree('wp-lc-auto', function () {
@@ -2283,15 +2315,17 @@
     if (roomStreaming()) { room.quietAt = Date.now(); return; }
     if (!st.enabled || !st.idx || st.job || room.busy || !ahead() || !token()) return;
     if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', 0) || ROOM_QUIET_MS)) return;
-    if (LC.rollBusy && LC.rollBusy()) return;   // (a movie's pieces coming in: one thing at a time)
     // the list's movies come in pieces (local-copy-roll.js: the first window of each), the rest whole
     var movies = room.list.filter(function (x) { return x.Type === 'Movie'; });
     var eps = room.list.filter(function (x) { return x.Type !== 'Movie'; });
-    if (movies.length && !streamOnly() && playCopies()) {
+    var first = roomOrder(eps, movies, autoWanted);
+    // (a movie's pieces coming in: one thing at a time, though an episode due stops a fill ahead)
+    if (LC.rollBusy && LC.rollBusy() && !(first === 'eps' && LC.rollYield && LC.rollYield())) return;
+    if (first === 'movies' && !streamOnly() && playCopies()) {
       if (!LC.rollPrefetch) { part('roll').then(null, function () {}); return; }   // (loaded: on the next tick)
-      for (var i = 0; i < movies.length; i++) if (LC.rollPrefetch(movies[i], movies[i].pos || 0)) return;   // the movies first
+      for (var i = 0; i < movies.length; i++) if (LC.rollPrefetch(movies[i], movies[i].pos || 0)) return;
     }
-    if (!eps.length) return;
+    if (first !== 'eps') return;
     var still = function () { return ahead() > 0 && !roomStreaming(); };
     room.busy = true;
     var more = function () { return autoFetch(eps, still).then(function (r) { return r === 'more' && still() ? more() : r; }); };
@@ -2404,7 +2438,7 @@
     streamOnly: streamOnly,                        // nothing downloads here (the dialog sets it)
     prefChanged: prefChanged,                      // room.js: this user's choice for the room came in
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
-    // a copy's state, and the URL to play a complete copy (null: none, or copies are off here)
+    // a copy's state, and what its player plays (copyFor)
     // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside
     // a stream), mode (tail|mid)}, or null
     job: function () {
@@ -2428,23 +2462,52 @@
     roll: function (itemId, o) {
       return ready.then(function () { return part('roll'); }).then(function () {
         return LC.rollOpen(itemId, { play: true, pos: o && o.pos });
-      }, function () { return null; });
+      }, function () { LC.rollWhy = 'error'; return null; });
     },
+    rollWhy: function () { return LC.rollWhy || ''; },   // why roll() last gave null (the room's play row)
     // a movie of the list: {held bytes, aheadS, open, fetching, size} or null (nothing of it here)
     rollStatus: function (itemId) { return LC.rollStatus ? LC.rollStatus(itemId) : null; },
     budget: budget, budgetSet: budgetSet, usedBytes: usedBytes,
     setBudget: function (gb) { var g = +gb; if (g > 0) { setPref('wp_lc_budget_gb', String(g)); emit(); } },
-    copyUrlFor: function (itemId) {
+    // What the room's player plays of this item: {url (of a whole copy here, else null), why (the
+    // `reason` of its play row, when there's none), pct (how much of a copy is here, or null)}.
+    // ms: the item's PlaybackInfo source; audio: the sound the player was asked for, if any.
+    copyFor: function (itemId, ms, audio) {
       var id = String(itemId || '').toLowerCase();
       return ready.then(function () {
-        var rec = st.idx && st.idx.copies[id];
-        if (!st.enabled || !playCopies() || recState(rec) !== 'done') return null;
+        var rec = st.idx && st.idx.copies[id], pct = copyStatus(id).pct;
+        function out(why, url) { return { url: url || null, why: why, pct: pct }; }
+        var why = copyWhy({ enabled: st.enabled, idx: !!st.idx, streamOnly: streamOnly(), playOff: pref('wp_lc_play', 'copy') === 'stream', rec: rec,
+                            downloading: !!(st.job && st.job.itemId === id), deleted: !!(st.idx && st.idx.done && st.idx.done[id] > 0),
+                            gaveUp: (next.tries[id] || 0) >= NEXT_TRIES,
+                            listed: room.list.some(function (x) { return String(x.Id).toLowerCase() === id; }) });
+        if (why) return out(why);
+        var diff = sourceDiff(rec, ms);
+        if (diff === 'size') markStale(rec);
+        if (diff) return out('source-changed');
+        if (!soundFits(rec, ms, audio)) return out('other-audio');
         return copyUrl(rec).then(function (url) {
           st.playing = id; st.playingAt = Date.now();     // watchTick: watched -> cleaned up, as in jellyfin-web
-          return url;
-        }, function () { markStale(rec); return null; });
+          return out('', url);
+        }, function (e) {
+          if (copyGone(e)) markStale(rec);
+          return out('unreadable');
+        });
       });
-    }
+    },
+    // the room's player: this copy won't decode. It goes as an outdated one does
+    copyBad: function (itemId) {
+      var rec = st.idx && st.idx.copies[String(itemId || '').toLowerCase()];
+      if (rec) markStale(rec);
+    },
+    // a sound picked in the room's player: the show's from now on, so its next copies carry it (a pick
+    // over a copy on jellyfin-web pages does this too: hookResponse). show: the series, or the movie
+    soundPick: function (show, ms, index) {
+      var t = byIndex(audioTracks(ms), index);
+      if (t && realLang(t.lang)) setPref(langKey({ Id: show }), t.lang);
+    },
+    // a queued item, as Jellyfin knows it (the room's queue has only ids)
+    getItem: function (itemId) { return getItem(String(itemId || '').toLowerCase()); }
   };
 
   // What starts by itself, in one place (review S9): a copy kept when it's watched (watchTick), the

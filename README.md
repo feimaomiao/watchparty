@@ -58,7 +58,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
-| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net rows). |
+| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play rows). |
 | `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and admins for `/live.json` (the dashboard widget). |
 | `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
 | `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
@@ -488,6 +488,13 @@ the moment it happened, so you can tell a starved link from a decode/seek hiccup
 in-page HTTP round-trip probe to this server, the Jellyfin DeviceId). While anyone is
 watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
 wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+
+The party room's player posts one `play` row per load: what it played (`srcKind`: copy, pieces,
+direct, remux, transcode), why that and not a copy (`reason`, such as `queued`, `downloading`,
+`other-audio`, `slot-busy` or `copy-failed`), what asked for the load (`trigger`: item, join, track,
+fallback, retry), how long it took to the first `canplay` (`durationMs`) and how it ended (`action`:
+ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
+(`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
 
 On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
 `dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
