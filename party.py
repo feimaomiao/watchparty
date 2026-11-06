@@ -1,12 +1,13 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
 join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
-import logging
+import logging, math
 import timeline as tlmod
 from wire import _clean_field
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
+DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30    # how far the movie drops while your partner talks
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
 
@@ -30,11 +31,24 @@ def room_allowed(v):
     return user_names(v, ROOM_ALLOWED_MAX)
 
 
+def clean_duck(v):
+    """Lower the movie while your partner talks: {on, db}, db decibels in range. None for the default
+    (on at DUCK_DB) or anything else: only a difference is stored."""
+    if not isinstance(v, dict):
+        return None
+    on, db = v.get("on") is not False, v.get("db")
+    if isinstance(db, bool) or not isinstance(db, (int, float)) or not math.isfinite(db):
+        db = DUCK_DB
+    db = int(round(max(DUCK_DB_MIN, min(DUCK_DB_MAX, db))))
+    return None if on and db == DUCK_DB else {"on": on, "db": db}
+
+
 def room_meta(d):
-    """A party room's {name, by, created, access, allowed}, each only when set. A name keeps the room
+    """A party room's {name, by, created, access, allowed, dropPause, duck}, each only when set. A name keeps the room
     until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
     name once dropped the creator and the guest list, so any guest could take an invite-only room).
-    access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in."""
+    access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in.
+    dropPause is stored only as False, duck only when it isn't the default (spec 2026-11-06)."""
     if not isinstance(d, dict):
         return {}
     m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
@@ -45,16 +59,25 @@ def room_meta(d):
         m["created"] = int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else 0
     if d.get("access") == "list":
         m["access"], m["allowed"] = "list", room_allowed(d.get("allowed"))
+    if d.get("dropPause") is False:
+        m["dropPause"] = False
+    duck = clean_duck(d.get("duck"))
+    if duck is not None:
+        m["duck"] = duck
     return m
 
 
 def edit_meta(meta, user, m, now):
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it (no name makes it
-    a passing room again: wiped once empty, open to anyone); only its creator changes who may join.
+    a passing room again: wiped once empty, open to anyone) and changes its settings (dropPause, duck);
+    only its creator changes who may join.
     The first editor of a room nobody created becomes its creator."""
     meta = dict(meta)
     if "name" in m:
         meta["name"] = room_name(m.get("name"))
+    for k in ("dropPause", "duck"):
+        if k in m:
+            meta[k] = m[k]
     creator = meta.get("by") or user
     if "access" in m and user == creator:
         if m.get("access") == "list":
@@ -95,6 +118,11 @@ class PartyRoom:
         self.meta = {}
         self.shows = []            # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
         self.stream_only = set()   # who downloads nothing in this room (their own choice; the rest download)
+
+    @property
+    def drop_pause(self):
+        """Hold the room when a viewer drops (timeline.py leave): on unless someone turned it off."""
+        return self.meta.get("dropPause") is not False
 
     @property
     def kept(self):

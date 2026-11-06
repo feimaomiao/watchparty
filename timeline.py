@@ -12,11 +12,16 @@ Phases:
     playing   position = pos + (now - at) / 1000; `at` is set START_LEAD_MS ahead, so everyone
               starts on the same instant
     paused    at `pos`
-    waiting   paused at `pos` because someone is buffering; when nobody is, back to `starting`
+    waiting   paused at `pos` because someone is buffering or dropped; when nobody is, back to `starting`
 
 Waiting has no time cap (user, 2026-10-30): a start waits for every player, and a socket that
-leaves stops counting, so a closed tab can't hold the room. The last player out stops the clock
-instead: the room holds its place as `starting`, and whoever comes back lines up there.
+leaves stops counting. The last player out stops the clock instead: the room holds its place as
+`starting`, and whoever comes back lines up there.
+
+A viewer whose connection went (a player socket closed, none of theirs left, others still here;
+hub.py decides, and a room can turn it off) holds the room as `waiting`, why "dropped", until they
+are back or someone presses play (spec 2026-11-06). A closed tab looks the same. A page that gave
+up (tl-player off) is not a drop.
 """
 import math, re
 
@@ -26,6 +31,7 @@ QUEUE_MAX = 100
 POS_MAX = 1e6                 # seconds; no item is eleven days long
 _ITEM_RE = re.compile(r"^[0-9a-f]{32}$")
 PHASES = ("idle", "loading", "starting", "playing", "paused", "waiting")
+DROP_KEY = "drop:"            # + user name: a waiter who dropped (the other waiters are socket keys)
 
 
 def is_room(group):
@@ -188,16 +194,37 @@ class Timeline:
         self._set("paused", who, "ended")
         return True
 
-    def leave(self, now, players, key):
-        """A player socket left: it stops counting for ready and waiting."""
+    def leave(self, now, players, key, dropped=None):
+        """A player socket left: it stops counting for ready and waiting. dropped: who, (user, nick),
+        when that was a drop. It takes over a wait for buffering too: its waiter can outlast that one,
+        and the page's way out (Keep watching) goes by `why`."""
         changed = key in self.waiters
         self.ready.discard(key)
         self.waiters.discard(key)
         if not players:
             return self._hold(now)
+        if dropped is not None and self.phase in ("playing", "starting", "waiting"):
+            self.pos = self.position(now)
+            self._set("waiting", dropped, "dropped")
+            self.waiters.add(DROP_KEY + dropped[0])
+            return True
         if changed and self._resume_if_clear(now, players):
             return True
         return self._gate(now, players)
+
+    def back(self, now, players, user):
+        """That user's player socket is back: their drop stops holding the room. Nobody else holding it,
+        it starts again, and the gate waits for everyone, them included; else the room shows who still is
+        (a nick isn't kept: the user name stands for it)."""
+        key = DROP_KEY + user
+        if key not in self.waiters:
+            return False
+        self.waiters.discard(key)
+        if self._resume_if_clear(now, players):
+            return True
+        rest = sorted(k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str))
+        self._set("waiting", (rest[0] if rest else "", ""), "dropped" if rest else "buffering")
+        return True
 
     def _hold(self, now):
         """Nobody left to play it: the room stays where it had reached, as over a restart (to_json),

@@ -228,12 +228,7 @@
     // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
     v.addEventListener('waiting', function () {
       clearTimeout(waitTimer);
-      waitTimer = setTimeout(function () {
-        if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
-        if (R.nearEnd()) { R.sendEnded(); return; }       // stuck at the very end: that's the end, not buffering
-        R.waitOn = true;
-        send({ type: 'tl-wait', rev: R.TL.rev, on: true });
-      }, 1000);
+      waitTimer = setTimeout(function () { R.sayStalled(v); }, 1000);
     });
     v.addEventListener('ended', function () { if (R.P && R.P.v === v) R.sendEnded(); });
     v.addEventListener('error', function () {

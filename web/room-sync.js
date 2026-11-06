@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var bufferAhead = R.bufferAhead, driftAction = R.driftAction, err = R.err, itemTitle = R.itemTitle, jf = R.jf,
+  var $ = R.$, bufferAhead = R.bufferAhead, driftAction = R.driftAction, dropHeld = R.dropHeld, err = R.err, itemTitle = R.itemTitle, jf = R.jf,
     msg = R.msg, reachable = R.reachable, readyEnough = R.readyEnough, sNow = R.sNow, send = R.send,
     status = R.status, statusLine = R.statusLine, targetPos = R.targetPos, timelineNote = R.timelineNote;
 
@@ -38,7 +38,13 @@
     }
     apply();
   }
-  function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); R.renderBar(); }      // (nothing on: the stage says so; room.css hides it under the info view)
+  function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); renderDrop(); R.renderBar(); }      // (nothing on: the stage says so; room.css hides it under the info view)
+  // who dropped, and Keep watching: gone as soon as the room moves on (a page that gave up can't steer)
+  function renderDrop() {
+    var on = dropHeld(R.TL) && !R.failed, box = $('wp-drop');
+    box.hidden = !on;
+    if (on) $('wp-drop-who').textContent = (R.TL.byNick || R.TL.by || 'Someone') + ' dropped';
+  }
   function seekTo(t) {
     if (!R.P || !R.P.v) return;
     R.seeking = true;
@@ -105,16 +111,30 @@
     return isFinite(d) && d > 0 ? Math.min(d, R.P.duration || d) : (R.P && R.P.duration) || 0;
   }
   function nearEnd() { var e = itemEnd(); return !!(R.P && R.P.v && e && R.P.v.currentTime >= e - 1); }
+  // (latched only if the socket took it: the tick and the player's 'ended' say it again)
   function sendEnded() {
     if (!R.TL || (R.TL.phase !== 'playing' && R.TL.phase !== 'waiting') || R.sentEndedRev === R.TL.rev) return;
-    R.sentEndedRev = R.TL.rev;
-    send({ type: 'tl-ended', rev: R.TL.rev });
+    if (send({ type: 'tl-ended', rev: R.TL.rev })) R.sentEndedRev = R.TL.rev;
+  }
+  // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
+  function sayStalled(v) {
+    if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
+    if (nearEnd()) { sendEnded(); return; }             // stuck at the very end: that's the end, not buffering
+    R.waitOn = send({ type: 'tl-wait', rev: R.TL.rev, on: true });
+  }
+  // A new socket (joined): the server forgot what the old one said, so all of it may be said again. The
+  // 'waiting' event that started a stall won't fire twice: a player stalled across the reconnect (the
+  // frame lost, or the old socket's waiter gone with it) is looked at again a moment on.
+  function rejoined() {
+    R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false;
+    R.rewaitAt = R.P && R.P.v ? Date.now() + 1000 : 0;
   }
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
     var v = R.P && R.P.v;
     if (!v || !R.P.meta || !R.TL) return;
     checkReady();
+    if (R.rewaitAt && Date.now() >= R.rewaitAt) { R.rewaitAt = 0; sayStalled(v); }
     if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || bufferAhead(v.buffered, v.currentTime) >= 1)) {
       R.waitOn = false;
       send({ type: 'tl-wait', rev: R.TL.rev, on: false });
@@ -131,6 +151,7 @@
   // -- what the viewer does --
   function togglePlay() {
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
+    if (dropHeld(R.TL)) { send({ type: 'tl-cmd', op: 'play' }); return; }     // Keep watching
     if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') { send({ type: 'tl-cmd', op: 'pause' }); return; }
     var end = itemEnd();
     // finished (seeks stop a second short of the end, so only the end itself is this close): from the top
@@ -183,6 +204,6 @@
 
   R.apply = apply; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd; R.notice = notice;
     R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
-    R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
+    R.rejoined = rejoined; R.sayStalled = sayStalled; R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
   R.ready('sync');
 })();

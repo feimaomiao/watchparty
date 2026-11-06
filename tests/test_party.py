@@ -1,5 +1,5 @@
 """A party room's own state as pure data (party.py): its shows, its meta, what it saves."""
-from party import PartyRoom, clean_shows, edit_meta
+from party import PartyRoom, clean_duck, clean_shows, edit_meta, room_meta
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
@@ -92,3 +92,47 @@ def test_movies_go_on_the_rooms_list_beside_shows():
     q = PartyRoom.from_json(p.to_json(0, 1))
     assert q.shows == p.shows
     assert clean_shows([{"series": S1, "movie": M1, "next": E1}]) == [{"series": S1, "next": E1, "by": ""}]   # a show wins
+
+
+# ---- room settings (spec 2026-11-06) ----
+def test_room_settings_default_to_on_and_store_only_a_difference():
+    p = PartyRoom()
+    assert p.drop_pause
+    assert room_meta({"name": "x"}) == {"name": "x"}
+    assert room_meta({"name": "x", "dropPause": True, "duck": {"on": True, "db": 12}}) == {"name": "x"}
+    assert room_meta({"name": "x", "dropPause": False})["dropPause"] is False
+    assert room_meta({"duck": {"on": False, "db": 12}})["duck"] == {"on": False, "db": 12}
+    assert room_meta({"duck": {"on": True, "db": 20}})["duck"] == {"on": True, "db": 20}
+    p.meta = room_meta({"dropPause": False})
+    assert not p.drop_pause
+    for junk in (None, "off", 0, 1, []):
+        assert "dropPause" not in room_meta({"dropPause": junk}), junk
+
+
+def test_duck_is_clamped_and_junk_reads_as_the_default():
+    assert clean_duck({"on": True, "db": 1}) == {"on": True, "db": 3}
+    assert clean_duck({"on": True, "db": 99}) == {"on": True, "db": 30}
+    assert clean_duck({"on": True, "db": 15.6}) == {"on": True, "db": 16}
+    assert clean_duck({"on": False}) == {"on": False, "db": 12}
+    for junk in (None, "x", [], {}, {"on": True}, {"db": "loud"}, {"db": True}, {"db": float("nan")}, {"db": float("inf")}):
+        assert clean_duck(junk) is None, junk
+
+
+def test_anyone_changes_the_settings_and_they_outlive_a_rename():
+    meta = room_meta({"name": "x", "by": "alice", "created": 5})
+    m = edit_meta(meta, "bob", {"dropPause": False, "duck": {"on": False, "db": 20}}, 9)
+    assert m["dropPause"] is False and m["duck"] == {"on": False, "db": 20} and m["by"] == "alice"
+    m = edit_meta(m, "bob", {"name": "y"}, 9)
+    assert m["name"] == "y" and m["dropPause"] is False and m["duck"] == {"on": False, "db": 20}
+    m = edit_meta(m, "alice", {"dropPause": True, "duck": {"on": True, "db": 12}}, 9)
+    assert "dropPause" not in m and "duck" not in m
+
+
+def test_room_settings_survive_a_save_and_restore():
+    p = PartyRoom()
+    p.meta = room_meta({"name": "x", "dropPause": False, "duck": {"on": True, "db": 18}})
+    r = PartyRoom.from_json(p.to_json(0, 0))
+    assert r.meta == p.meta and not r.drop_pause
+    # a hand-edited file can't carry a value the rules refuse
+    r = PartyRoom.from_json({"meta": {"name": "x", "dropPause": "no", "duck": {"on": True, "db": 500}}})
+    assert r.meta == {"name": "x", "duck": {"on": True, "db": 30}} and r.drop_pause

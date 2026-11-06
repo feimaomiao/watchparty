@@ -1,7 +1,8 @@
 # Implicit state machines in watchparty
 
 Audit of commit `f3ea5a0`, 2026-11-04. All 12 Tier 1 hazards were then reproduced against the real
-stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open. Line numbers are from
+stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open, but for #23 and #26
+(fixed 2026-11-06, spec `2026-11-06-room-upgrades.md`). Line numbers are from
 `f3ea5a0`, so the Tier 1 ones predate the fixes.
 
 A state machine counts as implicit when something has lifecycle states but no single named
@@ -96,10 +97,10 @@ Corrections to the first version of this report:
 | 20 | **The SFU retry budget resets on every connect.** A path that connects and then loses media always takes the retry branch, never sends `call-sfu-fail`, and loops. | C4 | `call-sfu.js:74`, `call.js:1366` | **Read** |
 | 21 | **A rejected `publishTrack` is never retried.** The call looks connected with no mic or camera until another event calls `sfuPublish`. | C11 | `call-sfu.js:174` | **Read** |
 | 22 | **`capH` survives teardown.** The next routed call opens at 1080 and never lowers, because `manageCapture` runs only past the SFU return in `tick`. | C8 | `call.js:1522`, `:850`, `:878` | **Read** |
-| 23 | **`host.pause` skips `waiting`.** The server accepts pause there. A pure-call pause during buffering is a silent no-op, and the room resumes. | R1 | `room.js:873` vs `timeline.py:129` | **Read** |
+| 23 | **`host.pause` skips `waiting`.** The server accepts pause there. A pure-call pause during buffering is a silent no-op, and the room resumes. | R1 | `room.js:873` vs `timeline.py:129` | **Read**, fixed |
 | 24 | **`Playing` is lost on the burn path.** `setSub` at first metadata can swap `R.P`. The next line marks the new, empty player as reported, and `report` returns because it has no `ms`. Jellyfin never hears `Playing` for that session. | R3 | `room-player.js:212-213`, `:246` | **Read** |
 | 25 | **A bad whole copy dead-ends.** The stream fallback excludes `P.copy`, and Retry passes no `noCopy`, so the same copy plays again. Pieces do fall back. | R3 | `room-player.js:234`, `room.js:462` | **Read** |
-| 26 | **`tl-ended` and `tl-wait` latches survive a reconnect.** They advance even when `send` drops the frame, and only `sentReadyRev` resets on `joined`. A sole viewer can sit past the end while the room stays `playing`. | R1 | `room.js:538`, `:604`, `room-sync.js:106-108` | **Read** |
+| 26 | **`tl-ended` and `tl-wait` latches survive a reconnect.** They advance even when `send` drops the frame, and only `sentReadyRev` resets on `joined`. A sole viewer can sit past the end while the room stays `playing`. | R1 | `room.js:538`, `:604`, `room-sync.js:106-108` | **Read**, reproduced in `test-room-logic.js`, fixed |
 | 27 | **The lobby stays blank after one failed item fetch.** `getItem` failure only clears `asked`, and `sig` was already set, so render never retries. | R11 | `room-info.js:32`, `:167`, `:254` | **Read** |
 | 28 | **Part scripts can run twice.** If both overlay parts fail, each `onerror` schedules its own `loadParts`, and neither part has a load guard. A deploy window could cause this. A second `overlay-call.js` subscribes `renderCall` again. | O5 | `chat-overlay.js:3664-3671`, `overlay-call.js:1347` | **Read** |
 | 29 | **Drift resync's Ready is untracked.** If `Buffering` lands and the 1 s `Ready` is lost, the page holds the group in Waiting, and `spdDrift` then returns null, so the fix cannot repeat. | O3 | `chat-overlay.js:1338`, `:1315` | **Read**, server effect from a code comment |
@@ -166,8 +167,8 @@ a fresh timeline, so `!tl.item` is the real test. Client branches fall through s
 
 | Site | Gap | Result |
 |---|---|---|
-| `room.js:873` `host.pause` | Omits `waiting` | Wrong, hazard #23 |
-| `room-player.js:453` `renderBar` | `waiting` shows play, click sends pause | Mismatch with `togglePlay` |
+| `room.js:873` `host.pause` | Omits `waiting` | Wrong, hazard #23, fixed |
+| `room-player.js:453` `renderBar` | `waiting` shows play, click sends pause | Mismatch with `togglePlay`, for buffering (a drop's hold sends play) |
 | `room-info.js:54` | Late join deep in an item still gets a card | Comment at `:5-6` is stale, behaviour is fine |
 
 **Copy state.** There is no stored state field. Four vocabularies exist: `job.state`

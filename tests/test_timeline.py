@@ -186,3 +186,156 @@ def test_starting_an_item_keeps_the_queue_unless_one_is_given():
     assert t.load(T0, set(), ALICE, B) and t.queue == [C]          # B came off it as it started
     assert t.load(T0, set(), ALICE, A, queue=[C, B]) and t.queue == [C, B]
 
+
+# ---- a viewer who dropped (spec 2026-11-06 A) ----
+BOB_GONE = {1, 3}                     # alice's socket and a third viewer's: bob's (2) has gone
+
+
+def dropped(players=(1, 2, 3), pos=60):
+    """Playing with bob's socket 2 about to go."""
+    t = started(pos=pos)
+    assert t.phase == "playing"
+    assert t.leave(T0 + 1250, BOB_GONE, 2, BOB)
+    return t
+
+
+def test_a_drop_holds_the_room_where_it_had_reached():
+    t = dropped()
+    assert (t.phase, t.why, t.by, t.by_nick) == ("waiting", "dropped", "bob", "Bob")
+    assert t.pos == 61.0 and t.waiters == {"drop:bob"}
+    assert t.wire()["paused"] is True
+
+
+def test_a_drop_while_starting_holds_too_and_forgets_who_was_ready():
+    t = started({1, 2}, pos=30)
+    assert t.phase == "starting"
+    t.mark_ready(T0, {1, 2}, 1, t.rev)
+    assert t.leave(T0, {1}, 2, BOB)
+    assert (t.phase, t.pos, t.ready) == ("waiting", 30.0, set())
+
+
+def test_a_drop_while_loading_paused_or_idle_changes_nothing():
+    t = started({1, 2}, play=False)
+    assert t.phase == "loading"
+    rev = t.rev
+    assert not t.leave(T0, {1, 2}, 3, BOB) and t.phase == "loading" and t.rev == rev
+    t = started()
+    t.command(T0, set(), ALICE, "pause")
+    rev = t.rev
+    assert not t.leave(T0, {1}, 2, BOB) and t.phase == "paused" and t.rev == rev and not t.waiters
+    t = Timeline()
+    assert not t.leave(T0, {1}, 2, BOB) and t.phase == "idle" and not t.waiters
+
+
+def test_the_last_player_out_is_no_drop():
+    t = started()
+    assert t.leave(T0 + 1250, set(), 2, BOB)
+    assert (t.phase, t.why, t.pos, t.waiters) == ("starting", "resume", 1.0, set())
+
+
+def test_coming_back_clears_the_drop_and_the_gate_waits_for_everyone():
+    t = dropped()
+    assert not t.back(T0 + 2000, {1, 3}, "alice")       # someone else's return: no such waiter
+    assert t.back(T0 + 2000, {1, 3, 4}, "bob")
+    assert (t.phase, t.why, t.waiters) == ("starting", "resume", set())
+    assert t.pos == 61.0
+    rev = t.rev
+    assert not t.mark_ready(T0 + 2100, {1, 3, 4}, 1, rev) and not t.mark_ready(T0 + 2100, {1, 3, 4}, 3, rev)
+    assert t.phase == "starting"                        # bob's new socket isn't ready yet
+    assert t.mark_ready(T0 + 2200, {1, 3, 4}, 4, rev)
+    assert t.phase == "playing" and t.at == T0 + 2200 + START_LEAD_MS
+
+
+def test_coming_back_after_someone_released_it_changes_nothing():
+    t = dropped()
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "play")        # Keep watching
+    assert (t.phase, t.why, t.waiters) == ("starting", "play", set())
+    t.mark_ready(T0 + 2000, BOB_GONE, 1, t.rev)
+    t.mark_ready(T0 + 2000, BOB_GONE, 3, t.rev)
+    assert t.phase == "playing"
+    rev = t.rev
+    assert not t.back(T0 + 3000, {1, 3, 4}, "bob")
+    assert t.phase == "playing" and t.rev == rev
+
+
+def test_pause_and_seek_end_a_drops_hold_too():
+    t = dropped()
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "pause")
+    assert (t.phase, t.waiters) == ("paused", set())
+    t = dropped()
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "seek", pos=10)
+    assert (t.phase, t.pos, t.waiters) == ("starting", 10.0, set())
+
+
+def test_two_viewers_dropping_hold_until_both_are_back():
+    t = dropped()
+    rev = t.rev
+    assert t.leave(T0 + 2000, {1}, 3, ("cara", "Car"))
+    assert (t.phase, t.by, t.by_nick, t.waiters) == ("waiting", "cara", "Car", {"drop:bob", "drop:cara"})
+    assert t.pos == 61.0 and t.rev == rev + 1
+    assert t.back(T0 + 3000, {1, 5}, "cara")
+    assert (t.phase, t.why, t.by, t.waiters) == ("waiting", "dropped", "bob", {"drop:bob"})   # who's left is who's shown
+    assert t.back(T0 + 4000, {1, 5, 6}, "bob")
+    assert (t.phase, t.why) == ("starting", "resume")
+
+
+def test_two_viewers_dropping_one_press_of_play_releases_both():
+    t = dropped()
+    t.leave(T0 + 2000, {1}, 3, ("cara", "Car"))
+    assert t.command(T0 + 2100, {1}, ALICE, "play")
+    assert (t.phase, t.waiters) == ("starting", set())
+    assert t.mark_ready(T0 + 2200, {1}, 1, t.rev)
+    assert t.phase == "playing"                                 # alice alone: nobody else to wait for
+
+
+def test_a_drop_takes_over_a_buffering_wait_and_outlasts_it():
+    t = started({1, 2, 3}, pos=0)
+    for k in (1, 2, 3):
+        t.mark_ready(T0, {1, 2, 3}, k, t.rev)
+    assert t.wait(T0 + 2250, {1, 2, 3}, 1, ALICE, t.rev, True)
+    assert (t.why, t.waiters) == ("buffering", {1})
+    assert t.leave(T0 + 2300, {1, 3}, 2, BOB)
+    assert (t.phase, t.why, t.by, t.waiters) == ("waiting", "dropped", "bob", {1, "drop:bob"})
+    assert not t.wait(T0 + 2400, {1, 3}, 1, ALICE, t.rev, False)        # alice caught up: bob still holds it
+    assert (t.phase, t.why, t.waiters) == ("waiting", "dropped", {"drop:bob"})
+
+
+def test_the_staller_dropping_swaps_their_waiter_for_the_drop():
+    t = started({1, 2}, pos=0)
+    for k in (1, 2):
+        t.mark_ready(T0, {1, 2}, k, t.rev)
+    assert t.wait(T0 + 2250, {1, 2}, 2, BOB, t.rev, True)
+    assert t.leave(T0 + 2300, {1}, 2, BOB)
+    assert (t.phase, t.why, t.waiters) == ("waiting", "dropped", {"drop:bob"})
+
+
+def test_a_buffering_waiter_left_after_a_drop_comes_back():
+    t = dropped()
+    assert not t.wait(T0 + 2000, BOB_GONE, 1, ALICE, t.rev, True)       # alice stalls behind the hold
+    assert t.back(T0 + 2100, {1, 3, 4}, "bob")
+    assert (t.phase, t.why, t.waiters) == ("waiting", "buffering", {1})  # the room still waits, for buffering now
+    assert t.wait(T0 + 2200, {1, 3, 4}, 1, ALICE, t.rev, False)
+    assert t.phase == "starting"
+
+
+def test_the_last_player_out_ends_a_drops_hold():
+    t = dropped()
+    assert not t.leave(T0 + 2000, {3}, 1)                       # alice goes (not a drop): bob still holds it
+    assert t.phase == "waiting"
+    assert t.leave(T0 + 3000, set(), 3)
+    assert (t.phase, t.waiters) == ("starting", set())
+
+
+def test_a_page_that_gave_up_or_a_socket_leaving_normally_holds_nothing():
+    t = started(pos=60)
+    assert not t.leave(T0 + 1250, {1}, 2)               # no `dropped`: hub.py says it wasn't one
+    assert t.phase == "playing"
+
+
+def test_a_saved_hold_comes_back_lined_up_with_nobody_waited_for():
+    t = dropped()
+    saved = t.to_json(T0 + 5000)
+    assert (saved["phase"], saved["pos"], saved["why"]) == ("waiting", 61.0, "dropped")
+    r = Timeline.from_json(saved)
+    assert (r.phase, r.pos, r.waiters) == ("starting", 61.0, set())
+    assert not r.back(T0, {1}, "bob")
