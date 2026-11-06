@@ -247,6 +247,73 @@
   // Whether the server would take a pause now (timeline.py command): a pure call's pause while the room
   // buffers must land too, or the room resumes behind it.
   function hostPauses(tl) { return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting'); }
+  // -- skip and up next (spec 2026-11-06) --
+  var SEG_LABEL = { Intro: 'Skip Intro', Recap: 'Skip Recap', Outro: 'Skip Credits', Preview: 'Skip Preview' };
+  var SEG_MIN_S = 2;               // a shorter segment isn't worth a button
+  var SEG_JOIN_S = 2;              // a Preview this close after an Outro is one span with it
+  var SKIP_LEFT_S = 2;             // this close to the item's end there's nothing left to skip
+  var TAIL_S = 2;                  // a span ending this close to the item's end reaches it
+  var UPNEXT_S = 15;               // the countdown (timeline.py's next_at is where it ends)
+  var AUTO_LEFT_S = 1;             // a deadline this close to the end: tl-ended moves the room, no auto
+  // Jellyfin's MediaSegments Items -> [{type, label, start, end}] in seconds, sorted. end: the item's
+  // (0 = unknown: nothing to clamp to).
+  function parseSegments(items, end) {
+    var out = [], merged = [];
+    (items || []).forEach(function (x) {
+      if (!x || typeof SEG_LABEL[x.Type] !== 'string') return;
+      var s = x.StartTicks / 1e7, e = end > 0 ? Math.min(x.EndTicks / 1e7, end) : x.EndTicks / 1e7;
+      if (e - s >= SEG_MIN_S) out.push({ type: x.Type, label: SEG_LABEL[x.Type], start: s, end: e });    // (NaN fails this too)
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
+    out.forEach(function (x) {
+      var last = merged[merged.length - 1];
+      if (last && last.type === 'Outro' && x.type === 'Preview' && x.start <= last.end + SEG_JOIN_S) last.end = Math.max(last.end, x.end);
+      else merged.push(x);
+    });
+    return merged;
+  }
+  // Whether nothing worth staying for comes after this span: Intro and Recap never are that.
+  function reachesEnd(seg, end) { return seg.type !== 'Intro' && seg.type !== 'Recap' && seg.end >= end - TAIL_S; }
+  // The Skip button at room position pos, half-open spans: {label, act: 'seek' | 'next', to}, or null.
+  // queued: a press on the tail moves the room on; else it goes to the end and the last second plays out.
+  function skipAction(segs, pos, end, queued) {
+    if (!(end > 0) || end - pos < SKIP_LEFT_S) return null;
+    for (var i = 0; i < segs.length; i++) {
+      var x = segs[i];
+      if (pos < x.start || pos >= x.end) continue;
+      var tail = reachesEnd(x, end);
+      return { label: x.label, act: tail && queued ? 'next' : 'seek', to: tail ? end : x.end };
+    }
+    return null;
+  }
+  // Where the countdown starts: the span reaching the end, else UPNEXT_S before it (null: end unknown).
+  function upNextStart(segs, end) {
+    if (!(end > 0)) return null;
+    for (var i = 0; i < segs.length; i++) if (reachesEnd(segs[i], end)) return segs[i].start;
+    return Math.max(0, end - UPNEXT_S);
+  }
+  function upNextDeadline(start, end) { return Math.min(start + UPNEXT_S, end); }
+  // The position to arm (tl-next arm), or null for not now: only inside the countdown. A seek past
+  // its deadline arms nothing, or the room would jump at once; the item plays out and tl-ended moves it.
+  function upNextArm(tl, now, segs, end) {
+    if (!tl || tl.phase !== 'playing' || tl.nextAt != null || tl.stay || !tl.queue || !tl.queue.length) return null;
+    var start = upNextStart(segs, end);
+    if (start === null) return null;
+    var dl = upNextDeadline(start, end), pos = targetPos(tl, now);
+    return pos >= start && pos < dl ? dl : null;
+  }
+  // The up-next panel at server time now: {text, title, go, cancel, auto}, or null for none. The count is
+  // the server's number against the room's position, so a pause or a stall freezes it. next: the queued
+  // item's details, if they're in. auto: say tl-next auto now (never past a viewer who dropped: refused).
+  function upNextView(tl, now, end, next) {
+    if (!tl || !tl.item || !tl.queue || !tl.queue.length) return null;
+    var title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : (next.Name || '');
+    if (tl.phase === 'paused' && tl.why === 'ended') return { text: 'Up next', title: title, go: 'Play next', cancel: false, auto: false };
+    if (tl.nextAt === null || tl.nextAt === undefined) return null;
+    var left = tl.nextAt - targetPos(tl, now), n = Math.max(0, Math.ceil(left));
+    return { text: n ? 'Up next in ' + n : 'Up next', title: title, go: 'Play now', cancel: true,
+             auto: left <= 0 && (tl.phase === 'playing' || tl.phase === 'waiting') && !dropHeld(tl) && end - tl.nextAt >= AUTO_LEFT_S };
+  }
   // The status line for a timeline frame. me = this viewer's user name.
   function statusLine(tl, me) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
@@ -262,7 +329,9 @@
         if (tl.why === 'pause') return who + ' paused at ' + fmtTime(tl.pos);
         if (tl.why === 'seek') return who + ' moved to ' + fmtTime(tl.pos);
         return 'Paused at ' + fmtTime(tl.pos);
-      case 'playing': return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
+      case 'playing':
+        if (tl.stay) return 'Stopping after this one (' + tl.stay + ' cancelled).';
+        return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
     }
     return '';
   }
@@ -440,6 +509,8 @@
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
+  helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
+  helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -468,6 +539,7 @@
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
   R.waitOn = false;
+  R.sentNextRev = -1;            // tl-next arm, once per rev
   R.rewaitAt = 0;                // when to look again at a player stalled across a reconnect (room-sync.js)
   R.playTimer = null;
   R.seeking = false;
@@ -713,6 +785,9 @@
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
     $('wp-keepwatching').addEventListener('click', R.togglePlay);
+    $('wp-skip').addEventListener('click', R.pressSkip);
+    $('wp-upnext-go').addEventListener('click', R.playNext);
+    $('wp-upnext-cancel').addEventListener('click', R.cancelNext);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
     $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
@@ -879,6 +954,7 @@
       else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
+      else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? 5 : -5)) / 100);
@@ -929,7 +1005,7 @@
                                           ass: !!R.P.octo, pgs: !!R.P.pgs, cues: R.P.cues ? R.P.cues.length : null,
                                           t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd(),
                                           roll: R.P.roll ? R.P.roll.info() : null } : null; },
-      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, waitOn: R.waitOn, failed: R.failed }; },
+      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, next: R.sentNextRev, waitOn: R.waitOn, failed: R.failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
     // part is), set before either loads.
@@ -1027,6 +1103,7 @@
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
     R.tel = tel;
+    R.parseSegments = parseSegments; R.skipAction = skipAction; R.upNextArm = upNextArm; R.upNextView = upNextView;
     R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in
