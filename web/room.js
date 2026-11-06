@@ -371,6 +371,32 @@
     }
     return out;
   }
+  // What goes to local-copy.js as the room's list: its movies, then what plays next (the room's queue:
+  // the rest of a season, so only the first n: true episodes ahead, where a show's own list starts at
+  // the one on now), then the shows' episodes. Each item once.
+  function copyFeed(movies, queue, plan, n) {
+    var out = [], seen = {};
+    movies.concat(queue.slice(0, n), plan).forEach(function (x) {
+      if (x && x.Id && !seen[x.Id]) { seen[x.Id] = 1; out.push(x); }
+    });
+    return out;
+  }
+  // -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
+  // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
+  function copyGate(o, lc) { return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : ''; }
+  // whether a movie's pieces can play this sound: a rolling copy keeps no record of its track (a whole
+  // copy does: local-copy.js compares with that), so only Jellyfin's default, or none asked for
+  function piecesSound(want, ms) { return want == null || want < 0 || want === ms.DefaultAudioStreamIndex; }
+  function srcKindOf(p) {
+    if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
+    return { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' }[p.method] || '';
+  }
+  // p: the player; action: ok | timeout | stopped | failed; o: {ts, now (ms), user, deviceId, ahead, pct, call}
+  function playRow(p, action, o) {
+    return { type: 'play', ts: o.ts, user: o.user, deviceId: o.deviceId, item: p.info ? itemTitle(p.info) : '', itemId: p.item, pos: Math.round(p.startAt * 100) / 100,
+             srcKind: srcKindOf(p), reason: p.why || undefined, ahead: o.ahead == null ? undefined : Math.round(o.ahead), pct: o.pct == null ? undefined : o.pct,
+             trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call };
+  }
   function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
   // a copy's state (local-copy.js status) as a badge
   function copyBadge(st) {
@@ -439,6 +465,7 @@
   var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
                   piecesHere: piecesHere, PIECES_SAFE_S: PIECES_SAFE_S,
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
+                  copyFeed: copyFeed, copyGate: copyGate, piecesSound: piecesSound, srcKindOf: srcKindOf, playRow: playRow,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
@@ -514,7 +541,7 @@
     msg(text + ' The others carry on without you.', { label: 'Retry', fn: function () {
       R.failed = false; msg('');
       send({ type: 'tl-player', on: true });
-      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()) });
+      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()), trigger: 'retry' });
     } });
   }
   function status(text) { $('wp-status').textContent = text || ''; }
@@ -752,7 +779,9 @@
     $('wp-audio').addEventListener('change', function () {
       if (!R.P) return;
       setPref('wp_room_audio_' + R.P.show, this.value);
-      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264 });
+      var lc = window.__wpLocalCopy;
+      if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value);     // (the show's next copies carry it)
+      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
     });
     $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
     $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
@@ -777,7 +806,7 @@
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
       R.bitrate = null;
-      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn });
+      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn, trigger: 'track' });
     });
     $('wp-copy').addEventListener('click', function () {
       var link = location.origin + BASE + '/room/' + R.roomId, b = this;
@@ -1025,6 +1054,7 @@
   }
 
   // what the parts use of the core
+  R.copyFeed = copyFeed; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
     R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;

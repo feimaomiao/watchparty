@@ -356,5 +356,264 @@ eq('duckSetting: the room\'s', r.duckSetting({ duck: { on: false, db: 20 } }), {
 eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
 eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true, db: 'x' } }), { on: true, db: 12 });
 
-if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
-console.log('all room helper tests passed');
+// ---- what goes on the room's download list ----
+{
+  const ep = (i) => ({ Id: 'e' + i, Type: 'Episode' }), mv = { Id: 'm1', Type: 'Movie', pos: 0 };
+  // the show's own list starts at the episode on now, so 2 from it is one ahead; the queue is what's truly next
+  const season = [2, 3, 4, 5, 6, 7].map(ep), own = [ep(1), ep(2)];
+  eq('feed: the queue, then the show (each once), and only n of the queue',
+     r.copyFeed([], season, own, 2).map((x) => x.Id), ['e2', 'e3', 'e1']);
+  eq('feed: a true n episodes ahead of the one on now', r.copyFeed([], season, own, 2).slice(0, 2).map((x) => x.Id), ['e2', 'e3']);
+  eq('feed: an item not on the list downloads', r.copyFeed([], [ep(9)], [], 2).map((x) => x.Id), ['e9']);
+  eq('feed: movies first in the list (roomTick decides the order)', r.copyFeed([mv], [ep(2)], [ep(1)], 2).map((x) => x.Id), ['m1', 'e2', 'e1']);
+  eq('feed: a listed movie queued too stays one entry, with its place', r.copyFeed([mv], [{ Id: 'm1', Type: 'Movie' }], [], 2), [mv]);
+  eq('feed: nothing', r.copyFeed([], [], [], 2), []);
+}
+
+// ---- why a load asks for no copy, and what the row says it played ----
+{
+  eq('gate: asks', r.copyGate({}, true), '');
+  eq('gate: local-copy.js not here yet', r.copyGate({}, false), 'not-ready');
+  eq('gate: a burned-in subtitle', r.copyGate({ burn: 3 }, true), 'burned-subs');
+  eq('gate: subtitle 0 is a burn too', r.copyGate({ burn: 0 }, true), 'burned-subs');
+  eq('gate: a reload that says no copy keeps its why', r.copyGate({ noCopy: true, why: 'copy-failed', burn: 2 }, true), 'copy-failed');
+  eq('gate: and never reads as a hit', r.copyGate({ noCopy: true }, true), 'error');
+  const ms = { DefaultAudioStreamIndex: 1 };
+  eq('pieces: Jellyfin\'s default, or none asked for', [r.piecesSound(null, ms), r.piecesSound(-1, ms), r.piecesSound(1, ms), r.piecesSound(2, ms)], [true, true, true, false]);
+  const kind = (p) => r.srcKindOf(p);
+  eq('srcKind', [kind({ copy: true, kind: 'file', method: 'DirectPlay' }), kind({ copy: true, kind: 'hls', method: 'DirectPlay' }), kind({ kind: 'file', method: 'DirectPlay' }),
+                 kind({ kind: 'hls', method: 'DirectStream' }), kind({ kind: 'hls', method: 'Transcode' }), kind({ kind: 'hls' })],
+     ['copy', 'pieces', 'direct', 'remux', 'transcode', '']);
+  const p = { item: 'abc', info: { Name: 'Heat', Type: 'Movie' }, startAt: 12.345, kind: 'hls', method: 'Transcode', why: 'downloading', trigger: 'item', t0: 1000 };
+  eq('row', r.playRow(p, 'ok', { ts: 'T', now: 2500, user: 'a', deviceId: 'd', ahead: 3.6, pct: 40, call: 1 }),
+     { type: 'play', ts: 'T', user: 'a', deviceId: 'd', item: 'Heat', itemId: 'abc', pos: 12.35, srcKind: 'transcode', reason: 'downloading', ahead: 4, pct: 40, trigger: 'item', durationMs: 1500, action: 'ok', call: true });
+  const hit = r.playRow(Object.assign({}, p, { why: '', info: null }), 'stopped', { now: 1000 });
+  eq('row: a hit has no reason, a load stopped early no title yet', [hit.reason, hit.item, hit.durationMs, hit.call], [undefined, '', 0, false]);
+}
+
+// ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----
+function playerPage() {
+  const vm = require('vm');
+  const videos = [], rows = [], failed = [], timers = [], sent = [], pi = [];
+  const mkEl = () => ({ style: {}, classList: { toggle() {}, add() {}, remove() {} }, hidden: false, textContent: '', innerHTML: '', value: '', children: [],
+    appendChild(c) { this.children.push(c); c.parentNode = this; return c; }, removeChild() {}, addEventListener() {}, setAttribute() {} });
+  const els = {};
+  const mkVideo = () => {
+    const l = {}, v = Object.assign(mkEl(), { canPlayType: () => '', addEventListener(t, f) { (l[t] = l[t] || []).push(f); }, fire(t) { (l[t] || []).forEach((f) => f()); },
+      removeAttribute() {}, load() {}, play() { return Promise.resolve(); }, buffered: { length: 0 }, currentTime: 0, duration: 1000, volume: 1 });
+    videos.push(v);
+    return v;
+  };
+  const page = { item: { Id: 'i1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show', RunTimeTicks: 6e10 },
+    ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' }, prefs: {}, hls: null };
+  const R = Object.assign({}, r, { $: (id) => els[id] || (els[id] = mkEl()), clamp: (v, a, b) => Math.min(b, Math.max(a, v)), BASE: '', JF: 'http://jf', abs: (x) => x, authHeader: () => 'a', deviceId: () => 'dev', err: (c, m) => Object.assign(new Error(m || c), { code: c }),
+    A: { user: 'u', token: 't', name: 'alice' }, loadScriptOnce: () => Promise.resolve(), msg() {}, notice() {}, pref: (k, d) => (k in page.prefs ? page.prefs[k] : d), setPref() {}, sNow: () => 0,
+    tel() {}, send: (x) => sent.push(x), playerFailed: (t) => failed.push(t), withKey: (u) => u, infoShown: () => false, infoPlayed() {}, curPos: () => 42, checkReady() {}, apply() {}, sendEnded() {}, togglePlay() {}, ready() {},
+    nearEnd: () => false, suboffsets: {}, subfiles: {}, subsyncOn: false, bitrate: 8e6, TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
+    jf: (path, o) => {
+      if (/PlaybackInfo$/.test(path)) { pi.push(o.body); return Promise.resolve({ MediaSources: [JSON.parse(JSON.stringify(page.ms))], PlaySessionId: 'ps' }); }
+      if (/\/Items\//.test(path)) return Promise.resolve(page.item);
+      return Promise.resolve({});
+    } });
+  const win = { __wpRoomApp: R };
+  class Option { constructor(t, v) { this.t = t; this.value = v; } }
+  const Hls = function () { page.hls = this; this.h = {}; };
+  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' }; Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+  Hls.prototype = { on(t, f) { this.h[t] = f; }, loadSource() {}, attachMedia() {}, destroy() {}, startLoad() {}, recoverMediaError() {} };
+  win.Hls = Hls;
+  vm.runInNewContext(require('fs').readFileSync(__dirname + '/room-player.js', 'utf8'), { window: win, console, Promise, Option, JSON, Math, Date, parseInt, isFinite,
+    document: { createElement: (t) => (t === 'video' ? mkVideo() : mkEl()), addEventListener() {}, documentElement: {} }, navigator: { sendBeacon: (u, b) => { rows.push(JSON.parse(b)); return true; } },
+    location: { origin: 'http://x' }, performance: { now: () => 0 }, fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }),
+    setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].f = null; }, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {} });
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((d) => setImmediate(d)); };
+  return { R, page, win, videos, rows, failed, timers, sent, pi, settle, last: () => videos[videos.length - 1] };
+}
+const hasCopy = (extra) => Object.assign({ copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }), copyBad(id) { this.bad = id; } }, extra);
+const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolve({ url: null, why, pct: null }) }, extra);
+
+(async () => {
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    eq('copy: plays from disk', [t.last().src, t.R.P.copy, t.rows.length], ['blob:copy', true, 0]);
+    t.last().fire('canplay');
+    eq('copy: the row at the first canplay', [t.rows.length, t.rows[0].srcKind, t.rows[0].action, t.rows[0].trigger, t.rows[0].pos, t.rows[0].itemId, t.rows[0].user, t.rows[0].deviceId, t.rows[0].item],
+       [1, 'copy', 'ok', 'item', 10, 'i1', 'alice', 'dev', r.itemTitle(t.page.item)]);
+    t.last().fire('canplay');
+    t.R.stopItem();
+    eq('copy: one row per load', t.rows.length, 1);
+  }
+  // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
+  for (const code of [3, 2, 4]) {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    const bad = t.last();
+    bad.error = { code };
+    bad.fire('error');
+    await t.settle();
+    eq('copy failed (' + code + '): no dead end', t.failed, []);
+    eq('copy failed (' + code + '): streams, at the room', [t.R.P.copy, t.R.P.method, /stream\?static/.test(t.last().src), t.last() !== bad], [undefined, 'DirectPlay', true, true]);
+    eq('copy failed (' + code + '): marked only on a decode error', t.win.__wpLocalCopy.bad, code === 3 ? 'i1' : undefined);
+    t.last().fire('canplay');
+    eq('copy failed (' + code + '): rows', t.rows.map((x) => [x.srcKind, x.action, x.trigger, x.reason]), [['copy', 'failed', 'item', undefined], ['direct', 'ok', 'fallback', 'copy-failed']]);
+    bad.fire('canplay');
+    eq('copy failed (' + code + '): the old <video> says nothing more', t.rows.length, 2);
+  }
+  // the stream after it fails too: Retry's page, with one row for it
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.page.ms.SupportsDirectPlay = false;
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { noCopy: true, why: 'copy-failed', trigger: 'fallback' });
+    await t.settle();
+    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    eq('a failed stream: the page\'s Retry', t.failed.length, 1);
+    eq('a failed stream: the row', t.rows.map((x) => [x.srcKind, x.action, x.reason]), [['transcode', 'failed', 'copy-failed']]);
+  }
+  // no outcome yet: stopped, or the 60 s timeout, and nothing after
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('queued');
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { trigger: 'join' });
+    await t.settle();
+    const first = t.last();
+    t.R.loadItem('i1', { audio: 2, trigger: 'track' });
+    await t.settle();
+    first.fire('canplay');
+    eq('a reload: the old load stopped', t.rows.map((x) => [x.srcKind, x.action, x.trigger, x.reason]), [['direct', 'stopped', 'join', 'queued']]);
+    const slow = t.timers.filter((x) => x.ms === 60000 && x.f);
+    eq('one timeout running', slow.length, 1);
+    slow[0].f();
+    t.last().fire('canplay');
+    eq('timeout: its row, and a late canplay adds none', t.rows.slice(1).map((x) => [x.action, x.trigger]), [['timeout', 'track']]);
+    t.R.stopItem();
+    eq('timeout: stopping adds none', t.rows.length, 2);
+  }
+  // the reason of a stream, and reloads keeping it
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('downloading', { copyFor(id, ms, audio) { this.asked = [id, ms.Id, audio]; return Promise.resolve({ url: null, why: 'downloading', pct: 40 }); } });
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { audio: 2, trigger: 'item' });
+    await t.settle();
+    eq('copyFor: told the source and the sound', t.win.__wpLocalCopy.asked, ['i1', 'm1', 2]);
+    t.last().fire('canplay');
+    eq('a stream: why, and how much of the copy is here', [t.rows[0].reason, t.rows[0].pct], ['downloading', 40]);
+  }
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { burn: 2, trigger: 'track' });
+    await t.settle();
+    eq('burned subtitles: no copy asked for', [t.R.P.why, t.R.P.copy], ['burned-subs', undefined]);
+    delete t.win.__wpLocalCopy;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('local-copy.js not here', t.R.P.why, 'not-ready');
+  }
+  // a direct file that won't load: once more as a stream, keeping why it isn't a copy
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
+    await t.settle();
+    const v = t.last();
+    v.error = { code: 4 };
+    v.fire('error');
+    await t.settle();
+    eq('noDirect: keeps why, still no copy', [t.R.P.why, t.R.P.noDirect, t.R.P.method === 'DirectPlay'], ['pieces-failed', true, false]);
+    eq('noDirect: the failed load\'s row', t.rows.map((x) => [x.action, x.reason]), [['failed', 'pieces-failed']]);
+  }
+  // movies: in pieces, or why not
+  {
+    const sess = (o) => Object.assign({ loaders: () => ({}), url: 'u', at() {}, info: () => ({ aheadS: 300, held: 50 }), done: () => false, front: () => 1000, frontLead: 30, close() { this.closed = true; }, toStream() { this.streamed = true; } }, o);
+    const movie = { Id: 'i1', Type: 'Movie', Name: 'Heat', RunTimeTicks: 6e10 };
+    let t = playerPage();
+    t.page.item = movie;
+    const s1 = sess();
+    t.win.__wpLocalCopy = noCopyHere('not-listed', { roll(id, o) { this.opened = o.pos; return Promise.resolve(s1); }, rollStatus: () => ({ held: 50, size: 200 }) });
+    t.R.loadItem('i1', { start: 7, trigger: 'item' });
+    await t.settle();
+    t.last().fire('canplay');
+    eq('pieces: opened where the room is', t.win.__wpLocalCopy.opened, 7);
+    eq('pieces: the row', [t.rows[0].srcKind, t.rows[0].reason, t.rows[0].ahead, t.rows[0].pct], ['pieces', undefined, 300, 25]);
+    // past what the server has converted: the rest streams
+    t.R.curPos = () => 990;
+    t.last().fire('seeking');
+    await t.settle();
+    eq('past-converted', [s1.streamed, t.R.P.why, t.R.P.copy, t.pi.length], [true, 'past-converted', undefined, 2]);
+    // the copy refused by the player
+    t = playerPage();
+    t.page.item = movie;
+    const s2 = sess();
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s2), rollStatus: () => null });
+    t.R.loadItem('i1', { start: 0, trigger: 'item' });
+    await t.settle();
+    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    await t.settle();
+    eq('pieces-failed: streams, the failure on the row', [t.R.P.why, t.rows.map((x) => [x.srcKind, x.action])], ['pieces-failed', [['pieces', 'failed']]]);
+    // why roll() said no is the reason, not the whole copy's
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => 'slot-busy' });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('roll null: its reason', t.R.P.why, 'slot-busy');
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => '' });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('roll null with nothing said: the copy\'s reason stands', t.R.P.why, 'queued');
+    // a sound its pieces don't hold streams, as before; asked or not, it never opens
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll() { this.opened = true; return Promise.resolve(null); } });
+    t.R.loadItem('i1', { audio: 3, trigger: 'item' });
+    await t.settle();
+    eq('pieces, another sound: streams', [t.win.__wpLocalCopy.opened, t.R.P.why], [undefined, 'other-audio']);
+  }
+  // the real room-shows.js and room-sync.js: the queue reaches the download list, and a load says what asked for it
+  {
+    const vm = require('vm'), fs = require('fs');
+    const items = { q1: { Id: 'q1', Type: 'Episode', Name: 'One' }, q2: { Id: 'q2', Type: 'Movie', Name: 'Two' }, q3: { Id: 'q3', Type: 'Episode', Name: 'Three' } };
+    const fed = [], asked = [], loads = [];
+    const lc = { ahead: () => 2, setRoomList: (l) => fed.push(l),
+      getItem: (id) => { asked.push(id); return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items[id]); } };
+    const el = () => ({ style: {}, classList: { toggle() {} }, appendChild() {} });
+    const R = Object.assign({}, r, { $: el, BASE: '', jf: () => Promise.resolve({}), msg() {}, send() {}, status() {}, pref: (k, d) => d, showInfo: {}, SHOWS: [], ready() {}, renderInfo() {}, renderBar() {},
+      err: Error, sNow: () => 0, curPos: () => 0, loadItem: (id, o) => loads.push([id, o.trigger]), me: 'a', stopItem() {} });
+    const ctx = { window: { __wpRoomApp: R, __wpLocalCopy: lc }, console, Promise, document: {}, setTimeout: () => 0, clearTimeout() {}, JSON, Math, Date };
+    vm.runInNewContext(fs.readFileSync(__dirname + '/room-sync.js', 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(__dirname + '/room-shows.js', 'utf8'), ctx);
+    const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((d) => setImmediate(d)); };
+    const ids = () => fed[fed.length - 1].map((x) => x.Id + ':' + x.Type);
+    R.onTimeline({ item: 'now', pos: 0, phase: 'paused', at: 0, rev: 1, queue: ['q1', 'q2', 'q3'] }, true);
+    eq('onTimeline: coming in on what\'s on is a join', loads, [['now', 'join']]);
+    eq('feed: asked at once, nothing guessed before the answer', [ids(), asked], [[], ['q1', 'q2']]);
+    await settle();
+    eq('feed: the first n queued, each with its type (a movie must come in pieces)', ids(), ['q1:Episode', 'q2:Movie']);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 2, queue: ['q2', 'q3'] }, false);
+    eq('onTimeline: the room moving on is an item start', loads[1], ['q1', 'item']);
+    await settle();
+    eq('feed: each looked up once', asked, ['q1', 'q2', 'q3']);
+    eq('feed: it moves with the room', ids(), ['q2:Movie', 'q3:Episode']);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 3, queue: ['q9'] }, false);
+    await settle();
+    eq('feed: a lookup that failed leaves it off', ids(), []);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 4, queue: ['q9'] }, false);
+    await settle();
+    eq('feed: and is asked again', asked.filter((x) => x === 'q9').length, 2);
+    R.onTimeline(null, false);
+    eq('feed: nothing on', ids(), []);
+  }
+  if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
+  console.log('all room helper tests passed');
+})().catch((e) => { console.error(e); process.exit(1); });

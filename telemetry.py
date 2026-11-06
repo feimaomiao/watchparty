@@ -49,9 +49,12 @@ WS_RTT_PENDING_MAX_S = 30    # an unanswered ping older than this is forgotten
 # construction (the endpoint is as soft-access as the chat WS).
 _TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-generated, never accepted here
               "syncplay",    # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
-              "copyshare"}   # local-copy.js: a party copy downloading alongside a stream started/stopped
+              "copyshare",   # local-copy.js: a party copy downloading alongside a stream started/stopped
+              "play"}        # room-player.js: one load of the room's player, and why it isn't a copy
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
+            # play: the Jellyfin id beside `item`, the title
+            "itemId": 32,
             # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
             # between a telemetry row and a dashboard session card.
             "deviceId": 256,
@@ -77,10 +80,12 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags",
             # copyshare: the pace (0: unpaced) and what the spell brought down
             "rateKbps", "mb",
+            # play: how much of a copy was here
+            "pct",
             # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
             # end), and the buffer's shape at the start (ranges, the hole before the counted one)
             "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
-_TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto")
+_TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -460,6 +465,10 @@ async def telemetry_post(request):
         log.info("telemetry copyshare user=%s item=%s action=%s reason=%s mode=%s ahead=%s rate=%skbps mb=%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("mode"), rec.get("ahead"), rec.get("rateKbps"), rec.get("mb"))
+    if rec["type"] == "play":
+        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("srcKind"), rec.get("reason"),
+                 rec.get("trigger"), rec.get("action"), rec.get("durationMs"))
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

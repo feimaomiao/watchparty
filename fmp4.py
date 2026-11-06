@@ -134,6 +134,7 @@ class FragIndex:
         self.bad = None              # why reading stopped (not a fragmented mp4 as expected)
         self.done_n = 0              # frags[:done_n] have all their bytes
         self.pos_at = 0
+        self.mfra_end = None         # where the mfra box ends: ffmpeg writes it last, on a conversion it finished
 
     def feed(self, data):
         """Never raises: the index is a passenger on the copy cache's fetch (copies.py), and a box it
@@ -191,6 +192,8 @@ class FragIndex:
         self._complete()
 
     def _header(self, typ, start, size):
+        if typ == b"mfra":
+            self.mfra_end = start + (size or 8)
         if size == 0:                                            # to the end of the file
             size = 1 << 62
         self.need = start + size
@@ -238,6 +241,15 @@ class FragIndex:
     def complete(self):
         """The fragments whose bytes have all been fed."""
         return self.frags[:self.done_n]
+
+    def whole(self):
+        """Whether the file's closing mfra has all been fed: without it, ffmpeg's output was cut off."""
+        return self.mfra_end is not None and self.pos >= self.mfra_end
+
+    def end_s(self):
+        """Where the last complete fragment ends, in seconds of the movie."""
+        last = self.frags[self.done_n - 1] if self.done_n else None
+        return last[2] + last[3] if last else 0
 
     def view(self, done, since=0):
         """What /copies/index answers: {init, frags (from `since` on), n, end, done}."""

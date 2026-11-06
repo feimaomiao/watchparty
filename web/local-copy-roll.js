@@ -162,8 +162,11 @@
   }
   // the pace in a call: a share of what the link brings (o: {share, floor, max}); fallback while unknown
   function rollRate(link, fallback, o) { return link > 0 ? Math.max(o.floor, Math.min(o.max, link * o.share)) : fallback; }
+  // why open() gave the player no session: the `reason` of the room's play row, from what stopped it
+  var ROLL_WHY = { asis: 'as-is', slot: 'slot-busy', slotdown: 'slot-error', nocache: 'no-cache', front: 'not-converted' };
+  function rollWhyOf(code) { return Object.prototype.hasOwnProperty.call(ROLL_WHY, code) ? ROLL_WHY[code] : 'error'; }
 
-  var helpers = { mseFix: mseFix, fragAt: fragAt, playlist: playlist, partFull: partFull, rangeHere: rangeHere,
+  var helpers = { mseFix: mseFix, fragAt: fragAt, playlist: playlist, partFull: partFull, rangeHere: rangeHere, rollWhyOf: rollWhyOf,
                   rollPlan: rollPlan, rollGo: rollGo, rollPace: rollPace, rollBudget: rollBudget, rollLink: rollLink, rollRate: rollRate,
                   ROLL_BACK_S: ROLL_BACK_S, ROLL_URGENT_S: ROLL_URGENT_S, ROLL_FRONT_S: ROLL_FRONT_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -188,10 +191,14 @@
   function open(itemId, o) {
     o = o || {};
     var id = String(itemId || '').toLowerCase();
-    if (!st.enabled || !st.idx || streamOnly() || !playCopies()) return resolved(null);
-    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return cur.ready.then(function (x) { return x ? x.api : null; }); }
+    if (o.play) LC.rollWhy = '';                   // (only the player's: a fill ahead has no play row)
+    function none(why) { if (o.play) LC.rollWhy = why; return resolved(null); }
+    var off = !st.enabled ? 'off' : !st.idx ? 'not-ready' : streamOnly() ? 'streaming-only' : !playCopies() ? 'play-off' : '';
+    if (off) return none(off);
+    function given(x, api) { if (!x && o.play && !LC.rollWhy) LC.rollWhy = 'error'; return x ? api : null; }
+    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return cur.ready.then(function (x) { return given(x, x && x.api); }); }
     if (cur && !cur.play) close(cur);              // (filling another movie ahead: this one comes first)
-    if (cur && !cur.closed) return resolved(null);
+    if (cur && !cur.closed) return none('roll-busy');
     var s = cur = { itemId: id, play: !!o.play, pos: o.pos || 0, closed: false, files: {}, fetch: null, bursting: false,
                     job: { itemId: id, auto: !o.play }, ix: null, samples: [], speed: 0 };
     s.ready = getItem(id).then(function (item) {
@@ -243,12 +250,13 @@
       loop(s);
       return s;
     }).then(null, function (e) {
+      if (s.play) LC.rollWhy = rollWhyOf(e && e.code);
       if (!s.closed) close(s, e && e.code);
       if (s.play && e && e.code && !/^(notmovie|asis|nocache|front|stopped)$/.test(e.code)) toast('Your copy of this movie can\'t come in pieces: ' + explain(e));
       return null;
     });
     s.api = sessionApi(s);
-    return s.ready.then(function (x) { return x ? s.api : null; });
+    return s.ready.then(function (x) { return given(x, s.api); });
   }
   // The room starts past what the server has converted (a movie resumed mid-way, its conversion just
   // started): wait a little for the conversion to get there -- as is, it runs ~80x real time.
@@ -596,6 +604,14 @@
 
   LC.rollOpen = open; LC.rollPrefetch = prefetch; LC.rollStatus = status; LC.rollRemove = removeRoll;
   LC.rollBusy = function () { return !!(cur && !cur.closed && (cur.fetch || cur.bursting)); };
+  // An episode is due (roomTick): a movie's fill ahead stops, what's here stays, and it picks up after.
+  // Only once the server holds the whole conversion: until then the slot is taken anyway, and freeing
+  // the booking would stop the server's fetch and cost the parts. -> whether it stopped.
+  LC.rollYield = function () {
+    if (!cur || cur.closed || cur.play || !cur.ix || !cur.ix.done) return false;
+    close(cur);
+    return true;
+  };
   setTimeout(sweep, 30000);
   (LC.parts = LC.parts || {}).roll = true;
 })();

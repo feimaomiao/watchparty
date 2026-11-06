@@ -1,8 +1,8 @@
 # Implicit state machines in watchparty
 
 Audit of commit `f3ea5a0`, 2026-11-04. All 12 Tier 1 hazards were then reproduced against the real
-stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open, but for #23 and #26
-(fixed 2026-11-06, spec `2026-11-06-room-upgrades.md`). Line numbers are from
+stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open, but for #14, #17, #23, #25 and
+#26 (fixed 2026-11-06, spec `2026-11-06-room-upgrades.md`). Line numbers are from
 `f3ea5a0`, so the Tier 1 ones predate the fixes.
 
 A state machine counts as implicit when something has lifecycle states but no single named
@@ -88,10 +88,10 @@ Corrections to the first version of this report:
 | # | Hazard | Machine | Where | Evidence |
 |---|---|---|---|---|
 | 13 | **Taking over a booking may stop the encoding its own fetch reads.** The takeover keeps `fill` but leaves `dl`, so `_slot_cleanup` calls `copy_cleanup` for the same device and session. `copies.py:18-21` says that call deletes the file. The Jellyfin effect is untested; the test fake only records the call. Combined with #14 this could store a truncated file. | S1 | `copies.py:342-343`, `:212-215` | **Probe**, effect unverified |
-| 14 | **A clean short EOF is stored as a whole copy.** `_run` rejects only zero bytes, with no length check. A truncated file gets a `.json` and a `ver`, and is served to everyone for up to 30 days. | S2 | `copies.py:582` | **Read**, trigger unverified |
+| 14 | **A clean short EOF is stored as a whole copy.** `_run` rejects only zero bytes, with no length check. A truncated file gets a `.json` and a `ver`, and is served to everyone for up to 30 days. | S2 | `copies.py:582` | **Ran**, fixed |
 | 15 | **The two exits from a roll disagree.** `toStream` keeps the booking so the conversion finishes. `close(s, 'front')`, for the same "behind the conversion" condition at start-up, frees it and the server cancels the fill, so each retry of that resume cancels the conversion again. A plain `close()` also cancels the fill for followers, despite the comment at `roll:273`, and reports a false `done`. | L1, L4 | `local-copy-roll.js:239`, `:246`, `:282`, `:290` | **Read** |
 | 16 | **Streaming only and a starting stream do not stop a roll.** `prefChanged` and `stop()` act only on `st.job`, and `loop` never checks `streamOnly`. Comments at `lc:663` and `lc:2276` promise otherwise. | L2 | `local-copy.js:2109`, `:677` | **Read** |
-| 17 | **A room can play an outdated copy forever.** The `stale` transition exists only on the jellyfin-web path. `copyUrlFor` never compares `sourceSize`. Conversely, `copyUrlFor` marks a copy stale on any failure, transient included, and nothing clears `stale`, so a good copy is deleted after 2 days. | L2 | `local-copy.js:2435-2443`, `:251` | **Read** |
+| 17 | **A room can play an outdated copy forever.** The `stale` transition exists only on the jellyfin-web path. `copyUrlFor` never compares `sourceSize`. Conversely, `copyUrlFor` marks a copy stale on any failure, transient included, and nothing clears `stale`, so a good copy is deleted after 2 days. | L2 | `local-copy.js:2435-2443`, `:251` | **Ran**, fixed |
 | 18 | **Waking a laptop kills a cached download.** The slot lapses, so the server cancels the fill and deletes the entry. The re-take ignores `m.file` and `m.ver`, so the job keeps a dead ticket and fails with 404. The comment says "keep downloading either way". | L4 | `local-copy.js:1237-1241` | **Read** (client side) |
 | 19 | **A stale `call-ok` lands after Leave.** The handler has no `S.inCall` guard and teardown does not clear `S.joining`. The client sets `S.mode` while out of the call and builds peers with `S.id===null`. The next join reuses those zombies. About one round trip wide. | C1 | `call.js:1431-1447`, `:1513` | **Read** |
 | 20 | **The SFU retry budget resets on every connect.** A path that connects and then loses media always takes the retry branch, never sends `call-sfu-fail`, and loops. | C4 | `call-sfu.js:74`, `call.js:1366` | **Read** |
@@ -99,12 +99,23 @@ Corrections to the first version of this report:
 | 22 | **`capH` survives teardown.** The next routed call opens at 1080 and never lowers, because `manageCapture` runs only past the SFU return in `tick`. | C8 | `call.js:1522`, `:850`, `:878` | **Read** |
 | 23 | **`host.pause` skips `waiting`.** The server accepts pause there. A pure-call pause during buffering is a silent no-op, and the room resumes. | R1 | `room.js:873` vs `timeline.py:129` | **Read**, fixed |
 | 24 | **`Playing` is lost on the burn path.** `setSub` at first metadata can swap `R.P`. The next line marks the new, empty player as reported, and `report` returns because it has no `ms`. Jellyfin never hears `Playing` for that session. | R3 | `room-player.js:212-213`, `:246` | **Read** |
-| 25 | **A bad whole copy dead-ends.** The stream fallback excludes `P.copy`, and Retry passes no `noCopy`, so the same copy plays again. Pieces do fall back. | R3 | `room-player.js:234`, `room.js:462` | **Read** |
+| 25 | **A bad whole copy dead-ends.** The stream fallback excludes `P.copy`, and Retry passes no `noCopy`, so the same copy plays again. Pieces do fall back. | R3 | `room-player.js:234`, `room.js:462` | **Ran**, fixed |
 | 26 | **`tl-ended` and `tl-wait` latches survive a reconnect.** They advance even when `send` drops the frame, and only `sentReadyRev` resets on `joined`. A sole viewer can sit past the end while the room stays `playing`. | R1 | `room.js:538`, `:604`, `room-sync.js:106-108` | **Read**, reproduced in `test-room-logic.js`, fixed |
 | 27 | **The lobby stays blank after one failed item fetch.** `getItem` failure only clears `asked`, and `sig` was already set, so render never retries. | R11 | `room-info.js:32`, `:167`, `:254` | **Read** |
 | 28 | **Part scripts can run twice.** If both overlay parts fail, each `onerror` schedules its own `loadParts`, and neither part has a load guard. A deploy window could cause this. A second `overlay-call.js` subscribes `renderCall` again. | O5 | `chat-overlay.js:3664-3671`, `overlay-call.js:1347` | **Read** |
 | 29 | **Drift resync's Ready is untracked.** If `Buffering` lands and the 1 s `Ready` is lost, the page holds the group in Waiting, and `spdDrift` then returns null, so the fix cannot repeat. | O3 | `chat-overlay.js:1338`, `:1315` | **Read**, server effect from a code comment |
 | 30 | **A deleted room's id can come back.** The hold lasts 10 minutes in memory. A tab that sleeps past it, or a server restart inside it, re-makes the id as a blank open room, even if it was invite-only. | S7 | `rooms.py:49`, `hub.py:743` | **Read** |
+
+Fixed from this tier, on 2026-11-06 (party room upgrades, Piece E). #14 was reproduced with the real
+server and a truncated fragmented file. #17 and #25 were reproduced with the real `local-copy.js`
+and `room-player.js` under `vm` on a stub page (`web/test-localcopy-logic.js`, `web/test-room-logic.js`),
+not in a browser.
+
+| # | Fix | Decision or limit to know about |
+|---|---|---|
+| 14 | `_run` refuses a fragmented mp4 with no whole `mfra`, or one short of the runtime by more than `max(5 s, 1%)`, as a failed fetch (`fill_short`) | The runtime comes from the booking's `runTicks`, so an overlay cached from before sends none and only the `mfra` rule applies; the booker's value decides for everyone on that fill. Copies already on disk are not checked |
+| 17 | `copyFor` compares `msId` and size as the jellyfin path does (a size change is stale, another source only streams), and only `damaged` or `NotFoundError` marks a copy stale | Records wrongly marked before this stay stale and go after 2 days. A folder store's unplugged drive reads as not found |
+| 25 | A whole copy's playback error reloads with `noCopy`, `copy-failed`, from the room's position; a decode error (code 3) also marks it stale | Other error codes leave it unmarked, so the next load tries it again, and falls back again |
 
 ### Tier 3: small, cosmetic, or low risk
 
