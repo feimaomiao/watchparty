@@ -435,6 +435,33 @@ def test_a_clean_short_end_with_no_mfra_is_refused(monkeypatch):
         assert got is None or len(got) <= cut
 
 
+def test_a_viewer_reading_a_fill_that_is_refused_is_cut_off(monkeypatch):
+    # a tab downloading while the fetch runs takes a clean end for the whole file: it must never get one
+    async def read_along(body, **take):
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.chunk = 4096
+        jf.gate.clear()                                         # held after its first chunk
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body), **take))
+            r = await s.get(base + "/copies/file?t=" + a["file"])
+            assert r.status == 200                              # attached, reading as it comes
+            jf.gate.set()
+            try:
+                got = await r.read()
+            except aiohttp.ClientPayloadError:
+                got = None
+            await _until(lambda: not app["copy_cache"].entries)
+        await runner.cleanup()
+        await jrunner.cleanup()
+        return got
+
+    async def scenario():
+        whole = _frag_body()
+        assert await read_along(whole[:fmp4.scan_file(FRAG).end]) is None, "no mfra"
+        assert await read_along(whole, runTicks=20 * 10 ** 7) is None, "short of the runtime"
+    asyncio.run(scenario())
+
+
 def test_a_refused_fill_ends_as_a_failed_fetch_does(monkeypatch):
     # the same exit as a fetch that failed: no slot retired, Jellyfin's encoding left to the booking
     async def scenario():
