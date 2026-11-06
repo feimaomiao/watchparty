@@ -282,6 +282,13 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
+- **Skip and up next:** where Jellyfin has media segments for an item (from an intro-skipper plugin, say),
+  **Skip Intro**, **Skip Recap** and **Skip Credits** appear over the picture (`s`), on everyone's screen
+  and for the whole room when pressed. With something queued, a countdown starts when the credits do
+  (without segments, 15 s before the end): after 15 s the room moves on. **Play now** goes at once;
+  **Cancel** (`c`) means stop after this one, and the room then waits at the end with **Play next**. A pause
+  or a stall freezes the count. Either viewer can do any of it. An episode the room moved on from counts
+  as watched in Jellyfin, wherever the credits were.
 - **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
   within about 9 s), the room stops where it had reached and the stage says who dropped. It waits for
   as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
