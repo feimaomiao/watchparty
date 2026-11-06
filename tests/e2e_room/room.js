@@ -292,7 +292,7 @@ async function signIn(page, token, url) {
     const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < 0.4 ? x : null; }, 8000, 200);
     ck('6e A\'s voice lowers B\'s movie: .volume dips', !!dip, dip || await duckB());
     ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '100' && dip.pref === null, dip);
-    await A.fill('#wp-search', 'WP Test C');
+    await A.fill('#wp-search', 'WP Test A');           // (direct play: no roll to hold step 9's download slot)
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
     await A.click('#wp-results button');
     const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < 0.4 ? x : null; }, 30000, 200);

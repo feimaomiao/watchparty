@@ -236,8 +236,8 @@
   }
 
   // The movie's duck, on B's side of a real B <-> C link. The fake mic beeps every 500 ms, inside the
-  // 600 ms hold, so with it running the depth never falls: `gate` silences the sender's track with
-  // the mic still announced on (a pause in talking), and the real constants run throughout.
+  // 600 ms hold, so with it running the real constants never let go: `gate` silences the sender's
+  // track with the mic still announced on (a pause in talking), and one step of 15 shortens the hold.
   function duckState() { return cmd('B', 'duckState'); }
   function duckUntil(fn, ms, label) { return until(function () { return duckState().then(fn); }, ms, label); }
   function oneLink(n) {
@@ -293,8 +293,20 @@
     .then(function (st) {
       ck('15 and the timer stays, for the next word', st.timer === true, JSON.stringify(st));
       ck('15 time ducked is counted', st.pct[0] > 500 && st.pct[1] >= st.pct[0], JSON.stringify(st));
-      return cmd('B', 'peerVol', { user: 'C', v: 1, m: true });
+      return cmd('B', 'duckCfg', { cfg: { holdMs: 100, releaseMs: 100 } });
     })
+    // the beeps themselves, each ~150 ms over keep: with the hold shorter than the ~350 ms between them
+    .then(function () { return cmd('B', 'duckClear'); })
+    .then(function () { return cmd('C', 'gate', { on: true }); })
+    .then(function () { return sleep(2600); })
+    .then(duckState)
+    .then(function (st) {
+      ck('15 on a short hold the depth rises on each beep and falls between them', st.rises >= 3 && st.falls >= 3, JSON.stringify(st));
+      return cmd('C', 'gate', { on: false });
+    })
+    .then(function () { return cmd('B', 'duckCfg', { cfg: { holdMs: 600, releaseMs: 500 } }); })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0; }, 2500, 'short hold over'); })
+    .then(function () { return cmd('B', 'peerVol', { user: 'C', v: 1, m: true }); })
     .then(function () { return cmd('B', 'duckClear'); })
     .then(function () { return cmd('C', 'gate', { on: true }); })
     .then(function () { return sleep(1500); })
