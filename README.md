@@ -482,12 +482,20 @@ them, so a slow or flaky connection stops mattering once the copy is there.
 ## Playback telemetry and the admin dashboard widget
 
 The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
-SyncPlay). It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
+SyncPlay), and the party room page loads it too. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
 in-page HTTP round-trip probe to this server, the Jellyfin DeviceId). While anyone is
 watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
 wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+
+Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
+start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
+never from a PlaybackInfo request, and a load into a paused room ends `paused` once it could play.
+A movie in pieces reads `srcKind: "pieces"`, with `hereS`: the unbroken seconds on disk past the
+playhead (120 once all that's left is there). The call reads the same health as on a Jellyfin page,
+so room calls give way to a stalling movie, and reach 1080p when the movie plays from a copy, or
+from pieces with at least 120 s here, and nothing is downloading.
 
 On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
 `dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
@@ -701,6 +709,7 @@ watchparty/
     render-test-dashloader.html # browser harness: dash-live.js loads only on the dashboard route
     render-test-dash.html       # browser harness: Delivery widget mounts beside Devices and renders rows
     render-test-telemetry.html  # browser harness: stall-telemetry.js against a fake <video>
+    render-test-telemetry-room.html # browser harness: stall-telemetry.js on a room-kind page (identity, traces, wp-tel, pieces)
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     helpers.py                  # shared test plumbing

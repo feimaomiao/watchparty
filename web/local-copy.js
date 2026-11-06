@@ -2432,6 +2432,7 @@
     },
     // a movie of the list: {held bytes, aheadS, open, fetching, size} or null (nothing of it here)
     rollStatus: function (itemId) { return LC.rollStatus ? LC.rollStatus(itemId) : null; },
+    rollBusy: function () { return !!(LC.rollBusy && LC.rollBusy()); },   // call.js: a movie's parts are coming in (job() doesn't show them)
     budget: budget, budgetSet: budgetSet, usedBytes: usedBytes,
     setBudget: function (gb) { var g = +gb; if (g > 0) { setPref('wp_lc_budget_gb', String(g)); emit(); } },
     copyUrlFor: function (itemId) {

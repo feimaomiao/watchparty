@@ -88,12 +88,18 @@
   // This viewer's link has room for the call's top tier (user 10-31: with the episodes downloaded
   // ahead, the cameras are the only traffic): the movie plays from a party copy (fresh health
   // from stall-telemetry.js, playing or paused) and no copy is downloading (local-copy.js job();
-  // during a call it is paced to up to 2 MB/s, which the call can't see). Anything else streams,
-  // or may: a stream, nothing playing yet, a page without stall-telemetry (the party room).
+  // during a call it is paced to up to 2 MB/s, which the call can't see). A movie in pieces counts
+  // while plenty of it is here (piecesSafe). Anything else streams, or may: a stream, nothing
+  // playing yet, a page without stall-telemetry.
   function linkFree(h, job, now) {
     if (job) return false;
-    return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && h.srcKind === 'copy';
+    return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && (h.srcKind === 'copy' || piecesSafe(h));
   }
+  // A movie in pieces (a party room; local-copy-roll.js) with this much on disk past the room: hls.js
+  // keeps only ~60 s of it buffered, at 1.0x, which alone would read as a drain. Under this the roll
+  // fetches at full speed (ROLL_URGENT_S, the same number): then it is a stream like any other.
+  var PIECES_SAFE_S = 120;
+  function piecesSafe(h) { return !!h && h.srcKind === 'pieces' && h.hereS >= PIECES_SAFE_S; }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -115,6 +121,7 @@
     // camera off for minutes. Older telemetry without a kind counts as network.
     var netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
     if (netStall && (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS))) return 3;
+    if (piecesSafe(h)) return 0;
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
     // DirectPlay (a plain <video src>) paces its own download: a byte-sized read-ahead that a
     // high-bitrate scene shrinks to a few seconds while ingest reads 0.75-1.0x — healthy, and it
@@ -390,7 +397,7 @@
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
-                  receiveCeil: receiveCeil, linkFree: linkFree, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
+                  receiveCeil: receiveCeil, linkFree: linkFree, PIECES_SAFE_S: PIECES_SAFE_S, piecesSafe: piecesSafe, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
@@ -1645,8 +1652,12 @@
     log('link free', on);
     reCeil();
   }
+  // what's downloading here (linkFree): a copy, or a movie's parts in a burst (job() shows only the former)
   function copyJob() {
-    try { var lc = window.__wpLocalCopy; return lc && lc.job ? lc.job() : null; } catch (e) { return null; }
+    try {
+      var lc = window.__wpLocalCopy, j = lc && lc.job ? lc.job() : null;
+      return j || (lc && lc.rollBusy && lc.rollBusy() ? { roll: true } : null);
+    } catch (e) { return null; }
   }
 
   function setPrio(p) {

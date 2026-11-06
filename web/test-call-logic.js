@@ -67,6 +67,16 @@ eq('p: HLS whose buffer reaches the end -> 0', c.pressureFromHealth(H({ srcKind:
 eq('p: HLS short of the end still drains -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: false }), NOW), 2);
 eq('p: HLS keeps the drain rule (40 s @ 0.8x) -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW), 2);
 eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
+// a movie in pieces: hls.js parks ~60 s ahead at 1.0x whatever is on disk behind it (hereS)
+const P = (o) => H(Object.assign({ srcKind: 'pieces', ahead: 58, ingestRate: 0.9 }, o));
+eq('p: pieces with 120 s here -> 0, whatever the buffer does', [c.pressureFromHealth(P({ hereS: 120 }), NOW), c.pressureFromHealth(P({ hereS: 120, ahead: 5, ingestRate: 0.2 }), NOW)], [0, 0]);
+eq('p: pieces with 119 s here: the drain rules', [c.pressureFromHealth(P({ hereS: 119 }), NOW), c.pressureFromHealth(P({ hereS: 119, ahead: 90 }), NOW), c.pressureFromHealth(P({ hereS: 119, ahead: 200 }), NOW)], [2, 1, 0]);
+eq('p: pieces, no hereS -> the drain rules', c.pressureFromHealth(P({}), NOW), 2);
+eq('p: a network stall on pieces -> 3, however much is here', [c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), c.pressureFromHealth(P({ hereS: 500, stalledAt: NOW - 8000, stallKind: 'transient' }), NOW)], [3, 3]);
+eq('p: pieces, a stall that says nothing of the link -> 0', c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'not-network' }), NOW), 0);
+eq('p: a copy is unchanged (a stall on it is still nothing)', c.pressureFromHealth(H({ srcKind: 'copy', hereS: 0, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 0);
+eq('piecesSafe: the line, and only pieces', [c.piecesSafe({ srcKind: 'pieces', hereS: 120 }), c.piecesSafe({ srcKind: 'pieces', hereS: 119 }), c.piecesSafe({ srcKind: 'pieces' }), c.piecesSafe({ srcKind: 'mse-hls', hereS: 500 }), c.piecesSafe(null)], [true, false, false, false, false]);
+eq('PIECES_SAFE_S is the roll\'s urgent line', c.PIECES_SAFE_S, require('./local-copy-roll.js').ROLL_URGENT_S);
 // an item starting up (stall-telemetry 'starting': new src / SyncPlay queue change, until it has
 // played 8 s) is never pressure, whatever its stall or drain looks like (2026-10-05 22:51: the new
 // episode's first stall read network-starved off the OLD episode's ingest history -> p3)
@@ -283,7 +293,11 @@ eq('free link: playing a copy, nothing downloading', c.linkFree(H({ srcKind: 'co
 eq('free link: a paused copy counts too', c.linkFree(H({ srcKind: 'copy', playing: false }), null, NOW), true);
 eq('free link: not while a copy downloads (paced, unseen by pressure)', c.linkFree(H({ srcKind: 'copy' }), { itemId: 'x' }, NOW), false);
 eq('free link: not on a stream (hls / progressive / unknown)', ['hls', 'progressive', undefined].map(k => c.linkFree(H({ srcKind: k }), null, NOW)), [false, false, false]);
-eq('free link: no health (nothing playing, the party room) or stale health -> no', [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)], [false, false]);
+eq('free link: no health (nothing playing) or stale health -> no', [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)], [false, false]);
+eq('free link: pieces with 120 s here, playing or paused', [c.linkFree(H({ srcKind: 'pieces', hereS: 120 }), null, NOW), c.linkFree(H({ srcKind: 'pieces', hereS: 120, playing: false }), null, NOW)], [true, true]);
+eq('free link: not on pieces with 119 s here', c.linkFree(H({ srcKind: 'pieces', hereS: 119 }), null, NOW), false);
+eq('free link: not while anything downloads (a job, or the roll bursting: copyJob)', [c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { itemId: 'x' }, NOW), c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { roll: true }, NOW), c.linkFree(H({ srcKind: 'copy' }), { roll: true }, NOW)], [false, false, false]);
+eq('free link: stale pieces health -> no', c.linkFree(H({ srcKind: 'pieces', hereS: 500, t: NOW - 6000 }), null, NOW), false);
 eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, null, -1, NaN].map(c.displayTier), [0, 0, 0, 0, 0]);
 eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
 eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);

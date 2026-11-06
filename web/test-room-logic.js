@@ -43,6 +43,16 @@ eq('ahead: copy agrees with stall-telemetry.js',
    [[0, 30], [40, 50]].map((x) => r.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)),
    [[0, 30], [40, 50]].map((x) => tel.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)));
 
+// ---- a movie in pieces: seconds on disk, for call.js ----
+eq('pieces: what is here, unbroken', r.piecesHere({ aheadS: 340, done: true }, 100, 7200), 340);
+eq('pieces: still short of the end of a finished conversion', r.piecesHere({ aheadS: 30, done: true }, 7100, 7200), 30);
+eq('pieces: all that is left is here -> the safe line', r.piecesHere({ aheadS: 30, done: true }, 7170, 7200), 120);
+eq('pieces: rounded down a second short still counts', r.piecesHere({ aheadS: 29, done: true }, 7170, 7200), 120);
+eq('pieces: still converting, the end of what is here is no end', r.piecesHere({ aheadS: 30, done: false }, 7170, 7200), 30);
+eq('pieces: unknown end', r.piecesHere({ aheadS: 30, done: true }, 7170, 0), 30);
+eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
+eq('pieces: the line is call.js\'s', r.PIECES_SAFE_S, require('./call.js').PIECES_SAFE_S);
+
 // ---- subtitles: who draws what ----
 eq('subs: kinds', ['ass', 'SSA', 'PGSSUB', 'hdmv_pgs_subtitle', 'dvdsub', 'subrip', 'mov_text', 'vtt', 'eia_608'].map(r.subtitleKind),
    ['ass', 'ass', 'pgs', 'pgs', 'burn', 'text', 'text', 'text', null]);

@@ -79,6 +79,7 @@
     } else {
       v.pause();
       v.playbackRate = 1;
+      if (R.TL.phase === 'paused') R.tel('held');
       var at = reachable(R.TL.pos, itemEnd());
       if (Math.abs(v.currentTime - at) > 0.3) seekTo(at);
       checkReady();
@@ -95,6 +96,7 @@
     if (!readyEnough(bufferAhead(v.buffered, v.currentTime), R.P.kind === 'file', end ? end - at : 0)) return;
     R.sentReadyRev = R.TL.rev;
     send({ type: 'tl-ready', rev: R.TL.rev });
+    R.tel('ready');
   }
   function itemEnd() {
     // a movie in pieces still converting: its player knows only as far as the server has converted

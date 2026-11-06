@@ -17,6 +17,7 @@
   var DRIFT_OK_S = 0.05;           // closer than this: playbackRate 1
   var DRIFT_RATE_MAX = 0.08;       // the most playbackRate is nudged (live audio's 1.25x has room for it)
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 };   // further off than this: seek instead (an HLS seek costs a segment)
+  var PIECES_SAFE_S = 120;         // call.js's: this much of a movie in pieces on disk and the link is the call's
 
   // ---- pure helpers (node-tested in test-room-logic.js) ----
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -55,6 +56,12 @@
       }
     } catch (e) {}
     return 0;
+  }
+  // Seconds of a movie in pieces on disk past pos, unbroken (i: the roll's info(), end: the item's end):
+  // PIECES_SAFE_S once all that's left is here, or its last two minutes would read as running out.
+  function piecesHere(i, pos, end) {
+    var here = (i && i.aheadS) || 0;
+    return i && i.done && end > 0 && pos + here >= end - 1 ? PIECES_SAFE_S : here;
   }
   // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
   // can't have READY_AHEAD_S buffered ahead of it
@@ -402,6 +409,7 @@
     return out;
   }
   var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
+                  piecesHere: piecesHere, PIECES_SAFE_S: PIECES_SAFE_S,
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
@@ -845,6 +853,17 @@
     });
   }
 
+  // What only this page knows, for stall-telemetry.js: a 'wp-tel' event on window (its onTel says what
+  // each op means). Kept until that script is in: it loads beside the socket, and an item can start
+  // loading first; t is when it happened.
+  var telKept = [];
+  function telFire(d) { try { window.dispatchEvent(new CustomEvent('wp-tel', { detail: d })); } catch (e) {} }
+  function tel(op, trigger) {
+    var d = { op: op, trigger: trigger, t: performance.now() };
+    if (telKept) telKept.push(d); else telFire(d);
+  }
+  function telReady() { var kept = telKept; telKept = null; (kept || []).forEach(telFire); }
+
   var loaded = {};
   function loadScriptOnce(file) {
     if (!loaded[file]) loaded[file] = new Promise(function (resolve, reject) {
@@ -893,7 +912,14 @@
       pause: function () { if (R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); },
       apiClient: function () { return apiClient; },
       nowItem: function () {
-        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, SeriesName: R.P.info.SeriesName, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+      },
+      // stall-telemetry.js: a movie in pieces ({kind, hereS: seconds on disk past the playhead, end:
+      // the item's}); null for anything its src tells (a whole copy, a stream)
+      source: function (v) {
+        if (!v || !R.P || R.P.v !== v || !R.P.roll) return null;
+        var end = R.itemEnd();
+        return { kind: 'pieces', hereS: piecesHere(R.P.roll.info(), v.currentTime, end), end: end };
       },
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
@@ -918,6 +944,7 @@
         return du > 0 ? by * 8 / du : null;
       }
     };
+    loadScriptOnce('stall-telemetry.js').then(telReady, telReady);   // (nothing is kept if it can't load)
     connect();
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
@@ -960,6 +987,7 @@
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
+    R.tel = tel;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in
   var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};

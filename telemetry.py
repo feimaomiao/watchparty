@@ -72,6 +72,7 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
             "droppedFrames", "totalFrames",
             "probeMs",   # client-measured HTTP round trip to this server (min of last 3)
+            "hereS",     # a movie in pieces (srcKind "pieces"): unbroken seconds on disk past the playhead
             # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
             "fromKbps", "toKbps", "pipeKbps", "contentKbps", "headroom", "tte", "holdS", "frags",
             # copyshare: the pace (0: unpaced) and what the spell brought down

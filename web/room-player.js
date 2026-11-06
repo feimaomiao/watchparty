@@ -37,11 +37,14 @@
     if (p.roll) { try { p.roll.close(); } catch (e) {} p.roll = null; }
     try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
     if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
+    R.tel('bind');
   }
   // o: {audio, sub, start, h264, burn, noDirect}: tracks the room asked for, where to start, and the fallbacks
   function loadItem(id, o) {
     o = o || {};
+    var again = !!R.P && R.P.item === id;
     stopItem();
+    R.tel('trace', again ? 'room-reload' : 'room-item');
     // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
     if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
@@ -95,6 +98,7 @@
       R.P.ms = ms; R.P.psid = pi.PlaySessionId; R.P.v = v;
       v.playsInline = true; v.preload = 'auto';
       $('wp-video').appendChild(v);
+      R.tel('bind');
       wireVideo(v);
       applyVolume();
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another

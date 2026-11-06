@@ -46,6 +46,13 @@ def test_sanitize_keeps_stall_diagnostics():
         assert rec[k] == v, k
 
 
+def test_sanitize_keeps_a_movie_in_pieces():
+    # the party room: srcKind "pieces" and the seconds on disk behind it (hereS, call.js reads it too)
+    rec, err = sanitize_telemetry(dict(VALID, srcKind="pieces", hereS=340))
+    assert err is None
+    assert rec["srcKind"] == "pieces" and rec["hereS"] == 340
+
+
 def test_sanitize_rejects_non_object_and_bad_type():
     assert sanitize_telemetry([1, 2])[0] is None
     assert sanitize_telemetry({"type": "chat"})[0] is None

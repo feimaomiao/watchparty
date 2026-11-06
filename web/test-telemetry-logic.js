@@ -99,6 +99,13 @@ eq('traceDone: group needs ready AND play-after-unpause',
   t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay: 2 } }, 5000), '');
 eq('traceDone: group done', t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay_u: 9 } }, 5000), 'done');
 eq('traceDone: wedge posts at the cap', t.traceDone({ t0: 1000, syncplay: true, marks: { ready_e: 1 } }, 61001), 'timeout');
+// a party room's load into a paused room: over once it could play, as nobody has pressed play
+eq('traceDone: held and able to play -> paused', t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vcan: 900 } }, 5000), 'paused');
+eq('traceDone: held, not able yet', t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vmeta: 900 } }, 5000), '');
+eq('traceDone: held never able -> the cap', t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vmeta: 900 } }, 60001), 'timeout');
+eq('traceDone: without held, canplay alone is not the end', t.traceDone({ t0: 0, syncplay: false, marks: { vcan: 900 } }, 5000), '');
+eq('traceDone: without held, canplay alone is not the end of a group either', t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vcan: 900 } }, 5000), '');
+eq('traceDone: without held, playing is done as before', t.traceDone({ t0: 0, syncplay: false, marks: { vcan: 900, vplay: 950 } }, 5000), 'done');
 eq('resString: compact', t.resString([{ p: 'pbinfo', s: 310, d: 95 }, { p: 'seg', s: 2040, d: 310 }]), 'pbinfo@310+95;seg@2040+310');
 eq('resString: capped under the server limit',
   t.resString(Array.from({ length: 200 }, () => ({ p: '/x'.repeat(25), s: 1, d: 1 }))).length <= 1800, true);
