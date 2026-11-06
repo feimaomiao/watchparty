@@ -291,6 +291,12 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
   + shows them earlier) is the room's, for everyone. Sound, subtitle track, quality and volume
   (0–150 %, ↑ / ↓) are each viewer's own (remembered per show; volume per browser).
+- **The movie drops while your partner talks** in a call: 12 dB by default, within about 0.1 s of them
+  starting, back up about a second after they stop. It's on the room, not the viewer: Edit room turns it
+  off or changes the amount (3–30 dB), for everyone in it. Your own voice never lowers it, nor does
+  anyone you've muted, set to volume 0, or who has their mic off. The volume slider doesn't move, and
+  your own volume stays what it was. Only the party room does this; the call report's `duckPct` says
+  what share of the call's time the movie was lowered.
 - **Subtitles against the sound:** 20 s into a text or ASS subtitle, while the room plays, the server
   lines it up with the speech in the sound track that viewer picked (ffsubsync, in the Docker image;
   `subsync.py`, ~20–40 s, one at a time, kept per episode, subtitle and track). The timing row then

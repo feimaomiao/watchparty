@@ -15,7 +15,7 @@
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
-//      pause, all inside the room (chat-overlay.js in room mode)
+//      pause, all inside the room (chat-overlay.js in room mode), and the movie ducking under a voice
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
 //      paused (9b. one deleted by hand comes back with Download now, Streaming only too: warned, then off), ▶ plays them from each one's copy
 //      in step, and the show follows the room along
@@ -285,7 +285,21 @@ async function signIn(page, token, url) {
     const purePause = await until(async () => { const g = await gap(A, B); const x = await state(B); return g.paused[0] && g.paused[1] && /wp-alice paused/.test(x.status) ? x.status : null; }, 8000);
     ck('6e pure call paused the movie for both, through the room', !!purePause, purePause || await state(B));
     await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(false));
+    // the movie ducks under the partner's voice (A's fake mic beeps inside the hold, so the depth stays
+    // up): only the <video>'s own volume moves, a new <video> picks it up, and leaving gives it back
+    const duckB = () => B.evaluate(() => { const v = document.querySelector('#wp-video video');
+      return { item: window.__wpRoom._debug.tl().item, vol: v ? v.volume : null, slider: document.getElementById('wp-vol').value, pref: localStorage.getItem('wp_room_vol') }; });
+    const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < 0.4 ? x : null; }, 8000, 200);
+    ck('6e A\'s voice lowers B\'s movie: .volume dips', !!dip, dip || await duckB());
+    ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '100' && dip.pref === null, dip);
+    await A.fill('#wp-search', 'WP Test A');           // (direct play: no roll to hold step 9's download slot)
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < 0.4 ? x : null; }, 30000, 200);
+    ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || await duckB());
     await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
+    const undip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol > 0.99 ? x : null; }, 5000, 200);
+    ck('6e after leaving the call .volume is back', !!undip, undip || await duckB());
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
 

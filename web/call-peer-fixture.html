@@ -39,6 +39,42 @@
     });
   }
 
+  // The party room's two duck methods (each fixture has them only after duckHost), what they were
+  // pushed, and a 10 ms watch of the received voice: when it went over the open threshold.
+  var duck = { on: true, log: [], onsets: [], watch: null };
+  function duckHost(on) {
+    duck.log = [];
+    if (on) window.__wpHost = { duckOn: function () { return duck.on; }, duck: function (d) { duck.log.push([Date.now(), d]); } };
+    else delete window.__wpHost;
+    if (duck.watch) { clearInterval(duck.watch); duck.watch = null; }
+    if (!on) return;
+    var was = false, rtp = null, at = 0;
+    duck.watch = setInterval(function () {
+      var ps = __wpCall._debug.peers(), ids = Object.keys(ps), now = Date.now();
+      var s = ids.length && ps[ids[0]].tx.audio ? ps[ids[0]].tx.audio.receiver.getSynchronizationSources()[0] : null;
+      if (s && s.rtpTimestamp !== rtp) { rtp = s.rtpTimestamp; at = now; }
+      var over = !!s && now - at <= __WP_CALL_TEST__.DUCK.frozenMs && __WP_CALL_TEST__.dbOf(s.audioLevel) >= __WP_CALL_TEST__.DUCK.openDb;
+      if (over && !was) duck.onsets.push(now);
+      was = over;
+    }, 10);
+  }
+  function duckState() {
+    var last = duck.log[duck.log.length - 1], first = null, i;
+    for (i = 0; i < duck.log.length && first === null; i++) if (duck.log[i][1] > 0) first = duck.log[i][0];
+    var onset = null;
+    for (i = 0; i < duck.onsets.length; i++) if (first !== null && duck.onsets[i] <= first) onset = duck.onsets[i];
+    var top = 0, rises = 0, falls = 0, prev = 0;
+    duck.log.forEach(function (x) {
+      top = Math.max(top, x[1]);
+      if (prev === 0 && x[1] > 0) rises++;
+      if (prev > 0 && x[1] === 0) falls++;
+      prev = x[1];
+    });
+    return { timer: !!__wpCall._debug.S.duck.timer, host: !!window.__wpHost, depth: last ? last[1] : 0, pushes: duck.log.length,
+             top: top, rises: rises, falls: falls, riseMs: first !== null && onset !== null ? first - onset : null,
+             pct: [__wpCall._debug.S.duck.onMs, __wpCall._debug.S.duck.allMs] };
+  }
+
   window.addEventListener('message', function (e) {
     var d = e.data || {};
     if (d.to !== me) return;
@@ -58,6 +94,16 @@
       else if (d.cmd === 'forceId') { __wpCall._debug.forceNextId(d.id); reply(true); }
       else if (d.cmd === 'leave') { __wpCall.leave(); reply(true); }
       else if (d.cmd === 'restartIce') { __wpCall._debug.peers()[d.peer].pc.restartIce(); reply(true); }
+      else if (d.cmd === 'duckHost') { duckHost(d.on); reply(true); }
+      else if (d.cmd === 'duckClear') { duck.log = []; duck.onsets = []; reply(true); }
+      else if (d.cmd === 'duckState') reply(duckState());
+      else if (d.cmd === 'duckWanted') { duck.on = !!d.on; reply(true); }
+      else if (d.cmd === 'duckCfg') { Object.assign(__WP_CALL_TEST__.DUCK, d.cfg); reply(true); }
+      else if (d.cmd === 'setMic') { __wpCall.setMic(d.on); reply(true); }
+      // silence with the mic still announced as on: what a pause in talking looks like to the peer
+      else if (d.cmd === 'gate') { __wpCall._debug.S.local.getAudioTracks()[0].enabled = !!d.on; reply(true); }
+      else if (d.cmd === 'peerVol') { __wpCall.setPeerVolume(d.user, d.v, d.m); reply(true); }
+      else if (d.cmd === 'audioMuted') { reply(Array.prototype.map.call(document.querySelectorAll('audio[data-wp-call-audio]'), function (a) { return a.muted; })); }
       else if (d.cmd === 'status') status().then(function (s) { reply(s); }, function (x) { reply(null, x); });
       else reply(null, 'unknown cmd ' + d.cmd);
     } catch (x) { reply(null, x); }

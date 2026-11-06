@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, BASE = R.BASE, abs = R.abs, audioPos = R.audioPos, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt,
+  var $ = R.$, BASE = R.BASE, abs = R.abs, audioPos = R.audioPos, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt, duckGain = R.duckGain,
     deviceId = R.deviceId, directSoundOk = R.directSoundOk, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
     loadScriptOnce = R.loadScriptOnce, msg = R.msg, parseVtt = R.parseVtt, playerFailed = R.playerFailed,
     pref = R.pref, probeCan = R.probeCan, roomProfile = R.roomProfile, sNow = R.sNow, send = R.send,
@@ -32,7 +32,7 @@
     if (p.reported) report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
-    if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
+    if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.duck.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
     if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
     if (p.roll) { try { p.roll.close(); } catch (e) {} p.roll = null; }
     try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
@@ -405,7 +405,7 @@
   // latency) and only once the context runs (it needs a click after a reload: 100% until then).
   // An element routed into it stays routed (createMediaElementSource is once per element, and a
   // routed element sounds only through the graph), so after that its gain does all of it.
-  var VOL_MAX = 1.5, volCtx = null, volWaiting = false;
+  var VOL_MAX = 1.5, volCtx = null, volWaiting = false, volNow = null;        // volNow: volume(), for duck ticks
   function volume() { var v = +pref('wp_room_vol', 1); return isFinite(v) ? clamp(v, 0, VOL_MAX) : 1; }
   function volContext() {
     if (volCtx || !window.AudioContext) return volCtx;
@@ -422,22 +422,46 @@
     }, { once: true, capture: true });
   }
   function applyVolume() {
-    var p = R.P, v = volume();
+    var p = R.P, v = volNow = volume();
     renderVolume(v);
     if (!p || !p.v) return;
     var ctx = p.boost || v > 1 ? volContext() : null;
     if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); volOnClick(); }
     if (!p.boost && ctx && ctx.state === 'running') {
       try {
-        var src = ctx.createMediaElementSource(p.v), gain = ctx.createGain(), lim = ctx.createWaveShaper();
+        var src = ctx.createMediaElementSource(p.v), gain = ctx.createGain(), duck = ctx.createGain(), lim = ctx.createWaveShaper();
+        var g0 = duckNow();
+        duck.gain.value = g0;
         lim.curve = clipCurve(VOL_MAX);
-        src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
-        p.boost = { src: src, gain: gain, lim: lim };
+        src.connect(gain); gain.connect(duck); duck.connect(lim); lim.connect(ctx.destination);
+        p.boost = { src: src, gain: gain, duck: duck, lim: lim, g: g0 };
       } catch (e) {}
     }
     if (p.boost) { p.v.volume = 1; p.boost.gain.gain.value = v / VOL_MAX; }       // (the curve scales it back up)
-    else p.v.volume = Math.min(1, v);
+    else p.v.volume = Math.min(1, v) * duckNow();
   }
+  // The call lowers the movie while someone talks: __wpHost.duck() pushes a depth every poll while it's
+  // above 0. It lives on R, not the player, so a new <video> picks it up, and the slider and wp_room_vol
+  // never see it. On .volume until the element is routed; after that .volume stays 1 (above), so the
+  // graph has its own node for it, ramped: applyVolume() assigns `gain` outright, and on a poll it
+  // would fight a ramp (and read localStorage: hence volNow). A push holds for DUCK_LEASE_MS: tick()
+  // lets go if they stop, so the movie can never stay lowered.
+  var DUCK_LEASE_MS = 1500, DUCK_RAMP_S = 0.015;
+  R.duckDepth = 0; R.duckAt = 0;
+  function duckNow() { return duckGain(R.duckDepth, R.duckSetting(R.roomMeta).db); }
+  function duckTo(depth) {
+    R.duckDepth = clamp(+depth || 0, 0, 1);
+    R.duckAt = Date.now();
+    var p = R.P, g = duckNow();
+    if (!p || !p.v) return;
+    if (p.boost) {
+      if (g !== p.boost.g) { p.boost.g = g; p.boost.duck.gain.setTargetAtTime(g, p.boost.duck.context.currentTime, DUCK_RAMP_S); }
+      return;
+    }
+    var vol = Math.min(1, volNow === null ? volume() : volNow) * g;
+    if (p.v.volume !== vol) p.v.volume = vol;
+  }
+  function duckLease() { if (R.duckDepth > 0 && Date.now() - R.duckAt > DUCK_LEASE_MS) duckTo(0); }
   function renderVolume(v) {
     var pct = Math.round(v * 100), el = $('wp-vol'), lab = $('wp-volv');
     if (document.activeElement !== el) el.value = String(pct);
@@ -477,7 +501,7 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
+  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
     R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');
