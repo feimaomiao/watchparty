@@ -81,6 +81,7 @@
     // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
     if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
+    R.sentNextRev = -1;
     R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect, noCopy: !!o.noCopy,
             why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0 };
     if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
@@ -298,12 +299,15 @@
     v.addEventListener('click', R.togglePlay);
     v.addEventListener('dblclick', toggleFullscreen);
   }
-  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once.
+  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once. A player the
+  // room moved on from (p.done) stops at the full runtime: Jellyfin counts that as watched whatever its
+  // MaxResumePct (90), and leaving in the credits, short of that, would keep it in Continue Watching.
   function report(kind, p) {
     p = p || R.P;
     if (!p || !p.ms) return;
-    var v = p.v, body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
-                          PositionTicks: Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
+    var v = p.v, done = kind === 'Stopped' && p.done && p.info && p.info.RunTimeTicks;
+    var body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
+                          PositionTicks: done || Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
                           AudioStreamIndex: p.audioPick != null ? p.audioPick : p.ms.DefaultAudioStreamIndex,
                           SubtitleStreamIndex: p.subNow != null ? p.subNow : -1 };
     jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), { method: 'POST', body: body, keepalive: kind === 'Stopped' }).catch(function () {});

@@ -339,3 +339,185 @@ def test_a_saved_hold_comes_back_lined_up_with_nobody_waited_for():
     r = Timeline.from_json(saved)
     assert (r.phase, r.pos, r.waiters) == ("starting", 61.0, set())
     assert not r.back(T0, {1}, "bob")
+
+
+# ---- up next (spec 2026-11-06, B): the room moves on at an item position, unless someone cancels ----
+def credits(queue=(B, C), pos=100, audio=2, sub=3):
+    """Playing item A at `pos` from T0 on (the start lead over), with something queued."""
+    t = started(pos=pos, queue=list(queue), audio=audio, sub=sub)
+    assert t.phase == "playing"
+    return t
+
+
+AT = T0 + START_LEAD_MS       # credits() is at `pos` here
+NOBODY = set()
+
+
+def test_arm_stores_the_value_keeps_the_rev_and_later_arms_change_nothing():
+    t = credits()
+    rev = t.rev
+    assert t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 115.5)
+    assert (t.next_at, t.rev, t.phase) == (115.5, rev, "playing")
+    assert t.wire()["nextAt"] == 115.5 and t.wire()["stay"] == ""
+    assert not t.up_next(AT, NOBODY, BOB, "arm", A, rev, 120)         # one number for both screens
+    assert t.next_at == 115.5
+
+
+def test_arm_keeps_a_ready_or_ended_already_in_flight_good():
+    t = credits()
+    rev = t.rev
+    assert t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 200)
+    assert t.ended(AT + 1000, NOBODY, ALICE, rev) and t.item == B       # named the rev before the arm
+
+
+def test_arm_is_refused_paused_for_another_item_stale_or_with_nothing_queued():
+    t = credits()
+    rev = t.rev
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", B, rev, 115)
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", None, rev, 115)
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", A, "1", 115) and not t.up_next(AT, NOBODY, ALICE, "arm", A, True, 115)
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", A, rev, "soon")
+    assert not t.up_next(AT, NOBODY, ALICE, "jump", A, rev, 115)
+    t.command(AT, NOBODY, BOB, "seek", 50)                              # a seek came first: that arm is stale
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 115)
+    t.command(AT, NOBODY, BOB, "pause")
+    assert not t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 115)
+    assert t.next_at is None
+    empty = credits(queue=())
+    assert not empty.up_next(AT, NOBODY, ALICE, "arm", A, empty.rev, 115) and empty.next_at is None
+    idle = Timeline()
+    assert not idle.up_next(T0, NOBODY, ALICE, "arm", None, 0, 115)
+    assert not idle.up_next(T0, NOBODY, ALICE, "go", None, 0)
+
+
+def test_auto_waits_for_the_deadline_and_keeps_the_tracks():
+    t = credits()
+    rev = t.rev
+    t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
+    assert not t.up_next(AT + 8900, NOBODY, ALICE, "auto", A, rev)      # 108.9: more than the slack early
+    assert t.item == A and t.next_at == 110
+    assert t.up_next(AT + 9000, NOBODY, BOB, "auto", A, rev)            # 109: within the slack
+    assert (t.item, t.why, t.queue, t.audio, t.sub, t.pos) == (B, "next", [C], 2, 3, 0.0)
+    assert (t.next_at, t.stay) == (None, "")
+
+
+def test_two_autos_advance_once_and_a_late_ended_for_the_old_rev_is_refused():
+    t = credits()
+    rev = t.rev
+    t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
+    assert t.up_next(AT + 10_000, NOBODY, ALICE, "auto", A, rev)
+    assert not t.up_next(AT + 10_000, NOBODY, BOB, "auto", A, rev)
+    assert not t.ended(AT + 10_000, NOBODY, BOB, rev)
+    assert (t.item, t.queue) == (B, [C])
+
+
+def test_auto_needs_an_armed_room_and_it_holds_while_paused():
+    t = credits()
+    rev = t.rev
+    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, rev)    # never armed
+    t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
+    t.command(AT + 2000, NOBODY, BOB, "pause")
+    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, t.rev)  # paused: the position stopped too
+    assert t.next_at == 110 and t.item == A
+    t.command(AT + 99_000, NOBODY, BOB, "play")                         # (nobody to wait for: playing at once)
+    assert not t.up_next(AT + 99_000 + START_LEAD_MS, NOBODY, ALICE, "auto", A, t.rev)
+    assert t.up_next(AT + 99_000 + START_LEAD_MS + 7000, NOBODY, ALICE, "auto", A, t.rev)
+
+
+def test_auto_goes_past_someone_buffering_but_never_past_someone_who_dropped():
+    t = started({1, 2, 3}, pos=100, queue=[B])
+    for k in (1, 2, 3):
+        t.mark_ready(T0, {1, 2, 3}, k, t.rev)
+    t.up_next(AT, {1, 2, 3}, ALICE, "arm", A, t.rev, 100.5)
+    assert t.wait(AT + 1000, {1, 2, 3}, 2, BOB, t.rev, True)             # stuck at the deadline: looks like buffering
+    assert t.phase == "waiting"
+    t2 = started({1, 2, 3}, pos=100, queue=[B])
+    for k in (1, 2, 3):
+        t2.mark_ready(T0, {1, 2, 3}, k, t2.rev)
+    t2.up_next(AT, {1, 2, 3}, ALICE, "arm", A, t2.rev, 100.5)
+    assert t2.leave(AT + 1000, {1, 2}, 3, BOB) and t2.why == "dropped"   # bob's connection went
+    assert not t2.up_next(AT + 60_000, {1, 2}, ALICE, "auto", A, t2.rev)
+    assert t2.item == A and t2.next_at == 100.5
+    assert t2.up_next(AT + 60_000, {1, 2}, ALICE, "go", A, t2.rev)       # a person may
+    assert (t2.item, t2.why) == (B, "next")
+    assert t.up_next(AT + 1000, {1, 2, 3}, ALICE, "auto", A, t.rev)      # buffering doesn't stop it
+    assert (t.item, t.why) == (B, "next")
+
+
+def test_stay_blocks_auto_and_arm_and_the_room_stops_at_the_end_with_its_queue():
+    t = credits()
+    rev = t.rev
+    t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
+    assert t.up_next(AT + 1000, NOBODY, BOB, "stay", A, rev)
+    assert (t.stay, t.next_at, t.rev) == ("Bob", None, rev)
+    assert not t.up_next(AT + 1000, NOBODY, ALICE, "stay", A, rev)        # already: Bob's name stays
+    assert t.stay == "Bob"
+    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, rev)
+    assert not t.up_next(AT + 1000, NOBODY, ALICE, "arm", A, rev, 110)
+    assert t.ended(AT + 20_000, NOBODY, ALICE, rev)
+    assert (t.item, t.phase, t.why, t.queue, t.stay, t.next_at) == (A, "paused", "ended", [B, C], "", None)
+
+
+def test_stay_with_no_nick_is_the_user_name():
+    t = credits()
+    assert t.up_next(AT, NOBODY, ("bob", ""), "stay", A, t.rev)
+    assert t.stay == "bob"
+
+
+def test_play_next_from_the_end():
+    t = credits()
+    t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
+    t.ended(AT + 20_000, NOBODY, ALICE, t.rev)
+    assert t.up_next(AT + 90_000, NOBODY, BOB, "go", A, t.rev)
+    assert (t.item, t.why, t.by, t.queue, t.audio, t.sub) == (B, "next", "bob", [C], 2, 3)
+
+
+def test_go_made_before_a_seek_is_dropped_and_go_after_a_pause_counts():
+    t = credits()
+    rev = t.rev
+    t.command(AT, NOBODY, BOB, "seek", 30)
+    assert not t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == A   # stale: the seek came after it
+    t = credits()
+    rev = t.rev
+    t.command(AT, NOBODY, BOB, "pause")
+    assert t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == B       # a pause doesn't move the position
+
+
+def test_a_seek_clears_next_at_and_keeps_stay_and_a_load_clears_both():
+    t = credits()
+    t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 110)
+    t.command(AT, NOBODY, BOB, "seek", 30)
+    assert t.next_at is None
+    t = credits()
+    t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
+    t.command(AT, NOBODY, BOB, "seek", 30)
+    assert t.stay == "Bob"
+    t.load(AT, NOBODY, ALICE, C)
+    assert (t.next_at, t.stay) == (None, "")
+    t = credits()
+    t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 110)
+    t.load(AT, NOBODY, ALICE, C)
+    assert (t.next_at, t.stay) == (None, "")
+
+
+def test_next_at_and_stay_survive_a_restart():
+    t = credits()
+    t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 110.25)
+    saved = t.to_json(AT + 2000)
+    assert saved["nextAt"] == 110.25 and saved["stay"] == ""
+    r = Timeline.from_json(saved)
+    assert (r.next_at, r.stay, r.phase) == (110.25, "", "starting")
+    t = credits()
+    t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
+    r = Timeline.from_json(t.to_json(AT))
+    assert (r.next_at, r.stay) == (None, "Bob")
+
+
+def test_an_old_save_or_a_bad_next_at_is_none():
+    saved = credits().to_json(AT)
+    del saved["nextAt"], saved["stay"]
+    r = Timeline.from_json(saved)
+    assert (r.item, r.next_at, r.stay) == (A, None, "")
+    for junk in ("soon", -1, True, float("nan"), [], 1e9):
+        saved["nextAt"] = junk
+        assert Timeline.from_json(saved).next_at is None, junk

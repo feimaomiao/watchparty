@@ -253,7 +253,9 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
       msg() {}, reachable: r.reachable, readyEnough: r.readyEnough, sNow: () => 100000, status() {}, statusLine: r.statusLine,
       targetPos: r.targetPos, timelineNote: r.timelineNote, dropHeld: r.dropHeld, $: () => ({ hidden: true, textContent: '' }),
       renderBar() {}, ready() {}, duckLease() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
-      sentReadyRev: -1, sentEndedRev: -1, waitOn: false, me: 'alice'
+      sentReadyRev: -1, sentEndedRev: -1, sentNextRev: -1, waitOn: false, me: 'alice',
+      parseSegments: r.parseSegments, skipAction: r.skipAction, upNextArm: r.upNextArm, upNextView: r.upNextView,
+      infoShown: () => false, itemInfo: () => null, askItem() {}, renderInfo() {}, tel() {}, feedCopies() {}
     }, over);
     global.window = { __wpRoomApp: R };
     delete require.cache[require.resolve('./room-sync.js')];
@@ -298,6 +300,106 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
     const { R, sent } = load({ TL, P: null });
     R.rejoined();
     eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+  }
+  // up next: what the socket really carried
+  {
+    const v = () => ({ currentTime: 90, duration: 100, readyState: 4, paused: false, buffered: ranges([[0, 100]]), pause() {}, play() {} });
+    const end = { Items: [{ Type: 'Outro', StartTicks: 85e7, EndTicks: 100e7 }] };
+    const at90 = { item: 'i', phase: 'playing', pos: 90, at: 100000, rev: 7, posRev: 7, queue: ['n'], nextAt: null, stay: '', why: 'load' };
+    const tlv = (o) => Object.assign({}, at90, o);
+    const open = async (tl, over) => {
+      const x = load(Object.assign({ TL: tl, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => Promise.resolve(end) }, over));
+      x.R.loadItem = () => {};
+      x.R.onTimeline(tl, true);
+      await new Promise((res) => setImmediate(res));
+      return x;
+    };
+    const armFrame = { type: 'tl-next', op: 'arm', item: 'i', rev: 7, pos: 100 };
+
+    (async () => {
+      {
+        const { R, sent } = await open(tlv(), { up: false });
+        R.tick();
+        eq('up next: an arm that was not sent does not latch', [R.sentNextRev, sent.filter((f) => f.type === 'tl-next').length], [-1, 0]);
+        R.up = true; R.tick(); R.tick();
+        eq('up next: it goes when it can, once per rev', [R.sentNextRev, sent.filter((f) => f.type === 'tl-next')], [7, [armFrame]]);
+        R.rejoined(); R.tick();
+        eq('up next: a new socket arms again', sent.filter((f) => f.op === 'arm').length, 2);
+      }
+      {
+        let answer;
+        const { R, sent } = await open(tlv(), { jf: () => new Promise((res) => { answer = res; }) });
+        R.tick();
+        eq('up next: not armed before the segments are in', sent.filter((f) => f.type === 'tl-next'), []);
+        answer(end);
+        await new Promise((res) => setImmediate(res));
+        R.tick();
+        eq('up next: armed with what they say', sent.filter((f) => f.type === 'tl-next'), [armFrame]);
+      }
+      {
+        let calls = 0;
+        const { R, sent } = await open(tlv(), { jf: () => { calls++; return Promise.reject(new Error('404')); } });
+        R.tick();
+        R.onTimeline(tlv({ pos: 91 }), false);
+        eq('up next: a failed fetch is no segments, asked once per item', [calls, sent.filter((f) => f.op === 'arm').map((f) => f.pos)], [1, [100]]);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 96 }));
+        const P = R.P;
+        R.tick(); R.tick();
+        eq('up next: auto at zero, once a second', sent.filter((f) => f.op === 'auto'), [{ type: 'tl-next', op: 'auto', item: 'i', rev: 7 }]);
+        R.playNext();
+        R.failed = true; R.TL.rev = 8;
+        R.tick();
+        eq('up next: a failed page says nothing', sent.filter((f) => f.rev === 8), []);
+        eq('up next: Play now', sent.filter((f) => f.op === 'go').length, 1);
+        R.failed = false;
+        eq('up next: the player stays not done till the room moves', P.done, undefined);
+        R.onTimeline(tlv({ item: 'n', why: 'next', pos: 0, queue: [] }), false);
+        eq('Played: the room moving on marks the leaving player done', P.done, true);
+      }
+      {
+        const p = { item: 'i', v: v(), meta: true, duration: 100 };
+        const { R } = await open(tlv(), { P: p });
+        R.onTimeline(tlv({ item: 'n', why: 'load', pos: 0 }), false);
+        eq('Played: another load is not that', p.done, undefined);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 96, why: 'dropped', phase: 'waiting' }));
+        R.tick();
+        eq('up next: no auto past a viewer who dropped', sent.filter((f) => f.op === 'auto'), []);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 100, pos: 96 }));
+        R.TL.pos = 99.9; R.tick();
+        eq('up next: a deadline at the end leaves it to tl-ended', sent.filter((f) => f.op === 'auto'), []);
+      }
+      {
+        const { R, sent } = await open(tlv({ pos: 70, nextAt: null }));
+        R.pressSkip(); R.skipKey();
+        eq('Skip: nothing to press outside a span', sent.filter((f) => f.type !== 'tl-ready'), []);
+        R.TL.pos = 90;
+        R.pressSkip();
+        eq('Skip Credits: the tail moves the room on', sent.filter((f) => f.op === 'go').length, 1);
+        R.TL.stay = 'Bob';
+        R.pressSkip();
+        eq('Skip Credits: after a Cancel it plays out, no go', [sent.filter((f) => f.op === 'go').length, sent[sent.length - 1].op, sent[sent.length - 1].pos], [1, 'seek', 99]);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 90 }));
+        R.skipKey();
+        eq('s: the panel\'s Play now first', sent.filter((f) => f.op === 'go').length, 1);
+        R.cancelNext();
+        eq('c: Cancel', sent.filter((f) => f.op === 'stay').length, 1);
+        const ended = await open(tlv({ phase: 'paused', why: 'ended', pos: 100 }));
+        ended.R.cancelNext();
+        eq('c: nothing to cancel at the end', ended.sent.filter((f) => f.op === 'stay'), []);
+        const title = await open(tlv({ nextAt: 95, pos: 90 }), { infoShown: () => true });
+        title.R.skipKey();
+        eq('s: not under a title card', title.sent.filter((f) => f.op === 'go'), []);
+      }
+      finish();
+    })().catch((e) => { console.error(e); process.exit(1); });
   }
   // Keep watching: ▶ / the button release a drop's hold; a buffering wait still pauses
   {
@@ -589,7 +691,7 @@ const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolv
       getItem: (id) => { asked.push(id); return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items[id]); } };
     const el = () => ({ style: {}, classList: { toggle() {} }, appendChild() {} });
     const R = Object.assign({}, r, { $: el, BASE: '', jf: () => Promise.resolve({}), msg() {}, send() {}, status() {}, pref: (k, d) => d, showInfo: {}, SHOWS: [], ready() {}, renderInfo() {}, renderBar() {},
-      err: Error, sNow: () => 0, curPos: () => 0, loadItem: (id, o) => loads.push([id, o.trigger]), me: 'a', stopItem() {} });
+      err: Error, sNow: () => 0, curPos: () => 0, loadItem: (id, o) => loads.push([id, o.trigger]), me: 'a', stopItem() {}, infoShown: () => false, itemInfo: () => null, askItem() {} });
     const ctx = { window: { __wpRoomApp: R, __wpLocalCopy: lc }, console, Promise, document: {}, setTimeout: () => 0, clearTimeout() {}, JSON, Math, Date };
     vm.runInNewContext(fs.readFileSync(__dirname + '/room-sync.js', 'utf8'), ctx);
     vm.runInNewContext(fs.readFileSync(__dirname + '/room-shows.js', 'utf8'), ctx);
@@ -614,6 +716,89 @@ const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolv
     R.onTimeline(null, false);
     eq('feed: nothing on', ids(), []);
   }
+  finish();
+})().catch((e) => { console.error(e); process.exit(1); });
+// ---- skip and up next ----
+{
+  const T = 1e7, seg = (Type, a, b) => ({ Type, StartTicks: a * T, EndTicks: b * T }), END = 1452;
+  const sample = [seg('Preview', 1420, 1452), seg('Intro', 0, 90), seg('Outro', 1330, 1419)];
+  const brief = (l) => l.map((x) => [x.type, x.label, x.start, x.end]);
+  const segs = r.parseSegments(sample, END);
+  eq('segments: sorted, Outro + Preview one span', brief(segs), [['Intro', 'Skip Intro', 0, 90], ['Outro', 'Skip Credits', 1330, 1452]]);
+  eq('segments: the kinds kept', r.parseSegments([seg('Commercial', 10, 40), seg('Unknown', 50, 60), seg('Recap', 100, 140), seg('constructor', 1, 9), null], END).map((x) => x.type), ['Recap']);
+  eq('segments: inverted and short go', r.parseSegments([seg('Intro', 90, 0), seg('Recap', 100, 101.9), seg('Preview', 200, 202)], END).map((x) => x.start), [200]);
+  eq('segments: clamped to the end', brief(r.parseSegments([seg('Outro', 1400, 1500)], END)), [['Outro', 'Skip Credits', 1400, 1452]]);
+  eq('segments: clamped under 2 s goes', r.parseSegments([seg('Outro', 1451, 1500)], END), []);
+  eq('segments: bad ticks go', r.parseSegments([{ Type: 'Intro' }, { Type: 'Intro', StartTicks: 'x', EndTicks: 50 }], END), []);
+  eq('segments: end unknown: nothing to clamp to', r.parseSegments([seg('Intro', 0, 90)], 0).map((x) => x.end), [90]);
+  eq('segments: nothing there', [r.parseSegments(null, END), r.parseSegments([], END)], [[], []]);
+  eq('merge: a 1 s gap', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 201, 260)], 300).length, 1);
+  eq('merge: exactly 2 s', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 202, 260)], 300).length, 1);
+  eq('merge: a 3 s gap', brief(r.parseSegments([seg('Outro', 100, 200), seg('Preview', 203, 260)], 300)),
+     [['Outro', 'Skip Credits', 100, 200], ['Preview', 'Skip Preview', 203, 260]]);
+
+  eq('button: at the start of the intro', r.skipAction(segs, 0, END, true), { label: 'Skip Intro', act: 'seek', to: 90 });
+  eq('button: at 89.9', r.skipAction(segs, 89.9, END, true).to, 90);
+  eq('button: at 90 it has gone (half-open)', r.skipAction(segs, 90, END, true), null);
+  eq('button: between the spans', r.skipAction(segs, 700, END, true), null);
+  eq('button: the tail, next queued, moves on', r.skipAction(segs, 1400, END, true), { label: 'Skip Credits', act: 'next', to: END });
+  eq('button: the tail, nothing queued, goes to the end', r.skipAction(segs, 1400, END, false), { label: 'Skip Credits', act: 'seek', to: END });
+  eq('button: with 2 s of the item left', r.skipAction(segs, 1450, END, true).act, 'next');
+  eq('button: under 2 s of the item left', r.skipAction(segs, 1450.1, END, true), null);
+  const early = r.parseSegments([seg('Outro', 1300, 1400)], END);
+  eq('button: an Outro with an epilogue after it seeks past it', r.skipAction(early, 1350, END, true), { label: 'Skip Credits', act: 'seek', to: 1400 });
+  const longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END);
+  eq('button: an Intro never moves the room on', r.skipAction(longIntro, 1410, END, true), { label: 'Skip Intro', act: 'seek', to: 1452 });
+  eq('button: end unknown', r.skipAction(segs, 10, 0, true), null);
+
+  eq('countdown: starts at the tail', r.upNextStart(segs, END), 1330);
+  eq('countdown: deadline 15 s on', r.upNextDeadline(1330, END), 1345);
+  eq('countdown: no segments: 15 s before the end', r.upNextStart([], END), 1437);
+  eq('countdown: deadline capped at the end', r.upNextDeadline(1437, END), END);
+  eq('countdown: an Outro well before the end starts nothing early', r.upNextStart(early, END), 1437);
+  eq('countdown: a short tail starts where it starts', r.upNextStart(r.parseSegments([seg('Preview', 1445, 1452)], END), END), 1445);
+  eq('countdown: an item shorter than the count', r.upNextStart([], 10), 0);
+  eq('countdown: end unknown', r.upNextStart([], 0), null);
+
+  const tl = (o) => Object.assign({ item: 'i', phase: 'playing', pos: 1330, at: 0, why: 'load', queue: ['n'], nextAt: null, stay: '' }, o);
+  const at = (s) => (s - 1330) * 1000;      // server time the playing tl above is at position s
+  eq('arm: before the start', r.upNextArm(tl({ pos: 1329 }), at(1329.9), segs, END), null);
+  eq('arm: at the start', r.upNextArm(tl(), at(1330), segs, END), 1345);
+  eq('arm: inside the count', r.upNextArm(tl(), at(1344), segs, END), 1345);
+  eq('arm: a seek past the deadline arms nothing', r.upNextArm(tl(), at(1345), segs, END), null);
+  eq('arm: not armed twice, not after a Cancel, not paused, nothing queued',
+     [r.upNextArm(tl({ nextAt: 1345 }), at(1340), segs, END), r.upNextArm(tl({ stay: 'Bob' }), at(1340), segs, END),
+      r.upNextArm(tl({ phase: 'paused', pos: 1340 }), 0, segs, END), r.upNextArm(tl({ queue: [] }), at(1340), segs, END)], [null, null, null, null]);
+
+  const next = { Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Two' };
+  const armed = tl({ nextAt: 1345 });
+  eq('view: counts down', r.upNextView(armed, at(1332.5), END, next), { text: 'Up next in 13', title: 'S1E2 Two', go: 'Play now', cancel: true, auto: false });
+  eq('view: a movie goes by its name', r.upNextView(armed, at(1332.5), END, { Type: 'Movie', Name: 'Film' }).title, 'Film');
+  eq('view: the title not in yet', r.upNextView(armed, at(1332.5), END, null).title, '');
+  eq('view: not armed', r.upNextView(tl(), at(1335), END, next), null);
+  eq('view: nothing queued', r.upNextView(tl({ nextAt: 1345, queue: [] }), at(1335), END, next), null);
+  const paused = tl({ nextAt: 1345, phase: 'paused', pos: 1338.2, why: 'pause' });
+  eq('view: frozen while paused', [r.upNextView(paused, 1e6, END, next).text, r.upNextView(paused, 9e9, END, next).text], ['Up next in 7', 'Up next in 7']);
+  eq('view: frozen while someone buffers', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1338.2, why: 'buffering' }), 9e9, END, next).text, 'Up next in 7');
+  eq('view: at zero says auto', [r.upNextView(armed, at(1345), END, next).text, r.upNextView(armed, at(1345), END, next).auto], ['Up next', true]);
+  eq('view: not a moment early', r.upNextView(armed, at(1344.9), END, next).auto, false);
+  eq('view: auto while waiting (stuck there)', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'buffering' }), 0, END, next).auto, true);
+  eq('view: never past a viewer who dropped', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'dropped' }), 0, END, next).auto, false);
+  eq('view: paused at zero: no auto', r.upNextView(tl({ nextAt: 1345, phase: 'paused', pos: 1345 }), 0, END, next).auto, false);
+  const close = tl({ nextAt: 1451.5 }), close1 = tl({ nextAt: 1451 });
+  eq('view: a deadline within 1 s of the end leaves it to tl-ended', r.upNextView(close, at(1451.6), END, next).auto, false);
+  eq('view: exactly 1 s from it does not', r.upNextView(close1, at(1451), END, next).auto, true);
+  eq('view: the room stopped: Play next, no Cancel', r.upNextView(tl({ phase: 'paused', why: 'ended', pos: END }), 0, END, next),
+     { text: 'Up next', title: 'S1E2 Two', go: 'Play next', cancel: false, auto: false });
+  eq('view: stopped with nothing queued', r.upNextView(tl({ phase: 'paused', why: 'ended', queue: [] }), 0, END, next), null);
+  eq('statusLine: who cancelled', r.statusLine(tl({ stay: 'Bob' }), 'alice'), 'Stopping after this one (Bob cancelled).');
+  eq('statusLine: next, as before', r.statusLine(tl({ why: 'next', by: 'bob', byNick: 'Bob' }), 'alice'), 'Next up, started by Bob.');
+}
+
+// (after the up-next block's async cases, the last to finish)
+var finishing = 2;              // the two async blocks: the last one out reports
+function finish() {
+  if (--finishing) return;
   if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
   console.log('all room helper tests passed');
-})().catch((e) => { console.error(e); process.exit(1); });
+}

@@ -231,6 +231,8 @@
     if (tl.phase === 'paused') {
       var label = tl.why === 'ended' ? 'Play again' : tl.pos < 1 ? 'Play for the room' : 'Resume for the room';
       act.appendChild(button('play', label, 'play_arrow', function () { R.togglePlay(); }, true));
+      // (someone cancelled up next and the room stopped: the stage's panel is hidden under this card)
+      if (tl.why === 'ended' && tl.queue && tl.queue.length) act.appendChild(button('next', 'Play next', 'skip_next', function () { R.playNext(); }, false));
     }
     act.appendChild(el('span', 'wp-info-state', cardState(tl)));
     body.appendChild(act);
@@ -265,6 +267,7 @@
 
   window.addEventListener('wp-overlay', render);     // the overlay's chat / call state changed
   R.renderInfo = render; R.infoPlayed = played;
+  R.askItem = getItem; R.itemInfo = function (id) { return got[id] || null; };   // (asked for when frames come, read every tick)
   R.infoShown = function () { return !!mode; };
   R.infoSlot = function () { return slotOn() ? $('wp-infocall') : null; };
   R.ready('info');

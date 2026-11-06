@@ -112,6 +112,16 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #wp-status { position: absolute; left: 12px; bottom: 10px; z-index: 6; max-width: 60%; padding: 4px 10px; border-radius: 6px;
   background: rgba(0, 0, 0, .6); color: var(--text); font-size: 13px; pointer-events: none; }
 #wp-status:empty { display: none; }
+/* Skip Intro / Credits and up next: the corner opposite the status, never faded (nothing here needs the mouse) */
+#wp-skipbox { position: absolute; right: 24px; bottom: 24px; z-index: var(--wp-z-pop); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  max-width: calc(100% - 48px); pointer-events: none; transition: bottom .2s; }
+#wp-skipbox > * { pointer-events: auto; }
+#wp-skip { padding: 8px 16px; font-size: 15px; border-radius: 6px; }
+#wp-skip[hidden], #wp-upnext[hidden], #wp-upnext-cancel[hidden] { display: none; }
+#wp-upnext { padding: 10px 14px; text-align: left; }
+#wp-upnext-title { font-weight: 600; }
+#wp-upnext button { margin-top: 8px; padding: 5px 12px; border-radius: 6px; }
+body.wp-info-on #wp-skipbox { display: none; }
 
 /* ---- the room info view (room-info.js): before there's a picture, Jellyfin's art for what's on ----
    The backdrop fills the stage, darkened toward the lower left where the words sit like a film's
@@ -252,6 +262,7 @@ body.wp-fs.wp-idle #wp-top, body.wp-fs.wp-idle #wp-bar { opacity: 0; pointer-eve
 body.wp-fs.wp-idle { cursor: none; }
 body.wp-fs:not(.wp-idle) #wp-textsubs { bottom: calc(6% + 64px); }
 body.wp-fs:not(.wp-idle) #wp-status { bottom: 74px; }
+body.wp-fs:not(.wp-idle) #wp-skipbox { bottom: 74px; }
 
 /* the chat docked beside the movie (chat-overlay.js sets these body classes and --wp-w, as it does
    for jellyfin-web's layers): the room sits beside the column, never under it */
