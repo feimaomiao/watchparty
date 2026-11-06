@@ -252,7 +252,7 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
       bufferAhead: r.bufferAhead, driftAction: r.driftAction, err: (c, m) => new Error(m), itemTitle: r.itemTitle, jf: () => Promise.resolve({}),
       msg() {}, reachable: r.reachable, readyEnough: r.readyEnough, sNow: () => 100000, status() {}, statusLine: r.statusLine,
       targetPos: r.targetPos, timelineNote: r.timelineNote, dropHeld: r.dropHeld, $: () => ({ hidden: true, textContent: '' }),
-      renderBar() {}, ready() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
+      renderBar() {}, ready() {}, duckLease() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
       sentReadyRev: -1, sentEndedRev: -1, waitOn: false, me: 'alice'
     }, over);
     global.window = { __wpRoomApp: R };
