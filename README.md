@@ -319,7 +319,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   link brings (measured from the parts themselves, quick to fall when the link turns bad), unless the
   movie has under 2 minutes here. Parts more than 2 minutes behind the room are
   deleted. A seek plays at once (a fragment not here comes from the server's cache) and the window moves
-  there. A listed movie's first window downloads ahead whenever the page is quiet. The title reads
+  there. A listed movie's first window downloads ahead whenever the page is quiet, after any episode
+  that's queued or listed: an episode that comes due stops the movie's fill once the server holds the
+  whole conversion, and the fill picks up where it was. The title reads
   "· your copy (in pieces)", and the Shows panel lists how far ahead each person holds it. Only Jellyfin
   *conversions* come in pieces (a file the browser plays as is streams, as before), only in party
   rooms, and a room past what the server has converted so far streams instead.
