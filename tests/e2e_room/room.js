@@ -298,8 +298,8 @@ async function signIn(page, token, url) {
     const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < 0.4 ? x : null; }, 30000, 200);
     ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || await duckB());
     await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
-    const back = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol > 0.99 ? x : null; }, 5000, 200);
-    ck('6e after leaving the call .volume is back', !!back, back || await duckB());
+    const undip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol > 0.99 ? x : null; }, 5000, 200);
+    ck('6e after leaving the call .volume is back', !!undip, undip || await duckB());
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
 
