@@ -17,6 +17,7 @@
   var DRIFT_OK_S = 0.05;           // closer than this: playbackRate 1
   var DRIFT_RATE_MAX = 0.08;       // the most playbackRate is nudged (live audio's 1.25x has room for it)
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 };   // further off than this: seek instead (an HLS seek costs a segment)
+  var DUCK_DB = 12, DUCK_DB_MIN = 3, DUCK_DB_MAX = 30;   // how far the movie drops while your partner talks (party.py's)
 
   // ---- pure helpers (node-tested in test-room-logic.js) ----
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -220,6 +221,25 @@
     var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
+  // The room's settings as a page reads them: party.py stores only what differs from these defaults.
+  function dropPauseOn(meta) { return !meta || meta.dropPause !== false; }
+  function duckSetting(meta) {
+    var d = meta && meta.duck, db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
+    return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
+  }
+  // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
+  // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
+  function settingsEdit(opened, v) {
+    var out = {}, was = duckSetting(opened);
+    if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
+    if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
+    return out;
+  }
+  // The room is held for a viewer whose connection went (timeline.py): play releases it (Keep watching).
+  function dropHeld(tl) { return !!tl && tl.phase === 'waiting' && tl.why === 'dropped'; }
+  // Whether the server would take a pause now (timeline.py command): a pure call's pause while the room
+  // buffers must land too, or the room resumes behind it.
+  function hostPauses(tl) { return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting'); }
   // The status line for a timeline frame. me = this viewer's user name.
   function statusLine(tl, me) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
@@ -227,7 +247,9 @@
     switch (tl.phase) {
       case 'loading': return 'Loading…';
       case 'starting': return 'Starting when everyone is ready…';
-      case 'waiting': return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
+      case 'waiting':
+        if (tl.why === 'dropped') return 'Waiting for ' + (tl.byNick || tl.by || 'someone') + ' to come back…';
+        return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
       case 'paused':
         if (tl.why === 'ended') return 'Finished.';
         if (tl.why === 'pause') return who + ' paused at ' + fmtTime(tl.pos);
@@ -253,6 +275,7 @@
       case 'pause': text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos); break;
       case 'seek': text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos); break;
       case 'buffering': text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)'; break;
+      case 'dropped': text = '📡 ' + who + ' dropped'; break;
       case 'ended': text = '■ Finished'; break;
     }
     return { key: key, text: text, needsTitle: needsTitle };
@@ -407,6 +430,7 @@
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
+                  dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
@@ -436,12 +460,13 @@
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
   R.waitOn = false;
+  R.rewaitAt = 0;                // when to look again at a player stalled across a reconnect (room-sync.js)
   R.playTimer = null;
   R.seeking = false;
   R.bitrate = null;              // measured once per page (or the quality picker's choice)
   R.noteWaiting = null;          // a load's chat line waiting for its title
   var showInfo = {};               // series id -> item
-  R.roomMeta = {};                // the room's {name, by, created, access, allowed} (named: kept until deleted)
+  R.roomMeta = {};                // the room's {name, by, created, access, allowed, dropPause, duck} (named: kept until deleted)
   R.joined = false;               // the room has answered (joined) at least once
   R.present = [];                 // who's in the room (present frames), and this viewer's name among them
   R.myName = '';
@@ -552,7 +577,11 @@
   }
 
   // -- the watchparty socket --
-  function send(o) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) {} }
+  // true when the socket took the frame (a latch on what was said must not outlive a frame that wasn't)
+  function send(o) {
+    try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch (e) {}
+    return false;
+  }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
@@ -618,7 +647,7 @@
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
-        R.sentReadyRev = -1;
+        R.rejoined();
         R.onShows(m.shows);                // before the timeline: an ended one moves a show on
         R.joined = true;                   // (the info view waits for the timeline: no lobby flashes up first)
         R.onTimeline(m.timeline, true);
@@ -630,9 +659,10 @@
       else if (m.type === 'copy-states') { R.HOLDERS = m.users || []; R.renderShows(); }
       else if (m.type === 'present') { R.present = m.users || []; R.renderInfo(); }
       else if (m.type === 'room-meta') {
+        var oldName = R.roomMeta.name || '';
         R.roomMeta = m.meta || {}; R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
-        R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
+        if ((R.roomMeta.name || '') !== oldName) R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
@@ -664,9 +694,17 @@
       setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
     };
   }
+  // The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
+  // onclose reconnects, at the shortest wait.
+  function reconnectNow() {
+    if (!R.A || (ws && ws.readyState === 1)) return;
+    backoff = 500;
+    if (ws) { try { ws.close(); } catch (e) {} } else connect();
+  }
 
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
+    $('wp-keepwatching').addEventListener('click', R.togglePlay);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
     $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
@@ -890,7 +928,7 @@
       group: function () { return 'room:' + R.roomId; },
       user: function () { return R.A && R.A.name; },
       token: function () { return R.A && R.A.token; },
-      pause: function () { if (R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); },
+      pause: function () { if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' }); },
       apiClient: function () { return apiClient; },
       nowItem: function () {
         return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
@@ -919,6 +957,7 @@
       }
     };
     connect();
+    window.addEventListener('online', reconnectNow);
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(function () {
@@ -960,6 +999,7 @@
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
+    R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in
   var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};

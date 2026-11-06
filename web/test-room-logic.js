@@ -234,5 +234,104 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
   eq('mergeShows: a show id like a built-in', r.mergeShows([], [{ movie: 'constructor' }], []), [{ movie: 'constructor' }]);
 }
 
+// ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
+{
+  const load = (over) => {
+    const sent = [];
+    const R = Object.assign({
+      bufferAhead: r.bufferAhead, driftAction: r.driftAction, err: (c, m) => new Error(m), itemTitle: r.itemTitle, jf: () => Promise.resolve({}),
+      msg() {}, reachable: r.reachable, readyEnough: r.readyEnough, sNow: () => 100000, status() {}, statusLine: r.statusLine,
+      targetPos: r.targetPos, timelineNote: r.timelineNote, dropHeld: r.dropHeld, $: () => ({ hidden: true, textContent: '' }),
+      renderBar() {}, ready() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
+      sentReadyRev: -1, sentEndedRev: -1, waitOn: false, me: 'alice'
+    }, over);
+    global.window = { __wpRoomApp: R };
+    delete require.cache[require.resolve('./room-sync.js')];
+    require('./room-sync.js');
+    delete global.window;
+    return { R, sent };
+  };
+  const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
+  const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
+
+  // #26: a frame the socket never carried latches nothing
+  {
+    const { R, sent } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });
+    R.sendEnded();
+    eq('#26: tl-ended that was not sent stays unsaid', [R.sentEndedRev, sent.length], [-1, 0]);
+    R.up = true; R.sendEnded(); R.sendEnded();
+    eq('#26: tl-ended goes once the socket is back, once', [R.sentEndedRev, sent.map((f) => f.type)], [7, ['tl-ended']]);
+  }
+  {
+    const v = stalled(), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, up: false });
+    R.sayStalled(v);
+    eq('#26: tl-wait on that was not sent does not latch', [R.waitOn, sent.length], [false, 0]);
+    R.up = true; R.sayStalled(v); R.sayStalled(v);
+    eq('#26: tl-wait on is sent once when it can be', [R.waitOn, sent], [true, [{ type: 'tl-wait', rev: 7, on: true }]]);
+  }
+  // #26: a new socket starts clean, and a viewer still stalled says so again
+  {
+    const v = stalled(), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true, sentEndedRev: 7, sentReadyRev: 7 });
+    R.rejoined();
+    eq('#26: joined resets every latch', [R.waitOn, R.sentEndedRev, R.sentReadyRev], [false, -1, -1]);
+    R.rewaitAt = 1; R.tick();
+    eq('#26: still stalled after the reset, tl-wait on again', sent, [{ type: 'tl-wait', rev: 7, on: true }]);
+    R.tick();
+    eq('#26: once', sent.length, 1);
+  }
+  {
+    const v = Object.assign(stalled(), { readyState: 4 }), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true });
+    R.rejoined(); R.rewaitAt = 1; R.tick();
+    eq('#26: recovered meanwhile, nothing to say', sent, []);
+  }
+  {
+    const { R, sent } = load({ TL, P: null });
+    R.rejoined();
+    eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+  }
+  // Keep watching: ▶ / the button release a drop's hold; a buffering wait still pauses
+  {
+    const held = { item: 'i', phase: 'waiting', why: 'dropped', pos: 5, rev: 3, by: 'bob', byNick: 'Bob' };
+    const { R, sent } = load({ TL: held, P: null });
+    R.togglePlay();
+    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play' }]);
+    const b = load({ TL: Object.assign({}, held, { why: 'buffering' }), P: null });
+    b.R.togglePlay();
+    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause' }]);
+  }
+}
+{
+  eq('#23: host.pause covers a buffering wait', [r.hostPauses({ phase: 'playing' }), r.hostPauses({ phase: 'starting' }), r.hostPauses({ phase: 'waiting' }),
+                                                 r.hostPauses({ phase: 'paused' }), r.hostPauses({ phase: 'loading' }), r.hostPauses(null)],
+     [true, true, true, false, false, false]);
+}
+
+// ---- room settings (party.py's defaults, on the page) ----
+{
+  eq('dropPauseOn: absent means on', [r.dropPauseOn({}), r.dropPauseOn(null), r.dropPauseOn({ dropPause: true })], [true, true, true]);
+  eq('dropPauseOn: stored only as false', r.dropPauseOn({ dropPause: false }), false);
+  eq('duckSetting: absent means on at 12 dB', [r.duckSetting({}), r.duckSetting(null)], [{ on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('duckSetting: stored', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
+  eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
+  eq('duckSetting: junk', [r.duckSetting({ duck: 'x' }), r.duckSetting({ duck: { db: 'x' } }), r.duckSetting({ duck: { on: 0, db: NaN } })],
+     [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('settingsEdit: nothing changed sends nothing', r.settingsEdit({}, { dropPause: true, duck: { on: true, db: 12 } }), {});
+  eq('settingsEdit: only what the dialog changed', r.settingsEdit({ dropPause: false }, { dropPause: true, duck: { on: true, db: 15 } }),
+     { dropPause: true, duck: { on: true, db: 15 } });
+  eq('settingsEdit: the duck on its own', r.settingsEdit({ duck: { on: false, db: 20 } }, { dropPause: true, duck: { on: true, db: 20 } }), { duck: { on: true, db: 20 } });
+}
+
+// ---- a viewer who dropped ----
+{
+  const held = { item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 };
+  eq('dropHeld', [r.dropHeld(held), r.dropHeld(Object.assign({}, held, { why: 'buffering' })), r.dropHeld(Object.assign({}, held, { phase: 'starting' })), r.dropHeld(null)],
+     [true, false, false, false]);
+  eq('statusLine: who the room waits for', r.statusLine(held, 'alice'), 'Waiting for Bob to come back…');
+  eq('statusLine: no nick', r.statusLine(Object.assign({}, held, { byNick: '' }), 'alice'), 'Waiting for bob to come back…');
+  eq('statusLine: buffering is unchanged', r.statusLine(Object.assign({}, held, { why: 'buffering' }), 'alice'), 'Waiting for Bob (buffering)…');
+  eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, '📡 Bob dropped');
+  eq('timelineNote: yours too', r.timelineNote(held, 'bob', '').text, '📡 You dropped');
+}
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

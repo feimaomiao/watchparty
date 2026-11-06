@@ -105,6 +105,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .wp-msgbox { pointer-events: auto; max-width: 34em; padding: 14px 18px; border-radius: 10px; background: rgba(16, 16, 20, .88);
   border: 1px solid var(--line); color: var(--text); font-size: 15px; text-align: center; line-height: 1.45; }
 .wp-msgbox .wp-primary { display: inline-block; margin-top: 10px; text-decoration: none; padding: 5px 12px; border-radius: 6px; }
+/* someone dropped: who, and Keep watching. Above the middle, clear of a message there; over a title card too */
+#wp-drop { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); z-index: 6; }
+#wp-drop[hidden] { display: none; }
 /* the room's status ("Bob paused at 12:34"): over the picture's corner, gone when there's nothing to say */
 #wp-status { position: absolute; left: 12px; bottom: 10px; z-index: 6; max-width: 60%; padding: 4px 10px; border-radius: 6px;
   background: rgba(0, 0, 0, .6); color: var(--text); font-size: 13px; pointer-events: none; }
@@ -305,6 +308,11 @@ body.wp-home-mode #wp-room { display: none; }
 .wp-ed-people[hidden], .wp-ed-addp[hidden] { display: none; }
 .wp-ed-addp { margin-left: 22px; width: calc(100% - 22px); box-sizing: border-box; }
 .wp-ed-note { color: var(--dim); font-size: 12px; margin-top: 4px; }
+.wp-ed-set { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.wp-ed-set > label { display: block; margin: 4px 0; }
+.wp-ed-amount { display: flex; align-items: center; gap: 8px; margin-left: 22px; }
+.wp-ed-amount input { flex: 1; min-width: 0; }
+.wp-ed-amount span { min-width: 3.5em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 #wp-edit { position: fixed; inset: 0; z-index: 2147483100; background: rgba(5, 5, 8, .8); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .wp-edit-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(640px, 100%); max-height: 90vh; overflow: auto; }
 .wp-edit-box h2 { margin: 0 0 10px; font: 600 18px var(--wp-serif); }

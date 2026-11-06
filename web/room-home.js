@@ -19,20 +19,21 @@
     var q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Add a show…'; q.autocomplete = 'off';
     var res = document.createElement('div'); res.className = 'wp-ed-res'; res.hidden = true;
     find.appendChild(q); find.appendChild(res);
-    var access = opt.access ? accessPicker(init) : null;
+    var access = opt.access ? accessPicker(init) : null, settings = roomSettings(init.meta);
     var foot = document.createElement('div'); foot.className = 'wp-ed-foot';
     if (opt.onDelete) { var del = R.mkBtn('Delete room', 'Delete it for everyone: its chat, shows and place go too', opt.onDelete); del.className = 'wp-danger'; foot.appendChild(del); }
     if (opt.onCancel) foot.appendChild(R.mkBtn('Cancel', '', opt.onCancel));
     var save = R.mkBtn(opt.action, '', function () {
       save.disabled = true;
       var v = { name: name.value.trim(), shows: rows.map(function (r) { return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null }; }) };
+      var set = settings.get(); v.dropPause = set.dropPause; v.duck = set.duck;
       if (access) { var a = access.get(); v.access = a.access; v.allowed = a.allowed; }
       Promise.resolve(opt.onSave(v))
         .then(function () { save.disabled = false; }, function (e) { save.disabled = false; window.alert('Couldn\'t save: ' + (e && e.message || e)); });
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    [name, list, find].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
+    [name, list, find, settings.el].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
     // a movie: its name, up, off (no season or episode to pick: everyone downloads its start)
     function addMovieRow(movie, info) {
       if (rows.some(function (r) { return r.movie === movie; })) return;
@@ -108,6 +109,30 @@
       }, 250);
     });
   }
+  // The room's settings (anyone in the room changes them, like its name): party.py's dropPause and duck.
+  function roomSettings(meta) {
+    var el = document.createElement('div'), duck = R.duckSetting(meta);
+    el.className = 'wp-ed-set';
+    el.innerHTML = '<b>While you watch</b>';
+    var tick = function (text, on) {
+      var l = document.createElement('label'), c = document.createElement('input');
+      c.type = 'checkbox'; c.checked = on;
+      l.appendChild(c); l.appendChild(document.createTextNode(' ' + text));
+      el.appendChild(l);
+      return c;
+    };
+    var pause = tick('Pause when someone drops', R.dropPauseOn(meta)), lower = tick('Lower the movie while your partner talks', duck.on);
+    var row = document.createElement('div'), amount = document.createElement('input'), shown = document.createElement('span');
+    row.className = 'wp-ed-amount';
+    amount.type = 'range'; amount.min = 3; amount.max = 30; amount.step = 1; amount.value = duck.db;
+    amount.setAttribute('aria-label', 'How far the movie drops, in decibels');
+    row.appendChild(amount); row.appendChild(shown); el.appendChild(row);
+    function show() { shown.textContent = amount.value + ' dB'; amount.disabled = !lower.checked; }
+    amount.addEventListener('input', show);
+    lower.addEventListener('change', show);
+    show();
+    return { el: el, get: function () { return { dropPause: pause.checked, duck: { on: lower.checked, db: +amount.value } }; } };
+  }
   // Who can join (the room's creator only, user 10-31): anyone signed in, or only the people ticked.
   // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on
   // Jellyfin's sign-in screen), plus any typed in.
@@ -174,8 +199,8 @@
     R.toggleShows(false);
     $('wp-edit').hidden = false;
     var mine = !R.roomMeta.by || R.roomMeta.by === R.me;     // its creator (or nobody's: an unnamed room)
-    var opened = R.roomShows().slice();                      // what this dialog's rows started from
-    makeEditor($('wp-editor'), { name: R.roomMeta.name || '', shows: R.roomShows(), access: R.roomMeta.access, allowed: R.roomMeta.allowed }, {
+    var opened = R.roomShows().slice(), openedMeta = R.roomMeta;  // what this dialog started from
+    makeEditor($('wp-editor'), { name: R.roomMeta.name || '', shows: R.roomShows(), access: R.roomMeta.access, allowed: R.roomMeta.allowed, meta: R.roomMeta }, {
       action: 'Save', onCancel: closeEdit, access: mine,
       onDelete: !mine ? null : function () {
         if (!window.confirm('Delete this room for everyone? Its chat, shows and place go too.')) return;
@@ -185,6 +210,8 @@
         // one frame: the name, the shows and who can join land together or not at all
         var meta = { type: 'room-meta', name: v.name, shows: R.mergeShows(opened, v.shows, R.roomShows()) };
         if (mine) { meta.access = v.access; meta.allowed = v.allowed; }
+        var set = R.settingsEdit(openedMeta, v);
+        for (var k in set) meta[k] = set[k];
         send(meta);
         closeEdit();
       }
