@@ -274,11 +274,19 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
   their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
   **← Rooms** goes back to the homepage.
+- **A room's settings** (Create a room and Edit room; anyone in the room can change them):
+  **Pause when someone drops** (on by default, see below), and **Lower the movie while your partner
+  talks**, on or off, by how much (3 to 30 dB, 12 by default).
 - **Starting something:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin
   (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
   shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
+- **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
+  within about 9 s), the room stops where it had reached and the stage says who dropped. It waits for
+  as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
+  **Keep watching** (or ▶). A reload counts too, and so does simply closing the tab. A player that gave
+  up on the item doesn't hold the room. **Pause when someone drops** turns this off.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
   + shows them earlier) is the room's, for everyone. Sound, subtitle track, quality and volume
