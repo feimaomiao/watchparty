@@ -234,5 +234,18 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
   eq('mergeShows: a show id like a built-in', r.mergeShows([], [{ movie: 'constructor' }], []), [{ movie: 'constructor' }]);
 }
 
+// ---- the duck: how far down, and the room's setting ----
+const rnd4 = (x) => Math.round(x * 1e4) / 1e4;
+eq('duckGain: no depth is the movie as it was', r.duckGain(0, 12), 1);
+eq('duckGain: all the way down is the amount', [rnd4(r.duckGain(1, 12)), rnd4(r.duckGain(1, 20))], [0.2512, 0.1]);
+eq('duckGain: linear in dB', rnd4(r.duckGain(0.5, 12)), rnd4(Math.pow(10, -6 / 20)));
+eq('duckGain: NaN gives 1', [r.duckGain(NaN, 12), r.duckGain(1, NaN), r.duckGain(undefined, undefined)], [1, 1, 1]);
+eq('duckGain: never above 1', [r.duckGain(-1, 12), r.duckGain(1, -12), r.duckGain(-1, -12)], [1, 1, 1]);
+eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
+eq('duckSetting: absent is on at 12 dB', [r.duckSetting({}), r.duckSetting(null), r.duckSetting(undefined)], [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
+eq('duckSetting: the room\'s', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
+eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
+eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true, db: 'x' } }), { on: true, db: 12 });
+
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
 console.log('all room helper tests passed');

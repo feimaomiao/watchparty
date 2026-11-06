@@ -231,7 +231,124 @@
       ck('11 room change: A out of the call with 0 peers', sts[0].inCall === false && Object.keys(sts[0].peers).length === 0);
       ck('11 room change: A sent no call-join', !(relay.joins || []).some(function (j) { return j.from === 'A'; }));
       ck('11 room change: A has no call audio elements left', sts[0].audioEls === 0);
+    })
+    .then(duckSteps);
+  }
+
+  // The movie's duck, on B's side of a real B <-> C link. The fake mic beeps every 500 ms, inside the
+  // 600 ms hold, so with it running the depth never falls: `gate` silences the sender's track with
+  // the mic still announced on (a pause in talking), and the real constants run throughout.
+  function duckState() { return cmd('B', 'duckState'); }
+  function duckUntil(fn, ms, label) { return until(function () { return duckState().then(fn); }, ms, label); }
+  function oneLink(n) {
+    return cmd(n, 'status').then(function (s) {
+      var ids = Object.keys(s.peers);
+      return ids.length === 1 && s.peers[ids[0]].state === 'connected';
     });
+  }
+  function duckSteps() {
+    relay.roster = relay.roster.filter(function (m) { return m.name !== 'A'; });
+    broadcast();
+    return until(function () { return oneLink('B'); }, 20000, 'B <-> C alone')
+    .then(function (ok) {
+      ck('12 B and C on one link', ok);
+      return cmd('C', 'gate', { on: false });
+    })
+    .then(function () { return cmd('B', 'gate', { on: false }); })
+    .then(function () { return sleep(2300); })             // over a call.js tick
+    .then(duckState)
+    .then(function (st) {
+      ck('12 no duck timer without the host methods', st.timer === false && st.host === false, JSON.stringify(st));
+      return cmd('B', 'duckHost', { on: true });
+    })
+    .then(function () { return duckUntil(function (st) { return st.timer; }, 3000, 'duck timer'); })
+    .then(function (ok) {
+      ck('12 with them: the timer runs, in a call with someone to hear', ok);
+      return cmd('B', 'gate', { on: true });               // B's own beeps, C silent
+    })
+    .then(function () { return sleep(1500); })
+    .then(duckState)
+    .then(function (st) {
+      ck('13 silence and your own voice never duck', st.pushes === 0, JSON.stringify(st));
+      return cmd('B', 'gate', { on: false });
+    })
+    .then(function () { return cmd('B', 'duckClear'); })
+    .then(function () { return cmd('C', 'gate', { on: true }); })
+    .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 3000, 'duck rise'); })
+    .then(function (ok) {
+      ck('14 a voice lowers the movie', ok);
+      return sleep(1200).then(duckState);
+    })
+    .then(function (st) {
+      ck('14 the depth rises within 150 ms of the voice\'s onset', st.riseMs !== null && st.riseMs <= 150, JSON.stringify(st));
+      ck('14 and reaches 1 on beeps inside the hold', st.top === 1, JSON.stringify(st));
+      ck('14 pushed every poll or so while ducked (the lease)', st.pushes > 30, JSON.stringify(st));
+      return cmd('C', 'gate', { on: false });
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0; }, 2500, 'duck fall'); })
+    .then(function (ok) {
+      ck('15 the depth falls to 0 in a pause longer than hold + release', ok);
+      return duckState();
+    })
+    .then(function (st) {
+      ck('15 and the timer stays, for the next word', st.timer === true, JSON.stringify(st));
+      ck('15 time ducked is counted', st.pct[0] > 500 && st.pct[1] >= st.pct[0], JSON.stringify(st));
+      return cmd('B', 'peerVol', { user: 'C', v: 1, m: true });
+    })
+    .then(function () { return cmd('B', 'duckClear'); })
+    .then(function () { return cmd('C', 'gate', { on: true }); })
+    .then(function () { return sleep(1500); })
+    .then(duckState)
+    .then(function (st) {
+      ck('16 a peer muted here doesn\'t duck', st.pushes === 0, JSON.stringify(st));
+      return cmd('B', 'peerVol', { user: 'C', v: 0, m: false });
+    })
+    .then(function () { return sleep(1000); })
+    .then(duckState)
+    .then(function (st) {
+      ck('16 nor one at volume 0', st.pushes === 0, JSON.stringify(st));
+      return cmd('B', 'peerVol', { user: 'C', v: 1.5, m: false });  // the element muted, the voice through Web Audio
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 3000, 'boosted duck'); })
+    .then(function (ok) {
+      ck('16 a peer boosted past 100% still ducks', ok);
+      return cmd('B', 'audioMuted');
+    })
+    .then(function (m) {
+      ck('16 (that voice\'s element really is muted)', m.length === 1 && m[0] === true, JSON.stringify(m));
+      return cmd('B', 'peerVol', { user: 'C', v: 1, m: false });
+    })
+    .then(function () { return cmd('C', 'setMic', { on: false }); })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0 && !st.timer; }, 3000, 'sender mic off'); })
+    .then(function (ok) {
+      ck('17 the sender\'s mic off: depth 0 and the timer stops', ok);
+      return cmd('C', 'setMic', { on: true });
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 4000, 'mic back'); })
+    .then(function (ok) {
+      ck('17 mic back on: it comes back by itself', ok);
+      return cmd('B', 'duckWanted', { on: false });
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0 && !st.timer; }, 3000, 'setting off'); })
+    .then(function (ok) {
+      ck('18 the room turning it off mid-duck lets go', ok);
+      return cmd('B', 'duckWanted', { on: true });
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 4000, 'setting on'); })
+    .then(function () { return cmd('C', 'leave'); })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0 && !st.timer; }, 3000, 'peer closed'); })
+    .then(function (ok) {
+      ck('19 the peer gone: depth 0 and the timer stops', ok);
+      return cmd('C', 'join', { cam: false });
+    })
+    .then(function () { return until(function () { return oneLink('B'); }, 20000, 'C back'); })
+    .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 5000, 'duck after rejoin'); })
+    .then(function (ok) {
+      ck('19 ducking again once C rejoins', ok);
+      return cmd('B', 'leave');
+    })
+    .then(function () { return duckUntil(function (st) { return st.depth === 0 && !st.timer; }, 3000, 'left'); })
+    .then(function (ok) { ck('20 leaving the call: depth 0 and the timer stops', ok); });
   }
   run().then(finish, function (e) { fails.push('exception: ' + e.message); finish(); });
   setTimeout(function () { if (document.title === 'CALL_PENDING') { fails.push('harness timeout; ' + log.join(', ')); finish(); } }, 200000);

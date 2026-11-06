@@ -113,6 +113,16 @@
   // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
   // sound scaled by 1/max): exactly linear below 0.6 of full scale, peaks rounded off above it (the
   // shape call.js's boosted voices use; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
+  // The call lowers the movie while someone talks (meta.duck, stored only when not the default: on at
+  // 12 dB) and how far down a depth 0..1 from call.js is, linear in dB: a gain, never above 1.
+  function duckSetting(meta) {
+    var m = meta && meta.duck, db = m ? Math.round(+m.db) : NaN;
+    return { on: !(m && m.on === false), db: isFinite(db) ? clamp(db, 3, 30) : 12 };
+  }
+  function duckGain(depth, amountDb) {
+    var d = +depth, a = +amountDb;
+    return d > 0 && a > 0 ? Math.min(1, Math.pow(10, -Math.min(d, 1) * a / 20)) : 1;
+  }
   function clipCurve(max, n) {
     n = n || 4097;
     var c = new Float32Array(n);
@@ -405,7 +415,7 @@
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
-                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
+                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckSetting: duckSetting, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -908,6 +918,11 @@
       // stays; and where stickers land while there's no <video> (the stage)
       infoUp: function () { return R.infoShown(); },
       picture: function () { return R.infoShown() ? $('wp-stage') : null; },
+      // the call lowers the movie while someone talks (call.js, reading these at call time; neither
+      // is on Jellyfin's page, so nothing is measured there): is that on in this room, and this far
+      // down now, 0..1 (how much that is stays here)
+      duckOn: function () { return R.duckSetting(R.roomMeta).on; },
+      duck: function (depth) { R.duckTo(depth); },
       socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {
@@ -951,7 +966,7 @@
   // what the parts use of the core
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
-    R.audioPos = audioPos; R.clipCurve = clipCurve; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
+    R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.duckSetting = duckSetting; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
     R.syncView = syncView; R.toRoomOffset = toRoomOffset;
     R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;

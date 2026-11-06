@@ -39,7 +39,9 @@ _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "ji
               # many remote camera tiles are actually on this viewer's screen
               "tierV": 4, "adaptV": 4, "peerDownV": 4, "peerP": 3, "dispV": 4, "tiles": 50,
               # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
-              "capH": 10000}
+              "capH": 10000,
+              # the party room: share of the call's time the movie was lowered for a voice (call.js)
+              "duckPct": 100}
 # signed, |value| <= cap: lip sync (2026-10-12), how far the peer's voice plays ahead (+) or
 # behind (-) their picture here, latest sample with a moving picture
 _STATS_SIGNED = {"avSkewMs": 60000}

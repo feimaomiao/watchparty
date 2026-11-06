@@ -110,6 +110,7 @@
   }
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
+    R.duckLease();
     var v = R.P && R.P.v;
     if (!v || !R.P.meta || !R.TL) return;
     checkReady();

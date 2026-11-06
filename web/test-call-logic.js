@@ -332,5 +332,38 @@ eq('dtx: an opus line without fmtp gets one', c.withDtx('a=rtpmap:109 opus/48000
 eq('dtx: already off stays off', c.withDtx('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0'), 'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0');
 eq('dtx: no sdp -> as is', [c.withDtx(undefined), c.withDtx('')], [undefined, '']);
 
+// ---- the movie's duck: the envelope, fed a level in dB each poll ----
+const D = c.DUCK, DUCK0 = { armMs: 0, holdMs: 0, depth: 0 };
+const feed = (st, db, ms, dt = 25) => { for (let t = 0; t < ms; t += dt) st = c.duckStep(st, db, dt, D); return st; };
+const near = (x, want) => Math.abs(x - want) < 1e-9;
+eq('dbOf: full scale, a tenth, the floor', [c.dbOf(1), Math.round(c.dbOf(0.1) * 1e6) / 1e6, c.dbOf(1e-9)], [0, -20, -127]);
+eq('dbOf: silence, nothing, garbage read as silent', [c.dbOf(0), c.dbOf(undefined), c.dbOf(null), c.dbOf(NaN), c.dbOf(-1)], [-127, -127, -127, -127, -127]);
+eq('duck: silence stays at 0', feed(DUCK0, -127, 60000), DUCK0);
+eq('duck: under open stays at 0', feed(DUCK0, D.openDb - 1, 60000).depth, 0);
+eq('duck: a NaN level is silence', feed(DUCK0, NaN, 1000).depth, 0);
+eq('duck: a 20 ms click (one poll) does not trigger', feed(c.duckStep(DUCK0, -15, 20, D), -127, 1000).depth, 0);
+eq('duck: a click across two polls (measured) does not trigger', feed(feed(DUCK0, -15, 50), -127, 1000).depth, 0);
+eq('duck: arming starts over after a dip', feed(feed(feed(DUCK0, -20, 50), -127, 25), -20, 50).depth, 0);
+const talk = feed(DUCK0, -20, Math.ceil((D.armMs + D.attackMs) / 25) * 25);
+eq('duck: speech reaches depth 1 by arm + attack (to the next poll)', talk.depth, 1);
+eq('duck: and is under way one poll after arming', feed(DUCK0, -20, 75).depth > 0, true);
+eq('duck: a gap shorter than hold keeps the depth', feed(talk, -127, D.holdMs - 25).depth, 1);
+const released = feed(talk, -127, D.holdMs + D.releaseMs / 2);
+eq('duck: half way down half a release after hold', near(released.depth, 0.5), true);
+eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { armMs: 0, holdMs: 0, depth: 0 });
+eq('duck: a voice back during release goes down again', feed(released, -20, 25).depth > released.depth, true);
+const late = c.duckStep(talk, -127, 1000, D);
+eq('duck: one 1000 ms step while silent spends hold and release (a throttled tab can\'t hold a duck)', [late.holdMs, near(late.depth, 1 - 400 / D.releaseMs)], [0, true]);
+eq('duck: the next one lets go', c.duckStep(late, -127, 1000, D).depth, 0);
+eq('duck: one late loud poll counts as one poll, so it can\'t open alone', c.duckStep(DUCK0, -20, 1000, D).depth, 0);
+eq('duck: a tab at 1 Hz is delayed, not deaf', c.duckStep(c.duckStep(DUCK0, -20, 1000, D), -20, 1000, D).depth > 0, true);
+const between = (D.openDb + D.keepDb) / 2;
+eq('duck: hysteresis: between keep and open does not open', feed(DUCK0, between, 5000).depth, 0);
+eq('duck: hysteresis: but it keeps a duck open', feed(talk, between, 5000).depth, 1);
+eq('duck: hysteresis: under keep lets go', feed(talk, D.keepDb - 1, D.holdMs + D.releaseMs).depth, 0);
+eq('duck: keep sits above the measured worst room noise (-48)', D.keepDb > -48, true);
+eq('duck: no time passing changes nothing', c.duckStep(talk, -127, 0, D).depth, 1);
+eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');
