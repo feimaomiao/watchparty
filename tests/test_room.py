@@ -522,6 +522,82 @@ def test_a_stale_seek_gets_the_rooms_real_state_back():
     asyncio.run(scenario())
 
 
+async def _playing_with_a_queue(a, b):
+    """Both playing item A with B queued; the timeline frame (phase playing)."""
+    await _send(a, type="tl-load", item=A, queue=[B])
+    t = await _recv_type(a, "timeline")
+    await _recv_type(b, "timeline")
+    await _send(a, type="tl-ready", rev=t["rev"])
+    await _send(b, type="tl-ready", rev=t["rev"])
+    t = await _recv_type(a, "timeline")
+    await _recv_type(b, "timeline")
+    assert t["phase"] == "playing"
+    return t
+
+
+def test_up_next_reaches_both_sockets_and_keeps_the_rev():
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            t = await _playing_with_a_queue(a, b)
+            await _send(a, type="tl-next", op="arm", item=A, rev=t["rev"], pos=95)
+            ta, tb = await _recv_type(a, "timeline"), await _recv_type(b, "timeline")
+            assert ta["nextAt"] == tb["nextAt"] == 95 and ta["stay"] == tb["stay"] == ""
+            assert ta["rev"] == t["rev"]
+            await _send(b, type="tl-next", op="stay", item=A, rev=t["rev"])
+            ta, tb = await _recv_type(a, "timeline"), await _recv_type(b, "timeline")
+            assert ta["nextAt"] is None and tb["nextAt"] is None
+            assert ta["stay"] == tb["stay"] == "bob" and ta["rev"] == t["rev"]
+            await _send(a, type="tl-ended", rev=t["rev"])               # the rev is still good: the room stops
+            ta = await _recv_type(a, "timeline")
+            await _recv_type(b, "timeline")
+            assert (ta["phase"], ta["why"], ta["queue"], ta["stay"]) == ("paused", "ended", [B], "")
+            await _send(b, type="tl-next", op="go", item=A, rev=ta["rev"])  # Play next
+            ta = await _recv_type(a, "timeline")
+            assert (ta["item"], ta["why"], ta["queue"]) == (B, "next", [])
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_failed_player_cant_steer_up_next():
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            t = await _playing_with_a_queue(a, b)
+            await _send(b, type="tl-player", on=False)
+            await _send(b, type="tl-next", op="go", item=A, rev=t["rev"])
+            await _send(b, type="tl-next", op="stay", item=A, rev=t["rev"])
+            await _send(b, type="clock", c=2)                           # answered after those two were handled
+            await _recv_type(b, "clock")
+            tl = app["hub"].rooms[ROOM].party.timeline
+            assert (tl.item, tl.stay) == (A, "")
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_dropped_go_tells_the_sender_the_rooms_real_state_and_nobody_else():
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            t = await _playing_with_a_queue(a, b)
+            await _send(b, type="tl-cmd", op="seek", pos=30, rev=t["rev"])
+            t2 = await _recv_type(a, "timeline")
+            await _recv_type(b, "timeline")
+            await _send(a, type="tl-next", op="go", item=A, rev=t["rev"])   # made before that seek
+            echo = await _recv_type(a, "timeline")
+            assert (echo["item"], echo["rev"], echo["pos"]) == (A, t2["rev"], 30)
+            with pytest.raises(asyncio.TimeoutError):
+                await _recv_type(b, "timeline", timeout=0.3)
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_the_timeline_survives_a_restart():
     path = scratch_path("history.json")
     async def scenario():

@@ -39,7 +39,7 @@ PLAYER_PING_S = 3
 PLAYER_PINGS_UNANSWERED = 2
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for (and a synced subtitle)
 _SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")   # subsync.py's file keys
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-next", "tl-player")
 
 
 class Room:
@@ -565,11 +565,13 @@ class Hub:
             changed = tl.mark_ready(now, players, id(ws), rev)
         elif mtype == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
+        elif mtype == "tl-next":
+            changed = tl.up_next(now, players, who, m.get("op"), m.get("item"), rev, m.get("pos"))
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
             await self._send_timeline(room)
-        elif mtype in ("tl-load", "tl-cmd"):
+        elif mtype in ("tl-load", "tl-cmd", "tl-next"):
             # dropped (stale seek, nothing to do): the sender gets the room's real state back
             await self._send(ws, json.dumps(dict(tl.wire(), type="timeline", now=now)))
 
