@@ -58,7 +58,7 @@ class PartyRooms:
     def _not_invited(party):
         return {"type": "error", "reason": "not-invited", "by": party.meta.get("by", ""), "name": party.meta.get("name", "")}
 
-    def create(self, user, name, shows, access=None, allowed=None):
+    def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None):
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if sum(1 for r in hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX:
@@ -70,7 +70,7 @@ class PartyRooms:
                 break
         room = hub.room(tlmod.ROOM_PREFIX + rid)
         room.party.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
-                                     "access": access, "allowed": allowed})
+                                     "access": access, "allowed": allowed, "dropPause": drop_pause, "duck": duck})
         room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
         room.active_at = time.time()
         hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
@@ -79,7 +79,7 @@ class PartyRooms:
         return rid, name
 
     async def edit(self, room, user, m):
-        """room-meta (Edit room's Save, all at once): rename; from its creator, who may join (anyone no
+        """room-meta (Edit room's Save, all at once): rename, settings; from its creator, who may join (anyone no
         longer allowed is let go); with `shows`, the whole list. False when nothing changed."""
         party, hub = room.party, self.hub
         meta = edit_meta(party.meta, user, m, time.time())
@@ -147,7 +147,8 @@ async def rooms_json(request):
 
 
 async def rooms_create(request):
-    """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed} -> {id, name}."""
+    """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed,
+    dropPause, duck} -> {id, name}."""
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
     if why == "size":
@@ -156,7 +157,8 @@ async def rooms_create(request):
         raise web.HTTPBadRequest(text="a JSON object")
     try:
         rid, name = request.app["hub"].parties.create(user, body.get("name"), body.get("shows"),
-                                                      body.get("access"), body.get("allowed"))
+                                                      body.get("access"), body.get("allowed"),
+                                                      body.get("dropPause"), body.get("duck"))
     except ValueError as e:
         raise web.HTTPConflict(text=str(e))
     return web.json_response({"id": rid, "name": name})
