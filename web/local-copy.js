@@ -1226,7 +1226,7 @@
   // last two need no booking at all. Without a ticket: from Jellyfin, as before.
   function bookSlot(job, plan) {
     var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto,
-                 src: slotSrc(plan.url), sourceSize: plan.sourceSize };
+                 src: slotSrc(plan.url), sourceSize: plan.sourceSize, runTicks: plan.item.RunTimeTicks || 0 };
     return slotCall(take).then(function (j) {
       if (j.ok && j.file) { job.file = j.file; job.ver = typeof j.ver === 'string' ? j.ver : null; job.source = j.source || 'jellyfin'; }
       if (j.ok && !j.lease && j.file) return;

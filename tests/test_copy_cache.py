@@ -5,9 +5,9 @@ import aiohttp
 from aiohttp import web
 from helpers import default_cfg, scratch_path, serve
 from watchparty_server import create_app
-import copies, identity
+import copies, fmp4, identity
 
-ITEM = "85bf5a793047af6ad04258be4ff9ffb2"
+ITEM ="85bf5a793047af6ad04258be4ff9ffb2"
 OTHER = "38e9bc40b37a1fc0fd03cb49220692e3"
 DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
 
@@ -390,3 +390,147 @@ def test_a_movie_read_in_pieces_lately_is_not_evicted(monkeypatch):
     cache.cap = 1500
     cache.evict(0)
     assert "a" * 32 in cache.entries and "b" * 32 not in cache.entries
+
+
+# ---- a conversion that ended short is never stored (implicit-state-machines #14) ----
+
+def _frag_body():
+    with open(FRAG, "rb") as f:
+        return f.read()
+
+
+async def _fetch_all(s, base, a):
+    """A viewer reading the fetch to its end: what it got, or None when it was cut off."""
+    r = await s.get(base + "/copies/file?t=" + a["file"])
+    try:
+        return await r.read()
+    except aiohttp.ClientPayloadError:
+        return None
+
+
+def _fill(monkeypatch, body, **take):
+    """Jellyfin sends `body` and ends cleanly. -> (the cache's entries, the files left, what a reader got)"""
+    async def scenario():
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body), **take))
+            assert st == 200 and a["source"] == "jellyfin"
+            got = await _fetch_all(s, base, a)
+            cache = app["copy_cache"]
+            await _until(lambda: all(e.fill is None for e in cache.entries.values()))
+            out = (dict(cache.entries), sorted(os.listdir(cdir)), got)
+        await runner.cleanup()
+        await jrunner.cleanup()
+        return out
+    return asyncio.run(scenario())
+
+
+def test_a_clean_short_end_with_no_mfra_is_refused(monkeypatch):
+    # every fragment that came is whole: only the missing mfra says the conversion stopped early
+    body = _frag_body()
+    ends = [f[0] + f[1] for f in fmp4.scan_file(FRAG).complete()]
+    for cut in (ends[3], ends[-1], ends[3] + 100):              # at fragments' ends, and inside one
+        entries, left, got = _fill(monkeypatch, body[:cut])
+        assert entries == {} and left == [], "a truncated conversion must leave nothing"
+        assert got is None or len(got) <= cut
+
+
+def test_a_refused_fill_ends_as_a_failed_fetch_does(monkeypatch):
+    # the same exit as a fetch that failed: no slot retired, Jellyfin's encoding left to the booking
+    async def scenario():
+        body = _frag_body()[:fmp4.scan_file(FRAG).end]
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
+            await _fetch_all(s, base, a)
+            await _until(lambda: not app["copy_cache"].entries)
+            assert cleaned == []
+            r = await s.get(base + "/copies/index?t=" + a["file"])
+            assert r.status == 404
+            # the booking stands (the tab frees it), and the next take fetches it afresh
+            assert app["copy_slot"].lease is not None and not app["copy_slot"].retired
+            st, b = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
+            assert b["source"] == "jellyfin"
+            await _until(lambda: jf.hits == 2)
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_conversion_short_of_the_runtime_is_refused(monkeypatch):
+    # ffmpeg stopped cleanly still writes its mfra: the fixture is 8 s and whole, the item's runtime 20 s
+    entries, left, got = _fill(monkeypatch, _frag_body(), runTicks=20 * 10 ** 7)
+    assert entries == {} and left == []
+
+
+def test_a_whole_conversion_is_stored(monkeypatch):
+    body = _frag_body()
+    for take in ({}, {"runTicks": 8 * 10 ** 7}, {"runTicks": 12 * 10 ** 7}, {"runTicks": 0}, {"runTicks": "junk"}):
+        entries, left, got = _fill(monkeypatch, body, **take)     # (12 s: within the 5 s tolerance; junk: unknown)
+        assert len(entries) == 1 and got == body, take
+        assert len(left) == 2 and not any(x.endswith(".part") for x in left), take
+
+
+def test_the_tolerance_is_a_share_of_a_long_item():
+    class Ix:
+        init_end, bad = 100, None
+
+        def __init__(self, end):
+            self.end = end
+
+        def whole(self):
+            return True
+
+        def end_s(self):
+            return self.end
+    # two hours: 1% is 72 s, past the 5 s floor
+    assert copies.fill_short(Ix(7200 - 71), 7200) is None
+    assert copies.fill_short(Ix(7200 - 73), 7200)
+    assert copies.fill_short(Ix(300 - 5), 300) is None
+    assert copies.fill_short(Ix(300 - 6), 300)
+    assert copies.fill_short(Ix(10), None) is None             # no runtime: only the mfra counts
+    assert copies.fill_short(Ix(10), 0) is None
+
+
+def test_what_is_not_a_fragmented_mp4_is_stored_as_before(monkeypatch):
+    # no moov came by (bytes that aren't an mp4), or the index gave up (bad): no box to look for
+    entries, left, got = _fill(monkeypatch, os.urandom(300000), runTicks=7200 * 10 ** 7)
+    assert len(entries) == 1 and len(left) == 2
+    entries, left, got = _fill(monkeypatch, _frag_body()[1355:], runTicks=7200 * 10 ** 7)   # (a moof first: bad)
+    assert len(entries) == 1 and len(left) == 2
+
+
+def test_a_copy_cached_before_the_check_stays(monkeypatch):
+    # only a fill is refused: a short file already on disk still loads, indexes and reads
+    async def scenario():
+        body = _frag_body()[:fmp4.scan_file(FRAG).end]
+        cdir = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+        key = copies.copy_src(src(), ITEM)[1]
+        with open(os.path.join(cdir, key + ".mp4"), "wb") as f:
+            f.write(body)
+        with open(os.path.join(cdir, key + ".json"), "w") as f:
+            json.dump({"item": ITEM, "name": "Dune", "size": len(body), "ver": "oldver"}, f)
+        jrunner, jbase = await serve(FakeJellyfin(b"").app())
+        monkeypatch.setattr(identity, "JELLYFIN_URL", jbase)
+
+        async def whoami(token):
+            return "alice"
+
+        async def can_see(token, item):
+            return True
+
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=whoami, copy_cache_dir=cdir,
+                         copy_cache_bytes=10 ** 9, copy_access=can_see)
+        runner, base = await serve(app)
+        assert key in app["copy_cache"].entries
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            assert a["source"] == "cache"
+            r = await s.get(base + "/copies/index?t=" + a["file"])
+            j = await r.json()
+            assert r.status == 200 and j["n"] == 8 and j["done"] is True
+            assert await _read(s, base, a["file"]) == body
+        assert key in app["copy_cache"].entries and sorted(os.listdir(cdir)) == sorted([key + ".mp4", key + ".json"])
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())

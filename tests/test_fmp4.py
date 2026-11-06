@@ -81,3 +81,21 @@ def test_a_box_it_cannot_read_stops_the_index_never_the_feed():
     ix.feed(b"\0" * 1000)                                    # more bytes: taken, nothing read
     assert ix.pos == len(box(b"ftyp", b"isom") + moov) + 1000 and ix.complete() == []
     assert ix.view(False)["bad"] == ix.bad
+
+
+def test_it_notes_a_whole_mfra_and_where_the_fragments_end():
+    body = _body()
+    ix = fmp4.FragIndex()
+    assert not ix.whole() and ix.end_s() == 0
+    ix.feed(body)
+    assert ix.whole() and ix.end_s() == 8.0
+    assert fmp4.scan_file(FIXTURE).whole()                  # (scanning finds it too)
+    cut = fmp4.FragIndex()
+    cut.feed(body[:ix.end])
+    assert not cut.whole() and cut.end_s() == 8.0
+    partly = fmp4.FragIndex()                               # the mfra begun, not all of it here
+    partly.feed(body[:ix.end + 9])
+    assert not partly.whole()
+    in_mdat = fmp4.FragIndex()
+    in_mdat.feed(body[:ix.complete()[4][0] + 200])
+    assert not in_mdat.whole() and in_mdat.end_s() == 4.0   # only fragments with all their bytes count

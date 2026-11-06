@@ -503,3 +503,58 @@ def test_copyshare_is_stored_and_logged(caplog):
                        for rec in caplog.records)
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+# one load of the room's player: what it played, why not a copy, how it went (room-player.js)
+PLAY = {"type": "play", "ts": "2026-11-06T21:04:00Z", "user": "bob", "deviceId": "dev1",
+        "item": "Show A S02E02 Pilot", "itemId": "85bf5a793047af6ad04258be4ff9ffb2", "pos": 12.5,
+        "srcKind": "transcode", "reason": "downloading", "ahead": 18, "pct": 42, "trigger": "item",
+        "durationMs": 1840, "action": "ok", "call": True}
+
+
+def test_sanitize_accepts_play_record():
+    rec, err = sanitize_telemetry(dict(PLAY))
+    assert err is None
+    assert rec == PLAY
+
+
+def test_play_row_is_capped_and_cleaned():
+    rec, err = sanitize_telemetry(dict(PLAY, reason="x" * 50, itemId="a" * 50, trigger="t" * 50, action="b" * 50,
+                                       srcKind="s" * 50, call="yes", pct="junk", evil="x"))
+    assert err is None and "evil" not in rec and "pct" not in rec
+    assert [len(rec[k]) for k in ("reason", "itemId", "trigger", "action", "srcKind")] == [16, 32, 16, 12, 16]
+    assert rec["call"] is True
+    rec, _ = sanitize_telemetry(dict(PLAY, pct=1e9, durationMs=float("nan")))
+    assert "pct" not in rec and "durationMs" not in rec
+    rec, _ = sanitize_telemetry(dict(PLAY, pct=33.333, reason="a\nb"))
+    assert rec["pct"] == 33.33 and rec["reason"] == "ab"
+
+
+def test_every_play_reason_fits_the_cap():
+    reasons = ("not-ready burned-subs other-audio off streaming-only play-off not-listed queued deleted-here gave-up "
+               "downloading partial stale unreadable as-is slot-busy slot-error no-cache not-converted roll-busy "
+               "error past-converted pieces-failed copy-failed source-changed").split()
+    for r in reasons:
+        rec, _ = sanitize_telemetry(dict(PLAY, reason=r))
+        assert rec["reason"] == r
+
+
+def test_play_row_is_stored_and_logged_and_stays_out_of_the_live_view(caplog):
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=path)
+            runner, base = await serve(app)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(PLAY))
+                    assert r.status == 204
+            with open(path) as f:
+                row = json.loads(f.readline())
+            assert row["type"] == "play" and row["itemId"] == PLAY["itemId"] and row["call"] is True
+            assert app["live"]["clients"] == {}
+            assert any("telemetry play user=bob item=Show A S02E02 Pilot src=transcode "
+                       "reason=downloading trigger=item action=ok after=1840ms" in rec.getMessage()
+                       for rec in caplog.records)
+            await runner.cleanup()
+    asyncio.run(scenario())
