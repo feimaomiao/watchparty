@@ -107,6 +107,10 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   eq('the room\'s next part missing: at once', h.rollGo(mk([1], 1, 0), false), true);
 }
 
+// ---- rollWhyOf: what the room's play row says stopped it ----
+eq('rollWhyOf: each code', ['asis', 'slot', 'slotdown', 'nocache', 'front'].map(h.rollWhyOf), ['as-is', 'slot-busy', 'slot-error', 'no-cache', 'not-converted']);
+eq('rollWhyOf: anything else', [h.rollWhyOf('gone'), h.rollWhyOf(undefined), h.rollWhyOf('toString')], ['error', 'error', 'error']);
+
 // ---- rollPace + rollBudget ----
 eq('rollPace: no call, full speed', h.rollPace(900, false, 1e6), 0);
 eq('rollPace: a call, plenty here: paced', h.rollPace(900, true, 1e6), 1e6);

@@ -4,12 +4,42 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, BASE = R.BASE, abs = R.abs, audioPos = R.audioPos, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt,
+  var $ = R.$, BASE = R.BASE, abs = R.abs, audioPos = R.audioPos, authHeader = R.authHeader, clamp = R.clamp, clipCurve = R.clipCurve, cuesAt = R.cuesAt, duckGain = R.duckGain,
     deviceId = R.deviceId, directSoundOk = R.directSoundOk, err = R.err, fmtTime = R.fmtTime, itemTitle = R.itemTitle, jf = R.jf,
     loadScriptOnce = R.loadScriptOnce, msg = R.msg, parseVtt = R.parseVtt, playerFailed = R.playerFailed,
     pref = R.pref, probeCan = R.probeCan, roomProfile = R.roomProfile, sNow = R.sNow, send = R.send,
     setPref = R.setPref, streamSoundOk = R.streamSoundOk, subtitleKind = R.subtitleKind, syncView = R.syncView, timelineNote = R.timelineNote,
     toRoomOffset = R.toRoomOffset, withKey = R.withKey;
+  var bufferAhead = R.bufferAhead, copyGate = R.copyGate, piecesSound = R.piecesSound, playRow = R.playRow;
+
+  // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
+  // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
+  // load gives up, is stopped or fails first.
+  var PLAY_TIMEOUT_MS = 60000;
+  function callOn() { try { var c = window.__wpCall; return !!(c && c.inCall && c.inCall()); } catch (e) { return false; } }
+  function aheadOf(p) {
+    if (p.roll) return p.roll.info().aheadS;
+    if (!p.v) return null;
+    return p.copy ? Math.max(0, (p.duration || 0) - p.v.currentTime) : bufferAhead(p.v.buffered, p.v.currentTime);
+  }
+  function piecesPct(p) {
+    var lc = window.__wpLocalCopy, st = lc && lc.rollStatus ? lc.rollStatus(p.item) : null;
+    return st && st.size ? Math.min(100, Math.round(st.held / st.size * 100)) : null;
+  }
+  function playDone(action, p) {
+    p = p || R.P;
+    if (!p || p.played) return;
+    p.played = action;
+    clearTimeout(p.playT);
+    var row;
+    try {
+      row = JSON.stringify(playRow(p, action, { ts: new Date().toISOString(), now: Date.now(), user: R.A && R.A.name, deviceId: deviceId(),
+                                                ahead: aheadOf(p), pct: p.roll ? piecesPct(p) : p.pct, call: callOn() }));
+    } catch (e) { return; }
+    try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', row)) return; } catch (e) {}
+    try { fetch(BASE + '/telemetry', { method: 'POST', body: row, keepalive: true }).catch(function () {}); } catch (e2) {}
+  }
+  function failed(text) { playDone('failed'); playerFailed(text); }
 
   // -- the player --
   var waitTimer = null;
@@ -28,26 +58,35 @@
     clearTimeout(R.playTimer);
     if (!R.P) return;
     var p = R.P; R.P = null;
+    playDone('stopped', p);
     clearTimeout(p.syncT);
     if (p.reported) report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
-    if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
+    if (p.boost) { try { p.boost.src.disconnect(); p.boost.gain.disconnect(); p.boost.duck.disconnect(); p.boost.lim.disconnect(); } catch (e) {} p.boost = null; }
     if (p.hls) { try { p.hls.destroy(); } catch (e) {} }
     if (p.roll) { try { p.roll.close(); } catch (e) {} p.roll = null; }
     try { p.v.removeAttribute('src'); p.v.load(); } catch (e) {}
     if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
+    R.tel('bind');
   }
-  // o: {audio, sub, start, h264, burn, noDirect}: tracks the room asked for, where to start, and the fallbacks
+  // o: {audio, sub, start, h264, burn, noDirect, noCopy}: tracks the room asked for, where to start, and the
+  // fallbacks; why: why a reload with noCopy has none; trigger: what asked for this load, for its play
+  // row: item, join, track, fallback, retry (a caller that doesn't say is a reload, never an item start)
   function loadItem(id, o) {
     o = o || {};
+    var again = !!R.P && R.P.item === id;
     stopItem();
+    R.tel('trace', again ? 'room-reload' : 'room-item');
     // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
     if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
-    R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect };
+    R.sentNextRev = -1;
+    R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect, noCopy: !!o.noCopy,
+            why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0 };
     if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
     var me0 = R.P;
+    me0.playT = setTimeout(function () { playDone('timeout', me0); }, PLAY_TIMEOUT_MS);
     Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
       if (R.P !== me0) return;
       var it = r[0];
@@ -86,7 +125,7 @@
     }).catch(function (e) {
       if (R.P !== me0) return;
       if (e.code === 'auth') { setPref('wp_room_auth', null); location.reload(); return; }
-      playerFailed('Can\'t play this here: ' + (e.message || e) + '.');
+      failed('Can\'t play this here: ' + (e.message || e) + '.');
     });
 
     function begin(pi, v) {
@@ -95,27 +134,31 @@
       R.P.ms = ms; R.P.psid = pi.PlaySessionId; R.P.v = v;
       v.playsInline = true; v.preload = 'auto';
       $('wp-video').appendChild(v);
+      R.tel('bind');
       wireVideo(v);
       applyVolume();
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
       // sound track than the copy's: those stream)
-      var lc = window.__wpLocalCopy, copyOk = lc && lc.copyUrlFor && !o.noCopy && o.burn == null &&
-        (o.audio == null || o.audio === ms.DefaultAudioStreamIndex);
-      return (copyOk ? lc.copyUrlFor(id) : Promise.resolve(null)).then(function (url) {
+      var lc = window.__wpLocalCopy, gate = copyGate(o, !!(lc && lc.copyFor));
+      return (gate ? Promise.resolve({ url: null, why: gate, pct: null }) : lc.copyFor(id, ms, o.audio)).then(function (c) {
         if (R.P !== me0) return;
-        if (url) {
+        R.P.why = c.why; R.P.pct = c.pct;
+        if (c.url) {
           R.P.kind = 'file'; R.P.method = 'DirectPlay'; R.P.copy = true;
-          v.src = url;
+          v.src = c.url;
           var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy';
           $('wp-title').appendChild(tag);
           fillTracks(); R.P.loading = false; setMediaSession();
           return;
         }
         // a movie with no whole copy here: in pieces (local-copy-roll.js) if it can be, else streamed
-        if (copyOk && R.P.info && R.P.info.Type === 'Movie' && lc.roll) {
+        if (!gate && R.P.info && R.P.info.Type === 'Movie' && lc.roll) {
+          if (!piecesSound(o.audio, ms)) { R.P.why = 'other-audio'; stream(); return; }
           return lc.roll(id, { pos: o.start || 0 }).then(function (sess) {
             if (R.P !== me0) { if (sess) sess.close(); return; }
-            if (sess) inPieces(sess); else stream();
+            if (sess) { R.P.why = ''; inPieces(sess); return; }
+            R.P.why = (lc.rollWhy && lc.rollWhy()) || c.why;
+            stream();
           });
         }
         stream();
@@ -136,7 +179,7 @@
         var want = R.curPos();
         if (!(want > sess.front() - sess.frontLead)) return false;
         sess.toStream(); R.P.roll = null;
-        loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: want, h264: R.P.h264, noCopy: true });
+        loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: want, h264: R.P.h264, noCopy: true, why: 'past-converted', trigger: 'fallback' });
         return true;
       }
       v.addEventListener('timeupdate', function () { if (R.P && R.P.roll === sess && !front()) sess.at(v.currentTime); });
@@ -154,7 +197,8 @@
           if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
           if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
           // the copy won't play (its video refused, the server's file gone): the same place, streamed
-          loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true });
+          playDone('failed');
+          loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
         });
         hls.loadSource(sess.url);
         hls.attachMedia(v);
@@ -194,10 +238,14 @@
           hls.on(window.Hls.Events.ERROR, function (_, d) {
             if (!d.fatal || R.P !== me0) return;
             // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
-            if (d.details === 'bufferAppendError' && !R.P.h264) { loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: true }); return; }
+            if (d.details === 'bufferAppendError' && !R.P.h264) {
+              playDone('failed');
+              loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: true, noCopy: R.P.noCopy, why: R.P.why, trigger: 'fallback' });
+              return;
+            }
             if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
             if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
-            playerFailed('Playback failed (' + d.details + ').');
+            failed('Playback failed (' + d.details + ').');
           });
           hls.loadSource(abs(ms.TranscodingUrl));
           hls.attachMedia(v);
@@ -220,36 +268,46 @@
     v.addEventListener('seeked', function () { R.seeking = false; R.checkReady(); });
     v.addEventListener('playing', function () { if (R.P && R.P.v === v) R.infoPlayed(); });
     v.addEventListener('canplay', R.checkReady);
+    v.addEventListener('canplay', function () { if (R.P && R.P.v === v) playDone('ok'); });
     v.addEventListener('progress', R.checkReady);
     // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
     v.addEventListener('waiting', function () {
       clearTimeout(waitTimer);
-      waitTimer = setTimeout(function () {
-        if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
-        if (R.nearEnd()) { R.sendEnded(); return; }       // stuck at the very end: that's the end, not buffering
-        R.waitOn = true;
-        send({ type: 'tl-wait', rev: R.TL.rev, on: true });
-      }, 1000);
+      waitTimer = setTimeout(function () { R.sayStalled(v); }, 1000);
     });
     v.addEventListener('ended', function () { if (R.P && R.P.v === v) R.sendEnded(); });
     v.addEventListener('error', function () {
       if (!R.P || R.P.v !== v || R.P.hls) return;
-      // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
-      if (R.P.method === 'DirectPlay' && !R.P.copy && !R.P.noDirect) {
-        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noDirect: true });
+      var code = v.error && v.error.code;
+      // a whole copy that won't play: the same place, streamed (a decode error: the file itself is
+      // bad, so it's not offered again; anything else may pass, and the next load tries it)
+      if (R.P.copy) {
+        var lc = window.__wpLocalCopy;
+        if (code === 3 && lc && lc.copyBad) lc.copyBad(R.P.item);
+        playDone('failed');
+        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true, why: 'copy-failed', trigger: 'fallback' });
         return;
       }
-      playerFailed('Playback failed (error ' + (v.error && v.error.code) + ').');
+      // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
+      if (R.P.method === 'DirectPlay' && !R.P.noDirect) {
+        playDone('failed');
+        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noDirect: true, noCopy: R.P.noCopy, why: R.P.why, trigger: 'fallback' });
+        return;
+      }
+      failed('Playback failed (error ' + code + ').');
     });
     v.addEventListener('click', R.togglePlay);
     v.addEventListener('dblclick', toggleFullscreen);
   }
-  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once.
+  // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once. A player the
+  // room moved on from (p.done) stops at the full runtime: Jellyfin counts that as watched whatever its
+  // MaxResumePct (90), and leaving in the credits, short of that, would keep it in Continue Watching.
   function report(kind, p) {
     p = p || R.P;
     if (!p || !p.ms) return;
-    var v = p.v, body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
-                          PositionTicks: Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
+    var v = p.v, done = kind === 'Stopped' && p.done && p.info && p.info.RunTimeTicks;
+    var body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
+                          PositionTicks: done || Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
                           AudioStreamIndex: p.audioPick != null ? p.audioPick : p.ms.DefaultAudioStreamIndex,
                           SubtitleStreamIndex: p.subNow != null ? p.subNow : -1 };
     jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), { method: 'POST', body: body, keepalive: kind === 'Stopped' }).catch(function () {});
@@ -294,14 +352,14 @@
     var kind = s ? subtitleKind(s.Codec) : null, p = R.P, off = subOffset();
     scheduleSync(p, s ? index : null, kind);
     if (!s) {
-      if (R.P.burn != null) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264 });
+      if (R.P.burn != null) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
       return;
     }
     if (kind === 'burn') {
-      if (R.P.burn !== index) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, burn: index });
+      if (R.P.burn !== index) loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, burn: index, trigger: 'track' });
       return;
     }
-    if (R.P.burn != null) { loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264 }); return; }
+    if (R.P.burn != null) { loadItem(R.P.item, { audio: R.P.audioPick, sub: index, start: R.curPos(), h264: R.P.h264, trigger: 'track' }); return; }
     // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
     var sf = R.subfiles[p.item], synced = sf && sf.sub === index && sf.fmt === syncFmt(kind);
     if (!synced && !s.DeliveryUrl) return;
@@ -406,7 +464,7 @@
   // latency) and only once the context runs (it needs a click after a reload: 100% until then).
   // An element routed into it stays routed (createMediaElementSource is once per element, and a
   // routed element sounds only through the graph), so after that its gain does all of it.
-  var VOL_MAX = 1.5, volCtx = null, volWaiting = false;
+  var VOL_MAX = 1.5, volCtx = null, volWaiting = false, volNow = null;        // volNow: volume(), for duck ticks
   function volume() { var v = +pref('wp_room_vol', 1); return isFinite(v) ? clamp(v, 0, VOL_MAX) : 1; }
   function volContext() {
     if (volCtx || !window.AudioContext) return volCtx;
@@ -423,22 +481,46 @@
     }, { once: true, capture: true });
   }
   function applyVolume() {
-    var p = R.P, v = volume();
+    var p = R.P, v = volNow = volume();
     renderVolume(v);
     if (!p || !p.v) return;
     var ctx = p.boost || v > 1 ? volContext() : null;
     if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); volOnClick(); }
     if (!p.boost && ctx && ctx.state === 'running') {
       try {
-        var src = ctx.createMediaElementSource(p.v), gain = ctx.createGain(), lim = ctx.createWaveShaper();
+        var src = ctx.createMediaElementSource(p.v), gain = ctx.createGain(), duck = ctx.createGain(), lim = ctx.createWaveShaper();
+        var g0 = duckNow();
+        duck.gain.value = g0;
         lim.curve = clipCurve(VOL_MAX);
-        src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
-        p.boost = { src: src, gain: gain, lim: lim };
+        src.connect(gain); gain.connect(duck); duck.connect(lim); lim.connect(ctx.destination);
+        p.boost = { src: src, gain: gain, duck: duck, lim: lim, g: g0 };
       } catch (e) {}
     }
     if (p.boost) { p.v.volume = 1; p.boost.gain.gain.value = v / VOL_MAX; }       // (the curve scales it back up)
-    else p.v.volume = Math.min(1, v);
+    else p.v.volume = Math.min(1, v) * duckNow();
   }
+  // The call lowers the movie while someone talks: __wpHost.duck() pushes a depth every poll while it's
+  // above 0. It lives on R, not the player, so a new <video> picks it up, and the slider and wp_room_vol
+  // never see it. On .volume until the element is routed; after that .volume stays 1 (above), so the
+  // graph has its own node for it, ramped: applyVolume() assigns `gain` outright, and on a poll it
+  // would fight a ramp (and read localStorage: hence volNow). A push holds for DUCK_LEASE_MS: tick()
+  // lets go if they stop, so the movie can never stay lowered.
+  var DUCK_LEASE_MS = 1500, DUCK_RAMP_S = 0.015;
+  R.duckDepth = 0; R.duckAt = 0;
+  function duckNow() { return duckGain(R.duckDepth, R.duckSetting(R.roomMeta).db); }
+  function duckTo(depth) {
+    R.duckDepth = clamp(+depth || 0, 0, 1);
+    R.duckAt = Date.now();
+    var p = R.P, g = duckNow();
+    if (!p || !p.v) return;
+    if (p.boost) {
+      if (g !== p.boost.g) { p.boost.g = g; p.boost.duck.gain.setTargetAtTime(g, p.boost.duck.context.currentTime, DUCK_RAMP_S); }
+      return;
+    }
+    var vol = Math.min(1, volNow === null ? volume() : volNow) * g;
+    if (p.v.volume !== vol) p.v.volume = vol;
+  }
+  function duckLease() { if (R.duckDepth > 0 && Date.now() - R.duckAt > DUCK_LEASE_MS) duckTo(0); }
   function renderVolume(v) {
     var pct = Math.round(v * 100), el = $('wp-vol'), lab = $('wp-volv');
     if (document.activeElement !== el) el.value = String(pct);
@@ -478,7 +560,7 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.loadItem = loadItem; R.renderBar = renderBar;
+  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
     R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

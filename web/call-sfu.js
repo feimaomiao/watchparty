@@ -129,13 +129,15 @@
                             adapt: initialAdapt(), videoSid: null };
       }
       p.part = rp;
-      var want = [], vsid = null;
+      var want = [], vsid = null, rx = null;
       rp.trackPublications.forEach(function (pub) {
         if (pub.track && pub.isSubscribed && pub.track.mediaStreamTrack) {
           want.push(pub.track.mediaStreamTrack);
           if (pub.kind === 'video') vsid = pub.trackSid;
+          else rx = pub.track.receiver;                    // (call.js peerDb: the voice's level)
         }
       });
+      p.rx = rx;
       if (vsid !== p.videoSid) { p.videoSid = vsid; p.applied.v = -1; }      // a new camera track: re-apply
       p.remote.getTracks().forEach(function (t) { if (want.indexOf(t) === -1) p.remote.removeTrack(t); });
       want.forEach(function (t) { if (p.remote.getTracks().indexOf(t) === -1) p.remote.addTrack(t); });

@@ -17,6 +17,8 @@
   var DRIFT_OK_S = 0.05;           // closer than this: playbackRate 1
   var DRIFT_RATE_MAX = 0.08;       // the most playbackRate is nudged (live audio's 1.25x has room for it)
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 };   // further off than this: seek instead (an HLS seek costs a segment)
+  var PIECES_SAFE_S = 120;         // call.js's: this much of a movie in pieces on disk and the link is the call's
+  var DUCK_DB = 12, DUCK_DB_MIN = 3, DUCK_DB_MAX = 30;   // how far the movie drops while your partner talks (party.py's)
 
   // ---- pure helpers (node-tested in test-room-logic.js) ----
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -55,6 +57,12 @@
       }
     } catch (e) {}
     return 0;
+  }
+  // Seconds of a movie in pieces on disk past pos, unbroken (i: the roll's info(), end: the item's end):
+  // PIECES_SAFE_S once all that's left is here, or its last two minutes would read as running out.
+  function piecesHere(i, pos, end) {
+    var here = (i && i.aheadS) || 0;
+    return i && i.done && end > 0 && pos + here >= end - 1 ? PIECES_SAFE_S : here;
   }
   // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
   // can't have READY_AHEAD_S buffered ahead of it
@@ -113,6 +121,11 @@
   // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
   // sound scaled by 1/max): exactly linear below 0.6 of full scale, peaks rounded off above it (the
   // shape call.js's boosted voices use; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
+  // How far down the call's depth 0..1 takes the movie, linear in dB: a gain, never above 1.
+  function duckGain(depth, amountDb) {
+    var d = +depth, a = +amountDb;
+    return d > 0 && a > 0 ? Math.min(1, Math.pow(10, -Math.min(d, 1) * a / 20)) : 1;
+  }
   function clipCurve(max, n) {
     n = n || 4097;
     var c = new Float32Array(n);
@@ -220,6 +233,92 @@
     var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
+  // The room's settings as a page reads them: party.py stores only what differs from these defaults.
+  function dropPauseOn(meta) { return !meta || meta.dropPause !== false; }
+  function duckSetting(meta) {
+    var d = meta && meta.duck, db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
+    return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
+  }
+  // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
+  // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
+  function settingsEdit(opened, v) {
+    var out = {}, was = duckSetting(opened);
+    if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
+    if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
+    return out;
+  }
+  // The room is held for a viewer whose connection went (timeline.py): play releases it (Keep watching).
+  function dropHeld(tl) { return !!tl && tl.phase === 'waiting' && tl.why === 'dropped'; }
+  // Whether the server would take a pause now (timeline.py command): a pure call's pause while the room
+  // buffers must land too, or the room resumes behind it.
+  function hostPauses(tl) { return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting'); }
+  // -- skip and up next (spec 2026-11-06) --
+  var SEG_LABEL = { Intro: 'Skip Intro', Recap: 'Skip Recap', Outro: 'Skip Credits', Preview: 'Skip Preview' };
+  var SEG_MIN_S = 2;               // a shorter segment isn't worth a button
+  var SEG_JOIN_S = 2;              // a Preview this close after an Outro is one span with it
+  var SKIP_LEFT_S = 2;             // this close to the item's end there's nothing left to skip
+  var TAIL_S = 2;                  // a span ending this close to the item's end reaches it
+  var UPNEXT_S = 15;               // the countdown (timeline.py's next_at is where it ends)
+  var AUTO_LEFT_S = 1;             // a deadline this close to the end: tl-ended moves the room, no auto
+  // Jellyfin's MediaSegments Items -> [{type, label, start, end}] in seconds, sorted. end: the item's
+  // (0 = unknown: nothing to clamp to).
+  function parseSegments(items, end) {
+    var out = [], merged = [];
+    (items || []).forEach(function (x) {
+      if (!x || typeof SEG_LABEL[x.Type] !== 'string') return;
+      var s = x.StartTicks / 1e7, e = end > 0 ? Math.min(x.EndTicks / 1e7, end) : x.EndTicks / 1e7;
+      if (e - s >= SEG_MIN_S) out.push({ type: x.Type, label: SEG_LABEL[x.Type], start: s, end: e });    // (NaN fails this too)
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
+    out.forEach(function (x) {
+      var last = merged[merged.length - 1];
+      if (last && last.type === 'Outro' && x.type === 'Preview' && x.start <= last.end + SEG_JOIN_S) last.end = Math.max(last.end, x.end);
+      else merged.push(x);
+    });
+    return merged;
+  }
+  // Whether nothing worth staying for comes after this span: Intro and Recap never are that.
+  function reachesEnd(seg, end) { return seg.type !== 'Intro' && seg.type !== 'Recap' && seg.end >= end - TAIL_S; }
+  // The Skip button at room position pos, half-open spans: {label, act: 'seek' | 'next', to}, or null.
+  // queued: a press on the tail moves the room on; else it goes to the end and the last second plays out.
+  function skipAction(segs, pos, end, queued) {
+    if (!(end > 0) || end - pos < SKIP_LEFT_S) return null;
+    for (var i = 0; i < segs.length; i++) {
+      var x = segs[i];
+      if (pos < x.start || pos >= x.end) continue;
+      var tail = reachesEnd(x, end);
+      return { label: x.label, act: tail && queued ? 'next' : 'seek', to: tail ? end : x.end };
+    }
+    return null;
+  }
+  // Where the countdown starts: the span reaching the end, else UPNEXT_S before it (null: end unknown).
+  function upNextStart(segs, end) {
+    if (!(end > 0)) return null;
+    for (var i = 0; i < segs.length; i++) if (reachesEnd(segs[i], end)) return segs[i].start;
+    return Math.max(0, end - UPNEXT_S);
+  }
+  function upNextDeadline(start, end) { return Math.min(start + UPNEXT_S, end); }
+  // The position to arm (tl-next arm), or null for not now: only inside the countdown. A seek past
+  // its deadline arms nothing, or the room would jump at once; the item plays out and tl-ended moves it.
+  function upNextArm(tl, now, segs, end) {
+    if (!tl || tl.phase !== 'playing' || tl.nextAt != null || tl.stay || !tl.queue || !tl.queue.length) return null;
+    var start = upNextStart(segs, end);
+    if (start === null) return null;
+    var dl = upNextDeadline(start, end), pos = targetPos(tl, now);
+    return pos >= start && pos < dl ? dl : null;
+  }
+  // The up-next panel at server time now: {text, title, go, cancel, auto}, or null for none. The count is
+  // the server's number against the room's position, so a pause or a stall freezes it. next: the queued
+  // item's details, if they're in. auto: say tl-next auto now (never past a viewer who dropped: refused).
+  function upNextView(tl, now, end, next) {
+    if (!tl || !tl.item || !tl.queue || !tl.queue.length) return null;
+    var title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : (next.Name || '');
+    if (tl.phase === 'paused' && tl.why === 'ended') return { text: 'Up next', title: title, go: 'Play next', cancel: false, auto: false };
+    if (tl.nextAt === null || tl.nextAt === undefined) return null;
+    var left = tl.nextAt - targetPos(tl, now), n = Math.max(0, Math.ceil(left));
+    return { text: n ? 'Up next in ' + n : 'Up next', title: title, go: 'Play now', cancel: true,
+             auto: left <= 0 && (tl.phase === 'playing' || tl.phase === 'waiting') && !dropHeld(tl) && end - tl.nextAt >= AUTO_LEFT_S };
+  }
   // The status line for a timeline frame. me = this viewer's user name.
   function statusLine(tl, me) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
@@ -227,13 +326,17 @@
     switch (tl.phase) {
       case 'loading': return 'Loading…';
       case 'starting': return 'Starting when everyone is ready…';
-      case 'waiting': return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
+      case 'waiting':
+        if (tl.why === 'dropped') return 'Waiting for ' + (tl.byNick || tl.by || 'someone') + ' to come back…';
+        return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
       case 'paused':
         if (tl.why === 'ended') return 'Finished.';
         if (tl.why === 'pause') return who + ' paused at ' + fmtTime(tl.pos);
         if (tl.why === 'seek') return who + ' moved to ' + fmtTime(tl.pos);
         return 'Paused at ' + fmtTime(tl.pos);
-      case 'playing': return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
+      case 'playing':
+        if (tl.stay) return 'Stopping after this one (' + tl.stay + ' cancelled).';
+        return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
     }
     return '';
   }
@@ -253,6 +356,7 @@
       case 'pause': text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos); break;
       case 'seek': text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos); break;
       case 'buffering': text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)'; break;
+      case 'dropped': text = '📡 ' + who + ' dropped'; break;
       case 'ended': text = '■ Finished'; break;
     }
     return { key: key, text: text, needsTitle: needsTitle };
@@ -336,6 +440,32 @@
     }
     return out;
   }
+  // What goes to local-copy.js as the room's list: its movies, then what plays next (the room's queue:
+  // the rest of a season, so only the first n: true episodes ahead, where a show's own list starts at
+  // the one on now), then the shows' episodes. Each item once.
+  function copyFeed(movies, queue, plan, n) {
+    var out = [], seen = {};
+    movies.concat(queue.slice(0, n), plan).forEach(function (x) {
+      if (x && x.Id && !seen[x.Id]) { seen[x.Id] = 1; out.push(x); }
+    });
+    return out;
+  }
+  // -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
+  // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
+  function copyGate(o, lc) { return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : ''; }
+  // whether a movie's pieces can play this sound: a rolling copy keeps no record of its track (a whole
+  // copy does: local-copy.js compares with that), so only Jellyfin's default, or none asked for
+  function piecesSound(want, ms) { return want == null || want < 0 || want === ms.DefaultAudioStreamIndex; }
+  function srcKindOf(p) {
+    if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
+    return { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' }[p.method] || '';
+  }
+  // p: the player; action: ok | timeout | stopped | failed; o: {ts, now (ms), user, deviceId, ahead, pct, call}
+  function playRow(p, action, o) {
+    return { type: 'play', ts: o.ts, user: o.user, deviceId: o.deviceId, item: p.info ? itemTitle(p.info) : '', itemId: p.item, pos: Math.round(p.startAt * 100) / 100,
+             srcKind: srcKindOf(p), reason: p.why || undefined, ahead: o.ahead == null ? undefined : Math.round(o.ahead), pct: o.pct == null ? undefined : o.pct,
+             trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call };
+  }
   function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
   // a copy's state (local-copy.js status) as a badge
   function copyBadge(st) {
@@ -402,12 +532,17 @@
     return out;
   }
   var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
+                  piecesHere: piecesHere, PIECES_SAFE_S: PIECES_SAFE_S,
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
+                  copyFeed: copyFeed, copyGate: copyGate, piecesSound: piecesSound, srcKindOf: srcKindOf, playRow: playRow,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
-                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
+                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
+                  dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
+  helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
+  helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -436,12 +571,14 @@
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
   R.waitOn = false;
+  R.sentNextRev = -1;            // tl-next arm, once per rev
+  R.rewaitAt = 0;                // when to look again at a player stalled across a reconnect (room-sync.js)
   R.playTimer = null;
   R.seeking = false;
   R.bitrate = null;              // measured once per page (or the quality picker's choice)
   R.noteWaiting = null;          // a load's chat line waiting for its title
   var showInfo = {};               // series id -> item
-  R.roomMeta = {};                // the room's {name, by, created, access, allowed} (named: kept until deleted)
+  R.roomMeta = {};                // the room's {name, by, created, access, allowed, dropPause, duck} (named: kept until deleted)
   R.joined = false;               // the room has answered (joined) at least once
   R.present = [];                 // who's in the room (present frames), and this viewer's name among them
   R.myName = '';
@@ -476,7 +613,7 @@
     msg(text + ' The others carry on without you.', { label: 'Retry', fn: function () {
       R.failed = false; msg('');
       send({ type: 'tl-player', on: true });
-      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()) });
+      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()), trigger: 'retry' });
     } });
   }
   function status(text) { $('wp-status').textContent = text || ''; }
@@ -552,7 +689,11 @@
   }
 
   // -- the watchparty socket --
-  function send(o) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) {} }
+  // true when the socket took the frame (a latch on what was said must not outlive a frame that wasn't)
+  function send(o) {
+    try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch (e) {}
+    return false;
+  }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
@@ -618,7 +759,7 @@
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
-        R.sentReadyRev = -1;
+        R.rejoined();
         R.onShows(m.shows);                // before the timeline: an ended one moves a show on
         R.joined = true;                   // (the info view waits for the timeline: no lobby flashes up first)
         R.onTimeline(m.timeline, true);
@@ -630,9 +771,10 @@
       else if (m.type === 'copy-states') { R.HOLDERS = m.users || []; R.renderShows(); }
       else if (m.type === 'present') { R.present = m.users || []; R.renderInfo(); }
       else if (m.type === 'room-meta') {
+        var oldName = R.roomMeta.name || '';
         R.roomMeta = m.meta || {}; R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
-        R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
+        if ((R.roomMeta.name || '') !== oldName) R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
@@ -664,9 +806,20 @@
       setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
     };
   }
+  // The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
+  // onclose reconnects, at the shortest wait.
+  function reconnectNow() {
+    if (!R.A || (ws && ws.readyState === 1)) return;
+    backoff = 500;
+    if (ws) { try { ws.close(); } catch (e) {} } else connect();
+  }
 
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
+    $('wp-keepwatching').addEventListener('click', R.togglePlay);
+    $('wp-skip').addEventListener('click', R.pressSkip);
+    $('wp-upnext-go').addEventListener('click', R.playNext);
+    $('wp-upnext-cancel').addEventListener('click', R.cancelNext);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
     $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
@@ -701,7 +854,9 @@
     $('wp-audio').addEventListener('change', function () {
       if (!R.P) return;
       setPref('wp_room_audio_' + R.P.show, this.value);
-      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264 });
+      var lc = window.__wpLocalCopy;
+      if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value);     // (the show's next copies carry it)
+      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
     });
     $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
     $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
@@ -726,7 +881,7 @@
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
       R.bitrate = null;
-      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn });
+      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn, trigger: 'track' });
     });
     $('wp-copy').addEventListener('click', function () {
       var link = location.origin + BASE + '/room/' + R.roomId, b = this;
@@ -833,6 +988,7 @@
       else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
+      else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? 5 : -5)) / 100);
@@ -844,6 +1000,17 @@
       if (R.P && R.P.reported) R.report('Stopped');
     });
   }
+
+  // What only this page knows, for stall-telemetry.js: a 'wp-tel' event on window (its onTel says what
+  // each op means). Kept until that script is in: it loads beside the socket, and an item can start
+  // loading first; t is when it happened.
+  var telKept = [];
+  function telFire(d) { try { window.dispatchEvent(new CustomEvent('wp-tel', { detail: d })); } catch (e) {} }
+  function tel(op, trigger) {
+    var d = { op: op, trigger: trigger, t: performance.now() };
+    if (telKept) telKept.push(d); else telFire(d);
+  }
+  function telReady() { var kept = telKept; telKept = null; (kept || []).forEach(telFire); }
 
   var loaded = {};
   function loadScriptOnce(file) {
@@ -872,7 +1039,7 @@
                                           ass: !!R.P.octo, pgs: !!R.P.pgs, cues: R.P.cues ? R.P.cues.length : null,
                                           t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd(),
                                           roll: R.P.roll ? R.P.roll.info() : null } : null; },
-      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, waitOn: R.waitOn, failed: R.failed }; },
+      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, next: R.sentNextRev, waitOn: R.waitOn, failed: R.failed }; },
       fail: function (why) { playerFailed(why || 'Test failure.'); } } };
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
     // part is), set before either loads.
@@ -890,10 +1057,17 @@
       group: function () { return 'room:' + R.roomId; },
       user: function () { return R.A && R.A.name; },
       token: function () { return R.A && R.A.token; },
-      pause: function () { if (R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting')) send({ type: 'tl-cmd', op: 'pause' }); },
+      pause: function () { if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' }); },
       apiClient: function () { return apiClient; },
       nowItem: function () {
-        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, SeriesName: R.P.info.SeriesName, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+      },
+      // stall-telemetry.js: a movie in pieces ({kind, hereS: seconds on disk past the playhead, end:
+      // the item's}); null for anything its src tells (a whole copy, a stream)
+      source: function (v) {
+        if (!v || !R.P || R.P.v !== v || !R.P.roll) return null;
+        var end = R.itemEnd();
+        return { kind: 'pieces', hereS: piecesHere(R.P.roll.info(), v.currentTime, end), end: end };
       },
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
@@ -908,6 +1082,11 @@
       // stays; and where stickers land while there's no <video> (the stage)
       infoUp: function () { return R.infoShown(); },
       picture: function () { return R.infoShown() ? $('wp-stage') : null; },
+      // the call lowers the movie while someone talks (call.js, reading these at call time; neither
+      // is on Jellyfin's page, so nothing is measured there): is that on in this room, and this far
+      // down now, 0..1 (how much that is stays here)
+      duckOn: function () { return R.duckSetting(R.roomMeta).on; },
+      duck: function (depth) { R.duckTo(depth); },
       socket: openChannel                 // the overlay's socket: a channel on the room's own
     };
     var stream = {
@@ -918,7 +1097,9 @@
         return du > 0 ? by * 8 / du : null;
       }
     };
+    loadScriptOnce('stall-telemetry.js').then(telReady, telReady);   // (nothing is kept if it can't load)
     connect();
+    window.addEventListener('online', reconnectNow);
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(function () {
@@ -949,9 +1130,10 @@
   }
 
   // what the parts use of the core
+  R.copyFeed = copyFeed; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
-    R.audioPos = audioPos; R.clipCurve = clipCurve; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
+    R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
     R.syncView = syncView; R.toRoomOffset = toRoomOffset;
     R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
@@ -960,6 +1142,9 @@
     R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
+    R.tel = tel;
+    R.parseSegments = parseSegments; R.skipAction = skipAction; R.upNextArm = upNextArm; R.upNextView = upNextView;
+    R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
   // the page starts once every part is in
   var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};

@@ -15,7 +15,10 @@
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
-//      pause, all inside the room (chat-overlay.js in room mode)
+//      pause, all inside the room (chat-overlay.js in room mode), and the movie ducking under a voice
+//   6f. (before 7; UNRUN: written with the feature, it has never been run) Skip and up next, in a second
+//      room, with Jellyfin's MediaSegments stubbed: Skip Intro, the countdown on both, Cancel, Play next;
+//      then auto at 95/120 marks the episode Played for both
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
 //      paused (9b. one deleted by hand comes back with Download now, Streaming only too: warned, then off), ▶ plays them from each one's copy
 //      in step, and the show follows the room along
@@ -285,9 +288,94 @@ async function signIn(page, token, url) {
     const purePause = await until(async () => { const g = await gap(A, B); const x = await state(B); return g.paused[0] && g.paused[1] && /wp-alice paused/.test(x.status) ? x.status : null; }, 8000);
     ck('6e pure call paused the movie for both, through the room', !!purePause, purePause || await state(B));
     await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(false));
+    // the movie ducks under the partner's voice (A's fake mic beeps inside the hold, so the depth stays
+    // up): only the <video>'s own volume moves, a new <video> picks it up, and leaving gives it back
+    const duckB = () => B.evaluate(() => { const v = document.querySelector('#wp-video video');
+      return { item: window.__wpRoom._debug.tl().item, vol: v ? v.volume : null, slider: document.getElementById('wp-vol').value, pref: localStorage.getItem('wp_room_vol') }; });
+    const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < 0.4 ? x : null; }, 8000, 200);
+    ck('6e A\'s voice lowers B\'s movie: .volume dips', !!dip, dip || await duckB());
+    ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '100' && dip.pref === null, dip);
+    await A.fill('#wp-search', 'WP Test A');           // (direct play: no roll to hold step 9's download slot)
+    await A.waitForSelector('#wp-results button', { timeout: 8000 });
+    await A.click('#wp-results button');
+    const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < 0.4 ? x : null; }, 30000, 200);
+    ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || await duckB());
     await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
+    const undip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol > 0.99 ? x : null; }, 5000, 200);
+    ck('6e after leaving the call .volume is back', !!undip, undip || await duckB());
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
+
+    // 6f. UNRUN (see the header). Skip and up next on the 120 s WP Show episodes, in a second room on pages
+    // of their own: a page keeps an item's segments for its life, and A and B already asked Jellyfin (none).
+    // The throwaway's MinResumeDurationSeconds goes to 0 for it: Jellyfin marks anything under it (300 s)
+    // Played at any stop past 5%, so with the default these episodes come out Played with or without
+    // report()'s fix. Played is cleared afterwards, or repeat runs fail steps 9 and 10.
+    if (!(await state(A)).paused) { await A.click('#wp-pp'); await until(async () => (await state(A)).paused, 8000); }
+    const SEGS = JSON.stringify({ Items: [['Intro', 5, 40], ['Outro', 80, 100], ['Preview', 101, 120]]
+      .map(([Type, a, b]) => ({ Type, StartTicks: a * 1e7, EndTicks: b * 1e7 })), TotalRecordCount: 3, StartIndex: 0 });
+    const sysConfig = await jf('/System/Configuration', ta);
+    const A2 = await ctxA.newPage(), B2 = await ctxB.newPage(), stops = [];
+    for (const p of [A2, B2]) {
+      await p.route('**/MediaSegments/*', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: SEGS }));
+      p.on('request', (q) => { if (/\/Sessions\/Playing\/Stopped/.test(q.url())) { try { stops.push(JSON.parse(q.postData())); } catch (e) {} } });
+    }
+    const box = (p) => p.evaluate(() => {
+      const g = (i) => document.getElementById(i), tl = window.__wpRoom._debug.tl(), v = document.querySelector('#wp-video video');
+      return { item: tl && tl.item, phase: tl && tl.phase, why: tl && tl.why, nextAt: tl && tl.nextAt, stay: tl && tl.stay, t: v ? v.currentTime : null,
+               skip: g('wp-skip').hidden ? null : g('wp-skip').textContent, up: g('wp-upnext').hidden ? null : g('wp-upnext').innerText };
+    });
+    const bothPages = (f, ms, step) => until(async () => { const [x, y] = await Promise.all([box(A2), box(B2)]); return f(x) && f(y) ? [x, y] : null; }, ms, step);
+    const seekPage = (p, s) => p.evaluate((x) => { const e = document.getElementById('wp-seek'); e.value = String(Math.round(1000 * x / 120)); e.dispatchEvent(new Event('change')); }, s);
+    const clearPlayed = async () => { for (const tok of [ta, tb]) for (const e of eps) await jf('/UserPlayedItems/' + e, tok, { method: 'DELETE' }); };
+    try {
+      await clearPlayed();
+      await A2.goto(WP + '/room?item=' + eps[0]);
+      const room6f = await until(() => A2.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 5000);
+      await B2.goto(WP + '/room/' + room6f);
+      ck('6f both on episode 1, paused', !!await bothPages((x) => x.item === eps[0] && x.phase === 'paused' && x.t !== null, 40000));
+      await A2.click('#wp-pp');
+      ck('6f playing', !!await until(async () => { const g = await gap(A2, B2); return !g.paused[0] && !g.paused[1]; }, 20000));
+      await seekPage(A2, 6);
+      const intro = await bothPages((x) => x.skip === 'Skip Intro', 15000);
+      ck('6f Skip Intro shows on both with no mouse movement', !!intro, intro || [await box(A2), await box(B2)]);
+      await B2.click('#wp-skip');
+      const at40 = await until(async () => { const g = await gap(A2, B2); return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 && g.a >= 40 && g.a < 46 ? g : null; }, 20000);
+      ck('6f B\'s Skip puts both at 40 s, in step', !!at40, at40 || await gap(A2, B2));
+      await seekPage(A2, 79);
+      const count = await bothPages((x) => x.nextAt !== null && x.up, 15000);
+      ck('6f both show the same nextAt', count && count[0].nextAt === 95 && count[1].nextAt === 95, count || [await box(A2), await box(B2)]);
+      await B2.click('#wp-upnext-cancel');
+      const cancel = await bothPages((x) => x.nextAt === null && x.stay, 5000);
+      ck('6f B\'s Cancel clears it on A', !!cancel, cancel || await box(A2));
+      await seekPage(A2, 117);
+      const stop = await bothPages((x) => x.why === 'ended' && x.up, 30000);
+      ck('6f the room stops at the end, Play next offered', stop && stop[0].item === eps[0] && /Play next/.test(stop[1].up), stop || [await box(A2), await box(B2)]);
+      await B2.click('#wp-upnext-go');
+      ck('6f Play next moves both', !!await bothPages((x) => x.item === eps[1] && x.why === 'next' && x.phase === 'playing', 30000));
+
+      await jf('/System/Configuration', ta, { method: 'POST', body: JSON.stringify(Object.assign({}, sysConfig, { MinResumeDurationSeconds: 0 })) });
+      stops.length = 0;
+      await seekPage(A2, 79);
+      ck('6f armed again on episode 2', !!await bothPages((x) => x.nextAt === 95, 15000));
+      let last = 0;
+      const auto = await until(async () => { const x = await box(A2); if (x.item === eps[1] && x.t !== null) last = x.t; return x.item === eps[2] ? x : null; }, 30000, 100);
+      ck('6f auto moved the room at 95/120', !!auto && last > 93.5 && last < 97, { last, item: auto && auto.item });
+      ck('6f ... both', !!await bothPages((x) => x.item === eps[2], 10000));
+      const ep2 = await jf('/Items/' + eps[1] + '?userId=' + (await jf('/Users/Me', ta)).Id, ta);
+      const atRuntime = await until(() => stops.filter((s) => s.ItemId === eps[1]).length >= 2, 8000);
+      ck('6f Stopped at the full runtime from both', atRuntime && stops.filter((s) => s.ItemId === eps[1]).every((s) => s.PositionTicks === ep2.RunTimeTicks), stops);
+      for (const [n, tok] of [['A', ta], ['B', tb]]) {
+        const me = (await jf('/Users/Me', tok)).Id;
+        const played = await until(async () => (await jf('/Items/' + eps[1] + '?userId=' + me, tok)).UserData.Played, 8000);
+        ck('6f UserData.Played true for ' + n, !!played);
+      }
+    } finally {
+      await A2.close(); await B2.close();
+      await sleep(1500);                                 // (their tabs' Stopped lands first)
+      await jf('/System/Configuration', ta, { method: 'POST', body: JSON.stringify(sysConfig) });
+      await clearPlayed();
+    }
 
     // 9. the room's shows: added from search, both browsers download the next episodes while the room
     // is paused, ▶ plays from each one's copy, in step, and the show follows the room along

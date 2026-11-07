@@ -67,6 +67,16 @@ eq('p: HLS whose buffer reaches the end -> 0', c.pressureFromHealth(H({ srcKind:
 eq('p: HLS short of the end still drains -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: false }), NOW), 2);
 eq('p: HLS keeps the drain rule (40 s @ 0.8x) -> 2', c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW), 2);
 eq('p: thin but filling fast (10 s @ 8x, just started) -> 0', c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW), 0);
+// a movie in pieces: hls.js parks ~60 s ahead at 1.0x whatever is on disk behind it (hereS)
+const P = (o) => H(Object.assign({ srcKind: 'pieces', ahead: 58, ingestRate: 0.9 }, o));
+eq('p: pieces with 120 s here -> 0, whatever the buffer does', [c.pressureFromHealth(P({ hereS: 120 }), NOW), c.pressureFromHealth(P({ hereS: 120, ahead: 5, ingestRate: 0.2 }), NOW)], [0, 0]);
+eq('p: pieces with 119 s here: the drain rules', [c.pressureFromHealth(P({ hereS: 119 }), NOW), c.pressureFromHealth(P({ hereS: 119, ahead: 90 }), NOW), c.pressureFromHealth(P({ hereS: 119, ahead: 200 }), NOW)], [2, 1, 0]);
+eq('p: pieces, no hereS -> the drain rules', c.pressureFromHealth(P({}), NOW), 2);
+eq('p: a network stall on pieces -> 3, however much is here', [c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), c.pressureFromHealth(P({ hereS: 500, stalledAt: NOW - 8000, stallKind: 'transient' }), NOW)], [3, 3]);
+eq('p: pieces, a stall that says nothing of the link -> 0', c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'not-network' }), NOW), 0);
+eq('p: a copy is unchanged (a stall on it is still nothing)', c.pressureFromHealth(H({ srcKind: 'copy', hereS: 0, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW), 0);
+eq('piecesSafe: the line, and only pieces', [c.piecesSafe({ srcKind: 'pieces', hereS: 120 }), c.piecesSafe({ srcKind: 'pieces', hereS: 119 }), c.piecesSafe({ srcKind: 'pieces' }), c.piecesSafe({ srcKind: 'mse-hls', hereS: 500 }), c.piecesSafe(null)], [true, false, false, false, false]);
+eq('PIECES_SAFE_S is the roll\'s urgent line', c.PIECES_SAFE_S, require('./local-copy-roll.js').ROLL_URGENT_S);
 // an item starting up (stall-telemetry 'starting': new src / SyncPlay queue change, until it has
 // played 8 s) is never pressure, whatever its stall or drain looks like (2026-10-05 22:51: the new
 // episode's first stall read network-starved off the OLD episode's ingest history -> p3)
@@ -283,7 +293,11 @@ eq('free link: playing a copy, nothing downloading', c.linkFree(H({ srcKind: 'co
 eq('free link: a paused copy counts too', c.linkFree(H({ srcKind: 'copy', playing: false }), null, NOW), true);
 eq('free link: not while a copy downloads (paced, unseen by pressure)', c.linkFree(H({ srcKind: 'copy' }), { itemId: 'x' }, NOW), false);
 eq('free link: not on a stream (hls / progressive / unknown)', ['hls', 'progressive', undefined].map(k => c.linkFree(H({ srcKind: k }), null, NOW)), [false, false, false]);
-eq('free link: no health (nothing playing, the party room) or stale health -> no', [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)], [false, false]);
+eq('free link: no health (nothing playing) or stale health -> no', [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)], [false, false]);
+eq('free link: pieces with 120 s here, playing or paused', [c.linkFree(H({ srcKind: 'pieces', hereS: 120 }), null, NOW), c.linkFree(H({ srcKind: 'pieces', hereS: 120, playing: false }), null, NOW)], [true, true]);
+eq('free link: not on pieces with 119 s here', c.linkFree(H({ srcKind: 'pieces', hereS: 119 }), null, NOW), false);
+eq('free link: not while anything downloads (a job, or the roll bursting: copyJob)', [c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { itemId: 'x' }, NOW), c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { roll: true }, NOW), c.linkFree(H({ srcKind: 'copy' }), { roll: true }, NOW)], [false, false, false]);
+eq('free link: stale pieces health -> no', c.linkFree(H({ srcKind: 'pieces', hereS: 500, t: NOW - 6000 }), null, NOW), false);
 eq('per-person tier: not on screen (0 / missing / junk) -> off', [0, undefined, null, -1, NaN].map(c.displayTier), [0, 0, 0, 0, 0]);
 eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
 eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);
@@ -331,6 +345,39 @@ eq('dtx: twice is once', c.withDtx(DTX), DTX);
 eq('dtx: an opus line without fmtp gets one', c.withDtx('a=rtpmap:109 opus/48000/2\na=rtpmap:0 PCMU/8000'), 'a=rtpmap:109 opus/48000/2\na=fmtp:109 usedtx=1\na=rtpmap:0 PCMU/8000');
 eq('dtx: already off stays off', c.withDtx('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0'), 'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0');
 eq('dtx: no sdp -> as is', [c.withDtx(undefined), c.withDtx('')], [undefined, '']);
+
+// ---- the movie's duck: the envelope, fed a level in dB each poll ----
+const D = c.DUCK, DUCK0 = { armMs: 0, holdMs: 0, depth: 0 };
+const feed = (st, db, ms, dt = 25) => { for (let t = 0; t < ms; t += dt) st = c.duckStep(st, db, dt, D); return st; };
+const near = (x, want) => Math.abs(x - want) < 1e-9;
+eq('dbOf: full scale, a tenth, the floor', [c.dbOf(1), Math.round(c.dbOf(0.1) * 1e6) / 1e6, c.dbOf(1e-9)], [0, -20, -127]);
+eq('dbOf: silence, nothing, garbage read as silent', [c.dbOf(0), c.dbOf(undefined), c.dbOf(null), c.dbOf(NaN), c.dbOf(-1)], [-127, -127, -127, -127, -127]);
+eq('duck: silence stays at 0', feed(DUCK0, -127, 60000), DUCK0);
+eq('duck: under open stays at 0', feed(DUCK0, D.openDb - 1, 60000).depth, 0);
+eq('duck: a NaN level is silence', feed(DUCK0, NaN, 1000).depth, 0);
+eq('duck: a 20 ms click (one poll) does not trigger', feed(c.duckStep(DUCK0, -15, 20, D), -127, 1000).depth, 0);
+eq('duck: a click across two polls (measured) does not trigger', feed(feed(DUCK0, -15, 50), -127, 1000).depth, 0);
+eq('duck: arming starts over after a dip', feed(feed(feed(DUCK0, -20, 50), -127, 25), -20, 50).depth, 0);
+const talk = feed(DUCK0, -20, Math.ceil((D.armMs + D.attackMs) / 25) * 25);
+eq('duck: speech reaches depth 1 by arm + attack (to the next poll)', talk.depth, 1);
+eq('duck: and is under way one poll after arming', feed(DUCK0, -20, 75).depth > 0, true);
+eq('duck: a gap shorter than hold keeps the depth', feed(talk, -127, D.holdMs - 25).depth, 1);
+const released = feed(talk, -127, D.holdMs + D.releaseMs / 2);
+eq('duck: half way down half a release after hold', near(released.depth, 0.5), true);
+eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { armMs: 0, holdMs: 0, depth: 0 });
+eq('duck: a voice back during release goes down again', feed(released, -20, 25).depth > released.depth, true);
+const late = c.duckStep(talk, -127, 1000, D);
+eq('duck: one 1000 ms step while silent spends hold and release (a throttled tab can\'t hold a duck)', [late.holdMs, near(late.depth, 1 - 400 / D.releaseMs)], [0, true]);
+eq('duck: the next one lets go', c.duckStep(late, -127, 1000, D).depth, 0);
+eq('duck: one late loud poll counts as one poll, so it can\'t open alone', c.duckStep(DUCK0, -20, 1000, D).depth, 0);
+eq('duck: a tab at 1 Hz is delayed, not deaf', c.duckStep(c.duckStep(DUCK0, -20, 1000, D), -20, 1000, D).depth > 0, true);
+const between = (D.openDb + D.keepDb) / 2;
+eq('duck: hysteresis: between keep and open does not open', feed(DUCK0, between, 5000).depth, 0);
+eq('duck: hysteresis: but it keeps a duck open', feed(talk, between, 5000).depth, 1);
+eq('duck: hysteresis: under keep lets go', feed(talk, D.keepDb - 1, D.holdMs + D.releaseMs).depth, 0);
+eq('duck: keep sits above the measured worst room noise (-48)', D.keepDb > -48, true);
+eq('duck: no time passing changes nothing', c.duckStep(talk, -127, 0, D).depth, 1);
+eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
 
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

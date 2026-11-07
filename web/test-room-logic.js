@@ -43,6 +43,16 @@ eq('ahead: copy agrees with stall-telemetry.js',
    [[0, 30], [40, 50]].map((x) => r.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)),
    [[0, 30], [40, 50]].map((x) => tel.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)));
 
+// ---- a movie in pieces: seconds on disk, for call.js ----
+eq('pieces: what is here, unbroken', r.piecesHere({ aheadS: 340, done: true }, 100, 7200), 340);
+eq('pieces: still short of the end of a finished conversion', r.piecesHere({ aheadS: 30, done: true }, 7100, 7200), 30);
+eq('pieces: all that is left is here -> the safe line', r.piecesHere({ aheadS: 30, done: true }, 7170, 7200), 120);
+eq('pieces: rounded down a second short still counts', r.piecesHere({ aheadS: 29, done: true }, 7170, 7200), 120);
+eq('pieces: still converting, the end of what is here is no end', r.piecesHere({ aheadS: 30, done: false }, 7170, 7200), 30);
+eq('pieces: unknown end', r.piecesHere({ aheadS: 30, done: true }, 7170, 0), 30);
+eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
+eq('pieces: the line is call.js\'s', r.PIECES_SAFE_S, require('./call.js').PIECES_SAFE_S);
+
 // ---- subtitles: who draws what ----
 eq('subs: kinds', ['ass', 'SSA', 'PGSSUB', 'hdmv_pgs_subtitle', 'dvdsub', 'subrip', 'mov_text', 'vtt', 'eia_608'].map(r.subtitleKind),
    ['ass', 'ass', 'pgs', 'pgs', 'burn', 'text', 'text', 'text', null]);
@@ -234,5 +244,575 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
   eq('mergeShows: a show id like a built-in', r.mergeShows([], [{ movie: 'constructor' }], []), [{ movie: 'constructor' }]);
 }
 
-if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
-console.log('all room helper tests passed');
+// ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
+{
+  const load = (over) => {
+    const sent = [];
+    const R = Object.assign({
+      bufferAhead: r.bufferAhead, driftAction: r.driftAction, err: (c, m) => new Error(m), itemTitle: r.itemTitle, jf: () => Promise.resolve({}),
+      msg() {}, reachable: r.reachable, readyEnough: r.readyEnough, sNow: () => 100000, status() {}, statusLine: r.statusLine,
+      targetPos: r.targetPos, timelineNote: r.timelineNote, dropHeld: r.dropHeld, $: () => ({ hidden: true, textContent: '' }),
+      renderBar() {}, ready() {}, duckLease() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
+      sentReadyRev: -1, sentEndedRev: -1, sentNextRev: -1, waitOn: false, me: 'alice',
+      parseSegments: r.parseSegments, skipAction: r.skipAction, upNextArm: r.upNextArm, upNextView: r.upNextView,
+      infoShown: () => false, itemInfo: () => null, askItem() {}, renderInfo() {}, tel() {}, feedCopies() {}
+    }, over);
+    global.window = { __wpRoomApp: R };
+    delete require.cache[require.resolve('./room-sync.js')];
+    require('./room-sync.js');
+    delete global.window;
+    return { R, sent };
+  };
+  const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
+  const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
+
+  // Played: the room moving on counts as watched only for a player that was watching
+  {
+    const moved = { item: 'j', phase: 'starting', pos: 0, at: 0, rev: 8, why: 'next', queue: [] };
+    const live = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
+    const was = live.R.P; live.R.onTimeline(Object.assign({}, moved), false);
+    eq('Played: a live frame marks the player that was on', was.done, true);
+    const gave = load({ TL, P: { item: 'i', v: stalled(), meta: true }, failed: true, loadItem() {}, stopItem() {} });
+    const had = gave.R.P; gave.R.onTimeline(Object.assign({}, moved), false);
+    eq('Played: a player that gave up is not', !!had.done, false);
+    const back = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
+    const old = back.R.P; back.R.onTimeline(Object.assign({}, moved), true);
+    eq('Played: nor one that was away (a joined frame)', !!old.done, false);
+  }
+
+  // #26: a frame the socket never carried latches nothing
+  {
+    const { R, sent } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });
+    R.sendEnded();
+    eq('#26: tl-ended that was not sent stays unsaid', [R.sentEndedRev, sent.length], [-1, 0]);
+    R.up = true; R.sendEnded(); R.sendEnded();
+    eq('#26: tl-ended goes once the socket is back, once', [R.sentEndedRev, sent.map((f) => f.type)], [7, ['tl-ended']]);
+  }
+  {
+    const v = stalled(), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, up: false });
+    R.sayStalled(v);
+    eq('#26: tl-wait on that was not sent does not latch', [R.waitOn, sent.length], [false, 0]);
+    R.up = true; R.sayStalled(v); R.sayStalled(v);
+    eq('#26: tl-wait on is sent once when it can be', [R.waitOn, sent], [true, [{ type: 'tl-wait', rev: 7, on: true }]]);
+  }
+  // #26: a new socket starts clean, and a viewer still stalled says so again
+  {
+    const v = stalled(), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true, sentEndedRev: 7, sentReadyRev: 7 });
+    R.rejoined();
+    eq('#26: joined resets every latch', [R.waitOn, R.sentEndedRev, R.sentReadyRev], [false, -1, -1]);
+    R.rewaitAt = 1; R.tick();
+    eq('#26: still stalled after the reset, tl-wait on again', sent, [{ type: 'tl-wait', rev: 7, on: true }]);
+    R.tick();
+    eq('#26: once', sent.length, 1);
+  }
+  {
+    const v = Object.assign(stalled(), { readyState: 4 }), { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true });
+    R.rejoined(); R.rewaitAt = 1; R.tick();
+    eq('#26: recovered meanwhile, nothing to say', sent, []);
+  }
+  {
+    const { R, sent } = load({ TL, P: null });
+    R.rejoined();
+    eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+  }
+  // up next: what the socket really carried
+  {
+    const v = () => ({ currentTime: 90, duration: 100, readyState: 4, paused: false, buffered: ranges([[0, 100]]), pause() {}, play() {} });
+    const end = { Items: [{ Type: 'Outro', StartTicks: 85e7, EndTicks: 100e7 }] };
+    const at90 = { item: 'i', phase: 'playing', pos: 90, at: 100000, rev: 7, posRev: 7, queue: ['n'], nextAt: null, stay: '', why: 'load' };
+    const tlv = (o) => Object.assign({}, at90, o);
+    const open = async (tl, over) => {
+      const x = load(Object.assign({ TL: tl, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => Promise.resolve(end) }, over));
+      x.R.loadItem = () => {};
+      x.R.onTimeline(tl, true);
+      await new Promise((res) => setImmediate(res));
+      return x;
+    };
+    const armFrame = { type: 'tl-next', op: 'arm', item: 'i', rev: 7, pos: 100 };
+
+    (async () => {
+      {
+        const { R, sent } = await open(tlv(), { up: false });
+        R.tick();
+        eq('up next: an arm that was not sent does not latch', [R.sentNextRev, sent.filter((f) => f.type === 'tl-next').length], [-1, 0]);
+        R.up = true; R.tick(); R.tick();
+        eq('up next: it goes when it can, once per rev', [R.sentNextRev, sent.filter((f) => f.type === 'tl-next')], [7, [armFrame]]);
+        R.rejoined(); R.tick();
+        eq('up next: a new socket arms again', sent.filter((f) => f.op === 'arm').length, 2);
+      }
+      {
+        let answer;
+        const { R, sent } = await open(tlv(), { jf: () => new Promise((res) => { answer = res; }) });
+        R.tick();
+        eq('up next: not armed before the segments are in', sent.filter((f) => f.type === 'tl-next'), []);
+        answer(end);
+        await new Promise((res) => setImmediate(res));
+        R.tick();
+        eq('up next: armed with what they say', sent.filter((f) => f.type === 'tl-next'), [armFrame]);
+      }
+      {
+        let calls = 0;
+        const { R, sent } = await open(tlv(), { jf: () => { calls++; return Promise.reject(new Error('404')); } });
+        R.tick();
+        R.onTimeline(tlv({ pos: 91 }), false);
+        eq('up next: a failed fetch is no segments, asked once per item', [calls, sent.filter((f) => f.op === 'arm').map((f) => f.pos)], [1, [100]]);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 96 }));
+        const P = R.P;
+        R.tick(); R.tick();
+        eq('up next: auto at zero, once a second', sent.filter((f) => f.op === 'auto'), [{ type: 'tl-next', op: 'auto', item: 'i', rev: 7 }]);
+        R.playNext();
+        R.failed = true; R.TL.rev = 8;
+        R.tick();
+        eq('up next: a failed page says nothing', sent.filter((f) => f.rev === 8), []);
+        eq('up next: Play now', sent.filter((f) => f.op === 'go').length, 1);
+        R.failed = false;
+        eq('up next: the player stays not done till the room moves', P.done, undefined);
+        R.onTimeline(tlv({ item: 'n', why: 'next', pos: 0, queue: [] }), false);
+        eq('Played: the room moving on marks the leaving player done', P.done, true);
+      }
+      {
+        const p = { item: 'i', v: v(), meta: true, duration: 100 };
+        const { R } = await open(tlv(), { P: p });
+        R.onTimeline(tlv({ item: 'n', why: 'load', pos: 0 }), false);
+        eq('Played: another load is not that', p.done, undefined);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 96, why: 'dropped', phase: 'waiting' }));
+        R.tick();
+        eq('up next: no auto past a viewer who dropped', sent.filter((f) => f.op === 'auto'), []);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 100, pos: 96 }));
+        R.TL.pos = 99.9; R.tick();
+        eq('up next: a deadline at the end leaves it to tl-ended', sent.filter((f) => f.op === 'auto'), []);
+      }
+      {
+        const { R, sent } = await open(tlv({ pos: 70, nextAt: null }));
+        R.pressSkip(); R.skipKey();
+        eq('Skip: nothing to press outside a span', sent.filter((f) => f.type !== 'tl-ready'), []);
+        R.TL.pos = 90;
+        R.pressSkip();
+        eq('Skip Credits: the tail moves the room on', sent.filter((f) => f.op === 'go').length, 1);
+        R.TL.stay = 'Bob';
+        R.pressSkip();
+        eq('Skip Credits: after a Cancel it plays out, no go', [sent.filter((f) => f.op === 'go').length, sent[sent.length - 1].op, sent[sent.length - 1].pos], [1, 'seek', 99]);
+      }
+      {
+        const { R, sent } = await open(tlv({ nextAt: 95, pos: 90 }));
+        R.skipKey();
+        eq('s: the panel\'s Play now first', sent.filter((f) => f.op === 'go').length, 1);
+        R.cancelNext();
+        eq('c: Cancel', sent.filter((f) => f.op === 'stay').length, 1);
+        const ended = await open(tlv({ phase: 'paused', why: 'ended', pos: 100 }));
+        ended.R.cancelNext();
+        eq('c: nothing to cancel at the end', ended.sent.filter((f) => f.op === 'stay'), []);
+        const title = await open(tlv({ nextAt: 95, pos: 90 }), { infoShown: () => true });
+        title.R.skipKey();
+        eq('s: not under a title card', title.sent.filter((f) => f.op === 'go'), []);
+      }
+      finish();
+    })().catch((e) => { console.error(e); process.exit(1); });
+  }
+  // Keep watching: ▶ / the button release a drop's hold; a buffering wait still pauses
+  {
+    const held = { item: 'i', phase: 'waiting', why: 'dropped', pos: 5, rev: 3, by: 'bob', byNick: 'Bob' };
+    const { R, sent } = load({ TL: held, P: null });
+    R.togglePlay();
+    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play' }]);
+    const b = load({ TL: Object.assign({}, held, { why: 'buffering' }), P: null });
+    b.R.togglePlay();
+    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause' }]);
+  }
+}
+{
+  eq('#23: host.pause covers a buffering wait', [r.hostPauses({ phase: 'playing' }), r.hostPauses({ phase: 'starting' }), r.hostPauses({ phase: 'waiting' }),
+                                                 r.hostPauses({ phase: 'paused' }), r.hostPauses({ phase: 'loading' }), r.hostPauses(null)],
+     [true, true, true, false, false, false]);
+}
+
+// ---- room settings (party.py's defaults, on the page) ----
+{
+  eq('dropPauseOn: absent means on', [r.dropPauseOn({}), r.dropPauseOn(null), r.dropPauseOn({ dropPause: true })], [true, true, true]);
+  eq('dropPauseOn: stored only as false', r.dropPauseOn({ dropPause: false }), false);
+  eq('duckSetting: absent means on at 12 dB', [r.duckSetting({}), r.duckSetting(null)], [{ on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('duckSetting: stored', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
+  eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
+  eq('duckSetting: junk', [r.duckSetting({ duck: 'x' }), r.duckSetting({ duck: { db: 'x' } }), r.duckSetting({ duck: { on: 0, db: NaN } })],
+     [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('settingsEdit: nothing changed sends nothing', r.settingsEdit({}, { dropPause: true, duck: { on: true, db: 12 } }), {});
+  eq('settingsEdit: only what the dialog changed', r.settingsEdit({ dropPause: false }, { dropPause: true, duck: { on: true, db: 15 } }),
+     { dropPause: true, duck: { on: true, db: 15 } });
+  eq('settingsEdit: the duck on its own', r.settingsEdit({ duck: { on: false, db: 20 } }, { dropPause: true, duck: { on: true, db: 20 } }), { duck: { on: true, db: 20 } });
+}
+
+// ---- a viewer who dropped ----
+{
+  const held = { item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 };
+  eq('dropHeld', [r.dropHeld(held), r.dropHeld(Object.assign({}, held, { why: 'buffering' })), r.dropHeld(Object.assign({}, held, { phase: 'starting' })), r.dropHeld(null)],
+     [true, false, false, false]);
+  eq('statusLine: who the room waits for', r.statusLine(held, 'alice'), 'Waiting for Bob to come back…');
+  eq('statusLine: no nick', r.statusLine(Object.assign({}, held, { byNick: '' }), 'alice'), 'Waiting for bob to come back…');
+  eq('statusLine: buffering is unchanged', r.statusLine(Object.assign({}, held, { why: 'buffering' }), 'alice'), 'Waiting for Bob (buffering)…');
+  eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, '📡 Bob dropped');
+  eq('timelineNote: yours too', r.timelineNote(held, 'bob', '').text, '📡 You dropped');
+}
+
+// ---- the duck: how far down, and the room's setting ----
+const rnd4 = (x) => Math.round(x * 1e4) / 1e4;
+eq('duckGain: no depth is the movie as it was', r.duckGain(0, 12), 1);
+eq('duckGain: all the way down is the amount', [rnd4(r.duckGain(1, 12)), rnd4(r.duckGain(1, 20))], [0.2512, 0.1]);
+eq('duckGain: linear in dB', rnd4(r.duckGain(0.5, 12)), rnd4(Math.pow(10, -6 / 20)));
+eq('duckGain: NaN gives 1', [r.duckGain(NaN, 12), r.duckGain(1, NaN), r.duckGain(undefined, undefined)], [1, 1, 1]);
+eq('duckGain: never above 1', [r.duckGain(-1, 12), r.duckGain(1, -12), r.duckGain(-1, -12)], [1, 1, 1]);
+eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
+eq('duckSetting: absent is on at 12 dB', [r.duckSetting({}), r.duckSetting(null), r.duckSetting(undefined)], [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
+eq('duckSetting: the room\'s', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
+eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
+eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true, db: 'x' } }), { on: true, db: 12 });
+
+// ---- what goes on the room's download list ----
+{
+  const ep = (i) => ({ Id: 'e' + i, Type: 'Episode' }), mv = { Id: 'm1', Type: 'Movie', pos: 0 };
+  // the show's own list starts at the episode on now, so 2 from it is one ahead; the queue is what's truly next
+  const season = [2, 3, 4, 5, 6, 7].map(ep), own = [ep(1), ep(2)];
+  eq('feed: the queue, then the show (each once), and only n of the queue',
+     r.copyFeed([], season, own, 2).map((x) => x.Id), ['e2', 'e3', 'e1']);
+  eq('feed: a true n episodes ahead of the one on now', r.copyFeed([], season, own, 2).slice(0, 2).map((x) => x.Id), ['e2', 'e3']);
+  eq('feed: an item not on the list downloads', r.copyFeed([], [ep(9)], [], 2).map((x) => x.Id), ['e9']);
+  eq('feed: movies first in the list (roomTick decides the order)', r.copyFeed([mv], [ep(2)], [ep(1)], 2).map((x) => x.Id), ['m1', 'e2', 'e1']);
+  eq('feed: a listed movie queued too stays one entry, with its place', r.copyFeed([mv], [{ Id: 'm1', Type: 'Movie' }], [], 2), [mv]);
+  eq('feed: nothing', r.copyFeed([], [], [], 2), []);
+}
+
+// ---- why a load asks for no copy, and what the row says it played ----
+{
+  eq('gate: asks', r.copyGate({}, true), '');
+  eq('gate: local-copy.js not here yet', r.copyGate({}, false), 'not-ready');
+  eq('gate: a burned-in subtitle', r.copyGate({ burn: 3 }, true), 'burned-subs');
+  eq('gate: subtitle 0 is a burn too', r.copyGate({ burn: 0 }, true), 'burned-subs');
+  eq('gate: a reload that says no copy keeps its why', r.copyGate({ noCopy: true, why: 'copy-failed', burn: 2 }, true), 'copy-failed');
+  eq('gate: and never reads as a hit', r.copyGate({ noCopy: true }, true), 'error');
+  const ms = { DefaultAudioStreamIndex: 1 };
+  eq('pieces: Jellyfin\'s default, or none asked for', [r.piecesSound(null, ms), r.piecesSound(-1, ms), r.piecesSound(1, ms), r.piecesSound(2, ms)], [true, true, true, false]);
+  const kind = (p) => r.srcKindOf(p);
+  eq('srcKind', [kind({ copy: true, kind: 'file', method: 'DirectPlay' }), kind({ copy: true, kind: 'hls', method: 'DirectPlay' }), kind({ kind: 'file', method: 'DirectPlay' }),
+                 kind({ kind: 'hls', method: 'DirectStream' }), kind({ kind: 'hls', method: 'Transcode' }), kind({ kind: 'hls' })],
+     ['copy', 'pieces', 'direct', 'remux', 'transcode', '']);
+  const p = { item: 'abc', info: { Name: 'Heat', Type: 'Movie' }, startAt: 12.345, kind: 'hls', method: 'Transcode', why: 'downloading', trigger: 'item', t0: 1000 };
+  eq('row', r.playRow(p, 'ok', { ts: 'T', now: 2500, user: 'a', deviceId: 'd', ahead: 3.6, pct: 40, call: 1 }),
+     { type: 'play', ts: 'T', user: 'a', deviceId: 'd', item: 'Heat', itemId: 'abc', pos: 12.35, srcKind: 'transcode', reason: 'downloading', ahead: 4, pct: 40, trigger: 'item', durationMs: 1500, action: 'ok', call: true });
+  const hit = r.playRow(Object.assign({}, p, { why: '', info: null }), 'stopped', { now: 1000 });
+  eq('row: a hit has no reason, a load stopped early no title yet', [hit.reason, hit.item, hit.durationMs, hit.call], [undefined, '', 0, false]);
+}
+
+// ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----
+function playerPage() {
+  const vm = require('vm');
+  const videos = [], rows = [], failed = [], timers = [], sent = [], pi = [];
+  const mkEl = () => ({ style: {}, classList: { toggle() {}, add() {}, remove() {} }, hidden: false, textContent: '', innerHTML: '', value: '', children: [],
+    appendChild(c) { this.children.push(c); c.parentNode = this; return c; }, removeChild() {}, addEventListener() {}, setAttribute() {} });
+  const els = {};
+  const mkVideo = () => {
+    const l = {}, v = Object.assign(mkEl(), { canPlayType: () => '', addEventListener(t, f) { (l[t] = l[t] || []).push(f); }, fire(t) { (l[t] || []).forEach((f) => f()); },
+      removeAttribute() {}, load() {}, play() { return Promise.resolve(); }, buffered: { length: 0 }, currentTime: 0, duration: 1000, volume: 1 });
+    videos.push(v);
+    return v;
+  };
+  const page = { item: { Id: 'i1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show', RunTimeTicks: 6e10 },
+    ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' }, prefs: {}, hls: null };
+  const R = Object.assign({}, r, { $: (id) => els[id] || (els[id] = mkEl()), clamp: (v, a, b) => Math.min(b, Math.max(a, v)), BASE: '', JF: 'http://jf', abs: (x) => x, authHeader: () => 'a', deviceId: () => 'dev', err: (c, m) => Object.assign(new Error(m || c), { code: c }),
+    A: { user: 'u', token: 't', name: 'alice' }, loadScriptOnce: () => Promise.resolve(), msg() {}, notice() {}, pref: (k, d) => (k in page.prefs ? page.prefs[k] : d), setPref() {}, sNow: () => 0,
+    tel() {}, send: (x) => sent.push(x), playerFailed: (t) => failed.push(t), withKey: (u) => u, infoShown: () => false, infoPlayed() {}, curPos: () => 42, checkReady() {}, apply() {}, sendEnded() {}, togglePlay() {}, ready() {},
+    nearEnd: () => false, suboffsets: {}, subfiles: {}, subsyncOn: false, bitrate: 8e6, TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
+    jf: (path, o) => {
+      if (/PlaybackInfo$/.test(path)) { pi.push(o.body); return Promise.resolve({ MediaSources: [JSON.parse(JSON.stringify(page.ms))], PlaySessionId: 'ps' }); }
+      if (/\/Items\//.test(path)) return Promise.resolve(page.item);
+      return Promise.resolve({});
+    } });
+  const win = { __wpRoomApp: R };
+  class Option { constructor(t, v) { this.t = t; this.value = v; } }
+  const Hls = function () { page.hls = this; this.h = {}; };
+  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' }; Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+  Hls.prototype = { on(t, f) { this.h[t] = f; }, loadSource() {}, attachMedia() {}, destroy() {}, startLoad() {}, recoverMediaError() {} };
+  win.Hls = Hls;
+  vm.runInNewContext(require('fs').readFileSync(__dirname + '/room-player.js', 'utf8'), { window: win, console, Promise, Option, JSON, Math, Date, parseInt, isFinite,
+    document: { createElement: (t) => (t === 'video' ? mkVideo() : mkEl()), addEventListener() {}, documentElement: {} }, navigator: { sendBeacon: (u, b) => { rows.push(JSON.parse(b)); return true; } },
+    location: { origin: 'http://x' }, performance: { now: () => 0 }, fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }),
+    setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].f = null; }, setInterval: () => 0, clearInterval() {}, requestAnimationFrame() {} });
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((d) => setImmediate(d)); };
+  return { R, page, win, videos, rows, failed, timers, sent, pi, settle, last: () => videos[videos.length - 1] };
+}
+const hasCopy = (extra) => Object.assign({ copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }), copyBad(id) { this.bad = id; } }, extra);
+const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolve({ url: null, why, pct: null }) }, extra);
+
+(async () => {
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    eq('copy: plays from disk', [t.last().src, t.R.P.copy, t.rows.length], ['blob:copy', true, 0]);
+    t.last().fire('canplay');
+    eq('copy: the row at the first canplay', [t.rows.length, t.rows[0].srcKind, t.rows[0].action, t.rows[0].trigger, t.rows[0].pos, t.rows[0].itemId, t.rows[0].user, t.rows[0].deviceId, t.rows[0].item],
+       [1, 'copy', 'ok', 'item', 10, 'i1', 'alice', 'dev', r.itemTitle(t.page.item)]);
+    t.last().fire('canplay');
+    t.R.stopItem();
+    eq('copy: one row per load', t.rows.length, 1);
+  }
+  // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
+  for (const code of [3, 2, 4]) {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    const bad = t.last();
+    bad.error = { code };
+    bad.fire('error');
+    await t.settle();
+    eq('copy failed (' + code + '): no dead end', t.failed, []);
+    eq('copy failed (' + code + '): streams, at the room', [t.R.P.copy, t.R.P.method, /stream\?static/.test(t.last().src), t.last() !== bad], [undefined, 'DirectPlay', true, true]);
+    eq('copy failed (' + code + '): marked only on a decode error', t.win.__wpLocalCopy.bad, code === 3 ? 'i1' : undefined);
+    t.last().fire('canplay');
+    eq('copy failed (' + code + '): rows', t.rows.map((x) => [x.srcKind, x.action, x.trigger, x.reason]), [['copy', 'failed', 'item', undefined], ['direct', 'ok', 'fallback', 'copy-failed']]);
+    bad.fire('canplay');
+    eq('copy failed (' + code + '): the old <video> says nothing more', t.rows.length, 2);
+  }
+  // the stream after it fails too: Retry's page, with one row for it
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.page.ms.SupportsDirectPlay = false;
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { noCopy: true, why: 'copy-failed', trigger: 'fallback' });
+    await t.settle();
+    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    eq('a failed stream: the page\'s Retry', t.failed.length, 1);
+    eq('a failed stream: the row', t.rows.map((x) => [x.srcKind, x.action, x.reason]), [['transcode', 'failed', 'copy-failed']]);
+  }
+  // no outcome yet: stopped, or the 60 s timeout, and nothing after
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('queued');
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { trigger: 'join' });
+    await t.settle();
+    const first = t.last();
+    t.R.loadItem('i1', { audio: 2, trigger: 'track' });
+    await t.settle();
+    first.fire('canplay');
+    eq('a reload: the old load stopped', t.rows.map((x) => [x.srcKind, x.action, x.trigger, x.reason]), [['direct', 'stopped', 'join', 'queued']]);
+    const slow = t.timers.filter((x) => x.ms === 60000 && x.f);
+    eq('one timeout running', slow.length, 1);
+    slow[0].f();
+    t.last().fire('canplay');
+    eq('timeout: its row, and a late canplay adds none', t.rows.slice(1).map((x) => [x.action, x.trigger]), [['timeout', 'track']]);
+    t.R.stopItem();
+    eq('timeout: stopping adds none', t.rows.length, 2);
+  }
+  // the reason of a stream, and reloads keeping it
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('downloading', { copyFor(id, ms, audio) { this.asked = [id, ms.Id, audio]; return Promise.resolve({ url: null, why: 'downloading', pct: 40 }); } });
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { audio: 2, trigger: 'item' });
+    await t.settle();
+    eq('copyFor: told the source and the sound', t.win.__wpLocalCopy.asked, ['i1', 'm1', 2]);
+    t.last().fire('canplay');
+    eq('a stream: why, and how much of the copy is here', [t.rows[0].reason, t.rows[0].pct], ['downloading', 40]);
+  }
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.R.loadItem('i1', { burn: 2, trigger: 'track' });
+    await t.settle();
+    eq('burned subtitles: no copy asked for', [t.R.P.why, t.R.P.copy], ['burned-subs', undefined]);
+    delete t.win.__wpLocalCopy;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('local-copy.js not here', t.R.P.why, 'not-ready');
+  }
+  // a direct file that won't load: once more as a stream, keeping why it isn't a copy
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = hasCopy();
+    t.page.ms.TranscodingUrl = '/hls/main.m3u8';
+    t.R.loadItem('i1', { noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
+    await t.settle();
+    const v = t.last();
+    v.error = { code: 4 };
+    v.fire('error');
+    await t.settle();
+    eq('noDirect: keeps why, still no copy', [t.R.P.why, t.R.P.noDirect, t.R.P.method === 'DirectPlay'], ['pieces-failed', true, false]);
+    eq('noDirect: the failed load\'s row', t.rows.map((x) => [x.action, x.reason]), [['failed', 'pieces-failed']]);
+  }
+  // movies: in pieces, or why not
+  {
+    const sess = (o) => Object.assign({ loaders: () => ({}), url: 'u', at() {}, info: () => ({ aheadS: 300, held: 50 }), done: () => false, front: () => 1000, frontLead: 30, close() { this.closed = true; }, toStream() { this.streamed = true; } }, o);
+    const movie = { Id: 'i1', Type: 'Movie', Name: 'Heat', RunTimeTicks: 6e10 };
+    let t = playerPage();
+    t.page.item = movie;
+    const s1 = sess();
+    t.win.__wpLocalCopy = noCopyHere('not-listed', { roll(id, o) { this.opened = o.pos; return Promise.resolve(s1); }, rollStatus: () => ({ held: 50, size: 200 }) });
+    t.R.loadItem('i1', { start: 7, trigger: 'item' });
+    await t.settle();
+    t.last().fire('canplay');
+    eq('pieces: opened where the room is', t.win.__wpLocalCopy.opened, 7);
+    eq('pieces: the row', [t.rows[0].srcKind, t.rows[0].reason, t.rows[0].ahead, t.rows[0].pct], ['pieces', undefined, 300, 25]);
+    // past what the server has converted: the rest streams
+    t.R.curPos = () => 990;
+    t.last().fire('seeking');
+    await t.settle();
+    eq('past-converted', [s1.streamed, t.R.P.why, t.R.P.copy, t.pi.length], [true, 'past-converted', undefined, 2]);
+    // the copy refused by the player
+    t = playerPage();
+    t.page.item = movie;
+    const s2 = sess();
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s2), rollStatus: () => null });
+    t.R.loadItem('i1', { start: 0, trigger: 'item' });
+    await t.settle();
+    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    await t.settle();
+    eq('pieces-failed: streams, the failure on the row', [t.R.P.why, t.rows.map((x) => [x.srcKind, x.action])], ['pieces-failed', [['pieces', 'failed']]]);
+    // why roll() said no is the reason, not the whole copy's
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => 'slot-busy' });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('roll null: its reason', t.R.P.why, 'slot-busy');
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => '' });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('roll null with nothing said: the copy\'s reason stands', t.R.P.why, 'queued');
+    // a sound its pieces don't hold streams, as before; asked or not, it never opens
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll() { this.opened = true; return Promise.resolve(null); } });
+    t.R.loadItem('i1', { audio: 3, trigger: 'item' });
+    await t.settle();
+    eq('pieces, another sound: streams', [t.win.__wpLocalCopy.opened, t.R.P.why], [undefined, 'other-audio']);
+  }
+  // the real room-shows.js and room-sync.js: the queue reaches the download list, and a load says what asked for it
+  {
+    const vm = require('vm'), fs = require('fs');
+    const items = { q1: { Id: 'q1', Type: 'Episode', Name: 'One' }, q2: { Id: 'q2', Type: 'Movie', Name: 'Two' }, q3: { Id: 'q3', Type: 'Episode', Name: 'Three' } };
+    const fed = [], asked = [], loads = [];
+    const lc = { ahead: () => 2, setRoomList: (l) => fed.push(l),
+      getItem: (id) => { asked.push(id); return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items[id]); } };
+    const el = () => ({ style: {}, classList: { toggle() {} }, appendChild() {} });
+    const R = Object.assign({}, r, { $: el, BASE: '', jf: () => Promise.resolve({}), msg() {}, send() {}, status() {}, pref: (k, d) => d, showInfo: {}, SHOWS: [], ready() {}, renderInfo() {}, renderBar() {},
+      err: Error, sNow: () => 0, curPos: () => 0, loadItem: (id, o) => loads.push([id, o.trigger]), me: 'a', stopItem() {}, infoShown: () => false, itemInfo: () => null, askItem() {} });
+    const ctx = { window: { __wpRoomApp: R, __wpLocalCopy: lc }, console, Promise, document: {}, setTimeout: () => 0, clearTimeout() {}, JSON, Math, Date };
+    vm.runInNewContext(fs.readFileSync(__dirname + '/room-sync.js', 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(__dirname + '/room-shows.js', 'utf8'), ctx);
+    const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((d) => setImmediate(d)); };
+    const ids = () => fed[fed.length - 1].map((x) => x.Id + ':' + x.Type);
+    R.onTimeline({ item: 'now', pos: 0, phase: 'paused', at: 0, rev: 1, queue: ['q1', 'q2', 'q3'] }, true);
+    eq('onTimeline: coming in on what\'s on is a join', loads, [['now', 'join']]);
+    eq('feed: asked at once, nothing guessed before the answer', [ids(), asked], [[], ['q1', 'q2']]);
+    await settle();
+    eq('feed: the first n queued, each with its type (a movie must come in pieces)', ids(), ['q1:Episode', 'q2:Movie']);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 2, queue: ['q2', 'q3'] }, false);
+    eq('onTimeline: the room moving on is an item start', loads[1], ['q1', 'item']);
+    await settle();
+    eq('feed: each looked up once', asked, ['q1', 'q2', 'q3']);
+    eq('feed: it moves with the room', ids(), ['q2:Movie', 'q3:Episode']);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 3, queue: ['q9'] }, false);
+    await settle();
+    eq('feed: a lookup that failed leaves it off', ids(), []);
+    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 4, queue: ['q9'] }, false);
+    await settle();
+    eq('feed: and is asked again', asked.filter((x) => x === 'q9').length, 2);
+    R.onTimeline(null, false);
+    eq('feed: nothing on', ids(), []);
+  }
+  finish();
+})().catch((e) => { console.error(e); process.exit(1); });
+// ---- skip and up next ----
+{
+  const T = 1e7, seg = (Type, a, b) => ({ Type, StartTicks: a * T, EndTicks: b * T }), END = 1452;
+  const sample = [seg('Preview', 1420, 1452), seg('Intro', 0, 90), seg('Outro', 1330, 1419)];
+  const brief = (l) => l.map((x) => [x.type, x.label, x.start, x.end]);
+  const segs = r.parseSegments(sample, END);
+  eq('segments: sorted, Outro + Preview one span', brief(segs), [['Intro', 'Skip Intro', 0, 90], ['Outro', 'Skip Credits', 1330, 1452]]);
+  eq('segments: the kinds kept', r.parseSegments([seg('Commercial', 10, 40), seg('Unknown', 50, 60), seg('Recap', 100, 140), seg('constructor', 1, 9), null], END).map((x) => x.type), ['Recap']);
+  eq('segments: inverted and short go', r.parseSegments([seg('Intro', 90, 0), seg('Recap', 100, 101.9), seg('Preview', 200, 202)], END).map((x) => x.start), [200]);
+  eq('segments: clamped to the end', brief(r.parseSegments([seg('Outro', 1400, 1500)], END)), [['Outro', 'Skip Credits', 1400, 1452]]);
+  eq('segments: clamped under 2 s goes', r.parseSegments([seg('Outro', 1451, 1500)], END), []);
+  eq('segments: bad ticks go', r.parseSegments([{ Type: 'Intro' }, { Type: 'Intro', StartTicks: 'x', EndTicks: 50 }], END), []);
+  eq('segments: end unknown: nothing to clamp to', r.parseSegments([seg('Intro', 0, 90)], 0).map((x) => x.end), [90]);
+  eq('segments: nothing there', [r.parseSegments(null, END), r.parseSegments([], END)], [[], []]);
+  eq('merge: a 1 s gap', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 201, 260)], 300).length, 1);
+  eq('merge: exactly 2 s', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 202, 260)], 300).length, 1);
+  eq('merge: a 3 s gap', brief(r.parseSegments([seg('Outro', 100, 200), seg('Preview', 203, 260)], 300)),
+     [['Outro', 'Skip Credits', 100, 200], ['Preview', 'Skip Preview', 203, 260]]);
+
+  eq('button: at the start of the intro', r.skipAction(segs, 0, END, true), { label: 'Skip Intro', act: 'seek', to: 90 });
+  eq('button: at 89.9', r.skipAction(segs, 89.9, END, true).to, 90);
+  eq('button: at 90 it has gone (half-open)', r.skipAction(segs, 90, END, true), null);
+  eq('button: between the spans', r.skipAction(segs, 700, END, true), null);
+  eq('button: the tail, next queued, moves on', r.skipAction(segs, 1400, END, true), { label: 'Skip Credits', act: 'next', to: END });
+  eq('button: the tail, nothing queued, goes to the end', r.skipAction(segs, 1400, END, false), { label: 'Skip Credits', act: 'seek', to: END });
+  eq('button: with 2 s of the item left', r.skipAction(segs, 1450, END, true).act, 'next');
+  eq('button: under 2 s of the item left', r.skipAction(segs, 1450.1, END, true), null);
+  const early = r.parseSegments([seg('Outro', 1300, 1400)], END);
+  eq('button: an Outro with an epilogue after it seeks past it', r.skipAction(early, 1350, END, true), { label: 'Skip Credits', act: 'seek', to: 1400 });
+  const longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END);
+  eq('button: an Intro never moves the room on', r.skipAction(longIntro, 1410, END, true), { label: 'Skip Intro', act: 'seek', to: 1452 });
+  eq('button: end unknown', r.skipAction(segs, 10, 0, true), null);
+
+  eq('countdown: starts at the tail', r.upNextStart(segs, END), 1330);
+  eq('countdown: deadline 15 s on', r.upNextDeadline(1330, END), 1345);
+  eq('countdown: no segments: 15 s before the end', r.upNextStart([], END), 1437);
+  eq('countdown: deadline capped at the end', r.upNextDeadline(1437, END), END);
+  eq('countdown: an Outro well before the end starts nothing early', r.upNextStart(early, END), 1437);
+  eq('countdown: a short tail starts where it starts', r.upNextStart(r.parseSegments([seg('Preview', 1445, 1452)], END), END), 1445);
+  eq('countdown: an item shorter than the count', r.upNextStart([], 10), 0);
+  eq('countdown: end unknown', r.upNextStart([], 0), null);
+
+  const tl = (o) => Object.assign({ item: 'i', phase: 'playing', pos: 1330, at: 0, why: 'load', queue: ['n'], nextAt: null, stay: '' }, o);
+  const at = (s) => (s - 1330) * 1000;      // server time the playing tl above is at position s
+  eq('arm: before the start', r.upNextArm(tl({ pos: 1329 }), at(1329.9), segs, END), null);
+  eq('arm: at the start', r.upNextArm(tl(), at(1330), segs, END), 1345);
+  eq('arm: inside the count', r.upNextArm(tl(), at(1344), segs, END), 1345);
+  eq('arm: a seek past the deadline arms nothing', r.upNextArm(tl(), at(1345), segs, END), null);
+  eq('arm: not armed twice, not after a Cancel, not paused, nothing queued',
+     [r.upNextArm(tl({ nextAt: 1345 }), at(1340), segs, END), r.upNextArm(tl({ stay: 'Bob' }), at(1340), segs, END),
+      r.upNextArm(tl({ phase: 'paused', pos: 1340 }), 0, segs, END), r.upNextArm(tl({ queue: [] }), at(1340), segs, END)], [null, null, null, null]);
+
+  const next = { Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Two' };
+  const armed = tl({ nextAt: 1345 });
+  eq('view: counts down', r.upNextView(armed, at(1332.5), END, next), { text: 'Up next in 13', title: 'S1E2 Two', go: 'Play now', cancel: true, auto: false });
+  eq('view: a movie goes by its name', r.upNextView(armed, at(1332.5), END, { Type: 'Movie', Name: 'Film' }).title, 'Film');
+  eq('view: the title not in yet', r.upNextView(armed, at(1332.5), END, null).title, '');
+  eq('view: not armed', r.upNextView(tl(), at(1335), END, next), null);
+  eq('view: nothing queued', r.upNextView(tl({ nextAt: 1345, queue: [] }), at(1335), END, next), null);
+  const paused = tl({ nextAt: 1345, phase: 'paused', pos: 1338.2, why: 'pause' });
+  eq('view: frozen while paused', [r.upNextView(paused, 1e6, END, next).text, r.upNextView(paused, 9e9, END, next).text], ['Up next in 7', 'Up next in 7']);
+  eq('view: frozen while someone buffers', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1338.2, why: 'buffering' }), 9e9, END, next).text, 'Up next in 7');
+  eq('view: at zero says auto', [r.upNextView(armed, at(1345), END, next).text, r.upNextView(armed, at(1345), END, next).auto], ['Up next', true]);
+  eq('view: not a moment early', r.upNextView(armed, at(1344.9), END, next).auto, false);
+  eq('view: auto while waiting (stuck there)', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'buffering' }), 0, END, next).auto, true);
+  eq('view: never past a viewer who dropped', r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'dropped' }), 0, END, next).auto, false);
+  eq('view: paused at zero: no auto', r.upNextView(tl({ nextAt: 1345, phase: 'paused', pos: 1345 }), 0, END, next).auto, false);
+  const close = tl({ nextAt: 1451.5 }), close1 = tl({ nextAt: 1451 });
+  eq('view: a deadline within 1 s of the end leaves it to tl-ended', r.upNextView(close, at(1451.6), END, next).auto, false);
+  eq('view: exactly 1 s from it does not', r.upNextView(close1, at(1451), END, next).auto, true);
+  eq('view: the room stopped: Play next, no Cancel', r.upNextView(tl({ phase: 'paused', why: 'ended', pos: END }), 0, END, next),
+     { text: 'Up next', title: 'S1E2 Two', go: 'Play next', cancel: false, auto: false });
+  eq('view: stopped with nothing queued', r.upNextView(tl({ phase: 'paused', why: 'ended', queue: [] }), 0, END, next), null);
+  eq('statusLine: who cancelled', r.statusLine(tl({ stay: 'Bob' }), 'alice'), 'Stopping after this one (Bob cancelled).');
+  eq('statusLine: next, as before', r.statusLine(tl({ why: 'next', by: 'bob', byNick: 'Bob' }), 'alice'), 'Next up, started by Bob.');
+}
+
+// (after the up-next block's async cases, the last to finish)
+var finishing = 2;              // the two async blocks: the last one out reports
+function finish() {
+  if (--finishing) return;
+  if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
+  console.log('all room helper tests passed');
+}

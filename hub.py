@@ -31,9 +31,15 @@ PROFILE_SAVE_DELAY_S = 1.0   # a burst of /nick and /color is one profiles.json 
 # protocol-level pong (automatic in every browser, so cached overlays need no change).
 # It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
 WS_RTT_PING_S = 10
+# A party room's player sockets are pinged faster, so a viewer whose connection died silently is a
+# drop (timeline.py) within seconds, not at the heartbeat's 30. Closed once this many pings in a row
+# went unanswered: with the 3 s between them, no pong for 9 s. Counted in pings, not seconds, so a
+# socket that only just became a player, or a server that stalled, isn't taken for a silent one.
+PLAYER_PING_S = 3
+PLAYER_PINGS_UNANSWERED = 2
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for (and a synced subtitle)
 _SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")   # subsync.py's file keys
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-player")
+TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-next", "tl-player")
 
 
 class Room:
@@ -449,6 +455,16 @@ class Hub:
     def _players(self, room):
         return {id(w) for w, rec in room.clients.items() if rec.get("player")}
 
+    def _dropped(self, room, rec):
+        """(user, nick) when the socket that just closed, `rec`, is a drop for the timeline, else None:
+        a player's, its user's last one in the room, someone who can come back (not one Edit room just
+        let go), in a room that pauses for it. Whether others remain is Timeline.leave's."""
+        if not rec or not rec.get("player") or not room.party.drop_pause or not room.party.lets_in(rec["user"]):
+            return None
+        if any(r.get("player") and r["user"] == rec["user"] for r in room.clients.values()):
+            return None
+        return rec["user"], _display_name(rec)
+
     async def _send_timeline(self, room):
         room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
@@ -533,7 +549,8 @@ class Hub:
         if mtype == "tl-player":
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
             rec["player"] = m.get("on") is True
-            if not rec["player"] and tl.leave(wire.now_ms(), self._players(room), id(ws)):
+            now, players = wire.now_ms(), self._players(room)
+            if tl.back(now, players, user) if rec["player"] else tl.leave(now, players, id(ws)):
                 await self._send_timeline(room)
             return
         if not rec.get("player"):
@@ -548,11 +565,13 @@ class Hub:
             changed = tl.mark_ready(now, players, id(ws), rev)
         elif mtype == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
+        elif mtype == "tl-next":
+            changed = tl.up_next(now, players, who, m.get("op"), m.get("item"), rev, m.get("pos"))
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
             await self._send_timeline(room)
-        elif mtype in ("tl-load", "tl-cmd"):
+        elif mtype in ("tl-load", "tl-cmd", "tl-next"):
             # dropped (stale seek, nothing to do): the sender gets the room's real state back
             await self._send(ws, json.dumps(dict(tl.wire(), type="timeline", now=now)))
 
@@ -604,14 +623,21 @@ class Hub:
         rows.sort(key=lambda r: (r["user"], r["ip"]))
         return rows
 
-    async def _rtt_ping_loop(self, ws, lat):
+    async def _rtt_ping_loop(self, ws, lat, room, abort):
         await asyncio.sleep(1)          # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
+            rec = room.clients.get(ws)
+            player = room.party is not None and rec is not None and rec.get("player")
+            if player and lat["unanswered"] >= PLAYER_PINGS_UNANSWERED:
+                log.info("closing a silent player socket user=%s group=%s", rec["user"], room.group)
+                abort()                 # nobody there to say goodbye to: Hub.handle's cleanup runs now
+                return
             try:
                 await ws.ping(rtt_next_ping(lat, time.monotonic()))
             except Exception:           # socket went away between the check and the send
                 return
-            await asyncio.sleep(WS_RTT_PING_S)
+            lat["unanswered"] += 1
+            await asyncio.sleep(PLAYER_PING_S if player else WS_RTT_PING_S)
 
     # ---- the frames a joined socket sends (self._frames) ----
     async def _msg_frame(self, c, m, raw):
@@ -692,8 +718,9 @@ class Hub:
         last resort for a socket that stopped reading)."""
         group = user = None
         room = None
-        lat = rtt_new()
+        lat = dict(rtt_new(), unanswered=0)
         pinger = None
+        rec = None
         try:
             first = await ws.receive()
             while first.type in (WSMsgType.PING, WSMsgType.PONG):   # autoping is off
@@ -772,10 +799,14 @@ class Hub:
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
-            pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat))
+            # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
+            if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
+                await self._send_timeline(room)
+            pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat, room, abort or (lambda: None)))
             conn = Conn(room, ws, user, lat)
             async for msg in ws:
                 if msg.type == WSMsgType.PONG:
+                    lat["unanswered"] = 0
                     rtt_note_pong(lat, msg.data, time.monotonic())
                     continue
                 if msg.type == WSMsgType.PING:
@@ -799,7 +830,7 @@ class Hub:
             if box is not None:
                 box.close()
             if room is not None and ws in room.clients:
-                room.clients.pop(ws, None)
+                rec = room.clients.pop(ws, None)
                 room.active_at = time.time()
                 room.typing.discard(ws)
                 await self._broadcast(room, {"type": "present", "users": self._present(room)})
@@ -810,7 +841,7 @@ class Hub:
                 await self.calls.disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
             if room is not None and room.party is not None and \
-                    room.party.timeline.leave(wire.now_ms(), self._players(room), id(ws)):
+                    room.party.timeline.leave(wire.now_ms(), self._players(room), id(ws), self._dropped(room, rec)):
                 await self._send_timeline(room)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.

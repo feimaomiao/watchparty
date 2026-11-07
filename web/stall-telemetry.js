@@ -4,8 +4,10 @@
  * JSONL-bound record per stall to the watchparty server's /telemetry endpoint. Also posts
  * a continuous "sample" record every 20s (buffer depth, frontier delta-rate, dropped
  * frames) so delivery is visible BETWEEN stalls — the 08-26 party forensics had to infer
- * whole phases from stall snapshots alone. Loaded by chat-overlay.js ensureTelemetry();
- * runs on ALL playback, not just SyncPlay. ES5 only — same constraint as chat-overlay.js. */
+ * whole phases from stall snapshots alone. Loaded by chat-overlay.js ensureTelemetry() and, on
+ * the party room page, by room.js; runs on ALL playback, not just SyncPlay. In a room what jellyfin-web
+ * can't tell it comes from window.__wpHost and 'wp-tel' events (see onTel).
+ * ES5 only — same constraint as chat-overlay.js. */
 (function () {
   'use strict';
 
@@ -140,10 +142,12 @@
   }
   var TRACE_MAX_MS = 60000;
   // Solo: done once playing. SyncPlay: done once this viewer said Ready AND played after the
-  // group's Unpause. A group that never starts (a wedge) posts at the 60 s cap.
+  // group's Unpause. A group that never starts (a wedge) posts at the 60 s cap. A party room's load
+  // into a paused room (held) won't play until someone presses play: it's over once it could.
   function traceDone(tr, nowMs) {
     if (nowMs - tr.t0 > TRACE_MAX_MS) return 'timeout';
     var m = tr.marks;
+    if (tr.held && 'vcan' in m) return 'paused';
     if (tr.syncplay ? ('ready_e' in m && 'vplay_u' in m) : ('vplay' in m)) return 'done';
     return '';
   }
@@ -251,7 +255,12 @@
     send(rec);
   }
 
+  // The party room page (window.__wpHost, kind 'room'), read at call time; null on any other page.
+  function roomHost() { try { var h = window.__wpHost; return h && h.kind === 'room' ? h : null; } catch (e) { return null; } }
+
   function userName() {
+    var room = roomHost();
+    if (room) { try { return String(room.user() || ''); } catch (e0) { return ''; } }   // (no ApiClient there)
     try {
       var a = window.ApiClient;
       if (a && a._currentUser && a._currentUser.Name) return a._currentUser.Name;
@@ -265,7 +274,7 @@
 
   function deviceId() {
     try {
-      var a = window.ApiClient;
+      var room = roomHost(), a = room ? room.apiClient() : window.ApiClient;
       if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256);
     } catch (e) {}
     return '';
@@ -318,7 +327,8 @@
   }
   function itemTitle() {
     try {
-      var md = navigator.mediaSession && navigator.mediaSession.metadata;
+      // (the room's session carries the bare Name: its nowItem makes the "Series S01E02 Title" label)
+      var md = !roomHost() && navigator.mediaSession && navigator.mediaSession.metadata;
       if (md && md.title) return String(md.title);
     } catch (e) {}
     return itemCache.name;
@@ -362,14 +372,23 @@
   function isCopy(src) {
     try { var lc = window.__wpLocalCopy; return !!(lc && lc.isCopyUrl && lc.isCopyUrl(src)); } catch (e) { return false; }
   }
-  function kindOf(v) { return srcKind(v && v.currentSrc, isCopy); }
+  // What the page says this <video> is when its src can't ({kind, hereS, end}; only the room defines
+  // source, for a movie in pieces: hls.js on a blob, whose buffer and duration say nothing of the disk
+  // behind them), else null.
+  function hostSource(v) {
+    try { var h = window.__wpHost; return v && h && h.source ? h.source(v) : null; } catch (e) { return null; }
+  }
+  function kindOf(v) { var s = hostSource(v); return s ? s.kind : srcKind(v && v.currentSrc, isCopy); }
 
   function baseRecord(type, v) {
+    if (roomHost()) refreshItem();              // (a copy can start inside the 1 s tick that names the item)
     var rec = { type: type, ts: new Date().toISOString(), user: userName(),
                 deviceId: deviceId(),   // joins this row to its dashboard session card
                 item: itemTitle(), src: stripQuery(v && v.currentSrc),
                 srcKind: kindOf(v),
                 pos: v ? Math.round(v.currentTime * 10) / 10 : 0 };
+    var hs = hostSource(v);
+    if (hs) rec.hereS = hs.hereS;
     connInfo(rec);
     return rec;
   }
@@ -402,10 +421,11 @@
   // this file ever reads it back, so a consumer can't disturb the telemetry.
   function publishHealth(v) {
     try {
-      var ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0;
+      var ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0, hs = hostSource(v);
       window.__wpPlayHealth = {
         ahead: Math.round(ahead * 100) / 100,
-        toEnd: !!v && reachesEnd(v.currentTime, ahead, v.duration),   // call.js: nothing left to fetch
+        // call.js: nothing left to fetch (a movie still converting: its duration ends where that has got to)
+        toEnd: !!v && reachesEnd(v.currentTime, ahead, hs && hs.end > 0 ? hs.end : v.duration),
         ingestRate: ingestRate(cur.samples),
         stalled: !!cur.stall,
         stalledAt: cur.lastStallAt,
@@ -417,6 +437,7 @@
         srcKind: kindOf(v),                    // call.js reads DirectPlay's buffer differently
         t: Date.now()
       };
+      if (hs) window.__wpPlayHealth.hereS = hs.hereS;   // call.js: what's on disk, past the 60 s buffer
     } catch (e) {}
   }
 
@@ -575,9 +596,11 @@
     send(rec);
   }
   function onResource(e) {
-    var path = normPath(e.name), m = resMark(path);
-    if (m === null || e.initiatorType === 'img' || ownRequest(m, e.initiatorType)) return;
-    if (!trace && m === 'pbinfo') startTrace('pbinfo', inParty(), e.startTime);
+    var path = normPath(e.name), m = resMark(path), room = roomHost();
+    // A room asks PlaybackInfo by fetch too, as its local-copy.js does, so no request starts a trace
+    // there (the room says when: 'trace'), and one seen during a trace is a mark like any other.
+    if (m === null || e.initiatorType === 'img' || (!room && ownRequest(m, e.initiatorType))) return;
+    if (!trace && m === 'pbinfo' && !room) startTrace('pbinfo', inParty(), e.startTime);
     if (!trace || e.startTime < trace.t0 - 50) return;
     if (m) { mark(m + '_s', e.startTime); mark(m + '_e', e.responseEnd || e.startTime); }
     if (m === 'seg' && ++trace.segs > 3) return;         // the first few segments tell the story
@@ -632,6 +655,21 @@
     if (trace) { var r = traceDone(trace, perfNow()); if (r) finishTrace(r); }
   }
   setInterval(traceTick, 250);
+  // What only the party room knows (room.js tel(): a 'wp-tel' event on window, {op, trigger, t}):
+  //   bind   its <video> was added or removed: hooked now (a tick can be 1 s off, past its loadstart)
+  //   trace  a load began (trigger room-item | room-reload). Never a SyncPlay trace: nothing there
+  //          sends SyncPlay's marks, so it's done on 'playing'
+  //   ready  it sent tl-ready (a mark)
+  //   held   the timeline is paused: this load won't play yet (traceDone)
+  function onTel(e) {
+    if (!roomHost()) return;
+    var d = e.detail || {}, t = typeof d.t === 'number' ? d.t : perfNow();
+    if (d.op === 'bind') { tick(); traceTick(); }
+    else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), false, t);
+    else if (d.op === 'ready') mark('tlready', t);
+    else if (d.op === 'held' && trace) trace.held = true;
+  }
+  window.addEventListener('wp-tel', onTel);
 
   function flush(why) { finishStall(false, why); if (trace) finishTrace('pagehide'); }
   // Only the browser's own pagehide (a PageTransitionEvent at the document): jellyfin-web fires

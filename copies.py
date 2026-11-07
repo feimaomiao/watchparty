@@ -360,9 +360,12 @@ async def copies_slot_post(request):
     out = {"ok": True, "lease": got["id"], "ttl": slot.ttl}
     if src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
-        if cache.can_start(need) and token:
+        if not cache.refused_now(src[1]) and cache.can_start(need) and token:
+            # (the runtime the tab has for this item: a tab that lies only refuses its own fill or skips
+            # the check on it, and an overlay cached from before sends none: the mfra rule still holds)
+            ticks = _copy_size(data.get("runTicks"))
             fill = cache.start(src[0], src[1], item, name, user, token, got["id"], dl, need,
-                               lambda f, done: _copy_fill_done(app, f, done))
+                               lambda f, done: _copy_fill_done(app, f, done), run_s=ticks / 1e7 if ticks else None)
             got["fill"] = fill.key
             out.update(file=cache.ticket(fill.key, user, now), ver=cache.entries[fill.key].ver, source="jellyfin")
         else:
@@ -406,6 +409,10 @@ COPY_TICKETS_MAX = 512
 COPY_READ_CHUNK = 1 << 20
 COPY_WRITE_BATCH = 4 << 20
 COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
+COPY_REFUSED_HOLD_S = 6 * 3600   # a whole conversion short of the runtime isn't fetched again for this long: a
+                                 # wrong runtime would fail every time, and a room left open would keep asking
+COPY_CUT_HOLD_S = 600            # one cut off may be a passing failure: a shorter wait (a movie in pieces
+                                 # has no other way to get it, and streams meanwhile)
 # a conversion read this recently is a movie someone is watching in pieces (web/local-copy-roll.js):
 # its tab fetches the next part as the movie plays, so evicting it would cut the movie off
 COPY_PIN_S = 3 * 3600
@@ -437,8 +444,9 @@ class CopyFill:
     """The server's one fetch of a conversion from Jellyfin. Readers follow `size` (bytes on disk)
     and wait on `changed` until `done` or `error`."""
 
-    def __init__(self, key, src, owner, token, lease_id, dl):
+    def __init__(self, key, src, owner, token, lease_id, dl, run_s=None):
         self.key, self.src, self.owner, self.token, self.lease_id, self.dl = key, src, owner, token, lease_id, dl
+        self.run_s = run_s     # the item's runtime as the booking gave it (None: unknown)
         self.size, self.done, self.error, self.task = 0, False, None, None
         self.changed = asyncio.Event()
 
@@ -465,6 +473,21 @@ def _write_all(f, b):
         mv = mv[f.write(mv):]
 
 
+def fill_short(ix, run_s):
+    """Why a conversion that came to a clean end isn't all of it, or None. Every conversion ends in an
+    mfra (checked on 12 cached copies), which ffmpeg stopped mid-way never writes; one stopped cleanly
+    does, so its fragments are also held to the item's runtime, when that's known, with the tolerance
+    web/local-copy.js's copy check has. Only for a fragmented mp4 this index could read. Asked of a
+    fill only: copies already on disk were stored before it and stay (scan_file sees the same boxes)."""
+    if ix.init_end is None or ix.bad is not None:
+        return None
+    if not ix.whole():
+        return "cut off: no mfra after %d s" % ix.end_s()
+    if run_s and run_s - ix.end_s() > max(5, run_s * 0.01):
+        return "%d s of a %d s item" % (ix.end_s(), run_s)
+    return None
+
+
 class CopyCache:
     """Converted copies on disk: <key>.mp4 (whole) + <key>.json, <key>.mp4.part while fetching."""
 
@@ -472,6 +495,7 @@ class CopyCache:
         self.dir, self.cap, self.reserve = path, cap_bytes, reserve
         self.max_age = COPY_CACHE_DAYS * 86400 if max_age_s is None else max_age_s
         self.entries, self.tickets, self.closing = {}, {}, False
+        self.refused = {}                # key -> monotonic time its refusal stands until
 
     def load(self):
         os.makedirs(self.dir, exist_ok=True)
@@ -537,6 +561,12 @@ class CopyCache:
         reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
         return free >= 2 * need + reserve                # (Jellyfin writes its own file beside ours)
 
+    def refused_now(self, key):
+        """Was this conversion refused as short lately? The tab then fetches it itself (and checks it)."""
+        now = time.monotonic()
+        self.refused = {k: t for k, t in self.refused.items() if t > now}
+        return key in self.refused
+
     def ticket(self, key, user, now):
         for k in [k for k, t in self.tickets.items() if t["exp"] <= now]:
             del self.tickets[k]
@@ -546,8 +576,8 @@ class CopyCache:
         self.tickets[t] = {"key": key, "user": user, "exp": now + COPY_TICKET_TTL_S}
         return t
 
-    def start(self, src, key, item, name, owner, token, lease_id, dl, need, on_end):
-        fill = CopyFill(key, src, owner, token, lease_id, dl)
+    def start(self, src, key, item, name, owner, token, lease_id, dl, need, on_end, run_s=None):
+        fill = CopyFill(key, src, owner, token, lease_id, dl, run_s)
         ent = self.entries[key] = CopyEntry(key, os.path.join(self.dir, key + ".mp4"), item, name,
                                             used=time.time(), fill=fill, need=need)
         ent.index = fmp4.FragIndex()
@@ -581,6 +611,10 @@ class CopyCache:
                         fill.size += len(buf)
             if not fill.size:
                 raise IOError("Jellyfin sent nothing")
+            short = fill_short(ix, fill.run_s)
+            if short:
+                self.refused[ent.key] = time.monotonic() + (COPY_REFUSED_HOLD_S if ix.whole() else COPY_CUT_HOLD_S)
+                raise IOError(short)
             await loop.run_in_executor(None, f.close)
             f = None
             meta = json.dumps({"item": ent.item, "name": ent.name, "size": fill.size, "ver": ent.ver})

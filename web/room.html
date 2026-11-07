@@ -78,7 +78,16 @@
     </div>
     <div id="wp-textsubs" aria-live="off"></div>
     <div id="wp-msg"></div>
+    <div id="wp-drop" class="wp-msgbox" hidden><span id="wp-drop-who"></span><br><button type="button" id="wp-keepwatching" class="wp-primary">Keep watching</button></div>
     <div id="wp-status"></div>
+    <div id="wp-skipbox">
+      <button type="button" id="wp-skip" class="wp-primary" title="Skip (s)" hidden></button>
+      <div id="wp-upnext" class="wp-msgbox" hidden>
+        <div><span id="wp-upnext-text"></span> <span id="wp-upnext-title"></span></div>
+        <button type="button" id="wp-upnext-go" class="wp-primary" title="s"></button>
+        <button type="button" id="wp-upnext-cancel" title="Stop after this one (c)">Cancel</button>
+      </div>
+    </div>
   </main>
   <footer id="wp-bar">
     <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">

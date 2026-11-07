@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, copyBadge = R.copyBadge, downloadPlan = R.downloadPlan, epLabel = R.epLabel, fmtTime = R.fmtTime, jf = R.jf,
+  var $ = R.$, copyBadge = R.copyBadge, copyFeed = R.copyFeed, downloadPlan = R.downloadPlan, epLabel = R.epLabel, fmtTime = R.fmtTime, jf = R.jf,
     msg = R.msg, pref = R.pref, send = R.send, showInfo = R.showInfo;
 
   // -- the room's shows (spec 2026-10-30 §12): what every browser downloads ahead --
@@ -72,15 +72,30 @@
   }
   // a show's next n episodes as fetched (n: those kept ahead)
   function showList(x, n) { var c = x.series && showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
-  // the list's movies (their start, or where the room is in the one on now), then the shows' episodes
+  // The room's queue is ids: each one's item (a movie must come in pieces, never whole) is looked up once,
+  // and goes on the list when it's known. -> what's known of the first n.
+  var queued = {};                  // id -> the item; null while asked
+  function queuedItems(n, lc) {
+    var out = [];
+    ((R.TL && R.TL.queue) || []).slice(0, n).forEach(function (id) {
+      if (queued[id]) out.push(queued[id]);
+      else if (queued[id] === undefined && lc.getItem) {
+        queued[id] = null;
+        lc.getItem(id).then(function (it) { queued[id] = it; feedCopies(); }, function () { delete queued[id]; });
+      }
+    });
+    return out;
+  }
+  // the list's movies (their start, or where the room is in the one on now), what's queued, then the shows' episodes
   function feedCopies() {
     var lc = window.__wpLocalCopy;
+    if (!lc || !lc.setRoomList) return;
     // (at least each show's next one: Download now picks from it; downloading ahead by itself still needs aheadN())
     var n = Math.max(1, aheadN());
     var movies = roomShows().filter(function (x) { return x.movie; }).map(function (x) {
       return { Id: x.movie, Type: 'Movie', Name: showInfo[x.movie] ? showInfo[x.movie].Name : '', pos: R.TL && R.TL.item === x.movie ? R.curPos() : 0 };
     });
-    if (lc && lc.setRoomList) lc.setRoomList(movies.concat(downloadPlan(roomShows().map(function (x) { return showList(x, n); }), n)));
+    lc.setRoomList(copyFeed(movies, queuedItems(n, lc), downloadPlan(roomShows().map(function (x) { return showList(x, n); }), n), n));
   }
   // What this page holds of what the room plays, for everyone's Shows panel (the copy-state frame):
   // a movie in pieces, how far past the room its parts reach; a whole copy, the rest of it; a stream,

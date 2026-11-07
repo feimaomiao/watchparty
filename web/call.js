@@ -88,12 +88,18 @@
   // This viewer's link has room for the call's top tier (user 10-31: with the episodes downloaded
   // ahead, the cameras are the only traffic): the movie plays from a party copy (fresh health
   // from stall-telemetry.js, playing or paused) and no copy is downloading (local-copy.js job();
-  // during a call it is paced to up to 2 MB/s, which the call can't see). Anything else streams,
-  // or may: a stream, nothing playing yet, a page without stall-telemetry (the party room).
+  // during a call it is paced to up to 2 MB/s, which the call can't see). A movie in pieces counts
+  // while plenty of it is here (piecesSafe). Anything else streams, or may: a stream, nothing
+  // playing yet, a page without stall-telemetry.
   function linkFree(h, job, now) {
     if (job) return false;
-    return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && h.srcKind === 'copy';
+    return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && (h.srcKind === 'copy' || piecesSafe(h));
   }
+  // A movie in pieces (a party room; local-copy-roll.js) with this much on disk past the room: hls.js
+  // keeps only ~60 s of it buffered, at 1.0x, which alone would read as a drain. Under this the roll
+  // fetches at full speed (ROLL_URGENT_S, the same number): then it is a stream like any other.
+  var PIECES_SAFE_S = 120;
+  function piecesSafe(h) { return !!h && h.srcKind === 'pieces' && h.hereS >= PIECES_SAFE_S; }
 
   // 0..3 from the movie's health. Keyed on the buffer DRAINING (ingest < 1x realtime), not on a
   // shallow buffer alone: DirectPlay parks ~30 s ahead and then grows at exactly 1.0x forever,
@@ -115,6 +121,7 @@
     // camera off for minutes. Older telemetry without a kind counts as network.
     var netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
     if (netStall && (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS))) return 3;
+    if (piecesSafe(h)) return 0;
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
     // DirectPlay (a plain <video src>) paces its own download: a byte-sized read-ahead that a
     // high-bitrate scene shrinks to a few seconds while ingest reads 0.75-1.0x — healthy, and it
@@ -388,14 +395,48 @@
     return true;
   }
 
+  // The movie drops while someone in the call talks (spec 2026-11-06-room-upgrades.md, piece D). The
+  // envelope is fed each poll with the loudest eligible peer's level, in dB, and gives a depth 0..1
+  // that __wpHost.duck() turns into the room's amount, linear in dB. Time-based, so a throttled tab's
+  // late poll delays a duck (it counts as one poll going up) but can't hold one (all of it counts
+  // going down).
+  //
+  // Measured 2026-11-06, real mesh in Chrome (the realtime harness's two peers, polled every 25 ms,
+  // median 25, p95 29; speech = macOS `say` with pauses through --use-file-for-fake-audio-capture):
+  // - RTCRtpReceiver.getSynchronizationSources()[0] has audioLevel on every poll, moves with the fake
+  //   mic's beeps and with speech, and keeps reporting while the <audio> element is muted (the boost
+  //   path mutes it, and a boosted partner must still duck). It reads ~24 ms before an AnalyserNode
+  //   on the same received track (past the jitter buffer), so it needs no replacing.
+  // - DTX: rtpTimestamp freezes up to ~400 ms between SID frames while audioLevel keeps its last value
+  //   (up to 278 stale samples in a run), so frozenMs is needed; live packets move it every <=31 ms.
+  // - Levels, dBov: speech p75 -16..-22 with AGC and NS on (a source 25 dB down reads the same: AGC),
+  //   -41 p75 / -38 p90 for that quiet source with both off (it still opens, barely). Room noise of
+  //   -45 dBFS RMS: -50 with processing on, -48 with it off. So open -40 stands. keep is -45, not the
+  //   estimated -48: at -48 that noise held a duck for good; -45 changed nothing on the speech runs.
+  // - Clicks (20 ms): 1-2 polls over open, and 2 of 8 armed at the estimated armMs 40. At 60 none do,
+  //   and speech gets depth > 0 about 50 ms after its first poll over open, depth 1 at about 125 ms.
+  var DUCK = { openDb: -40, keepDb: -45, armMs: 60, attackMs: 80, holdMs: 600, releaseMs: 500,
+               pollMs: 25, stepMs: 50, frozenMs: 60 };
+  var DB_SILENT = -127;                                      // what RTP's audio level calls silence
+  function dbOf(level) { return level > 0 ? Math.max(DB_SILENT, 20 * Math.log(level) / Math.LN10) : DB_SILENT; }
+  function duckStep(st, db, dtMs, D) {
+    var dt = dtMs > 0 ? dtMs : 0, up = Math.min(dt, D.stepMs);
+    var arm = st.armMs, hold = st.holdMs, depth = st.depth, voice;
+    if (depth > 0) { arm = 0; voice = db >= D.keepDb; }      // (hysteresis: keep is lower than open)
+    else { arm = db >= D.openDb ? arm + up : 0; voice = arm >= D.armMs; }
+    if (voice) return { armMs: 0, holdMs: D.holdMs, depth: Math.min(1, depth + up / D.attackMs) };
+    var left = dt - hold;
+    return { armMs: arm, holdMs: Math.max(0, hold - dt), depth: left > 0 ? Math.max(0, depth - left / D.releaseMs) : depth };
+  }
+
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
-                  receiveCeil: receiveCeil, linkFree: linkFree, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
+                  receiveCeil: receiveCeil, linkFree: linkFree, PIECES_SAFE_S: PIECES_SAFE_S, piecesSafe: piecesSafe, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
                   captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn,
-                  withDtx: withDtx, preferCodec: preferCodec };
+                  withDtx: withDtx, preferCodec: preferCodec, DUCK: DUCK, DB_SILENT: DB_SILENT, dbOf: dbOf, duckStep: duckStep };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -509,7 +550,10 @@
     mode: null, lk: null, lkGen: 0, sfuAvail: false, lkRetry: 0, pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
     // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
-    vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null }
+    vi: { want: lsGet('wp_voiceiso') === '1', state: 'off', gen: 0, ac: null, node: null, src: null, track: null, err: null },
+    // the movie's duck (duckBeat): st = duckStep's, sent = the depth the page has, onMs/allMs = time
+    // ducked of the time polled, this call
+    duck: { timer: null, st: { armMs: 0, holdMs: 0, depth: 0 }, at: 0, sent: 0, onMs: 0, allMs: 0 }
   };
 
   S.headphones = !S.proc.ec;
@@ -845,6 +889,7 @@
 
   function tick() {
     if (!S.inCall) return;
+    duckWake();
     var now = Date.now();
     S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
     var free = linkFree(window.__wpPlayHealth, copyJob(), now);
@@ -966,6 +1011,7 @@
     if (!who) return;
     data.peer = who;
     if (typeof skew === 'number') data.avSkewMs = skew;
+    if (S.duck.allMs) data.duckPct = Math.round(100 * S.duck.onMs / S.duck.allMs);
     ['rttMs', 'jitterMs', 'inH', 'inFps', 'outH', 'outFps', 'cand', 'candRemote', 'codec'].forEach(function (k) {
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
@@ -1187,11 +1233,14 @@
     peer.boost = null;
     try { b.src.disconnect(); b.gain.disconnect(); b.lim.disconnect(); } catch (e) {}
   }
-  function applyVol(peer) {
-    if (!peer || !peer.audioEl) return;
+  function peerVol(peer) {                               // 0 when muted (this viewer's own, by name)
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
     var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : 1;
-    if (pv && pv.m) v = 0;
+    return pv && pv.m ? 0 : v;
+  }
+  function applyVol(peer) {
+    if (!peer || !peer.audioEl) return;
+    var v = peerVol(peer);
     var tr = v > 1 && peer.remote ? peer.remote.getAudioTracks()[0] : null, ctx = tr ? boostContext() : null;
     if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); boostOnClick(); ctx = null; }
     if (!ctx) {                                          // the element alone (a NaN volume throws, and froze emit())
@@ -1227,6 +1276,54 @@
     for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     emit();
   }
+  // ---- the movie's duck: 25 ms poll of who's talking (the envelope is with the pure helpers above) ----
+  // Only a page whose host has both methods runs it (the party room; Jellyfin's page has neither),
+  // read at call time. tick() starts it. It runs while the room wants it, we're in a call and someone
+  // can be heard; once none of that holds it reads silence, so the movie comes back up by the same
+  // release, and it stops itself at depth 0. Your own voice never comes into it. Ignored: a peer this
+  // viewer can't hear. Not audioEl.muted: that's also how a voice boosted past 100% plays.
+  function duckHost() {
+    var h = window.__wpHost;
+    return h && typeof h.duckOn === 'function' && typeof h.duck === 'function' ? h : null;
+  }
+  function duckHeard(peer) {
+    return peer.remoteMic !== false && !!peer.audioEl && !(peer.audioBlocked && peer.audioEl.paused) && peerVol(peer) > 0;
+  }
+  function duckWanted(h) {
+    try { return !!(S.inCall && h && h.duckOn()); } catch (e) { return false; }
+  }
+  // The voice's level: the RTP audio level of its receiver (mesh: the transceiver's; routed: p.rx,
+  // call-sfu.js). A level that isn't there reads as silent, and so does a frozen one (DUCK says why).
+  function peerDb(peer, now) {
+    var rx = peer.sfu ? peer.rx : peer.tx && peer.tx.audio && peer.tx.audio.receiver, s = null;
+    try { s = rx && rx.getSynchronizationSources()[0]; } catch (e) {}
+    if (!s) return DB_SILENT;
+    if (s.rtpTimestamp !== peer.duckRtp) { peer.duckRtp = s.rtpTimestamp; peer.duckRtpAt = now; }
+    return now - peer.duckRtpAt > DUCK.frozenMs ? DB_SILENT : dbOf(s.audioLevel);
+  }
+  function duckBeat() {
+    var d = S.duck, now = Date.now(), dt = d.at ? now - d.at : 0, h = duckHost(), db = DB_SILENT, heard = false;
+    d.at = now;
+    if (duckWanted(h)) {
+      for (var id in S.peers) {
+        if (own(S.peers, id) && duckHeard(S.peers[id])) { heard = true; db = Math.max(db, peerDb(S.peers[id], now)); }
+      }
+    }
+    d.st = duckStep(d.st, db, dt, DUCK);
+    var depth = d.st.depth;
+    if (heard) { d.allMs += dt; if (depth > 0) d.onMs += dt; }
+    if (h && (depth > 0 || d.sent > 0)) { try { h.duck(depth); } catch (e) { log('duck', e); } }
+    d.sent = depth;
+    if (!heard && depth === 0) { clearInterval(d.timer); d.timer = null; d.at = 0; d.st = { armMs: 0, holdMs: 0, depth: 0 }; }
+  }
+  function duckWake() {
+    var h = duckHost();
+    if (S.duck.timer || !duckWanted(h)) return;
+    for (var id in S.peers) {
+      if (own(S.peers, id) && duckHeard(S.peers[id])) { S.duck.timer = setInterval(duckBeat, DUCK.pollMs); return; }
+    }
+  }
+
   // A short tone through the chosen speaker, from the user's click.
   function testSpeaker() {
     var rate = 48000, n = Math.round(rate * 0.6), buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
@@ -1508,6 +1605,7 @@
       stream.getVideoTracks().forEach(function (t) { watchEnded(t, 'cam'); });
       S.id = S.forceId || newCallId(); S.forceId = null;
       S.inCall = true; S.sentPressure = -1; S.room = S.lastRoom; S.closedAt = dict(); S.avWatch = dict(); S.mode = null;
+      S.duck.onMs = S.duck.allMs = 0;
       S.pendingRtc = []; S.lkRetry = 0;
       if (viAc) startVoiceIso(viAc);                    // raw mic goes out until it's running
       else if (S.vi.want) viOnGesture();
@@ -1645,8 +1743,12 @@
     log('link free', on);
     reCeil();
   }
+  // what's downloading here (linkFree): a copy, or a movie's parts in a burst (job() shows only the former)
   function copyJob() {
-    try { var lc = window.__wpLocalCopy; return lc && lc.job ? lc.job() : null; } catch (e) { return null; }
+    try {
+      var lc = window.__wpLocalCopy, j = lc && lc.job ? lc.job() : null;
+      return j || (lc && lc.rollBusy && lc.rollBusy() ? { roll: true } : null);
+    } catch (e) { return null; }
   }
 
   function setPrio(p) {

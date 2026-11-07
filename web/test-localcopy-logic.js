@@ -552,6 +552,226 @@ function fakeDir() {
     const id = 'a'.repeat(32), fill = LC.rollOpen(id, { pos: 0 }), play = LC.rollOpen(id, { play: true, pos: 0 });
     const got = await Promise.all([fill, play]);
     eq('rollOpen: Play over a fill ahead gets the same API', [typeof got[1].loaders, typeof got[1].close, got[0] === got[1]], ['function', 'function', true]);
+    // why open() gave the player nothing (LC.rollWhy, the room's play row), each exit
+    eq('rollWhy: a session given: none', LC.rollWhy, '');
+    eq('rollYield: the player\'s movie stays', LC.rollYield(), false);
+    const open = async (over) => {
+      const fresh = Object.assign({}, LC, over), s = fresh.st;
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: fresh }, navigator: {}, setTimeout: () => 0, setInterval: () => 0,
+        clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }), Blob: function () {}, AbortController, performance: { now: () => 0 } });
+      fresh.st = s;
+      return fresh;
+    };
+    const why = async (over, st) => {
+      const x = await open(Object.assign({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }, st) }, over));
+      x.rollWhy = 'previous item\'s';
+      const got2 = await x.rollOpen(id, { play: true, pos: 0 });
+      return [got2 === null, x.rollWhy];
+    };
+    const thrown = (code) => () => Promise.reject(LC.err(code));
+    eq('rollWhy: plays as is', await why({ getPlan: () => Promise.resolve({ how: 'original' }) }), [true, 'as-is']);
+    eq('rollWhy: slot busy', await why({ bookSlot: thrown('slot') }), [true, 'slot-busy']);
+    eq('rollWhy: slot down', await why({ bookSlot: thrown('slotdown') }), [true, 'slot-error']);
+    eq('rollWhy: no cache', await why({ bookSlot: () => Promise.resolve() }), [true, 'no-cache']);
+    eq('rollWhy: anything else', await why({ getPlan: thrown('http500') }), [true, 'error']);
+    eq('rollWhy: off', await why({}, { enabled: false }), [true, 'off']);
+    eq('rollWhy: no index yet', await why({}, { idx: null }), [true, 'not-ready']);
+    eq('rollWhy: streaming only', await why({ streamOnly: () => true }), [true, 'streaming-only']);
+    eq('rollWhy: play off', await why({ playCopies: () => false }), [true, 'play-off']);
+    {
+      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      await x.rollOpen(id, { play: true, pos: 0 });
+      eq('rollWhy: another movie is playing in pieces', [await x.rollOpen('b'.repeat(32), { play: true, pos: 0 }), x.rollWhy], [null, 'roll-busy']);
+      x.rollWhy = 'kept';
+      await x.rollOpen('b'.repeat(32), { pos: 0 });
+      eq('rollWhy: a fill ahead never writes it', x.rollWhy, 'kept');
+    }
+    // not at the conversion yet: the player's wait runs out
+    {
+      const realNow = Date.now, t0 = realNow();
+      const late = Object.assign({}, ix, { frags: [], done: false });
+      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f) => { setImmediate(f); return 0; }, setInterval: () => 0,
+        clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }), Blob: function () {}, AbortController, performance: { now: () => 0 },
+        Date: { now: () => realNow() + (realNow() - t0) * 1000 } });
+      eq('rollWhy: not converted that far', [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy], [null, 'not-converted']);
+    }
+    // an episode due and a movie filling ahead: it stops only once the server holds the whole conversion
+    {
+      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      const fill = await x.rollOpen(id, { pos: 0 });
+      eq('rollYield: still converting (the slot is taken anyway, and the parts would go)', [x.rollYield(), fill.done()], [false, false]);
+      const done = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: done }, navigator: {}, setTimeout: () => 0, setInterval: () => 0,
+        clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(Object.assign({}, ix, { done: true })) }), Blob: function () {}, AbortController, performance: { now: () => 0 } });
+      const f2 = await done.rollOpen(id, { pos: 0 });
+      eq('rollYield: converted: it stops, once', [f2.done(), done.rollYield(), done.rollYield()], [true, true, false]);
+      eq('rollYield: nothing open', x.rollYield !== undefined, true);
+    }
+  }
+  // ---- the room's player: what plays, and why not (pure) ----
+  {
+    const base = { enabled: true, idx: true, rec: { complete: true } };
+    const why = (o) => h.copyWhy(Object.assign({}, base, o));
+    const none = { rec: undefined };
+    eq('copyWhy: a whole copy', why({}), '');
+    eq('copyWhy: config not answered / copies off / index unread', [why({ enabled: null }), why({ enabled: false }), why({ idx: false })], ['not-ready', 'off', 'not-ready']);
+    eq('copyWhy: this viewer\'s settings', [why({ streamOnly: true }), why({ playOff: true })], ['streaming-only', 'play-off']);
+    eq('copyWhy: no copy', [why(none), why({ rec: undefined, listed: true })], ['not-listed', 'queued']);
+    eq('copyWhy: deleted here, tried out', [why({ rec: undefined, listed: true, deleted: true }), why({ rec: undefined, listed: true, gaveUp: true })], ['deleted-here', 'gave-up']);
+    eq('copyWhy: part of one', [why({ rec: { complete: false }, listed: true }), why({ rec: { complete: false }, downloading: true }), why({ rec: undefined, downloading: true })], ['partial', 'downloading', 'downloading']);
+    eq('copyWhy: outdated', why({ rec: { complete: true, stale: true } }), 'stale');
+    eq('copyWhy: what\'s whole isn\'t downloading', why({ downloading: true }), '');
+    const rec = { msId: 'AB', sourceSize: 100 };
+    eq('sourceDiff: the same', [h.sourceDiff(rec, { Id: 'ab', Size: 100 }), h.sourceDiff(rec, { Id: 'AB' }), h.sourceDiff({ msId: 'ab' }, { Id: 'ab', Size: 7 })], ['', '', '']);
+    eq('sourceDiff: the file changed', h.sourceDiff(rec, { Id: 'ab', Size: 101 }), 'size');
+    eq('sourceDiff: another source', h.sourceDiff(rec, { Id: 'cd', Size: 101 }), 'id');
+    const ms = { DefaultAudioStreamIndex: 1 }, own = { audio: { index: 2 } };
+    eq('soundFits: the copy\'s own track, not Jellyfin\'s default', [h.soundFits(own, ms, 2), h.soundFits(own, ms, 1)], [true, false]);
+    eq('soundFits: none asked for', [h.soundFits(own, ms, null), h.soundFits(own, ms, undefined), h.soundFits(own, ms, -1)], [true, true, true]);
+    eq('soundFits: a copy that doesn\'t say: the default', [h.soundFits({}, ms, 1), h.soundFits({}, ms, 2)], [true, false]);
+    eq('copyGone', [h.copyGone({ code: 'damaged' }), h.copyGone({ name: 'NotFoundError' }), h.copyGone({ code: 'permission' }), h.copyGone({ name: 'NotReadableError' }), h.copyGone(null)],
+       [true, true, false, false, false]);
+    const ep = (i) => ({ Id: 'e' + i }), wanted = (x) => x.Id !== 'done';
+    eq('roomOrder: an episode to fetch goes before the movies', h.roomOrder([ep(1)], [{ Id: 'm' }], wanted), 'eps');
+    eq('roomOrder: nothing to fetch of them: the movies', h.roomOrder([{ Id: 'done' }], [{ Id: 'm' }], wanted), 'movies');
+    eq('roomOrder: no episodes', h.roomOrder([], [{ Id: 'm' }], wanted), 'movies');
+    eq('roomOrder: nothing', h.roomOrder([{ Id: 'done' }], [], wanted), '');
+  }
+  // ---- the real local-copy.js on a stub page: copyFor (implicit-state-machines #17), roomTick ----
+  {
+    const vm = require('vm');
+    const XHR = function () {}; XHR.prototype = { open() {}, send() {} };
+    for (const k of ['responseText', 'response']) Object.defineProperty(XHR.prototype, k, { get() { return ''; }, configurable: true });
+    function Media() {} Object.defineProperty(Media.prototype, 'muted', { get() { return false; }, set() {}, configurable: true });
+    const bare = (name) => Object.assign(new Error(name), { name });
+    const page = { mode: 'ok', so: false, size: 4, skew: 0, drive: null };
+    const folder = { getFileHandle: () => (page.mode === 'busy' ? Promise.reject(bare('NotReadableError')) : page.mode === 'missing' ? Promise.reject(bare('NotFoundError'))
+      : Promise.resolve({ getFile: () => Promise.resolve({ size: page.size }) })) };
+    folder.getDirectoryHandle = () => Promise.resolve(folder);   // (root() gives this too: the store's folder)
+    const dir = { getDirectoryHandle: () => Promise.resolve(folder), getFileHandle: () => Promise.reject(bare('NotFoundError')) };
+    const store = {};
+    const win = { addEventListener() {}, __WATCHPARTY_BASE: '', location: { href: 'http://x/', hash: '', pathname: '/room/x' }, __wpNotice: { show() {} },
+      __wpHost: { kind: 'room', streamOnly: () => page.so, group: () => null,
+        apiClient: () => ({ accessToken: () => 'tok', getCurrentUserId: () => 'u', deviceId: () => 'd', getItem: (u, id) => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' }) }) } };
+    class Clock extends Date { static now() { return Date.now() + page.skew; } }
+    vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy.js', 'utf8'), { window: win, XMLHttpRequest: XHR, HTMLMediaElement: Media, console, Promise, Date: Clock,
+      setTimeout: (f, ms) => { if (ms > 4000) return 0; const t = setTimeout(f, 1); t.unref(); return t; }, clearTimeout, setInterval: (f, ms) => { if (ms === 500) page.drive = f; return 0; }, clearInterval() {},
+      document: { readyState: 'complete', addEventListener() {}, getElementById: () => ({}), createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }), head: { appendChild() {} }, querySelector: () => null, querySelectorAll: () => [], body: { appendChild() {} }, documentElement: {} },
+      navigator: { storage: { getDirectory: () => (page.mode === 'noroot' ? Promise.reject(bare('SecurityError')) : Promise.resolve(dir)) } },
+      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
+      fetch: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ partyCopies: true }) }), location: win.location, URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} }, Blob: function () {}, AbortController });
+    await new Promise((d) => setTimeout(d, 30));
+    const st = win.__WP_LC_TEST__.st, lc = win.__wpLocalCopy, id = 'a'.repeat(32), MS = { Id: 'm1', Size: 100, DefaultAudioStreamIndex: 1 };
+    const copy = (o) => Object.assign({ itemId: id, msId: 'm1', sourceSize: 100, complete: true, parts: [4], dir: 'd', container: 'mp4', bytes: 4 }, o);
+    const fresh = (rec) => { st.enabled = true; st.job = null; st.urls = {}; page.mode = 'ok'; page.size = 4; page.so = false; delete store.wp_lc_play; st.idx = { v: 1, copies: rec ? { [id]: rec } : {}, done: {}, rolls: {} }; lc.setRoomList([]); };
+    const stale = () => !!(st.idx.copies[id] && st.idx.copies[id].stale);
+    const ask = (ms, audio) => lc.copyFor(id, ms || MS, audio);
+
+    fresh(copy());
+    eq('copyFor: a whole copy', await ask(), { url: 'blob:copy', why: '', pct: 100 });
+    eq('copyFor: it counts as on screen', [st.playing, stale()], [id, false]);
+    // #17, the failures: a copy is lost only if it really is
+    for (const [mode, gone] of [['busy', false], ['noroot', false], ['missing', true]]) {
+      fresh(copy());
+      page.mode = mode;
+      const got = await ask();
+      eq('copyFor: can\'t read it (' + mode + ')', [got.why, got.url], ['unreadable', null]);
+      eq('copyFor: stale only if it\'s gone (' + mode + ')', stale(), gone);
+      page.mode = 'ok';
+      eq('copyFor: after it (' + mode + ')', (await ask()).why, gone ? 'stale' : '');
+    }
+    fresh(copy());
+    page.size = 3;
+    eq('copyFor: a part of the wrong size', (await ask()).why, 'unreadable');
+    eq('copyFor: damaged is stale', stale(), true);
+    // #17, the library file: compared as the jellyfin-web path does
+    fresh(copy());
+    eq('copyFor: the file changed', await ask({ Id: 'm1', Size: 101 }), { url: null, why: 'source-changed', pct: 100 });
+    eq('copyFor: that makes it stale', stale(), true);
+    fresh(copy());
+    eq('copyFor: another source only streams', [(await ask({ Id: 'm2', Size: 100 })).why, stale()], ['source-changed', false]);
+    fresh(copy());
+    eq('copyFor: the same source, whatever the case', (await ask({ Id: 'M1', Size: 100 })).url, 'blob:copy');
+    // the sound: the copy's own
+    fresh(copy({ audio: { index: 2 } }));
+    eq('copyFor: the copy\'s sound asked for', (await ask(MS, 2)).url, 'blob:copy');
+    eq('copyFor: Jellyfin\'s default isn\'t the copy\'s', [(await ask(MS, 1)).why, (await ask(MS, 1)).url], ['other-audio', null]);
+    eq('copyFor: none asked for', (await ask(MS, null)).url, 'blob:copy');
+    // the reasons, end to end
+    fresh();
+    eq('copyFor: nothing here', await ask(), { url: null, why: 'not-listed', pct: null });
+    lc.setRoomList([{ Id: id.toUpperCase(), Type: 'Episode' }]);
+    eq('copyFor: on the list', (await ask()).why, 'queued');
+    st.idx.done[id] = 5;
+    eq('copyFor: deleted here', (await ask()).why, 'deleted-here');
+    fresh(copy({ complete: false, parts: [1], expected: 4 }));
+    eq('copyFor: part of it, how much', await ask(), { url: null, why: 'partial', pct: 25 });
+    st.job = { itemId: id, rec: { expected: 4 }, sink: { bytes: () => 2 } };
+    eq('copyFor: downloading, how much', await ask(), { url: null, why: 'downloading', pct: 50 });
+    fresh(copy({ stale: true }));
+    eq('copyFor: outdated', (await ask()).why, 'stale');
+    fresh(copy());
+    page.so = true;
+    eq('copyFor: Streaming only', (await ask()).why, 'streaming-only');
+    page.so = false;
+    store.wp_lc_play = 'stream';
+    eq('copyFor: copies not played here', (await ask()).why, 'play-off');
+    st.enabled = false;
+    eq('copyFor: off', (await ask()).why, 'off');
+    st.enabled = null;
+    eq('copyFor: no answer yet', (await ask()).why, 'not-ready');
+    fresh(copy());
+    st.idx = null;
+    eq('copyFor: no index', (await ask()).why, 'not-ready');
+    // a decode error (room-player.js): it goes as an outdated copy does
+    fresh(copy());
+    lc.copyBad(id.toUpperCase());
+    eq('copyBad: stale', stale(), true);
+    lc.copyBad('b'.repeat(32));
+    // a sound picked in the room becomes the show's
+    const ms2 = { MediaStreams: [{ Type: 'Audio', Index: 1, Language: 'eng' }, { Type: 'Audio', Index: 2, Language: 'jpn' }, { Type: 'Audio', Index: 3, Language: 'und' }] };
+    lc.soundPick('s1', ms2, 2);
+    eq('soundPick: the show\'s language', store['wp_lc_lang:s1'], 'jpn');
+    lc.soundPick('s1', ms2, 3);
+    lc.soundPick('s1', ms2, 9);
+    eq('soundPick: no language, no track: it stays', store['wp_lc_lang:s1'], 'jpn');
+    eq('getItem: a queued id', (await lc.getItem(id.toUpperCase())).Type, 'Episode');
+    // roomTick: the episodes on the list before its movies, through the real tick
+    const LC = win.__wpLocalCopyApp, opened = [], mv = { Id: 'c'.repeat(32), Type: 'Movie', pos: 0 }, ep = { Id: 'b'.repeat(32), Type: 'Episode', Name: 'E' };
+    LC.rollPrefetch = (m) => { opened.push(m.Id); return true; };
+    // (a download started here ends at once, on the stub: the job is seen as it starts)
+    let job = null;
+    const jobs = [];
+    Object.defineProperty(st, 'job', { get: () => job, set: (v) => { job = v; if (v) jobs.push(v.itemId); } });
+    const tick = async () => { page.skew += 60000; page.drive(); for (let i = 0; i < 20; i++) await new Promise((d) => setImmediate(d)); };
+    fresh();
+    lc.setRoomList([mv, ep]);
+    await tick();
+    eq('roomTick: an episode first, the movie waits', [opened, jobs], [[], [ep.Id]]);
+    fresh();
+    st.idx.copies[ep.Id] = copy({ itemId: ep.Id });
+    lc.setRoomList([mv, ep]);
+    jobs.length = 0;
+    await tick();
+    eq('roomTick: the episodes here: the movie', [opened, jobs], [[mv.Id], []]);
+    // a fill ahead under way: it stays while it can't yield, and an episode due stops it when it can
+    opened.length = 0;
+    fresh();
+    LC.rollBusy = () => true;
+    let yields = false, asked = 0;
+    LC.rollYield = () => { asked++; return yields; };
+    lc.setRoomList([mv, ep]);
+    await tick();
+    eq('roomTick: the fill can\'t stop yet', [asked, jobs], [1, []]);
+    yields = true;
+    await tick();
+    eq('roomTick: it stopped: the episode comes', [asked, jobs], [2, [ep.Id]]);
+    fresh();
+    st.idx.copies[ep.Id] = copy({ itemId: ep.Id });
+    asked = 0;
+    await tick();
+    eq('roomTick: no episode due: the fill isn\'t stopped', [asked, opened.length], [0, 0]);
   }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');

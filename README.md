@@ -58,7 +58,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
-| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net rows). |
+| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play rows). |
 | `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and admins for `/live.json` (the dashboard widget). |
 | `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
 | `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
@@ -274,15 +274,36 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
   their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
   **← Rooms** goes back to the homepage.
+- **A room's settings** (Create a room and Edit room; anyone in the room can change them):
+  **Pause when someone drops** (on by default, see below), and **Lower the movie while your partner
+  talks**, on or off, by how much (3 to 30 dB, 12 by default).
 - **Starting something:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin
   (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
   shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
   buffers, the room waits for them. Episodes move on to the next one by themselves.
+- **Skip and up next:** where Jellyfin has media segments for an item (from an intro-skipper plugin, say),
+  **Skip Intro**, **Skip Recap** and **Skip Credits** appear over the picture (`s`), on everyone's screen
+  and for the whole room when pressed. With something queued, a countdown starts when the credits do
+  (without segments, 15 s before the end): after 15 s the room moves on. **Play now** goes at once;
+  **Cancel** (`c`) means stop after this one, and the room then waits at the end with **Play next**. A pause
+  or a stall freezes the count. Either viewer can do any of it. An episode the room moved on from counts
+  as watched in Jellyfin, wherever the credits were.
+- **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
+  within about 9 s), the room stops where it had reached and the stage says who dropped. It waits for
+  as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
+  **Keep watching** (or ▶); seeking moves the place but keeps the wait. A reload counts too, and so does simply closing the tab. A player that gave
+  up on the item doesn't hold the room. **Pause when someone drops** turns this off.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
   + shows them earlier) is the room's, for everyone. Sound, subtitle track, quality and volume
   (0–150 %, ↑ / ↓) are each viewer's own (remembered per show; volume per browser).
+- **The movie drops while your partner talks** in a call: 12 dB by default, within about 0.1 s of them
+  starting, back up about a second after they stop. It's on the room, not the viewer: Edit room turns it
+  off or changes the amount (3–30 dB), for everyone in it. Your own voice never lowers it, nor does
+  anyone you've muted, set to volume 0, or who has their mic off. The volume slider doesn't move, and
+  your own volume stays what it was. Only the party room does this; the call report's `duckPct` says
+  what share of the call's time the movie was lowered.
 - **Subtitles against the sound:** 20 s into a text or ASS subtitle, while the room plays, the server
   lines it up with the speech in the sound track that viewer picked (ffsubsync, in the Docker image;
   `subsync.py`, ~20–40 s, one at a time, kept per episode, subtitle and track). The timing row then
@@ -319,7 +340,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   link brings (measured from the parts themselves, quick to fall when the link turns bad), unless the
   movie has under 2 minutes here. Parts more than 2 minutes behind the room are
   deleted. A seek plays at once (a fragment not here comes from the server's cache) and the window moves
-  there. A listed movie's first window downloads ahead whenever the page is quiet. The title reads
+  there. A listed movie's first window downloads ahead whenever the page is quiet, after any episode
+  that's queued or listed: an episode that comes due stops the movie's fill once the server holds the
+  whole conversion, and the fill picks up where it was. The title reads
   "· your copy (in pieces)", and the Shows panel lists how far ahead each person holds it. Only Jellyfin
   *conversions* come in pieces (a file the browser plays as is streams, as before), only in party
   rooms, and a room past what the server has converted so far streams instead.
@@ -482,12 +505,27 @@ them, so a slow or flaky connection stops mattering once the copy is there.
 ## Playback telemetry and the admin dashboard widget
 
 The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
-SyncPlay). It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
+SyncPlay), and the party room page loads it too. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
 in-page HTTP round-trip probe to this server, the Jellyfin DeviceId). While anyone is
 watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
 wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+
+Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
+start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
+never from a PlaybackInfo request, and a load into a paused room ends `paused` once it could play.
+A movie in pieces reads `srcKind: "pieces"`, with `hereS`: the unbroken seconds on disk past the
+playhead (120 once all that's left is there). The call reads the same health as on a Jellyfin page,
+so room calls give way to a stalling movie, and reach 1080p when the movie plays from a copy, or
+from pieces with at least 120 s here, and nothing is downloading.
+
+The party room's player posts one `play` row per load: what it played (`srcKind`: copy, pieces,
+direct, remux, transcode), why that and not a copy (`reason`, such as `queued`, `downloading`,
+`other-audio`, `slot-busy` or `copy-failed`), what asked for the load (`trigger`: item, join, track,
+fallback, retry), how long it took to the first `canplay` (`durationMs`) and how it ended (`action`:
+ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
+(`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
 
 On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
 `dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
@@ -701,6 +739,7 @@ watchparty/
     render-test-dashloader.html # browser harness: dash-live.js loads only on the dashboard route
     render-test-dash.html       # browser harness: Delivery widget mounts beside Devices and renders rows
     render-test-telemetry.html  # browser harness: stall-telemetry.js against a fake <video>
+    render-test-telemetry-room.html # browser harness: stall-telemetry.js on a room-kind page (identity, traces, wp-tel, pieces)
     render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
   tests/                        # pytest tests
     helpers.py                  # shared test plumbing

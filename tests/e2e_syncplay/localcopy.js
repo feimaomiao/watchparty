@@ -58,6 +58,8 @@
 //   (WP_E2E_COPY_CACHE=1 too: the server's copy cache on, as in production; step 1 then has A read
 //   along with B's conversion instead of waiting for the slot)
 //   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
+// A wait that times out logs a "diag" line (both pages, the group, the sessions). WP_E2E_DIAG=<dir>
+// adds each page's console in that dir, and stacks in the diag line.
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -78,6 +80,59 @@ const t0 = Date.now();
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
 const fails = [];
 const pageErrors = new Map();
+// What a page does on the way to a stuck group, read back at a timeout (diagDump): the <video>'s
+// events and the router's views, with the page's clock, in a ring. WP_E2E_DIAG=<dir> saves each
+// page's whole console there, and adds the stacks of what jellyfin-web calls (history, pause/load,
+// its playback and SyncPlay requests), which means wrapping those for the page.
+const DIAG = process.env.WP_E2E_DIAG || '';
+const diagPages = {};
+let diagLeft = 3, diagAuth = '';
+function diagInit(wrap) {
+  const d = window.__wpDiag = [];
+  const note = (k, x) => { d.push([Date.now(), k, x]); if (d.length > 600) d.shift(); };
+  const stack = () => (new Error().stack || '').split('\n').slice(2, 9).map(s => s.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\/web\//, '').replace(/\?[^:]*/, '')).join(' < ');
+  const vid = e => ({ t: +e.currentTime.toFixed(3), rs: e.readyState, paused: e.paused, err: e.error ? e.error.code + ' ' + e.error.message : undefined });
+  ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause', 'waiting', 'stalled', 'seeking', 'seeked', 'emptied', 'abort', 'error', 'ended'].forEach(n =>
+    document.addEventListener(n, e => { if (e.target && e.target.tagName === 'VIDEO') note('video ' + n, vid(e.target)); }, true));
+  ['viewbeforeshow', 'viewshow', 'viewbeforehide', 'viewhide'].forEach(n =>
+    document.addEventListener(n, e => note(n, (e.target.getAttribute && e.target.getAttribute('data-url') || e.target.className || '').slice(0, 70)), true));
+  window.addEventListener('hashchange', () => note('hashchange', location.hash.slice(0, 70)));
+  window.addEventListener('popstate', () => note('popstate', location.hash.slice(0, 70)));
+  if (!wrap) return;
+  ['pushState', 'replaceState', 'back', 'forward', 'go'].forEach(n => { const f = history[n];
+    history[n] = function (a, b, u) { note('history.' + n, { u: u && String(u).slice(0, 70), st: stack() }); return f.apply(this, arguments); }; });
+  ['pause', 'load'].forEach(n => { const f = HTMLMediaElement.prototype[n];
+    HTMLMediaElement.prototype[n] = function () { if (this.tagName === 'VIDEO') note('video.' + n + '()', { st: stack() }); return f.apply(this, arguments); }; });
+  const fetch0 = window.fetch;
+  window.fetch = function (u, o) { const s = String(u && u.url || u);
+    if (/Sessions\/Playing|ActiveEncodings/i.test(s) || /\/SyncPlay\/(?!Ping|List)/i.test(s) || /PlaybackInfo/.test(s)) {
+      note('fetch', { u: s.replace(/^https?:\/\/[^/]+/, '').slice(0, 90), st: stack() });
+      if (/Playing\/Stopped/.test(s) || /\/SyncPlay\/(Ready|Buffering)/.test(s)) note('body', String(o && o.body).slice(0, 260)); }
+    return fetch0.apply(this, arguments); };
+}
+async function diagDump(what) {
+  if (diagLeft <= 0 || !Object.keys(diagPages).length) return;
+  diagLeft--;
+  const out = { what, at: Date.now() };
+  for (const k of Object.keys(diagPages)) {
+    out[k] = await diagPages[k].evaluate(() => {
+      const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
+      const st = (window.__WATCHPARTY_TEST__ || {}).state || {}, spd = st.spd || {}, rj = st.rj;
+      const buf = []; if (v) for (let i = 0; i < v.buffered.length; i++) buf.push([+v.buffered.start(i).toFixed(2), +v.buffered.end(i).toFixed(2)]);
+      return { hash: location.hash.slice(0, 70), spGroup: st.spGroup, spd: { state: spd.state, playing: spd.playing, ignoreWait: spd.ignoreWait, lastFix: spd.lastFix }, rj: rj ? { step: rj.step, plan: rj.plan } : null,
+               video: v ? { t: +v.currentTime.toFixed(3), paused: v.paused, rs: v.readyState, ns: v.networkState, seeking: v.seeking, ended: v.ended, err: v.error && v.error.message, src: (v.currentSrc || '').slice(0, 60), buf } : null,
+               frames: (window.__spFrames || []).slice(-14).map(m => [m.at, m.MessageType.replace('SyncPlay', ''), m.Data && (m.Data.Command || m.Data.Type), m.Data && m.Data.Data && m.Data.Data.State || m.Data && m.Data.Data && m.Data.Data.Reason, m.Data && m.Data.PositionTicks]),
+               ev: window.__wpDiag.slice(-70) };
+    }).catch(e => ({ unreadable: e.message }));
+  }
+  if (diagAuth) {
+    const h = { headers: { 'X-Emby-Token': diagAuth } };
+    out.groups = await fetch(JF + '/SyncPlay/List', h).then(r => r.json()).catch(e => e.message);
+    out.sessions = await fetch(JF + '/Sessions', h).then(r => r.json()).then(ss => ss.filter(x => /wp-lc-/.test(x.DeviceId)).map(x => ({ user: x.UserName, item: x.NowPlayingItem && x.NowPlayingItem.Name,
+      pm: x.PlayState && x.PlayState.PlayMethod, paused: x.PlayState && x.PlayState.IsPaused, posS: x.PlayState && x.PlayState.PositionTicks / 1e7 }))).catch(e => e.message);
+  }
+  log('diag ' + JSON.stringify(out));
+}
 const ck = (n, c, info) => { log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : '')); if (!c) fails.push(n); };
 // the throwaway's transcode cache (on the docker host: WP_SPTEST_SSH, default user@server, or
 // "local" for this machine's docker), as "size name" lines; null when it can't be read (that check
@@ -115,13 +170,14 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     const hook = setInterval(() => {
       if (!window.ApiClient || !window.Events) return;
       clearInterval(hook);
-      window.Events.on(window.ApiClient, 'message', (e, m) => { if (m && /^SyncPlay/.test(m.MessageType || '')) window.__spFrames.push(m); });
+      window.Events.on(window.ApiClient, 'message', (e, m) => { if (m && /^SyncPlay/.test(m.MessageType || '')) window.__spFrames.push(Object.assign({ at: Date.now() }, m)); });
     }, 20);
     // production: the JavaScript Injector plugin adds the overlay's script tag at page load
     window.__WATCHPARTY_BASE = wp;
     const add = () => { const s = document.createElement('script'); s.src = wp + '/chat-overlay.js'; document.head.appendChild(s); };
     if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
   }, { origin: JF, auth, deviceId, wp: WP });
+  await ctx.addInitScript(diagInit, !!DIAG);
   const net = { endpoint: 0 };
   if (outOfNetwork) {
     await ctx.route('**/System/Endpoint*', r => { net.endpoint++; r.fulfill({ contentType: 'application/json', body: '{"IsLocal":false,"IsInNetwork":false}' }); });
@@ -140,6 +196,13 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     if (/\/Download/.test(u) && q.headers().range) p.ranges.push(q.headers().range);
     if (u === WP + '/telemetry') { try { const r = JSON.parse(q.postData() || '{}'); if (r.type === 'copyshare') p.tel.push(r); } catch (e) {} }
   });
+  diagPages[name] = p;
+  if (DIAG) {
+    const con = fs.createWriteStream(path.join(DIAG, name + '.console.log'));
+    p.on('console', m => con.write(new Date().toISOString().slice(11, 23) + ' ' + m.type() + ' ' + m.text().slice(0, 400) + '\n'));
+    p.on('response', r => { if (r.status() >= 400) con.write(new Date().toISOString().slice(11, 23) + ' HTTP ' + r.status() + ' ' + r.request().method() + ' ' + r.url().slice(0, 120) + '\n'); });
+    p.on('requestfailed', q => con.write(new Date().toISOString().slice(11, 23) + ' REQFAILED ' + q.url().slice(0, 120) + ' ' + (q.failure() || {}).errorText + '\n'));
+  }
   p.on('pageerror', e => { const k = name + ': ' + e.message; pageErrors.set(k, (pageErrors.get(k) || 0) + 1); });
   await p.goto(JF + '/web/#/home');
   await p.waitForFunction(() => window.ApiClient && ApiClient.isWebSocketOpen && ApiClient.isWebSocketOpen() &&
@@ -151,13 +214,19 @@ const movie = p => p.evaluate(() => {
   const v = Array.prototype.find.call(document.querySelectorAll('video'), x => !x.closest('.wp-panel, .wp-float'));
   return v ? { t: +v.currentTime.toFixed(2), paused: v.paused, src: (v.currentSrc || '').slice(0, 40), rs: v.readyState } : null;
 }).catch(() => null);
-async function waitFor(what, fn, ms, every = 400) {
+async function waitFor(what, fn, ms, every = 400, quiet = false) {
   const end = Date.now() + ms;
   let v;
   while (Date.now() < end) { v = await fn().catch(() => null); if (v) return v; await sleep(every); }
   log('timed out waiting for ' + what);
+  if (!quiet) await diagDump(what);
   return v;
 }
+// Call before a page creates or joins a group, await before the group's first queue. jellyfin-web
+// parks the Stop an idle group sends a new member until its first time sync comes back, 1 s after
+// the join: a player started by then is stopped by it, and the group plays on without that page
+// (Manager.processCommand; the page's console says "SyncPlay will Stop ... in -1000 ms").
+const syncPlayReady = p => p.waitForResponse(r => /\/GetUTCTime/i.test(r.url()), { timeout: 20000 }).then(() => sleep(300));
 async function inSync(A, B, tol = 1.5) {
   const [a, b] = await Promise.all([movie(A), movie(B)]);
   return a && b && !a.paused && !b.paused && Math.abs(a.t - b.t) < tol ? { a: a.t, b: b.t } : null;
@@ -213,6 +282,7 @@ async function throttle(p, bytesPerSec) {
   try {
     const devA = 'wp-lc-alice-' + Date.now(), devB = 'wp-lc-bob-' + Date.now();
     const authA = await signIn('wp-alice', devA), authB = await signIn('wp-bob', devB);
+    diagAuth = authA.token;
     const items = (await (await fetch(JF + '/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=SortName&Fields=MediaSources',
       { headers: { 'X-Emby-Token': authA.token } })).json()).Items;
     const [iA, iB, iC] = ['Test A', 'Test B', 'Test C'].map(n => items.find(i => i.Name.indexOf(n) !== -1));
@@ -413,10 +483,13 @@ async function throttle(p, bytesPerSec) {
     await B.evaluate(() => localStorage.removeItem('wp_lc_cap'));       // B's movies are under 5 Mbps from here on
 
     // ---- 3. the party: A streams C, B plays its copy ----
+    const syncedA = syncPlayReady(A);
     await A.evaluate(() => ApiClient.createSyncPlayGroup({ GroupName: 'wp-lc' }));
     const gid = await waitFor('A in a group', () => A.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    const syncedB = syncPlayReady(B);
     await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
     await waitFor('B in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    await Promise.all([syncedA, syncedB]);
     B.media.length = 0; A.media.length = 0;
     await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [iC.Id, iA.Id]);
     const s0 = await waitFor('both play C in sync', async () => { const s = await inSync(A, B); return s && s.a > 5 ? s : null; }, 60000);
@@ -433,10 +506,12 @@ async function throttle(p, bytesPerSec) {
     await A.evaluate(() => ApiClient.requestSyncPlayUnpause());
     await waitFor('sync', () => inSync(A, B), 15000);
     await A.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 400 * 1e7 }));
-    const k1 = await waitFor('both near 400 s', async () => { const s = await inSync(A, B); return s && s.a > 399 && s.a < 410 ? s : null; }, 30000);
+    // (past the target, here and below: a player reads 400 the moment it starts seeking, with the
+    // group still Waiting. B's seek used to land on top of A's, 50-80 ms later, in every run)
+    const k1 = await waitFor('both past 400 s', async () => { const s = await inSync(A, B); return s && s.a > 401 && s.a < 410 ? s : null; }, 30000);
     ck('3 A seeks to 400 s: both there in sync', !!k1, k1);
     await B.evaluate(() => ApiClient.requestSyncPlaySeek({ PositionTicks: 100 * 1e7 }));
-    const k2 = await waitFor('both near 100 s', async () => { const s = await inSync(A, B); return s && s.a > 99 && s.a < 110 ? s : null; }, 30000);
+    const k2 = await waitFor('both past 100 s', async () => { const s = await inSync(A, B); return s && s.a > 101 && s.a < 110 ? s : null; }, 30000);
     ck('3 B (on its copy) seeks to 100 s: both there in sync', !!k2, k2);
     await B.evaluate(() => ApiClient.requestSyncPlayPause());
     const p2 = await waitFor('both paused', () => bothPaused(A, B), 10000);
@@ -497,6 +572,9 @@ async function throttle(p, bytesPerSec) {
     const j1 = await waitFor('B on live Japanese, in step', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 30000, 200);
     ck('3b B picks Japanese on its English copy: Japanese plays live, in step; the copy\'s own sound is off, jellyfin-web sees it on',
       !!j1 && j1.live.index === cJpn && j1.realMuted === true && j1.seenMuted === false && /\/copies\/audio\?/.test(j1.live.src), j1);
+    // (the clock loop takes ~2 s to pull a start's offset in, and j1 passes the moment it's under 40:
+    // the 5 s below are for holding it, so they start once it is well inside the limit)
+    await waitFor('the live track settled', async () => { const s = await liveState(); return s.live && s.live.d != null && Math.abs(s.live.d) < 25 ? s : null; }, 5000, 200);
     const ds = [];
     for (let i = 0; i < 20; i++) { const s = await liveState(); if (s.live && s.live.d != null && !s.live.waiting) ds.push(s.live.d); await sleep(250); }
     ck('3b the live track holds the copy\'s clock (5 s, drift under 40 ms)', ds.length > 10 && ds.every(d => Math.abs(d) < 40), ds);
@@ -516,7 +594,7 @@ async function throttle(p, bytesPerSec) {
     let again = null;
     for (let i = 0; i < 2 && !again; i++) {
       await setAudio(cJpn);
-      again = await waitFor('live Japanese again', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 15000, 200);
+      again = await waitFor('live Japanese again', async () => { const s = await liveState(); return inStep(s) ? s : null; }, 15000, 200, true);
     }
     ck('3b Japanese again after English: live again', !!again, { again, playbackInfo: B.pi.slice(-6) });
     // an error mid-track (here: its ticket refused) takes a fresh ticket and plays on -- the second time too
@@ -623,8 +701,10 @@ async function throttle(p, bytesPerSec) {
     const d1 = await waitFor('E01 copy complete', () => copyOf(B, e1.Id).then(r => r && r.complete ? r : null), 90000);
     ck('8 E01 saved (by hand) with the picked Japanese track, as a conversion', !!d1 && d1.kind === 'convert' && d1.lang === 'jpn', d1);
     await closeManager(B);
+    const synced8 = syncPlayReady(B);
     await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
     await waitFor('B back in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    await synced8;
     B.media.length = 0;
     await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [e1.Id, e2.Id, e3.Id]);
     const s8 = await waitFor('both on E01, B on its copy', async () => { const s = await inSync(A, B); const m = await movie(B);
@@ -790,8 +870,10 @@ async function throttle(p, bytesPerSec) {
     await B.evaluate(() => { const x = window.__WP_LC_TEST__.st.idx; x.done = {};   // (8/9 deleted them by hand: not fetched by themselves)
       localStorage.setItem('wp_lc_stream_share', 'on'); localStorage.setItem('wp_lc_share_calm_ms', '3000');
       localStorage.setItem('wp_lc_share_start_s', '20'); localStorage.setItem('wp_lc_share_stop_s', '10'); });
+    const synced11 = syncPlayReady(B);
     await B.evaluate(g => ApiClient.joinSyncPlayGroup({ GroupId: g }), gid);
     await waitFor('B back in the group', () => B.evaluate(() => window.__WATCHPARTY_TEST__.state.spGroup), 15000);
+    await synced11;
     B.media.length = 0; B.tel.length = 0; B.fileQs.length = 0;
     await A.evaluate(ids => ApiClient.requestSyncPlaySetNewQueue({ PlayingQueue: ids, PlayingItemPosition: 0, StartPositionTicks: 0 }), [e4.Id, e5.Id]);
     const sh = () => B.evaluate(id => { const T = window.__WP_LC_TEST__, j = T.st.job;
