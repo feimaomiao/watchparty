@@ -799,8 +799,8 @@ class Hub:
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
             log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
-            if room.party is not None and hello.get("player") is True and \
-                    room.party.timeline.back(wire.now_ms(), self._players(room), user):
+            # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
+            if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
                 await self._send_timeline(room)
             pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat, room, abort or (lambda: None)))
             conn = Conn(room, ws, user, lat)

@@ -101,6 +101,13 @@ class PartyRooms:
             for ws, rec in list(room.clients.items()):
                 if not party.lets_in(rec["user"]):
                     hub.let_go(ws, self._not_invited(party))
+            # a hold that lost its reason: the setting went off, or who it waits for can't come back
+            tl, released = party.timeline, False
+            for who in tl.dropped_users():
+                if not party.drop_pause or not party.lets_in(who):
+                    released = tl.back(wire.now_ms(), hub._players(room), who) or released
+            if released:
+                await hub._send_timeline(room)
         return True
 
     def delete(self, rid, user):

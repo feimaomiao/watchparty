@@ -36,7 +36,7 @@
     askSegments(tl.item);
     R.askItem(tl.queue && tl.queue[0]);                 // the up-next panel's title
     if (!R.P || R.P.item !== tl.item) {
-      if (R.P && tl.why === 'next' && !quiet) R.P.done = true;    // the room moved on: for Jellyfin it's watched (report)
+      if (R.P && tl.why === 'next' && !quiet && !R.failed) R.P.done = true;    // the room moved on: for Jellyfin it's watched (report)
       if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); }
       R.advanceTo = quiet ? null : tl.item;
       R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()), trigger: quiet ? 'join' : 'item' });

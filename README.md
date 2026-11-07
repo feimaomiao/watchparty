@@ -292,7 +292,7 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
   within about 9 s), the room stops where it had reached and the stage says who dropped. It waits for
   as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
-  **Keep watching** (or ▶). A reload counts too, and so does simply closing the tab. A player that gave
+  **Keep watching** (or ▶); seeking moves the place but keeps the wait. A reload counts too, and so does simply closing the tab. A player that gave
   up on the item doesn't hold the room. **Pause when someone drops** turns this off.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;

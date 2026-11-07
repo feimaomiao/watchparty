@@ -409,8 +409,10 @@ COPY_TICKETS_MAX = 512
 COPY_READ_CHUNK = 1 << 20
 COPY_WRITE_BATCH = 4 << 20
 COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
-COPY_REFUSED_HOLD_S = 6 * 3600   # a conversion refused as short isn't fetched again for this long: a wrong
-                                 # runtime would fail every time, and a room left open would keep asking
+COPY_REFUSED_HOLD_S = 6 * 3600   # a whole conversion short of the runtime isn't fetched again for this long: a
+                                 # wrong runtime would fail every time, and a room left open would keep asking
+COPY_CUT_HOLD_S = 600            # one cut off may be a passing failure: a shorter wait (a movie in pieces
+                                 # has no other way to get it, and streams meanwhile)
 # a conversion read this recently is a movie someone is watching in pieces (web/local-copy-roll.js):
 # its tab fetches the next part as the movie plays, so evicting it would cut the movie off
 COPY_PIN_S = 3 * 3600
@@ -611,7 +613,7 @@ class CopyCache:
                 raise IOError("Jellyfin sent nothing")
             short = fill_short(ix, fill.run_s)
             if short:
-                self.refused[ent.key] = time.monotonic() + COPY_REFUSED_HOLD_S
+                self.refused[ent.key] = time.monotonic() + (COPY_REFUSED_HOLD_S if ix.whole() else COPY_CUT_HOLD_S)
                 raise IOError(short)
             await loop.run_in_executor(None, f.close)
             f = None

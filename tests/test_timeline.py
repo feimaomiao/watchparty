@@ -258,13 +258,26 @@ def test_coming_back_after_someone_released_it_changes_nothing():
     assert t.phase == "playing" and t.rev == rev
 
 
-def test_pause_and_seek_end_a_drops_hold_too():
+def test_pause_ends_a_drops_hold_too():
     t = dropped()
     assert t.command(T0 + 2000, BOB_GONE, ALICE, "pause")
     assert (t.phase, t.waiters) == ("paused", set())
+
+
+def test_a_seek_moves_a_held_room_and_the_room_stays_held():
+    # Skip Intro or an arrow key is no decision to go on without them: only play is
     t = dropped()
-    assert t.command(T0 + 2000, BOB_GONE, ALICE, "seek", pos=10)
-    assert (t.phase, t.pos, t.waiters) == ("starting", 10.0, set())
+    rev = t.rev
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "seek", pos=10, rev=rev)
+    assert (t.phase, t.why, t.pos, t.by, t.waiters) == ("waiting", "dropped", 10.0, "bob", {"drop:bob"})
+    assert t.rev > rev and t.pos_rev == t.rev
+    assert t.back(T0 + 3000, {1, 2, 3}, "bob") and (t.phase, t.pos) == ("starting", 10.0)
+
+
+def test_the_drops_on_hold_can_be_named():
+    t = dropped()
+    assert t.dropped_users() == ["bob"]
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "play") and t.dropped_users() == []
 
 
 def test_two_viewers_dropping_hold_until_both_are_back():

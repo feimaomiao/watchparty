@@ -266,6 +266,20 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
   const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
 
+  // Played: the room moving on counts as watched only for a player that was watching
+  {
+    const moved = { item: 'j', phase: 'starting', pos: 0, at: 0, rev: 8, why: 'next', queue: [] };
+    const live = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
+    const was = live.R.P; live.R.onTimeline(Object.assign({}, moved), false);
+    eq('Played: a live frame marks the player that was on', was.done, true);
+    const gave = load({ TL, P: { item: 'i', v: stalled(), meta: true }, failed: true, loadItem() {}, stopItem() {} });
+    const had = gave.R.P; gave.R.onTimeline(Object.assign({}, moved), false);
+    eq('Played: a player that gave up is not', !!had.done, false);
+    const back = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
+    const old = back.R.P; back.R.onTimeline(Object.assign({}, moved), true);
+    eq('Played: nor one that was away (a joined frame)', !!old.done, false);
+  }
+
   // #26: a frame the socket never carried latches nothing
   {
     const { R, sent } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });

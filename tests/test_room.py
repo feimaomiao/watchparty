@@ -156,6 +156,62 @@ def test_a_viewer_dropping_holds_the_room_and_their_return_lines_everyone_up():
     asyncio.run(scenario())
 
 
+def test_a_viewer_back_with_no_player_stops_holding_the_room():
+    # their player gave up during the outage, and the frame saying so never got out: the hello is all there is
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            await _playing(a, b)
+            await b.close()
+            assert (await _recv_type(a, "timeline"))["why"] == "dropped"
+            async with websockets.connect(url) as b2:
+                await _join(b2, "bob", player=False)
+                t = await _recv_type(a, "timeline")
+                assert t["phase"] in ("starting", "playing") and t["why"] != "dropped"
+                assert not app["hub"].rooms[ROOM].party.timeline.waiters
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_turning_the_setting_off_releases_a_hold():
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            await _playing(a, b)
+            await b.close()
+            assert (await _recv_type(a, "timeline"))["why"] == "dropped"
+            await _send(a, type="room-meta", dropPause=False)
+            t = await _recv_type(a, "timeline")
+            assert t["phase"] in ("starting", "playing") and t["why"] != "dropped"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_guest_taken_off_the_list_while_dropped_stops_holding_the_room():
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            await _send(a, type="room-meta", name="Just us", access="list", allowed=["bob"])
+            await _recv_type(a, "room-meta")
+            await _playing(a, b)
+            await b.close()
+            assert (await _recv_type(a, "timeline"))["why"] == "dropped"
+            await _send(a, type="room-meta", name="Just us", access="list", allowed=[])
+            t = await _recv_type(a, "timeline")
+            assert t["phase"] in ("starting", "playing") and t["why"] != "dropped"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_keep_watching_releases_a_drop_and_the_return_doesnt_stop_the_room():
     async def scenario():
         runner, url, app = await _start()
@@ -219,7 +275,7 @@ def test_a_page_that_gave_up_doesnt_hold_the_room_when_it_closes():
     asyncio.run(scenario())
 
 
-def test_a_non_player_page_closing_holds_nothing_and_its_hello_is_no_return():
+def test_a_non_player_page_closing_holds_nothing():
     async def scenario():
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
@@ -232,14 +288,6 @@ def test_a_non_player_page_closing_holds_nothing_and_its_hello_is_no_return():
             await c.close()
             await asyncio.sleep(0.1)
             assert app["hub"].rooms[ROOM].party.timeline.phase == "playing"
-            await b.close()
-            assert (await _recv_type(a, "timeline"))["why"] == "dropped"
-            async with websockets.connect(url) as b2:
-                await _join(b2, "bob", player=False)        # a page whose player had failed: still away
-                await asyncio.sleep(0.1)
-                assert app["hub"].rooms[ROOM].party.timeline.phase == "waiting"
-                await _send(b2, type="tl-player", on=True)  # Retry: that's the return
-                assert (await _recv_type(a, "timeline"))["phase"] == "starting"
         await runner.cleanup()
     asyncio.run(scenario())
 

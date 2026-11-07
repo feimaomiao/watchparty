@@ -1,6 +1,6 @@
 # The copy cache: one conversion fetched from Jellyfin once, downloaded by every viewer who asks
 # for the same one (watchparty_server.py "the copy cache", web/local-copy.js bookSlot).
-import asyncio, json, os, tempfile
+import asyncio, json, os, tempfile, time
 import aiohttp
 from aiohttp import web
 from helpers import default_cfg, scratch_path, serve
@@ -493,7 +493,9 @@ def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch):
             st, b = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             assert st == 200 and b["ok"] and "file" not in b
             assert jf.hits == 1
-            monkeypatch.setattr(copies, "COPY_REFUSED_HOLD_S", 0)
+            # (a cut-off is a shorter hold than a wrong runtime: it may just be one bad night for ffmpeg)
+            left = max(app["copy_cache"].refused.values()) - time.monotonic()
+            assert left <= copies.COPY_CUT_HOLD_S < copies.COPY_REFUSED_HOLD_S
             app["copy_cache"].refused = {k: 0 for k in app["copy_cache"].refused}
             st, c = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             assert c["source"] == "jellyfin"

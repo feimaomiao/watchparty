@@ -159,6 +159,10 @@ class Timeline:
                 return False
             moving = self.phase in ("playing", "starting", "waiting")
             self.pos, self.next_at = pos, None
+            if self._drop_held():                  # the place moves; only play goes on without them
+                self._set("waiting", (self.by, self.by_nick), "dropped")
+                self.pos_rev = self.rev
+                return True
             self._set("starting" if moving else ("loading" if self.phase == "loading" else "paused"), who, "seek")
             self.pos_rev = self.rev
             self._gate(now, players)
@@ -238,6 +242,9 @@ class Timeline:
 
     def _drop_held(self):
         return any(isinstance(k, str) and k.startswith(DROP_KEY) for k in self.waiters)
+
+    def dropped_users(self):
+        return sorted(k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY))
 
     def leave(self, now, players, key, dropped=None):
         """A player socket left: it stops counting for ready and waiting. dropped: who, (user, nick),
