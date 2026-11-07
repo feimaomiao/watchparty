@@ -126,6 +126,16 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     ck('2 the parts the room is past are deleted', !!moved, moved || await partFiles(A));
     const p2 = await until(async () => { const x = await player(A); return x && x.t > 201 && x.rs >= 3 ? x : null; }, 15000);
     ck('2 ... and it plays on from 200 s', !!p2, p2 || await player(A));
+    // the room's telemetry on a real movie in pieces: what the call reads, and what lands in telemetry.jsonl
+    const health = await until(() => A.evaluate(() => { const h = window.__wpPlayHealth; return h && h.srcKind === 'pieces' && typeof h.hereS === 'number' && Date.now() - h.t < 15000 ? { kind: h.srcKind, hereS: h.hereS } : null; }), 15000);
+    ck('2 the page reports it as pieces, with the seconds on disk', !!health, health || await A.evaluate(() => window.__wpPlayHealth || null));
+    const telRows = () => { try { return fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { return []; } };
+    const played = await until(() => telRows().find((r) => r.type === 'play' && r.srcKind === 'pieces' && r.trigger === 'item'), 15000);
+    ck('2 a play row says it came from pieces, with no reason', !!played && !played.reason && played.action === 'ok', played || telRows().filter((r) => r.type === 'play').slice(-3));
+    const traced = await until(() => telRows().find((r) => r.type === 'startup' && r.srcKind === 'pieces' && r.trigger === 'room-item'), 15000);
+    ck('2 a startup row for the room, under the room\'s device', !!traced && /^wproom-/.test(traced.deviceId || ''), traced || telRows().filter((r) => r.type === 'startup').slice(-3));
+    const sampled = await until(() => telRows().find((r) => r.type === 'sample' && r.srcKind === 'pieces'), 45000);
+    ck('2 sample rows from the room, with hereS', !!sampled && typeof sampled.hereS === 'number', sampled || telRows().filter((r) => r.type === 'sample').slice(-2));
 
     // 3. a seek far out of the window: plays at once (the server's cache), the window follows
     const t3 = Date.now();
