@@ -1,5 +1,5 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import hashlib, json, logging, os, re
+import hashlib, json, logging, logging.handlers, os, re
 from collections import deque
 from aiohttp import web
 from aiohttp.web_log import AccessLogger
@@ -27,7 +27,8 @@ log = logging.getLogger("watchparty")
 
 # LiveKit join tokens ride the /sfu signaling URL (?access_token=...), and aiohttp's access log
 # prints every request line: each was a live grant to join the call (SFU_TOKEN_TTL_S).
-_SECRET_QS = re.compile(r"((?:access_token|api_key)=)[^&\s\"']+", re.I)
+# A copy ticket (/copies/file?t=, /copies/audio?t=) is a key too, good for hours.
+_SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.I)
 
 
 class _RedactSecrets(logging.Filter):
@@ -296,7 +297,22 @@ def make_app():
                       subsync_dir=os.path.join(os.path.dirname(os.path.abspath(settings.CONFIG_PATH)), "subsync"))
 
 
+def _log_to_file(path):
+    """Also log to a rotating file (settings.LOG_PATH): the records the filters above already cleaned."""
+    if not path:
+        return
+    try:
+        h = logging.handlers.RotatingFileHandler(path, maxBytes=settings.LOG_MAX_BYTES, backupCount=settings.LOG_KEEP,
+                                                 encoding="utf-8")
+    except OSError as e:
+        log.warning("can't log to %s (%s); docker logs only", path, e)
+        return
+    h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    logging.getLogger().addHandler(h)
+
+
 def main():
+    _log_to_file(settings.LOG_PATH)
     log.info("watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
              settings.HOST, settings.PORT, settings.CONFIG_PATH, settings.PROFILES_PATH, "on" if settings.ADMIN_PW else "DISABLED",
              JELLYFIN_URL if JELLYFIN_AUTH else "OFF")

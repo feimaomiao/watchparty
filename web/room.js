@@ -1063,7 +1063,7 @@
       getCurrentUserId: function () { return R.A && R.A.user; },
       deviceId: deviceId,
       getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
-      _currentUser: { Name: R.A && R.A.name }
+      get _currentUser() { return { Name: R.A && R.A.name }; }      // (at call time: signed in after this is made)
     };
     window.__wpHost = {
       kind: 'room',

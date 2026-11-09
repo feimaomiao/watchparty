@@ -20,6 +20,14 @@ TELEMETRY_PATH = os.environ.get(
 # Runtime state beside config.json, NOT deployed. A room is wiped once it has been empty for
 # ROOM_EMPTY_GRACE_S -- the watch group ended -- not by a lone reload or a restart. A party room
 # (`room:` id) waits config roomGraceMin instead, its timeline included.
+# The server's own log, beside config.json, so a deploy (which recreates the container and with it
+# `docker logs`) keeps what happened before it (2026-11-09: a night's copy failures went with one).
+# Rotated (LOG_MAX_BYTES x LOG_KEEP); "" turns it off.
+LOG_PATH = os.environ.get(
+    "WATCHPARTY_LOG",
+    os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "watchparty.log"))
+LOG_MAX_BYTES = 20 * 1024 * 1024
+LOG_KEEP = 5
 HISTORY_PATH = os.environ.get(
     "WATCHPARTY_HISTORY",
     os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "history.json"))

@@ -459,6 +459,12 @@
     return self.commit().then(function () { return chunk.length > room ? self.push(chunk.subarray(room)) : null; });
   };
   PartSink.prototype.end = function () { return this.partLen || this.bufLen ? this.commit() : Promise.resolve(); };
+  // a cut-off download that can resume: what came down is kept as a (short) last part, so the resume
+  // starts after it instead of losing up to a whole part (2026-11-09: ~a minute of a 4 Mbps link)
+  PartSink.prototype.keep = function () {
+    var self = this;
+    return (self.partLen || self.bufLen ? self.commit() : Promise.resolve()).then(null, function () { return self.abort(); });
+  };
   PartSink.prototype.abort = function () {
     var w = this.w; this.w = null; this.buf = []; this.bufLen = 0; this.partLen = 0;
     return w ? w.abort().catch(function () {}) : Promise.resolve();
@@ -538,6 +544,13 @@
   // that very file (the ver /copies/slot gave: the cache may have fetched it again since, and a
   // conversion run twice is not the same bytes); anything else starts over.
   function canResume(rec) { return !!rec && (rec.kind === 'original' || !!rec.ver); }
+  // A download cut by the network resumes on its own. tries: failures in a row that brought nothing
+  // (bytes since the last one start the count again, so a long download over a link that drops every
+  // few minutes never runs out); -> the wait before the next try, or -1 to give up.
+  var RETRY_TRIES = 8, RETRY_MAX_MS = 30000;
+  function retryWait(tries) { return tries > RETRY_TRIES ? -1 : Math.min(3000 * tries, RETRY_MAX_MS); }
+  // a failure the network may be to blame for (not a refusal, a full disk, a bad copy)
+  function netFailure(e) { return !e || !e.code || /^http5/.test(e.code) || e.code === 'stall'; }
 
   // A deadline that counts only time the tab is in front: onLate() once `ms` run out while it is.
   // Chrome doesn't load media in a hidden tab that hasn't played any, so the copy check's <video>
@@ -682,7 +695,7 @@
   var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
                   downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
-                  liveLeadFor: liveLeadFor, canResume: canResume, visibleDeadline: visibleDeadline, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
+                  liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -1297,6 +1310,12 @@
         job.lease = j.lease;
         job.renewT = setInterval(function () {             // a closed tab stops this: the booking lapses
           if (!job.lease) return;
+          renew(0);
+        }, 30000);
+        // one renewal lost to a network drop is tried again soon: a background tab's timers may wait a
+        // minute, and two missed renewals would let the booking lapse (90 s)
+        var renew = function (n) {
+          if (!job.lease) return;
           slotCall({ op: 'renew', lease: job.lease }).then(function (k) {
             // lapsed meanwhile (a sleeping laptop): book again if it's free; keep downloading either way
             if (!k.ok && job.lease) slotCall(take).then(function (m) {
@@ -1304,8 +1323,8 @@
               job.lease = m.lease;
               if (job.rec) { job.rec.lease = m.lease; saveIndex(); }
             }, function () {});
-          }, function () {});
-        }, 30000);
+          }, function () { if (n < 3) setTimeout(function () { renew(n + 1); }, 5000); });
+        };
         return;
       }
       if (j.status === 409 && j.busy) { st.slot = { at: Date.now(), v: j.busy }; var e = err('slot'); e.busy = j.busy; throw e; }
@@ -1394,7 +1413,9 @@
     return new Promise(function (r) { setTimeout(r, Math.min(wait, 5000)); }).then(function () { return paceWait(job); });
   }
   function pump(reader, sink, job) {
+    job.reading = true; job.lastByteAt = Date.now();
     return reader.read().then(function (r) {
+      job.reading = false;
       if (r.done) return null;
       var n = r.value.length;
       return sink.push(r.value).then(function () { tickSpeed(job); return pace(job, n); }).then(function () { return pump(reader, sink, job); });
@@ -1422,16 +1443,34 @@
     if (rec.bytes && !ranged) return freshDir(job).then(saveIndex).then(function () { return transfer(job); });
     var headers = job.file ? {} : { 'X-Emby-Token': token() };   // (the ticket is the key: a simple request, no preflight)
     if (src.range) headers.Range = src.range;
-    return fetch(src.url, { headers: headers, signal: job.ctrl.signal, cache: 'no-store' }).then(function (res) {
+    // A connection the network dropped can hang instead of failing: nothing for STALL_MS while
+    // waiting on the network (not on the pace) ends this fetch, and the download resumes. Only one
+    // that can resume: a conversion straight from Jellyfin would start over, and Jellyfin can be
+    // quiet a while before a re-encode's first byte -- that one waits, as it always did.
+    var tc = new AbortController(), outer = job.ctrl.signal, stalled = false, watched = canResume(rec);
+    function onStop() { tc.abort(); }
+    outer.addEventListener('abort', onStop);
+    job.reading = true; job.lastByteAt = Date.now();
+    var watch = setInterval(function () {
+      if (watched && job.reading && Date.now() - job.lastByteAt > stallMs()) { stalled = true; tc.abort(); }
+    }, 5000);
+    function over() { clearInterval(watch); outer.removeEventListener('abort', onStop); job.reading = false; }
+    return fetch(src.url, { headers: headers, signal: tc.signal, cache: 'no-store' }).then(function (res) {
       if (res.status === 403 || res.status === 401) throw err('forbidden');
       if (ranged && res.status !== 206) throw err('norange');
       if (!res.ok) throw err('http' + res.status);
       if (!res.body) throw err('nostream');
       var sink = job.sink = new PartSink(job.dir, rec, function () { return saveIndex(); }, partSize());
       return pump(res.body.getReader(), sink, job).then(function () { return sink.end(); })
-        .catch(function (e) { return sink.abort().then(function () { throw e; }); });
+        .catch(function (e) { return (canResume(rec) && !outer.aborted ? sink.keep() : sink.abort()).then(function () { throw e; }); });
+    }).then(function (v) { over(); return v; }, function (e) {
+      over();
+      if (stalled && !outer.aborted) { job.stalls = (job.stalls || 0) + 1; throw err('stall', 'no data for ' + Math.round(stallMs() / 1000) + ' s'); }
+      throw e;
     });
   }
+  var STALL_MS = 45000;
+  function stallMs() { var n = +pref('wp_lc_stall_ms', 0); return n >= 1000 ? n : STALL_MS; }    // (a test's shorter one)
   // the copy really is the movie: exact size, or (a conversion, size unknown) the right length.
   // The length check gets PROBE_MS of the tab in front (visibleDeadline); onWait() runs if it has to
   // wait for the tab, and the signal (the job's Stop) ends a wait.
@@ -1461,6 +1500,18 @@
     });
   }
 
+  // ms, then (the browser says it's offline) until it's back, OFFLINE_MAX_MS at most; a Stop ends it
+  var OFFLINE_MAX_MS = 15 * 60000;
+  function netWait(ms, signal) {
+    return new Promise(function (res) {
+      var t = null, until = Date.now() + ms + OFFLINE_MAX_MS;
+      function end() { clearTimeout(t); window.removeEventListener('online', check); signal.removeEventListener('abort', end); res(); }
+      function check() { if (navigator.onLine !== false || Date.now() >= until || signal.aborted) end(); else t = setTimeout(check, 5000); }
+      signal.addEventListener('abort', end);
+      window.addEventListener('online', check);
+      t = setTimeout(check, ms);
+    });
+  }
   // Start (or resume) a download. Call from a click: a folder store may need permission (an auto
   // download -- the next episode -- never asks). Resolves with the failure's code, or nothing.
   // The item's job lock is held for all of it: another tab's start-up cleanup (loadIndex) leaves a
@@ -1468,7 +1519,8 @@
   function download(itemId, auto) {
     if (streamOnly()) { st.note = 'Streaming only is on, so nothing downloads.'; emit(); return resolved('streamonly'); }
     if (st.job) return Promise.reject(err('busy'));
-    var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning', auto: !!auto };
+    var job = { itemId: itemId, ctrl: new AbortController(), samples: [], speed: 0, state: 'planning', auto: !!auto,
+                t0: Date.now(), hidden0: !!document.hidden };
     st.job = job; st.note = ''; emit();
     return holdJob(itemId, function () { return run(job, itemId, auto); }, function () {
       st.job = null; st.note = 'This one is already downloading in another tab.'; emit();
@@ -1492,7 +1544,7 @@
     }, function () { return out; });
   }
   function run(job, itemId, auto) {
-    var plan, dir, attempt = 0;
+    var plan, dir, tries = 0, lastBytes = -1;
     return root(!auto).then(function (r) {
       job.root = r;
       if (!st.idx) return readIndex(r).then(useIndex);
@@ -1538,17 +1590,18 @@
       return (rec.bytes ? job.root.getDirectoryHandle(rec.dir, { create: true }).then(function (d) { job.dir = d; }) : freshDir(job))
         .then(function () { dir = job.dir; return saveIndex(); });
     }).then(function () {
-      job.state = 'downloading'; emit();
+      job.state = 'downloading'; job.from = job.rec.bytes; lastBytes = job.rec.bytes; emit();
       var go = function () {
         return transfer(job).catch(function (e) {
           if (job.ctrl.signal.aborted) throw err('stopped');
           if (e && e.code === 'norange') return freshDir(job).then(saveIndex).then(go);   // server ignored Range: from the top
-          var net = !e || !e.code || /^http5/.test(e.code);
-          if (canResume(job.rec) && net && ++attempt <= 6) {                  // resumes from the last committed part
-            job.state = 'retrying'; emit();
-            return new Promise(function (r) { setTimeout(r, 3000 * attempt); }).then(function () { job.state = 'downloading'; emit(); return go(); });
-          }
-          throw e;
+          if (!canResume(job.rec) || !netFailure(e)) throw e;
+          job.drops = (job.drops || 0) + 1;
+          if (job.rec.bytes > lastBytes) { tries = 0; lastBytes = job.rec.bytes; }    // it got somewhere: count again
+          var wait = retryWait(++tries);
+          if (wait < 0) throw e;
+          job.state = 'retrying'; emit();                                     // resumes after what's kept
+          return netWait(wait, job.ctrl.signal).then(function () { job.state = 'downloading'; emit(); return go(); });
         });
       };
       return go();
@@ -1568,6 +1621,7 @@
       follow(plan.item);
       if (!auto && st.idx.done[itemId] > 0) st.idx.done[itemId] = -Date.now();   // fetched by hand: ahead again
       st.job = null; st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
+      copyReport(job, plan, 'done');
       return saveIndex().then(emit);
     }).catch(function (e) {
       var rec = job.rec, code = e && e.code;
@@ -1583,6 +1637,7 @@
         } else saveIndex();
       }
       st.note = code === 'stopped' ? 'Stopped.' : code === 'slot' ? 'Can\'t start yet: ' + explain(e) : 'Download failed: ' + explain(e);
+      if (code !== 'slot') copyReport(job, plan, code === 'stopped' ? 'stopped' : 'failed', e);
       emit();
       return code || 'error';
     });
@@ -1615,17 +1670,19 @@
       if (!still() || st.job) return 'later';
       next.tries[id] = (next.tries[id] || 0) + 1;
       toast(shared ? 'Downloading ahead alongside the stream: ' + itemName(ep) : 'Downloading ahead: ' + itemName(ep));
-      var dl = download(id, true);
+      var had = heldOf(id), dl = download(id, true);
       if (shared && st.job && st.job.itemId === id) st.job.share = true;   // (download sets st.job at once)
       return dl.then(function (code) {
         if (!code) return 'more';
         if (code === 'stopped' || code === 'streamonly') return 'none';
         if (code === 'slot' || code === 'slotdown' || code === 'elsewhere') { next.tries[id]--; return 'later'; }
         if (NEXT_HARD[code]) { idle.hardAt = Date.now(); toast('Not downloaded ahead — ' + st.note); return 'none'; }
+        if (heldOf(id) > had) next.tries[id]--;      // it got further (kept to resume): not a wasted try
         return 'later';
       });
     }, 'later'); });
   }
+  function heldOf(id) { var r = st.idx && st.idx.copies[id]; return r && !r.complete ? r.bytes || 0 : 0; }
   function follow(item) {
     if (!item || item.Type !== 'Episode' || !item.SeriesId || !st.idx) return;
     st.idx.follow[item.SeriesId] = { name: item.SeriesName || '', at: Date.now() };
@@ -1817,8 +1874,8 @@
     var pid = playingId(), it = pid && st.items[pid];
     return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
   }
-  function shareReport(action, fields) {
-    var rec = { type: 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!partyGroup() };
+  function shareReport(action, fields, type) {
+    var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!partyGroup() };
     try { var a = api(); if (a && a._currentUser && a._currentUser.Name) rec.user = a._currentUser.Name; } catch (e) {}
     for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
     var body = JSON.stringify(rec);
@@ -1826,6 +1883,20 @@
     try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }); } catch (e2) {}
   }
   function kbps(bps) { return bps > 0 ? Math.round(bps / 1000) : null; }
+  // One row per download run (/telemetry, type copy), so a failure in a viewer's browser reaches the
+  // server with its reason (2026-11-09: bob's left no trace; Jellyfin logs only that one began).
+  function copyReport(job, plan, outcome, e) {
+    var rec = job.rec, mb = function (b) { return b == null ? null : Math.round(b / 1e5) / 10; };
+    var secs = (Date.now() - job.t0) / 1000, got = rec && job.from != null ? rec.bytes - job.from : null;
+    try {
+      shareReport(outcome, { item: rec ? rec.name : (plan && plan.item ? itemName(plan.item) : ''), itemId: job.itemId,
+                             how: plan ? plan.how : '', source: job.file ? job.source || 'cache' : plan && plan.how === 'convert' ? 'jellyfin-direct' : 'jellyfin',
+                             reason: e ? String(e.code || e.name || 'error') : null, detail: e ? explain(e) : null,
+                             mb: rec ? mb(rec.bytes) : null, fromMb: mb(job.from), expectMb: mb(rec && (rec.expected || rec.estimate)),
+                             durationMs: Math.round(secs * 1000), rateKbps: got > 0 && secs > 1 ? Math.round(got * 8 / secs / 1000) : null,
+                             retries: job.drops || 0, stalls: job.stalls || 0, auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0 }, 'copy');
+    } catch (x) {}
+  }
   function spellNote() {                               // a share job seen starting, or gone
     var j = shareJob(), sp = share.spell;
     if (sp && sp.job !== j) {

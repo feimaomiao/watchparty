@@ -61,7 +61,7 @@
 // A wait that times out logs a "diag" line (both pages, the group, the sessions). WP_E2E_DIAG=<dir>
 // adds each page's console in that dir, and stacks in the diag line.
 const { chromium } = require('playwright');
-const { spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const { execSync } = require('child_process');
 const net = require('net');
@@ -194,7 +194,7 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
     if (/\/PlaybackInfo/.test(u)) { let a = '?'; try { a = JSON.parse(q.postData() || '{}').AudioStreamIndex; } catch (e) {} p.pi.push({ t: ((Date.now() - t0) / 1000).toFixed(1), a }); }
     if (/\/videos\/[^/]+\/(stream|master|main|hls)/i.test(u) || /\.m3u8/.test(u)) p.media.push(u.replace(JF, '').slice(0, 100));
     if (/\/Download/.test(u) && q.headers().range) p.ranges.push(q.headers().range);
-    if (u === WP + '/telemetry') { try { const r = JSON.parse(q.postData() || '{}'); if (r.type === 'copyshare') p.tel.push(r); } catch (e) {} }
+    if (u === WP + '/telemetry') { try { const r = JSON.parse(q.postData() || '{}'); if (r.type === 'copyshare') p.tel.push(r); if (r.type === 'copy') (p.copyTel = p.copyTel || []).push(r); } catch (e) {} }
   });
   diagPages[name] = p;
   if (DIAG) {
@@ -453,6 +453,40 @@ async function throttle(p, bytesPerSec) {
     const srcHash = crypto.createHash('sha256').update(Buffer.from(await (await fetch(JF + '/Items/' + iA.Id + '/Download', { headers: { 'X-Emby-Token': authB.token } })).arrayBuffer())).digest('hex');
     const hashA = await copyHash(B, iA.Id);
     ck('2 the resumed copy is byte-identical to the server\'s file', !!aDone && hashA === srcHash, { parts: aDone && aDone.parts, copyHash: hashA.slice(0, 12), srcHash: srcHash.slice(0, 12) });
+
+    // ---- 2c. a network drop mid-download (2026-11-09): the connection hangs (Jellyfin paused, as a
+    // Tailscale drop looks to the browser); the stall check ends it, what came down of the open part
+    // is kept, and the download resumes by itself from there once the server answers again ----
+    await waitFor('B\'s Delete of A', () => B.$('[data-wp-lc="manager"] [data-lc="delete"]'), 10000);
+    await B.click('[data-wp-lc="manager"] [data-lc="delete"]');
+    await waitFor('B\'s copy of A deleted', () => copyOf(B, iA.Id).then(r => r ? null : true), 10000);
+    await B.evaluate(() => localStorage.setItem('wp_lc_stall_ms', '6000'));
+    await throttle(B, 3e6);
+    B.ranges.length = 0;
+    await waitFor('download A again', () => B.$('[data-wp-lc="manager"] [data-lc="download"]'), 10000);
+    await B.click('[data-wp-lc="manager"] [data-lc="download"]');
+    await waitFor('a part of A again', () => copyOf(B, iA.Id).then(r => r && r.parts >= 1 ? r : null), 60000, 200);
+    await sleep(1500);                                         // part-way into the next part
+    const inFlight = (await lcState(B)).job;
+    execFileSync('docker', ['pause', 'wp-sptest']);
+    let during = null, cut = null;
+    try {
+      during = await waitFor('the stall noticed', () => lcState(B).then(s => s.job && s.job.state === 'retrying' ? s : null), 40000, 300);
+      cut = await copyOf(B, iA.Id);
+    } finally { execFileSync('docker', ['unpause', 'wp-sptest']); }
+    const aAgain = await waitFor('A complete after the drop', () => copyOf(B, iA.Id).then(r => r && r.complete ? r : null), 120000);
+    const PART8 = 8 * 1024 * 1024;
+    ck('2c the hang: the stall check ends it and the job waits to resume, it doesn\'t fail', !!during, during);
+    ck('2c what came down of the open part is kept (a short part), not thrown away',
+       !!cut && !!inFlight && cut.bytes % PART8 !== 0 && cut.bytes >= inFlight.bytes, { cut, inFlight });
+    ck('2c it resumed by itself with a Range request from there', B.ranges.some(r => r === 'bytes=' + (cut && cut.bytes) + '-'), B.ranges);
+    const hashA2 = await copyHash(B, iA.Id);
+    ck('2c the copy is byte-identical to the server\'s file', !!aAgain && hashA2 === srcHash, { parts: aAgain && aAgain.parts, copyHash: hashA2.slice(0, 12) });
+    const copyRow = await waitFor('the copy row', () => Promise.resolve((B.copyTel || []).filter(r => r.action === 'done' && r.itemId === iA.Id).pop() || null), 10000);
+    ck('2c its /telemetry copy row says done, after a stall and a resume', !!copyRow && copyRow.how === 'original' && copyRow.source === 'jellyfin' &&
+       copyRow.retries >= 1 && copyRow.stalls >= 1 && copyRow.mb > 0, copyRow);
+    await B.evaluate(() => localStorage.removeItem('wp_lc_stall_ms'));
+    await throttle(B, 0);
     await closeManager(B);
 
     // ---- 2b. Smaller, the default quality: a file well over the cap is re-encoded to it ----

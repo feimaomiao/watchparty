@@ -9,6 +9,7 @@ config.json
 data/
 profiles.json
 telemetry.jsonl*
+watchparty.log*
 *.log
 node_modules/
 web/fixtures/themes/

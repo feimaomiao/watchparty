@@ -489,6 +489,19 @@ function fakeDir() {
   await s2.flush();
   await s2.abort();
   eq('PartSink: an abort keeps the committed parts and discards the open one', [rec2.parts, dir2.log], [[10], ['close part-000.bin', 'abort part-001.bin']]);
+  // a cut that can resume keeps what came down (2026-11-09): flushed and buffered bytes become a short part
+  const dirK = fakeDir(), recK = { parts: [], bytes: 0 }, kept = [];
+  const sK = new h.PartSink(dirK, recK, () => { kept.push(recK.bytes); }, 10);
+  await sK.push(new Uint8Array(13));
+  await sK.flush();
+  await sK.push(new Uint8Array(2));              // buffered, not yet written
+  await sK.keep();
+  eq('PartSink: keep commits the open part, short, so a resume starts after it', [recK.parts, recK.bytes, kept, dirK.log],
+     [[10, 5], 15, [10, 15], ['close part-000.bin', 'close part-001.bin']]);
+  const dirE = fakeDir(), recE = { parts: [], bytes: 0 };
+  const sE = new h.PartSink(dirE, recE, () => {}, 10);
+  await sE.keep();
+  eq('PartSink: keep with nothing open is nothing', [recE.parts, dirE.log], [[], []]);
   const dir3 = fakeDir(), rec3 = { parts: [], bytes: 0 };
   const s3 = new h.PartSink(dir3, rec3, () => {}, 10);
   await s3.push(new Uint8Array(20)); await s3.end();
@@ -555,6 +568,13 @@ function fakeDir() {
     eq('canResume: an original', h.canResume(orig), true);
     eq('canResume: a conversion from the server cache (it has a ver)', h.canResume(conv), true);
     eq('canResume: a conversion straight from Jellyfin', h.canResume({ kind: 'convert', bytes: 5 }), false);
+    eq('retryWait: 3 s more each try, then give up after RETRY_TRIES', [1, 2, h.RETRY_TRIES, h.RETRY_TRIES + 1].map(h.retryWait),
+       [3000, 6000, Math.min(3000 * h.RETRY_TRIES, 30000), -1]);
+    const ce = (c) => { const e = new Error(c); e.code = c; return e; };
+    eq('netFailure: the network, a 5xx or a stall; not a refusal, a 4xx or a bad copy',
+       [h.netFailure(new TypeError('Failed to fetch')), h.netFailure(ce('http502')), h.netFailure(ce('stall')),
+        h.netFailure(ce('forbidden')), h.netFailure(ce('http404')), h.netFailure(ce('short')), h.netFailure(ce('space'))],
+       [true, true, true, false, false, false, false]);
     eq('canResume: nothing', h.canResume(null), false);
     const plan = { how: 'convert', msId: 'm1' };
     eq('keepPartial: the same file again', h.keepPartial(conv, plan, 'abc123'), true);

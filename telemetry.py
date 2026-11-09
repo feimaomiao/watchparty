@@ -50,7 +50,8 @@ WS_RTT_PENDING_MAX_S = 30    # an unanswered ping older than this is forgotten
 _TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-generated, never accepted here
               "syncplay",    # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
               "copyshare",   # local-copy.js: a party copy downloading alongside a stream started/stopped
-              "play"}        # room-player.js: one load of the room's player, and why it isn't a copy
+              "play",        # room-player.js: one load of the room's player, and why it isn't a copy
+              "copy"}        # local-copy.js: one download run of a party copy, how it ended and why
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # play: the Jellyfin id beside `item`, the title
@@ -69,7 +70,10 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "mode": 8,
             # stall: what the viewer was doing (startup/seek/play), what ended it, and the SyncPlay
             # group's state at the start / the states it went through ("waiting>playing")
-            "phase": 8, "endedBy": 12, "groupState": 12, "groupStates": 80}
+            "phase": 8, "endedBy": 12, "groupState": 12, "groupStates": 80,
+            # copy: original | convert, where the bytes came from (cache | shared | jellyfin |
+            # jellyfin-direct), and the failure in words
+            "how": 8, "source": 16, "detail": 160}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
@@ -82,13 +86,16 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             "rateKbps", "mb",
             # play: how much of a copy was here
             "pct",
+            # copy: MB it started from (a resume) and expected, drops it resumed after, stalls among them
+            "fromMb", "expectMb", "retries", "stalls",
             # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
             # end), and the buffer's shape at the start (ranges, the hole before the counted one)
             "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
              # the tab was in the background when the record was made / when its load began (Chrome
              # loads no media in a hidden tab that never played any, 2026-11-08/09)
-             "hidden", "startHidden")
+             "hidden", "startHidden",
+             "auto")      # copy: downloaded ahead by itself, not a click
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -473,6 +480,13 @@ async def telemetry_post(request):
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("srcKind"), rec.get("reason"),
                  rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
                  " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "")
+    if rec["type"] == "copy":
+        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("how"), rec.get("source"), rec.get("action"),
+                 rec.get("reason"), rec.get("mb"), rec.get("fromMb"), rec.get("expectMb"),
+                 round(rec.get("durationMs", 0) / 1000), rec.get("rateKbps"), rec.get("retries"), rec.get("stalls"),
+                 " auto" if rec.get("auto") else "", " hidden" if rec.get("hidden") else "",
+                 " why=%r" % rec["detail"] if rec.get("detail") else "")
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

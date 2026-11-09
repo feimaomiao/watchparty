@@ -565,3 +565,60 @@ def test_play_row_is_stored_and_logged_and_stays_out_of_the_live_view(caplog):
                        for rec in caplog.records)
             await runner.cleanup()
     asyncio.run(scenario())
+
+
+COPY = {"type": "copy", "action": "failed", "user": "bob", "item": "Show B — Chapter Two",
+        "itemId": "8e95bf26be429df7b3a657c7c6f9f505", "how": "original", "source": "jellyfin",
+        "reason": "stall", "detail": "no data for 45 s" + "x" * 300, "mb": 211.4, "fromMb": 96.5,
+        "expectMb": 412.3, "durationMs": 905000, "rateKbps": 1015, "retries": 9, "stalls": 2,
+        "auto": True, "hidden": True, "startHidden": False, "junk": "dropped"}
+
+
+def test_a_copy_row_is_kept_and_logged_with_why(caplog):
+    # 2026-11-09: a party copy failing in a viewer's browser left no trace on the server
+    rec, err = sanitize_telemetry(dict(COPY))
+    assert err is None and "junk" not in rec
+    assert (rec["how"], rec["source"], rec["fromMb"], rec["expectMb"], rec["retries"], rec["stalls"], rec["auto"]) == \
+        ("original", "jellyfin", 96.5, 412.3, 9, 2, True)
+    assert len(rec["detail"]) == 160
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            runner, base = await serve(app)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(COPY))
+                    assert r.status == 204
+            await runner.cleanup()
+    asyncio.run(scenario())
+    line = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")][0]
+    assert "user=bob" in line and "action=failed reason=stall mb=211.4 from=96.5 of=412.3 after=905s" in line
+    assert "retries=9 stalls=2 auto hidden why='no data for 45 s" in line
+
+
+def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_path, monkeypatch):
+    import logging
+    f = srv._RedactSecrets()
+    r = logging.LogRecord("aiohttp.access", logging.INFO, "", 0, '"GET /copies/file?t=SECRETticket123&from=5 HTTP/1.1" 200', None, None)
+    f.filter(r)
+    assert "SECRETticket123" not in r.getMessage() and "t=[redacted]&from=5" in r.getMessage()
+    r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)   # not a ticket
+    f.filter(r)
+    assert r.getMessage() == "GET /emotes.json?at=7"
+    path = str(tmp_path / "watchparty.log")
+    root = logging.getLogger()
+    before = list(root.handlers)
+    try:
+        srv._log_to_file(path)
+        logging.getLogger("watchparty").warning("kept across deploys")
+        for h in root.handlers:
+            h.flush()
+        assert "kept across deploys" in open(path).read()
+    finally:
+        for h in root.handlers[:]:
+            if h not in before:
+                root.removeHandler(h)
+                h.close()
+    srv._log_to_file("")                                   # off: no handler
+    assert root.handlers == before

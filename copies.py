@@ -21,6 +21,11 @@ log = logging.getLogger("watchparty")
 # Jellyfin token, kept in memory only while the booking lives -- which deletes Jellyfin's file.
 # Originals (/Items/{id}/Download) never touch the cache and need no slot.
 COPY_SLOT_TTL_S = 90          # the overlay renews every 30 s
+# A booking that goes quiet while the server is still fetching its conversion (a network drop, a
+# background tab whose renewals wait a minute) keeps it this much longer before it lapses: stopping
+# that fetch throws the conversion away, and the tab, back a minute later, would start over (a new
+# fetch is never byte for byte the same file). The tab's next renewal or a new booking picks it up.
+COPY_SLOT_QUIET_S = 600
 COPY_SLOT_SWEEP_S = 15
 COPY_SLOT_BODY_MAX = 12288    # (a conversion URL rides along: ~1-2 KB)
 _LEASE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -71,7 +76,17 @@ class CopySlot:
         if lease is None:
             return False
         lease["expires"] = now + self.ttl
+        lease.pop("quiet", None)
         return True
+
+    def quiet(self, now, secs):
+        """The current booking ran out but its conversion is still coming in: once, it lives `secs` more.
+        -> the booking, or None (none ran out, or it had its grace already)."""
+        lease = self.lease
+        if lease is None or lease["expires"] > now or lease.get("quiet") is not None:
+            return None
+        lease["quiet"], lease["expires"] = now, now + secs
+        return lease
 
     def free(self, lease_id):
         """-> the freed booking, or None when lease_id is no booking (current or retired)."""
@@ -217,8 +232,21 @@ def _slot_cleanup(app, lease, why, outcome=None, detail="", size=None):
     task.add_done_callback(tasks.discard)
 
 
+def _filling(app, lease):
+    """Whether the server is still fetching this booking's conversion from Jellyfin."""
+    cache = app["copy_cache"]
+    ent = cache.entries.get(lease.get("fill")) if cache is not None and lease.get("fill") else None
+    return ent is not None and ent.fill is not None and ent.fill.lease_id == lease["id"] and not ent.fill.done
+
+
 def _slot_lapse(app, now):
-    lapsed = app["copy_slot"].expire(now)
+    slot = app["copy_slot"]
+    if slot.lease is not None and slot.lease["expires"] <= now and _filling(app, slot.lease):
+        lease = slot.quiet(now, COPY_SLOT_QUIET_S)
+        if lease is not None:
+            log.info("copy slot quiet user=%s item=%s name=%s after=%ds: no word from the tab for %ds, its fetch goes on",
+                     lease["user"], lease["item"], lease["name"], int(now - lease["since"]), COPY_SLOT_TTL_S)
+    lapsed = slot.expire(now)
     if lapsed is not None:
         _slot_cleanup(app, lapsed, "lapsed")
     for lease in app["copy_slot"].expire_retired(now):

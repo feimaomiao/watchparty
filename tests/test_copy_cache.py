@@ -582,3 +582,57 @@ def test_a_copy_cached_before_the_check_stays(monkeypatch):
         await runner.cleanup()
         await jrunner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_booking_gone_quiet_mid_fetch_keeps_the_fetch_for_its_tab_to_come_back(monkeypatch, caplog):
+    # 2026-11-09: a drop of a minute (or a background tab's slow renewals) let the booking lapse, which
+    # stopped the fetch and threw the conversion away; the tab, back, started over on a new file
+    caplog.set_level("INFO", logger="watchparty")
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            await _until(lambda: jf.hits == 1)
+            t = time.monotonic() + copies.COPY_SLOT_TTL_S + 1
+            copies._slot_lapse(app, t)                          # no renewal for 90 s
+            assert app["copy_slot"].lease["id"] == a["lease"] and app["copy_cache"].entries
+            copies._slot_lapse(app, t + copies.COPY_SLOT_QUIET_S - 5)   # still inside the grace
+            assert app["copy_slot"].lease is not None
+            st, j = await _post(s, base, {"op": "renew", "lease": a["lease"]})
+            assert j["ok"] and "quiet" not in app["copy_slot"].lease
+            jf.gate.set()
+            assert await _read(s, base, a["file"]) == body      # the same file, fetched once
+            assert jf.hits == 1
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+    assert any(r.getMessage().startswith("copy slot quiet user=alice") for r in caplog.records)
+
+
+def test_a_quiet_booking_nobody_comes_back_for_lapses_after_the_grace(monkeypatch):
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            await _until(lambda: jf.hits == 1)
+            t = time.monotonic() + copies.COPY_SLOT_TTL_S + 1
+            copies._slot_lapse(app, t)
+            copies._slot_lapse(app, t + copies.COPY_SLOT_QUIET_S + 1)
+            assert app["copy_slot"].lease is None
+            await _until(lambda: not app["copy_cache"].entries)
+            jf.gate.set()
+        await runner.cleanup()
+        await jrunner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_lapse_with_nothing_being_fetched_is_as_before():
+    slot = copies.CopySlot()
+    ok, lease, _ = slot.take("alice", "tok", ITEM, "Dune", 1, None, 0)
+    assert slot.quiet(10, 600) is None                    # not run out yet
+    assert slot.quiet(91, 600) is lease and slot.quiet(92, 600) is None    # once
+    assert slot.expire(600) is None and slot.expire(692) is lease
