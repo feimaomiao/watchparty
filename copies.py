@@ -200,8 +200,9 @@ def _slot_cleanup(app, lease, why, outcome=None, detail="", size=None):
     cache = app["copy_cache"]
     if cache is not None and lease.get("fill"):   # its conversion, if the server is still fetching it
         cache.lease_ended(lease)
-    log.info("copy slot %s user=%s item=%s name=%s after=%ds%s", why, lease["user"], lease["item"],
-             lease["name"], int(now - lease["since"]), " outcome=" + outcome if outcome else "")
+    log.info("copy slot %s user=%s item=%s name=%s after=%ds%s%s", why, lease["user"], lease["item"],
+             lease["name"], int(now - lease["since"]), " outcome=" + outcome if outcome else "",
+             " why=%r" % detail if detail else "")
     _copy_notify(app, why, lease, now, outcome=outcome, detail=detail, size=size)
     ended = app["copy_ended"]
     for k in [k for k, t in ended.items() if now - t > COPY_AGAIN_S]:

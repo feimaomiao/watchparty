@@ -538,6 +538,35 @@
   // that very file (the ver /copies/slot gave: the cache may have fetched it again since, and a
   // conversion run twice is not the same bytes); anything else starts over.
   function canResume(rec) { return !!rec && (rec.kind === 'original' || !!rec.ver); }
+
+  // A deadline that counts only time the tab is in front: onLate() once `ms` run out while it is.
+  // Chrome doesn't load media in a hidden tab that hasn't played any, so the copy check's <video>
+  // never answered in a background tab and every check failed as 'probe' though the copy was whole
+  // (2026-11-08, bob's room tab). A tab that has played answers hidden too, so the check
+  // starts at once either way; run out while hidden -> onWait() (once), then a fresh `ms` from the
+  // moment the tab is shown. -> cancel(). tm: { set, clear } (tests).
+  function visibleDeadline(doc, ms, onLate, onWait, tm) {
+    tm = tm || { set: function (f, n) { return setTimeout(f, n); }, clear: function (t) { clearTimeout(t); } };
+    var t = null, onVis = null, waited = false;
+    function arm() { t = tm.set(up, ms); }
+    function up() {
+      t = null;
+      if (!doc.hidden) return onLate();
+      if (!waited) { waited = true; if (onWait) onWait(); }
+      onVis = function () {
+        if (doc.hidden) return;
+        doc.removeEventListener('visibilitychange', onVis); onVis = null;
+        arm();
+      };
+      doc.addEventListener('visibilitychange', onVis);
+    }
+    arm();
+    return function cancel() {
+      if (t !== null) tm.clear(t);
+      if (onVis) doc.removeEventListener('visibilitychange', onVis);
+      t = null; onVis = null;
+    };
+  }
   // prev: the saved record; plan: what this download is now; ver: the server file's, if from the cache
   function keepPartial(prev, plan, ver) {
     if (!prev || prev.stale || prev.complete || !prev.bytes || prev.kind !== plan.how || prev.msId !== plan.msId) return false;
@@ -653,7 +682,7 @@
   var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
                   downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
-                  liveLeadFor: liveLeadFor, canResume: canResume, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
+                  liveLeadFor: liveLeadFor, canResume: canResume, visibleDeadline: visibleDeadline, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -1403,17 +1432,30 @@
         .catch(function (e) { return sink.abort().then(function () { throw e; }); });
     });
   }
-  // the copy really is the movie: exact size, or (a conversion, size unknown) the right length
-  function verify(rec, runTicks) {
+  // the copy really is the movie: exact size, or (a conversion, size unknown) the right length.
+  // The length check gets PROBE_MS of the tab in front (visibleDeadline); onWait() runs if it has to
+  // wait for the tab, and the signal (the job's Stop) ends a wait.
+  var PROBE_MS = 30000;
+  function verify(rec, runTicks, signal, onWait) {
     if (rec.expected) return rec.bytes === rec.expected ? resolved() : Promise.reject(err('short'));
     var want = (runTicks || 0) / 1e7;
     return copyUrl(rec).then(function (url) {
       return new Promise(function (res, rej) {
-        var v = document.createElement('video'), t = setTimeout(function () { done(err('probe')); }, 30000);
-        function done(e) { clearTimeout(t); v.removeAttribute('src'); try { v.load(); } catch (x) {} if (e) rej(e); else res(); }
+        if (signal && signal.aborted) return rej(err('stopped'));
+        var v = document.createElement('video'), over = false;
+        var cancel = visibleDeadline(document, PROBE_MS, function () { done(err('probe', 'no answer in ' + PROBE_MS / 1000 + ' s')); }, onWait);
+        function onAbort() { done(err('stopped')); }
+        if (signal) signal.addEventListener('abort', onAbort);
+        function done(e) {
+          if (over) return;
+          over = true; cancel();
+          if (signal) signal.removeEventListener('abort', onAbort);
+          v.removeAttribute('src'); try { v.load(); } catch (x) {}
+          if (e) rej(e); else res();
+        }
         v.preload = 'metadata'; v.muted = true;
         v.onloadedmetadata = function () { done(!want || Math.abs(v.duration - want) <= Math.max(5, want * 0.01) ? null : err('short', 'copy is ' + Math.round(v.duration) + ' s, the movie ' + Math.round(want) + ' s')); };
-        v.onerror = function () { done(err('probe')); };
+        v.onerror = function () { done(err('probe', 'the browser can\'t read it' + (v.error && v.error.code ? ', media error ' + v.error.code : ''))); };
         v.src = url;
       });
     });
@@ -1513,7 +1555,12 @@
     }).then(function () {
       job.state = 'verifying'; emit();
       freeServerCopy(job.rec);
-      return verify(job.rec, job.rec.runTicks);
+      // a check waiting for this tab to be shown can wait for hours: Jellyfin's conversion is over,
+      // so the server's one slot goes now (as 'done': a copy that came out short is rare, and the
+      // dialog still says so) instead of keeping everyone else's conversions waiting
+      return verify(job.rec, job.rec.runTicks, job.ctrl.signal, function () {
+        job.waitShown = true; releaseSlot(job, 'done'); emit();
+      });
     }).then(function () {
       var rec = job.rec;
       releaseSlot(job, 'done');               // after verify, so "ready" means it plays
@@ -2137,6 +2184,7 @@
     if (c === 'nofolder') return 'pick a folder first.';
     if (c === 'unsupported') return 'this browser can\'t store copies there.';
     if (c === 'short') return 'the copy came out incomplete (' + (e.message || 'size mismatch') + ').';
+    if (c === 'probe') return 'couldn\'t check the saved copy plays (' + (e.message !== 'probe' && e.message || 'no answer') + ').';
     if (e && e.name === 'QuotaExceededError') return 'out of storage space.';
     return (e && (e.message || e.code)) || 'unknown error';
   }
@@ -2195,7 +2243,7 @@
     var target = job.rec ? (job.rec.expected || job.rec.estimate) : 0, got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
     var pct = target ? Math.min(99, Math.floor(got / target * 100)) : null;
     var eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
-    return { pct: pct, text: job.state === 'planning' ? 'Asking Jellyfin…' : job.state === 'verifying' ? 'Checking the copy…' :
+    return { pct: pct, text: job.state === 'planning' ? 'Asking Jellyfin…' : job.state === 'verifying' ? (job.waitShown ? 'Downloaded. Checking the copy when this tab is in front…' : 'Checking the copy…') :
       job.state === 'retrying' ? 'Connection lost — retrying from ' + fmtBytes(job.rec.bytes) + '…' :
       (pct != null ? pct + '% · ' : '') + fmtBytes(got) + (target ? ' of ' + (job.rec.expected ? '' : '~') + fmtBytes(target) : '') +
       (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') + (eta ? ' · ' + eta + ' left' : '') };

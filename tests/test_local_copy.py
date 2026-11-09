@@ -193,6 +193,29 @@ def test_copy_slot_notices_follow_the_booking():
     asyncio.run(scenario())
 
 
+def test_copy_slot_log_says_why_a_copy_failed(caplog):
+    # 2026-11-08: the log said only outcome=failed; the why ('probe') was in the push notice alone
+    async def scenario():
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop)
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            async def post(body):
+                r = await s.post(base + "/copies/slot", data=json.dumps(body))
+                return await r.json()
+            take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
+            with caplog.at_level("INFO", logger="watchparty"):
+                j = await post(take)
+                await post({"op": "free", "lease": j["lease"], "outcome": "failed", "why": "couldn't check it (no answer in 30 s)."})
+                j = await post(dict(take, item=ITEM_B))
+                await post({"op": "free", "lease": j["lease"], "outcome": "done"})
+        await runner.cleanup()
+    asyncio.run(scenario())
+    freed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("copy slot freed")]
+    assert len(freed) == 2
+    assert freed[0].endswith("outcome=failed why=\"couldn't check it (no answer in 30 s).\"")
+    assert freed[1].endswith("outcome=done")
+
+
 def test_copy_slot_works_when_ntfy_is_down():
     async def scenario():
         async def notify(*a):

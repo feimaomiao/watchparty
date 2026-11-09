@@ -511,6 +511,43 @@ function fakeDir() {
     eq('liveLeadFor: capped at 6 s', h.liveLeadFor(30), 6);
     eq('liveLeadFor: junk is the floor', [h.liveLeadFor(NaN), h.liveLeadFor(-1), h.liveLeadFor(undefined)], [0.5, 0.5, 0.5]);
   }
+  // ---- the copy check's deadline counts only time the tab is in front (2026-11-08: a hidden tab
+  // that never played media never loads one, so every check in a background tab failed) ----
+  {
+    const timers = [];
+    const tm = { set: (f, n) => { const t = { f, n, live: true }; timers.push(t); return t; }, clear: (t) => { t.live = false; } };
+    const fire = () => { const t = timers.filter((x) => x.live).pop(); t.live = false; t.f(); };
+    const live = () => timers.filter((x) => x.live).length;
+    const doc = { hidden: false, ls: [], addEventListener(n, f) { this.ls.push(f); }, removeEventListener(n, f) { this.ls = this.ls.filter((x) => x !== f); },
+                  show(h) { this.hidden = h; this.ls.slice().forEach((f) => f()); } };
+    let late = 0, waits = 0;
+    h.visibleDeadline(doc, 30000, () => late++, () => waits++, tm);
+    eq('visibleDeadline: armed for the full time', [live(), timers[0].n], [1, 30000]);
+    fire();
+    eq('visibleDeadline: runs out in front: late at once', [late, waits, doc.ls.length], [1, 0, 0]);
+
+    timers.length = 0; late = 0; doc.hidden = true;
+    h.visibleDeadline(doc, 30000, () => late++, () => waits++, tm);
+    fire();
+    eq('visibleDeadline: runs out hidden: waits for the tab, not late', [late, waits, live(), doc.ls.length], [0, 1, 0, 1]);
+    doc.show(true);
+    eq('visibleDeadline: still hidden (another visibilitychange): still waiting', [late, live()], [0, 0]);
+    doc.show(false);
+    eq('visibleDeadline: shown: a fresh full deadline', [late, live(), timers[timers.length - 1].n, doc.ls.length], [0, 1, 30000, 0]);
+    doc.hidden = true; fire(); doc.show(false);
+    eq('visibleDeadline: hidden again: onWait only the first time', [waits, live()], [1, 1]);
+    fire();
+    eq('visibleDeadline: runs out in front at last: late', late, 1);
+
+    timers.length = 0; late = 0; waits = 0; doc.hidden = true;
+    const cancel = h.visibleDeadline(doc, 30000, () => late++, () => waits++, tm);
+    fire(); cancel(); doc.show(false);
+    eq('visibleDeadline: cancelled while waiting: nothing re-arms, listener gone', [late, live(), doc.ls.length], [0, 0, 0]);
+    timers.length = 0; doc.hidden = false;
+    const cancel2 = h.visibleDeadline(doc, 30000, () => late++, null, tm);
+    cancel2();
+    eq('visibleDeadline: cancelled before it runs out', [live(), late], [0, 0]);
+  }
   // ---- resuming: what a stopped download keeps, and where the rest comes from ----
   {
     const conv = { kind: 'convert', msId: 'm1', ver: 'abc123', bytes: 64 << 20, parts: [32 << 20, 32 << 20], complete: false };
