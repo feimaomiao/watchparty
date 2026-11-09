@@ -534,3 +534,60 @@ def test_an_old_save_or_a_bad_next_at_is_none():
     for junk in ("soon", -1, True, float("nan"), [], 1e9):
         saved["nextAt"] = junk
         assert Timeline.from_json(saved).next_at is None, junk
+
+
+# ---- one viewer, two tabs (2026-11-09: a background tab never loaded its video and held a start) ----
+TABS = {1: "alice", 2: "bob", 3: "bob"}            # bob has two tabs in the room
+
+
+def test_a_viewer_with_two_tabs_is_ready_when_either_tab_is():
+    t = started(TABS)
+    assert t.phase == "starting" and t.unready(TABS) == ["alice", "bob"]
+    assert not t.mark_ready(T0, TABS, 2, t.rev) and t.unready(TABS) == ["alice"]
+    assert t.mark_ready(T0, TABS, 1, t.rev)            # tab 3 never got ready: bob is anyway
+    assert t.phase == "playing" and t.unready(TABS) == []
+
+
+def test_a_plain_set_of_keys_is_still_one_viewer_per_key():
+    t = started({1, 2})
+    assert t.unready({1, 2}) == [1, 2]
+    assert not t.mark_ready(T0, {1, 2}, 1, t.rev) and t.unready({1, 2}) == [2]
+
+
+def test_a_stall_from_a_tab_that_never_got_ready_holds_nobody_when_its_viewer_has_one_that_did():
+    t = started(TABS)
+    for k in (1, 2):
+        t.mark_ready(T0, TABS, k, t.rev)
+    assert t.phase == "playing"
+    assert not t.wait(T0 + 1000, TABS, 3, BOB, t.rev, True)       # the background duplicate
+    assert t.phase == "playing"
+    assert t.wait(T0 + 1000, TABS, 2, BOB, t.rev, True)           # the tab bob watches: it holds
+    assert (t.phase, t.why) == ("waiting", "buffering")
+
+
+def test_the_good_tab_leaving_lets_the_other_tabs_stalls_count_again():
+    t = started(TABS)
+    for k in (1, 2):
+        t.mark_ready(T0, TABS, k, t.rev)
+    rest = {1: "alice", 3: "bob"}
+    t.leave(T0 + 500, rest, 2)
+    assert t.phase == "playing"
+    assert t.wait(T0 + 1000, rest, 3, BOB, t.rev, True) and t.phase == "waiting"
+
+
+def test_a_viewer_with_one_tab_that_never_got_ready_still_holds_the_room_when_it_stalls():
+    t = started({1: "alice"})
+    assert t.mark_ready(T0, {1: "alice"}, 1, t.rev) and t.phase == "playing"
+    players = {1: "alice", 2: "bob"}                     # bob came in during play: never "ready"
+    assert t.wait(T0 + 1000, players, 2, BOB, t.rev, True) and t.phase == "waiting"
+
+
+def test_a_new_item_forgets_which_tabs_got_ready():
+    t = started(TABS)
+    for k in (1, 2):
+        t.mark_ready(T0, TABS, k, t.rev)
+    t.load(T0 + 9000, TABS, ALICE, B)
+    for k in (1, 3):                                     # this time tab 3 is the one that loads
+        t.mark_ready(T0 + 9000, TABS, k, t.rev)
+    assert t.phase == "playing"
+    assert t.wait(T0 + 10000, TABS, 3, BOB, t.rev, True) and t.phase == "waiting"

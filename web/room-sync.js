@@ -44,6 +44,13 @@
     }
     apply();
   }
+  // who a start waits for changed, with no new timeline (a tl-ready that didn't open it, a join, a leave)
+  function onWaiting(m) {
+    if (!R.TL || m.rev !== R.TL.rev) return;
+    R.TL.waitingFor = m.waitingFor || [];
+    renderStatus();
+    R.renderInfo();
+  }
   function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); renderDrop(); R.renderBar(); }      // (nothing on: the stage says so; room.css hides it under the info view)
   // who dropped, and Keep watching: gone as soon as the room moves on (a page that gave up can't steer)
   function renderDrop() {
@@ -273,7 +280,7 @@
   }
 
   R.apply = apply; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd; R.notice = notice;
-    R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
+    R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.onWaiting = onWaiting; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
     R.cancelNext = cancelNext; R.playNext = playNext; R.pressSkip = pressSkip; R.skipKey = skipKey;
     R.rejoined = rejoined; R.sayStalled = sayStalled; R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
   R.ready('sync');

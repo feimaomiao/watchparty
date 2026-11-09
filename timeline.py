@@ -2,8 +2,9 @@
 
 The server owns where the movie is for a room: one Timeline per `room:` id. Pure state -- no
 sockets, no clock: every call is handed `now` (wall-clock ms, the same clock the `clock` frame
-reports) and `players`, the keys of the room's player sockets at that moment, and says whether it
-changed anything (the Hub then sends the new state to everyone).
+reports) and `players`, the room's player sockets at that moment ({socket key: user name}; a plain
+set of keys means one user per key), and says whether it changed anything (the Hub then sends the
+new state to everyone).
 
 Phases:
     idle      nothing loaded
@@ -14,8 +15,11 @@ Phases:
     paused    at `pos`
     waiting   paused at `pos` because someone is buffering or dropped; when nobody is, back to `starting`
 
-Waiting has no time cap (user, 2026-10-30): a start waits for every player, and a socket that
-leaves stops counting. The last player out stops the clock instead: the room holds its place as
+Waiting has no time cap (user, 2026-10-30): a start waits for every viewer, and a socket that
+leaves stops counting. A viewer counts once however many tabs they have in the room (2026-11-09: a
+second tab in the background never loaded its video and held a start for good): they are ready
+when any of their tabs is, and a stall holds the room only from a tab that got ready in this item,
+or from a viewer with no such tab. The last player out stops the clock instead: the room holds its place as
 `starting`, and whoever comes back lines up there.
 
 A viewer whose connection went (a player socket closed, none of theirs left, others still here;
@@ -90,6 +94,7 @@ class Timeline:
         self.queue = []
         self.ready = set()         # player keys ready for this rev (loading/starting)
         self.waiters = set()       # player keys buffering (waiting)
+        self.good = set()          # player keys that got ready since this item loaded (whose stalls count)
         self.next_at = None        # the item position the room moves on at (armed), else None
         self.stay = ""             # who cancelled moving on (display name): stop after this one
 
@@ -107,9 +112,30 @@ class Timeline:
         if phase != "waiting":
             self.waiters = set()
 
+    @staticmethod
+    def _users(players):
+        return players if isinstance(players, dict) else {k: k for k in players}
+
+    def unready(self, players):
+        """The users a start (loading/starting) still waits for: none of their player tabs is ready."""
+        if self.phase not in ("loading", "starting"):
+            return []
+        users = self._users(players)
+        ready = {users[k] for k in self.ready if k in users}
+        return sorted({u for u in users.values() if u not in ready}, key=str)
+
+    def _counts(self, key, players):
+        """Does this tab's stall hold the room? Not when its user has another tab that got ready in this
+        item and it didn't (a background duplicate whose video never loaded)."""
+        if key in self.good:
+            return True
+        users = self._users(players)
+        u = users.get(key, key)
+        return not any(k != key and v == u and k in self.good for k, v in users.items())
+
     def _gate(self, now, players):
-        """loading/starting -> paused/playing once every player is ready (or none are left)."""
-        if self.phase not in ("loading", "starting") or not set(players) <= self.ready:
+        """loading/starting -> paused/playing once every viewer is ready (or none are left)."""
+        if self.phase not in ("loading", "starting") or self.unready(players):
             return False
         if self.phase == "starting":
             self.phase, self.at = "playing", now + START_LEAD_MS
@@ -131,6 +157,7 @@ class Timeline:
         self.item, self.pos, self.audio, self.sub = item, pos, audio, sub
         self.queue = [i for i in (self.queue if queue is None else clean_queue(queue)) if i != item]
         self.next_at, self.stay = None, ""
+        self.good = set()
         self._set("starting" if play else "loading", who, "load")
         self.pos_rev = self.rev
         self._gate(now, players)
@@ -174,10 +201,13 @@ class Timeline:
         if rev != self.rev or self.phase not in ("loading", "starting"):
             return False
         self.ready.add(key)
+        self.good.add(key)
         return self._gate(now, players)
 
     def wait(self, now, players, key, who, rev, on):
         """tl-wait: a player stalled (on) or recovered (off)."""
+        if on and not self._counts(key, players):
+            return False
         if on:
             if self.phase == "playing" and rev == self.rev:
                 self.pos = self.position(now)
@@ -253,6 +283,7 @@ class Timeline:
         changed = key in self.waiters
         self.ready.discard(key)
         self.waiters.discard(key)
+        self.good.discard(key)
         if not players:
             return self._hold(now)
         if dropped is not None and self.phase in ("playing", "starting", "waiting"):

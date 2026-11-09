@@ -146,6 +146,15 @@ eq('status: you', r.statusLine(tl({}), 'bob'), 'You paused at 12:34');
 eq('status: buffering', r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'alice'), 'Waiting for Bob (buffering)…');
 eq('status: my own buffering', r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'bob'), 'Waiting for your player to catch up…');
 eq('status: start gate', r.statusLine(tl({ phase: 'starting' }), 'alice'), 'Starting when everyone is ready…');
+const wf = (...u) => u.map((x) => ({ user: x, name: x === 'cara' ? 'Cara' : x }));
+eq('status: start gate names who', r.statusLine(tl({ phase: 'starting', waitingFor: wf('cara') }), 'alice'), 'Starting when Cara is ready…');
+eq('status: start gate, me', r.statusLine(tl({ phase: 'starting', waitingFor: wf('alice') }), 'alice'), 'Starting when your player is ready…');
+eq('status: start gate, me and two', r.statusLine(tl({ phase: 'starting', waitingFor: wf('bob', 'alice', 'cara') }), 'alice'),
+   'Starting when you, bob and Cara are ready…');
+eq('status: start gate, nobody listed', r.statusLine(tl({ phase: 'starting', waitingFor: [] }), 'alice'), 'Starting when everyone is ready…');
+eq('status: loading names who', r.statusLine(tl({ phase: 'loading', waitingFor: wf('bob', 'cara') }), 'alice'), 'Loading… waiting for bob and Cara.');
+eq('status: loading, nobody listed', r.statusLine(tl({ phase: 'loading' }), 'alice'), 'Loading…');
+eq('waiting words', [r.waitingWords(null, 'a'), r.waitingWords(wf('a'), 'a'), r.waitingWords(wf('b', 'a'), 'a')], ['', 'you', 'you and b']);
 eq('status: moved', r.statusLine(tl({ why: 'seek', pos: 60 }), 'alice'), 'Bob moved to 1:00');
 eq('status: loaded paused', r.statusLine(tl({ why: 'load', by: 'alice' }), 'alice'), 'Paused at 12:34');
 eq('status: ended', r.statusLine(tl({ why: 'ended' }), 'alice'), 'Finished.');
@@ -502,7 +511,9 @@ eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true,
      ['copy', 'pieces', 'direct', 'remux', 'transcode', '']);
   const p = { item: 'abc', info: { Name: 'Heat', Type: 'Movie' }, startAt: 12.345, kind: 'hls', method: 'Transcode', why: 'downloading', trigger: 'item', t0: 1000 };
   eq('row', r.playRow(p, 'ok', { ts: 'T', now: 2500, user: 'a', deviceId: 'd', ahead: 3.6, pct: 40, call: 1 }),
-     { type: 'play', ts: 'T', user: 'a', deviceId: 'd', item: 'Heat', itemId: 'abc', pos: 12.35, srcKind: 'transcode', reason: 'downloading', ahead: 4, pct: 40, trigger: 'item', durationMs: 1500, action: 'ok', call: true });
+     { type: 'play', ts: 'T', user: 'a', deviceId: 'd', item: 'Heat', itemId: 'abc', pos: 12.35, srcKind: 'transcode', reason: 'downloading', ahead: 4, pct: 40, trigger: 'item', durationMs: 1500, action: 'ok', call: true, hidden: false, startHidden: false });
+  eq('row: a background tab says so', [r.playRow(Object.assign({}, p, { hidden0: true }), 'timeout', { now: 1000, hidden: true }).hidden,
+     r.playRow(Object.assign({}, p, { hidden0: true }), 'timeout', { now: 1000 }).startHidden], [true, true]);
   const hit = r.playRow(Object.assign({}, p, { why: '', info: null }), 'stopped', { now: 1000 });
   eq('row: a hit has no reason, a load stopped early no title yet', [hit.reason, hit.item, hit.durationMs, hit.call], [undefined, '', 0, false]);
 }

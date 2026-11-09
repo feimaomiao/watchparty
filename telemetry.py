@@ -85,7 +85,10 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
             # end), and the buffer's shape at the start (ranges, the hole before the counted one)
             "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
-_TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call")
+_TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
+             # the tab was in the background when the record was made / when its load began (Chrome
+             # loads no media in a hidden tab that never played any, 2026-11-08/09)
+             "hidden", "startHidden")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -466,9 +469,10 @@ async def telemetry_post(request):
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("mode"), rec.get("ahead"), rec.get("rateKbps"), rec.get("mb"))
     if rec["type"] == "play":
-        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms",
+        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("srcKind"), rec.get("reason"),
-                 rec.get("trigger"), rec.get("action"), rec.get("durationMs"))
+                 rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
+                 " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "")
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

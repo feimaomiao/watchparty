@@ -319,13 +319,24 @@
     return { text: n ? 'Up next in ' + n : 'Up next', title: title, go: 'Play now', cancel: true,
              auto: left <= 0 && (tl.phase === 'playing' || tl.phase === 'waiting') && !dropHeld(tl) && end - tl.nextAt >= AUTO_LEFT_S };
   }
+  // Who a start waits for (the server's waitingFor, [{user, name}]), as words: "you and Bob", or ''.
+  function waitingWords(list, me) {
+    var you = false, names = [];
+    (list || []).forEach(function (w) { if (w && w.user === me) you = true; else if (w) names.push(w.name || w.user); });
+    if (you) names.unshift('you');
+    if (names.length < 2) return names[0] || '';
+    return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
   // The status line for a timeline frame. me = this viewer's user name.
   function statusLine(tl, me) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
     var who = tl.by === me ? 'You' : (tl.byNick || tl.by || 'Someone');
+    var held = waitingWords(tl.waitingFor, me), many = held.indexOf(' and ') >= 0;
     switch (tl.phase) {
-      case 'loading': return 'Loading…';
-      case 'starting': return 'Starting when everyone is ready…';
+      case 'loading': return held ? 'Loading… waiting for ' + held + '.' : 'Loading…';
+      case 'starting':
+        if (held === 'you') return 'Starting when your player is ready…';
+        return held ? 'Starting when ' + held + (many ? ' are' : ' is') + ' ready…' : 'Starting when everyone is ready…';
       case 'waiting':
         if (tl.why === 'dropped') return 'Waiting for ' + (tl.byNick || tl.by || 'someone') + ' to come back…';
         return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
@@ -464,7 +475,8 @@
   function playRow(p, action, o) {
     return { type: 'play', ts: o.ts, user: o.user, deviceId: o.deviceId, item: p.info ? itemTitle(p.info) : '', itemId: p.item, pos: Math.round(p.startAt * 100) / 100,
              srcKind: srcKindOf(p), reason: p.why || undefined, ahead: o.ahead == null ? undefined : Math.round(o.ahead), pct: o.pct == null ? undefined : o.pct,
-             trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call };
+             trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call,
+             hidden: !!o.hidden, startHidden: !!p.hidden0 };
   }
   function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
   // a copy's state (local-copy.js status) as a badge
@@ -538,7 +550,7 @@
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
-                  fmtTime: fmtTime, statusLine: statusLine, SEEK_OVER_S: SEEK_OVER_S,
+                  fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
@@ -766,6 +778,7 @@
         var want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
       } else if (m.type === 'timeline') R.onTimeline(m);
+      else if (m.type === 'tl-waiting') R.onWaiting(m);
       else if (m.type === 'shows') R.onShows(m.shows);
       else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
       else if (m.type === 'copy-states') { R.HOLDERS = m.users || []; R.renderShows(); }

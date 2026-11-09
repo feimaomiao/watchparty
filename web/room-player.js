@@ -34,7 +34,7 @@
     var row;
     try {
       row = JSON.stringify(playRow(p, action, { ts: new Date().toISOString(), now: Date.now(), user: R.A && R.A.name, deviceId: deviceId(),
-                                                ahead: aheadOf(p), pct: p.roll ? piecesPct(p) : p.pct, call: callOn() }));
+                                                ahead: aheadOf(p), pct: p.roll ? piecesPct(p) : p.pct, call: callOn(), hidden: document.hidden }));
     } catch (e) { return; }
     try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', row)) return; } catch (e) {}
     try { fetch(BASE + '/telemetry', { method: 'POST', body: row, keepalive: true }).catch(function () {}); } catch (e2) {}
@@ -83,7 +83,7 @@
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
     R.sentNextRev = -1;
     R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect, noCopy: !!o.noCopy,
-            why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0 };
+            why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0, hidden0: !!document.hidden };
     if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
     var me0 = R.P;
     me0.playT = setTimeout(function () { playDone('timeout', me0); }, PLAY_TIMEOUT_MS);

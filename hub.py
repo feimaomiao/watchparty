@@ -39,6 +39,7 @@ PLAYER_PING_S = 3
 PLAYER_PINGS_UNANSWERED = 2
 SUB_OFFSETS_MAX = 32            # items a room remembers an offset for (and a synced subtitle)
 _SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")   # subsync.py's file keys
+GATE_LOG_S = 10                 # a party room start that waited this long is logged, with who held it
 TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-next", "tl-player")
 
 
@@ -64,6 +65,8 @@ class Room:
         self.suboffsets = {}           # item id -> subtitle offset (s), one for the room; oldest first
         self.subfiles = {}             # item id -> {sub, key, fmt}: a subtitle the room plays synced (subsync.py)
         self.party = None              # party.PartyRoom for a party room (`room:` id), else None
+        self.gate_sent = None          # the waitingFor the room's pages last heard (Hub._watch_gate)
+        self.gate = None               # {rev, since, users}: the start being waited on, for the slow-start log
         self.active_at = time.time()   # last join/leave/play/chat: the homepage sorts by it
         self._sticker_seq = 0
         # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
@@ -453,7 +456,43 @@ class Hub:
 
     # ---- party room timeline (timeline.py; spec 2026-10-30 §5) ----
     def _players(self, room):
-        return {id(w) for w, rec in room.clients.items() if rec.get("player")}
+        """{socket key: user} for the room's player sockets: the timeline counts each user once."""
+        return {id(w): rec["user"] for w, rec in room.clients.items() if rec.get("player")}
+
+    def _waiting_for(self, room):
+        """Who a start waits for, [{user, name}] (empty when the room isn't starting)."""
+        names = {}
+        for rec in room.clients.values():
+            names.setdefault(rec["user"], _display_name(rec))
+        return [{"user": u, "name": names.get(u, u)} for u in room.party.timeline.unready(self._players(room))]
+
+    def _tl_wire(self, room, now):
+        return dict(room.party.timeline.wire(), type="timeline", now=now, waitingFor=self._waiting_for(room))
+
+    async def _watch_gate(self, room, sent=None):
+        """After anything that can change who a start waits for: tell the pages when that changed (a
+        tl-ready that doesn't open the gate, a join, a leave send no timeline frame), and log a start
+        that waited GATE_LOG_S or more, naming who held it last. sent: the waitingFor a timeline frame
+        just carried."""
+        tl = room.party.timeline
+        waiting = self._waiting_for(room) if sent is None else sent
+        if sent is not None:
+            room.gate_sent = sent
+        elif waiting != room.gate_sent:
+            room.gate_sent = waiting
+            await self._broadcast(room, {"type": "tl-waiting", "rev": tl.rev, "waitingFor": waiting})
+        now, g = time.monotonic(), room.gate
+        gating = tl.phase in ("loading", "starting") and bool(self._players(room))
+        if g is not None and (not gating or g["rev"] != tl.rev):
+            took = now - g["since"]
+            if took >= GATE_LOG_S and g["users"]:
+                log.info("room start waited %ds group=%s for=%s then=%s", int(took), room.group, ",".join(g["users"]),
+                         "%s/%s" % (tl.phase, tl.why) if self._players(room) else "nobody-left")
+            room.gate = g = None
+        if gating and g is None:
+            room.gate = g = {"rev": tl.rev, "since": now, "users": []}
+        if g is not None and waiting:
+            g["users"] = [w["user"] for w in waiting]
 
     def _dropped(self, room, rec):
         """(user, nick) when the socket that just closed, `rec`, is a drop for the timeline, else None:
@@ -468,7 +507,9 @@ class Hub:
     async def _send_timeline(self, room):
         room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
-        await self._broadcast(room, dict(room.party.timeline.wire(), type="timeline", now=wire.now_ms()))
+        frame = self._tl_wire(room, wire.now_ms())
+        await self._broadcast(room, frame)
+        await self._watch_gate(room, frame["waitingFor"])
 
     async def _room_meta_frame(self, c, m, raw):
         if c.room.party is not None:
@@ -552,6 +593,8 @@ class Hub:
             now, players = wire.now_ms(), self._players(room)
             if tl.back(now, players, user) if rec["player"] else tl.leave(now, players, id(ws)):
                 await self._send_timeline(room)
+            else:
+                await self._watch_gate(room)
             return
         if not rec.get("player"):
             return
@@ -571,9 +614,11 @@ class Hub:
             changed = tl.ended(now, players, who, rev)
         if changed:
             await self._send_timeline(room)
-        elif mtype in ("tl-load", "tl-cmd", "tl-next"):
+            return
+        if mtype in ("tl-load", "tl-cmd", "tl-next"):
             # dropped (stale seek, nothing to do): the sender gets the room's real state back
-            await self._send(ws, json.dumps(dict(tl.wire(), type="timeline", now=now)))
+            await self._send(ws, json.dumps(self._tl_wire(room, now)))
+        await self._watch_gate(room)
 
     def _present(self, room):
         out, seen = [], set()
@@ -791,7 +836,8 @@ class Hub:
                              for st in prune_stickers(room.stickers, time.monotonic())],
                 "suboffsets": dict(room.suboffsets),
                 "subfiles": dict(room.subfiles) if room.party is not None else None,
-                "timeline": room.party.timeline.wire() if room.party is not None else None,
+                "timeline": dict(room.party.timeline.wire(), waitingFor=self._waiting_for(room))
+                            if room.party is not None else None,
                 "meta": dict(room.party.meta) if room.party is not None else None,
                 "shows": room.party.shows_wire() if room.party is not None else None,
                 "streamOnly": user in room.party.stream_only if room.party is not None else None,
@@ -802,6 +848,8 @@ class Hub:
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
             if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
                 await self._send_timeline(room)
+            elif room.party is not None:
+                await self._watch_gate(room)        # a new player: a start waits for them too
             pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat, room, abort or (lambda: None)))
             conn = Conn(room, ws, user, lat)
             async for msg in ws:
@@ -843,6 +891,8 @@ class Hub:
             if room is not None and room.party is not None and \
                     room.party.timeline.leave(wire.now_ms(), self._players(room), id(ws), self._dropped(room, rec)):
                 await self._send_timeline(room)
+            elif room is not None and room.party is not None:
+                await self._watch_gate(room)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.
             if room is not None and not room.clients and self.rooms.get(group) is room:

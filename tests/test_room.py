@@ -703,3 +703,49 @@ def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
             assert st == 200, f
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_start_says_who_it_waits_for_and_a_viewers_second_tab_holds_nobody(caplog):
+    caplog.set_level("INFO", logger="watchparty")
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b1, websockets.connect(url) as b2:
+            await _join(a, "alice")
+            await _join(b1, "bob")
+            j = await _join(b2, "bob")                    # bob's second tab (in the background, say)
+            assert j["timeline"]["waitingFor"] == []      # nothing loaded: nobody waited for
+            await _send(a, type="tl-load", item=A)
+            t = await _recv_type(a, "timeline")
+            assert t["phase"] == "starting" and [w["user"] for w in t["waitingFor"]] == ["alice", "bob"]
+            assert t["waitingFor"][0]["name"] == "ali"
+            await _send(a, type="tl-ready", rev=t["rev"])
+            w = await _recv_type(b1, "tl-waiting")       # no new timeline: just who's left
+            assert w["rev"] == t["rev"] and w["waitingFor"] == [{"user": "bob", "name": "bob"}]
+            await _send(b1, type="tl-ready", rev=t["rev"])    # b2 never gets ready
+            t = await _recv_type(a, "timeline")
+            assert t["phase"] == "playing" and t["waitingFor"] == []
+            await _send(b2, type="tl-wait", rev=t["rev"], on=True)    # the duplicate "stalls"
+            with pytest.raises(asyncio.TimeoutError):
+                await _recv_type(a, "timeline", timeout=0.4)
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_start_that_waited_long_is_logged_with_who_held_it(caplog, monkeypatch):
+    caplog.set_level("INFO", logger="watchparty")
+    monkeypatch.setattr(hub, "GATE_LOG_S", 0)
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(a, type="tl-load", item=A)
+            t = await _recv_type(a, "timeline")
+            await _send(a, type="tl-ready", rev=t["rev"])
+            await _recv_type(a, "tl-waiting")
+            await _send(a, type="tl-cmd", op="pause")     # gave up waiting for bob
+            await _recv_type(a, "timeline")
+        await runner.cleanup()
+    asyncio.run(scenario())
+    lines = [r.getMessage() for r in caplog.records if "room start waited" in r.getMessage()]
+    assert len(lines) == 1 and "for=bob then=paused/pause" in lines[0], lines

@@ -386,7 +386,8 @@
                 deviceId: deviceId(),   // joins this row to its dashboard session card
                 item: itemTitle(), src: stripQuery(v && v.currentSrc),
                 srcKind: kindOf(v),
-                pos: v ? Math.round(v.currentTime * 10) / 10 : 0 };
+                pos: v ? Math.round(v.currentTime * 10) / 10 : 0,
+                hidden: !!document.hidden };
     var hs = hostSource(v);
     if (hs) rec.hereS = hs.hereS;
     connInfo(rec);
@@ -579,7 +580,8 @@
   function perfNow() { try { return performance.now(); } catch (e) { return Date.now(); } }
   function startTrace(trigger, syncplay, t0) {
     if (trace) finishTrace('superseded');
-    trace = { t0: t0, wall: Date.now(), trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0 };
+    trace = { t0: t0, wall: Date.now(), trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0,
+              hidden0: !!document.hidden };
   }
   function mark(name, tAbs) {
     if (!trace || tAbs < trace.t0 - 50) return;
@@ -590,7 +592,7 @@
     if (!tr || tracesSent >= TRACE_MAX) return;
     tracesSent++;
     var rec = baseRecord('startup', movieVideo());
-    rec.trigger = tr.trigger; rec.syncplay = tr.syncplay; rec.reason = reason;
+    rec.trigger = tr.trigger; rec.syncplay = tr.syncplay; rec.reason = reason; rec.startHidden = tr.hidden0;
     rec.durationMs = Math.round(perfNow() - tr.t0);
     rec.marks = tr.marks; rec.res = resString(tr.res);
     send(rec);
@@ -680,6 +682,7 @@
   });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush('hidden');
+    else mark('shown', perfNow());          // a trace that began in a background tab: when it came to the front
   });
 
   setInterval(tick, SAMPLE_MS);
