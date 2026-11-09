@@ -397,6 +397,37 @@ def test_liveness_leaves_a_silent_non_player_and_a_syncplay_socket_alone(monkeyp
     asyncio.run(scenario())
 
 
+def test_a_silent_close_says_how_long_the_socket_was_quiet(monkeypatch, caplog):
+    # (the line that tells a dead link from a page that stopped reading: 11-09's three closes had only the user)
+    monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
+    caplog.set_level("INFO", logger="watchparty")
+    async def scenario():
+        runner, url, app = await _start()
+        async with aiohttp.ClientSession() as http_s:
+            never = await _silent(http_s, url)
+            await _hello(never, "bob")
+            once = await _silent(http_s, url)
+            await _hello(once, "cara")
+            while True:                                          # cara answers her first ping, then goes quiet
+                m = await asyncio.wait_for(once.receive(), 3)
+                if m.type == aiohttp.WSMsgType.PING:
+                    await once.pong(m.data)
+                    break
+            await asyncio.sleep(1.0)
+            assert not app["hub"].rooms[ROOM].clients
+            await never.close()
+            await once.close()
+        await runner.cleanup()
+    asyncio.run(scenario())
+    lines = {r.getMessage().split("user=")[1].split()[0]: r.getMessage() for r in caplog.records
+             if "closing a silent player socket" in r.getMessage()}
+    assert set(lines) == {"bob", "cara"}
+    assert "last_pong=never rtt=- " in lines["bob"] and "pings=2 " in lines["bob"]
+    assert "last_pong=never" not in lines["cara"] and "rtt=-" not in lines["cara"]
+    for line in lines.values():
+        assert " age=" in line and " queued=0 " in line and " buffered=" in line
+
+
 def test_liveness_doesnt_take_a_new_player_for_a_silent_one(monkeypatch):
     # (the pings a socket missed while it wasn't a player: seconds apart, and none since it became one)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)

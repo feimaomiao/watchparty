@@ -668,13 +668,35 @@ class Hub:
         rows.sort(key=lambda r: (r["user"], r["ip"]))
         return rows
 
+    def _silence_detail(self, ws, lat):
+        """What the silent-close line says about why. A browser answers pings from its network
+        service, so a page that is busy, hidden, frozen or even navigated away keeps ponging; it goes
+        quiet only when its link is gone (the machine slept, Wi-Fi dropped) or when its main thread
+        is stuck while more than ~100 KB of frames wait for it (Chrome stops reading the socket
+        then; measured 11-09). buffered: bytes the kernel would not take, and queued: the Outbox's
+        backlog. Both can grow only in the second case, and only if tailscale serve, which sits in
+        between, stops reading too."""
+        now = time.monotonic()
+        box = self.outboxes.get(ws)
+        transport = getattr(getattr(ws, "_req", None), "transport", None)
+        try:
+            buffered = transport.get_write_buffer_size() if transport is not None else None
+        except Exception:
+            buffered = None
+        pong = lat.get("pong_at")
+        return "age=%.1fs pings=%d last_pong=%s rtt=%s queued=%d buffered=%s" % (
+            now - lat.get("since", now), lat["seq"], "never" if pong is None else "%.1fs" % (now - pong),
+            "%gms" % lat["rtts"][-1] if lat["rtts"] else "-", box.size if box is not None else 0,
+            "-" if buffered is None else buffered)
+
     async def _rtt_ping_loop(self, ws, lat, room, abort):
         await asyncio.sleep(1)          # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
             rec = room.clients.get(ws)
             player = room.party is not None and rec is not None and rec.get("player")
             if player and lat["unanswered"] >= PLAYER_PINGS_UNANSWERED:
-                log.info("closing a silent player socket user=%s group=%s", rec["user"], room.group)
+                log.info("closing a silent player socket user=%s group=%s %s", rec["user"], room.group,
+                         self._silence_detail(ws, lat))
                 abort()                 # nobody there to say goodbye to: Hub.handle's cleanup runs now
                 return
             try:
@@ -763,7 +785,7 @@ class Hub:
         last resort for a socket that stopped reading)."""
         group = user = None
         room = None
-        lat = dict(rtt_new(), unanswered=0)
+        lat = dict(rtt_new(), unanswered=0, since=time.monotonic(), pong_at=None)
         pinger = None
         rec = None
         try:
@@ -855,6 +877,7 @@ class Hub:
             async for msg in ws:
                 if msg.type == WSMsgType.PONG:
                     lat["unanswered"] = 0
+                    lat["pong_at"] = time.monotonic()
                     rtt_note_pong(lat, msg.data, time.monotonic())
                     continue
                 if msg.type == WSMsgType.PING:
