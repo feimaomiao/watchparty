@@ -580,6 +580,17 @@
       t = null; onVis = null;
     };
   }
+  // The server's word for a copy read from its cache, for a tab that can't check the copy itself yet
+  // (/copies/index: the server indexed that very file as it fetched it from Jellyfin). j: its answer;
+  // rec: the copy here; want: the item's length in seconds (0: not known). True only when it is that
+  // file, whole (its closing mfra is in), every byte of it is here and it is the item's length, with
+  // the tolerance the tab's own check has. Anything else is "can't say", never "bad": the tab's own
+  // check decides then, once it can.
+  function cacheVouches(j, rec, want) {
+    if (!j || j.ok !== true || j.done !== true || !rec || !rec.ver || j.ver !== rec.ver) return false;
+    if (j.bad || j.init == null || j.whole !== true || typeof j.secs !== 'number' || j.size !== rec.bytes || !(rec.bytes > 0)) return false;
+    return !want || Math.abs(j.secs - want) <= Math.max(5, want * 0.01);
+  }
   // prev: the saved record; plan: what this download is now; ver: the server file's, if from the cache
   function keepPartial(prev, plan, ver) {
     if (!prev || prev.stale || prev.complete || !prev.bytes || prev.kind !== plan.how || prev.msId !== plan.msId) return false;
@@ -695,7 +706,7 @@
   var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
                   downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
-                  liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
+                  liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, cacheVouches: cacheVouches, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
                   partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
@@ -1474,20 +1485,37 @@
   // the copy really is the movie: exact size, or (a conversion, size unknown) the right length.
   // The length check gets PROBE_MS of the tab in front (visibleDeadline); onWait() runs if it has to
   // wait for the tab, and the signal (the job's Stop) ends a wait.
-  var PROBE_MS = 30000;
-  function verify(rec, runTicks, signal, onWait) {
+  // ask (a copy read from the server's cache): -> the server's /copies/index answer for that file.
+  // While the tab is hidden it stands in for the <video> (cacheVouches), so a tab in the background
+  // that never played media saves the copy and goes on to the next one, instead of every download
+  // queued behind it waiting for the tab to be looked at (2026-11-09). onServer() runs if it did.
+  // An answer that can't vouch (the server asked during a network drop, another file by now) is asked
+  // for again a few times; the tab's own check stays the fallback throughout.
+  var PROBE_MS = 30000, ASK_AGAIN_MS = 20000, ASK_TRIES = 10;
+  function verify(rec, runTicks, signal, onWait, ask, onServer) {
     if (rec.expected) return rec.bytes === rec.expected ? resolved() : Promise.reject(err('short'));
     var want = (runTicks || 0) / 1e7;
     return copyUrl(rec).then(function (url) {
       return new Promise(function (res, rej) {
         if (signal && signal.aborted) return rej(err('stopped'));
-        var v = document.createElement('video'), over = false;
+        var v = document.createElement('video'), over = false, asks = 0, asking = false, askT = null;
         var cancel = visibleDeadline(document, PROBE_MS, function () { done(err('probe', 'no answer in ' + PROBE_MS / 1000 + ' s')); }, onWait);
         function onAbort() { done(err('stopped')); }
         if (signal) signal.addEventListener('abort', onAbort);
+        function askServer() {
+          if (over || asking || !ask || !document.hidden || asks >= ASK_TRIES) return;
+          asks++; asking = true;
+          var again = function () { asking = false; if (!over) { clearTimeout(askT); askT = setTimeout(askServer, ASK_AGAIN_MS); } };
+          ask().then(function (j) {
+            if (over) return;
+            if (cacheVouches(j, rec, want)) { if (onServer) onServer(); done(); } else again();
+          }, again);
+        }
+        if (ask) document.addEventListener('visibilitychange', askServer);
         function done(e) {
           if (over) return;
-          over = true; cancel();
+          over = true; cancel(); clearTimeout(askT);
+          if (ask) document.removeEventListener('visibilitychange', askServer);
           if (signal) signal.removeEventListener('abort', onAbort);
           v.removeAttribute('src'); try { v.load(); } catch (x) {}
           if (e) rej(e); else res();
@@ -1496,6 +1524,7 @@
         v.onloadedmetadata = function () { done(!want || Math.abs(v.duration - want) <= Math.max(5, want * 0.01) ? null : err('short', 'copy is ' + Math.round(v.duration) + ' s, the movie ' + Math.round(want) + ' s')); };
         v.onerror = function () { done(err('probe', 'the browser can\'t read it' + (v.error && v.error.code ? ', media error ' + v.error.code : ''))); };
         v.src = url;
+        askServer();
       });
     });
   }
@@ -1611,9 +1640,12 @@
       // a check waiting for this tab to be shown can wait for hours: Jellyfin's conversion is over,
       // so the server's one slot goes now (as 'done': a copy that came out short is rare, and the
       // dialog still says so) instead of keeping everyone else's conversions waiting
+      var file = job.file && job.rec.ver ? job.file : null;
       return verify(job.rec, job.rec.runTicks, job.ctrl.signal, function () {
         job.waitShown = true; releaseSlot(job, 'done'); emit();
-      });
+      }, file && function () {
+        return fetch(BASE + '/copies/index?t=' + encodeURIComponent(file) + '&from=999999999', { cache: 'no-store' }).then(function (r) { return r.json(); });
+      }, function () { job.serverCheck = true; });
     }).then(function () {
       var rec = job.rec;
       releaseSlot(job, 'done');               // after verify, so "ready" means it plays
@@ -1894,7 +1926,7 @@
                              reason: e ? String(e.code || e.name || 'error') : null, detail: e ? explain(e) : null,
                              mb: rec ? mb(rec.bytes) : null, fromMb: mb(job.from), expectMb: mb(rec && (rec.expected || rec.estimate)),
                              durationMs: Math.round(secs * 1000), rateKbps: got > 0 && secs > 1 ? Math.round(got * 8 / secs / 1000) : null,
-                             retries: job.drops || 0, stalls: job.stalls || 0, auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0 }, 'copy');
+                             retries: job.drops || 0, stalls: job.stalls || 0, auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0, serverCheck: !!job.serverCheck }, 'copy');
     } catch (x) {}
   }
   function spellNote() {                               // a share job seen starting, or gone

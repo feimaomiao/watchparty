@@ -597,6 +597,26 @@ def test_a_copy_row_is_kept_and_logged_with_why(caplog):
     assert "retries=9 stalls=2 auto hidden why='no data for 45 s" in line
 
 
+def test_a_copy_saved_on_the_servers_word_says_so(caplog):
+    # 2026-11-09: a hidden tab saves a copy read from the cache without waiting to be looked at
+    done = dict(COPY, action="done", reason=None, detail=None, how="convert", source="cache", serverCheck=True)
+    rec, err = sanitize_telemetry(dict(done))
+    assert err is None and rec["serverCheck"] is True
+    assert "serverCheck" not in sanitize_telemetry(dict(COPY))[0]
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            runner, base = await serve(app)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    assert (await s.post(base + "/telemetry", data=json.dumps(done))).status == 204
+            await runner.cleanup()
+    asyncio.run(scenario())
+    line = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")][0]
+    assert line.endswith("retries=9 stalls=2 auto hidden server-check")
+
+
 def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_path, monkeypatch):
     import logging
     f = srv._RedactSecrets()

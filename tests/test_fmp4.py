@@ -53,6 +53,18 @@ def test_mid_fetch_the_view_has_what_is_here_from_a_given_fragment_on():
     assert v["n"] == 8 and v["from"] == 6 and len(v["frags"]) == 2 and v["frags"][0][2] == 6.0 and v["done"]
 
 
+def test_the_view_says_how_long_it_is_and_whether_it_is_whole():
+    # web/local-copy.js cacheVouches: a hidden tab saves its copy on these (2026-11-09)
+    body = _body()
+    ix = fmp4.FragIndex()
+    ix.feed(body[:30000])
+    v = ix.view(False)
+    assert v["whole"] is False and v["secs"] == ix.end_s() and 0 < v["secs"] < 8
+    ix.feed(body[30000:])
+    v = ix.view(True, since=999999999)
+    assert v["whole"] is True and v["secs"] == 8.0 and v["frags"] == []
+
+
 def test_not_a_fragmented_mp4_stops_reading_and_says_why():
     ix = fmp4.FragIndex()
     ix.feed(b"\x00\x00\x00\x03junk" + b"\x00" * 64)

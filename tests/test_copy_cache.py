@@ -359,6 +359,7 @@ def test_a_movie_fetched_in_pieces_has_an_index_and_ranged_reads(monkeypatch):
             r = await s.get(base + "/copies/index?t=%s&from=6" % a["file"])
             j = await r.json()
             assert j["done"] is True and j["n"] == 8 and j["init"] == 1355 and j["size"] == len(body)
+            assert j["whole"] is True and j["secs"] == 8.0 and j["ver"] == ver     # (a hidden tab's copy check)
             assert [f[2] for f in j["frags"]] == [6.0, 7.0] and j["from"] == 6
             # from the cache: exact length, clamped to the file; past the end 416; junk refused
             r = await s.get(base + "/copies/file?t=%s&from=80000&to=99999999&ver=%s" % (a["file"], ver))

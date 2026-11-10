@@ -95,7 +95,9 @@ _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
              # the tab was in the background when the record was made / when its load began (Chrome
              # loads no media in a hidden tab that never played any, 2026-11-08/09)
              "hidden", "startHidden",
-             "auto")      # copy: downloaded ahead by itself, not a click
+             "auto",      # copy: downloaded ahead by itself, not a click
+             # copy: saved on the server's word for its cached file, the tab being hidden (2026-11-09)
+             "serverCheck")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -481,11 +483,12 @@ async def telemetry_post(request):
                  rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
                  " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "")
     if rec["type"] == "copy":
-        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s",
+        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("how"), rec.get("source"), rec.get("action"),
                  rec.get("reason"), rec.get("mb"), rec.get("fromMb"), rec.get("expectMb"),
                  round(rec.get("durationMs", 0) / 1000), rec.get("rateKbps"), rec.get("retries"), rec.get("stalls"),
                  " auto" if rec.get("auto") else "", " hidden" if rec.get("hidden") else "",
+                 " server-check" if rec.get("serverCheck") else "",
                  " why=%r" % rec["detail"] if rec.get("detail") else "")
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",

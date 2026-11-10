@@ -252,10 +252,14 @@ class FragIndex:
         return last[2] + last[3] if last else 0
 
     def view(self, done, since=0):
-        """What /copies/index answers: {init, frags (from `since` on), n, end, done}."""
+        """What /copies/index answers: {init, frags (from `since` on), n, end, done, secs, whole}.
+        secs: where the last complete fragment ends, in seconds; whole: the closing mfra is in (the
+        conversion wasn't cut off). With done they are what a tab's own check of its copy looks for
+        (web/local-copy.js cacheVerdict), for a tab that can't look itself."""
         frags = self.complete()
         return {"init": self.init_end, "frags": frags[since:], "from": since, "n": len(frags),
-                "end": self.end, "done": bool(done), "bad": self.bad}
+                "end": self.end, "done": bool(done), "bad": self.bad,
+                "secs": round(self.end_s(), 3), "whole": self.whole()}
 
 
 def scan_file(path):

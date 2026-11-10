@@ -586,6 +586,18 @@ function fakeDir() {
     eq('keepPartial: stale, complete or empty: no', [h.keepPartial(Object.assign({}, conv, { stale: true }), plan, 'abc123'),
       h.keepPartial(Object.assign({}, conv, { complete: true }), plan, 'abc123'), h.keepPartial(Object.assign({}, conv, { bytes: 0 }), plan, 'abc123')],
       [false, false, false]);
+    // a hidden tab's copy check on the server's word (2026-11-09: the queue waited behind it for the tab)
+    const have = Object.assign({}, conv, { bytes: 5000 }), ix = { ok: true, done: true, ver: 'abc123', init: 1355, bad: null, whole: true, secs: 1440.2, size: 5000 };
+    const said = (o) => h.cacheVouches(Object.assign({}, ix, o), have, 1440);
+    eq('cacheVouches: that file, whole, all here, the item\'s length', [said({}), h.cacheVouches(ix, have, 0)], [true, true]);
+    eq('cacheVouches: the length within the check\'s tolerance (5 s, or 1%)', [said({ secs: 1435.5 }), said({ secs: 1426 }), said({ secs: 1425 }), said({ secs: 1460 })], [true, true, false, false]);
+    eq('cacheVouches: still coming, cut off, unreadable, another file, other bytes: can\'t say',
+       [said({ done: false }), said({ whole: false }), said({ bad: 'box size' }), said({ init: null }), said({ ver: 'zzz999' }), said({ size: 4999 }), said({ ok: false }), said({ secs: undefined })],
+       [false, false, false, false, false, false, false, false]);
+    eq('cacheVouches: an old server (no secs / whole), no answer, an original, nothing here',
+       [h.cacheVouches({ ok: true, done: true, ver: 'abc123', init: 1355, size: 5000 }, have, 1440), h.cacheVouches(null, have, 1440),
+        h.cacheVouches(ix, Object.assign({}, orig, { bytes: 5000 }), 1440), h.cacheVouches(Object.assign({}, ix, { size: 0 }), Object.assign({}, have, { bytes: 0 }), 1440)],
+       [false, false, false, false]);
     const U = 'https://wp/copies/file?t=TICKET';
     eq('fetchFrom: a conversion resumes by query (a simple request)', h.fetchFrom(conv, U, 'abc123'),
        { url: U + '&from=' + (64 << 20) + '&ver=abc123', from: 64 << 20 });
