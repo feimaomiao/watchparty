@@ -35,6 +35,10 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 - `tests/e2e_syncplay/{rejoin,localcopy}.js`: drive the real jellyfin-web against a throwaway
   Jellyfin (`throwaway_jellyfin.sh`). Run localcopy on the laptop's own Docker with
   `build_ffmpeg.sh`.
+- `tests/e2e_sim/*.js` (`bash tests/e2e_sim/run.sh` for all, ~20 min; `lib.js` lists them): real
+  incidents replayed with plain headless Chrome over raw CDP. Use these, not Playwright, for
+  anything about a background tab (Playwright pages are always "visible") or autoplay (the
+  Playwright tests allow it), and `flaky.js` for a link that cuts, hangs or goes quiet.
 - `tests/deploy_smoke.py`: runs after a deploy, against the live server. It needs
   `WP_SMOKE_TOKEN`.
 

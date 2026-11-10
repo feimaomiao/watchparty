@@ -291,9 +291,14 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   or a stall freezes the count. Either viewer can do any of it. An episode the room moved on from counts
   as watched in Jellyfin, wherever the credits were.
 - **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
-  within about 9 s), the room stops where it had reached and the stage says who dropped. It waits for
+  within about 9 s), the room stops where it had reached and the stage says who dropped. The page
+  checks its own connection as well: one that has gone dead without a word is given up after about
+  15 s and a new one opened, so that viewer comes back by themselves. It waits for
   as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
-  **Keep watching** (or ▶); seeking moves the place but keeps the wait. A reload counts too, and so does simply closing the tab. A player that gave
+  **Keep watching** (or ▶); seeking moves the place but keeps the wait. A reload counts too, and so does simply closing the tab. A page that
+  comes back from a reload (or was opened from a link) may not start sound until it's clicked in, unless the
+  browser already trusts the site: the room waits for that click too, the page says *Click anywhere to
+  join*, and everyone else reads who it's waiting for. A player that gave
   up on the item doesn't hold the room. **Pause when someone drops** turns this off.
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
@@ -465,7 +470,10 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   sign-in. The cache is capped by `WATCHPARTY_COPY_CACHE_GB` (default 40 GB; least recently read
   first, never one being read) and keeps 20 GB of the disk free beyond Jellyfin's file and its own,
   else that conversion comes from Jellyfin directly as before. A restart drops a conversion that's
-  only part fetched. Originals are never cached.
+  only part fetched. Originals are never cached. A tab in the background that hasn't played anything
+  can't check a finished copy itself (Chrome loads no video there): a copy read from the cache is
+  then saved on the server's own check of that file (whole, the item's length, every byte here), so
+  the episodes queued behind it download too; one fetched from Jellyfin directly waits for the tab.
 - **Several tabs, one copy:** a download holds a lock for its item, so another tab's start-up
   cleanup leaves it alone, and the same item never downloads in two tabs at once. At start-up a tab
   also deletes what can't be used: a conversion cut off by a closed tab (conversions can't resume),
@@ -645,6 +653,13 @@ More manual checks, for what no harness can fake:
   header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
   the group moving on meanwhile, a 90 s stall (bytes stop, nothing closes: Jellyfin keeps the
   member and no rejoin is needed), a reload, and a deliberate leave. About 4 minutes.
+- `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
+  what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
+  the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
+  in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
+  downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
+  seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
+  link. `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
   a second viewer from the server's cache, the per-person panel, a listed movie downloaded ahead.
