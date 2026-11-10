@@ -106,13 +106,83 @@
     if (R.P.reported) R.report('Progress');
     R.renderBar();
   }
+  // -- may this page start sound? --
+  // A browser won't start sound in a page nobody has clicked in (one just reloaded, or opened from a
+  // link) unless it already trusts the site. Such a player says it is ready for a START only once it
+  // has been clicked, so the room waits for that viewer by name instead of starting without them
+  // (2026-11-09: after a reload the room played on while the viewer sat on "Click anywhere"). Asked
+  // once, with a silent sound of its own: the movie's player isn't touched. No answer, or anything
+  // but a refusal, counts as yes (playSafe still catches a start that is refused after all).
+  var SOUND_ASK_MS = 3000;
+  var sound = { state: '', asked: false, since: 0, held: false };      // state: '' not known yet | 'ok' | 'need' (a click first)
+  function silentWav() {
+    var n = 400, b = new DataView(new ArrayBuffer(44 + n * 2));
+    var str = function (o, s) { for (var i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+    b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true);
+    b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+  }
+  function soundAnswer(s) {
+    if (sound.state === 'ok' || sound.state === s) return;
+    sound.state = s;
+    if (s === 'ok') soundRelease();
+  }
+  // the room isn't waiting on this page's click any more (clicked, or the start was called off)
+  function soundRelease() {
+    if (!sound.held) return;
+    sound.held = false;
+    if (R.P) R.P.needGesture = false;
+    msg('');
+  }
+  function onGesture(ev) {
+    document.removeEventListener('click', onGesture, true);
+    document.removeEventListener('keydown', onGesture, true);
+    // (the press that lets this page in is never also a room command: ▶ would pause everyone)
+    if (sound.held && ev && ev.stopPropagation) ev.stopPropagation();
+    soundAnswer('ok');
+    checkReady();
+  }
+  function askSound() {
+    if (sound.asked) return;
+    sound.asked = true; sound.since = Date.now();
+    if (typeof document === 'undefined' || typeof navigator === 'undefined') { sound.state = 'ok'; return; }
+    var ua = navigator.userActivation;
+    if (ua && ua.hasBeenActive) { sound.state = 'ok'; return; }
+    document.addEventListener('click', onGesture, true);
+    document.addEventListener('keydown', onGesture, true);
+    // (a hidden tab that never played loads no media: its answer comes once it is looked at)
+    document.addEventListener('visibilitychange', function () { sound.since = Date.now(); });
+    try {
+      var a = new Audio(), url = silentWav();
+      var over = function (s) { try { a.pause(); URL.revokeObjectURL(url); } catch (e) {} soundAnswer(s); checkReady(); };
+      a.src = url;
+      var p = a.play();
+      if (!p || !p.then) { over('ok'); return; }
+      p.then(function () { over('ok'); }, function (e) { over(e && e.name === 'NotAllowedError' ? 'need' : 'ok'); });
+    } catch (e) { soundAnswer('ok'); }
+  }
+  // for a start: true once this page may play with sound; else it says what it needs and the room waits
+  function soundReady() {
+    askSound();
+    if (!sound.state && !document.hidden && Date.now() - sound.since > SOUND_ASK_MS) soundAnswer('ok');
+    if (sound.state === 'ok') return true;
+    if (sound.state === 'need' && !sound.held && R.P) {
+      sound.held = true; R.P.needGesture = true;
+      msg('Click anywhere to join. The room is waiting for you.');
+      R.tel('needclick');
+    }
+    return false;
+  }
   // tl-ready once per rev, when this player can play from the start position
   function checkReady() {
     var v = R.P && R.P.v;
+    if (sound.held && (!R.TL || R.TL.phase !== 'starting' || !R.P || !R.P.needGesture)) soundRelease();   // called off, or another item's player
     if (!v || !R.P.meta || !R.TL || (R.TL.phase !== 'loading' && R.TL.phase !== 'starting') || R.sentReadyRev === R.TL.rev) return;
     var end = itemEnd(), at = reachable(R.TL.pos, end);
     if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
     if (!readyEnough(bufferAhead(v.buffered, v.currentTime), R.P.kind === 'file', end ? end - at : 0)) return;
+    if (R.TL.phase === 'starting' && !soundReady()) return;
     R.sentReadyRev = R.TL.rev;
     send({ type: 'tl-ready', rev: R.TL.rev });
     R.tel('ready');
@@ -146,6 +216,7 @@
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
     R.duckLease();
+    askSound();                                         // (early: the answer is in before the first start)
     var v = R.P && R.P.v;
     renderSkip();                                       // (first: with no player it has to go)
     if (!v || !R.P.meta || !R.TL) return;

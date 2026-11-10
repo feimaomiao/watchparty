@@ -663,12 +663,14 @@
   //          sends SyncPlay's marks, so it's done on 'playing'
   //   ready  it sent tl-ready (a mark)
   //   held   the timeline is paused: this load won't play yet (traceDone)
+  //   needclick  ready for a start but for a click: the browser won't start sound here yet (a mark)
   function onTel(e) {
     if (!roomHost()) return;
     var d = e.detail || {}, t = typeof d.t === 'number' ? d.t : perfNow();
     if (d.op === 'bind') { tick(); traceTick(); }
     else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), false, t);
     else if (d.op === 'ready') mark('tlready', t);
+    else if (d.op === 'needclick') mark('needclick', t);
     else if (d.op === 'held' && trace) trace.held = true;
   }
   window.addEventListener('wp-tel', onTel);

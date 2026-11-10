@@ -23,6 +23,25 @@
   // ---- pure helpers (node-tested in test-room-logic.js) ----
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+  // The page's own check of its socket. The server pings and the browser pongs beneath the page, so a
+  // connection dead in both directions shows here only as silence (2026-11-09: the room waited for a
+  // viewer whose page played on, unaware). Every LIVE_MS the page asks the server a question it
+  // always answers; any frame heard clears it. live: {asked: checks a question has been out for,
+  // 0 = none}; heard: a frame came since the last check. -> 'ask' (send the question), 'wait', or
+  // 'dead' (out for LIVE_MISSES checks: give the socket up and open a new one). Counted in checks,
+  // not seconds: a tab whose timers were held back (hidden, frozen) hears the answer before its next
+  // check and isn't taken for dead -- giving up a live socket would be a drop, pausing the room. The
+  // server gives a silent player about 9 s, so a socket given up here (12 s at the least) is one it
+  // has closed already.
+  var LIVE_MS = 4000, LIVE_MISSES = 3, LIVE_CONNECT_CHECKS = 5;
+  function liveCheck(live, heard) {
+    if (heard) live.asked = 0;
+    if (!live.asked) { live.asked = 1; return 'ask'; }
+    if (live.asked >= LIVE_MISSES) return 'dead';
+    live.asked++;
+    return 'wait';
+  }
+
   // Clock samples {c: sent (local ms), s: server ms, r: received (local ms)}: the offset (server -
   // local) from the one with the shortest round trip, where the guess is best (error ≤ rtt/2).
   function clockOffset(samples) {
@@ -552,7 +571,8 @@
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
-                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine };
+                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
+                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -746,6 +766,7 @@
   }
   function clockPing() { send({ type: 'clock', c: Date.now() }); }
   function onClock(m) {
+    if (!m.c) return;                                  // (the liveness question's answer: not a sample)
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
     if (clock.samples.length > 8) clock.samples.shift();
     var best = clockOffset(clock.samples);
@@ -754,11 +775,13 @@
   function connect() {
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws';
     ws = new WebSocket(url);
+    live.asked = 0; live.heard = false; live.connecting = 0;
     ws.onopen = function () {
       backoff = 1000;
       send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed });
     };
     ws.onmessage = function (e) {
+      live.heard = true;
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.type === 'joined') joinedRaw = e.data;
       else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
@@ -811,13 +834,35 @@
       }
       else if (m.type === 'error' && m.reason === 'auth') { R.stopItem(); setPref('wp_room_auth', null); R.A = null; ws.close(); signIn(); }
     };
-    ws.onclose = function () {
-      ws = null;
-      joinedRaw = null;
-      chans.slice().forEach(dropChannel);
-      status(R.A ? 'Reconnecting…' : '');
-      setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
-    };
+    ws.onclose = socketGone;
+  }
+  function socketGone() {
+    ws = null;
+    joinedRaw = null;
+    chans.slice().forEach(dropChannel);
+    status(R.A ? 'Reconnecting…' : '');
+    setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
+  }
+  // every LIVE_MS (liveCheck). A socket given up is let go without waiting for its close: over a dead
+  // connection that handshake never ends. One that can't even open for LIVE_CONNECT_CHECKS goes too.
+  var live = { asked: 0, heard: false, connecting: 0 };
+  function liveTick() {
+    if (!ws || !R.A) return;
+    var dead = false;
+    if (ws.readyState === 0) dead = ++live.connecting >= LIVE_CONNECT_CHECKS;
+    else if (ws.readyState === 1) {
+      var heard = live.heard, act;
+      live.heard = false;
+      act = liveCheck(live, heard);
+      if (act === 'ask' && !send({ type: 'clock', c: 0 })) live.asked = 0;
+      dead = act === 'dead';
+    }
+    if (!dead) return;
+    var old = ws;
+    old.onopen = old.onmessage = old.onclose = old.onerror = null;
+    try { old.close(); } catch (e) {}
+    backoff = 250;                                     // (the first try at once; then the usual waits)
+    socketGone();
   }
   // The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
   // onclose reconnects, at the shortest wait.
@@ -1121,6 +1166,7 @@
     }, function () {});
     setInterval(R.tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
+    setInterval(liveTick, LIVE_MS);
     requestAnimationFrame(R.drawTextSubs);
   }
   function boot() {

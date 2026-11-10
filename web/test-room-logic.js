@@ -17,6 +17,16 @@ eq('clock: best sample', r.clockOffset([{ c: 1000, s: 5100, r: 1200 }, { c: 2000
 eq('clock: none usable', r.clockOffset([{ c: 10, s: 0, r: 5 }]), null);
 eq('clock: empty', r.clockOffset([]), null);
 
+// ---- the page's own check of its socket (2026-11-09: one dead in both directions went unnoticed) ----
+{
+  const run = (heards) => { const live = { asked: 0 }; return heards.map((h) => r.liveCheck(live, h)); };
+  eq('live: a socket that answers is asked again each check', run([false, true, true, true]), ['ask', 'ask', 'ask', 'ask']);
+  eq('live: silence: given up after the question was out three checks', run([false, false, false, false]), ['ask', 'wait', 'wait', 'dead']);
+  eq('live: any frame in between starts over', run([false, false, false, true, false, false, false]), ['ask', 'wait', 'wait', 'ask', 'wait', 'wait', 'dead']);
+  eq('live: it stays dead until someone starts over', run([false, false, false, false, false]).slice(3), ['dead', 'dead']);
+  eq('live: later than the server\'s own 9 s for a silent player', r.LIVE_MISSES * 4 >= 12, true);
+}
+
 // ---- where the room is ----
 const playing = { phase: 'playing', pos: 100, at: 50000 };
 eq('target: before the start instant', r.targetPos(playing, 49000), 100);
@@ -323,6 +333,86 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
     const { R, sent } = load({ TL, P: null });
     R.rejoined();
     eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+  }
+  // a start waits for a page the browser won't let start sound yet (2026-11-09: a reloaded page said
+  // ready, the room played on, and the viewer sat on "Click anywhere")
+  {
+    const ready = () => ({ currentTime: 0, duration: 100, readyState: 4, paused: true, buffered: ranges([[0, 100]]), pause() {}, play() {} });
+    const START = { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 9 };
+    // (the browser's answer as a thenable that answers at once: the test stays in one turn)
+    const answer = (ok, name) => () => ({ then(yes, no) { if (ok) yes(); else no(Object.assign(new Error('no'), { name })); } }), silent = () => ({ then() {} });
+    // a page: who has clicked in it, and what its browser says to a sound started by itself
+    const page = (o) => {
+      const ls = {}, said = [], marks = [];
+      global.document = { hidden: !!o.hidden, addEventListener(n, f) { (ls[n] = ls[n] || []).push(f); }, removeEventListener(n, f) { ls[n] = (ls[n] || []).filter((x) => x !== f); } };
+      Object.defineProperty(global, 'navigator', { value: { userActivation: { hasBeenActive: !!o.clicked } }, configurable: true });
+      global.Audio = function () { this.play = () => o.play(); this.pause = () => {}; };
+      const t = load({ TL: Object.assign({}, o.tl || START), P: { item: 'i', v: ready(), meta: true, kind: 'file', duration: 100 }, msg: (m) => said.push(m), tel: (op) => marks.push(op) });
+      return Object.assign(t, { said, marks, press: (type) => { let stopped = false; (ls[type] || []).slice().forEach((f) => f({ type, stopPropagation() { stopped = true; } })); return stopped; },
+                                show: () => { global.document.hidden = false; (ls.visibilitychange || []).forEach((f) => f()); }, listeners: () => (ls.click || []).length + (ls.keydown || []).length });
+    };
+    const refuse = answer(false, 'NotAllowedError');
+    const types = (t) => t.sent.map((f) => f.type);
+    try {
+      let t = page({ clicked: true, play: refuse });
+      t.R.tick();
+      eq('sound: a page that was clicked in is ready for a start at once', [types(t), t.said, t.listeners()], [['tl-ready'], [], 0]);
+
+      t = page({ play: answer(true) });
+      t.R.tick();
+      eq('sound: nobody clicked, but the browser lets it play: ready', [types(t), t.said], [['tl-ready'], []]);
+
+      t = page({ play: refuse });
+      t.R.tick(); t.R.tick();
+      eq('sound: refused: not ready, and the page says what it needs', [types(t), t.said, t.R.P.needGesture, t.marks],
+         [[], ['Click anywhere to join. The room is waiting for you.'], true, ['needclick']]);
+      t.R.tick(); t.R.tick();
+      eq('sound: said once', t.said.length, 1);
+      const swallowed = t.press('click');
+      eq('sound: the click lets it in: ready, the message gone, and never also a room command',
+         [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.listeners()], [['tl-ready'], '', false, true, 0]);
+
+      t = page({ play: refuse });
+      t.R.tick(); t.R.tick();
+      t.press('keydown');
+      eq('sound: a key does too', [types(t), t.R.P.needGesture], [['tl-ready'], false]);
+
+      t = page({ play: refuse, tl: Object.assign({}, START, { phase: 'paused' }) });
+      t.R.tick();
+      eq('sound: a click while nothing is starting is just a click', [t.press('click'), t.said, types(t)], [false, [], []]);
+      t.R.TL = Object.assign({}, START, { rev: 10 });
+      t.R.tick();
+      eq('sound: ...and the start then finds it ready', [types(t), t.said], [['tl-ready'], []]);
+
+      t = page({ play: refuse, tl: Object.assign({}, START, { phase: 'loading' }) });
+      t.R.tick(); t.R.tick();
+      eq('sound: a paused load needs no sound: ready', [types(t), t.said], [['tl-ready'], []]);
+
+      t = page({ play: refuse });
+      t.R.tick(); t.R.tick();
+      t.R.TL = Object.assign({}, START, { phase: 'paused', rev: 10 });
+      t.R.tick();
+      eq('sound: the start called off: the message goes, the page is free again', [t.said[t.said.length - 1], t.R.P.needGesture, types(t)], ['', false, []]);
+      t.R.TL = Object.assign({}, START, { rev: 11 });
+      t.R.tick();
+      eq('sound: the next start asks for the click again', [t.said.length, t.said[t.said.length - 1] !== '', t.R.P.needGesture], [3, true, true]);
+
+      t = page({ play: silent, hidden: true });          // (a hidden tab that never played: no answer)
+      t.R.tick(); t.R.tick();
+      eq('sound: no answer in a hidden tab: not ready yet, nothing said', [types(t), t.said], [[], []]);
+
+      const realNow = Date.now;
+      t = page({ play: silent });
+      t.R.tick(); t.R.tick();
+      eq('sound: no answer yet in front: waits a moment', types(t), []);
+      Date.now = () => realNow() + 3500;
+      try { t.R.tick(); } finally { Date.now = realNow; }
+      eq('sound: no answer at all: as before, ready', types(t), ['tl-ready']);
+
+      t = page({ play: answer(false, 'NotSupportedError') });
+      t.R.tick(); t.R.tick();
+      eq('sound: any failure but a refusal: ready', [types(t), t.said], [['tl-ready'], []]);
+    } finally { delete global.document; delete global.navigator; delete global.Audio; }
   }
   // up next: what the socket really carried
   {
