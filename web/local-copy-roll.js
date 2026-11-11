@@ -166,7 +166,45 @@
   var ROLL_WHY = { asis: 'as-is', slot: 'slot-busy', slotdown: 'slot-error', nocache: 'no-cache', front: 'not-converted' };
   function rollWhyOf(code) { return Object.prototype.hasOwnProperty.call(ROLL_WHY, code) ? ROLL_WHY[code] : 'error'; }
 
+  // A range of the server's conversion, whole, for the player: the bytes or a failure, never neither.
+  // hls.js's own loaders time out, and its retries follow from that; these stand in for them, and a
+  // fetch has no timeout of its own -- one that went quiet (a connection dead on a link that roamed or
+  // slept) left the player stalled and the room waiting for it, with no end (2026-11-10 review). No
+  // answer, or no more of the body, for quietMs: stopped, as code 'timeout'. signal: the player's own
+  // stop. What's asked for is in the index, so the server has it: it never waits for the conversion.
+  var READ_QUIET_MS = 15000;
+  function coded(code) { var e = new Error(code); e.code = code; return e; }
+  function quietRead(url, signal, quietMs, fetchFn) {
+    var ctrl = new AbortController(), late = false, t = null;
+    function arm() { clearTimeout(t); t = setTimeout(function () { late = true; ctrl.abort(); }, quietMs || READ_QUIET_MS); }
+    function stop() { ctrl.abort(); }
+    function over() { clearTimeout(t); if (signal) signal.removeEventListener('abort', stop); }
+    if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', stop); }
+    arm();
+    return (fetchFn || fetch)(url, { signal: ctrl.signal, cache: 'no-store' }).then(function (r) {
+      if (r.status === 409 || r.status === 403 || r.status === 404) throw coded('gone');
+      if (r.status !== 206) throw coded('http' + r.status);
+      arm();
+      if (!r.body || !r.body.getReader) return r.arrayBuffer();      // (nothing to watch: the one wait is for all of it)
+      var reader = r.body.getReader(), chunks = [], n = 0;
+      function step() {
+        return reader.read().then(function (x) {
+          if (x.done) return null;
+          arm();
+          chunks.push(x.value); n += x.value.length;
+          return step();
+        });
+      }
+      return step().then(function () {
+        var out = new Uint8Array(n), at = 0;
+        chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+        return out.buffer;
+      });
+    }).then(function (b) { over(); return b; }, function (e) { over(); throw late ? coded('timeout') : e; });
+  }
+
   var helpers = { mseFix: mseFix, fragAt: fragAt, playlist: playlist, partFull: partFull, rangeHere: rangeHere, rollWhyOf: rollWhyOf,
+                  quietRead: quietRead, READ_QUIET_MS: READ_QUIET_MS,
                   rollPlan: rollPlan, rollGo: rollGo, rollPace: rollPace, rollBudget: rollBudget, rollLink: rollLink, rollRate: rollRate,
                   ROLL_BACK_S: ROLL_BACK_S, ROLL_URGENT_S: ROLL_URGENT_S, ROLL_FRONT_S: ROLL_FRONT_S };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -196,7 +234,7 @@
     var off = !st.enabled ? 'off' : !st.idx ? 'not-ready' : streamOnly() ? 'streaming-only' : !playCopies() ? 'play-off' : '';
     if (off) return none(off);
     function given(x, api) { if (!x && o.play && !LC.rollWhy) LC.rollWhy = 'error'; return x ? api : null; }
-    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return cur.ready.then(function (x) { return given(x, x && x.api); }); }
+    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return inTime(cur, o).then(function (x) { return given(x, x && x.api); }); }
     if (cur && !cur.play) close(cur);              // (filling another movie ahead: this one comes first)
     if (cur && !cur.closed) return none('roll-busy');
     var s = cur = { itemId: id, play: !!o.play, pos: o.pos || 0, closed: false, files: {}, fetch: null, bursting: false,
@@ -242,7 +280,8 @@
       s.dir = d;
       return refreshIx(s).then(function () { return s.play ? frontWait(s, Date.now()) : null; });
     }).then(function () {
-      if (s.closed || !s.ix) return null;
+      if (s.closed) return null;
+      if (!s.ix) { close(s, 'noindex'); return null; }  // (the index didn't come: not left open, holding every other movie off as "busy")
       if (s.play && behind(s)) throw err('front');      // nowhere near converted yet: it streams
       saveIndex(); emit();
       s.tick = setInterval(function () { loop(s); }, 1000);
@@ -250,13 +289,25 @@
       loop(s);
       return s;
     }).then(null, function (e) {
-      if (s.play) LC.rollWhy = rollWhyOf(e && e.code);
+      if (s.play && !s.late) LC.rollWhy = rollWhyOf(e && e.code);
       if (!s.closed) close(s, e && e.code);
       if (s.play && e && e.code && !/^(notmovie|asis|nocache|front|stopped)$/.test(e.code)) toast('Your copy of this movie can\'t come in pieces: ' + explain(e));
       return null;
     });
     s.api = sessionApi(s);
-    return s.ready.then(function (x) { return given(x, s.api); });
+    return inTime(s, o).then(function (x) { return given(x, s.api); });
+  }
+  // The player's open, in time. Every step of it is a fetch or the disk, and none has a timeout of
+  // its own: one that went quiet would leave the room's player on "Loading…", and this movie's
+  // session open for good (nothing else could come in pieces after it). Past ROLL_OPEN_MS it's
+  // closed and the movie streams; a fill ahead (not o.play) holds nobody up and just waits.
+  var ROLL_OPEN_MS = 30000;
+  function inTime(s, o) {
+    if (!o.play) return s.ready;
+    return new Promise(function (res) {
+      var t = setTimeout(function () { s.late = true; LC.rollWhy = 'slow'; close(s, 'slow'); res(null); }, ROLL_OPEN_MS);
+      s.ready.then(function (x) { clearTimeout(t); res(x); });
+    });
   }
   // The room starts past what the server has converted (a movie resumed mid-way, its conversion just
   // started): wait a little for the conversion to get there -- as is, it runs ~80x real time.
@@ -306,7 +357,9 @@
   function refreshIx(s) {
     if (s.ixP) return s.ixP;
     var n = s.ix ? s.ix.frags.length : 0;
-    var p = s.ixP = fetch(ticketUrl(s, '/copies/index') + '&from=' + n, { cache: 'no-store' }).then(function (r) {
+    // (stopped when it goes quiet: s.ixP would stand for every later ask, and the index never move again)
+    var ctrl = new AbortController(), quietT = setTimeout(function () { ctrl.abort(); }, READ_QUIET_MS);
+    var p = s.ixP = fetch(ticketUrl(s, '/copies/index') + '&from=' + n, { cache: 'no-store', signal: ctrl.signal }).then(function (r) {
       if (r.status === 403 || r.status === 404) throw err('gone');
       return r.json();
     }).then(function (j) {
@@ -319,7 +372,7 @@
       if (j.done) s.rec.size = j.size;
     }).then(null, function (e) {
       if (e && (e.code === 'gone' || e.code === 'notfmp4')) { close(s, e.code); throw e; }
-    }).then(function () { s.ixP = null; }, function (e) { s.ixP = null; throw e; });
+    }).then(function () { clearTimeout(quietT); s.ixP = null; }, function (e) { clearTimeout(quietT); s.ixP = null; throw e; });
     return p;
   }
 
@@ -356,12 +409,7 @@
   function fetchInit(s) {
     var ctrl = new AbortController();
     s.fetch = { i: -1, ctrl: ctrl };
-    fetch(ticketUrl(s, '/copies/file') + '&from=0&to=' + s.ix.init + '&ver=' + encodeURIComponent(s.rec.ver), { signal: ctrl.signal, cache: 'no-store' })
-      .then(function (r) {
-        if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
-        if (r.status !== 206) throw err('http' + r.status);
-        return r.arrayBuffer();
-      })
+    quietRead(ticketUrl(s, '/copies/file') + '&from=0&to=' + s.ix.init + '&ver=' + encodeURIComponent(s.rec.ver), ctrl.signal)
       .then(function (b) { return writeFile(s, 'init', [new Uint8Array(b)]).then(function () { s.rec.init = b.byteLength; s.files.init = null; saveIndex(); }); })
       .then(null, function (e) { failed(s, e); }).then(function () { s.fetch = null; });
   }
@@ -376,10 +424,19 @@
     // in and out of the pace while what's here hovered round ROLL_URGENT_S)
     var job = s.fetch = { i: i, ctrl: ctrl, got: 0, at: Date.now(), bytes: 0, t0: Date.now(), paced: false, ahead0: s.last ? s.last.aheadS : 0 }, w = null;
     s.samples = [];
+    // Nothing of it for ROLL_PART_QUIET_MS (the answer, then each read): stopped, and tried again later
+    // (failed). Without it one part that went quiet stood for the session's life: no part after it, and
+    // rollBusy() true, so no episode downloaded ahead either. Long, as the server may be waiting for
+    // the conversion to reach this part; never counted while the call's pace holds the reading back.
+    var quietT = null, late = false;
+    function arm() { clearTimeout(quietT); quietT = setTimeout(function () { late = true; ctrl.abort(); }, ROLL_PART_QUIET_MS); }
+    function calm() { clearTimeout(quietT); }
     freeHere().then(function (free) {
       if (free != null && free < 2 * PART) throw err('space');
+      arm();
       return fetch(ticketUrl(s, '/copies/file') + '&from=' + a + '&to=' + b + '&ver=' + encodeURIComponent(s.rec.ver), { signal: ctrl.signal, cache: 'no-store' });
     }).then(function (r) {
+      calm();
       if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
       if (r.status !== 206 || !r.body) throw err('http' + r.status);
       return s.dir.getFileHandle('p' + i, { create: true }).then(function (h) { return h.createWritable(); }).then(function (wr) {
@@ -387,7 +444,9 @@
         var reader = r.body.getReader(), buf = [], bufN = 0;
         function flush() { if (!bufN) return resolved(); var bl = new Blob(buf); buf = []; bufN = 0; return w.write(bl); }
         function step() {
+          arm();
           return reader.read().then(function (x) {
+            calm();
             if (x.done) return flush();
             buf.push(x.value); bufN += x.value.length; job.got += x.value.length;
             speed(s, x.value.length);
@@ -408,8 +467,9 @@
         saveIndex(); emit();
       });
     }).then(null, function (e) {
+      calm();
       if (w) w.abort().catch(function () {});
-      if (!ctrl.signal.aborted) failed(s, e);
+      if (late || !ctrl.signal.aborted) failed(s, late ? err('stall') : e);
     }).then(function () {
       if (s.fetch === job) s.fetch = null;
       if (!s.closed && !(s.retryAt > Date.now())) loop(s);
@@ -418,7 +478,7 @@
   // A part or the init that didn't come: the server's copy gone, or this browser's storage full (no
   // more parts, the player reads the rest from the server); anything else again, later each time
   // (5 s, 10 s, ... 2 min), and after ROLL_FAILS in a row no more fetching for this movie.
-  var ROLL_FAILS = 8;
+  var ROLL_FAILS = 8, ROLL_PART_QUIET_MS = 90000;
   function failed(s, e) {
     var code = e && (e.code || e.name);
     if (code === 'gone') { close(s, 'gone'); return; }
@@ -478,8 +538,7 @@
     return rd.then(function (buf) { s.hits = (s.hits || 0) + 1; return buf; }, function () {
       if (signal && signal.aborted) throw err('stopped');
       s.misses = (s.misses || 0) + 1;
-      return fetch(ticketUrl(s, '/copies/file') + '&from=' + a + '&to=' + b + '&ver=' + encodeURIComponent(rec.ver), { signal: signal, cache: 'no-store' })
-        .then(function (r) { if (r.status !== 206) throw err('http' + r.status); return r.arrayBuffer(); });
+      return quietRead(ticketUrl(s, '/copies/file') + '&from=' + a + '&to=' + b + '&ver=' + encodeURIComponent(rec.ver), signal);
     });
   }
   function stats() {
@@ -518,7 +577,12 @@
         if (self.stats.aborted) return;
         if (!init) mseFix(buf, a);
         done(self, ctx, cb, buf, buf.byteLength);
-      }, function (e) { if (!self.stats.aborted) cb.onError({ code: 0, text: String(e && e.message) }, ctx, null, self.stats); });
+      }, function (e) {
+        if (self.stats.aborted) return;
+        // (a timeout is hls.js's to retry by its own rule for them, as with its own loader)
+        if (e && e.code === 'timeout' && cb.onTimeout) cb.onTimeout(self.stats, ctx, null);
+        else cb.onError({ code: 0, text: String(e && e.message) }, ctx, null, self.stats);
+      });
     };
     return { pLoader: PLoader, fLoader: FLoader };
   }

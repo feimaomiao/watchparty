@@ -660,10 +660,18 @@ function fakeDir() {
       const realNow = Date.now, t0 = realNow();
       const late = Object.assign({}, ix, { frags: [], done: false });
       const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f) => { setImmediate(f); return 0; }, setInterval: () => 0,
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f, ms) => { if (ms <= 1000) setImmediate(f); return 0; }, setInterval: () => 0,   // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
         clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }), Blob: function () {}, AbortController, performance: { now: () => 0 },
         Date: { now: () => realNow() + (realNow() - t0) * 1000 } });
       eq('rollWhy: not converted that far', [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy], [null, 'not-converted']);
+    }
+    // a step of the player's open that went quiet (2026-11-10 review): the player isn't held, nor the session left open
+    {
+      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }), getPlan: () => new Promise(() => {}) });
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f, ms) => { if (ms >= 30000) setImmediate(f); return 0; }, setInterval: () => 0,
+        clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }), Blob: function () {}, AbortController, performance: { now: () => 0 } });
+      eq('rollOpen: a quiet step: the movie streams', [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy], [null, 'slow']);
+      eq('rollOpen: and the next movie isn\'t held off as busy', [await x.rollOpen('b'.repeat(32), { play: true, pos: 0 }), x.rollWhy], [null, 'slow']);
     }
     // an episode due and a movie filling ahead: it stops only once the server holds the whole conversion
     {
