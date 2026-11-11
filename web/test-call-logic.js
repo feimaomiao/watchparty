@@ -395,7 +395,8 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   eq('boost: clock stopped 3 s: stalled', run(3, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, 'stalled');
   eq('boost: clock stopped 2 s: not yet', run(2, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, null);
   eq('boost: a slow tick (clock moved 60%) is not a stall', run(10, { dtMs: 1000, clockMs: 600, db: -127, peak: 0 }).fail, null);
-  eq('boost: a long gap counts at most 5 s', c.boostVerdict(z, { dtMs: 60000, clockMs: 0, db: -127, peak: 0 }, B).st.stallMs, 5000);
+  eq('boost: a wake from sleep (one 60 s gap, clock stopped) adds nothing', c.boostVerdict(z, { dtMs: 60000, clockMs: 0, db: -127, peak: 0 }, B), { st: z, fail: null });
+  eq('boost: a throttled tick (4 s late, voice in, nothing out) adds nothing', c.boostVerdict({ stallMs: 0, quietMs: 3000 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B), { st: { stallMs: 0, quietMs: 3000 }, fail: null });
 }
 
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }

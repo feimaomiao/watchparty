@@ -437,11 +437,14 @@
   // the sender's RTP level says voice (BOOST.voiceDb, past the jitter buffer by ~24 ms: see DUCK)
   // what the boost path puts out should not be digital silence. Either failing for long enough
   // (stalled / starved) gives the voice back to its element at 100% until the next click.
-  var BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5 };
+  // gapMs: a check that comes later than this (a wake from sleep, a background tab's throttled
+  // timers) says nothing, either way: one late tick must never fail a voice by itself.
+  var BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000 };
   // st {stallMs, quietMs}; s {dtMs: wall time since the last check, clockMs: how far the context's
   // clock moved, db: the sender's level now, peak: the boost output's peak now}.
   function boostVerdict(st, s, B) {
-    var dt = s.dtMs > 0 ? Math.min(s.dtMs, 5000) : 0;
+    if (!(s.dtMs > 0) || s.dtMs > B.gapMs) return { st: st, fail: null };
+    var dt = s.dtMs;
     var stall = dt >= 300 && s.clockMs < dt * 0.5 ? st.stallMs + dt : 0;
     var quiet = st.quietMs;
     if (s.peak > B.silentPeak) quiet = 0;                     // it plays: nothing wrong
