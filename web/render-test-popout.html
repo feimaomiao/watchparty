@@ -98,6 +98,15 @@
            local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers });
   }
   function popDoc() { var f = frames[frames.length - 1]; return f && f.parentNode ? f.contentDocument : null; }
+  // a pointer drag on el (in the tab: its own PointerEvent), from its point (fx, fy) by (dx, dy)
+  function drag(el, dx, dy, fx, fy) {
+    var W = el.ownerDocument.defaultView, r = R(el), x = r.left + r.width * (fx === undefined ? 0.5 : fx), y = r.top + r.height * (fy === undefined ? 0.5 : fy);
+    function ev(type, cx, cy) { el.dispatchEvent(new W.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 7, clientX: cx, clientY: cy })); }
+    ev('pointerdown', x, y); ev('pointermove', x + dx / 2, y + dy / 2); ev('pointermove', x + dx, y + dy); ev('pointerup', x + dx, y + dy);
+  }
+  function near(a, b) { return Math.abs(a.left - b.left) <= 2 && Math.abs(a.top - b.top) <= 2 && Math.abs(a.width - b.width) <= 2; }
+  function rs4(r) { return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(','); }
+  function popKeys() { return Object.keys(localStorage).filter(function (k) { return k.indexOf('wp_pop_') === 0; }); }
   function lastHeights() { return calls.heights[calls.heights.length - 1] || {}; }
 
   setTimeout(function () {
@@ -135,6 +144,31 @@
         ck('2 no picture-in-picture button there', $$('[data-wp="pip"]', stage).every(function (b) { return !vis(b); }));
         T().checkTiles();                                      // the watchdog judges them there (no throw)
 
+        // ---- 2b the pictures in the tab are dragged: moved, resized, kept through renders ----
+        var arrange = $('[data-wp="poparrange"]', d), t0 = remoteTiles(stage)[0], auto0 = R(t0), selfT = $('.wp-tile--self', stage), autoSelf = R(selfT);
+        ck('2b no Arrange before anything moved', arrange && !vis(arrange));
+        drag($('video', t0), -60, 40);
+        var m0 = R(t0);
+        ck('2b moved', Math.abs(m0.left - auto0.left) > 20 || Math.abs(m0.top - auto0.top) > 20, rs4(auto0) + ' -> ' + rs4(m0));
+        emit({});
+        ck('2b kept after a render', near(R(t0), m0), rs4(m0) + ' -> ' + rs4(R(t0)));
+        ck('2b remembered per person', popKeys().length === 1 && /^wp_pop_peer:(bob|cara|dan)$/.test(popKeys()[0]) &&
+           /^[\d.]+,[\d.]+,[\d.]+$/.test(localStorage.getItem(popKeys()[0])), JSON.stringify(popKeys()));
+        ck('2b Arrange shown', vis(arrange));
+        var grip = $('.wp-tile-size', t0);
+        ck('2b resize corner shown in the tab', grip && d.defaultView.getComputedStyle(grip).display !== 'none');
+        drag(grip, -100, 0);
+        emit({});
+        var g0 = R(t0);
+        ck('2b resized smaller, still 16:9', g0.width < m0.width - 50 && Math.abs(g0.width / g0.height - 16 / 9) < 0.03, rs4(m0) + ' -> ' + rs4(g0));
+        drag($('video', selfT), -300, 200);
+        emit({});
+        var s0 = R(selfT);
+        ck('2b you are moved too', Math.abs(s0.left - autoSelf.left) > 100 && Math.abs(s0.top - autoSelf.top) > 50, rs4(autoSelf) + ' -> ' + rs4(s0));
+        var pinB = $('[data-wp="pin"]', t0), beforePin = R(t0);
+        drag(pinB, 80, 0);
+        ck('2b a button is still a click, not a drag', near(R(t0), beforePin), rs4(beforePin) + ' -> ' + rs4(R(t0)));
+
         // ---- 3 pure call keeps them in the tab; this page's stage stays hidden ----
         $('[data-wp="callpure"]').click();
         ck('3 pure: still in the tab', has('wp-pure') && remoteTiles(stage).length === 3);
@@ -147,10 +181,21 @@
         ck('4 the tab closed', !popDoc());
         ck('4 back in the sidebar', remoteTiles(p).length === 3 && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false');
         ck('4 shown, not staged', remoteTiles(p).every(function (t) { return vis(t) && !t.classList.contains('wp-tile--staged'); }));
+        ck('4 no tab spot left on them', $$('.wp-tile', p).every(function (t) { return !t.classList.contains('wp-tile--moved') && !t.style.left && !t.style.top && !t.style.zIndex; }),
+           $$('.wp-tile', p).map(function (t) { return t.className + '|' + t.style.cssText; }).join(' / '));
+        ck('4 no resize corner on this page', $$('.wp-tile-size', p).every(function (g) { return !vis(g); }));
 
         // ---- 5 the viewer closes the tab ----
         btn.click();
         ck('5 out again', remoteTiles(popDoc()).length === 3);
+        // (the tab's stylesheet is still loading: its spots read from the inline geometry)
+        var d5 = popDoc(), st5 = $('[data-wp="popstage"]', d5);
+        function spot(t) { return { left: parseFloat(t.style.left), top: parseFloat(t.style.top), width: parseFloat(t.style.width) }; }
+        ck('5 the moved pictures are back where they were put', near(spot($('.wp-tile--self', st5)), s0) && remoteTiles(st5).some(function (t) { return near(spot(t), g0); }),
+           rs4(spot($('.wp-tile--self', st5))) + ' vs ' + rs4(s0));
+        $('[data-wp="poparrange"]', d5).click();
+        ck('5 Arrange: the auto layout again', !$('.wp-tile--self', st5).style.left && !vis($('[data-wp="poparrange"]', d5)) &&
+           !$$('.wp-tile--moved', st5).length && !popKeys().length, JSON.stringify(popKeys()));
         var f = frames[frames.length - 1];
         f.parentNode.removeChild(f);
       } catch (e) { fails.push('B threw: ' + e.message); done(); return; }

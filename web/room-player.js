@@ -12,6 +12,7 @@
     toRoomOffset = R.toRoomOffset, withKey = R.withKey;
   var bufferAhead = R.bufferAhead, copyGate = R.copyGate, piecesSound = R.piecesSound, playRow = R.playRow;
   var hlsRecovery = R.hlsRecovery, lateLoad = R.lateLoad, visibleMs = R.visibleMs, LOAD_TIMEOUT_MS = R.LOAD_TIMEOUT_MS;
+  var directSound = R.directSound, roomSoundPick = R.roomSoundPick;
 
   // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
   // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
@@ -120,7 +121,11 @@
       R.P.info = it;
       var show = it.SeriesId || it.Id;
       R.P.show = show;
-      if (R.P.audioPick == null && pref('wp_room_audio_' + show, '') !== '') R.P.audioPick = o.audio = +pref('wp_room_audio_' + show, '');
+      // the track asked for: one of this source's sound tracks (a pick carried from the room's timeline,
+      // or the show's sound in this episode), else none: Jellyfin's own pick for the account
+      var ms0 = (it.MediaSources || [])[0] || null;
+      if (o.audio != null && o.audio >= 0 && ms0 && roomSoundPick(ms0, String(o.audio)) == null) R.P.audioPick = o.audio = null;
+      if (R.P.audioPick == null && ms0) R.P.audioPick = o.audio = roomSoundPick(ms0, pref('wp_room_audio_' + show, ''));
       if (R.P.subPick == null && pref('wp_room_sub_' + show, '') !== '') R.P.subPick = +pref('wp_room_sub_' + show, '');
       R.P.duration = (it.RunTimeTicks || 0) / 1e7;
       $('wp-title').textContent = itemTitle(it);
@@ -132,18 +137,22 @@
       var v = document.createElement('video');
       var body = { UserId: R.A.user, DeviceProfile: roomProfile(probeCan(v), R.P.h264, r[1]), MaxStreamingBitrate: r[1],
                    AutoOpenLiveStream: true, EnableDirectPlay: !o.noDirect, EnableDirectStream: true, EnableTranscoding: true };
+      // (Jellyfin 10.11 applies the two tracks only with MediaSourceId: without it, the account's last
+      // reported track came back, so every pick played the one before it -- production 2026-11-10)
+      if (ms0 && ms0.Id) body.MediaSourceId = ms0.Id;
       if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
       if (o.burn != null) body.SubtitleStreamIndex = o.burn;
       return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi) {
         if (R.P !== me0) return;
         var ms = pi.MediaSources && pi.MediaSources[0];
         if (!ms) throw err('nosource', 'no way to play this item');
-        // a non-default sound track can't be picked on a direct-play <video>, nor a sound this
-        // browser doesn't decode be played on one: ask again without it
-        var defA = ms.DefaultAudioStreamIndex;
+        // a direct-play <video> sounds like directSound() (room.js): any other track asked for (or the
+        // account's, Jellyfin's default), a file whose track that isn't known, or a sound this
+        // browser doesn't decode: ask again without direct play
+        var defA = ms.DefaultAudioStreamIndex, want = o.audio != null && o.audio >= 0 ? o.audio : defA, plays = directSound(ms);
         R.P.profile = body.DeviceProfile;
         if (ms.SupportsDirectPlay && !o.noDirect && (!directSoundOk(ms, body.DeviceProfile) ||
-            (o.audio != null && o.audio >= 0 && defA != null && o.audio !== defA))) {
+            (want != null && plays && want !== plays.Index))) {
           o.noDirect = true; body.EnableDirectPlay = false;
           return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi2) { return begin(pi2, v); });
         }
@@ -175,6 +184,7 @@
         if (c.url || gate) R.P.stage = 'media';
         if (c.url) {
           R.P.kind = 'file'; R.P.method = 'DirectPlay'; R.P.copy = true;
+          R.P.sound = c.sound != null ? c.sound : null;        // (the copy's own track, whatever was asked)
           v.src = c.url;
           var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy';
           $('wp-title').appendChild(tag);
@@ -183,10 +193,16 @@
         }
         // a movie with no whole copy here: in pieces (local-copy-roll.js) if it can be, else streamed
         if (!gate && R.P.info && R.P.info.Type === 'Movie' && lc.roll) {
-          if (!piecesSound(o.audio, ms)) { R.P.why = 'other-audio'; stream(); return; }
-          return lc.roll(id, { pos: o.start || 0 }).then(function (sess) {
+          // (a pick: the track the roll would carry first, from the plan it opens with; it never opens for another)
+          var asked = o.audio == null || o.audio < 0 ? Promise.resolve(null) : lc.rollSound ? lc.rollSound(id) : Promise.resolve(null), other = false;
+          return asked.then(function (sound) {
+            if (R.P !== me0) return null;
+            if (!piecesSound(o.audio, sound)) { other = true; R.P.why = 'other-audio'; stream(); return null; }
+            return lc.roll(id, { pos: o.start || 0 });
+          }).then(function (sess) {
             if (R.P !== me0) { if (sess) sess.close(); return; }
-            if (sess) { R.P.why = ''; inPieces(sess); return; }
+            if (other) return;
+            if (sess) { R.P.why = ''; R.P.sound = sess.sound ? sess.sound() : null; inPieces(sess); return; }
             R.P.why = (lc.rollWhy && lc.rollWhy()) || c.why;
             stream();
           });
@@ -244,12 +260,16 @@
       R.P.stage = 'media';
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         R.P.kind = 'file'; R.P.method = 'DirectPlay';
-        v.crossOrigin = 'anonymous';         // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
+        var ds = directSound(ms);
+        R.P.sound = ds ? ds.Index : null;
+        v.crossOrigin = 'anonymous';        // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
         v.src = R.JF + '/Videos/' + id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(ms.Id) + '&deviceId=' + encodeURIComponent(deviceId()) +
           '&api_key=' + R.A.token + '&PlaySessionId=' + encodeURIComponent(pi.PlaySessionId) + (ms.ETag ? '&Tag=' + ms.ETag : '');
       } else if (ms.TranscodingUrl) {
         if (!streamSoundOk(ms, R.P.profile)) throw err('nosound', 'Jellyfin would send its sound in a format this browser can\'t play');
         R.P.kind = 'hls'; R.P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
+        var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl);
+        R.P.sound = ai ? +ai[1] : ms.DefaultAudioStreamIndex != null ? ms.DefaultAudioStreamIndex : null;
         loadScriptOnce('hls.min.js').then(function () {
           if (R.P !== me0) return;
           // the deep buffer jellyfin-web has with the ops repo's patch (600 s; the byte cap above
@@ -346,12 +366,17 @@
     var v = p.v, done = kind === 'Stopped' && p.done && p.info && p.info.RunTimeTicks;
     var body = { ItemId: p.item, MediaSourceId: p.ms.Id, PlaySessionId: p.psid, PlayMethod: p.method,
                           PositionTicks: done || Math.round(((v && v.currentTime) || 0) * 1e7), IsPaused: !v || v.paused, CanSeek: true,
-                          AudioStreamIndex: p.audioPick != null ? p.audioPick : p.ms.DefaultAudioStreamIndex,
+                          AudioStreamIndex: soundOf(p),      // (Jellyfin remembers it: the account's next default)
                           SubtitleStreamIndex: p.subNow != null ? p.subNow : -1 };
     jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), { method: 'POST', body: body, keepalive: kind === 'Stopped' }).catch(function () {});
   }
 
   // -- tracks --
+  // the track this player sounds like (p.sound, set where its media is chosen), else the one asked for
+  function soundOf(p) {
+    if (p.sound != null) return p.sound;
+    return p.audioPick != null && p.audioPick >= 0 ? p.audioPick : p.ms ? p.ms.DefaultAudioStreamIndex : null;
+  }
   function streams(type) { return R.P && R.P.ms ? (R.P.ms.MediaStreams || []).filter(function (s) { return s.Type === type; }) : []; }
   function currentSub() {
     if (R.P.subPick != null && (R.P.subPick === -1 || streams('Subtitle').some(function (x) { return x.Index === R.P.subPick; }))) return R.P.subPick;
@@ -361,7 +386,7 @@
   function fillTracks() {
     var a = $('wp-audio'), s = $('wp-sub');
     a.innerHTML = ''; s.innerHTML = '';
-    var cur = R.P.audioPick != null ? R.P.audioPick : R.P.ms.DefaultAudioStreamIndex;
+    var cur = soundOf(R.P);              // what plays, not what was asked for
     streams('Audio').forEach(function (x) { a.appendChild(new Option(x.DisplayTitle || x.Language || ('Track ' + x.Index), x.Index, false, x.Index === cur)); });
     s.appendChild(new Option('Off', -1));
     var sc = currentSub();
@@ -379,6 +404,24 @@
     if (p.pgs) { try { p.pgs.dispose(); } catch (e) {} p.pgs = null; }
     p.cues = null;
     $('wp-textsubs').textContent = '';
+  }
+  // An ASS subtitle's text, from our server (subsync.py /subs: Jellyfin's, gzipped; or a synced
+  // copy), kept for the last few tracks: Jellyfin sends Stream.ass whole, uncompressed and uncached,
+  // and Show A S2's are 17 MB (2026-11-10: they showed up late, refetched on every load). null when
+  // it can't be had: the caller falls back to Jellyfin's URL.
+  var ASS_KEEP = 3, assKept = [];
+  function assText(u) {
+    for (var i = 0; i < assKept.length; i++) if (assKept[i].u === u) return assKept[i].p;
+    var pr = fetch(u, { headers: { 'X-WP-Token': R.A.token } }).then(function (r) {
+      if (!r.ok) throw new Error('subs ' + r.status);
+      return r.text();
+    }).then(null, function () {
+      assKept = assKept.filter(function (k) { return k.u !== u; });     // (not kept: asked again next time)
+      return null;
+    });
+    assKept.unshift({ u: u, p: pr });
+    if (assKept.length > ASS_KEEP) assKept.length = ASS_KEEP;
+    return pr;
   }
   function subOffset() { return R.P && R.suboffsets[R.P.item] ? R.suboffsets[R.P.item] : 0; }
   function setSub(index) {
@@ -405,14 +448,16 @@
     if (kind === 'text') {
       fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) p.cues = parseVtt(t); });
     } else if (kind === 'ass') {
-      loadScriptOnce('subtitles-octopus.js').then(function () {
+      var assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
+      Promise.all([loadScriptOnce('subtitles-octopus.js'), assText(assUrl)]).then(function (got) {
         if (R.P !== p || p.subNow !== index) return;
         var fonts = (p.ms.MediaAttachments || []).filter(function (a) { return /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')); })
           .map(function (a) { return withKey(a.DeliveryUrl); });
-        var here = location.origin + BASE;
-        p.octo = new window.SubtitlesOctopus({ video: p.v, subUrl: url, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
+        var here = location.origin + BASE, o = { video: p.v, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
           workerUrl: here + '/subtitles-octopus-worker.js', legacyWorkerUrl: here + '/subtitles-octopus-worker.js', timeOffset: off,
-          onError: function () { msg('These subtitles failed to load.'); } });
+          onError: function () { msg('These subtitles failed to load.'); } };
+        if (got[1] != null) o.subContent = got[1]; else o.subUrl = url;       // (ours failed: Jellyfin's, whole)
+        p.octo = new window.SubtitlesOctopus(o);
       });
     } else if (kind === 'pgs') {
       import(location.origin + BASE + '/libpgs.js').then(function (m) {
@@ -438,7 +483,7 @@
   var SYNC_AFTER_MS = 20000, SYNC_POLL_MS = 4000, syncSig = '';
   function syncFmt(kind) { return kind === 'text' ? 'srt' : kind === 'ass' ? 'ass' : null; }
   function scheduleSync(p, index, kind) {
-    var a = p.audioPick != null && p.audioPick >= 0 ? p.audioPick : p.ms.DefaultAudioStreamIndex, pos = audioPos(p.ms, a);
+    var a = soundOf(p), pos = audioPos(p.ms, a);
     var want = R.subsyncOn && index != null && index >= 0 && syncFmt(kind) && pos >= 0 ? index + ':' + pos + ':' + syncFmt(kind) : null;
     if (p.syncFor === want) return;               // (the same subtitle again: a reload of it keeps its answer)
     clearTimeout(p.syncT);
@@ -502,8 +547,10 @@
   // latency) and only once the context runs (it needs a click after a reload: 100% until then).
   // An element routed into it stays routed (createMediaElementSource is once per element, and a
   // routed element sounds only through the graph), so after that its gain does all of it.
-  var VOL_MAX = 1.5, volCtx = null, volWaiting = false, volNow = null;        // volNow: volume(), for duck ticks
-  function volume() { var v = +pref('wp_room_vol', 1); return isFinite(v) ? clamp(v, 0, VOL_MAX) : 1; }
+  // VOL_DEFAULT: a movie mix at 100% drowned the call; the call's voices
+  // start boosted instead (call.js VOL_DEFAULT)
+  var VOL_MAX = 1.5, VOL_DEFAULT = 0.6, volCtx = null, volWaiting = false, volNow = null;   // volNow: volume(), for duck ticks
+  function volume() { var v = +pref('wp_room_vol', VOL_DEFAULT); return isFinite(v) ? clamp(v, 0, VOL_MAX) : VOL_DEFAULT; }
   function volContext() {
     if (volCtx || !window.AudioContext) return volCtx;
     try { volCtx = new AudioContext(); } catch (e) { return null; }
@@ -568,7 +615,7 @@
   }
   function setVolume(v) {
     v = clamp(+v || 0, 0, VOL_MAX);
-    setPref('wp_room_vol', v === 1 ? null : String(v));
+    setPref('wp_room_vol', v === VOL_DEFAULT ? null : String(v));
     if (v > 1) volContext();               // made during the slider's own input (a gesture), so it runs
     applyVolume();
   }

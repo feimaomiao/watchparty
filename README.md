@@ -294,7 +294,12 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   or a stall freezes the count. Either viewer can do any of it. An episode the room moved on from counts
   as watched in Jellyfin, wherever the credits were.
 - **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
-  within about 9 s), the room stops where it had reached and the stage says who dropped. The page
+  within about 9 s), the room stops where it had reached and the stage says who dropped. A connection
+  that dies without a goodbye while the room plays gets 30 s first: the room plays on, and the page
+  that comes back says where its player is. If they are still on the room's clock (a downloaded
+  copy plays on without a connection), nothing stopped for anyone. If they are behind, everyone lines
+  up again where they are (never before where their connection last answered). Only once the 30 s
+  are up does the room stop. A reload or a closed tab stops it at once. The page
   checks its own connection as well: one that has gone dead without a word is given up after about
   15 s and a new one opened, so that viewer comes back by themselves. It waits for
   as long as it takes: when they're back, everyone lines up and it plays on, or anyone can press
@@ -321,6 +326,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   room's offset; a subtitle that drifts (a different frame rate) is played for everyone from a synced
   copy of it. ffsubsync's answers aren't always right (the library sweep confirmed ~40 % of its shifts),
   and an answer at its ±60 s limit is refused.
+- **ASS subtitles load once, compressed:** the room fetches an ASS track from `/subs/…` (Jellyfin's
+  own, through the server with the viewer's token, gzipped: a fansub's 17 MB of karaoke comes down as
+  ~2 MB) and keeps the last few in the page, so a reload or track change doesn't fetch it again.
 - An empty room keeps its place, chat and shows for **Party room kept after everyone leaves** (`/admin`,
   default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
   Continue Watching and Played stay right.

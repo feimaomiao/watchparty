@@ -504,6 +504,41 @@ class Hub:
             return None
         return rec["user"], _display_name(rec)
 
+    async def _timeline_leave(self, room, ws, rec, lat):
+        """A socket left a party room. A player's drop with no goodbye (the server's own silent close, a
+        connection that just ended: not 1000/1001, which a reload or a closed tab sends) gets the
+        timeline's grace while the room plays: it plays on, and DROP_GRACE_S later grace_over holds it
+        if they aren't back (2026-11-10: the socket died while their copy, call and HTTP carried on)."""
+        tl, now = room.party.timeline, wire.now_ms()
+        dropped = self._dropped(room, rec)
+        pong = lat.get("pong_at")
+        heard_at = now - int((time.monotonic() - pong) * 1000) if pong is not None else None
+        grace = dropped is not None and getattr(ws, "close_code", None) not in (1000, 1001)
+        if tl.leave(now, self._players(room), id(ws), dropped, grace=grace, heard_at=heard_at):
+            await self._send_timeline(room)
+        else:
+            await self._watch_gate(room)
+        if dropped is not None and tl.in_grace(dropped[0]):
+            log.info("drop grace group=%s user=%s code=%s for=%gs", room.group, dropped[0],
+                     getattr(ws, "close_code", None), tlmod.DROP_GRACE_S)
+            asyncio.get_running_loop().call_later(tlmod.DROP_GRACE_S, self._grace_over_soon, room, dropped[0])
+
+    def _grace_over_soon(self, room, user):
+        task = asyncio.create_task(self._grace_over(room, user))
+        self._bg.add(task)
+        task.add_done_callback(self._bg.discard)
+
+    async def _grace_over(self, room, user):
+        if room.party is None or self.rooms.get(room.group) is not room:
+            return                                  # the room went (or was replaced) meanwhile
+        tl = room.party.timeline
+        held = tl.grace_over(wire.now_ms(), self._players(room), user)
+        if tl.note:
+            log.info("drop %s group=%s user=%s", tl.note, room.group, user)
+            tl.note = ""
+        if held:
+            await self._send_timeline(room)
+
     async def _send_timeline(self, room):
         room.active_at = time.time()
         self.save_history()          # a restart (deploy) mid-party keeps the place
@@ -884,7 +919,13 @@ class Hub:
             log.info("join group=%s user=%s clients=%d%s", group, user, len(room.clients),
                      wire.back_note(hello.get("back")))
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
-            if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
+            # (play: where its player is, for a drop's reconcile; timeline.py back)
+            tl = room.party.timeline if room.party is not None else None
+            moved = tl is not None and tl.back(wire.now_ms(), self._players(room), user, wire.clean_play(hello.get("play")))
+            if tl is not None and tl.note:
+                log.info("drop back group=%s user=%s %s", group, user, tl.note)
+                tl.note = ""
+            if moved:
                 await self._send_timeline(room)
             elif room.party is not None:
                 await self._watch_gate(room)        # a new player: a start waits for them too
@@ -928,11 +969,8 @@ class Hub:
             if room is not None:
                 await self.calls.disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
-            if room is not None and room.party is not None and \
-                    room.party.timeline.leave(wire.now_ms(), self._players(room), id(ws), self._dropped(room, rec)):
-                await self._send_timeline(room)
-            elif room is not None and room.party is not None:
-                await self._watch_gate(room)
+            if room is not None and room.party is not None:
+                await self._timeline_leave(room, ws, rec, lat)
             # The last one out: the room (and its chat) goes once it has stayed empty for
             # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.
             if room is not None and not room.clients and self.rooms.get(group) is room:

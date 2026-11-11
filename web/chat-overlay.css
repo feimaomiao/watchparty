@@ -879,6 +879,23 @@ body.wp-pure .wp-stage { display: block; }
 html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; background: var(--wp-deep); }
 .wp-stage.wp-popstage { display: block; }
 .wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }   /* picture-in-picture belongs to the watch page */
+.wp-tile-size { display: none; }
+/* there every picture is dragged (moved, or resized from its corner) like a Floating window */
+.wp-popstage .wp-tile { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wp-popstage .wp-tile.wp-box--drag { cursor: grabbing; }
+.wp-popstage .wp-tile--moved { aspect-ratio: 16 / 9; }
+.wp-popstage .wp-tile-size {
+  display: block; position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 4; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, .4) 50%); opacity: 0; transition: opacity .15s;
+}
+.wp-popstage .wp-tile:hover .wp-tile-size, .wp-popstage .wp-tile.wp-box--drag .wp-tile-size { opacity: 1; }
+.wp-pop-arrange {
+  position: absolute; left: 12px; top: 12px; z-index: 2147483000; padding: 4px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--wp-line); background: rgba(0, 0, 0, .55); color: var(--wp-text); font: inherit; font-size: 12.5px;
+  opacity: .6; transition: opacity .15s;
+}
+.wp-pop-arrange:hover, .wp-pop-arrange:focus-visible { opacity: 1; }
+.wp-pop-arrange[hidden] { display: none; }
 body.wp-callpop .wp-stage { display: none; }
 /* the party room's info view gives the call its right half (__wpHost.callSlot()): a stage in that box,
    on the page's own backdrop */

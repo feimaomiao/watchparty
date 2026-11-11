@@ -135,7 +135,23 @@ def back_note(back):
     return " " + " ".join(out)
 
 
-SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
+def clean_play(play):
+    """A reconnecting room page's player as it was when its hello went (hello.play, room.js playNote):
+    {item, pos (s), at (server ms the pos was read), playing} -> the same, checked, or None. Untrusted:
+    it can only line the room up again at a place between the drop and now (timeline.py _recon)."""
+    if not isinstance(play, dict):
+        return None
+    item, pos, at = play.get("item"), play.get("pos"), play.get("at")
+    if not isinstance(item, str) or not re.fullmatch(r"[0-9a-f]{32}", item):
+        return None
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v for v in (pos, at)):
+        return None
+    if not (0 <= pos <= 1e6) or not (0 <= at <= 1e14):
+        return None
+    return {"item": item, "pos": round(float(pos), 3), "at": int(at), "playing": play.get("playing") is True}
+
+
+SUB_OFFSET_MAX_S = 300         # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 
 
 def now_ms():

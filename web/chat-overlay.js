@@ -2909,7 +2909,7 @@
       '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
       '<div data-wp="setmvolsec"><div class="wp-set-sec">Movie volume</div>' +
       '<label class="wp-lay-alpha"><span>Volume</span>' +
-      '<input type="range" min="0" max="150" step="5" data-wp="setmvol" aria-label="Movie volume, on top of Jellyfin\'s own">' +
+      '<input type="range" min="0" max="150" step="1" data-wp="setmvol" aria-label="Movie volume, on top of Jellyfin\'s own">' +
       '<output data-wp="setmvolval"></output></label>' +
       '<div class="wp-set-note">On top of Jellyfin\'s own volume, in this browser only. Past 100% the sound is boosted.</div></div>' +
       '<div data-wp="setcopysec" style="display:none"><div class="wp-set-sec">Party copies</div>' +
@@ -3648,7 +3648,7 @@
     O.clearNewbar = clearNewbar; O.colorForUser = colorForUser; O.contain = contain;
     O.contentRect = contentRect; O.currentLayout = currentLayout; O.debounced = debounced; O.dict = dict;
     O.displayName = displayName; O.dragBox = dragBox; O.emoticonList = emoticonList; O.filterAll = filterAll;
-    O.floatPlace = floatPlace; O.floatView = floatView; O.floatWidth = floatWidth; O.gridLayout = gridLayout;
+    O.floatFrac = floatFrac; O.floatPlace = floatPlace; O.floatView = floatView; O.floatWidth = floatWidth; O.gridLayout = gridLayout;
     O.layoutPrefs = layoutPrefs; O.mentionsMe = mentionsMe; O.mkEmoteHead = mkEmoteHead;
     O.mkEmoteImg = mkEmoteImg; O.moviePlaying = moviePlaying; O.movieVideo = movieVideo; O.myNames = myNames;
     O.nativeCueShowing = nativeCueShowing; O.noteRecent = noteRecent; O.own = own;

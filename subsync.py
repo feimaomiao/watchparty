@@ -1,5 +1,5 @@
 """The party room's subtitle sync: one subtitle track aligned to the sound track picked, by ffsubsync."""
-import asyncio, json, logging, os, re, secrets, shutil, tempfile, time
+import asyncio, collections, gzip, hashlib, json, logging, os, re, secrets, shutil, tempfile, time
 from aiohttp import ClientSession, ClientTimeout, web
 
 import identity
@@ -25,7 +25,10 @@ log = logging.getLogger("watchparty")
 # (offset, speed, the synced file) are kept beside config.json, keyed by item, media source,
 # subtitle, track and format, so a page that asks again -- or the next viewer -- gets the answer.
 SUBSYNC_BODY_MAX = 2048
-SUB_MAX_BYTES = 8 * 1024 * 1024        # a subtitle file larger than this isn't one
+# a subtitle file larger than this isn't one. Fansub Show A S2 ASS tracks are 17 MB (64k events, all
+# but ~260 of them frame-by-frame OP/ED karaoke), their SRT 8.4 MB: 8 MiB refused them (2026-11-10)
+SUB_MAX_BYTES = 32 * 1024 * 1024
+SRT_MIN_CUE_S = 0.2                    # shorter SRT cues are karaoke/typesetting frames, not speech (trim_srt)
 SUBSYNC_KEEP = 400                     # results kept (oldest dropped with their files)
 SUBSYNC_QUEUE_MAX = 6                  # jobs waiting at once, server-wide
 SUBSYNC_RETRY_S = 600                  # a failed job is asked again only after this
@@ -45,6 +48,33 @@ class SubsyncError(Exception):
     def __init__(self, why, detail=""):
         super().__init__(why)
         self.why, self.detail = why, detail
+
+
+_SRT_TIME_RE = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->\s*(\d+):(\d\d):(\d\d)[,.](\d{1,3})")
+
+
+def trim_srt(body):
+    """An SRT without its cues shorter than SRT_MIN_CUE_S: what a fansub's karaoke and typesetting
+    become in SRT (one cue per frame, tens of thousands), which isn't speech for ffsubsync to line up.
+    Anything it can't read as cues is returned as it came."""
+    try:
+        text = body.decode("utf-8-sig")
+    except (UnicodeDecodeError, AttributeError):
+        return body
+    blocks, kept, dropped = re.split(r"\r?\n\s*\r?\n", text.strip()), [], 0
+    for b in blocks:
+        m = _SRT_TIME_RE.search(b)
+        if m:
+            g = [int(x) for x in m.groups()]
+            t0 = g[0] * 3600 + g[1] * 60 + g[2] + int(m.group(4).ljust(3, "0")) / 1000
+            t1 = g[4] * 3600 + g[5] * 60 + g[6] + int(m.group(8).ljust(3, "0")) / 1000
+            if t1 - t0 < SRT_MIN_CUE_S:
+                dropped += 1
+                continue
+        kept.append(b)
+    if not dropped or not kept:
+        return body
+    return ("\n\n".join(kept) + "\n").encode("utf-8")
 
 
 def find_tools():
@@ -156,7 +186,7 @@ def real_runner(tools):
         return body
 
     async def run(token, item, msid, sub, pos, fmt):
-        body = await fetch(token, item, msid, sub, "srt")
+        body = trim_srt(await fetch(token, item, msid, sub, "srt"))
         tmp = tempfile.mkdtemp(prefix="wp-subsync-")
         try:
             sub_in, sub_out, wav = (os.path.join(tmp, n) for n in ("in.srt", "out.srt", "sound.wav"))
@@ -235,6 +265,7 @@ def setup(app, run=None, path=None):
             log.warning("subtitle sync off: can't use %s (%s)", path, e)
             run = None
     app["subsync"] = {"run": run, "store": store, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
+    app["subs_gz"] = collections.OrderedDict()             # /subs: gzipped subtitles, by content hash
 
 
 def _json(d, status=200):
@@ -307,15 +338,77 @@ async def subsync_post(request):
 
 
 async def subsync_file(request):
-    """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability)."""
+    """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability), gzipped."""
     m = _FILE_RE.match(request.match_info.get("name", ""))
     ss = request.app["subsync"]
     if not m or ss["store"] is None:
         return web.Response(status=404)
     path = ss["store"].file(m.group(1), m.group(2))
-    if not os.path.exists(path):
+    try:
+        with open(path, "rb") as f:
+            body = f.read()
+    except OSError:
         return web.Response(status=404)
-    return web.FileResponse(path, headers={"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, max-age=86400"})
+    return await _sub_response(request, "file:" + m.group(0), body)
+
+
+# ---- /subs: a subtitle track the party room plays through libass, gzipped ----
+# Jellyfin serves Stream.ass whole and uncompressed, with no Cache-Control or ETag, so the room
+# fetched all of it again on every load of the item (each start, reload, Retry, track change).
+# Show A S2's 17 MB ASS (see SUB_MAX_BYTES) gzips to ~2.1 MB. Each request still goes to Jellyfin
+# with the viewer's own token (Jellyfin decides who may read it; it answers from its own extracted
+# copy in ~20 ms on server); only the compression is kept, by content hash, for SUBS_GZ_KEEP files.
+SUBS_FMTS = ("ass",)
+SUBS_GZ_KEEP = 6
+_SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
+
+
+async def _sub_response(request, src, body):
+    """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept)."""
+    etag = '"%s"' % hashlib.sha1(body).hexdigest()
+    headers = {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, max-age=86400", "ETag": etag,
+               "Vary": "Accept-Encoding"}
+    if request.headers.get("If-None-Match") == etag:
+        return web.Response(status=304, headers=headers)
+    if "gzip" not in request.headers.get("Accept-Encoding", ""):
+        return web.Response(body=body, headers=headers)
+    cache, key = request.app["subs_gz"], (src, etag)
+    gz = cache.get(key)
+    if gz is None:
+        gz = await asyncio.get_running_loop().run_in_executor(None, gzip.compress, body, 6)
+        cache[key] = gz
+        while len(cache) > SUBS_GZ_KEEP:
+            cache.popitem(last=False)
+    else:
+        cache.move_to_end(key)
+    headers["Content-Encoding"] = "gzip"
+    return web.Response(body=gz, headers=headers)
+
+
+async def subs_file(request):
+    """GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track
+    from Jellyfin, gzipped. Jellyfin's 401/403/404 come back as they are."""
+    mi = request.match_info
+    item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")
+    if not (_ITEM_ID_RE.match(item) and _ITEM_ID_RE.match(msid) and _SUBS_SUB_RE.match(sub) and fmt in SUBS_FMTS):
+        return web.Response(status=404)
+    token = request.headers.get("X-WP-Token", "")
+    if not _TOKEN_RE.match(token):
+        return web.Response(status=401)
+    url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=60)) as s:
+            async with s.get(url, headers={"X-Emby-Token": token}) as r:
+                if r.status != 200:
+                    return web.Response(status=r.status if r.status in (401, 403, 404) else 502)
+                body = b""
+                async for chunk in r.content.iter_chunked(65536):
+                    body += chunk
+                    if len(body) > SUB_MAX_BYTES:
+                        return web.Response(status=413)
+    except (OSError, asyncio.TimeoutError):
+        return web.Response(status=502)
+    return await _sub_response(request, "%s:%s:%s:%s" % (item, msid, sub, fmt), body)
 
 
 async def subsync_shutdown(app):

@@ -27,6 +27,15 @@ hub.py decides, and a room can turn it off) holds the room as `waiting`, why "dr
 are back or someone presses play (spec 2026-11-06). A closed tab looks the same. A page that gave
 up (tl-player off) is not a drop.
 
+A socket that died without a goodbye while the room plays (2026-11-10: bob's room socket went
+silent six times in four minutes while their downloaded copy, their call and every HTTP request
+carried on) first gets DROP_GRACE_S (hub.py's call, `grace` to leave): the room plays on, and
+grace_over holds it as above only if they aren't back by then. Their page's hello says where its player
+is (`play`), and back() reconciles: on the room's clock (RECON_SLACK_S), nothing happens; behind,
+everyone lines up again where they are (why "recon"), never before `lo`, the room's place when their
+link last answered. A goodbye (a reload, a closed tab) holds at once, as before: a reloaded page has
+no player yet and may still need a click (2026-11-09).
+
 Up next (spec 2026-11-06): the page says when the credits start, and the room then moves on at an
 item POSITION, `next_at`, so pause and stalls freeze it, unless someone cancels (`stay`, their name:
 stop after this one). The first arm sets it, so both screens count down to one number.
@@ -41,6 +50,9 @@ _ITEM_RE = re.compile(r"^[0-9a-f]{32}$")
 PHASES = ("idle", "loading", "starting", "playing", "paused", "waiting")
 DROP_KEY = "drop:"            # + user name: a waiter who dropped (the other waiters are socket keys)
 NEXT_SLACK_S = 1.0            # a client's `auto` may be this early: the two clocks agree only so far
+DROP_GRACE_S = 30.0           # a drop with no goodbye lets the room play on this long (hub.py reads it here)
+RECON_SLACK_S = 3.0           # a returner this close behind carries on (the page's own drift seek closes it)
+PLAY_AGE_MAX_MS = 10000       # a hello's `play` this old (or from the future) isn't projected further
 
 
 def is_room(group):
@@ -97,6 +109,9 @@ class Timeline:
         self.good = set()          # player keys that got ready since this item loaded (whose stalls count)
         self.next_at = None        # the item position the room moves on at (armed), else None
         self.stay = ""             # who cancelled moving on (display name): stop after this one
+        self.drops = {}            # user -> {lo, item, pos_rev, nick, until}: who dropped, for back()'s reconcile;
+                                   # until (wall ms) while the room still plays on for them (grace), else None
+        self.note = ""             # what the last back/grace_over did, for hub.py's log line
 
     def position(self, now):
         if self.phase == "playing":
@@ -274,12 +289,20 @@ class Timeline:
         return any(isinstance(k, str) and k.startswith(DROP_KEY) for k in self.waiters)
 
     def dropped_users(self):
-        return sorted(k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY))
+        """Who a drop holds the room for, or will once their grace is over (rooms.py lets them go)."""
+        held = {k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY)}
+        return sorted(held | {u for u, d in self.drops.items() if d["until"] is not None})
 
-    def leave(self, now, players, key, dropped=None):
+    def in_grace(self, user):
+        d = self.drops.get(user)
+        return d is not None and d["until"] is not None
+
+    def leave(self, now, players, key, dropped=None, grace=False, heard_at=None):
         """A player socket left: it stops counting for ready and waiting. dropped: who, (user, nick),
         when that was a drop. It takes over a wait for buffering too: its waiter can outlast that one,
-        and the page's way out (Keep watching) goes by `why`."""
+        and the page's way out (Keep watching) goes by `why`. grace: it died without a goodbye; while
+        the room plays, it plays on for DROP_GRACE_S first (grace_over). heard_at: wall ms their link
+        last answered, where a return never lines up before (default: now)."""
         changed = key in self.waiters
         self.ready.discard(key)
         self.waiters.discard(key)
@@ -287,6 +310,12 @@ class Timeline:
         if not players:
             return self._hold(now)
         if dropped is not None and self.phase in ("playing", "starting", "waiting"):
+            lo = self.position(min(now, heard_at) if isinstance(heard_at, (int, float)) else now)
+            soft = grace and self.phase == "playing"
+            self.drops[dropped[0]] = {"lo": lo, "item": self.item, "pos_rev": self.pos_rev, "nick": dropped[1],
+                                      "until": now + int(DROP_GRACE_S * 1000) if soft else None}
+            if soft:
+                return False                    # nothing anyone shows changes yet
             self.pos = self.position(now)
             self._set("waiting", dropped, "dropped")
             self.waiters.add(DROP_KEY + dropped[0])
@@ -295,14 +324,72 @@ class Timeline:
             return True
         return self._gate(now, players)
 
-    def back(self, now, players, user):
+    def grace_over(self, now, players, user):
+        """The room played on for a drop (leave's grace) and they aren't back: it holds now, as for any
+        drop, where it has reached. A timer that is stale (they came back, or dropped again since and
+        have a later end) or a room that stopped by itself (paused, ended) changes nothing."""
+        d = self.drops.get(user)
+        self.note = ""
+        if d is None or d["until"] is None or now < d["until"] - 50:
+            return False
+        d["until"] = None
+        if self.phase not in ("playing", "starting", "waiting") or not players:
+            del self.drops[user]
+            self.note = "grace over: room %s, nothing to hold" % self.phase
+            return False
+        self.pos = self.position(now)
+        self._set("waiting", (user, d["nick"]), "dropped")
+        self.waiters.add(DROP_KEY + user)
+        self.note = "grace over: held at %.1f" % self.pos
+        return True
+
+    def _recon(self, now, d, play):
+        """Where everyone lines up again for a returner, or None to go on as is. play: the page's own
+        {item, pos, at, playing} (hub.py checked it); no word from it, or a room that has moved since
+        (another item, a seek), and the room goes on: they follow it."""
+        if not play or d is None or play["item"] != self.item or d["item"] != self.item or d["pos_rev"] != self.pos_rev:
+            return None
+        room = self.position(now)
+        age = now - play["at"]
+        theirs = play["pos"] + (age / 1000.0 if play["playing"] and 0 <= age <= PLAY_AGE_MAX_MS else 0)
+        if play["playing"] and theirs >= room - RECON_SLACK_S:
+            return None
+        return round(max(d["lo"], min(theirs, room)), 3)
+
+    def back(self, now, players, user, play=None):
         """That user's player socket is back: their drop stops holding the room. Nobody else holding it,
         it starts again, and the gate waits for everyone, them included; else the room shows who still is
-        (a nick isn't kept: the user name stands for it)."""
-        key = DROP_KEY + user
-        if key not in self.waiters:
-            return False
+        (a nick isn't kept: the user name stands for it). play: where their page's player is (hello): a
+        returner who fell behind lines everyone up again there (_recon). Back inside the grace, on the
+        room's clock: nothing happened."""
+        key, d = DROP_KEY + user, self.drops.pop(user, None)
+        held = key in self.waiters
+        self.note = ""
+        if not held:
+            if d is None or d["until"] is None:
+                return False                    # not dropped, or let go (Keep watching)
+            if self.phase != "playing":
+                self.note = "back in grace: room %s" % self.phase
+                return False
+            to = self._recon(now, d, play)
+            if to is None:
+                self.note = "back in grace: kept" + ("" if play else " (no play)")
+                return False
+            self.note = "back in grace: behind, lined up at %.1f (room %.1f)" % (to, self.position(now))
+            self.pos = to
+            self._set("starting", (user, d["nick"]), "recon")
+            self.pos_rev = self.rev
+            self._gate(now, players)
+            return True
         self.waiters.discard(key)
+        to = self._recon(now, d, play)
+        if to is not None and to < self.pos:
+            self.note = "back: behind, lined up at %.1f (held %.1f)" % (to, self.pos)
+            self.pos = to
+            self._set(self.phase, (self.by, self.by_nick), self.why)     # (a seek made before this is stale)
+            self.pos_rev = self.rev
+        else:
+            self.note = "back: held at %.1f" % self.pos
         if self._resume_if_clear(now, players):
             return True
         rest = sorted(k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str))
@@ -312,6 +399,7 @@ class Timeline:
     def _hold(self, now):
         """Nobody left to play it: the room stays where it had reached, as over a restart (to_json),
         not running on by the time everyone was away."""
+        self.drops = {}                         # whoever comes back lines up there: nobody's place to keep
         if self.phase not in ("playing", "waiting"):
             return False
         self.pos = self.position(now)

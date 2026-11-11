@@ -429,6 +429,30 @@
     return { armMs: arm, holdMs: Math.max(0, hold - dt), depth: left > 0 ? Math.max(0, depth - left / D.releaseMs) : depth };
   }
 
+  // ---- the boost check: a voice past 100% plays through Web Audio, with its element muted ----
+  // alice 2026-11-10 (Windows Chrome 157, USB headphones, bob at 200%): after the video tab,
+  // back, then pure call, bob went silent until a reload, while their voice still arrived.
+  // Not reproduced on macOS (fake or real output): the cause is unknown, so this watches what is
+  // heard. Each tick (~1 s): the boost context's clock should move with the wall clock, and while
+  // the sender's RTP level says voice (BOOST.voiceDb, past the jitter buffer by ~24 ms: see DUCK)
+  // what the boost path puts out should not be digital silence. Either failing for long enough
+  // (stalled / starved) gives the voice back to its element at 100% until the next click.
+  // gapMs: a check that comes later than this (a wake from sleep, a background tab's throttled
+  // timers) says nothing, either way: one late tick must never fail a voice by itself.
+  var BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000 };
+  // st {stallMs, quietMs}; s {dtMs: wall time since the last check, clockMs: how far the context's
+  // clock moved, db: the sender's level now, peak: the boost output's peak now}.
+  function boostVerdict(st, s, B) {
+    if (!(s.dtMs > 0) || s.dtMs > B.gapMs) return { st: st, fail: null };
+    var dt = s.dtMs;
+    var stall = dt >= 300 && s.clockMs < dt * 0.5 ? st.stallMs + dt : 0;
+    var quiet = st.quietMs;
+    if (s.peak > B.silentPeak) quiet = 0;                     // it plays: nothing wrong
+    else if (s.db >= B.voiceDb) quiet += dt;                  // voice coming in, nothing coming out
+    var fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
+    return { st: { stallMs: stall, quietMs: quiet }, fail: fail };
+  }
+
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
                   receiveCeil: receiveCeil, linkFree: linkFree, PIECES_SAFE_S: PIECES_SAFE_S, piecesSafe: piecesSafe, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
@@ -436,7 +460,8 @@
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
                   captureTarget: captureTarget, holdForPhotos: holdForPhotos, photoSize: photoSize, STILL: STILL, stillPick: stillPick, photosAllOn: photosAllOn,
-                  withDtx: withDtx, preferCodec: preferCodec, DUCK: DUCK, DB_SILENT: DB_SILENT, dbOf: dbOf, duckStep: duckStep };
+                  withDtx: withDtx, preferCodec: preferCodec, DUCK: DUCK, DB_SILENT: DB_SILENT, dbOf: dbOf, duckStep: duckStep,
+                  BOOST: BOOST, boostVerdict: boostVerdict };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   window.__WP_CALL_TEST__ = helpers;
@@ -517,6 +542,7 @@
     // chosen devices (deviceId, '' = system default) and whether the chosen one was missing
     dev: { mic: lsGet('wp_dev_mic') || '', cam: lsGet('wp_dev_cam') || '', spk: lsGet('wp_dev_spk') || '' },
     devMiss: { mic: false, cam: false, spk: false },
+    boostStalled: false,                           // a boost context's clock stopped (boostCheck): the next click makes a new one
     micGone: false, micRetryAt: 0,                 // the mic stopped and none came back: tick keeps trying
     // the browser's own mic processing; echo cancellation off = the old "Headphones" setting
     proc: { ns: lsGet('wp_mic_ns') !== '0', agc: lsGet('wp_mic_agc') !== '0',
@@ -612,9 +638,9 @@
       peers[id] = { stream: p.remote, state: p.sfu ? p.state : p.pc.connectionState, name: (p.nick || p.user || ''),
                     user: p.user || '', hasVideo: !!(p.remoteCam && vt && !vt.muted),
                     flowing: !!(vt && !vt.muted && vt.readyState === 'live'),
-                    remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
+                    remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace, soundFallback: p.boostFail || null,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
-                    vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
+                    vol: (S.vol[p.user] || { v: VOL_DEFAULT }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
                     photos: !!p.photos, shooting: !!C.photoPending && C.photoPending(id) };
     }
     var off = [];
@@ -896,6 +922,7 @@
     if (free) S.freeAt = now;
     setFree(free || (S.free && now - S.freeAt < FREE_HOLD_MS));
     if (S.micGone && now >= S.micRetryAt) { S.micRetryAt = now + MIC_RETRY_MS; reacquireMic().then(null, function () {}); }
+    boostCheck(now);
     if (S.mode === 'sfu') { if (C.sfuTick) C.sfuTick(now); return; }
     if (S.mode !== 'mesh') return;
     var id;
@@ -1198,6 +1225,9 @@
   // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
   // context runs (it needs a click after a reload), a boosted voice plays at 100%.
   var VOL_MAX = 2;
+  // each voice's volume until this viewer moves it: boosted, as a voice at 100% was lost under the
+  // movie; the room's movie starts lower too
+  var VOL_DEFAULT = 1.5;
   var boostCtx = null, clipCurve = null;
   // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
   function softClip() {
@@ -1224,6 +1254,7 @@
     boostWaiting = true;
     document.addEventListener('pointerdown', function () {
       boostWaiting = false;
+      boostRetry();
       if (boostCtx) boostCtx.resume().then(function () { for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]); }, function () {});
     }, { once: true, capture: true });
   }
@@ -1231,17 +1262,62 @@
     var b = peer.boost;
     if (!b) return;
     peer.boost = null;
-    try { b.src.disconnect(); b.gain.disconnect(); b.lim.disconnect(); } catch (e) {}
+    try { b.src.disconnect(); b.gain.disconnect(); b.lim.disconnect(); b.mon.disconnect(); } catch (e) {}
+  }
+  // A fresh boost path for every boosted voice (the same context): after the video tab closes and
+  // when pure call switches, the two moves that came before the silence of 2026-11-10 (BOOST).
+  function soundAgain() {
+    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].boost) { boostOff(S.peers[id]); applyVol(S.peers[id]); }
+  }
+  // The boost check, each tick (boostVerdict). A failure plays that voice from its element at
+  // 100% (peer.boostFail keeps applyVol off the boost) and the next click tries the boost again.
+  function boostCheck(now) {
+    for (var id in S.peers) {
+      if (!own(S.peers, id)) continue;
+      var peer = S.peers[id], b = peer.boost;
+      if (!b || !b.mon) continue;
+      var ctx = b.lim.context, clock = ctx.currentTime * 1000;
+      if (!b.chk) { b.chk = { at: now, clock: clock, st: { stallMs: 0, quietMs: 0 } }; continue; }
+      var buf = b.monBuf || (b.monBuf = new Float32Array(b.mon.fftSize)), peak = 0;
+      b.mon.getFloatTimeDomainData(buf);
+      for (var i = 0; i < buf.length; i++) { var a = buf[i] < 0 ? -buf[i] : buf[i]; if (a > peak) peak = a; }
+      var r = boostVerdict(b.chk.st, { dtMs: now - b.chk.at, clockMs: clock - b.chk.clock, db: peerDb(peer, now), peak: peak }, BOOST);
+      b.chk = { at: now, clock: clock, st: r.st };
+      if (!r.fail) continue;
+      log('boost', r.fail, peer.user);
+      wsSend({ type: 'call-event', data: { ev: 'sound-fallback', detail: r.fail + ' ' + (peer.user || '?') + ' ctx=' + ctx.state } });
+      peer.boostFail = r.fail;
+      if (r.fail === 'stalled') S.boostStalled = true;
+      applyVol(peer);                                    // (boostFail: the element, at 100%)
+      boostOnClick();
+      emit();
+    }
+  }
+  // From a click: the boost again. A context whose clock stopped is replaced (a new one starts
+  // only in a gesture, which this is).
+  function boostRetry() {
+    var any = false, id;
+    for (id in S.peers) if (own(S.peers, id) && S.peers[id].boostFail) { S.peers[id].boostFail = null; any = true; }
+    if (!any) return;
+    if (S.boostStalled && boostCtx) {
+      S.boostStalled = false;
+      for (id in S.peers) if (own(S.peers, id)) boostOff(S.peers[id]);
+      var old = boostCtx; boostCtx = null;
+      try { old.close().then(null, function () {}); } catch (e) {}
+      boostContext();
+    }
+    for (id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
+    emit();
   }
   function peerVol(peer) {                               // 0 when muted (this viewer's own, by name)
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
-    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : 1;
+    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
     return pv && pv.m ? 0 : v;
   }
   function applyVol(peer) {
     if (!peer || !peer.audioEl) return;
     var v = peerVol(peer);
-    var tr = v > 1 && peer.remote ? peer.remote.getAudioTracks()[0] : null, ctx = tr ? boostContext() : null;
+    var tr = v > 1 && peer.remote && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null, ctx = tr ? boostContext() : null;
     if (ctx && ctx.state !== 'running') { ctx.resume().then(null, function () {}); boostOnClick(); ctx = null; }
     if (!ctx) {                                          // the element alone (a NaN volume throws, and froze emit())
       boostOff(peer);
@@ -1257,8 +1333,10 @@
       boostOff(peer);
       var src = ctx.createMediaStreamSource(new MediaStream([tr])), gain = ctx.createGain(), lim = ctx.createWaveShaper();
       lim.curve = softClip();
-      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
-      b = peer.boost = { src: src, gain: gain, lim: lim, track: tr, v: 0 };
+      // mon: what this path puts out, for boostCheck (an analyser is pulled without an output)
+      var mon = ctx.createAnalyser(); mon.fftSize = 2048;
+      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination); lim.connect(mon);
+      b = peer.boost = { src: src, gain: gain, lim: lim, mon: mon, track: tr, v: 0 };
     }
     b.v = v;
     b.gain.gain.value = v / VOL_MAX;                    // (the curve scales it back up by VOL_MAX)
@@ -1269,9 +1347,9 @@
     if (!user) return;
     if (v > 1) boostContext();                          // created during the slider's own input (a gesture)
     if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
-    var cur = S.vol[user] || { v: 1, m: false };
+    var cur = S.vol[user] || { v: VOL_DEFAULT, m: false };
     S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(VOL_MAX, +v)), m: muted === undefined ? cur.m : !!muted };
-    if (S.vol[user].v === 1 && !S.vol[user].m) delete S.vol[user];
+    if (S.vol[user].v === VOL_DEFAULT && !S.vol[user].m) delete S.vol[user];
     lsSet('wp_call_vol', JSON.stringify(S.vol));
     for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     emit();
@@ -1589,6 +1667,7 @@
     // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
     var gesture = !navigator.userActivation || navigator.userActivation.isActive;
     var viAc = S.vi.want && gesture ? viContext() : null;
+    if (gesture && VOL_DEFAULT > 1) boostContext();    // the boosted voices need a running context: made in the click
     var gen = ++S.joinGen;
     var w = getMedia(true, wantCam).then(null, function (e) {
       if (viAc) viAc.close().then(null, function () {});
@@ -1736,6 +1815,7 @@
     if (on === S.pure) return;
     S.pure = on;
     reCeil();
+    soundAgain();
   }
   function setFree(on) {
     if (on === S.free) return;
@@ -1804,7 +1884,7 @@
     setVoiceIso: setVoiceIso,
     listDevices: listDevices, setDevice: setDevice, setMicProcessing: setMicProcessing,
     setPeerVolume: setPeerVolume, testSpeaker: testSpeaker, setDisplayHeight: setDisplayHeight,
-    setDisplayHeights: setDisplayHeights, setPure: setPure, setRoomPure: setRoomPure,
+    setDisplayHeights: setDisplayHeights, setPure: setPure, setRoomPure: setRoomPure, soundAgain: soundAgain,
     // call photos: the setting, a photo of one person (resolves {blob, w, h, id, user, name}),
     // and events for the overlay ({kind: 'of-me', by, user, blob, w, h} when someone took mine)
     setPhotos: setPhotos, takePhoto: function (id) { return part('photos').then(function () { return C.takePhoto(id); }); },

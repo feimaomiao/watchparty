@@ -22,6 +22,7 @@
   var mode = null;          // 'lobby' | 'card' | null (the picture)
   var sig = '', outT = null, artOn = null, artLayer = 0;
   var slotAt = 0, slotT = null, slotWas = false;   // when the call may take the half; what 'wp-callslot' last said
+  var stripX = 0;           // how far the lobby's strip of shows is scrolled (kept across rebuilds)
   var ART_W = Math.min(1920, Math.ceil(window.innerWidth * (window.devicePixelRatio || 1) / 480) * 480);
 
   function getItem(id) {
@@ -200,9 +201,24 @@
     add(body, together());
     if (shows.length > 1) body.appendChild(strip(shows));
   }
+  // The other shows, in a row that scrolls sideways. In a call it has half the stage and shows two or
+  // three, so: ‹ › at its ends while there's
+  // more that way, the wheel scrolls it, and a rebuild (every chat or call change) keeps where it was
+  // scrolled to, with the featured show in sight (stripKeep).
   function strip(shows) {
-    var box = el('div', 'wp-info-strip');
-    box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The room\'s shows');
+    var wrap = el('div', 'wp-info-strip'), box = el('div', 'wp-info-reel');
+    wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'The room\'s shows');
+    var prev = stripArrow('prev', 'chevron_left', 'Earlier shows', -1, box), next = stripArrow('next', 'chevron_right', 'More shows', 1, box);
+    wrap.appendChild(box); wrap.appendChild(prev); wrap.appendChild(next);
+    box.addEventListener('scroll', function () { stripX = box.scrollLeft; stripArrows(wrap); });
+    box.addEventListener('wheel', function (e) {
+      var d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : 0;
+      if (!d || box.scrollWidth <= box.clientWidth + 1) return;
+      var max = box.scrollWidth - box.clientWidth;
+      if ((d < 0 && box.scrollLeft <= 0) || (d > 0 && box.scrollLeft >= max - 1)) return;   // at the end: the page scrolls on
+      e.preventDefault();
+      box.scrollLeft = Math.max(0, Math.min(max, box.scrollLeft + d * (e.deltaMode === 1 ? 40 : 1)));
+    }, { passive: false });
     shows.forEach(function (y, i) {
       var s = got[y.series || y.movie], nx = y.next ? got[y.next] : null, b = el('button', 'wp-info-tile');
       b.type = 'button'; b.setAttribute('data-k', 'tile-' + i);
@@ -215,7 +231,37 @@
       b.addEventListener('click', function () { feat = i; render(); });
       box.appendChild(b);
     });
-    return box;
+    return wrap;
+  }
+  function stripArrow(key, icon, label, dir, box) {
+    var b = el('button', 'wp-info-arrow wp-info-' + key);
+    b.type = 'button'; b.setAttribute('data-k', 'strip-' + key); b.title = label; b.setAttribute('aria-label', label);
+    var i = el('span', 'material-icons', icon); i.setAttribute('aria-hidden', 'true'); b.appendChild(i);
+    b.addEventListener('click', function () {
+      var by = dir * Math.max(120, box.clientWidth * 0.8);
+      if (box.scrollBy) box.scrollBy({ left: by, behavior: 'smooth' }); else box.scrollLeft += by;
+    });
+    return b;
+  }
+  // ‹ › only while there's more that way
+  function stripArrows(wrap) {
+    var box = wrap.querySelector('.wp-info-reel'), max = box.scrollWidth - box.clientWidth;
+    wrap.querySelector('.wp-info-prev').hidden = !(max > 1 && box.scrollLeft > 1);
+    wrap.querySelector('.wp-info-next').hidden = !(max > 1 && box.scrollLeft < max - 1);
+  }
+  // a rebuilt strip: back where it was scrolled to, the featured show in sight
+  function stripKeep(body) {
+    var wrap = body.querySelector('.wp-info-strip');
+    if (!wrap) return;
+    var box = wrap.querySelector('.wp-info-reel'), on = box.querySelector('[aria-pressed="true"]');
+    box.scrollLeft = stripX;
+    if (on) {
+      var r = box.getBoundingClientRect(), t = on.getBoundingClientRect();
+      if (t.left < r.left) box.scrollLeft -= r.left - t.left;
+      else if (t.right > r.right) box.scrollLeft += t.right - r.right;
+    }
+    stripX = box.scrollLeft;
+    stripArrows(wrap);
   }
 
   function titleCard(body) {
@@ -258,6 +304,7 @@
     body.innerHTML = '';
     if (m === 'lobby') lobby(body); else titleCard(body);
     body.className = 'wp-info-' + m;
+    stripKeep(body);
     if (focusKey) { var f = body.querySelector('[data-k="' + focusKey + '"]'); if (f) f.focus(); }
   }
   // the item's picture is playing here: its title card goes
@@ -266,6 +313,10 @@
   }
 
   window.addEventListener('wp-overlay', render);     // the overlay's chat / call state changed
+  // the call taking (or giving back) the half, or a resized window: the strip's ‹ › again
+  function arrowsAgain() { var w = $('wp-info-body').querySelector('.wp-info-strip'); if (w) stripKeep($('wp-info-body')); }
+  window.addEventListener('resize', arrowsAgain);
+  window.addEventListener('wp-callslot', function () { setTimeout(arrowsAgain, 0); });
   R.renderInfo = render; R.infoPlayed = played;
   R.askItem = getItem; R.itemInfo = function (id) { return got[id] || null; };   // (asked for when frames come, read every tick)
   R.infoShown = function () { return !!mode; };

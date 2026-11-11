@@ -591,3 +591,176 @@ def test_a_new_item_forgets_which_tabs_got_ready():
         t.mark_ready(T0 + 9000, TABS, k, t.rev)
     assert t.phase == "playing"
     assert t.wait(T0 + 10000, TABS, 3, BOB, t.rev, True) and t.phase == "waiting"
+
+
+# ---- a drop with no goodbye: the room plays on for a grace, then a returner is reconciled (2026-11-10) ----
+GRACE_MS = int(tlmod.DROP_GRACE_S * 1000)
+
+
+def soft_dropped(pos=60, heard_at=None):
+    """Playing (61.0 s at T0 + 1250), and bob's socket 2 dies without a goodbye then."""
+    t = started(pos=pos)
+    rev = t.rev
+    assert not t.leave(T0 + 1250, BOB_GONE, 2, BOB, grace=True, heard_at=heard_at)
+    assert t.phase == "playing" and t.rev == rev and not t.waiters       # nothing anyone sees changes
+    return t
+
+
+def play(pos, at, playing=True, item=A):
+    return {"item": item, "pos": pos, "at": at, "playing": playing}
+
+
+def test_a_drop_with_no_goodbye_plays_on_and_says_who_it_is_for():
+    t = soft_dropped(heard_at=T0 + 1250 - 9000)                 # their link last answered 9 s before the close
+    assert t.in_grace("bob") and not t.in_grace("alice")
+    assert t.dropped_users() == ["bob"]
+    assert t.drops["bob"]["lo"] == 60.0                         # (9 s before: the start, 60 s, as `at` was later)
+    assert t.drops["bob"]["until"] == T0 + 1250 + GRACE_MS
+
+
+def test_back_inside_the_grace_on_the_rooms_clock_changes_nothing():
+    t = soft_dropped()
+    rev = t.rev
+    now = T0 + 9000                                             # the room is at 68.75 s
+    assert not t.back(now, {1, 3, 4}, "bob", play(68.5, now - 200))      # 68.7 projected: on the clock
+    assert t.phase == "playing" and t.rev == rev and not t.drops and t.note == "back in grace: kept"
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, {1, 3, 4}, "bob")      # its timer then finds nothing
+    assert t.phase == "playing" and t.rev == rev
+
+
+def test_back_inside_the_grace_behind_lines_everyone_up_where_they_are():
+    t = soft_dropped()
+    now = T0 + 9000
+    assert t.back(now, {1, 3, 4}, "bob", play(63.0, now, playing=False))   # their stream stalled at 63 s
+    assert (t.phase, t.why, t.by, t.by_nick, t.pos) == ("starting", "recon", "bob", "Bob", 63.0)
+    assert t.pos_rev == t.rev and not t.drops
+    for k in (1, 3):
+        assert not t.mark_ready(now + 100, {1, 3, 4}, k, t.rev)
+    assert t.phase == "starting"                                # the gate waits for bob too
+    assert t.mark_ready(now + 200, {1, 3, 4}, 4, t.rev) and t.phase == "playing"
+
+
+def test_a_returner_is_never_lined_up_before_where_their_link_last_answered():
+    t = soft_dropped(heard_at=T0 + 1250)                        # lo 61.0
+    now = T0 + 9000
+    assert t.back(now, {1, 3, 4}, "bob", play(20.0, now))
+    assert t.pos == 61.0
+
+
+def test_a_returner_a_little_behind_carries_on_and_one_ahead_too():
+    t = soft_dropped()
+    now = T0 + 9000                                             # room 68.75
+    assert not t.back(now, {1, 3, 4}, "bob", play(68.75 - tlmod.RECON_SLACK_S + 0.1, now))
+    t = soft_dropped()
+    assert not t.back(now, {1, 3, 4}, "bob", play(80.0, now))   # ahead (their clock): the drift loop's
+    assert t.phase == "playing"
+
+
+def test_a_stale_or_odd_play_projects_no_further():
+    t = soft_dropped()
+    now = T0 + 20000                                            # room 79.75
+    assert t.back(now, {1, 3, 4}, "bob", play(70.0, now - 60000))       # a minute old: not 130 s
+    assert t.pos == 70.0
+
+
+def test_back_inside_the_grace_with_no_word_from_the_player_carries_on():
+    # an old page, or no player yet: nothing says they're behind, and it would rewind everyone for nothing
+    t = soft_dropped()
+    assert not t.back(T0 + 9000, {1, 3, 4}, "bob")
+    assert t.phase == "playing" and t.note == "back in grace: kept (no play)"
+
+
+def test_back_inside_the_grace_after_the_room_moved_follows_the_room():
+    t = soft_dropped()
+    assert t.command(T0 + 3000, BOB_GONE, ALICE, "seek", pos=200, rev=t.rev)     # someone skipped the intro
+    t.mark_ready(T0 + 3000, BOB_GONE, 1, t.rev)
+    t.mark_ready(T0 + 3000, BOB_GONE, 3, t.rev)
+    assert t.phase == "playing"
+    rev = t.rev
+    assert not t.back(T0 + 9000, {1, 3, 4}, "bob", play(70.0, T0 + 9000, playing=False))
+    assert t.rev == rev
+    t = soft_dropped()
+    assert t.command(T0 + 3000, BOB_GONE, ALICE, "pause")
+    assert not t.back(T0 + 9000, {1, 3, 4}, "bob", play(70.0, T0 + 9000, playing=False))
+    assert t.phase == "paused"
+
+
+def test_the_grace_over_holds_the_room_where_it_has_reached():
+    t = soft_dropped()
+    end = T0 + 1250 + GRACE_MS
+    assert not t.grace_over(end - 1000, BOB_GONE, "bob")        # too early: a stale timer
+    assert t.grace_over(end, BOB_GONE, "bob")
+    assert (t.phase, t.why, t.by, t.by_nick, t.waiters) == ("waiting", "dropped", "bob", "Bob", {"drop:bob"})
+    assert t.pos == round(60 + (end - T0 - START_LEAD_MS) / 1000, 3)
+    assert not t.in_grace("bob") and t.dropped_users() == ["bob"]
+    assert not t.grace_over(end + 10, BOB_GONE, "bob")          # once
+
+
+def test_the_grace_over_in_a_room_that_stopped_holds_nothing():
+    t = soft_dropped()
+    t.command(T0 + 3000, BOB_GONE, ALICE, "pause")
+    rev = t.rev
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob")
+    assert t.phase == "paused" and t.rev == rev and not t.drops
+
+
+def test_back_after_the_grace_still_playing_resumes_where_it_held():
+    t = soft_dropped()
+    end = T0 + 1250 + GRACE_MS
+    t.grace_over(end, BOB_GONE, "bob")
+    held = t.pos
+    now = end + 10000
+    assert t.back(now, {1, 3, 4}, "bob", play(held + 10, now))  # their copy played on through the hold
+    assert (t.phase, t.why, t.pos) == ("starting", "resume", held)
+
+
+def test_back_after_the_grace_behind_lines_up_where_they_are():
+    t = soft_dropped()
+    end = T0 + 1250 + GRACE_MS
+    t.grace_over(end, BOB_GONE, "bob")
+    rev = t.rev
+    now = end + 10000
+    assert t.back(now, {1, 3, 4}, "bob", play(70.0, now, playing=False))
+    assert (t.phase, t.why, t.pos) == ("starting", "resume", 70.0)
+    assert t.pos_rev > rev                                       # a seek from before the move is stale
+
+
+def test_a_goodbye_or_a_drop_at_a_start_holds_at_once_grace_or_not():
+    t = started({1, 2}, pos=30)
+    assert t.leave(T0, {1}, 2, BOB, grace=True)                 # starting: it would open without him
+    assert (t.phase, t.why) == ("waiting", "dropped") and not t.in_grace("bob")
+    t = dropped()                                               # (grace False: a reload, a closed tab)
+    assert not t.in_grace("bob") and t.waiters == {"drop:bob"}
+
+
+def test_back_after_keep_watching_doesnt_rewind_anyone():
+    t = soft_dropped()
+    t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob")
+    assert t.command(T0 + 40000, BOB_GONE, ALICE, "play")
+    t.mark_ready(T0 + 40000, BOB_GONE, 1, t.rev)
+    t.mark_ready(T0 + 40000, BOB_GONE, 3, t.rev)
+    rev = t.rev
+    assert not t.back(T0 + 50000, {1, 3, 4}, "bob", play(40.0, T0 + 50000, playing=False))
+    assert t.phase == "playing" and t.rev == rev
+
+
+def test_dropping_again_inside_the_grace_starts_a_new_one_and_the_old_timer_is_stale():
+    t = soft_dropped()
+    assert not t.back(T0 + 5000, {1, 3, 4}, "bob", play(64.75, T0 + 5000))
+    assert not t.leave(T0 + 20000, BOB_GONE, 4, BOB, grace=True)
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob")      # the first drop's timer
+    assert t.phase == "playing" and t.in_grace("bob")
+    assert t.grace_over(T0 + 20000 + GRACE_MS, BOB_GONE, "bob") and t.phase == "waiting"
+
+
+def test_letting_a_drop_in_grace_go_forgets_it():
+    t = soft_dropped()                                          # (rooms.py: the setting went off)
+    assert not t.back(T0 + 3000, BOB_GONE, "bob")
+    assert not t.in_grace("bob") and t.dropped_users() == []
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob") and t.phase == "playing"
+
+
+def test_the_last_one_out_forgets_the_drops():
+    t = soft_dropped()
+    assert t.leave(T0 + 3000, set(), 1)
+    assert t.phase == "starting" and not t.drops

@@ -8,7 +8,7 @@
   var FLOAT_MARGIN = O.FLOAT_MARGIN, NO_DRAG = O.NO_DRAG, api = O.api,
     applyChatAlpha = O.applyChatAlpha, applyLayout = O.applyLayout, callButtonView = O.callButtonView,
     camPicks = O.camPicks, clearDivider = O.clearDivider, clearNewbar = O.clearNewbar, contain = O.contain,
-    currentLayout = O.currentLayout, dict = O.dict, dragBox = O.dragBox, floatPlace = O.floatPlace,
+    currentLayout = O.currentLayout, dict = O.dict, dragBox = O.dragBox, floatFrac = O.floatFrac, floatPlace = O.floatPlace,
     floatView = O.floatView, floatWidth = O.floatWidth, gridLayout = O.gridLayout, layoutPrefs = O.layoutPrefs,
     moviePlaying = O.moviePlaying, movieVideo = O.movieVideo, notice = O.notice, own = O.own, photoFileName = O.photoFileName,
     placeDock = O.placeDock, placeSettings = O.placeSettings, prefGet = O.prefGet, prefSet = O.prefSet,
@@ -91,11 +91,26 @@
     if (s.parentNode !== slot) slot.appendChild(s);
     return s;
   }
-  // A tile leaving the stage drops the geometry the stage gave it.
+  // A tile leaving the stage drops the geometry the stage gave it (and a spot dragged in the video tab).
   function unstage(t) {
-    if (!t.el.classList.contains('wp-tile--staged')) return;
-    t.el.classList.remove('wp-tile--staged');
-    t.el.style.left = t.el.style.top = t.el.style.width = t.el.style.height = '';
+    var c = t.el.classList, s = t.el.style;
+    if (!c.contains('wp-tile--staged') && !c.contains('wp-tile--moved')) return;
+    c.remove('wp-tile--staged'); c.remove('wp-tile--moved');
+    s.left = s.top = s.width = s.height = s.right = s.zIndex = '';
+  }
+  // A tile on a stage: in the video tab, the spot the viewer dragged it to when there is one
+  // (popSpot), else the stage's rect rc (none for you: the CSS corner inset).
+  function stagePlace(t, rc, popW) {
+    var s = t.el.style, sp = popW ? popSpot(t) : null;
+    if (t.el.classList.contains('wp-box--drag')) return !!sp;    // being dragged: the pointer has it
+    t.el.classList.toggle('wp-tile--moved', !!sp);
+    s.zIndex = sp && t.popZ ? String(t.popZ) : '';
+    if (sp) {
+      var v = popView(popW), w = popWidth(sp.fw * v.w, v.w), at = floatPlace(sp.fx, sp.fy, w, w * 9 / 16, v.w, v.h, 0);
+      s.left = at.left + 'px'; s.top = at.top + 'px'; s.width = w + 'px'; s.height = ''; s.right = 'auto';
+    } else if (t.key === SELF) s.left = s.top = s.width = s.height = s.right = '';
+    else if (rc) { s.left = rc.left + 'px'; s.top = rc.top + 'px'; s.width = rc.width + 'px'; s.height = rc.height + 'px'; s.right = ''; }
+    return !!sp;
   }
   // Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
   // stage: the main screen's (state.call.stage) or the video tab's (popOut).
@@ -132,8 +147,13 @@
   function popWin() {
     var w = state.call.pop, ok = false;
     try { ok = !!w && !w.closed && !!w.document.querySelector('[data-wp="popstage"]'); } catch (e) {}   // navigated away
-    if (w && !ok) { state.call.pop = state.call.popStage = null; w = null; }
+    if (w && !ok) { state.call.pop = state.call.popStage = null; w = null; popGone(); }
     return w;
+  }
+  // The video tab went: the boosted voices get a fresh sound path (call.js soundAgain, 2026-11-10).
+  function popGone() {
+    var c = window.__wpCall;
+    if (c && c.soundAgain) setTimeout(function () { try { c.soundAgain(); } catch (e) {} }, 0);
   }
   function popOut() {
     if (popWin()) { closePop(); relayout(); return; }
@@ -151,13 +171,16 @@
     d.documentElement.className = 'wp-pop';
     d.body.innerHTML = '<div class="wp-stage wp-popstage" data-wp="popstage">' +
       '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
-      '<div class="wp-stage-note" data-wp="popnote">Double-click for full screen · close this tab to bring the video back</div></div>';
+      '<button type="button" class="wp-pop-arrange" data-wp="poparrange" title="Put every picture back in the automatic layout" hidden>Arrange</button>' +
+      '<div class="wp-stage-note" data-wp="popnote">Drag a picture to move it, its corner to resize · double-click for full screen · close this tab to bring the video back</div></div>';
     var stg = d.body.firstChild;
     stg.addEventListener('dblclick', function (e) {
       if (e.target.closest && e.target.closest('button')) return;
       if (d.fullscreenElement) d.exitFullscreen().then(null, function () {});
       else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().then(null, function () {});
     });
+    stg.addEventListener('pointerdown', function (e) { popDrag(e, w); });
+    stg.querySelector('[data-wp="poparrange"]').addEventListener('click', popArrange);
     setTimeout(function () { var n = stg.querySelector('[data-wp="popnote"]'); if (n) n.hidden = true; }, 8000);
     w.addEventListener('resize', function () { relayout(); });
     // a hidden tab (another tab of its window in front) asks for the smallest picture
@@ -170,10 +193,57 @@
     state.call.pop = w; state.call.popStage = stg;
     relayout();
   }
+  // Pictures in the video tab move and resize like the Floating windows (dragBox): the spot is
+  // kept per person (self / peer:<user>, as fractions of that window, the width as a share of
+  // it), so a resized tab keeps the arrangement. Anyone never moved stays in the auto layout.
+  function popView(w) { return { x0: 0, w: w.innerWidth, h: w.innerHeight }; }
+  function popWidth(w, vw) {
+    var max = Math.max(160, Math.round(vw - 2 * FLOAT_MARGIN));
+    return Math.min(max, Math.max(160, Math.round(+w || 320)));
+  }
+  function popKey(t) { return 'wp_pop_' + (t.key === SELF ? 'self' : 'peer:' + (t.user || t.key)); }
+  function popSpot(t) {
+    var a = String(prefGet(popKey(t), '')).split(',');
+    if (a.length !== 3 || a[0] === '') return null;
+    var sp = { fx: +a[0], fy: +a[1], fw: +a[2] };
+    return isFinite(sp.fx) && isFinite(sp.fy) && sp.fw > 0 ? sp : null;
+  }
+  function popDrag(e, w) {
+    var el = e.target.closest && e.target.closest('.wp-tile'), t = null, k;
+    if (!el || e.button !== 0 || state.call.pop !== w) return;
+    for (k in state.call.callTiles) if (own(state.call.callTiles, k) && state.call.callTiles[k].el === el) t = state.call.callTiles[k];
+    if (!t || t.pip) return;
+    var resize = e.target.classList.contains('wp-tile-size');
+    if (!resize && e.target.closest(NO_DRAG)) return;
+    // on top of the others, and held by left/top/width (16:9) from here on, not the stage's rect
+    var r = el.getBoundingClientRect(), s = el.style;
+    t.popZ = state.call.popZ = Math.max(state.call.popZ || 0, 3) + 1;
+    s.zIndex = String(t.popZ);
+    s.left = r.left + 'px'; s.top = r.top + 'px'; s.width = r.width + 'px'; s.height = ''; s.right = 'auto';
+    el.classList.add('wp-tile--moved');
+    dragBox(e, el, { resize: resize, view: function () { return popView(w); }, width: popWidth }, function (q) {
+      var v = popView(w), fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, 0);
+      prefSet(popKey(t), fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4) + ',' + (q.width / v.w).toFixed(4));
+      relayout();                              // a bigger picture may want a sharper stream
+    });
+  }
+  // "Arrange": every picture back in the auto layout.
+  function popArrange() {
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('wp_pop_') === 0) localStorage.removeItem(k);
+      }
+    } catch (e) {}
+    state.call.popZ = 0;
+    for (var tk in state.call.callTiles) if (own(state.call.callTiles, tk)) state.call.callTiles[tk].popZ = 0;
+    relayout();
+  }
   function closePop() {
     var w = state.call.pop;
     state.call.pop = state.call.popStage = null;
     try { if (w && !w.closed) w.close(); } catch (e) {}
+    if (w) popGone();
   }
   // only the browser's own pagehide (jellyfin-web fires a bubbling one at every in-app navigation)
   window.addEventListener('pagehide', function (e) {
@@ -275,7 +345,9 @@
     if (self) v.setAttribute('data-wp', 'callself');
     var label = d.createElement('span'); label.className = 'wp-tile-name';
     var note = d.createElement('span'); note.className = 'wp-tile-note';
-    el.appendChild(v); el.appendChild(label); el.appendChild(note);
+    // the resize corner: shown only in the video tab, where the pictures are dragged (popDrag)
+    var grip = d.createElement('span'); grip.className = 'wp-tile-size'; grip.title = 'Drag to resize';
+    el.appendChild(v); el.appendChild(label); el.appendChild(note); el.appendChild(grip);
     var t = { key: key, el: el, video: v, label: label, note: note, pip: false, user: null, shownAt: 0,
               frames: null, rvfc: 0 };
     armFrames(t);
@@ -688,6 +760,16 @@
     notice(rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
                                      : '📺 ' + rp.by + ' ended pure call');
   }
+  // A boosted voice the boost check gave back to its element (call.js boostCheck): say so once.
+  function noteSoundFallback(snap) {
+    var names = [];
+    for (var id in (snap && snap.peers) || {}) if (own(snap.peers, id) && snap.peers[id].soundFallback) names.push(snap.peers[id].name || snap.peers[id].user || '?');
+    var key = names.sort().join(',');
+    if (key === (state.call.soundFallback || '')) return;
+    var fresh = key && names.some(function (n) { return (',' + (state.call.soundFallback || '') + ',').indexOf(',' + n + ',') < 0; });
+    state.call.soundFallback = key;
+    if (fresh) notice('🔊 ' + names.join(', ') + ' stopped playing above 100%, so they play at 100% for now. Click anywhere to try the boost again.');
+  }
   function noteMicGone(snap) {
     var gone = !!(snap && snap.local && snap.local.micGone);
     if (gone === !!state.call.micGone) return;
@@ -886,7 +968,7 @@
         if (!row) {
           row = document.createElement('div'); row.className = 'wp-person'; row.setAttribute('data-user', user);
           var nm = document.createElement('span'); nm.className = 'wp-person-name';
-          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '200'; sl.step = '5';
+          var sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '200'; sl.step = '1';
           sl.setAttribute('aria-label', 'Volume');
           var pc = document.createElement('span'); pc.className = 'wp-person-pct';
           var mb = document.createElement('button'); mb.type = 'button'; mb.className = 'wp-cb wp-person-mute';
@@ -1100,6 +1182,7 @@
     state.callSnap = snap;
     notePureSwitch(snap);
     noteMicGone(snap);
+    noteSoundFallback(snap);
     maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;
@@ -1192,13 +1275,21 @@
       }
       var rects = stageRects(vis.length, popW ? popW.innerWidth : stg.clientWidth, popW ? popW.innerHeight : stg.clientHeight,
                              speaker && vis.length > 1);
+      var moved = false;
       for (i = 0; i < vis.length; i++) {
-        var vt = state.call.callTiles[vis[i]], rc = rects[i];
+        var vt = state.call.callTiles[vis[i]];
         homeTile(vt, stg);                    // positioned absolutely: DOM order doesn't matter
         vt.el.classList.add('wp-tile--staged');
-        if (rc) { vt.el.style.left = rc.left + 'px'; vt.el.style.top = rc.top + 'px'; vt.el.style.width = rc.width + 'px'; vt.el.style.height = rc.height + 'px'; }
+        if (stagePlace(vt, rects[i], popW)) moved = true;
       }
-      if (state.call.callTiles[SELF]) { homeTile(state.call.callTiles[SELF], stg); unstage(state.call.callTiles[SELF]); }
+      var selfT = state.call.callTiles[SELF];
+      if (selfT) {
+        homeTile(selfT, stg);
+        if (!popW) unstage(selfT);
+        else if (stagePlace(selfT, null, popW)) moved = true;
+      }
+      var arr = popW && stg.querySelector('[data-wp="poparrange"]');
+      if (arr) arr.hidden = !moved;
       renderStagePeople(stg, snap, cams.length === 0);
       if (!popW) renderStageNote();
       spk = false;
