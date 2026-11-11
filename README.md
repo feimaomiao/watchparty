@@ -326,6 +326,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   room's offset; a subtitle that drifts (a different frame rate) is played for everyone from a synced
   copy of it. ffsubsync's answers aren't always right (the library sweep confirmed ~40 % of its shifts),
   and an answer at its ±60 s limit is refused.
+- **ASS subtitles load once, compressed:** the room fetches an ASS track from `/subs/…` (Jellyfin's
+  own, through the server with the viewer's token, gzipped: a fansub's 17 MB of karaoke comes down as
+  ~2 MB) and keeps the last few in the page, so a reload or track change doesn't fetch it again.
 - An empty room keeps its place, chat and shows for **Party room kept after everyone leaves** (`/admin`,
   default 240 minutes); a deploy mid-party keeps it too. Playback is reported to Jellyfin, so
   Continue Watching and Played stay right.

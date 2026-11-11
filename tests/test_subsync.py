@@ -240,3 +240,57 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
             assert (await _recv_type(e, "clock"))["type"] == "clock"        # (the subfile frame went nowhere)
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_karaoke_frames_are_trimmed_from_the_srt_ffsubsync_reads():
+    srt = (b"1\n00:00:12,380 --> 00:00:16,420\nI'm gonna go back\n\n"
+           b"2\n00:01:30,000 --> 00:01:30,042\nk\n\n"            # one frame of OP karaoke
+           b"3\n00:01:30,042 --> 00:01:30,083\nka\n\n"
+           b"4\n00:00:17,590 --> 00:00:20,000\nThat's the only thing\n")
+    out = subsync.trim_srt(srt).decode()
+    assert "I'm gonna go back" in out and "That's the only thing" in out and "\nk\n" not in out and "ka" not in out
+    assert subsync.trim_srt(SRT) == SRT                                       # nothing to trim: as it came
+    assert subsync.trim_srt(b"\xff\xfe junk") == b"\xff\xfe junk"
+    assert subsync.trim_srt(b"1\n00:00:01,000 --> 00:00:01,010\nx\n") == b"1\n00:00:01,000 --> 00:00:01,010\nx\n"   # not all of it
+
+
+def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(monkeypatch):
+    import gzip
+    from aiohttp import web
+    ASS = b"[Script Info]\n" + b"Dialogue: 0,0:01:30.00,0:01:30.04,OP-E,,0,0,0,,{\\clip(1,2,3,4)}k\n" * 5000
+    seen = []
+
+    async def stream(request):
+        seen.append((request.match_info["sub"], request.headers.get("X-Emby-Token")))
+        if request.headers.get("X-Emby-Token") != "tokenAlice-1234":
+            return web.Response(status=401)
+        if request.match_info["sub"] == "9":
+            return web.Response(status=404)
+        return web.Response(body=ASS, content_type="text/x-ssa")
+
+    async def scenario():
+        jf = web.Application()
+        jf.router.add_get("/Videos/{item}/{msid}/Subtitles/{sub}/0/Stream.ass", stream)
+        jf_runner, jf_base = await serve(jf)
+        monkeypatch.setattr(identity, "JELLYFIN_URL", jf_base)
+        runner, base = await serve(_app(FakeRun()))
+        url = base + "/subs/%s/%s/4.ass" % (ITEM, MS)
+        async with aiohttp.ClientSession(auto_decompress=False) as s:
+            r = await s.get(url, headers={"X-WP-Token": "tokenAlice-1234", "Accept-Encoding": "gzip"})
+            raw = await r.read()
+            assert r.status == 200 and r.headers["Content-Encoding"] == "gzip" and gzip.decompress(raw) == ASS
+            assert len(raw) < len(ASS) / 20 and "max-age" in r.headers["Cache-Control"]
+            etag = r.headers["ETag"]
+            r = await s.get(url, headers={"X-WP-Token": "tokenAlice-1234", "If-None-Match": etag})
+            assert r.status == 304
+            r = await s.get(url, headers={"X-WP-Token": "tokenAlice-1234", "Accept-Encoding": "identity"})   # no gzip: plain
+            assert r.status == 200 and "Content-Encoding" not in r.headers and await r.read() == ASS
+            # Jellyfin decides who may read it; its answers come back as they are
+            assert (await s.get(url, headers={"X-WP-Token": "tokenBob-12345"})).status == 401
+            assert (await s.get(url.replace("/4.ass", "/9.ass"), headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
+            assert (await s.get(url)).status == 401                                    # no token: not asked
+            assert (await s.get(url.replace(".ass", ".srt"), headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
+            assert (await s.get(base + "/subs/notanid/%s/4.ass" % MS, headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
+        assert seen[0] == ("4", "tokenAlice-1234") and len(seen) == 5
+        await runner.cleanup(); await jf_runner.cleanup()
+    asyncio.run(scenario())

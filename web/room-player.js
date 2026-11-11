@@ -405,6 +405,24 @@
     p.cues = null;
     $('wp-textsubs').textContent = '';
   }
+  // An ASS subtitle's text, from our server (subsync.py /subs: Jellyfin's, gzipped; or a synced
+  // copy), kept for the last few tracks: Jellyfin sends Stream.ass whole, uncompressed and uncached,
+  // and Show A S2's are 17 MB (2026-11-10: they showed up late, refetched on every load). null when
+  // it can't be had: the caller falls back to Jellyfin's URL.
+  var ASS_KEEP = 3, assKept = [];
+  function assText(u) {
+    for (var i = 0; i < assKept.length; i++) if (assKept[i].u === u) return assKept[i].p;
+    var pr = fetch(u, { headers: { 'X-WP-Token': R.A.token } }).then(function (r) {
+      if (!r.ok) throw new Error('subs ' + r.status);
+      return r.text();
+    }).then(null, function () {
+      assKept = assKept.filter(function (k) { return k.u !== u; });     // (not kept: asked again next time)
+      return null;
+    });
+    assKept.unshift({ u: u, p: pr });
+    if (assKept.length > ASS_KEEP) assKept.length = ASS_KEEP;
+    return pr;
+  }
   function subOffset() { return R.P && R.suboffsets[R.P.item] ? R.suboffsets[R.P.item] : 0; }
   function setSub(index) {
     if (!R.P || !R.P.ms) return;
@@ -430,14 +448,16 @@
     if (kind === 'text') {
       fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) p.cues = parseVtt(t); });
     } else if (kind === 'ass') {
-      loadScriptOnce('subtitles-octopus.js').then(function () {
+      var assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
+      Promise.all([loadScriptOnce('subtitles-octopus.js'), assText(assUrl)]).then(function (got) {
         if (R.P !== p || p.subNow !== index) return;
         var fonts = (p.ms.MediaAttachments || []).filter(function (a) { return /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')); })
           .map(function (a) { return withKey(a.DeliveryUrl); });
-        var here = location.origin + BASE;
-        p.octo = new window.SubtitlesOctopus({ video: p.v, subUrl: url, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
+        var here = location.origin + BASE, o = { video: p.v, fonts: fonts, fallbackFont: here + '/libass-default.woff2',
           workerUrl: here + '/subtitles-octopus-worker.js', legacyWorkerUrl: here + '/subtitles-octopus-worker.js', timeOffset: off,
-          onError: function () { msg('These subtitles failed to load.'); } });
+          onError: function () { msg('These subtitles failed to load.'); } };
+        if (got[1] != null) o.subContent = got[1]; else o.subUrl = url;       // (ours failed: Jellyfin's, whole)
+        p.octo = new window.SubtitlesOctopus(o);
       });
     } else if (kind === 'pgs') {
       import(location.origin + BASE + '/libpgs.js').then(function (m) {
