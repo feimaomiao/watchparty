@@ -540,6 +540,36 @@ fallback, retry), how long it took to the first `canplay` (`durationMs`) and how
 ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
 (`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
 
+A party copy posts one `copy` row per download run: how it ended (`action`, `reason`, `detail`), the
+MB it started from and reached, its rate, which page ran it (`page`: room or jellyfin), whether it
+was held to a pace (`paced`), and how often it was cut and resumed (`retries`, with the time spent
+waiting in between as `waitMs`). `cuts` says what ended each attempt, the first 30 of them, as
+`t+ran:kind:MB:flags;…`:
+
+- `t` and `ran`: seconds into the run, and seconds the attempt lasted.
+- `kind`: `connect` (no answer), `body` (the answer broke off), `write` (saving a chunk failed: the
+  disk, not the network), `stall` (the page's own check: no bytes for 45 s) or `http503`, with the
+  error's name after a `/` when it has one of its own.
+- `MB`: what the attempt saved.
+- flags: `h` the tab was hidden, `o` the browser said it was offline, `e` an online/offline event in
+  the 10 s before, then how this server's own connection was when asked right after the cut: `n` a
+  new one had to be opened (the browser had dropped that one too, as Chrome does to every HTTP/2
+  connection when the OS reports a network change), `r` the old one was reused (only the download's
+  connection went), `x` no answer in 5 s (the link was down).
+
+The same check rides the 20 s probe: a `sample` row's `probeConn` is `n` or `r`, so a viewer whose
+browser keeps dropping its connections shows as a run of `n` where others show `r`. (`/healthz`
+sends `Timing-Allow-Origin`, so the Jellyfin page can read it too.)
+
+Both ends say how a room socket went, in the server's log. The `leave` line has the close code as
+the server saw it (1000 or 1001: the page said goodbye; 1006: the connection ended with no
+goodbye), how long the socket was open, and when the page last answered a ping. A room page that
+comes back says in its hello how it lost the last one, and the `join` line carries it: `back=` how
+long it was without a socket, `how=` close (the browser reported it), dead (the page gave a quiet
+socket up itself) or connect (it never opened), how long the lost socket had been open and quiet,
+the browser's close code, and `offline` or `hidden` if the page was. A socket this server closes
+for silence logs its age, pings, last pong, queue and write buffer first.
+
 On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
 `dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
 buffered-ahead, ingest rate (× realtime and Mbps), wire throughput from server to viewer,

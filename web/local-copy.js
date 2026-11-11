@@ -703,7 +703,41 @@
   // whole movie at the default budget and would starve them. wanted(ep): autoFetch would fetch it.
   function roomOrder(eps, movies, wanted) { return eps.some(wanted) ? 'eps' : movies.length ? 'movies' : ''; }
 
+  // -- why a download was cut (the copy row's `cuts`; 2026-11-10: 37 retries in one download and no
+  // word on what ended each) --
+  // What ended one attempt: 'stall' (ours: no bytes for STALL_MS), 'http503', or where the attempt was
+  // when the browser's error came -- 'connect' (no answer yet), 'body' (the answer broke off), 'write'
+  // (saving a chunk: the disk, not the network) -- with the error's name when it says more than the
+  // plain network TypeError.
+  function cutKind(e, phase) {
+    var code = e && typeof e.code === 'string' ? e.code : '';
+    if (code === 'stall' || /^http\d/.test(code)) return code;
+    var name = e && e.name && e.name !== 'TypeError' && e.name !== 'Error' ? '/' + String(e.name).replace(/[^A-Za-z]/g, '').slice(0, 20) : '';
+    return (phase || 'connect') + name;
+  }
+  // How this server's own connection was when asked right after a cut, from the request's Resource
+  // Timing entry: 'n' a new one had to be opened (the browser had dropped that one too: Chrome closes
+  // every HTTP/2 connection when the OS reports a network change), 'r' the old one was reused (only
+  // the download's went), '' the entry doesn't say (no timing across origins, an old browser).
+  // (stall-telemetry.js has a copy for its probe: keep them the same.)
+  function connKind(entry) {
+    if (!entry || !(entry.connectEnd > 0)) return '';
+    return entry.connectEnd > entry.connectStart ? 'n' : 'r';
+  }
+  // The cuts of one download run, "t+ran:kind:MB:flags;…": seconds into the run, seconds the attempt
+  // lasted, cutKind, MB it saved, and flags -- h the tab was hidden, o the browser said offline, e an
+  // online/offline event in the seconds before, then connKind's letter or x (this server didn't
+  // answer either: the link was down). The first CUTS_MAX only; `retries` counts them all.
+  var CUTS_MAX = 30;
+  function cutsNote(cuts) {
+    return (cuts || []).map(function (c) {
+      return Math.round(c.t / 1000) + '+' + Math.round(c.ran / 1000) + ':' + c.kind + ':' + Math.round(c.got / 1e5) / 10 + ':' +
+        (c.hidden ? 'h' : '') + (c.offline ? 'o' : '') + (c.net ? 'e' : '') + (c.conn || '');
+    }).join(';');
+  }
+
   var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
+                  cutKind: cutKind, connKind: connKind, cutsNote: cutsNote, CUTS_MAX: CUTS_MAX,
                   downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
                   liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, cacheVouches: cacheVouches, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
@@ -1409,6 +1443,7 @@
     if (!p || p.rate !== lim) {                        // (a new limit: the budget starts over)
       if (!job.callToast && job.auto && callOn()) { job.callToast = true; toast('Downloading ahead more slowly while you\'re in the call.'); }
       p = job.pace = { at: now, bytes: 0, rate: lim };
+      job.paced = true;                                // (the copy row: its rate was held down on purpose)
     }
     p.bytes += n;
     return paceWait(job);
@@ -1428,8 +1463,9 @@
     return reader.read().then(function (r) {
       job.reading = false;
       if (r.done) return null;
-      var n = r.value.length;
-      return sink.push(r.value).then(function () { tickSpeed(job); return pace(job, n); }).then(function () { return pump(reader, sink, job); });
+      var n = r.value.length, att = job.att;
+      if (att) att.phase = 'write';
+      return sink.push(r.value).then(function () { if (att) att.phase = 'body'; tickSpeed(job); return pace(job, n); }).then(function () { return pump(reader, sink, job); });
     });
   }
   function tickSpeed(job) {
@@ -1459,6 +1495,7 @@
     // that can resume: a conversion straight from Jellyfin would start over, and Jellyfin can be
     // quiet a while before a re-encode's first byte -- that one waits, as it always did.
     var tc = new AbortController(), outer = job.ctrl.signal, stalled = false, watched = canResume(rec);
+    var att = job.att = { at: Date.now(), bytes0: rec.bytes, phase: 'connect' };       // (noteCut)
     function onStop() { tc.abort(); }
     outer.addEventListener('abort', onStop);
     job.reading = true; job.lastByteAt = Date.now();
@@ -1471,8 +1508,9 @@
       if (ranged && res.status !== 206) throw err('norange');
       if (!res.ok) throw err('http' + res.status);
       if (!res.body) throw err('nostream');
+      att.phase = 'body';
       var sink = job.sink = new PartSink(job.dir, rec, function () { return saveIndex(); }, partSize());
-      return pump(res.body.getReader(), sink, job).then(function () { return sink.end(); })
+      return pump(res.body.getReader(), sink, job).then(function () { att.phase = 'write'; return sink.end(); })
         .catch(function (e) { return (canResume(rec) && !outer.aborted ? sink.keep() : sink.abort()).then(function () { throw e; }); });
     }).then(function (v) { over(); return v; }, function (e) {
       over();
@@ -1527,6 +1565,49 @@
         askServer();
       });
     });
+  }
+
+  // One cut of a download that resumes (cutsNote has the row's format). The check of this server's
+  // own connection goes out at once: a moment later any request would have reopened it.
+  var netEventAt = 0, NET_EVENT_NEAR_MS = 10000;
+  function netEvent() { netEventAt = Date.now(); }
+  try { window.addEventListener('online', netEvent); window.addEventListener('offline', netEvent); } catch (e) {}
+  function noteCut(job, e) {
+    var now = Date.now(), att = job.att || { at: now, bytes0: job.rec.bytes, phase: 'connect' };
+    var cut = { t: now - job.t0, ran: now - att.at, got: Math.max(0, job.rec.bytes - att.bytes0), kind: cutKind(e, att.phase),
+                hidden: !!document.hidden, offline: navigator.onLine === false, net: !!netEventAt && now - netEventAt < NET_EVENT_NEAR_MS, conn: '' };
+    job.cuts = job.cuts || [];
+    if (job.cuts.length >= CUTS_MAX) return;
+    job.cuts.push(cut);
+    connCheck(function (c, proto) { cut.conn = c; if (proto) job.proto = proto; });
+  }
+  // cb(connKind's letter | 'x' no answer in CONN_CHECK_MS, the protocol the request went over)
+  var CONN_CHECK_MS = 5000;
+  function connCheck(cb) {
+    var url = BASE + '/healthz?c=' + Date.now() + Math.random().toString(36).slice(2, 8), abs = url;
+    var done = false, po = null, entry = null, answered = false, t = null, ctrl = null;
+    try { abs = new URL(url, location.href).href; } catch (e) {}
+    function finish(v) {
+      if (done) return;
+      done = true; clearTimeout(t);
+      try { if (po) po.disconnect(); } catch (e) {}
+      cb(v, entry && entry.nextHopProtocol ? String(entry.nextHopProtocol) : '');
+    }
+    try {
+      po = new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (en) { if (en.name === abs) entry = en; });
+        if (answered && entry) finish(connKind(entry));
+      });
+      po.observe({ type: 'resource' });
+    } catch (e) { po = null; }
+    try { ctrl = new AbortController(); } catch (e) {}
+    t = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(answered ? connKind(entry) : 'x'); }, CONN_CHECK_MS);
+    try {
+      fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctrl ? ctrl.signal : undefined }).then(function () {
+        answered = true;
+        if (entry || !po) finish(connKind(entry));        // (else the entry follows the answer by a moment: the observer, or the timer)
+      }, function () { finish('x'); });
+    } catch (e) { finish(''); }
   }
 
   // ms, then (the browser says it's offline) until it's back, OFFLINE_MAX_MS at most; a Stop ends it
@@ -1626,11 +1707,13 @@
           if (e && e.code === 'norange') return freshDir(job).then(saveIndex).then(go);   // server ignored Range: from the top
           if (!canResume(job.rec) || !netFailure(e)) throw e;
           job.drops = (job.drops || 0) + 1;
+          noteCut(job, e);
           if (job.rec.bytes > lastBytes) { tries = 0; lastBytes = job.rec.bytes; }    // it got somewhere: count again
           var wait = retryWait(++tries);
           if (wait < 0) throw e;
           job.state = 'retrying'; emit();                                     // resumes after what's kept
-          return netWait(wait, job.ctrl.signal).then(function () { job.state = 'downloading'; emit(); return go(); });
+          var waitAt = Date.now();
+          return netWait(wait, job.ctrl.signal).then(function () { job.waitMs = (job.waitMs || 0) + Date.now() - waitAt; job.state = 'downloading'; emit(); return go(); });
         });
       };
       return go();
@@ -1926,7 +2009,9 @@
                              reason: e ? String(e.code || e.name || 'error') : null, detail: e ? explain(e) : null,
                              mb: rec ? mb(rec.bytes) : null, fromMb: mb(job.from), expectMb: mb(rec && (rec.expected || rec.estimate)),
                              durationMs: Math.round(secs * 1000), rateKbps: got > 0 && secs > 1 ? Math.round(got * 8 / secs / 1000) : null,
-                             retries: job.drops || 0, stalls: job.stalls || 0, auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0, serverCheck: !!job.serverCheck }, 'copy');
+                             retries: job.drops || 0, stalls: job.stalls || 0, cuts: job.cuts && job.cuts.length ? cutsNote(job.cuts) : null, proto: job.proto || null,
+                             waitMs: job.waitMs || null, paced: !!job.paced, page: inRoom() ? 'room' : 'jellyfin',
+                             auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0, serverCheck: !!job.serverCheck }, 'copy');
     } catch (x) {}
   }
   function spellNote() {                               // a share job seen starting, or gone

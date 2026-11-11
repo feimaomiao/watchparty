@@ -80,7 +80,9 @@ async def emotes_json(request):
 
 
 async def healthz(request):
-    return web.Response(text="ok")
+    # Timing-Allow-Origin: the pages time this request and read which connection it went on (the
+    # latency probe, and the check after a download is cut); the Jellyfin page is another origin.
+    return web.Response(text="ok", headers={"Timing-Allow-Origin": "*"})
 
 
 class AccessLog(AccessLogger):

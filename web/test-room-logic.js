@@ -27,6 +27,23 @@ eq('clock: empty', r.clockOffset([]), null);
   eq('live: later than the server\'s own 9 s for a silent player', r.LIVE_MISSES * 4 >= 12, true);
 }
 
+// ---- how the page lost its socket, for the server's join line (2026-11-10) ----
+{
+  const open = { openAt: 1000, heardAt: 61000 };
+  eq('lost: the browser reported the close',
+     r.lostNote(open, { code: 1006, wasClean: false }, false, 63000, true, false),
+     { at: 63000, how: 'close', code: 1006, clean: false, openMs: 62000, quietMs: 2000, online: true, hidden: false, tries: 0 });
+  eq('lost: a quiet socket the page gave up itself', r.lostNote(open, null, true, 75000, false, true),
+     { at: 75000, how: 'dead', code: null, clean: false, openMs: 74000, quietMs: 14000, online: false, hidden: true, tries: 0 });
+  eq('lost: one that never opened, given up or closed', [r.lostNote({ openAt: 0, heardAt: 0 }, null, true, 5000, true, false).how,
+     r.lostNote({ openAt: 0, heardAt: 0 }, { code: 1006 }, false, 5000, true, false).how], ['connect', 'connect']);
+  const lost = r.lostNote(open, { code: 1001, wasClean: true }, false, 63000, undefined, false);
+  lost.tries = 3;
+  eq('back: what the next hello carries', r.backNote(lost, 65600),
+     { how: 'close', code: 1001, clean: true, awayMs: 2600, openMs: 62000, quietMs: 2000, tries: 3, online: true, hidden: false });
+  eq('back: a clock that went backwards', r.backNote(lost, 100).awayMs, 0);
+}
+
 // ---- where the room is ----
 const playing = { phase: 'playing', pos: 100, at: 50000 };
 eq('target: before the start instant', r.targetPos(playing, 49000), 100);

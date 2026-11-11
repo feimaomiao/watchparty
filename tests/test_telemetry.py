@@ -597,6 +597,48 @@ def test_a_copy_row_is_kept_and_logged_with_why(caplog):
     assert "retries=9 stalls=2 auto hidden why='no data for 45 s" in line
 
 
+def test_a_copy_row_says_what_ended_each_attempt(caplog):
+    # 2026-11-10: 14 and 37 retries, and nothing on why any of them happened
+    cut = dict(COPY, action="done", reason=None, detail=None, retries=3, stalls=0, waitMs=9400, paced=True, page="room",
+               proto="h2", cuts="23+19:body:11.3:hn;50+2:connect:0:oex;61+20:body:9.9:r")
+    rec, err = sanitize_telemetry(dict(cut))
+    assert err is None
+    assert (rec["cuts"], rec["proto"], rec["waitMs"], rec["paced"], rec["page"]) == (cut["cuts"], "h2", 9400, True, "room")
+    assert len(sanitize_telemetry(dict(cut, cuts="1+1:body:0:;" * 400))[0]["cuts"]) == 1500
+    assert "cuts" not in sanitize_telemetry(dict(COPY))[0] and "paced" not in sanitize_telemetry(dict(COPY))[0]
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            runner, base = await serve(app)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    assert (await s.post(base + "/telemetry", data=json.dumps(cut))).status == 204
+                    assert (await s.post(base + "/telemetry", data=json.dumps(COPY))).status == 204
+            await runner.cleanup()
+    asyncio.run(scenario())
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")]
+    assert lines[0].endswith("retries=3 stalls=0 auto hidden page=room waited=9s paced cuts=" + cut["cuts"])
+    assert "cuts=" not in lines[1] and "paced" not in lines[1] and "waited=" not in lines[1]
+
+
+def test_a_sample_says_which_connection_its_probe_rode():
+    assert sanitize_telemetry(dict(SAMPLE, probeConn="n"))[0]["probeConn"] == "n"
+    assert sanitize_telemetry(dict(SAMPLE, probeConn="new one"))[0]["probeConn"] == "ne"
+    assert "probeConn" not in sanitize_telemetry(dict(SAMPLE))[0]
+
+
+def test_the_health_check_may_be_timed_from_another_origin():
+    # (the Jellyfin page reads the request's Resource Timing: which connection it went on)
+    async def scenario():
+        runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(base + "/healthz?c=1")
+            assert r.status == 200 and await r.text() == "ok" and r.headers["Timing-Allow-Origin"] == "*"
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_a_copy_saved_on_the_servers_word_says_so(caplog):
     # 2026-11-09: a hidden tab saves a copy read from the cache without waiting to be looked at
     done = dict(COPY, action="done", reason=None, detail=None, how="convert", source="cache", serverCheck=True)

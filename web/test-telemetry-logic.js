@@ -134,5 +134,11 @@ eq('shape: nothing at the playhead', JSON.stringify(t.bufferShape(tr([[50, 60]])
 eq('shape: empty', JSON.stringify(t.bufferShape(tr([]), 0)), '{"ranges":0,"gapAhead":null}');
 eq('shape: agrees with bufferAhead on the gap case', t.bufferAhead(tr([[0, 11.8], [12, 40]]), 11.8) > 2, true);
 
+// connKind: which connection the probe rode
+eq('conn: a new connection', t.connKind({ connectStart: 3, connectEnd: 44 }), 'n');
+eq('conn: reused', t.connKind({ connectStart: 3, connectEnd: 3 }), 'r');
+eq('conn: no timing (another origin without Timing-Allow-Origin)', t.connKind({ connectStart: 0, connectEnd: 0 }), '');
+eq('conn: no entry', t.connKind(undefined), '');
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all telemetry logic tests passed');

@@ -197,7 +197,17 @@
     return out;
   }
 
-  var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate,
+  // The connection a request to this server went on, from its Resource Timing entry: 'n' a new one
+  // had to be opened, 'r' the one already there was reused, '' the entry doesn't say. A probe goes out
+  // every sample, so a viewer whose browser keeps dropping its connections (Chrome closes every
+  // HTTP/2 one when the OS reports a network change) shows as a run of 'n' where others show 'r'.
+  // (local-copy.js has a copy for its download cuts: keep them the same.)
+  function connKind(entry) {
+    if (!entry || !(entry.connectEnd > 0)) return '';
+    return entry.connectEnd > entry.connectStart ? 'n' : 'r';
+  }
+
+  var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate, connKind: connKind,
                   classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
                   ownRequest: ownRequest, stallWorthPosting: stallWorthPosting, reachesEnd: reachesEnd,
                   itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
@@ -338,22 +348,32 @@
   // the same path the media does, so it is the viewer's real round trip rather than
   // navigator.connection's coarse guess. The sample reports the min of the last three
   // probes (the first one pays for connection setup).
-  var probeRing = [];
+  // The probe's Resource Timing entry also says which connection it rode (connKind; the server
+  // sends Timing-Allow-Origin so the Jellyfin page may read it): probeConn, '' when unknown.
+  var probeRing = [], probeConn = '';
   function probeLatency(cb) {
-    var t0 = Date.now(), done = false;
-    function finish() { if (!done) { done = true; cb(); } }
+    var t0 = Date.now(), done = false, po = null, answered = false, url = BASE + '/healthz?p=' + t0, abs = url;
+    function finish() { if (!done) { done = true; try { if (po) po.disconnect(); } catch (e) {} cb(); } }
     if (typeof fetch !== 'function') { finish(); return; }
+    probeConn = '';
+    try {
+      abs = new URL(url, location.href).href;
+      po = new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (en) { if (en.name === abs) { probeConn = connKind(en); if (answered) finish(); } });
+      });
+      po.observe({ type: 'resource' });
+    } catch (e0) { po = null; }
     var ctrl = null;
     try { ctrl = (typeof AbortController === 'function') ? new AbortController() : null; } catch (e) {}
     var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(); }, 5000);
     try {
-      fetch(BASE + '/healthz?p=' + t0, { cache: 'no-store', mode: 'no-cors',
-                                         signal: ctrl ? ctrl.signal : undefined })
+      fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctrl ? ctrl.signal : undefined })
         .then(function () {
           clearTimeout(timer);
           probeRing.push(Date.now() - t0);
           if (probeRing.length > 3) probeRing.shift();
-          finish();
+          answered = true;
+          if (probeConn || !po) finish(); else setTimeout(finish, 300);     // (the entry follows the answer by a moment)
         }, function () { clearTimeout(timer); finish(); });
     } catch (e2) { clearTimeout(timer); finish(); }
   }
@@ -552,6 +572,7 @@
     probeLatency(function () {
       var pm = probeMs();
       if (pm !== null) rec.probeMs = pm;
+      if (probeConn) rec.probeConn = probeConn;
       postSample(rec);
     });
   }

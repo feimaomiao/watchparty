@@ -575,6 +575,31 @@ function fakeDir() {
        [h.netFailure(new TypeError('Failed to fetch')), h.netFailure(ce('http502')), h.netFailure(ce('stall')),
         h.netFailure(ce('forbidden')), h.netFailure(ce('http404')), h.netFailure(ce('short')), h.netFailure(ce('space'))],
        [true, true, true, false, false, false, false]);
+    // why a download was cut (2026-11-10: 37 retries in one download, and nothing on what ended each)
+    eq('cutKind: our own stall, a 5xx, else where the attempt was when the browser gave up',
+       [h.cutKind(ce('stall'), 'body'), h.cutKind(ce('http503'), 'connect'), h.cutKind(new TypeError('Failed to fetch'), 'connect'),
+        h.cutKind(new TypeError('network error'), 'body'), h.cutKind(null), h.cutKind(new Error('x'), 'write')],
+       ['stall', 'http503', 'connect', 'body', 'connect', 'write']);
+    eq('cutKind: an error with a name of its own says so (a disk error counted as a drop)',
+       [h.cutKind({ name: 'NotReadableError', code: 0 }, 'write'), h.cutKind({ name: 'Unknown Error!', code: 0 }, 'body')],
+       ['write/NotReadableError', 'body/UnknownError']);
+    eq('connKind: a new connection, a reused one, and an entry that doesn\'t say',
+       [h.connKind({ connectStart: 12.5, connectEnd: 80.1 }), h.connKind({ connectStart: 12.5, connectEnd: 12.5 }),
+        h.connKind({ connectStart: 0, connectEnd: 0 }), h.connKind(null), h.connKind({})],
+       ['n', 'r', '', '', '']);
+    eq('cutsNote: seconds in, seconds it ran, kind, MB saved, flags',
+       h.cutsNote([{ t: 23400, ran: 19200, got: 11.26e6, kind: 'body', hidden: true, conn: 'n' },
+                   { t: 50000, ran: 2100, got: 0, kind: 'connect', offline: true, net: true, conn: 'x' },
+                   { t: 61000, ran: 45000, got: 3e5, kind: 'stall', conn: '' }]),
+       '23+19:body:11.3:hn;50+2:connect:0:oex;61+45:stall:0.3:');
+    eq('cutsNote: none', [h.cutsNote([]), h.cutsNote(null)], ['', '']);
+    {
+      const worst = []; for (let i = 0; i < h.CUTS_MAX; i++) worst.push({ t: 9e6, ran: 9e5, got: 9e9, kind: 'write/' + 'N'.repeat(20), hidden: true, offline: true, net: true, conn: 'n' });
+      ok('cutsNote: the most it keeps fits the server\'s field (telemetry.py, 1500)', h.cutsNote(worst).length <= 1500, h.cutsNote(worst).length);
+    }
+    eq('connKind: the telemetry probe\'s copy agrees',
+       [{ connectStart: 1, connectEnd: 9 }, { connectStart: 4, connectEnd: 4 }, { connectStart: 0, connectEnd: 0 }, null].map(require('./stall-telemetry.js').connKind),
+       [{ connectStart: 1, connectEnd: 9 }, { connectStart: 4, connectEnd: 4 }, { connectStart: 0, connectEnd: 0 }, null].map(h.connKind));
     eq('canResume: nothing', h.canResume(null), false);
     const plan = { how: 'convert', msId: 'm1' };
     eq('keepPartial: the same file again', h.keepPartial(conv, plan, 'abc123'), true);

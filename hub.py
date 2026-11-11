@@ -689,6 +689,20 @@ class Hub:
             "%gms" % lat["rtts"][-1] if lat["rtts"] else "-", box.size if box is not None else 0,
             "-" if buffered is None else buffered)
 
+    @staticmethod
+    def _leave_detail(ws, lat):
+        """What the leave line says about how a socket ended. code: the close code as this end saw
+        it (1000/1001 = the page said goodbye; 1006 = the connection ended with no goodbye, this
+        server's own silent close included: its line comes just before). after: how long it was
+        open. last_pong: how long since the page last answered a ping (a socket that was fine until
+        the moment it closed, or one already quiet)."""
+        now = time.monotonic()
+        pong = lat.get("pong_at")
+        return "code=%s after=%ds last_pong=%s rtt=%s" % (
+            getattr(ws, "close_code", None), now - lat.get("since", now),
+            "never" if pong is None else "%.1fs" % (now - pong),
+            "%gms" % lat["rtts"][-1] if lat.get("rtts") else "-")
+
     async def _rtt_ping_loop(self, ws, lat, room, abort):
         await asyncio.sleep(1)          # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
@@ -866,7 +880,9 @@ class Hub:
                 "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
-            log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
+            # (back: a reconnecting room page's own account of how it lost its last socket)
+            log.info("join group=%s user=%s clients=%d%s", group, user, len(room.clients),
+                     wire.back_note(hello.get("back")))
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
             if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
                 await self._send_timeline(room)
@@ -906,7 +922,8 @@ class Hub:
                 room.typing.discard(ws)
                 await self._broadcast(room, {"type": "present", "users": self._present(room)})
                 await self._broadcast(room, self._typing_payload(room))
-                log.info("leave group=%s user=%s clients=%d", group, user, len(room.clients))
+                log.info("leave group=%s user=%s clients=%d %s", group, user, len(room.clients),
+                         self._leave_detail(ws, lat))
             # After the socket has left room.clients, so the grace broadcast doesn't try it.
             if room is not None:
                 await self.calls.disconnect(room, ws)
