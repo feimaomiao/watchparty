@@ -73,7 +73,14 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "phase": 8, "endedBy": 12, "groupState": 12, "groupStates": 80,
             # copy: original | convert, where the bytes came from (cache | shared | jellyfin |
             # jellyfin-direct), and the failure in words
-            "how": 8, "source": 16, "detail": 160}
+            "how": 8, "source": 16, "detail": 160,
+            # copy: what ended each attempt that was resumed, "t+ran:kind:MB:flags;…" (local-copy.js
+            # cutsNote), and the protocol this server's connection used when checked after a cut
+            "cuts": 1500, "proto": 12,
+            # copy: the page that downloaded it, room | jellyfin
+            "page": 8,
+            # sample: the connection the latency probe rode, n (a new one had to be opened) | r (reused)
+            "probeConn": 2}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
@@ -88,6 +95,7 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             "pct",
             # copy: MB it started from (a resume) and expected, drops it resumed after, stalls among them
             "fromMb", "expectMb", "retries", "stalls",
+            "waitMs",    # copy: time spent waiting between a cut and its resume (not downloading)
             # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
             # end), and the buffer's shape at the start (ranges, the hole before the counted one)
             "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
@@ -97,7 +105,8 @@ _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
              "hidden", "startHidden",
              "auto",      # copy: downloaded ahead by itself, not a click
              # copy: saved on the server's word for its cached file, the tab being hidden (2026-11-09)
-             "serverCheck")
+             "serverCheck",
+             "paced")     # copy: held to a pace for some of it (a call, or alongside a stream)
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -483,13 +492,17 @@ async def telemetry_post(request):
                  rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
                  " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "")
     if rec["type"] == "copy":
-        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s",
+        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("how"), rec.get("source"), rec.get("action"),
                  rec.get("reason"), rec.get("mb"), rec.get("fromMb"), rec.get("expectMb"),
                  round(rec.get("durationMs", 0) / 1000), rec.get("rateKbps"), rec.get("retries"), rec.get("stalls"),
                  " auto" if rec.get("auto") else "", " hidden" if rec.get("hidden") else "",
                  " server-check" if rec.get("serverCheck") else "",
-                 " why=%r" % rec["detail"] if rec.get("detail") else "")
+                 " why=%r" % rec["detail"] if rec.get("detail") else "",
+                 " page=%s" % rec["page"] if rec.get("page") else "",
+                 " waited=%ss" % round(rec["waitMs"] / 1000) if rec.get("waitMs") else "",
+                 " paced" if rec.get("paced") else "",
+                 " cuts=%s" % rec["cuts"] if rec.get("cuts") else "")
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

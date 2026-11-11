@@ -83,6 +83,15 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     L.ck('a socket dead in both directions for good: bob\'s page notices by itself and the room comes back, in step', noticed !== null && noticed < 25000 && !z.a.paused && !z.b.paused && Math.abs(z.a.t - z.b.t) < 0.5,
          { bobNoticedAfterS: noticed === null ? 'never' : +(noticed / 1000).toFixed(1), alice: { paused: z.a.paused, t: z.a.t, status: z.a.status }, bob: { paused: z.b.paused, t: z.b.t, status: z.b.status } });
     L.note('server log', srv.grep(/silent|room start waited/).map((l) => l.replace(/^(\S+) \S+ \S+ /, '$1 ').slice(0, 200)));
+    // both ends' account of each drop (2026-11-10): the leave line's close code and age, and the
+    // page's own word in its next hello (how it lost the socket, how long it was without one)
+    const backs = srv.grep(/join group=.* user=wp-bob .* back=/).map((l) => l.replace(/^.*clients=\d+ /, ''));
+    const leaves = srv.grep(/leave group=.* user=wp-bob /).map((l) => l.replace(/^.*clients=\d+ /, ''));
+    L.note('bob\'s joins after a drop', backs); L.note('bob\'s leaves', leaves);
+    L.ck('every socket of bob\'s that went says how: code and age on the leave line', leaves.length >= 3 && leaves.every((l) => /^code=\S+ after=\d+s last_pong=\S+ rtt=\S+$/.test(l)), leaves.length);
+    L.ck('bob\'s page says how it lost each one: a join line per drop, with how long it was away', backs.length >= 3 && backs.every((l) => /^back=[\d.]+s how=(close|dead|connect) open=\S+ quiet=\S+/.test(l)), backs.length);
+    L.ck('the socket dead in both directions: the page gave it up itself (how=dead), quiet for 12 s or more',
+         backs.some((l) => { const m = /how=dead open=\S+ quiet=([\d.]+)s/.exec(l); return m && +m[1] >= 11; }), backs[backs.length - 1]);
     bad = L.summary('socket_drops');
   } catch (e) { console.error('ERROR', e); } finally { await brA.close(); await brB.close(); pW.close(); srv.stop(); }
   process.exit(bad ? 1 : 0);

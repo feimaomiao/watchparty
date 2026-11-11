@@ -668,13 +668,49 @@ class Hub:
         rows.sort(key=lambda r: (r["user"], r["ip"]))
         return rows
 
+    def _silence_detail(self, ws, lat):
+        """What the silent-close line says about why. A browser answers pings from its network
+        service, so a page that is busy, hidden, frozen or even navigated away keeps ponging; it goes
+        quiet only when its link is gone (the machine slept, Wi-Fi dropped) or when its main thread
+        is stuck while more than ~100 KB of frames wait for it (Chrome stops reading the socket
+        then; measured 11-09). buffered: bytes the kernel would not take, and queued: the Outbox's
+        backlog. Both can grow only in the second case, and only if tailscale serve, which sits in
+        between, stops reading too."""
+        now = time.monotonic()
+        box = self.outboxes.get(ws)
+        transport = getattr(getattr(ws, "_req", None), "transport", None)
+        try:
+            buffered = transport.get_write_buffer_size() if transport is not None else None
+        except Exception:
+            buffered = None
+        pong = lat.get("pong_at")
+        return "age=%.1fs pings=%d last_pong=%s rtt=%s queued=%d buffered=%s" % (
+            now - lat.get("since", now), lat["seq"], "never" if pong is None else "%.1fs" % (now - pong),
+            "%gms" % lat["rtts"][-1] if lat["rtts"] else "-", box.size if box is not None else 0,
+            "-" if buffered is None else buffered)
+
+    @staticmethod
+    def _leave_detail(ws, lat):
+        """What the leave line says about how a socket ended. code: the close code as this end saw
+        it (1000/1001 = the page said goodbye; 1006 = the connection ended with no goodbye, this
+        server's own silent close included: its line comes just before). after: how long it was
+        open. last_pong: how long since the page last answered a ping (a socket that was fine until
+        the moment it closed, or one already quiet)."""
+        now = time.monotonic()
+        pong = lat.get("pong_at")
+        return "code=%s after=%ds last_pong=%s rtt=%s" % (
+            getattr(ws, "close_code", None), now - lat.get("since", now),
+            "never" if pong is None else "%.1fs" % (now - pong),
+            "%gms" % lat["rtts"][-1] if lat.get("rtts") else "-")
+
     async def _rtt_ping_loop(self, ws, lat, room, abort):
         await asyncio.sleep(1)          # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
             rec = room.clients.get(ws)
             player = room.party is not None and rec is not None and rec.get("player")
             if player and lat["unanswered"] >= PLAYER_PINGS_UNANSWERED:
-                log.info("closing a silent player socket user=%s group=%s", rec["user"], room.group)
+                log.info("closing a silent player socket user=%s group=%s %s", rec["user"], room.group,
+                         self._silence_detail(ws, lat))
                 abort()                 # nobody there to say goodbye to: Hub.handle's cleanup runs now
                 return
             try:
@@ -763,7 +799,7 @@ class Hub:
         last resort for a socket that stopped reading)."""
         group = user = None
         room = None
-        lat = dict(rtt_new(), unanswered=0)
+        lat = dict(rtt_new(), unanswered=0, since=time.monotonic(), pong_at=None)
         pinger = None
         rec = None
         try:
@@ -844,7 +880,9 @@ class Hub:
                 "now": wire.now_ms(),
             }))
             await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
-            log.info("join group=%s user=%s clients=%d", group, user, len(room.clients))
+            # (back: a reconnecting room page's own account of how it lost its last socket)
+            log.info("join group=%s user=%s clients=%d%s", group, user, len(room.clients),
+                     wire.back_note(hello.get("back")))
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
             if room.party is not None and room.party.timeline.back(wire.now_ms(), self._players(room), user):
                 await self._send_timeline(room)
@@ -855,6 +893,7 @@ class Hub:
             async for msg in ws:
                 if msg.type == WSMsgType.PONG:
                     lat["unanswered"] = 0
+                    lat["pong_at"] = time.monotonic()
                     rtt_note_pong(lat, msg.data, time.monotonic())
                     continue
                 if msg.type == WSMsgType.PING:
@@ -883,7 +922,8 @@ class Hub:
                 room.typing.discard(ws)
                 await self._broadcast(room, {"type": "present", "users": self._present(room)})
                 await self._broadcast(room, self._typing_payload(room))
-                log.info("leave group=%s user=%s clients=%d", group, user, len(room.clients))
+                log.info("leave group=%s user=%s clients=%d %s", group, user, len(room.clients),
+                         self._leave_detail(ws, lat))
             # After the socket has left room.clients, so the grace broadcast doesn't try it.
             if room is not None:
                 await self.calls.disconnect(room, ws)

@@ -105,6 +105,36 @@ def hist_wire(entry):
             "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
 
 
+_BACK_HOW = ("close", "dead", "connect")
+
+
+def back_note(back):
+    """A reconnecting room page's own account of how it lost its last socket (hello.back, room.js
+    backNote) -> the join line's tail, or "". how: close (the browser reported the close), dead
+    (the page gave a quiet socket up itself), connect (a socket that never opened). back: how long
+    the page was without a socket; open: how long the lost one had been open; quiet: how long it
+    had heard nothing when it went; code: the browser's close code. Untrusted: known keys only,
+    numbers clamped."""
+    if not isinstance(back, dict) or back.get("how") not in _BACK_HOW:
+        return ""
+    def ms(key):
+        v = back.get(key)
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v <= 864e5
+        return "%.1fs" % (v / 1000) if ok else "?"
+    out = ["back=%s" % ms("awayMs"), "how=%s" % back["how"], "open=%s" % ms("openMs"), "quiet=%s" % ms("quietMs")]
+    for key, lo, hi in (("code", 0, 4999), ("tries", 0, 9999)):
+        v = back.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+            out.append("%s=%d" % (key, v))
+    if back.get("clean") is True:
+        out.append("clean")
+    if back.get("online") is False:
+        out.append("offline")
+    if back.get("hidden") is True:
+        out.append("hidden")
+    return " " + " ".join(out)
+
+
 SUB_OFFSET_MAX_S = 300          # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 
 

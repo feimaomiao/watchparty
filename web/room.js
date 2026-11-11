@@ -42,6 +42,22 @@
     return 'wait';
   }
 
+  // How this page lost its last socket, told to the server in the next hello (its join line, wire.py
+  // back_note), so a drop is seen from both ends: the server knows only that a socket ended.
+  // sock: {openAt, heardAt} of the socket that went (0: never); gaveUp: this page let it go
+  // (liveCheck, or it never opened) instead of the browser reporting a close. how: 'close' | 'dead'
+  // (given up, quiet) | 'connect' (it never opened).
+  function lostNote(sock, ev, gaveUp, now, online, hidden) {
+    return { at: now, how: !sock.openAt ? 'connect' : gaveUp ? 'dead' : 'close',
+             code: ev && typeof ev.code === 'number' ? ev.code : null, clean: !!(ev && ev.wasClean),
+             openMs: sock.openAt ? now - sock.openAt : null, quietMs: sock.heardAt ? now - sock.heardAt : null,
+             online: online !== false, hidden: !!hidden, tries: 0 };
+  }
+  function backNote(lost, now) {
+    return { how: lost.how, code: lost.code, clean: lost.clean, awayMs: Math.max(0, now - lost.at), openMs: lost.openMs,
+             quietMs: lost.quietMs, tries: lost.tries, online: lost.online, hidden: lost.hidden };
+  }
+
   // Clock samples {c: sent (local ms), s: server ms, r: received (local ms)}: the offset (server -
   // local) from the one with the shortest round trip, where the guess is best (error ≤ rtt/2).
   function clockOffset(samples) {
@@ -624,7 +640,7 @@
                   fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
-                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES,
+                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote,
                   startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
                   hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
@@ -839,14 +855,18 @@
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws';
     ws = new WebSocket(url);
     live.asked = 0; live.heard = false; live.connecting = 0;
+    var mine = sock = { openAt: 0, heardAt: 0 };
+    if (lost) lost.tries++;
     ws.onopen = function () {
       backoff = 1000;
-      send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed });
+      mine.openAt = Date.now();
+      send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed,
+             back: lost ? backNote(lost, Date.now()) : undefined });
     };
     ws.onmessage = function (e) {
-      live.heard = true;
+      live.heard = true; mine.heardAt = Date.now();
       var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.type === 'joined') joinedRaw = e.data;
+      if (m.type === 'joined') { joinedRaw = e.data; lost = null; }
       else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
       if (m.type === 'joined') {
         chans.forEach(openChan);
@@ -897,9 +917,12 @@
       }
       else if (m.type === 'error' && m.reason === 'auth') { R.stopItem(); setPref('wp_room_auth', null); R.A = null; ws.close(); signIn(); }
     };
-    ws.onclose = socketGone;
+    ws.onclose = function (ev) { socketGone(ev, false); };
   }
-  function socketGone() {
+  // sock: the current socket's times; lost: how the first socket since the last joined went (lostNote)
+  var sock = { openAt: 0, heardAt: 0 }, lost = null;
+  function socketGone(ev, gaveUp) {
+    if (!lost) lost = lostNote(sock, ev, gaveUp, Date.now(), navigator.onLine, document.hidden);
     ws = null;
     joinedRaw = null;
     chans.slice().forEach(dropChannel);
@@ -925,7 +948,7 @@
     old.onopen = old.onmessage = old.onclose = old.onerror = null;
     try { old.close(); } catch (e) {}
     backoff = 250;                                     // (the first try at once; then the usual waits)
-    socketGone();
+    socketGone(null, true);
   }
   // The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
   // onclose reconnects, at the shortest wait.

@@ -101,6 +101,18 @@ const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sp
       else { const src = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); L.ck('the copy is byte for byte the server\'s file', h === src, { copy: h.slice(0, 12), server: src.slice(0, 12) }); }
     }
     if (profile === 'night') { const page = await L.state(B); L.ck('the room page is connected again at the end', !/Reconnect/.test(page.status), { status: page.status, silentCloses: srv.grep(/closing a silent/).length }); }
+    // what ended each attempt (2026-11-10: 37 retries in one download, and no word on why)
+    const row = srv.telemetry().filter((r) => r.type === 'copy' && r.action === 'done').pop() || {}, cuts = String(row.cuts || '').split(';').filter(Boolean);
+    L.note('the copy row\'s cuts', { cuts: row.cuts, retries: row.retries, waitedS: row.waitMs && Math.round(row.waitMs / 1000), page: row.page, proto: row.proto, paced: row.paced });
+    if (profile !== 'clean') {
+      L.ck('the copy row says what ended each attempt it resumed after', row.retries > 0 && cuts.length === Math.min(row.retries, 30) &&
+           cuts.every((c) => /^\d+\+\d+:(connect|body|write|stall|http\d+)(\/[A-Za-z]+)?:[\d.]+:h?o?e?[nrx]?$/.test(c)) && row.page === 'room' && row.waitMs > 0, cuts.length);
+      const kinds = cuts.map((c) => c.split(':')[1]), flags = cuts.map((c) => c.split(':')[3]);
+      if (profile === 'hangs') L.ck('a silent connection is told apart: every cut is our own stall check', kinds.every((k) => k === 'stall'), kinds);
+      else L.ck('a reset shows as the answer breaking off, or no answer', kinds.every((k) => k === 'body' || k === 'connect') && kinds.indexOf('body') >= 0, kinds);
+      if (profile === 'night') L.ck('the whole link down: this server didn\'t answer either (x) at some cut', flags.some((f) => /x$/.test(f)), flags);
+      else L.ck('only the downloads cut: this server answered at every cut (n or r, never x)', flags.every((f) => /[nr]$/.test(f)), flags);
+    }
     L.note('telemetry copy rows', srv.telemetry().filter((r) => r.type === 'copy').map((r) => ({ action: r.action, reason: r.reason, mb: r.mb, fromMb: r.fromMb, retries: r.retries, stalls: r.stalls, kbps: r.rateKbps })));
     L.note('server log', srv.grep(/copy slot|copy cache/).map((l) => l.replace(/ user=\S+/, '').replace(/item=\S+ /, '').slice(0, 170)).slice(-8));
     bad = L.summary('downloads_bad_link ' + profile + ' ' + kind);
