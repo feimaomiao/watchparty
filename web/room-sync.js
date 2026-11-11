@@ -4,10 +4,11 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, bufferAhead = R.bufferAhead, driftAction = R.driftAction, dropHeld = R.dropHeld, err = R.err, itemTitle = R.itemTitle, jf = R.jf,
+  var $ = R.$, driftAction = R.driftAction, dropHeld = R.dropHeld, err = R.err, itemTitle = R.itemTitle, jf = R.jf,
     msg = R.msg, reachable = R.reachable, readyEnough = R.readyEnough, sNow = R.sNow, send = R.send,
     status = R.status, statusLine = R.statusLine, targetPos = R.targetPos, timelineNote = R.timelineNote;
   var parseSegments = R.parseSegments, skipAction = R.skipAction, upNextArm = R.upNextArm, upNextView = R.upNextView;
+  var resumeDue = R.resumeDue, seekStuck = R.seekStuck, startAhead = R.startAhead;
 
   // -- what the room says --
   var noteKey = null;              // the last chat line's key
@@ -60,7 +61,7 @@
   }
   function seekTo(t) {
     if (!R.P || !R.P.v) return;
-    R.seeking = true;
+    R.seeking = true; R.seekAt = Date.now();        // (tick lets a flag go whose 'seeked' never came)
     try { R.P.v.currentTime = Math.max(0, t); } catch (e) {}
   }
   // A tab nobody has clicked in may not play sound: then the next click anywhere starts this
@@ -181,7 +182,7 @@
     if (!v || !R.P.meta || !R.TL || (R.TL.phase !== 'loading' && R.TL.phase !== 'starting') || R.sentReadyRev === R.TL.rev) return;
     var end = itemEnd(), at = reachable(R.TL.pos, end);
     if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
-    if (!readyEnough(bufferAhead(v.buffered, v.currentTime), R.P.kind === 'file', end ? end - at : 0)) return;
+    if (!readyEnough(startAhead(v.buffered, v.currentTime, true), R.P.kind === 'file', end ? end - at : 0)) return;
     if (R.TL.phase === 'starting' && !soundReady()) return;
     R.sentReadyRev = R.TL.rev;
     send({ type: 'tl-ready', rev: R.TL.rev });
@@ -220,14 +221,17 @@
     var v = R.P && R.P.v;
     renderSkip();                                       // (first: with no player it has to go)
     if (!v || !R.P.meta || !R.TL) return;
+    if (seekStuck(R.seeking, v.seeking, Date.now() - (R.seekAt || 0))) R.seeking = false;
     checkReady();
     upNextTick();
     if (R.rewaitAt && Date.now() >= R.rewaitAt) { R.rewaitAt = 0; sayStalled(v); }
-    if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || bufferAhead(v.buffered, v.currentTime) >= 1)) {
+    if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || startAhead(v.buffered, v.currentTime, true) >= 1)) {
       R.waitOn = false;
       send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     }
     if (R.TL.phase === 'playing' && nearEnd() && targetPos(R.TL, sNow()) >= itemEnd() + 2) sendEnded();
+    // the browser paused it, not the room (apply() plays only on a timeline frame): on again, in step below
+    if (resumeDue(R.TL, sNow(), { paused: v.paused, ended: v.ended, nearEnd: nearEnd(), needGesture: R.P.needGesture, failed: R.failed })) playSafe();
     if (R.TL.phase === 'playing' && sNow() >= R.TL.at && !v.paused && !R.seeking && v.readyState >= 3 && !nearEnd()) {
       var target = targetPos(R.TL, sNow()), act = driftAction(v.currentTime - target, R.P.kind);
       if (act.seek) seekTo(target + (R.P.kind === 'file' ? 0.05 : 0.3));

@@ -132,5 +132,32 @@ eq('rollBudget: never under three parts', h.rollBudget(2 * P, 4 * P, P), 3 * P);
   eq('rollRate: unknown yet: the fallback (downloading ahead\'s pace)', h.rollRate(0, 1.7e6, C), 1.7e6);
 }
 
-if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
-console.log('all roll logic tests passed');
+// ---- quietRead: a range for the player comes whole or fails, and never just goes quiet ----
+// (a response like fetch's: its body's reader hands out `chunks`, then ends, or hangs until stopped)
+function fakeFetch(status, chunks, hang, seen) {
+  return (url, opt) => {
+    if (seen) seen.push(url);
+    const never = () => new Promise((res, rej) => { opt.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+    if (hang === 'answer') return never();
+    let i = 0;
+    return Promise.resolve({ status, body: { getReader: () => ({ read: () => (i < chunks.length ? Promise.resolve({ done: false, value: chunks[i++] }) : hang ? never() : Promise.resolve({ done: true })) }) } });
+  };
+}
+const code = (p) => p.then(() => 'ok', (e) => e.code || e.name);
+(async () => {
+  const whole = await h.quietRead('u', null, 50, fakeFetch(206, [new Uint8Array([1, 2]), new Uint8Array([3])]));
+  eq('quietRead: the chunks, as one buffer', Array.from(new Uint8Array(whole)), [1, 2, 3]);
+  eq('quietRead: no answer: a timeout', await code(h.quietRead('u', null, 30, fakeFetch(206, [], 'answer'))), 'timeout');
+  eq('quietRead: a body that stops coming: a timeout', await code(h.quietRead('u', null, 30, fakeFetch(206, [new Uint8Array(4)], 'body'))), 'timeout');
+  eq('quietRead: the server no longer has it', [await code(h.quietRead('u', null, 30, fakeFetch(404, []))), await code(h.quietRead('u', null, 30, fakeFetch(409, [])))], ['gone', 'gone']);
+  eq('quietRead: any other answer', await code(h.quietRead('u', null, 30, fakeFetch(500, []))), 'http500');
+  const ctrl = new AbortController(), stopped = code(h.quietRead('u', ctrl.signal, 5000, fakeFetch(206, [], 'body')));
+  setTimeout(() => ctrl.abort(), 10);
+  eq('quietRead: stopped by the player: its own error, not a timeout', await stopped, 'AbortError');
+  const t0 = Date.now(), slow = [new Uint8Array(1), new Uint8Array(1), new Uint8Array(1), new Uint8Array(1)];
+  let k = 0;
+  const trickle = () => Promise.resolve({ status: 206, body: { getReader: () => ({ read: () => new Promise((res) => setTimeout(() => res(k < slow.length ? { done: false, value: slow[k++] } : { done: true }), 30)) }) } });
+  eq('quietRead: a slow body that keeps coming is not a timeout', [(await h.quietRead('u', null, 80, trickle)).byteLength, Date.now() - t0 >= 120], [4, true]);
+  if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
+  console.log('all roll logic tests passed');
+})();

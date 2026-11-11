@@ -282,7 +282,10 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
   shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
   A start waits until every player is ready, and everyone starts from the same instant. If someone
-  buffers, the room waits for them. Episodes move on to the next one by themselves.
+  buffers, the room waits for them. A player that can't load the item gets a minute (counted only while
+  its tab is looked at), loads it once more, and then gives up with **Retry**, so the room isn't held by a
+  page stuck on *Loading…*. A player the browser paused by itself, while the room plays, plays on again.
+  Episodes move on to the next one by themselves.
 - **Skip and up next:** where Jellyfin has media segments for an item (from an intro-skipper plugin, say),
   **Skip Intro**, **Skip Recap** and **Skip Credits** appear over the picture (`s`), on everyone's screen
   and for the whole room when pressed. With something queued, a countdown starts when the credits do
@@ -531,7 +534,8 @@ from pieces with at least 120 s here, and nothing is downloading.
 
 The party room's player posts one `play` row per load: what it played (`srcKind`: copy, pieces,
 direct, remux, transcode), why that and not a copy (`reason`, such as `queued`, `downloading`,
-`other-audio`, `slot-busy` or `copy-failed`), what asked for the load (`trigger`: item, join, track,
+`other-audio`, `slot-busy`, `copy-failed`, or `load-timeout` and `slow` for a copy that didn't come in
+time), what asked for the load (`trigger`: item, join, track,
 fallback, retry), how long it took to the first `canplay` (`durationMs`) and how it ended (`action`:
 ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
 (`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
