@@ -75,8 +75,26 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
   const pl = h.planDownload(ID, { Id: ID, SupportsDirectPlay: true, Size: 61816438, Container: 'mov,mp4,m4a,3gp,3g2,mj2',
     MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }, { Index: 1, Type: 'Audio', Codec: 'aac', Channels: 2 }, { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 6, IsDefault: true }] }, OPT);
   eq('plan: direct play → the original bytes from /Download', [pl.how, pl.url, pl.expected, pl.container], ['original', `/Items/${ID}/Download`, 61816438, 'mp4']);
-  eq('plan: an original plays its default-flagged track', pl.audio, { index: 2, codec: 'aac', channels: 6, lang: '' });
+  eq('plan: an original whose first and default-flagged tracks differ: its sound isn\'t known (converted instead)', [pl.audio, pl.mixed], [null, true]);
   eq('plan: originals are never re-encoded', pl.reencode, false);
+  const one = h.planDownload(ID, { Id: ID, SupportsDirectPlay: true, Size: 1, Container: 'mkv',
+    MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }, { Index: 1, Type: 'Audio', Codec: 'opus', Channels: 2, Language: 'jpn', IsDefault: true },
+                   { Index: 2, Type: 'Audio', Codec: 'opus', Channels: 2, Language: 'eng' }] }, OPT);
+  eq('plan: an original whose first track is the flagged one plays it', [one.audio, one.mixed], [{ index: 1, codec: 'opus', channels: 2, lang: 'jpn' }, false]);
+}
+// ---- an original copy made before 2026-11-10 says the track it really plays (Show A S2: Japanese first, English flagged) ----
+{
+  const mixed = { Id: 'm1', MediaStreams: [{ Index: 0, Type: 'Video' }, { Index: 1, Type: 'Audio', Codec: 'opus', Channels: 2, Language: 'jpn', DisplayTitle: 'Stereo (Opus) - Japanese' },
+                                           { Index: 2, Type: 'Audio', Codec: 'opus', Channels: 2, Language: 'eng', IsDefault: true }] };
+  const idx = (t) => t ? t.Index : null;
+  eq('original sound: MKV / WebM play the first, MP4 the flagged one',
+     [idx(h.originalSound(mixed, 'mkv')), idx(h.originalSound(mixed, 'webm')), idx(h.originalSound(mixed, 'mp4'))], [1, 1, 2]);
+  const rec = { kind: 'original', msId: 'M1', container: 'mkv', audio: { index: 2, codec: 'opus', channels: 2, lang: 'eng', name: 'English' } };
+  eq('fix own sound: an old MKV record is put right', [h.fixOwnSound(rec, mixed), rec.audio], [true, { index: 1, codec: 'opus', channels: 2, lang: 'jpn', name: 'Japanese' }]);
+  eq('fix own sound: once', h.fixOwnSound(rec, mixed), false);
+  const conv = { kind: 'convert', msId: 'm1', container: 'mp4', audio: { index: 2 } };
+  eq('fix own sound: a converted copy, another source, no source: left alone',
+     [h.fixOwnSound(conv, mixed), conv.audio.index, h.fixOwnSound(Object.assign({}, rec, { msId: 'm2' }), mixed), h.fixOwnSound(rec, null)], [false, 2, false, false]);
 }
 {
   const ms = { Id: ID, SupportsDirectPlay: false, Size: 90606732, RunTimeTicks: 600 * 1e7, MediaStreams: streams(),
@@ -771,7 +789,7 @@ function fakeDir() {
     const ask = (ms, audio) => lc.copyFor(id, ms || MS, audio);
 
     fresh(copy());
-    eq('copyFor: a whole copy', await ask(), { url: 'blob:copy', why: '', pct: 100 });
+    eq('copyFor: a whole copy', await ask(), { url: 'blob:copy', why: '', pct: 100, sound: null });
     eq('copyFor: it counts as on screen', [st.playing, stale()], [id, false]);
     // #17, the failures: a copy is lost only if it really is
     for (const [mode, gone] of [['busy', false], ['noroot', false], ['missing', true]]) {

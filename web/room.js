@@ -208,11 +208,14 @@
     if (h264Only) p.TranscodingProfiles[0].VideoCodec = 'h264';
     p.SubtitleProfiles = [{ Format: 'vtt', Method: 'External' }, { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' },
                           { Format: 'pgssub', Method: 'External' }, { Format: 'dvdsub', Method: 'Encode' }, { Format: 'dvbsub', Method: 'Encode' }];
+    // a <video> can't switch to a file's other sound tracks: Jellyfin streams any but the first
+    // (jellyfin-web's own profile has this), copying the picture (SecondaryAudioNotSupported)
+    p.CodecProfiles.push({ Type: 'VideoAudio', Conditions: [{ Condition: 'Equals', Property: 'IsSecondaryAudio', Value: 'false', IsRequired: false }] });
     return p;
   }
   // Whether Jellyfin's offer will sound here. It has offered direct play of a file whose sound the
   // profile doesn't list (production 2026-10-31: an E-AC3 MKV, picture and no sound), so the
-  // room checks: a direct-play <video> plays the file's default-flagged track (else the first); a
+  // room checks: a direct-play <video> plays directSound()'s track (null: not known, so not direct); a
   // stream copies the source's sound when its TranscodingUrl's AudioCodec lists that codec, else
   // makes the first one listed.
   // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
@@ -276,9 +279,38 @@
     if (index != null) return a.filter(function (s) { return s.Index === index; })[0] || null;
     return a.filter(function (s) { return s.IsDefault; })[0] || a[0] || null;
   }
+  // The track a direct-played file sounds like, or null when that isn't known. Chrome plays an MKV's
+  // FIRST audio track whatever the default flags say, but an MP4's default-flagged one (two-tone
+  // files, Chrome 154, 2026-11-10: Show A S2's dual-audio MKVs, Japanese first and English flagged default,
+  // played Japanese under "English - Default"). So it's known only when the two agree (one track, or
+  // none flagged); a file where they don't is streamed with the track asked for. (A copy of
+  // local-copy.js's directSound: test-room-logic.js checks they agree.)
+  function directSound(ms) {
+    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    var d = a.filter(function (s) { return s.IsDefault; })[0];
+    return a.length && (!d || d === a[0]) ? a[0] : null;
+  }
   function directSoundOk(ms, profile) {
-    var t = fileSound(ms);
-    return !t || !!profileSounds(profile)[String(t.Codec || '').toLowerCase()];
+    var a = (ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    if (!a.length) return true;
+    var t = directSound(ms);
+    return !!t && !!profileSounds(profile)[String(t.Codec || '').toLowerCase()];
+  }
+  // The track (Jellyfin index) a show's saved sound picks in this episode's source, or null. Saved is
+  // a language (wp_room_audio_<show>), or a track's index from before 2026-11-10 (or a track with no
+  // language): an index counts only if it's a sound track here, since a show's episodes number their
+  // tracks differently (Show A: S1 English 2 + Japanese 3, S2 Japanese 1 + English 2, S3 Japanese 1).
+  function roomSoundPick(ms, saved) {
+    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    if (saved == null || saved === '') return null;
+    var t = /^\d+$/.test(String(saved)) ? a.filter(function (s) { return s.Index === +saved; })[0]
+      : a.filter(function (s) { return s.Language === saved; })[0];
+    return t ? t.Index : null;
+  }
+  // what a pick of this track saves for the show: its language, else its index
+  function roomSoundSave(ms, index) {
+    var t = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && s.Index === index; })[0];
+    return t && t.Language && t.Language !== 'und' ? t.Language : String(index);
   }
   function streamSoundOk(ms, profile) {
     var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
@@ -562,9 +594,10 @@
   // -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
   // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
   function copyGate(o, lc) { return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : ''; }
-  // whether a movie's pieces can play this sound: a rolling copy keeps no record of its track (a whole
-  // copy does: local-copy.js compares with that), so only Jellyfin's default, or none asked for
-  function piecesSound(want, ms) { return want == null || want < 0 || want === ms.DefaultAudioStreamIndex; }
+  // whether a movie's pieces play this sound: none asked for, or the track the roll's conversion
+  // carries (sound: its index; null: it doesn't say, so only what Jellyfin picks by itself). The
+  // room's PlaybackInfo now names the pick, so its DefaultAudioStreamIndex IS the pick: not a test.
+  function piecesSound(want, sound) { return want == null || want < 0 || (sound != null && want === sound); }
   function srcKindOf(p) {
     if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
     return { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' }[p.method] || '';
@@ -656,6 +689,7 @@
                   hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
+  helpers.directSound = directSound; helpers.roomSoundPick = roomSoundPick; helpers.roomSoundSave = roomSoundSave;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -1008,7 +1042,7 @@
     seek.addEventListener('change', function () { R.dragging = false; if (R.P && R.P.duration) R.seekRoom(R.P.duration * seek.value / 1000); });
     $('wp-audio').addEventListener('change', function () {
       if (!R.P) return;
-      setPref('wp_room_audio_' + R.P.show, this.value);
+      setPref('wp_room_audio_' + R.P.show, roomSoundSave(R.P.ms, +this.value));    // (by language: episodes number tracks differently)
       var lc = window.__wpLocalCopy;
       if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value);     // (the show's next copies carry it)
       R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
@@ -1291,6 +1325,7 @@
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
     R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
+    R.directSound = directSound; R.roomSoundPick = roomSoundPick;
     R.syncView = syncView; R.toRoomOffset = toRoomOffset;
     R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;

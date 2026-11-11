@@ -200,7 +200,7 @@ const eac3 = { MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'hevc' }, { Inde
 const twoA = { MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'aac' }, { Index: 2, Type: 'Audio', Codec: 'ac3', IsDefault: true },
                               { Index: 3, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }] };
 eq('sound: direct play of E-AC3 is silent', r.directSoundOk(eac3, p), false);
-eq('sound: direct play plays the default track (AC3 here), not the first', r.directSoundOk(twoA, p), false);
+eq('sound: a file whose default track isn\'t its first: what it plays isn\'t known, so not direct', r.directSoundOk(twoA, p), false);
 eq('sound: direct play of AAC / Opus / no sound at all', [
   r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'AAC' }] }, p),
   r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'opus' }] }, p),
@@ -212,6 +212,34 @@ eq('sound: a stream that would make E-AC3', r.streamSoundOk(tu('AudioCodec=eac3'
 eq('sound: copies a listed decodable source (AAC track 1 of twoA)',
    r.streamSoundOk(Object.assign({}, twoA, { TranscodingUrl: '/m.m3u8?AudioCodec=ac3%2Caac&AudioStreamIndex=1' }), p), true);
 eq('sound: no AudioCodec in the URL: Jellyfin decides', r.streamSoundOk(Object.assign({}, eac3, { TranscodingUrl: '/m.m3u8?x=1' }), p), true);
+// ---- which track a direct-played file sounds like (production 2026-11-10: Show A S2 played Japanese under "English - Default") ----
+{
+  const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
+  const mixed = { MediaStreams: [v, { Index: 1, Type: 'Audio', Codec: 'opus', Language: 'jpn' }, { Index: 2, Type: 'Audio', Codec: 'opus', Language: 'eng', IsDefault: true },
+                                 { Index: 3, Type: 'Subtitle', Language: 'eng', IsDefault: true }] };
+  const agree = { MediaStreams: [v, { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'eng', IsDefault: true }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'jpn' }] };
+  const none = { MediaStreams: [v, { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng' }] };
+  const one = { MediaStreams: [{ Index: 0, Type: 'Subtitle', IsExternal: true }, v, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng', IsDefault: true }] };
+  const ext = { MediaStreams: [v, { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' }, { Index: 2, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }] };
+  const idx = (ms) => { const t = r.directSound(ms); return t ? t.Index : null; };
+  eq('direct sound: first and default-flagged differ (MKV plays the first, MP4 the flagged): not known',
+     idx(mixed), null);
+  eq('direct sound: they agree / none flagged / one track / an external one flagged',
+     [idx(agree), idx(none), idx(one), idx(ext)], [1, 1, 2, 1]);
+  eq('direct sound: no sound at all', [idx({ MediaStreams: [v] }), idx({})], [null, null]);
+  const all = [mixed, agree, none, one, ext, { MediaStreams: [v] }];
+  eq('direct sound: copy agrees with local-copy.js', all.map(idx), all.map((ms) => { const t = lc.directSound(ms); return t ? t.Index : null; }));
+  eq('direct sound: the dual-audio file isn\'t played as is', r.directSoundOk(mixed, p), false);
+  eq('profile: Jellyfin streams a file\'s other sound tracks (jellyfin-web\'s rule)',
+     p.CodecProfiles.filter((c) => c.Type === 'VideoAudio').map((c) => c.Conditions.map((x) => x.Property + ' ' + x.Condition + ' ' + x.Value)), [['IsSecondaryAudio Equals false']]);
+  // a show's sound, saved by language: Show A numbers its tracks differently by season
+  const s1 = { MediaStreams: [v, { Index: 2, Type: 'Audio', Language: 'eng' }, { Index: 3, Type: 'Audio', Language: 'jpn' }, { Index: 1, Type: 'Subtitle' }] };
+  eq('show sound: by language, per episode', [r.roomSoundPick(mixed, 'jpn'), r.roomSoundPick(s1, 'jpn'), r.roomSoundPick(mixed, 'eng'), r.roomSoundPick(s1, 'eng')], [1, 3, 2, 2]);
+  eq('show sound: an old index counts only if it\'s a sound track here', [r.roomSoundPick(mixed, '1'), r.roomSoundPick(s1, '1'), r.roomSoundPick(s1, '3')], [1, null, 3]);
+  eq('show sound: nothing saved, or a language it hasn\'t', [r.roomSoundPick(mixed, ''), r.roomSoundPick(mixed, null), r.roomSoundPick(mixed, 'fra'), r.roomSoundPick(null, 'jpn')], [null, null, null, null]);
+  eq('show sound: a pick saves its language, else its index',
+     [r.roomSoundSave(mixed, 1), r.roomSoundSave(mixed, 2), r.roomSoundSave({ MediaStreams: [{ Index: 4, Type: 'Audio', Language: 'und' }] }, 4), r.roomSoundSave(null, 5)], ['jpn', 'eng', '4', '5']);
+}
 eq('profile: subtitles as the room draws them', p.SubtitleProfiles.map((s) => s.Format + ':' + s.Method),
    ['vtt:External', 'ass:External', 'ssa:External', 'pgssub:External', 'dvdsub:Encode', 'dvbsub:Encode']);
 eq('profile: no cap = 1e9', r.roomProfile(can, false).MaxStreamingBitrate, 1e9);
@@ -704,8 +732,8 @@ eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true,
   eq('gate: subtitle 0 is a burn too', r.copyGate({ burn: 0 }, true), 'burned-subs');
   eq('gate: a reload that says no copy keeps its why', r.copyGate({ noCopy: true, why: 'copy-failed', burn: 2 }, true), 'copy-failed');
   eq('gate: and never reads as a hit', r.copyGate({ noCopy: true }, true), 'error');
-  const ms = { DefaultAudioStreamIndex: 1 };
-  eq('pieces: Jellyfin\'s default, or none asked for', [r.piecesSound(null, ms), r.piecesSound(-1, ms), r.piecesSound(1, ms), r.piecesSound(2, ms)], [true, true, true, false]);
+  eq('pieces: the roll\'s own track, or none asked for', [r.piecesSound(null, 1), r.piecesSound(-1, 1), r.piecesSound(1, 1), r.piecesSound(2, 1)], [true, true, true, false]);
+  eq('pieces: a roll that doesn\'t say its track: only no pick', [r.piecesSound(null, null), r.piecesSound(1, null)], [true, false]);
   const kind = (p) => r.srcKindOf(p);
   eq('srcKind', [kind({ copy: true, kind: 'file', method: 'DirectPlay' }), kind({ copy: true, kind: 'hls', method: 'DirectPlay' }), kind({ kind: 'file', method: 'DirectPlay' }),
                  kind({ kind: 'hls', method: 'DirectStream' }), kind({ kind: 'hls', method: 'Transcode' }), kind({ kind: 'hls' })],
@@ -744,7 +772,7 @@ function playerPage() {
       return Promise.resolve({});
     } });
   const win = { __wpRoomApp: R };
-  class Option { constructor(t, v) { this.t = t; this.value = v; } }
+  class Option { constructor(t, v, d, s) { this.t = t; this.value = v; this.selected = !!s; } }
   const Hls = function () { page.hls = this; this.h = {}; };
   Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' }; Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
   Hls.prototype = { on(t, f) { this.h[t] = f; }, loadSource() {}, attachMedia() {}, destroy() {}, startLoad() {}, recoverMediaError() {} };
@@ -907,6 +935,86 @@ const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolv
     t.R.loadItem('i1', { audio: 3, trigger: 'item' });
     await t.settle();
     eq('pieces, another sound: streams', [t.win.__wpLocalCopy.opened, t.R.P.why], [undefined, 'other-audio']);
+    // the roll says it carries the track picked: it opens, and the menu says that track
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { rollSound: () => Promise.resolve(3), roll() { this.opened = true; return Promise.resolve(sess({ sound: () => 3 })); } });
+    t.R.loadItem('i1', { audio: 3, trigger: 'item' });
+    await t.settle();
+    eq('pieces, the roll\'s own sound picked: opens', [t.win.__wpLocalCopy.opened, t.R.P.copy, t.R.P.sound], [true, true, 3]);
+    t = playerPage();
+    t.page.item = movie;
+    t.win.__wpLocalCopy = noCopyHere('queued', { rollSound: () => Promise.resolve(2), roll() { this.opened = true; return Promise.resolve(sess()); } });
+    t.R.loadItem('i1', { audio: 3, trigger: 'item' });
+    await t.settle();
+    eq('pieces, the roll carries another: never opens, streams', [t.win.__wpLocalCopy.opened, t.R.P.why], [undefined, 'other-audio']);
+  }
+  // ---- the sound picked is the sound heard (production 2026-11-10, Show A S2 in the room "Show A / Show B") ----
+  // A Jellyfin as 10.11 measured on server: the pick counts only with MediaSourceId (else the account's
+  // remembered track comes back), and with the room's profile only the first track plays as is.
+  {
+    const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
+    const mixed = { Id: 'm1', Container: 'mkv', MediaStreams: [v, { Index: 1, Type: 'Audio', Codec: 'opus', Language: 'jpn', DisplayTitle: 'Japanese' },
+      { Index: 2, Type: 'Audio', Codec: 'opus', Language: 'eng', IsDefault: true, DisplayTitle: 'English - Default' }, { Index: 3, Type: 'Subtitle', Codec: 'ass', Language: 'eng' }] };
+    const s1 = { Id: 'm1', Container: 'mkv', MediaStreams: [v, { Index: 1, Type: 'Subtitle', Codec: 'ass' }, { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng', IsDefault: true },
+      { Index: 3, Type: 'Audio', Codec: 'aac', Language: 'jpn' }] };
+    const jellyfin = (t, src, remembered) => {
+      t.page.item = Object.assign({}, t.page.item, { MediaSources: [src] });
+      Object.defineProperty(t.page, 'ms', { configurable: true, get() {
+        const b = t.pi[t.pi.length - 1] || {}, ms = JSON.parse(JSON.stringify(src));
+        const a = b.MediaSourceId === src.Id && b.AudioStreamIndex != null ? b.AudioStreamIndex : remembered;
+        const first = ms.MediaStreams.filter((s) => s.Type === 'Audio')[0].Index;
+        return Object.assign(ms, { DefaultAudioStreamIndex: a, SupportsDirectPlay: b.EnableDirectPlay !== false && a === first, SupportsDirectStream: true,
+          TranscodingUrl: '/videos/i1/master.m3u8?AudioCodec=aac&AudioStreamIndex=' + a });
+      } });
+    };
+    // (the fake element keeps every load's options: the last load's are the last two)
+    const menu = (t) => t.R.$('wp-audio').children.slice(-2).filter((o) => o.selected).map((o) => o.value);
+    const heard = (t) => [t.R.P.method === 'DirectPlay' ? 'file' : /AudioStreamIndex=(\d+)/.exec(t.R.P.ms.TranscodingUrl)[1] | 0, t.R.P.sound, menu(t)];
+    let t = playerPage();
+    jellyfin(t, mixed, 2);
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('sound: the request names the source (so Jellyfin applies a pick)', t.pi[0].MediaSourceId, 'm1');
+    eq('sound: none picked, the account\'s English (flagged, not first): streamed English, the menu says English', heard(t), [2, 2, [2]]);
+    for (const pick of [1, 2, 1]) {
+      t.R.loadItem('i1', { audio: pick, trigger: 'track' });
+      await t.settle();
+      eq('sound: pick ' + pick + ' plays ' + pick + ' (it played the one before)', [t.pi[t.pi.length - 1].AudioStreamIndex, heard(t)], [pick, [pick, pick, [pick]]]);
+    }
+    // the first track asked for: Jellyfin would let it play as is, but an MKV whose flagged track is
+    // another isn't known to sound like it (an MP4 plays the flagged one): streamed
+    eq('sound: Japanese (first) on the dual-audio MKV is streamed, not direct', t.R.P.method !== 'DirectPlay', true);
+    t = playerPage();
+    jellyfin(t, s1, 2);
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('sound: first track flagged and wanted: plays as is, the menu says it', heard(t), ['file', 2, [2]]);
+    // the show's sound, saved by language, finds each episode's track; an old index that isn't a sound track here is dropped
+    t = playerPage();
+    jellyfin(t, s1, 2);
+    t.page.prefs['wp_room_audio_s1'] = 'jpn';
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('sound: the show\'s Japanese is track 3 in S1', [t.pi[0].AudioStreamIndex, heard(t)], [3, [3, 3, [3]]]);
+    t = playerPage();
+    jellyfin(t, s1, 2);
+    t.page.prefs['wp_room_audio_s1'] = '1';
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('sound: an old saved index that\'s a subtitle here asks for nothing', [t.pi[0].AudioStreamIndex, heard(t)], [undefined, ['file', 2, [2]]]);
+    t = playerPage();
+    jellyfin(t, s1, 2);
+    t.R.loadItem('i1', { audio: 1, trigger: 'join' });
+    await t.settle();
+    eq('sound: the timeline\'s track that isn\'t a sound track here is dropped', [t.pi[0].AudioStreamIndex, t.R.P.audioPick], [undefined, null]);
+    // a copy: the menu says the copy's own track
+    t = playerPage();
+    jellyfin(t, mixed, 2);
+    t.win.__wpLocalCopy = { copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100, sound: 1 }) };
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('sound: a copy shows the track it plays', [t.R.P.copy, t.R.P.sound, menu(t)], [true, 1, [1]]);
   }
   // the real room-shows.js and room-sync.js: the queue reaches the download list, and a load says what asked for it
   {
