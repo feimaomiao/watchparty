@@ -11,6 +11,7 @@
     setPref = R.setPref, streamSoundOk = R.streamSoundOk, subtitleKind = R.subtitleKind, syncView = R.syncView, timelineNote = R.timelineNote,
     toRoomOffset = R.toRoomOffset, withKey = R.withKey;
   var bufferAhead = R.bufferAhead, copyGate = R.copyGate, piecesSound = R.piecesSound, playRow = R.playRow;
+  var hlsRecovery = R.hlsRecovery, lateLoad = R.lateLoad, visibleMs = R.visibleMs, LOAD_TIMEOUT_MS = R.LOAD_TIMEOUT_MS;
 
   // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
   // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
@@ -42,24 +43,29 @@
   function failed(text) { playDone('failed'); playerFailed(text); }
 
   // -- the player --
-  var waitTimer = null;
+  var waitTimer = null, BITRATE_TEST_MS = 15000;
   function measureBitrate() {
     var forced = +pref('wp_room_bitrate', 0);
     if (forced > 0) return Promise.resolve(R.bitrate = forced);
     if (R.bitrate) return Promise.resolve(R.bitrate);
-    var t0 = performance.now(), size = 2000000;
-    return fetch(R.JF + '/Playback/BitrateTest?size=' + size, { headers: { Authorization: authHeader() }, cache: 'no-store' })
+    // (stopped after BITRATE_TEST_MS: a test that went quiet would hold the load, and one this slow
+    // is under the lowest rate anyway -- that rate for this load only, measured again on the next)
+    var t0 = performance.now(), size = 2000000, late = false;
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var t = setTimeout(function () { late = true; if (ctrl) ctrl.abort(); }, BITRATE_TEST_MS);
+    return fetch(R.JF + '/Playback/BitrateTest?size=' + size, { headers: { Authorization: authHeader() }, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
       .then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+        clearTimeout(t);
         var s = (performance.now() - t0) / 1000, bps = b.byteLength * 8 / Math.max(0.05, s);
         return (R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9)));      // jellyfin-web's 0.7 headroom
-      }, function () { return (R.bitrate = 1e9); });
+      }, function () { clearTimeout(t); return late ? 1.5e6 : (R.bitrate = 1e9); });
   }
   function stopItem() {
     clearTimeout(R.playTimer);
     if (!R.P) return;
     var p = R.P; R.P = null;
     playDone('stopped', p);
-    clearTimeout(p.syncT);
+    clearTimeout(p.syncT); clearInterval(p.loadT);
     if (p.reported) report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
@@ -72,7 +78,8 @@
   }
   // o: {audio, sub, start, h264, burn, noDirect, noCopy}: tracks the room asked for, where to start, and the
   // fallbacks; why: why a reload with noCopy has none; trigger: what asked for this load, for its play
-  // row: item, join, track, fallback, retry (a caller that doesn't say is a reload, never an item start)
+  // row: item, join, track, fallback, retry (a caller that doesn't say is a reload, never an item start);
+  // tries: loads of this that took too long before it (late(), below)
   function loadItem(id, o) {
     o = o || {};
     var again = !!R.P && R.P.item === id;
@@ -83,10 +90,30 @@
     R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false; R.seeking = false;
     R.sentNextRev = -1;
     R.P = { item: id, loading: true, meta: false, kind: 'hls', audioPick: o.audio, subPick: o.sub, h264: !!o.h264, burn: o.burn, noDirect: !!o.noDirect, noCopy: !!o.noCopy,
-            why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0, hidden0: !!document.hidden };
+            why: o.why || '', trigger: o.trigger || 'track', t0: Date.now(), startAt: o.start || 0, hidden0: !!document.hidden,
+            tries: o.tries || 0, stage: 'info' };
     if (!R.infoShown()) msg('Loading…');      // (its title card says so otherwise)
     var me0 = R.P;
     me0.playT = setTimeout(function () { playDone('timeout', me0); }, PLAY_TIMEOUT_MS);
+    // No load may sit on "Loading…" for good: the room waits for this player with no time cap, so one
+    // that never says ready or failed holds everyone (2026-11-10 review). Until the <video> has its
+    // metadata, LOAD_TIMEOUT_MS of looked-at time (visibleMs) is the most a load gets.
+    var seen = { ms: 0, at: 0 };
+    me0.loadT = setInterval(function () {
+      if (R.P !== me0 || me0.meta || R.failed) { clearInterval(me0.loadT); return; }
+      if (visibleMs(seen, Date.now(), document.hidden) >= LOAD_TIMEOUT_MS) late();
+    }, 1000);
+    // Once more, as a stream if it was the copy that didn't come (its storage or its server's answer
+    // went quiet); a second time, the player gives up: Retry, and the others aren't held.
+    function late() {
+      if (R.P !== me0 || R.failed) return;
+      clearInterval(me0.loadT);
+      playDone('timeout', me0);
+      if (lateLoad(me0.tries) === 'fail') { failed('This didn\'t load in time.'); return; }
+      var noCopy = me0.noCopy || me0.stage === 'copy';
+      loadItem(id, { audio: me0.audioPick, sub: me0.subPick, start: R.curPos(), h264: me0.h264, burn: me0.burn, noDirect: me0.noDirect,
+                     noCopy: noCopy, why: noCopy ? me0.why || 'load-timeout' : '', trigger: 'retry', tries: me0.tries + 1 });
+    }
     Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()]).then(function (r) {
       if (R.P !== me0) return;
       var it = r[0];
@@ -125,6 +152,7 @@
     }).catch(function (e) {
       if (R.P !== me0) return;
       if (e.code === 'auth') { setPref('wp_room_auth', null); location.reload(); return; }
+      if (e.code === 'timeout') { late(); return; }
       failed('Can\'t play this here: ' + (e.message || e) + '.');
     });
 
@@ -140,9 +168,11 @@
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
       // sound track than the copy's: those stream)
       var lc = window.__wpLocalCopy, gate = copyGate(o, !!(lc && lc.copyFor));
+      R.P.stage = 'copy';
       return (gate ? Promise.resolve({ url: null, why: gate, pct: null }) : lc.copyFor(id, ms, o.audio)).then(function (c) {
         if (R.P !== me0) return;
         R.P.why = c.why; R.P.pct = c.pct;
+        if (c.url || gate) R.P.stage = 'media';
         if (c.url) {
           R.P.kind = 'file'; R.P.method = 'DirectPlay'; R.P.copy = true;
           v.src = c.url;
@@ -169,6 +199,7 @@
     // hears where the room is, so the parts ahead come in and the ones played go.
     function inPieces(sess) {
       var v = R.P.v, startAt = o.start || 0;
+      R.P.stage = 'media';
       R.P.kind = 'hls'; R.P.method = 'DirectPlay'; R.P.copy = true; R.P.roll = sess;
       var tag = document.createElement('span'); tag.id = 'wp-copytag'; tag.textContent = '· your copy (in pieces)';
       tag.title = 'Played from the parts of this movie downloaded here; more come in ahead, the ones played go';
@@ -191,11 +222,12 @@
         // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
         var hls = R.P.hls = new window.Hls({ startPosition: startAt, pLoader: L.pLoader, fLoader: L.fLoader,
                                              maxBufferLength: 60, maxMaxBufferLength: 120, backBufferLength: 30 });
-        var recovered = 0;
+        var recovered = { net: 0, media: 0, pos: null };
         hls.on(window.Hls.Events.ERROR, function (_, d) {
           if (!d.fatal || R.P !== me0) return;
-          if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
-          if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
+          var act = hlsRecovery(recovered, errorKind(d), v.currentTime);
+          if (act === 'net') { hls.startLoad(); return; }
+          if (act === 'media') { hls.recoverMediaError(); return; }
           // the copy won't play (its video refused, the server's file gone): the same place, streamed
           playDone('failed');
           loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
@@ -209,6 +241,7 @@
     }
     function stream() {
       var ms = R.P.ms, v = R.P.v, pi = { PlaySessionId: R.P.psid }, startAt = o.start || 0;
+      R.P.stage = 'media';
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         R.P.kind = 'file'; R.P.method = 'DirectPlay';
         v.crossOrigin = 'anonymous';         // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
@@ -234,7 +267,7 @@
           hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
             try { abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration }); if (abr.frags.length > 60) abr.frags.shift(); } catch (e) {}
           });
-          var recovered = 0;
+          var recovered = { net: 0, media: 0, pos: null };
           hls.on(window.Hls.Events.ERROR, function (_, d) {
             if (!d.fatal || R.P !== me0) return;
             // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
@@ -243,8 +276,9 @@
               loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: true, noCopy: R.P.noCopy, why: R.P.why, trigger: 'fallback' });
               return;
             }
-            if (d.type === window.Hls.ErrorTypes.NETWORK_ERROR && recovered++ < 5) { hls.startLoad(); return; }
-            if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 3) { hls.recoverMediaError(); return; }
+            var act = hlsRecovery(recovered, errorKind(d), v.currentTime);
+            if (act === 'net') { hls.startLoad(); return; }
+            if (act === 'media') { hls.recoverMediaError(); return; }
             failed('Playback failed (' + d.details + ').');
           });
           hls.loadSource(abs(ms.TranscodingUrl));
@@ -255,6 +289,10 @@
       R.P.loading = false;
       setMediaSession();
     }
+  }
+  // an hls.js error, for hlsRecovery (room.js)
+  function errorKind(d) {
+    return d.type === window.Hls.ErrorTypes.NETWORK_ERROR ? 'net' : d.type === window.Hls.ErrorTypes.MEDIA_ERROR ? 'media' : '';
   }
   function wireVideo(v) {
     v.addEventListener('loadedmetadata', function () {

@@ -53,6 +53,55 @@ eq('ahead: copy agrees with stall-telemetry.js',
    [[0, 30], [40, 50]].map((x) => r.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)),
    [[0, 30], [40, 50]].map((x) => tel.bufferAhead(ranges([[0, 30], [40, 50]]), x[0] + 5)));
 
+// ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
+eq('startAhead: as bufferAhead when the place is buffered', r.startAhead(ranges([[0, 30]]), 10, true), 20);
+eq('startAhead: bufferAhead alone says 0 for a picture that begins 0.4 s in', r.bufferAhead(ranges([[0.423, 24.4]]), 0), 0);
+eq('startAhead: a player that can play counts it, from where it begins', r.startAhead(ranges([[0.423, 24.423]]), 0, true), 24);
+eq('startAhead: not for a player that cannot play yet', r.startAhead(ranges([[0.423, 24.423]]), 0, false), 0);
+eq('startAhead: nor a range further off than a start gap', r.startAhead(ranges([[1.5, 30]]), 0, true), 0);
+eq('startAhead: nor one behind the place', r.startAhead(ranges([[0, 5]]), 9, true), 0);
+eq('startAhead: such a start is ready enough', r.readyEnough(r.startAhead(ranges([[0.8, 24]]), 0, true), false, 100), true);
+
+// ---- a player the browser paused while the room plays ----
+{
+  const tl = { phase: 'playing', pos: 0, at: 1000 }, s = (o) => Object.assign({ paused: true, ended: false, nearEnd: false, needGesture: false, failed: false }, o);
+  eq('resume: paused while the room plays', r.resumeDue(tl, 5000, s()), true);
+  eq('resume: not one that plays', r.resumeDue(tl, 5000, s({ paused: false })), false);
+  eq('resume: not before the start instant (apply holds it there)', r.resumeDue(tl, 900, s()), false);
+  eq('resume: not at the end (play() there starts over)', [r.resumeDue(tl, 5000, s({ ended: true })), r.resumeDue(tl, 5000, s({ nearEnd: true }))], [false, false]);
+  eq('resume: not one waiting for a click, nor one that gave up', [r.resumeDue(tl, 5000, s({ needGesture: true })), r.resumeDue(tl, 5000, s({ failed: true }))], [false, false]);
+  eq('resume: not while the room is paused or waiting', ['paused', 'waiting', 'starting', 'loading'].map((phase) => r.resumeDue({ phase, pos: 0, at: 0 }, 5000, s())), [false, false, false, false]);
+  eq('resume: no timeline', r.resumeDue(null, 5000, s()), false);
+}
+
+// ---- a seek flag whose 'seeked' never came ----
+eq('seekStuck: the player is not seeking and a second has gone', r.seekStuck(true, false, 1000), true);
+eq('seekStuck: a seek still under way is left alone, however long', r.seekStuck(true, true, 600000), false);
+eq('seekStuck: not at once (seeked is on its way)', r.seekStuck(true, false, 200), false);
+eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
+
+// ---- a load's time: only while the page is looked at ----
+{
+  const w = { ms: 0, at: 0 };
+  eq('visibleMs: the first look counts nothing', r.visibleMs(w, 10000, false), 0);
+  eq('visibleMs: a second on', r.visibleMs(w, 11000, false), 1000);
+  eq('visibleMs: hidden time is not counted', [r.visibleMs(w, 12000, true), r.visibleMs(w, 500000, true)], [1000, 1000]);
+  eq('visibleMs: nor the time a tab slept, once it is back', r.visibleMs(w, 900000, false), 3000);
+  eq('lateLoad: once more, then it gives up', [r.lateLoad(0), r.lateLoad(1), r.lateLoad(2)], ['again', 'fail', 'fail']);
+}
+
+// ---- hls.js fatal errors: a recovery that held is forgotten ----
+{
+  const run = (errs) => { const st = { net: 0, media: 0, pos: null }; return errs.map((e) => r.hlsRecovery(st, e[0], e[1])); };
+  eq('hls: five network recoveries at one place, then it fails', run([['net', 10], ['net', 10], ['net', 10], ['net', 10], ['net', 10], ['net', 10]]),
+     ['net', 'net', 'net', 'net', 'net', 'fail']);
+  eq('hls: three media recoveries at one place', run([['media', 10], ['media', 10.5], ['media', 11], ['media', 11]]), ['media', 'media', 'media', 'fail']);
+  eq('hls: blips far apart over a long movie never add up', run([0, 1, 2, 3, 4, 5, 6, 7].map((i) => ['net', 600 * i])), [0, 1, 2, 3, 4, 5, 6, 7].map(() => 'net'));
+  eq('hls: network trouble no longer uses up the media recoveries', run([['net', 10], ['net', 10], ['net', 10], ['media', 10]]), ['net', 'net', 'net', 'media']);
+  eq('hls: a loop stuck at one place still ends', run([['media', 50], ['media', 50], ['media', 50], ['media', 79], ['media', 50]]).slice(3), ['fail', 'fail']);
+  eq('hls: another kind of fatal error fails', run([['', 0]]), ['fail']);
+}
+
 // ---- a movie in pieces: seconds on disk, for call.js ----
 eq('pieces: what is here, unbroken', r.piecesHere({ aheadS: 340, done: true }, 100, 7200), 340);
 eq('pieces: still short of the end of a finished conversion', r.piecesHere({ aheadS: 30, done: true }, 7100, 7200), 30);
@@ -269,6 +318,7 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
     const sent = [];
     const R = Object.assign({
       bufferAhead: r.bufferAhead, driftAction: r.driftAction, err: (c, m) => new Error(m), itemTitle: r.itemTitle, jf: () => Promise.resolve({}),
+      startAhead: r.startAhead, resumeDue: r.resumeDue, seekStuck: r.seekStuck,
       msg() {}, reachable: r.reachable, readyEnough: r.readyEnough, sNow: () => 100000, status() {}, statusLine: r.statusLine,
       targetPos: r.targetPos, timelineNote: r.timelineNote, dropHeld: r.dropHeld, $: () => ({ hidden: true, textContent: '' }),
       renderBar() {}, ready() {}, duckLease() {}, up: true, send: (f) => { if (!R.up) return false; sent.push(f); return true; },
@@ -299,6 +349,41 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
     eq('Played: nor one that was away (a joined frame)', !!old.done, false);
   }
 
+  // 2026-11-10 review: what could hold the room for good
+  {
+    // a start whose buffer begins 0.4 s in: Chrome is ready to play it, and now the room hears so
+    const v = { currentTime: 0, duration: 100, readyState: 4, paused: true, seeking: false, buffered: ranges([[0.423, 24.4]]), pause() {} };
+    const { R, sent } = load({ TL: { item: 'i', phase: 'loading', pos: 0, at: 0, rev: 3 }, P: { v, meta: true, duration: 100, kind: 'hls' } });
+    R.tick();
+    eq('start gap: tl-ready goes', sent, [{ type: 'tl-ready', rev: 3 }]);
+  }
+  {
+    // the browser paused the player while the room plays: tick plays it again (apply() only runs on a frame)
+    let plays = 0;
+    const v = { currentTime: 99, duration: 1000, readyState: 4, paused: true, ended: false, seeking: false, buffered: ranges([[0, 500]]), play() { plays++; this.paused = false; } };
+    const { R } = load({ TL, P: { v, meta: true, duration: 1000, kind: 'file' } });
+    R.tick(); R.tick();
+    eq('paused by the browser: played again, once', plays, 1);
+    const w = Object.assign({}, v, { paused: true, currentTime: 999.5 }); let again = 0; w.play = () => { again++; };
+    const end = load({ TL, P: { v: w, meta: true, duration: 1000, kind: 'file' } });
+    end.R.tick();
+    eq('paused at the end: left alone (play() there starts over)', again, 0);
+    const g = Object.assign({}, v, { paused: true }); let asked = 0; g.play = () => { asked++; };
+    const held = load({ TL, P: { v: g, meta: true, duration: 1000, kind: 'file', needGesture: true } });
+    held.R.tick();
+    eq('waiting for a click: left alone', asked, 0);
+  }
+  {
+    // a seek whose 'seeked' never came no longer holds tl-ready
+    const v = { currentTime: 50, duration: 100, readyState: 4, paused: true, seeking: false, buffered: ranges([[40, 90]]), pause() {} };
+    const { R, sent } = load({ TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 }, P: { v, meta: true, duration: 100, kind: 'file' }, seeking: true, seekAt: Date.now() - 5000 });
+    R.tick();
+    eq('stuck seek flag: let go, and the start hears ready', [R.seeking, sent.filter((f) => f.type === 'tl-ready').length], [false, 1]);
+    const u = Object.assign({}, v, { seeking: true });
+    const busy = load({ TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 }, P: { v: u, meta: true, duration: 100, kind: 'file' }, seeking: true, seekAt: Date.now() - 5000 });
+    busy.R.tick();
+    eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
+  }
   // #26: a frame the socket never carried latches nothing
   {
     const { R, sent } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });

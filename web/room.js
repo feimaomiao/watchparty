@@ -77,6 +77,58 @@
     } catch (e) {}
     return 0;
   }
+  // The same, for a player the browser calls ready to play at t (readyState >= 3): `buffered` may then
+  // begin a little after t, and bufferAhead says 0. Chrome plays across a gap of up to 1 s at a
+  // stream's start (2026-11-10: a stream whose picture began 0.4 s in played when told to, but was
+  // never "ready", so the room would have waited for it for good). Such a range counts, from where
+  // it begins.
+  var START_GAP_S = 1;
+  function startAhead(buffered, t, canPlay) {
+    var a = bufferAhead(buffered, t);
+    if (a > 0 || !canPlay) return a;
+    try {
+      for (var i = 0; i < buffered.length; i++) {
+        var s = buffered.start(i);
+        if (s > t && s <= t + START_GAP_S) return Math.max(0, buffered.end(i) - s);
+      }
+    } catch (e) {}
+    return 0;
+  }
+  // Whether to play a paused player again: the room plays, and nothing of ours paused it (the
+  // browser did: a phone's interruption, headphones pulled, its own media controls). s: {paused,
+  // ended, nearEnd, needGesture, failed}. Never at the end: play() there starts the item over.
+  function resumeDue(tl, now, s) {
+    return !!tl && tl.phase === 'playing' && now >= tl.at && !!s.paused && !s.ended && !s.nearEnd && !s.needGesture && !s.failed;
+  }
+  // A seek of ours whose 'seeked' never came, though the player isn't seeking (the assignment threw,
+  // or changed nothing): the flag would hold tl-ready and the drift loop for good.
+  var SEEK_FLAG_MS = 1000;
+  function seekStuck(flag, elSeeking, ms) { return !!flag && !elSeeking && ms >= SEEK_FLAG_MS; }
+  // A load's time, counted only while the page is looked at (a hidden tab that never played loads no
+  // media, and the room waits for that viewer by name: no time cap). w: {ms, at}. -> ms so far
+  var LOAD_TIMEOUT_MS = 60000, LOAD_STEP_MAX_MS = 2000;
+  function visibleMs(w, now, hidden) {
+    var dt = w.at ? now - w.at : 0;
+    w.at = now;
+    if (!hidden) w.ms += clamp(dt, 0, LOAD_STEP_MAX_MS);       // (a tab that slept doesn't count the sleep)
+    return w.ms;
+  }
+  // A load that took too long: once more (a fetch that went quiet usually comes back on a new
+  // connection), then this player gives up, so the others aren't held.
+  function lateLoad(tries) { return tries ? 'fail' : 'again'; }
+  // hls.js's fatal errors over one load: what to do about this one. st: {net, media, pos} (the
+  // recoveries so far, and where the player was at the last error); kind: 'net' | 'media' | other;
+  // pos: where the player is now. -> 'net' (start loading again) | 'media' (recover) | 'fail'.
+  // A player that got HLS_HEALED_S on from the last error recovered: the counts start over (they
+  // never did: over a long movie the sixth blip, however far apart, ended the player).
+  var HLS_NET_MAX = 5, HLS_MEDIA_MAX = 3, HLS_HEALED_S = 30;
+  function hlsRecovery(st, kind, pos) {
+    if (st.pos != null && Math.abs(pos - st.pos) >= HLS_HEALED_S) { st.net = 0; st.media = 0; }
+    st.pos = pos;
+    if (kind === 'net' && st.net < HLS_NET_MAX) { st.net++; return 'net'; }
+    if (kind === 'media' && st.media < HLS_MEDIA_MAX) { st.media++; return 'media'; }
+    return 'fail';
+  }
   // Seconds of a movie in pieces on disk past pos, unbroken (i: the roll's info(), end: the item's end):
   // PIECES_SAFE_S once all that's left is here, or its last two minutes would read as running out.
   function piecesHere(i, pos, end) {
@@ -572,7 +624,9 @@
                   fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
-                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES };
+                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES,
+                  startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
+                  hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -667,15 +721,24 @@
   }
   function abs(u) { return /^https?:/.test(u) ? u : R.JF + u; }
   function withKey(u) { u = abs(u); return /[?&](api_key|ApiKey)=/i.test(u) ? u : u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + R.A.token; }
+  // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
+  // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
+  // JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
+  var JF_TIMEOUT_MS = 30000;
   function jf(path, opt) {
     opt = opt || {};
     var h = { Authorization: authHeader() };
     if (opt.body) h['Content-Type'] = 'application/json';
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null, late = false;
+    var t = setTimeout(function () { late = true; if (ctrl) ctrl.abort(); }, JF_TIMEOUT_MS);
     return fetch(abs(path), { method: opt.method || 'GET', headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined,
-                              keepalive: !!opt.keepalive }).then(function (r) {
+                              keepalive: !!opt.keepalive, signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
       if (r.status === 401) throw err('auth');
       if (!r.ok) throw err('http', path.split('?')[0] + ' ' + r.status);
       return r.status === 204 ? null : r.text().then(function (t) { return t ? JSON.parse(t) : null; });
+    }).then(function (x) { clearTimeout(t); return x; }, function (e) {
+      clearTimeout(t);
+      throw late ? err('timeout', path.split('?')[0] + ' took too long') : e;
     });
   }
 
@@ -1205,6 +1268,8 @@
     R.parseSegments = parseSegments; R.skipAction = skipAction; R.upNextArm = upNextArm; R.upNextView = upNextView;
     R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
+    R.startAhead = startAhead; R.resumeDue = resumeDue; R.seekStuck = seekStuck; R.visibleMs = visibleMs; R.lateLoad = lateLoad;
+    R.hlsRecovery = hlsRecovery; R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
   var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};
   R.ready = function (part) {
