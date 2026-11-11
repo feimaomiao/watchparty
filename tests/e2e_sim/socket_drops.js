@@ -56,7 +56,6 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     }
     if (late) {
       for (const n of [1, 2, 3]) { const r = await outage('LATE ' + n + ': bob\'s link gone 15 s; his page learns only when it next sends', 15000); L.ck('late close ' + n + ': the room comes back by itself', r.resumedByItself && r.inStep, r); await L.sleep(2000 + n * 3000); }
-      L.ck('the socket dead in both directions: bob is back inside the grace, alice never stopped (2026-11-10)', !zStopped);
     L.note('server log', srv.grep(/silent|room start waited|drop (grace|back|grace over)/).length); bad = L.summary('socket_drops late'); return;
     }
     const r5 = await outage('bob\'s link gone 5 s', 5000);
@@ -87,6 +86,7 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     const z = await both();
     L.ck('a socket dead in both directions for good: bob\'s page notices by itself and the room comes back, in step', noticed !== null && noticed < 25000 && !z.a.paused && !z.b.paused && Math.abs(z.a.t - z.b.t) < 0.5,
          { bobNoticedAfterS: noticed === null ? 'never' : +(noticed / 1000).toFixed(1), alice: { paused: z.a.paused, t: z.a.t, status: z.a.status }, bob: { paused: z.b.paused, t: z.b.t, status: z.b.status } });
+    L.ck('the socket dead in both directions: bob is back inside the grace, alice never stopped (2026-11-10)', !zStopped);
     L.note('server log', srv.grep(/silent|room start waited|drop (grace|back|grace over)/).map((l) => l.replace(/^(\S+) \S+ \S+ /, '$1 ').slice(0, 200)));
     // both ends' account of each drop (2026-11-10): the leave line's close code and age, and the
     // page's own word in its next hello (how it lost the socket, how long it was without one)
