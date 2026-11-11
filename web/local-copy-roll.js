@@ -603,6 +603,8 @@
       url: FAKE_URL,
       at: function (t, seek) { at(s, t, seek); },
       info: function () { return info(s); },
+      // the sound track (Jellyfin index) its conversion carries, or null (the room's piecesSound)
+      sound: function () { return s.plan && s.plan.audio ? s.plan.audio.index : null; },
       // whether the server has converted it all; how far it has (s, Infinity once done)
       done: function () { return !!(s.ix && s.ix.done); },
       front: function () { return s.ix ? s.ix.frontS : 0; },

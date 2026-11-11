@@ -130,6 +130,35 @@
     return container === 'mkv' ? 'video/x-matroska' : container === 'webm' ? 'video/webm' : 'video/mp4';
   }
   function streamsOf(ms, type) { return (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
+  // The track a file played as is sounds like, or null when that isn't known. Chrome plays an MKV's
+  // FIRST audio track whatever the default flags say, but an MP4's default-flagged one (two-tone
+  // files, Chrome 154, 2026-11-10: Show A S2's dual-audio MKVs, Japanese first and English flagged default,
+  // played Japanese under "English"). Known only when the two agree (one track, or none flagged).
+  // (A copy of room.js's directSound: test-room-logic.js checks they agree.)
+  function directSound(ms) {
+    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    var d = a.filter(function (s) { return s.IsDefault; })[0];
+    return a.length && (!d || d === a[0]) ? a[0] : null;
+  }
+  // What an original copy sounds like, for one made before 2026-11-10 (recorded with the default-
+  // flagged track): directSound(), else by its container as measured (MKV/WebM: the first; MP4: the
+  // default-flagged one).
+  function originalSound(ms, container) {
+    var t = directSound(ms);
+    if (t) return t;
+    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    if (!a.length) return null;
+    return /^(mkv|webm|matroska)/i.test(String(container || '')) ? a[0] : a.filter(function (s) { return s.IsDefault; })[0] || a[0];
+  }
+  // An original copy's record says the track it sounds like (ms: the item's source, from Jellyfin).
+  // True if it was put right (it said another).
+  function fixOwnSound(rec, ms) {
+    if (!rec || rec.kind !== 'original' || !ms || String(ms.Id).toLowerCase() !== String(rec.msId).toLowerCase()) return false;
+    var t = originalSound(ms, rec.container);
+    if (!t || (rec.audio && rec.audio.index === t.Index)) return false;
+    rec.audio = { index: t.Index, codec: t.Codec, channels: t.Channels || 2, lang: t.Language || '', name: trackName(byIndex(audioTracks(ms), t.Index)) };
+    return true;
+  }
   // a media source's audio tracks: Jellyfin's index, language, label, and pos = the track's place
   // among the FILE's audio streams (ffmpeg -map 0:a:<pos>). Jellyfin numbers an external
   // subtitle first (production Show A: Index 0), so its Index is not ffmpeg's.
@@ -196,10 +225,12 @@
     var audios = streamsOf(ms, 'Audio'), video = streamsOf(ms, 'Video')[0] || null, a;
     var secs = (opt.runTicks || ms.RunTimeTicks || 0) / 1e7;
     if (ms.SupportsDirectPlay) {
-      // a file plays its default-flagged track (else the first), whatever the account prefers
-      a = audios.filter(function (s) { return s.IsDefault; })[0] || audios[0] || null;
+      // a file sounds like directSound()'s track, whatever the account prefers; mixed: which one isn't
+      // known (its first and default-flagged tracks differ), so getPlan converts it instead
+      a = directSound(ms);
       return { how: 'original', url: '/Items/' + itemId + '/Download', expected: ms.Size || null, estimate: ms.Size || null,
                container: normContainer(ms.Container), audio: a ? { index: a.Index, codec: a.Codec, channels: a.Channels || 2, lang: a.Language || '' } : null,
+               mixed: !a && audios.some(function (s) { return !s.IsExternal; }),
                audios: audioTracks(ms), reencode: false, cap: null, reasons: [], msId: ms.Id, sourceSize: ms.Size || null };
     }
     if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
@@ -749,6 +780,7 @@
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
                   showLangs: showLangs, showTrack: showTrack, showLook: showLook, rowOverflows: rowOverflows, fitButton: fitButton,
                   PartSink: PartSink, PART: PART, slotSrc: slotSrc };
+  helpers.directSound = directSound; helpers.originalSound = originalSound; helpers.fixOwnSound = fixOwnSound;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
   if (window.__wpLcStarted) return;
@@ -998,6 +1030,7 @@
     var memo, done = false;
     function apply(pi) {
       var ms = (pi && pi.MediaSources || []).filter(function (m) { return m.Id === rec.msId; })[0];
+      if (fixOwnSound(rec, ms)) saveIndex();
       var tracks = audioTracks(ms), key = recLangKey(rec);
       var tr = live != null ? byIndex(tracks, live) : null, picked = menuPick != null ? byIndex(tracks, menuPick) : null;
       if (picked && realLang(picked.lang)) setPref(key, picked.lang);           // the show's sound from now on
@@ -1305,7 +1338,7 @@
         });
       };
       return ask(true).then(function (plan) {
-        return plan.how === 'original' && want != null && plan.audio && plan.audio.index !== want ? ask(false) : plan;
+        return plan.how === 'original' && (plan.mixed || (want != null && plan.audio && plan.audio.index !== want)) ? ask(false) : plan;
       }).then(function (plan) {
         plan.item = item; plan.want = want; plan.quality = qual; plan.bps = smallBps(); plan.itemId = itemId; plan.ms0 = ms0; plan.resuming = resuming; plan.lang = lang;
         if (plan.audio) plan.audio.name = trackName(byIndex(plan.audios, plan.audio.index));
@@ -2701,6 +2734,10 @@
       }, function () { LC.rollWhy = 'error'; return null; });
     },
     rollWhy: function () { return LC.rollWhy || ''; },   // why roll() last gave null (the room's play row)
+    // the sound track (Jellyfin index) roll() would carry: its plan's (the same getPlan it opens with), or null
+    rollSound: function (itemId) {
+      return ready.then(function () { return getPlan(itemId); }).then(function (plan) { return plan && plan.audio ? plan.audio.index : null; }, function () { return null; });
+    },
     // a movie of the list: {held bytes, aheadS, open, fetching, size} or null (nothing of it here)
     rollStatus: function (itemId) { return LC.rollStatus ? LC.rollStatus(itemId) : null; },
     rollBusy: function () { return !!(LC.rollBusy && LC.rollBusy()); },   // call.js: a movie's parts are coming in (job() doesn't show them)
@@ -2722,10 +2759,13 @@
         var diff = sourceDiff(rec, ms);
         if (diff === 'size') markStale(rec);
         if (diff) return out('source-changed');
+        if (fixOwnSound(rec, ms)) saveIndex();
         if (!soundFits(rec, ms, audio)) return out('other-audio');
         return copyUrl(rec).then(function (url) {
           st.playing = id; st.playingAt = Date.now();     // watchTick: watched -> cleaned up, as in jellyfin-web
-          return out('', url);
+          var o = out('', url);
+          o.sound = rec.audio ? rec.audio.index : null;   // the track it sounds like (the room's menu shows it)
+          return o;
         }, function (e) {
           if (copyGone(e)) markStale(rec);
           return out('unreadable');
