@@ -289,6 +289,7 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
             assert (await s.get(url, headers={"X-WP-Token": "tokenBob-12345"})).status == 401
             assert (await s.get(url.replace("/4.ass", "/9.ass"), headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
             assert (await s.get(url)).status == 401                                    # no token: not asked
+            assert (await s.get(url, headers={"X-WP-Token": "tokenNobody-123"})).status == 403   # not a viewer: not asked
             assert (await s.get(url.replace(".ass", ".srt"), headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
             assert (await s.get(base + "/subs/notanid/%s/4.ass" % MS, headers={"X-WP-Token": "tokenAlice-1234"})).status == 404
         assert seen[0] == ("4", "tokenAlice-1234") and len(seen) == 5
