@@ -502,8 +502,10 @@
   // latency) and only once the context runs (it needs a click after a reload: 100% until then).
   // An element routed into it stays routed (createMediaElementSource is once per element, and a
   // routed element sounds only through the graph), so after that its gain does all of it.
-  var VOL_MAX = 1.5, volCtx = null, volWaiting = false, volNow = null;        // volNow: volume(), for duck ticks
-  function volume() { var v = +pref('wp_room_vol', 1); return isFinite(v) ? clamp(v, 0, VOL_MAX) : 1; }
+  // VOL_DEFAULT: a movie mix at 100% drowned the call; the call's voices
+  // start boosted instead (call.js VOL_DEFAULT)
+  var VOL_MAX = 1.5, VOL_DEFAULT = 0.6, volCtx = null, volWaiting = false, volNow = null;   // volNow: volume(), for duck ticks
+  function volume() { var v = +pref('wp_room_vol', VOL_DEFAULT); return isFinite(v) ? clamp(v, 0, VOL_MAX) : VOL_DEFAULT; }
   function volContext() {
     if (volCtx || !window.AudioContext) return volCtx;
     try { volCtx = new AudioContext(); } catch (e) { return null; }
@@ -568,7 +570,7 @@
   }
   function setVolume(v) {
     v = clamp(+v || 0, 0, VOL_MAX);
-    setPref('wp_room_vol', v === 1 ? null : String(v));
+    setPref('wp_room_vol', v === VOL_DEFAULT ? null : String(v));
     if (v > 1) volContext();               // made during the slider's own input (a gesture), so it runs
     applyVolume();
   }

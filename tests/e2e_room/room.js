@@ -294,7 +294,7 @@ async function signIn(page, token, url) {
       return { item: window.__wpRoom._debug.tl().item, vol: v ? v.volume : null, slider: document.getElementById('wp-vol').value, pref: localStorage.getItem('wp_room_vol') }; });
     const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < 0.4 ? x : null; }, 8000, 200);
     ck('6e A\'s voice lowers B\'s movie: .volume dips', !!dip, dip || await duckB());
-    ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '100' && dip.pref === null, dip);
+    ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '60' && dip.pref === null, dip);
     await A.fill('#wp-search', 'WP Test A');           // (direct play: no roll to hold step 9's download slot)
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
     await A.click('#wp-results button');

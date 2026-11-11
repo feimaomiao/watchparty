@@ -614,7 +614,7 @@
                     flowing: !!(vt && !vt.muted && vt.readyState === 'live'),
                     remoteCam: !!p.remoteCam, remoteMic: p.remoteMic !== false, grace: !!p.grace,
                     tier: { v: p.applied.v, a: p.applied.a }, inTier: p.inTier, level: p.level || 0,
-                    vol: (S.vol[p.user] || { v: 1 }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
+                    vol: (S.vol[p.user] || { v: VOL_DEFAULT }).v, localMute: !!(S.vol[p.user] && S.vol[p.user].m),
                     photos: !!p.photos, shooting: !!C.photoPending && C.photoPending(id) };
     }
     var off = [];
@@ -1198,6 +1198,9 @@
   // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
   // context runs (it needs a click after a reload), a boosted voice plays at 100%.
   var VOL_MAX = 2;
+  // each voice's volume until this viewer moves it: boosted, as a voice at 100% was lost under the
+  // movie; the room's movie starts lower too
+  var VOL_DEFAULT = 1.5;
   var boostCtx = null, clipCurve = null;
   // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
   function softClip() {
@@ -1235,7 +1238,7 @@
   }
   function peerVol(peer) {                               // 0 when muted (this viewer's own, by name)
     var who = peer.user || (memberOf(peer.id) || {}).user, pv = who && S.vol[who];
-    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : 1;
+    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
     return pv && pv.m ? 0 : v;
   }
   function applyVol(peer) {
@@ -1269,9 +1272,9 @@
     if (!user) return;
     if (v > 1) boostContext();                          // created during the slider's own input (a gesture)
     if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
-    var cur = S.vol[user] || { v: 1, m: false };
+    var cur = S.vol[user] || { v: VOL_DEFAULT, m: false };
     S.vol[user] = { v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(VOL_MAX, +v)), m: muted === undefined ? cur.m : !!muted };
-    if (S.vol[user].v === 1 && !S.vol[user].m) delete S.vol[user];
+    if (S.vol[user].v === VOL_DEFAULT && !S.vol[user].m) delete S.vol[user];
     lsSet('wp_call_vol', JSON.stringify(S.vol));
     for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     emit();
@@ -1589,6 +1592,7 @@
     // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
     var gesture = !navigator.userActivation || navigator.userActivation.isActive;
     var viAc = S.vi.want && gesture ? viContext() : null;
+    if (gesture && VOL_DEFAULT > 1) boostContext();    // the boosted voices need a running context: made in the click
     var gen = ++S.joinGen;
     var w = getMedia(true, wantCam).then(null, function (e) {
       if (viAc) viAc.close().then(null, function () {});
