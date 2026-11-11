@@ -387,7 +387,9 @@ async def _sub_response(request, src, body):
 
 async def subs_file(request):
     """GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track
-    from Jellyfin, gzipped. Jellyfin's 401/403/404 come back as they are."""
+    from Jellyfin, gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin
+    itself serves subtitle streams to any token (checked on server 2026-11-11). Jellyfin's 401/403/404
+    come back as they are."""
     mi = request.match_info
     item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")
     if not (_ITEM_ID_RE.match(item) and _ITEM_ID_RE.match(msid) and _SUBS_SUB_RE.match(sub) and fmt in SUBS_FMTS):
@@ -395,6 +397,9 @@ async def subs_file(request):
     token = request.headers.get("X-WP-Token", "")
     if not _TOKEN_RE.match(token):
         return web.Response(status=401)
+    user, why = await request.app["hub"].ident.user(token, None, "someone")
+    if why:
+        return web.Response(status=503 if why == "jellyfin" else 403)
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
     try:
         async with ClientSession(timeout=ClientTimeout(total=60)) as s:
