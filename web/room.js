@@ -57,6 +57,16 @@
     return { how: lost.how, code: lost.code, clean: lost.clean, awayMs: Math.max(0, now - lost.at), openMs: lost.openMs,
              quietMs: lost.quietMs, tries: lost.tries, online: lost.online, hidden: lost.hidden };
   }
+  // Where this page's player is, for the hello (2026-11-10): a drop's reconcile (timeline.py back)
+  // keeps the room going when it is on the room's clock, else lines everyone up again here. P: R.P;
+  // serverNow: server ms now. Playing only when the picture really is moving (not paused, not
+  // waiting on a click for sound, not starved). undefined: no player to speak of.
+  function playNote(P, serverNow) {
+    var v = P && P.v;
+    if (!v || !P.meta || !P.item || !isFinite(v.currentTime)) return undefined;
+    return { item: P.item, pos: Math.round(v.currentTime * 1000) / 1000, at: Math.round(serverNow),
+             playing: !v.paused && !P.needGesture && v.readyState >= 3 };
+  }
 
   // Clock samples {c: sent (local ms), s: server ms, r: received (local ms)}: the offset (server -
   // local) from the one with the shortest round trip, where the guess is best (error ≤ rtt/2).
@@ -455,6 +465,7 @@
       case 'seek': text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos); break;
       case 'buffering': text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)'; break;
       case 'dropped': text = '📡 ' + who + ' dropped'; break;
+      case 'recon': text = '📡 ' + who + ' came back behind: lining up at ' + fmtTime(tl.pos); break;
       case 'ended': text = '■ Finished'; break;
     }
     return { key: key, text: text, needsTitle: needsTitle };
@@ -640,7 +651,7 @@
                   fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
                   dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
-                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote,
+                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote, playNote: playNote,
                   startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
                   hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
   helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
@@ -861,7 +872,7 @@
       backoff = 1000;
       mine.openAt = Date.now();
       send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed,
-             back: lost ? backNote(lost, Date.now()) : undefined });
+             back: lost ? backNote(lost, Date.now()) : undefined, play: playNote(R.P, Date.now() + (clock.offset || 0)) });
     };
     ws.onmessage = function (e) {
       live.heard = true; mine.heardAt = Date.now();
@@ -1135,7 +1146,8 @@
       else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? 5 : -5)) / 100);
+        var by = e.shiftKey ? 1 : 5;               // Shift: the fine step
+        R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? by : -by)) / 100);
       }
     });
     // the browser's own pagehide only (not a synthetic one): Jellyfin hears Stopped, the transcode ends

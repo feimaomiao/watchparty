@@ -6,7 +6,7 @@ import websockets
 from helpers import default_cfg, http, scratch_path, serve
 from watchparty_server import create_app
 from timeline import START_LEAD_MS
-import hub, wire
+import hub, timeline, wire
 
 A, B = "a" * 32, "b" * 32
 ROOM = "room:k3x9q2m7pa"
@@ -351,8 +351,9 @@ async def _hello(ws, user, player=True):
             return
 
 
-def test_liveness_closes_a_silent_player_socket_and_the_normal_path_holds_the_room(monkeypatch):
+def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grace_is_over(monkeypatch):
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.4)
     async def scenario():
         runner, url, app = await _start()
         async with aiohttp.ClientSession() as http_s, websockets.connect(url) as a:
@@ -367,8 +368,9 @@ def test_liveness_closes_a_silent_player_socket_and_the_normal_path_holds_the_ro
             t0 = time.monotonic()
             t = await _recv_type(a, "timeline", timeout=3.0)                 # (the first ping is 1 s in)
             assert (t["phase"], t["why"], t["by"]) == ("waiting", "dropped", "bob")
-            assert time.monotonic() - t0 < 2.0
+            assert time.monotonic() - t0 < 2.4
             assert len(app["hub"].rooms[ROOM].clients) == 1
+            assert app["hub"].rooms[ROOM].party.timeline.dropped_users() == ["bob"]
             # alice answers her pings all along: she was never in danger
             await asyncio.sleep(0.3)
             assert len(app["hub"].rooms[ROOM].clients) == 1
@@ -825,3 +827,87 @@ def test_a_start_that_waited_long_is_logged_with_who_held_it(caplog, monkeypatch
     asyncio.run(scenario())
     lines = [r.getMessage() for r in caplog.records if "room start waited" in r.getMessage()]
     assert len(lines) == 1 and "for=bob then=paused/pause" in lines[0], lines
+
+
+# ---- a drop with no goodbye: the room plays on for a grace, and the return is reconciled (2026-11-10) ----
+async def _rehello(ws, user, play):
+    await ws.send(json.dumps({"type": "hello", "groupId": ROOM, "user": user, "nick": user, "player": True, "play": play}))
+    return await _recv_type(ws, "joined")
+
+
+def _room_pos(t, now):
+    return t["pos"] + max(0, now - t["at"]) / 1000
+
+
+def test_a_socket_dying_without_a_goodbye_plays_on_and_a_return_on_the_clock_changes_nothing(monkeypatch):
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.8)
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            t = await _playing(a, b)
+            b.transport.abort()                                     # no close frame: the link died
+            with pytest.raises(TimeoutError):
+                await _recv_type(a, "timeline", timeout=0.3)        # alice plays on
+            tl = app["hub"].rooms[ROOM].party.timeline
+            assert tl.phase == "playing" and tl.rev == t["rev"] and tl.in_grace("bob")
+            async with websockets.connect(url) as b2:
+                now = wire.now_ms()
+                await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
+                with pytest.raises(TimeoutError):
+                    await _recv_type(a, "timeline", timeout=1.0)    # past the grace too: nothing ever stopped
+                assert tl.phase == "playing" and tl.rev == t["rev"] and not tl.drops
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_return_inside_the_grace_behind_lines_everyone_up_there(monkeypatch):
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 5)
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            t = await _playing(a, b)
+            await asyncio.sleep(0.3)
+            b.transport.abort()
+            await asyncio.sleep(0.5)
+            async with websockets.connect(url) as b2:
+                now = wire.now_ms()
+                behind = max(0.0, round(_room_pos(t, now) - 0.2 - timeline.RECON_SLACK_S, 3))
+                await _rehello(b2, "bob", {"item": A, "pos": behind, "at": now, "playing": False})
+                got = await _recv_type(a, "timeline")
+                assert (got["phase"], got["why"], got["by"]) == ("starting", "recon", "bob")
+                assert got["pos"] >= 0 and got["pos"] <= _room_pos(t, now)
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_no_return_inside_the_grace_holds_the_room(monkeypatch):
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.3)
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            await _playing(a, b)
+            t0 = time.monotonic()
+            b.transport.abort()
+            got = await _recv_type(a, "timeline", timeout=2.0)
+            assert (got["phase"], got["why"], got["by"]) == ("waiting", "dropped", "bob")
+            assert time.monotonic() - t0 >= 0.25
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_clean_play_takes_only_a_well_formed_report():
+    good = {"item": A, "pos": 12.34567, "at": 1_700_000_000_000, "playing": True, "x": 1}
+    assert wire.clean_play(good) == {"item": A, "pos": 12.346, "at": 1_700_000_000_000, "playing": True}
+    assert wire.clean_play(dict(good, playing="yes"))["playing"] is False
+    for bad in (None, "x", dict(good, item="A" * 32), dict(good, item=None), dict(good, pos=-1), dict(good, pos=True),
+                dict(good, pos=float("nan")), dict(good, at="1"), dict(good, at=-5), dict(good, pos=1e7)):
+        assert wire.clean_play(bad) is None, bad

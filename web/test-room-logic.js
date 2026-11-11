@@ -42,6 +42,14 @@ eq('clock: empty', r.clockOffset([]), null);
   eq('back: what the next hello carries', r.backNote(lost, 65600),
      { how: 'close', code: 1001, clean: true, awayMs: 2600, openMs: 62000, quietMs: 2000, tries: 3, online: true, hidden: false });
   eq('back: a clock that went backwards', r.backNote(lost, 100).awayMs, 0);
+  // where the player is, for a drop's reconcile (timeline.py back)
+  const P = (v, o) => Object.assign({ item: 'a'.repeat(32), meta: {}, v: Object.assign({ currentTime: 61.23456, paused: false, readyState: 4 }, v) }, o);
+  eq('play: a moving picture', r.playNote(P(), 1700000000000.4), { item: 'a'.repeat(32), pos: 61.235, at: 1700000000000, playing: true });
+  eq('play: paused, starved or waiting on a click is not playing',
+     [r.playNote(P({ paused: true }), 1).playing, r.playNote(P({ readyState: 2 }), 1).playing, r.playNote(P({}, { needGesture: true }), 1).playing],
+     [false, false, false]);
+  eq('play: no player to speak of', [r.playNote(null, 1), r.playNote(P({}, { v: null }), 1), r.playNote(P({}, { meta: null }), 1),
+     r.playNote(P({ currentTime: NaN }), 1)], [undefined, undefined, undefined, undefined]);
 }
 
 // ---- where the room is ----
@@ -248,6 +256,7 @@ eq('note: a load waits for its title', [n({ why: 'load' }).text, n({ why: 'load'
    [null, true, '🎬 Bob put on Airplane!']);
 eq('note: next', n({ why: 'next' }, 'alice', 'Show — S1E2 Two').text, '🎬 Next up: Show — S1E2 Two');
 eq('note: the gate around one action is one line (same key)', n({ why: 'play', phase: 'starting' }).key, n({ why: 'play', phase: 'playing' }).key);
+eq('note: a returner behind lines up', n({ why: 'recon', pos: 90 }).text, '📡 Bob came back behind: lining up at 1:30');
 eq('note: nothing for resume / nothing loaded', [n({ why: 'resume' }).text, r.timelineNote({ item: null }, 'a').text], [null, null]);
 eq('title', [r.itemTitle({ Type: 'Episode', SeriesName: 'Show A', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Pilot' }), r.itemTitle({ Type: 'Movie', Name: 'Airplane!' }), r.itemTitle(null)],
    ['Show A — S2E1 Pilot', 'Airplane!', '']);

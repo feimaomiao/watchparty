@@ -1,12 +1,14 @@
 // The other half of a bad link (2026-11-09): a viewer's room socket going quiet. The server closes a
-// player socket after ~9 s without a pong, and the room then waits for that viewer (pause on drop,
-// spec 2026-11-06). alice is on a clean link; bob's watchparty link (page, socket) goes through
-// flaky.js. Jellyfin is left alone: bob's picture keeps coming, as it does from a downloaded copy.
+// player socket after ~9 s without a pong; while the room plays it then plays on for DROP_GRACE_S
+// (30 s, 2026-11-10), and waits for that viewer (pause on drop, spec 2026-11-06) only after that.
+// alice is on a clean link; bob's watchparty link (page, socket) goes through flaky.js. Jellyfin is
+// left alone: bob's picture keeps coming, as it does from a downloaded copy.
 //   1. 5 s without bob's link: nobody's picture stops
-//   2. 15 s, then 40 s: alice's stops after ~8 s ("Waiting for wp-bob to come back…") and the room
-//      comes back by itself, in step, once the link is back
-//   3. an outage at a start (alice presses play 1 s into it): it starts once bob is back
-//   4. the socket dead in both directions for good, new connections fine: the page's own check
+//   2. 15 s: bob is back inside the grace, on the room's clock: nobody's picture stops either
+//   3. 60 s: alice's stops ~39 s in ("Waiting for wp-bob to come back…") and the room comes back by
+//      itself, in step, once the link is back
+//   4. an outage at a start (alice presses play 1 s into it): it starts once bob is back
+//   5. the socket dead in both directions for good, new connections fine: the page's own check
 //      (room.js liveCheck) gives it up after 12-16 s and reconnects; the room comes back by itself
 //   late: bob's page learns its socket is gone only when it next sends on it, three times
 //   node tests/e2e_sim/socket_drops.js [late]      (lib.js has the setup)
@@ -54,16 +56,18 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     }
     if (late) {
       for (const n of [1, 2, 3]) { const r = await outage('LATE ' + n + ': bob\'s link gone 15 s; his page learns only when it next sends', 15000); L.ck('late close ' + n + ': the room comes back by itself', r.resumedByItself && r.inStep, r); await L.sleep(2000 + n * 3000); }
-      L.note('server log', srv.grep(/silent|room start waited/).length); bad = L.summary('socket_drops late'); return;
+      L.ck('the socket dead in both directions: bob is back inside the grace, alice never stopped (2026-11-10)', !zStopped);
+    L.note('server log', srv.grep(/silent|room start waited|drop (grace|back|grace over)/).length); bad = L.summary('socket_drops late'); return;
     }
     const r5 = await outage('bob\'s link gone 5 s', 5000);
     L.ck('a 5 s outage: nobody\'s picture stops', r5.aliceStoodStillS === 0 && r5.inStep, r5);
     await L.sleep(3000);
     const r15 = await outage('bob\'s link gone 15 s', 15000);
-    L.ck('a 15 s outage: the room comes back by itself, in step', r15.resumedByItself && r15.inStep, r15);
+    L.ck('a 15 s outage: back inside the grace, nobody\'s picture stops', r15.aliceStoodStillS === 0 && r15.resumedByItself && r15.inStep, r15);
     await L.sleep(3000);
-    const r40 = await outage('bob\'s link gone 40 s', 40000);
-    L.ck('a 40 s outage: the room comes back by itself, in step', r40.resumedByItself && r40.inStep, r40);
+    const r60 = await outage('bob\'s link gone 60 s', 60000);
+    L.ck('a 60 s outage: the room holds once the grace is over, and comes back by itself, in step',
+         r60.aliceStoppedAfterS !== null && r60.aliceStoppedAfterS >= 30 && r60.resumedByItself && r60.inStep, r60);
     await L.sleep(3000);
     // an outage right at a start: alice pauses, bob's link goes, alice presses play
     await L.click(A, '#wp-pp'); await L.until(async () => (await both()).b.paused, 8000);
@@ -71,10 +75,11 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     L.ck('an outage at a start: it starts by itself once bob is back', rs.resumedByItself && rs.inStep, rs);
     await L.sleep(3000);
     // the link's connection dies without a word to either end (half-open): new connections work
-    const tz = Date.now(); pW.zombie(); let seenZ = [], lastZ = '', noticed = null;
+    const tz = Date.now(); pW.zombie(); let seenZ = [], lastZ = '', noticed = null, zStopped = false;
     while (Date.now() - tz < 75000) {
       const s = await both(), key = s.a.paused + '|' + s.a.status + '|' + s.b.status + '|' + s.b.paused;
       if (key !== lastZ) { lastZ = key; L.log('      ' + ((Date.now() - tz) / 1000).toFixed(1) + 's alice:' + (s.a.paused ? 'STOPPED' : 'playing') + ' "' + s.a.status + '" | bob:' + (s.b.paused ? 'STOPPED' : 'playing') + ' "' + s.b.status + '"'); }
+      if (s.a.paused) zStopped = true;
       if (noticed === null && /Reconnect/.test(s.b.status)) noticed = Date.now() - tz;
       if (noticed !== null && !s.a.paused && !s.b.paused && Math.abs(s.a.t - s.b.t) < 0.5 && Date.now() - tz > noticed + 4000) break;
       await L.sleep(250);
@@ -82,7 +87,7 @@ const late = process.argv[2] === 'late', port = +(process.env.WP_SIM_PORT || 884
     const z = await both();
     L.ck('a socket dead in both directions for good: bob\'s page notices by itself and the room comes back, in step', noticed !== null && noticed < 25000 && !z.a.paused && !z.b.paused && Math.abs(z.a.t - z.b.t) < 0.5,
          { bobNoticedAfterS: noticed === null ? 'never' : +(noticed / 1000).toFixed(1), alice: { paused: z.a.paused, t: z.a.t, status: z.a.status }, bob: { paused: z.b.paused, t: z.b.t, status: z.b.status } });
-    L.note('server log', srv.grep(/silent|room start waited/).map((l) => l.replace(/^(\S+) \S+ \S+ /, '$1 ').slice(0, 200)));
+    L.note('server log', srv.grep(/silent|room start waited|drop (grace|back|grace over)/).map((l) => l.replace(/^(\S+) \S+ \S+ /, '$1 ').slice(0, 200)));
     // both ends' account of each drop (2026-11-10): the leave line's close code and age, and the
     // page's own word in its next hello (how it lost the socket, how long it was without one)
     const backs = srv.grep(/join group=.* user=wp-bob .* back=/).map((l) => l.replace(/^.*clients=\d+ /, ''));
