@@ -11,7 +11,8 @@
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   node tests/e2e_room/audio_tracks.js
 // It adds "WP Tones" (Season 01) to the throwaway's /tv (WP_SPTEST_DIR, default ~/wp-sptest) with
-// the laptop's ffmpeg the first time. HEADED=1 shows the browser.
+// the laptop's ffmpeg, and takes it out again when done: the other e2e tests count the throwaway's
+// episodes (localcopy.js wants exactly WP Show's five). HEADED=1 shows the browser.
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -46,9 +47,11 @@ async function signIn(page, token, url) {
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
   await page.waitForFunction(() => document.getElementById('wp-signin').hidden, null, { timeout: 15000 });
 }
-// the two-tone episode, made once
+// the two-tone episode, made for the run and taken out after it (unfixture: the folder and a library scan)
+const SHOW = path.join(TV, 'WP Tones');
+function unfixture() { fs.rmSync(SHOW, { recursive: true, force: true }); }
 function fixture() {
-  const dir = path.join(TV, 'WP Tones', 'Season 01'), f = path.join(dir, 'WP Tones - S01E01 - Tones.mkv');
+  const dir = path.join(SHOW, 'Season 01'), f = path.join(dir, 'WP Tones - S01E01 - Tones.mkv');
   if (fs.existsSync(f)) return;
   fs.mkdirSync(dir, { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=f=440:sample_rate=48000',
@@ -126,6 +129,13 @@ const how = (p) => p.evaluate(() => { const v = document.querySelector('#wp-vide
   } finally {
     await browser.close();
     srv.kill();
+    unfixture();
+    try {
+      const ta = await login('wp-alice');
+      await jf('/Library/Refresh', ta, { method: 'POST' });
+      const gone = await until(async () => (await jf('/Items?Recursive=true&IncludeItemTypes=Series&searchTerm=Tones', ta)).Items.length === 0, 60000, 1000);
+      ck('the fixture is out of the throwaway again', !!gone);
+    } catch (e) { ck('the fixture is out of the throwaway again', false, String(e)); }
     if (fails.length) log('server log tail:\n' + srvLog.join('').slice(-1500));
     log(fails.length ? 'FAILED: ' + fails.join('; ') : 'PASSED');
     process.exit(fails.length ? 1 : 0);
