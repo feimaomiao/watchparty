@@ -1310,8 +1310,9 @@
   // the series' remembered language; else the server's own pick for this account (its language
   // preference or remembered choice: the item's DefaultAudioStreamIndex). Always asked for by
   // index: left to the server, a file could come back "plays as is" judged on the account's track
-  // while the browser plays the file's default-flagged one. A file that would come down as is but
-  // plays another track by default is converted instead, so the copy holds the wanted track.
+  // while the browser plays directSound()'s. A file that would come down as is but sounds like another
+  // track, or whose sound isn't known (plan.mixed: Show A S2's dual-audio MKVs), is converted instead (the
+  // picture copied: DirectPlayError only, measured 2026-11-10), so the copy holds the wanted track.
   // At the Smaller quality the request carries capFor()'s cap.
   function getPlan(itemId, want) {
     var have = st.plans[itemId], qual = quality();
