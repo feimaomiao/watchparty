@@ -54,7 +54,7 @@ _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure", "free")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
                 "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
-                "tile-heal", "photo", "pure", "av-heal"}
+                "tile-heal", "photo", "pure", "av-heal", "sound-fallback"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

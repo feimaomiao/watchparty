@@ -147,8 +147,13 @@
   function popWin() {
     var w = state.call.pop, ok = false;
     try { ok = !!w && !w.closed && !!w.document.querySelector('[data-wp="popstage"]'); } catch (e) {}   // navigated away
-    if (w && !ok) { state.call.pop = state.call.popStage = null; w = null; }
+    if (w && !ok) { state.call.pop = state.call.popStage = null; w = null; popGone(); }
     return w;
+  }
+  // The video tab went: the boosted voices get a fresh sound path (call.js soundAgain, 2026-11-10).
+  function popGone() {
+    var c = window.__wpCall;
+    if (c && c.soundAgain) setTimeout(function () { try { c.soundAgain(); } catch (e) {} }, 0);
   }
   function popOut() {
     if (popWin()) { closePop(); relayout(); return; }
@@ -238,6 +243,7 @@
     var w = state.call.pop;
     state.call.pop = state.call.popStage = null;
     try { if (w && !w.closed) w.close(); } catch (e) {}
+    if (w) popGone();
   }
   // only the browser's own pagehide (jellyfin-web fires a bubbling one at every in-app navigation)
   window.addEventListener('pagehide', function (e) {
@@ -754,6 +760,16 @@
     notice(rp.on ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
                                      : '📺 ' + rp.by + ' ended pure call');
   }
+  // A boosted voice the boost check gave back to its element (call.js boostCheck): say so once.
+  function noteSoundFallback(snap) {
+    var names = [];
+    for (var id in (snap && snap.peers) || {}) if (own(snap.peers, id) && snap.peers[id].soundFallback) names.push(snap.peers[id].name || snap.peers[id].user || '?');
+    var key = names.sort().join(',');
+    if (key === (state.call.soundFallback || '')) return;
+    var fresh = key && names.some(function (n) { return (',' + (state.call.soundFallback || '') + ',').indexOf(',' + n + ',') < 0; });
+    state.call.soundFallback = key;
+    if (fresh) notice('🔊 ' + names.join(', ') + ' stopped playing above 100%, so they play at 100% for now. Click anywhere to try the boost again.');
+  }
   function noteMicGone(snap) {
     var gone = !!(snap && snap.local && snap.local.micGone);
     if (gone === !!state.call.micGone) return;
@@ -1166,6 +1182,7 @@
     state.callSnap = snap;
     notePureSwitch(snap);
     noteMicGone(snap);
+    noteSoundFallback(snap);
     maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;

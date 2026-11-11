@@ -379,5 +379,24 @@ eq('duck: keep sits above the measured worst room noise (-48)', D.keepDb > -48, 
 eq('duck: no time passing changes nothing', c.duckStep(talk, -127, 0, D).depth, 1);
 eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
 
+// ---- boostVerdict: a boosted voice that stalls or goes silent while voice arrives ----
+{
+  const B = c.BOOST, z = { stallMs: 0, quietMs: 0 };
+  const run = (n, s) => { let st = z, r = null; for (let i = 0; i < n; i++) { r = c.boostVerdict(st, s, B); st = r.st; } return r; };
+  eq('boost: playing voice is fine', run(10, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0.3 }).fail, null);
+  eq('boost: silence both ways is fine (nobody talking)', run(10, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }).fail, null);
+  eq('boost: voice in, nothing out for 3 s: not yet', run(3, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }).fail, null);
+  eq('boost: voice in, nothing out for 4 s: starved', run(4, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }).fail, 'starved');
+  eq('boost: a quiet voice (under voiceDb) never counts', run(10, { dtMs: 1000, clockMs: 1000, db: -50, peak: 0 }).fail, null);
+  let st = c.boostVerdict(c.boostVerdict(c.boostVerdict(z, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st,
+    { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st;
+  eq('boost: one tick that plays resets the count', c.boostVerdict(st, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0.2 }, B).st.quietMs, 0);
+  eq('boost: a pause between words keeps the count (neither in nor out)', c.boostVerdict(st, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }, B).st.quietMs, 3000);
+  eq('boost: clock stopped 3 s: stalled', run(3, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, 'stalled');
+  eq('boost: clock stopped 2 s: not yet', run(2, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, null);
+  eq('boost: a slow tick (clock moved 60%) is not a stall', run(10, { dtMs: 1000, clockMs: 600, db: -127, peak: 0 }).fail, null);
+  eq('boost: a long gap counts at most 5 s', c.boostVerdict(z, { dtMs: 60000, clockMs: 0, db: -127, peak: 0 }, B).st.stallMs, 5000);
+}
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');
