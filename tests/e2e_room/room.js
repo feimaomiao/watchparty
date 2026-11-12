@@ -292,17 +292,18 @@ async function signIn(page, token, url) {
     // up): only the <video>'s own volume moves, a new <video> picks it up, and leaving gives it back
     const duckB = () => B.evaluate(() => { const v = document.querySelector('#wp-video video');
       return { item: window.__wpRoom._debug.tl().item, vol: v ? v.volume : null, slider: document.getElementById('wp-vol').value, pref: localStorage.getItem('wp_room_vol') }; });
-    const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < 0.4 ? x : null; }, 8000, 200);
+    const VOL0 = 0.6;                                  // the movie's default volume (room-player.js VOL_DEFAULT)
+    const dip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol < VOL0 * 0.4 ? x : null; }, 8000, 200);
     ck('6e A\'s voice lowers B\'s movie: .volume dips', !!dip, dip || await duckB());
     ck('6e the slider and wp_room_vol don\'t see it', !!dip && dip.slider === '60' && dip.pref === null, dip);
     await A.fill('#wp-search', 'WP Test A');           // (direct play: no roll to hold step 9's download slot)
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
     await A.click('#wp-results button');
-    const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < 0.4 ? x : null; }, 30000, 200);
+    const dip2 = await until(async () => { const x = await duckB(); return dip && x.item !== dip.item && x.vol !== null && x.vol < VOL0 * 0.4 ? x : null; }, 30000, 200);
     ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || await duckB());
     await Promise.all([A, B].map((p) => p.evaluate(() => window.__wpCall.leave('test'))));
-    const undip = await until(async () => { const x = await duckB(); return x.vol !== null && x.vol > 0.99 ? x : null; }, 5000, 200);
-    ck('6e after leaving the call .volume is back', !!undip, undip || await duckB());
+    const undip = await until(async () => { const x = await duckB(); return x.vol !== null && Math.abs(x.vol - VOL0) < 0.01 ? x : null; }, 5000, 200);
+    ck('6e after leaving the call .volume is back (to the 60% default)', !!undip, undip || await duckB());
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
 
