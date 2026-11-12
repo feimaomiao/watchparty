@@ -196,6 +196,24 @@ async function signIn(page, token, url) {
     const ink = await until(async () => { const n = await inked(); return n > 200 ? n : null; }, 15000, 300);
     ck('4b the room draws ASS subtitles (libass canvas has ink)', !!ink,
        { ink: ink || await inked(), player: await A.evaluate(() => window.__wpRoom._debug.player()) });
+    // the bar's CC button: off, then back on to the same track; m mutes the movie and gives it back
+    const cc = () => A.evaluate(() => { const b = document.getElementById('wp-cc');
+      return { shown: !b.hidden, on: b.getAttribute('aria-pressed'), sub: window.__wpRoom._debug.player().sub, list: document.getElementById('wp-sub').value }; });
+    ck('4b CC shows lit with a subtitle on', (await cc()).shown && (await cc()).on === 'true', await cc());
+    await A.click('#wp-cc');
+    const ccOff = await until(async () => { const x = await cc(); return x.on === 'false' && x.sub === -1 && x.list === '-1' && (await inked()) <= 0 ? x : null; }, 5000);
+    ck('4b CC turns the subtitles off (the list follows)', !!ccOff, ccOff || await cc());
+    await A.click('#wp-cc');
+    const ccOn = await until(async () => { const x = await cc(); return x.on === 'true' && String(x.sub) === assIdx && x.list === assIdx && (await inked()) > 200 ? x : null; }, 15000, 300);
+    ck('4b ... and back on to the same track', !!ccOn, ccOn || await cc());
+    const vol = () => A.evaluate(() => ({ slider: document.getElementById('wp-vol').value, mute: document.getElementById('wp-mute').getAttribute('aria-pressed'),
+      v: document.querySelector('#wp-video video').volume }));
+    await A.keyboard.press('m');
+    const muted = await until(async () => { const x = await vol(); return x.slider === '0' && x.mute === 'true' && x.v === 0 ? x : null; }, 3000);
+    ck('4b m mutes the movie', !!muted, muted || await vol());
+    await A.click('#wp-mute');
+    const unmuted = await until(async () => { const x = await vol(); return x.slider === '60' && x.mute === 'false' && Math.abs(x.v - 0.6) < 0.01 ? x : null; }, 3000);
+    ck('4b ... and the speaker button gives it back', !!unmuted, unmuted || await vol());
     await openAv(A);
     await A.selectOption('#wp-sub', '-1');
     ck('4b ... and stops when turned off', !!await until(async () => (await inked()) <= 0, 5000));

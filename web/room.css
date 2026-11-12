@@ -239,7 +239,8 @@ body.wp-callslot .wp-info-strip { --wp-tile-w: 136px; margin-top: 22px; }
   .wp-info-art { transform: none; }
 }
 
-/* the bar: the seek bar on its own thin row; play, time, the download, one settings popover, fullscreen */
+/* the bar: the seek bar on its own thin row; play, time, the download, the subtitle chip, volume, CC,
+   one settings popover (sound, subtitle tracks and timing, quality), fullscreen */
 #wp-bar { flex-wrap: wrap; row-gap: 2px; padding: 4px 12px 6px; border-top: 1px solid var(--line); }
 #wp-seek { order: -1; flex: 1 0 100%; margin: 0 0 2px; height: 14px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
 #wp-time { font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; margin-right: auto; }
@@ -254,9 +255,41 @@ body.wp-callslot .wp-info-strip { --wp-tile-w: 136px; margin-top: 22px; }
 #wp-off { display: flex; align-items: center; gap: 4px; }
 #wp-off[hidden] { display: none; }
 .wp-off-l { flex: 1; color: var(--dim); font-size: 13px; }
-#wp-vol { flex: 1; min-width: 0; max-width: 260px; }
-#wp-volv { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+/* in the bar: volume (speaker = mute), CC, and the subtitle check's chip; the rest stays under tune.
+   The bar is a size container: the call's half of the screen (callSlot) narrows it mid-movie. */
+#wp-bar { container-type: inline-size; container-name: wp-bar; }
+#wp-volbox { display: flex; align-items: center; gap: 4px; }
+#wp-mute { border-color: transparent; background: none; }
+#wp-mute:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
+#wp-vol { width: 96px; min-width: 0; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+#wp-volv { min-width: 3.2em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
 #wp-volv.wp-boost { color: rgb(var(--wp-accent-rgb)); }
+#wp-cc[hidden] { display: none; }
+#wp-cc.wp-on { color: var(--accent); background: var(--wp-accent-soft); border-color: rgba(var(--wp-accent-rgb), .45); }
+#wp-syncchip { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; padding: 2px 2px 2px 10px; border-radius: 999px;
+  background: var(--wp-accent-soft); border: 1px solid rgba(var(--wp-accent-rgb), .35); color: var(--text); font-size: 13px; }
+#wp-syncchip[hidden] { display: none; }
+#wp-syncchip > .material-icons { font-size: 17px; color: var(--accent); }
+#wp-syncchip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#wp-syncchip-go { padding: 1px 10px; border-radius: 999px; background: var(--accent); color: var(--wp-on-accent); border-color: var(--accent); font-weight: 600; }
+#wp-syncchip-go:hover { filter: brightness(1.08); }
+#wp-syncchip-x { padding: 2px; border: 0; background: none; border-radius: 999px; color: var(--dim); }
+#wp-syncchip-x .material-icons { font-size: 16px; }
+#wp-syncchip-x:hover { color: var(--text); }
+@media (prefers-reduced-motion: no-preference) {
+  #wp-syncchip:not([hidden]) { animation: wp-chip-in .3s ease-out; }
+  @keyframes wp-chip-in { from { opacity: 0; transform: translateY(4px); } }
+}
+/* narrow (a phone, or the call taking half the screen): the chip gets its own row, the slider shrinks */
+@container wp-bar (max-width: 620px) {
+  #wp-syncchip { order: 1; flex: 1 0 100%; max-width: none; box-sizing: border-box; }
+  #wp-volv { display: none; }
+  #wp-vol { width: 72px; }
+}
+@container wp-bar (max-width: 400px) {
+  #wp-vol { width: 52px; }
+  #wp-time { font-size: 12px; }
+}
 #wp-sync { font-size: 13px; color: var(--dim); max-width: 300px; }
 #wp-sync[hidden] { display: none; }
 #wp-syncbtn { margin-left: 4px; }
