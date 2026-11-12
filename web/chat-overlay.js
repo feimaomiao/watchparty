@@ -3450,7 +3450,7 @@
       var play = row.querySelector('.btnPlay');
       row.insertBefore(b, play && play.nextSibling ? play.nextSibling : null);
     }
-    b.setAttribute('data-id', id);
+    if (b.getAttribute('data-id') !== id) b.setAttribute('data-id', id);   // (every 800 ms: unchanged, no write before the measuring)
     // icon only, like its neighbours, where the label won't fit
     var key = row.clientWidth + '|' + row.children.length;
     if (b.getAttribute('data-fit') !== key) {

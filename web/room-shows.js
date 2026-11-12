@@ -167,15 +167,18 @@
       : ns.why === 'waiting' ? 'Waiting for the server (it converts one episode at a time): starts by itself'
       : ns.why === 'downloading' ? (ns.can ? 'Downloading ahead already: keep it going even while you stream' : 'Downloading now') : ns.why === 'off' ? 'Party copies aren\'t ready here'
       : 'Download the next episode of the room\'s shows now, even while you stream';
-    box.innerHTML = '';
+    // built aside, and put in only where it changed: the panel redraws every 2 s while it's open (the
+    // badges and a movie's "ahead" move), and a Play button replaced between mousedown and mouseup lost
+    // the click. Each row keeps its head (name, Play) while the same list is shown: its button acts on
+    // that row's entry.
+    var out = document.createElement('div');
     if (!list.length) {
       var e = document.createElement('div'); e.id = 'wp-upempty';
       e.textContent = 'Nothing listed yet: Edit room adds shows and movies (or + Show, + Movie in the search). Every browser here downloads the next episodes of each show, and the start of each movie.';
-      box.appendChild(e);
-      return;
+      out.appendChild(e);
     }
     list.forEach(function (x, i) {
-      if (x.movie) { box.appendChild(movieRow(x, lc)); return; }
+      if (x.movie) { out.appendChild(movieRow(x, lc)); return; }
       var info = showInfo[x.series], eps = showList(x), first = showList(x, 1)[0], row = document.createElement('div');
       row.className = 'wp-show';
       var h = document.createElement('div'); h.className = 'wp-show-h';
@@ -198,7 +201,23 @@
         });
         row.appendChild(d);
       }
-      box.appendChild(row);
+      out.appendChild(row);
+    });
+    var key = JSON.stringify(list);
+    if (box.wpKey !== key || box.children.length !== out.children.length) {
+      box.wpKey = key;
+      box.innerHTML = '';
+      while (out.firstChild) box.appendChild(out.firstChild);
+      return;
+    }
+    var olds = [].slice.call(box.children), news = [].slice.call(out.children);   // (moving a node out of `out` reindexes it)
+    news.forEach(function (now, i) {
+      var was = olds[i], wh = was.firstChild, nh = now.firstChild;
+      if (was.outerHTML === now.outerHTML) return;
+      if (wh && nh && wh.className === 'wp-show-h' && wh.outerHTML === nh.outerHTML) {
+        while (was.childNodes.length > 1) was.removeChild(was.lastChild);
+        while (now.childNodes.length > 1) was.appendChild(now.childNodes[1]);
+      } else box.replaceChild(now, was);
     });
   }
 

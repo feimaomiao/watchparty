@@ -674,15 +674,26 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
 {
   eq('dropPauseOn: absent means on', [r.dropPauseOn({}), r.dropPauseOn(null), r.dropPauseOn({ dropPause: true })], [true, true, true]);
   eq('dropPauseOn: stored only as false', r.dropPauseOn({ dropPause: false }), false);
-  eq('duckSetting: absent means on at 12 dB', [r.duckSetting({}), r.duckSetting(null)], [{ on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('duckSetting: absent means on at 12 dB', [r.duckSetting({}), r.duckSetting(null), r.duckSetting(undefined)], [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
   eq('duckSetting: stored', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
   eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
-  eq('duckSetting: junk', [r.duckSetting({ duck: 'x' }), r.duckSetting({ duck: { db: 'x' } }), r.duckSetting({ duck: { on: 0, db: NaN } })],
-     [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
+  eq('duckSetting: junk', [r.duckSetting({ duck: 'x' }), r.duckSetting({ duck: { db: 'x' } }), r.duckSetting({ duck: { on: 0, db: NaN } }), r.duckSetting({ duck: { on: true, db: 'x' } })],
+     [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
   eq('settingsEdit: nothing changed sends nothing', r.settingsEdit({}, { dropPause: true, duck: { on: true, db: 12 } }), {});
   eq('settingsEdit: only what the dialog changed', r.settingsEdit({ dropPause: false }, { dropPause: true, duck: { on: true, db: 15 } }),
      { dropPause: true, duck: { on: true, db: 15 } });
   eq('settingsEdit: the duck on its own', r.settingsEdit({ duck: { on: false, db: 20 } }, { dropPause: true, duck: { on: true, db: 20 } }), { duck: { on: true, db: 20 } });
+}
+
+// ---- the Jellyfin key on a URL: Jellyfin's only ----
+{
+  const JF = 'https://jf.example';
+  eq('keyedUrl: a path is Jellyfin\'s', r.keyedUrl('/Videos/i/Subtitles/2/Stream.vtt', JF, 'tok'), JF + '/Videos/i/Subtitles/2/Stream.vtt?api_key=tok');
+  eq('keyedUrl: Jellyfin\'s own URL, with a query', r.keyedUrl(JF + '/Videos/i/x.vtt?a=1', JF, 'tok'), JF + '/Videos/i/x.vtt?a=1&api_key=tok');
+  eq('keyedUrl: a key already on it', r.keyedUrl(JF + '/x?api_key=old', JF, 'tok'), JF + '/x?api_key=old');
+  eq('keyedUrl: another host gets no key', r.keyedUrl('https://subs.example/x.vtt', JF, 'tok'), 'https://subs.example/x.vtt');
+  eq('keyedUrl: a look-alike host gets no key', r.keyedUrl('https://jf.example.evil/x.vtt', JF, 'tok'), 'https://jf.example.evil/x.vtt');
+  eq('keyedUrl: Jellyfin on this origin (no address)', [r.keyedUrl('/x.vtt', '', 'tok'), r.keyedUrl('https://subs.example/x.vtt', '', 'tok')], ['/x.vtt?api_key=tok', 'https://subs.example/x.vtt']);
 }
 
 // ---- a viewer who dropped ----
@@ -705,10 +716,6 @@ eq('duckGain: linear in dB', rnd4(r.duckGain(0.5, 12)), rnd4(Math.pow(10, -6 / 2
 eq('duckGain: NaN gives 1', [r.duckGain(NaN, 12), r.duckGain(1, NaN), r.duckGain(undefined, undefined)], [1, 1, 1]);
 eq('duckGain: never above 1', [r.duckGain(-1, 12), r.duckGain(1, -12), r.duckGain(-1, -12)], [1, 1, 1]);
 eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
-eq('duckSetting: absent is on at 12 dB', [r.duckSetting({}), r.duckSetting(null), r.duckSetting(undefined)], [{ on: true, db: 12 }, { on: true, db: 12 }, { on: true, db: 12 }]);
-eq('duckSetting: the room\'s', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
-eq('duckSetting: clamped to 3..30', [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db], [3, 30]);
-eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true, db: 'x' } }), { on: true, db: 12 });
 
 // ---- what goes on the room's download list ----
 {

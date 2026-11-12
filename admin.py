@@ -4,8 +4,21 @@ from aiohttp import web
 import config as cfgmod
 
 from emotepoll import refresh_emotes
+from rooms import PAGE_HEADERS
 
 log = logging.getLogger("watchparty")
+
+# Wrong passwords: the first ADMIN_FREE_TRIES are free, then each one locks the check for twice as long
+# (1 s, 2 s, 4 s ... ADMIN_LOCK_MAX_S), so guessing from any host on the tailnet goes nowhere. A lock
+# turns away the right password too until it ends (it can't be told apart: that's the point); a right
+# one afterwards starts the count again, and so do ADMIN_FAIL_FORGET_S without a wrong one.
+ADMIN_FREE_TRIES = 5
+ADMIN_LOCK_MAX_S = 300
+ADMIN_FAIL_FORGET_S = 900
+
+
+def _now():
+    return time.monotonic()      # (tests move it; asyncio's own clock is time.monotonic too)
 
 
 def _admin_state(request):
@@ -14,6 +27,11 @@ def _admin_state(request):
         return "disabled"
     hdr = request.headers.get("Authorization", "")
     if hdr.startswith("Basic "):
+        fails, now = request.app["admin_fails"], _now()
+        if now < fails["until"]:
+            return "locked"
+        if now - fails["last"] > ADMIN_FAIL_FORGET_S:
+            fails["n"] = 0
         try:
             supplied = base64.b64decode(hdr[6:]).decode("utf-8", "replace")
             supplied = supplied.split(":", 1)[1] if ":" in supplied else supplied
@@ -21,7 +39,14 @@ def _admin_state(request):
             supplied = ""
         # bytes: compare_digest raises TypeError on a str with non-ASCII characters
         if hmac.compare_digest(supplied.encode("utf-8"), pw.encode("utf-8")):
+            fails["n"] = 0
             return "ok"
+        fails["n"] += 1
+        fails["last"] = now
+        if fails["n"] > ADMIN_FREE_TRIES:
+            lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
+            fails["until"] = now + lock
+            log.warning("admin: %d wrong passwords in a row; locked for %d s", fails["n"], lock)
     return "unauth"
 
 
@@ -30,6 +55,9 @@ def _admin_guard(request):
     state = _admin_state(request)
     if state == "disabled":
         return web.Response(status=503, text="Admin disabled: set WATCHPARTY_ADMIN_PASSWORD to enable it.")
+    if state == "locked":
+        wait = max(1, int(request.app["admin_fails"]["until"] - _now() + 0.999))
+        return web.Response(status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait)
     if state != "ok":
         return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="watchparty"'}, text="Unauthorized")
     return None
@@ -45,7 +73,7 @@ async def admin_get(request):
     else:
         st = "LiveKit at %s: %s." % (sfu.url, "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct")
     return web.Response(text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
-                        content_type="text/html")
+                        content_type="text/html", headers=PAGE_HEADERS)
 
 
 async def admin_post(request):

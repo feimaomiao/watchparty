@@ -31,6 +31,24 @@ RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.
     && ./ffmpeg -nostdin -hide_banner -loglevel error -t 5 -i t.wav -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le -f wav t16.wav \
     && ./ffmpeg -nostdin -loglevel fatal -i t16.wav -f s16le -ac 1 -acodec pcm_s16le -af aresample=async=1 -ar 48000 - | wc -c | grep -qv '^0$'
 
+# Pre-compressed copies of what the pages load: aiohttp's FileResponse serves the .br sibling to a
+# browser that accepts Brotli, else the .gz one (chat-overlay.js 140 KB -> 40 KB gzip, ~18% less again
+# as Brotli; the subtitle wasm 943 KB -> 733 KB). Built from the files in this image, so they can never
+# go stale against the originals; both keep the original's mtime, which the ETag is made from.
+FROM python:3.13-slim AS compressed
+RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/*
+WORKDIR /web
+COPY web ./
+RUN gzip -k -9 -n chat-overlay.js overlay-call.js overlay-stickers.js chat-overlay.css \
+      stall-telemetry.js dash-live.js abr-lite.js \
+      call.js call-sfu.js call-photos.js local-copy.js local-copy-dialog.js local-copy-roll.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm \
+      livekit-client.umd.js \
+      room.html room.js room-sync.js room-shows.js room-home.js room-player.js room-info.js room.css hls.min.js \
+      subtitles-octopus.js subtitles-octopus-worker.js \
+      subtitles-octopus-worker.wasm libpgs.js libpgs.worker.js \
+    && for f in *.gz; do brotli -k -q 11 "${f%.gz}"; done \
+    && mkdir /out && mv *.gz *.br /out/
+
 FROM python:3.13-slim
 WORKDIR /app
 # ffmpeg: party copies' live audio (/copies/audio, another track of the original beside a copy);
@@ -40,23 +58,17 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # ffsubsync for the party room's subtitle sync (subsync.py runs its command as a subprocess, never imports it;
 # the tests don't need it). Pinned to the set measured with it; all wheels or pure Python, no compiler.
-RUN pip install --no-cache-dir ffsubsync==0.5.1 numpy==2.5.4 webrtcvad-wheels==2.0.14.post1 auditok==0.1.5 \
-      pysubs2==1.9.1 srt==3.5.3 ffmpeg-python==0.2.0 chardet==7.7.0 charset_normalizer==3.5.2 faust-cchardet==3.2.0 \
-      rich==15.0.0 pygments==2.21.0 markdown-it-py==4.2.0 mdurl==0.1.2 tqdm==4.70.1 typing_extensions==4.16.0 future==1.0.0 \
+# --no-deps: ffsubsync asks for rich (+ pygments, markdown-it-py, mdurl: ~13 MB) but only tries it for a
+# coloured log, and chardet / charset_normalizer (~7 MB) only when faust-cchardet is missing; a sync was
+# checked to give the same answer without them (2026-11-12). Every package it does import is listed.
+RUN pip install --no-cache-dir --no-deps ffsubsync==0.5.1 numpy==2.5.4 webrtcvad-wheels==2.0.14.post1 auditok==0.1.5 \
+      pysubs2==1.9.1 srt==3.5.3 ffmpeg-python==0.2.0 faust-cchardet==3.2.0 \
+      tqdm==4.70.1 typing_extensions==4.16.0 future==1.0.0 \
     && ffsubsync --version
 # every top-level module: a new one can't be left out of the image (tests/test_manifest.py)
 COPY *.py ./
 COPY web ./web
-# Pre-compressed copies of what the Jellyfin page loads: aiohttp's FileResponse serves the .gz
-# sibling to any browser that accepts gzip (~70% smaller: chat-overlay.js 140 KB -> 40 KB).
-# Built here, so they can never go stale against the originals.
-RUN cd web && gzip -k -9 -n chat-overlay.js overlay-call.js overlay-stickers.js chat-overlay.css \
-      stall-telemetry.js dash-live.js abr-lite.js \
-      call.js call-sfu.js call-photos.js local-copy.js local-copy-dialog.js local-copy-roll.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm \
-      livekit-client.umd.js \
-      room.html room.js room-sync.js room-shows.js room-home.js room-player.js room-info.js room.css hls.min.js \
-      subtitles-octopus.js subtitles-octopus-worker.js \
-      subtitles-octopus-worker.wasm libpgs.js libpgs.worker.js
+COPY --from=compressed /out/ ./web/
 ENV WATCHPARTY_HOST=0.0.0.0 \
     WATCHPARTY_PORT=8770 \
     WATCHPARTY_CONFIG=/config/config.json \

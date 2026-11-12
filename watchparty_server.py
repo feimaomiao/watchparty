@@ -14,7 +14,7 @@ from hub import HistoryStore, Hub, _close_sockets, ws_handler  # noqa: F401
 from identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami  # noqa: F401
 from liveaudio import _audio_ctx, _audio_shutdown, copies_audio, copies_audio_ticket, find_ffmpeg  # noqa: F401
 import subsync
-from rooms import room_page, rooms_create, rooms_delete, rooms_json  # noqa: F401
+from rooms import PAGE_HEADERS, room_page, rooms_create, rooms_delete, rooms_json  # noqa: F401
 import settings
 from sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root  # noqa: F401
 from telemetry import _net_ctx, live_json, live_options, telemetry_options, telemetry_post  # noqa: F401
@@ -136,9 +136,11 @@ def web_build(names=_WEB_ASSETS, web_dir=None):
 
 def _web_asset(name):
     path = os.path.join(settings.WEB_DIR, name)
+    # a page (room.html, the same one room_page serves) gets the page headers too: no framing by other sites
+    headers = dict(_OVERLAY_HEADERS, **PAGE_HEADERS) if name.endswith(".html") else _OVERLAY_HEADERS
 
     async def handler(request):
-        return web.FileResponse(path, headers=_OVERLAY_HEADERS)
+        return web.FileResponse(path, headers=headers)
     return handler
 
 
@@ -165,6 +167,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
+    app["admin_fails"] = {"n": 0, "last": 0.0, "until": 0.0}     # admin.py: wrong passwords in a row (a dict: frozen app)
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}

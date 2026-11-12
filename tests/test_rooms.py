@@ -193,7 +193,8 @@ def test_who_can_join_survives_a_restart():
 # ---- review fixes (2026-10-31) ----
 
 def test_a_guest_clearing_the_name_cant_take_an_invite_only_room():
-    """R1: clearing the name once dropped the creator and the guest list."""
+    """R1: clearing the name once dropped the creator and the guest list. Since 2026-11-12 a guest can't
+    clear it at all (an unnamed room is wiped once empty: a way round creator-only delete)."""
     async def scenario():
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
@@ -203,9 +204,9 @@ def test_a_guest_clearing_the_name_cant_take_an_invite_only_room():
             async with websockets.connect(ws_url) as b:
                 await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
                 await _recv_type(b, "joined")
-                await b.send(json.dumps({"type": "room-meta", "name": ""}))
+                await b.send(json.dumps({"type": "room-meta", "name": "", "dropPause": False}))
                 m = (await _recv_type(b, "room-meta"))["meta"]
-                assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"]) and "name" not in m
+                assert (m["by"], m["access"], m["allowed"], m["name"]) == ("alice", "list", ["bob"], "Ours")
                 await b.send(json.dumps({"type": "room-meta", "name": "Mine", "access": "list", "allowed": []}))
                 m = (await _recv_type(b, "room-meta"))["meta"]
                 assert (m["name"], m["by"], m["allowed"]) == ("Mine", "alice", ["bob"])       # renamed, nothing else

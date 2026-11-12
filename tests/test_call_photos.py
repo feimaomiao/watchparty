@@ -3,9 +3,16 @@ request reaches its subject only when EVERYONE in the call has it on, and the su
 relayed (never stored) to the requester alone: in order, size-capped, only for a request the
 server forwarded, only from that request's subject."""
 import asyncio, base64, json
+import pytest
 import websockets
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
 import calls
+
+
+@pytest.fixture(autouse=True)
+def _quick_photo_rate(monkeypatch):
+    # one request per photographer every 2 s: the tests wait out the limit between requests
+    monkeypatch.setattr(calls, "PHOTO_EVERY_S", 0.5)
 
 
 async def _no_frame(ws, types, timeout=0.3):

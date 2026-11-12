@@ -450,7 +450,7 @@
     if (!synced && !s.DeliveryUrl) return;
     var url = synced ? location.origin + BASE + '/subsync/file/' + sf.key + '.' + sf.fmt : withKey(s.DeliveryUrl);
     if (kind === 'text') {
-      fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) p.cues = parseVtt(t); });
+      fetch(url).then(function (r) { return r.text(); }).then(function (t) { if (R.P === p && p.subNow === index) { p.cues = parseVtt(t); startTextSubs(); } });
     } else if (kind === 'ass') {
       var assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
       Promise.all([loadScriptOnce('subtitles-octopus.js'), assText(assUrl)]).then(function (got) {
@@ -575,11 +575,23 @@
     }
     renderSync();
   }
+  // A text track's lines, drawn each frame -- only while one is loaded (startTextSubs; dropSubs clears the
+  // line), and looked up again only when the time moved or the offset changed (not while paused)
+  var subsDrawing = false, subsCues = null, subsT = NaN;
   function drawTextSubs() {
-    if (R.P && R.P.cues && R.P.v) {
-      var t = cuesAt(R.P.cues, R.P.v.currentTime + subOffset()), el = $('wp-textsubs');
-      if (el.textContent !== t) el.textContent = t;
+    var p = R.P;
+    if (!p || !p.cues || !p.v) { subsDrawing = false; subsCues = null; return; }
+    var t = p.v.currentTime + subOffset();
+    if (p.cues !== subsCues || t !== subsT) {
+      subsCues = p.cues; subsT = t;
+      var s = cuesAt(p.cues, t), el = $('wp-textsubs');
+      if (el.textContent !== s) el.textContent = s;
     }
+    requestAnimationFrame(drawTextSubs);
+  }
+  function startTextSubs() {
+    if (subsDrawing) return;
+    subsDrawing = true;
     requestAnimationFrame(drawTextSubs);
   }
 
@@ -698,7 +710,7 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
+  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.startTextSubs = startTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
     R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.toggleMute = toggleMute; R.toggleCc = toggleCc; R.hideSyncChip = hideSyncChip; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

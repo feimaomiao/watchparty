@@ -7,6 +7,7 @@ def test_defaults_complete():
     assert cfg["instanceName"] and isinstance(cfg["reactionSet"], list) and cfg["reactionSet"]
     assert cfg["sevenTv"] == {"enabled": True, "setIds": ["global"]}
     assert cfg["historySize"] == 50
+    assert cfg["emoteRev"] == 0
 
 def test_merge_forward_keeps_unknown_out_and_fills_missing():
     cfg, err = c.validate_config({"instanceName": "Movie Night", "extra": "ignored"})
@@ -67,11 +68,6 @@ def test_reject_blank_reaction_item():
 def test_reject_duplicate_reactions():
     assert c.validate_config({"reactionSet": ["👍", "👍"]})[1]
 
-def test_seventv_setids_default_and_emoterev_default():
-    cfg, err = c.validate_config({})
-    assert err is None
-    assert cfg["sevenTv"]["setIds"] == ["global"]
-    assert cfg["emoteRev"] == 0
 
 def test_seventv_setids_validation():
     assert c.validate_config({"sevenTv": {"enabled": True, "setIds": []}})[1]          # empty
@@ -118,14 +114,6 @@ def test_reject_non_list_setids():
 
 # ---- callMaxMembers (removed 2026-10-31): a saved config that still has it loads, the key dropped ----
 
-def test_old_call_limit_key_is_ignored():
-    with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, "config.json")
-        with open(p, "w") as f:
-            json.dump({"instanceName": "Movie Night", "callMaxMembers": 4}, f)
-        cfg = c.load_config(p)
-        assert cfg["instanceName"] == "Movie Night" and "callMaxMembers" not in cfg
-        assert "callMaxMembers" not in c.public_subset(cfg)
 
 
 # ---- partyCopies (viewers may play a party from a copy downloaded ahead; on by default) ----

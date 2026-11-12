@@ -637,3 +637,14 @@ def test_a_lapse_with_nothing_being_fetched_is_as_before():
     assert slot.quiet(10, 600) is None                    # not run out yet
     assert slot.quiet(91, 600) is lease and slot.quiet(92, 600) is None    # once
     assert slot.expire(600) is None and slot.expire(692) is lease
+
+
+def test_one_account_cant_push_everyone_elses_copy_tickets_out(monkeypatch):
+    monkeypatch.setattr(copies, "COPY_TICKETS_PER_USER", 2)
+    monkeypatch.setattr(copies, "COPY_TICKETS_MAX", 4)
+    with tempfile.TemporaryDirectory() as d:
+        c = copies.CopyCache(d, 10 ** 9).load()
+        bob = c.ticket("k", "bob", 0)
+        mallory = [c.ticket("k", "mallory", 0) for _ in range(10)]
+        assert bob in c.tickets                          # (a plain first-in-first-out would have dropped it)
+        assert [k for k, t in c.tickets.items() if t["user"] == "mallory"] == mallory[-2:]

@@ -437,6 +437,7 @@ COPY_CACHE_DAYS = float(os.environ.get("WATCHPARTY_COPY_CACHE_DAYS", "30") or 0)
 COPY_CACHE_RESERVE = 20e9        # bytes the disk keeps free after Jellyfin's file AND ours
 COPY_TICKET_TTL_S = 6 * 3600
 COPY_TICKETS_MAX = 512
+COPY_TICKETS_PER_USER = 32     # past it, the user's own oldest goes: one account can't push everyone's out
 COPY_READ_CHUNK = 1 << 20
 COPY_WRITE_BATCH = 4 << 20
 COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
@@ -601,6 +602,9 @@ class CopyCache:
     def ticket(self, key, user, now):
         for k in [k for k, t in self.tickets.items() if t["exp"] <= now]:
             del self.tickets[k]
+        mine = [k for k, t in self.tickets.items() if t["user"] == user]
+        if len(mine) >= COPY_TICKETS_PER_USER:
+            del self.tickets[mine[0]]
         while len(self.tickets) >= COPY_TICKETS_MAX:
             self.tickets.pop(next(iter(self.tickets)))
         t = secrets.token_urlsafe(18)

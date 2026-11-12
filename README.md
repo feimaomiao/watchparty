@@ -253,7 +253,7 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
 
 A watch page of watchparty's own, at `https://your-server/room/<id>`: its own player and its own
 sync, with Jellyfin only as the library and the sign-in. No SyncPlay and no jellyfin-web player.
-Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`.
+Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`.
 
 - **Setup:** in `/admin`, set **Jellyfin address for party rooms** to Jellyfin as viewers' browsers
   reach it (e.g. `https://jellyfin.example.ts.net`). Jellyfin must allow cross-origin requests (it
@@ -271,7 +271,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   people*, ticked from Jellyfin's accounts (the full list needs a Jellyfin admin's sign-in; otherwise the
   users on Jellyfin's sign-in screen) or typed in. An invite-only room (🔒) is hidden from everyone else's
   homepage, its link tells them it's invite-only and whom to ask, and someone taken off the list is let
-  go at once. Only its creator changes the list or deletes the room; a room needs a name to keep one.
+  go at once. Only its creator changes the list, takes the name off or deletes the room; a room needs a
+  name to keep one. A room someone opened by link (Watch together's) is the first comer's. Past 100
+  named rooms on the server, a name isn't saved until one is deleted.
 - **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
   their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
   **← Rooms** goes back to the homepage.
@@ -353,7 +355,7 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   something else (another show, a movie, nothing), as Jellyfin marks it played. These are party copies
   (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
   watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.
-- **Movies, in pieces** (spec `docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`): a
+- **Movies, in pieces** (spec `git show 9272cfa:docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`): a
   movie played in a room, or listed with **+ Movie** (search, or Edit room), doesn't wait for a whole
   copy. Its conversion (the server's copy cache) comes down in 32 MiB parts, each in its own file, as
   many ahead of where the room is as this browser's **Storage for copies** leaves (Shows panel or the
@@ -797,7 +799,7 @@ watchparty/
     room.html, room.js, room.css # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
     room-sync.js, room-shows.js, room-home.js, room-player.js   # room.js's parts, loaded in order
     test-room-logic.js          # Node unit tests for room.js helpers (clock, drift, VTT, profile; copies agree)
-    hls.min.js                  # vendored hls.js 1.6.13 (hls-NOTICE.txt)
+    hls.min.js                  # vendored hls.js 1.7.4 (hls-NOTICE.txt)
     subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
     libpgs.js, libpgs.worker.js # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
     material-icons.woff2        # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)

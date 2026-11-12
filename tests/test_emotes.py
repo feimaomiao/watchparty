@@ -19,6 +19,14 @@ def test_build_map_shape():
         "zw": False}}
 
 
+def test_build_map_skips_ids_that_are_not_plain_7tv_ids():
+    # the id lands in a srcset as it is: a comma or space would add an image on any host
+    bad = ["x/a 1x, https://evil.example/p.webp 9x, y", "a b", "../x", "a,b", "x" * 41, ""]
+    m = emotes.build_emote_map([_emote("N%d" % i, eid) for i, eid in enumerate(bad)]
+                               + [_emote("OK", "01HZ8Q3K2VJ1V0YB6Q8M4C5R7T"), _emote("HEX", "60ae958e229664e8667aea38")])
+    assert sorted(m) == ["HEX", "OK"]
+
+
 def test_build_map_zero_width_active_emote_bit():
     assert emotes.build_emote_map([_emote("RainTime", "r", flags=1)])["RainTime"]["zw"] is True
 

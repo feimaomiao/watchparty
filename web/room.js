@@ -1,4 +1,4 @@
-/* Party room — watchparty's own watch page (spec docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md).
+/* Party room — watchparty's own watch page (spec `git show 9272cfa:docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`).
  * Served by watchparty at <base>/room/<id>, on its own origin; Jellyfin is only the media and sign-in
  * backend (jellyfinPublicUrl in config.json, CORS "*" there). The browser signs in once with Quick
  * Connect and keeps its own token (wp_room_auth). The SERVER owns where the movie is (timeline.py):
@@ -711,6 +711,15 @@
   helpers.leftShow = leftShow; helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   helpers.directSound = directSound; helpers.roomSoundPick = roomSoundPick; helpers.roomSoundSave = roomSoundSave;
+  // A Jellyfin path or URL with the viewer's key on it. The key goes to Jellyfin only: a subtitle's
+  // DeliveryUrl can be absolute and on another host (an external-URL subtitle), and the token there is
+  // the viewer's whole Jellyfin account.
+  function keyedUrl(u, jf, token) {
+    u = /^https?:/.test(u) ? u : jf + u;
+    if (u.indexOf(jf + '/') !== 0 || /[?&](api_key|ApiKey)=/i.test(u)) return u;
+    return u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + token;
+  }
+  helpers.keyedUrl = keyedUrl;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -802,7 +811,7 @@
       (R.A && R.A.token ? ', Token="' + R.A.token + '"' : '');
   }
   function abs(u) { return /^https?:/.test(u) ? u : R.JF + u; }
-  function withKey(u) { u = abs(u); return /[?&](api_key|ApiKey)=/i.test(u) ? u : u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + R.A.token; }
+  function withKey(u) { return keyedUrl(u, R.JF, R.A.token); }
   // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
   // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
   // JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
@@ -981,6 +990,7 @@
         msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), { label: 'All rooms', href: BASE + '/' });
         status('');
       }
+      else if (m.type === 'error' && m.reason === 'rooms-full') R.notice('This server keeps as many rooms as it can: the name wasn\'t saved. Delete a room first.');
       else if (m.type === 'error' && m.reason === 'auth') { R.stopItem(); setPref('wp_room_auth', null); R.A = null; ws.close(); signIn(); }
     };
     ws.onclose = function (ev) { socketGone(ev, false); };
@@ -1327,7 +1337,6 @@
     setInterval(R.tick, 250);
     setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
     setInterval(liveTick, LIVE_MS);
-    requestAnimationFrame(R.drawTextSubs);
   }
   function boot() {
     R.roomId = roomIdFrom(location.pathname);
