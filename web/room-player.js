@@ -132,6 +132,7 @@
       // the room moved on to this episode: a listed show is up to it now (a page coming in, or
       // reloading what's on, moves nothing: Edit room's choice stands)
       if (R.advanceTo === id) { R.advanceTo = null; if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0); }
+      if (R.leftItem && R.TL && R.TL.item === id) R.settleLeft(it);      // (the item before: past its line, another show)
       if (R.noteWaiting && R.noteWaiting.item === id) { R.notice(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text); R.noteWaiting = null; }
       document.title = it.Name + ' · ' + R.appName;
       var v = document.createElement('video');

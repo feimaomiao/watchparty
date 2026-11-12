@@ -298,6 +298,8 @@ async def copies_prefs_post(request):
     if why:
         return _slot_json({"ok": False, "error": why}, 503 if why == "jellyfin" else 403)
     if isinstance(data.get("streamOnly"), bool):
+        if hub.profiles.stream_only(user) != data["streamOnly"]:
+            log.info("stream-only account user=%s %s", user, "on" if data["streamOnly"] else "off")
         hub.profiles.set_stream_only(user, data["streamOnly"], save=False)
         hub.save_profiles()
     on = hub.profiles.stream_only(user)

@@ -745,6 +745,25 @@ eq('duckSetting: a bad amount is the default', r.duckSetting({ duck: { on: true,
      r.playRow(Object.assign({}, p, { hidden0: true }), 'timeout', { now: 1000 }).startHidden], [true, true]);
   const hit = r.playRow(Object.assign({}, p, { why: '', info: null }), 'stopped', { now: 1000 });
   eq('row: a hit has no reason, a load stopped early no title yet', [hit.reason, hit.item, hit.durationMs, hit.call], [undefined, '', 0, false]);
+  const ms = { MediaStreams: [{ Type: 'Audio', Index: 1, Language: 'jpn' }, { Type: 'Audio', Index: 2, Language: 'eng' }, { Type: 'Subtitle', Index: 4, Language: 'eng' }] };
+  const snd = r.playRow(Object.assign({}, p, { ms, audioPick: 2, sound: 1, subNow: 4 }), 'ok', { now: 1000 });
+  eq('row: the sound asked for and heard, the subtitle', [snd.audioPick, snd.sound, snd.soundLang, snd.sub], [2, 1, 'jpn', 4]);
+  const none = r.playRow(Object.assign({}, p, { ms, audioPick: null, sound: null, subNow: -1 }), 'ok', { now: 1000 });
+  eq('row: none asked for, none known, subtitles off', [none.audioPick, none.sound, none.soundLang, none.sub], [undefined, undefined, undefined, -1]);
+}
+
+// ---- leftShow: a show moves on past an episode left at its watched line (2026-11-10 Show B S2E19) ----
+{
+  const left = { item: 'e19', series: 'showA', pos: 2697, dur: 2797 };
+  const show = { series: 'showA', next: 'e19' }, showB = { Id: 'showB4', SeriesId: 'showB', Type: 'Episode' };
+  eq('leftShow: 96% then another show', r.leftShow(left, showB, show), true);
+  eq('leftShow: 96% then a movie', r.leftShow(left, { Id: 'm', Type: 'Movie' }, show), true);
+  eq('leftShow: 96% then nothing on', r.leftShow(left, null, show), true);
+  eq('leftShow: the same show next (that load moves it)', r.leftShow(left, { Id: 'e20', SeriesId: 'showA' }, show), false);
+  eq('leftShow: short of the line', r.leftShow(Object.assign({}, left, { pos: 2500 }), showB, show), false);
+  eq('leftShow: exactly at it', r.leftShow(Object.assign({}, left, { pos: 2797 * 0.9 }), showB, show), true);
+  eq('leftShow: a rewatch of an older one', r.leftShow(left, showB, { series: 'showA', next: 'e21' }), false);
+  eq('leftShow: not a listed show, no length', [r.leftShow(left, showB, null), r.leftShow(Object.assign({}, left, { dur: 0 }), showB, show)], [false, false]);
 }
 
 // ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----

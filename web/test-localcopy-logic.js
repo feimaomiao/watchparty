@@ -9,6 +9,21 @@ function eq(name, got, want) {
 }
 const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.stringify(info) : ''), !!c, true);
 
+// ---- heldSummary: what a browser holds, for its `copies` row (2026-11-11) ----
+{
+  const ep = (id, n, extra) => Object.assign({ itemId: id, type: 'Episode', series: 'Northern Lights: Finale', season: 2, episode: n,
+                                               name: 'Show A ' + n, dir: 'd' + n, bytes: 400e6, complete: true, added: n }, extra || {});
+  const copies = { a: ep('a', 8, { watched: 1 }), b: ep('b', 10, { complete: false, bytes: 120.4e6 }), c: ep('c', 9, { stale: true }),
+                   m: { itemId: 'm', name: 'Spirited Away: the film', dir: 'Spirited Away', bytes: 2e9, complete: true, added: 1 } };
+  const rolls = { r: { name: 'Dune; Part Two', init: 1e6, parts: { 0: 50e6, 1: 49e6 }, at: 20 } };
+  const s = h.heldSummary(copies, rolls);
+  eq('heldSummary: counts', [s.copies, s.complete, s.partials, s.stales, s.watchedN, s.rolls, Math.round(s.bytes / 1e6)], [4, 2, 1, 1, 1, 1, 3020]);
+  eq('heldSummary: each copy, oldest first (a ; or : in a name is a space)', s.held,
+     'Spirited Away  the film:d:2000;Northern Light S2E8:d:400:w;Northern Light S2E9:s:400;Northern Light S2E10:p:120;Dune  Part Two:r:100');
+  eq('heldSummary: whole entries only, then how many more', h.heldSummary(copies, rolls, 60).held, 'Spirited Away  the film:d:2000;Northern Light S2E8:d:400:w;+3');
+  eq('heldSummary: nothing held', h.heldSummary({}, undefined), { copies: 0, complete: 0, partials: 0, stales: 0, watchedN: 0, rolls: 0, bytes: 0, held: '' });
+}
+
 // ---- the device profile jellyfin-web 10.11 sends from Chrome (trimmed; captured 2026-10-13) ----
 const PROFILE = {
   MaxStreamingBitrate: 120000000, MaxStaticBitrate: 100000000, MusicStreamingTranscodingBitrate: 384000,
@@ -769,18 +784,20 @@ function fakeDir() {
     const folder = { getFileHandle: () => (page.mode === 'busy' ? Promise.reject(bare('NotReadableError')) : page.mode === 'missing' ? Promise.reject(bare('NotFoundError'))
       : Promise.resolve({ getFile: () => Promise.resolve({ size: page.size }) })) };
     folder.getDirectoryHandle = () => Promise.resolve(folder);   // (root() gives this too: the store's folder)
+    folder.removeEntry = () => (page.rm ? Promise.reject(bare(page.rm)) : Promise.resolve());
+    const posts = [];
     const dir = { getDirectoryHandle: () => Promise.resolve(folder), getFileHandle: () => Promise.reject(bare('NotFoundError')) };
     const store = {};
     const win = { addEventListener() {}, __WATCHPARTY_BASE: '', location: { href: 'http://x/', hash: '', pathname: '/room/x' }, __wpNotice: { show() {} },
       __wpHost: { kind: 'room', streamOnly: () => page.so, group: () => null,
-        apiClient: () => ({ accessToken: () => 'tok', getCurrentUserId: () => 'u', deviceId: () => 'd', getItem: (u, id) => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' }) }) } };
+        apiClient: () => ({ accessToken: () => 'tok', getCurrentUserId: () => 'u', deviceId: () => 'd', _currentUser: { Name: 'bob' }, getItem: (u, id) => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' }) }) } };
     class Clock extends Date { static now() { return Date.now() + page.skew; } }
     vm.runInNewContext(require('fs').readFileSync(__dirname + '/local-copy.js', 'utf8'), { window: win, XMLHttpRequest: XHR, HTMLMediaElement: Media, console, Promise, Date: Clock,
       setTimeout: (f, ms) => { if (ms > 4000) return 0; const t = setTimeout(f, 1); t.unref(); return t; }, clearTimeout, setInterval: (f, ms) => { if (ms === 500) page.drive = f; return 0; }, clearInterval() {},
       document: { readyState: 'complete', addEventListener() {}, getElementById: () => ({}), createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }), head: { appendChild() {} }, querySelector: () => null, querySelectorAll: () => [], body: { appendChild() {} }, documentElement: {} },
       navigator: { storage: { getDirectory: () => (page.mode === 'noroot' ? Promise.reject(bare('SecurityError')) : Promise.resolve(dir)) } },
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
-      fetch: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ partyCopies: true }) }), location: win.location, URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} }, Blob: function () {}, AbortController });
+      fetch: (u, o) => { if (/\/telemetry$/.test(String(u))) posts.push(JSON.parse(o.body)); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ partyCopies: true }) }); }, location: win.location, URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} }, Blob: function () {}, AbortController });
     await new Promise((d) => setTimeout(d, 30));
     const st = win.__WP_LC_TEST__.st, lc = win.__wpLocalCopy, id = 'a'.repeat(32), MS = { Id: 'm1', Size: 100, DefaultAudioStreamIndex: 1 };
     const copy = (o) => Object.assign({ itemId: id, msId: 'm1', sourceSize: 100, complete: true, parts: [4], dir: 'd', container: 'mp4', bytes: 4 }, o);
@@ -892,6 +909,39 @@ function fakeDir() {
     asked = 0;
     await tick();
     eq('roomTick: no episode due: the fill isn\'t stopped', [asked, opened.length], [0, 0]);
+    // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
+    fresh(copy());
+    st.job = { itemId: id, ctrl: new AbortController() };
+    LC.stop('stream'); LC.stop();
+    eq('stop: the cause is kept, the first one', [st.job.stopBy, st.job.ctrl.signal.aborted], ['stream', true]);
+    st.job = { itemId: id, ctrl: new AbortController() };
+    LC.stop();
+    eq('stop: the copies dialog\'s Stop', st.job.stopBy, 'user');
+    const settle = () => new Promise((d) => setTimeout(d, 120));
+    const events = () => posts.filter((r) => r.type === 'copyevent').map((r) => [r.action, r.reason, r.itemId, r.mb, r.page, r.auto, r.user]);
+    fresh(copy({ name: 'Show A S2E4', bytes: 385.9e6 }));
+    posts.length = 0;
+    await LC.removeMany([id]); await settle();
+    eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, 'room', false, 'bob']]);
+    fresh(copy({ name: 'Show A S2E4', bytes: 1e6 }));
+    st.idx.copies['b'.repeat(32)] = copy({ itemId: 'b'.repeat(32), bytes: 2e6 });
+    st.idx.follow = {};
+    posts.length = 0;
+    page.rm = 'NotAllowedError';
+    await LC.removeMany([id, 'b'.repeat(32)], 's1'); await settle();
+    page.rm = null;
+    eq('a delete that fails says so, each copy', events().map((e) => e.slice(0, 3)), [['not-deleted', 'series', id], ['not-deleted', 'series', 'b'.repeat(32)]]);
+    ok('...with why', /NotAllowedError/.test(posts.filter((r) => r.type === 'copyevent')[0].detail || ''), posts[0]);
+    fresh(copy({ name: 'Show A S2E4' }));
+    posts.length = 0;
+    page.rm = 'NotFoundError';
+    await LC.removeMany([id]); await settle();
+    page.rm = null;
+    eq('a copy already gone counts as deleted', events().map((e) => e[0]), ['deleted']);
+    fresh(copy({ name: 'Show A S2E4' }));
+    posts.length = 0;
+    LC.markWatched(id, true); LC.markWatched(id, false); await settle();
+    eq('marked watched and back by hand', events().map((e) => e.slice(0, 2)), [['watched', 'hand'], ['unwatched', 'hand']]);
   }
   if (failures) { console.error(failures + ' FAILED'); process.exit(1); }
   console.log('all local-copy logic tests passed');

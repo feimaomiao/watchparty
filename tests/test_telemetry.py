@@ -684,3 +684,85 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_pa
                 h.close()
     srv._log_to_file("")                                   # off: no handler
     assert root.handlers == before
+
+
+# ---- 2026-11-11: what the 11-10 night couldn't answer (deletes, what a browser holds, which
+# browser, why a download stopped, which sound played, script errors) ----
+
+def _post_rows(caplog, rows, headers=None):
+    """POST each row; -> (stored rows, log messages)."""
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            runner, base = await _start(path)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    for row in rows:
+                        r = await s.post(base + "/telemetry", data=json.dumps(row), headers=headers or {})
+                        assert r.status == 204, await r.text()
+            with open(path) as f:
+                stored = [json.loads(l) for l in f]
+            await runner.cleanup()
+            return stored, [rec.getMessage() for rec in caplog.records]
+    return asyncio.run(scenario())
+
+
+def test_a_deleted_copy_is_kept_and_logged(caplog):
+    row = {"type": "copyevent", "user": "bob", "item": "Show A — Episode Six", "itemId": "54db1488e88e0999677bfeb1f55797f8",
+           "action": "deleted", "reason": "watched", "mb": 385.9, "page": "room", "store": "browser", "auto": True}
+    stored, msgs = _post_rows(caplog, [row, dict(row, action="not-deleted", reason="hand", auto=False, detail="NotAllowedError")])
+    assert stored[0]["action"] == "deleted" and stored[0]["mb"] == 385.9 and stored[0]["store"] == "browser"
+    assert "telemetry copyevent user=bob item=Show A — Episode Six action=deleted reason=watched mb=385.9 " \
+           "page=room store=browser auto" in msgs
+    assert any("action=not-deleted reason=hand" in m and "why='NotAllowedError'" in m for m in msgs)
+
+
+def test_what_a_browser_holds_is_logged_with_its_device(caplog):
+    dev = "TW96aWxsYS81LjAgKE1hY2ludG9zaDsg" * 5 + "MTc4MTgxNDU0MjUxNDU"
+    row = {"type": "copies", "user": "bob", "deviceId": dev, "page": "room", "store": "browser", "reason": "start",
+           "copies": 3, "complete": 2, "partials": 1, "stales": 0, "watchedN": 1, "rolls": 0, "mb": 1290.5,
+           "budgetMb": 20000, "usedMb": 1300, "quotaMb": 250000, "persisted": False,
+           "held": "S2E8 Part One:d:414:w;S2E9 Part Two:d:367;S2E10 Part Three:p:120", "junk": 1}
+    stored, msgs = _post_rows(caplog, [row])
+    assert stored[0]["held"].startswith("S2E8 Part One:d:414:w") and "junk" not in stored[0]
+    line = [m for m in msgs if m.startswith("telemetry copies")][0]
+    assert "device=…0MjUxNDU " in line and "copies=3 complete=2 partial=1 stale=0 watched=1 rolls=0 mb=1290.5" in line
+    assert "budget=20000MB used=1300MB quota=250000MB reason=start held=S2E8 Part One:d:414:w;" in line
+    stored, msgs = _post_rows(caplog, [dict(row, deviceId="wproom-zh7vb93mkajs5v25iwjy")])
+    assert any("device=wproom-zh7vb93mkajs5v25iwjy " in m for m in msgs)       # a room page's own id: whole
+
+
+def test_a_page_row_gets_the_servers_user_agent_and_says_when_its_build_is_old(caplog):
+    ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/157.0.0.0 Safari/537.36"
+    row = {"type": "page", "user": "bob", "kind": "room", "deviceId": "wproom-q7e8t2aqeey5u87exbir",
+           "build": "000000000000", "store": "browser", "copiesOn": True, "streamOnly": False, "ua": "the client's word"}
+    stored, msgs = _post_rows(caplog, [row, dict(row, type="sample", ua="x")], headers={"User-Agent": ua})
+    assert stored[0]["ua"] == ua and "ua" not in stored[1]                   # only the server says it, and only here
+    line = [m for m in msgs if m.startswith("telemetry page")][0]
+    assert line.startswith("telemetry page user=bob kind=room reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server ")
+    assert "store=browser copies ua=" in line and "Chrome/157" in line
+
+
+def test_a_script_error_is_kept_and_logged(caplog):
+    row = {"type": "jserror", "user": "alice", "page": "room", "file": "local-copy.js", "line": 1740, "col": 12,
+           "count": 1, "msg": "TypeError: Cannot read properties of null (reading 'rec')", "stack": "at download (local-copy.js:1740:12)"}
+    stored, msgs = _post_rows(caplog, [row, dict(row, msg="m" * 500, stack="s" * 900, file="f" * 90)])
+    assert stored[0]["line"] == 1740 and stored[0]["file"] == "local-copy.js"
+    assert (len(stored[1]["msg"]), len(stored[1]["stack"]), len(stored[1]["file"])) == (200, 600, 40)
+    assert any(m.startswith("telemetry jserror user=alice page=room file=local-copy.js:1740:12 count=1 msg=\"TypeError")
+               for m in msgs)
+
+
+def test_a_play_row_says_the_sound_asked_for_and_heard(caplog):
+    stored, msgs = _post_rows(caplog, [dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4), dict(PLAY, trigger="join")])
+    assert (stored[0]["audioPick"], stored[0]["sound"], stored[0]["soundLang"], stored[0]["sub"]) == (2, 1, "jpn", 4)
+    lines = [m for m in msgs if m.startswith("telemetry play")]
+    assert lines[0].endswith(" asked=2 heard=1/jpn sub=4") and lines[1].endswith("action=ok after=1840ms")
+
+
+def test_a_copy_row_says_what_stopped_it(caplog):
+    row = {"type": "copy", "user": "bob", "item": "Show B — Chapter One", "action": "stopped", "reason": "stopped",
+           "how": "original", "source": "jellyfin", "mb": 33.6, "stopBy": "stream"}
+    stored, msgs = _post_rows(caplog, [row])
+    assert stored[0]["stopBy"] == "stream"
+    assert any(m.startswith("telemetry copy user=bob") and m.endswith(" stop-by=stream") for m in msgs)

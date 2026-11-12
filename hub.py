@@ -226,6 +226,49 @@ def _copy_num(v, cap):
     return int(min(v, cap))
 
 
+
+def _id8(item):
+    return str(item)[:8] if item else "-"
+
+
+def _sec(pos):
+    """A position for a log line: tenths, without a trailing .0."""
+    out = "%.1f" % (pos or 0)
+    return out[:-2] if out.endswith(".0") else out
+
+
+def timeline_note(before, tl, now, mtype, op=None):
+    """One log line's worth of what a timeline frame changed, or "" for a change not worth a line: the
+    room starting to play once everyone is ready, or again after a stall (the same item and why, only
+    the phase moved on to playing). before: (item, phase, position, why, rev) just before the change."""
+    item, phase, pos, why, rev = before
+    if tl.rev == rev:
+        return ""
+    if tl.item == item and tl.why == why and tl.phase == "playing" and phase in ("starting", "loading", "waiting"):
+        return ""
+    out = "op=%s%s item=%s pos=%s phase=%s why=%s" % (mtype, "/" + op if op else "", _id8(tl.item),
+                                                     _sec(tl.position(now)), tl.phase, tl.why)
+    if tl.item != item:
+        out += " from=%s@%s" % (_id8(item), _sec(pos))
+    elif tl.why == "seek":
+        out += " from=@%s" % _sec(pos)
+    return out
+
+
+def shows_note(was, now):
+    """What a shows edit changed, for its log line: each show by key (series or movie), +added -removed,
+    and next old>new."""
+    def key(x):
+        return x.get("series") or x.get("movie") or "?"
+    a, b = {key(x): x for x in was}, {key(x): x for x in now}
+    out = ["+" + _id8(k) for k in b if k not in a] + ["-" + _id8(k) for k in a if k not in b]
+    for k in b:
+        if k in a and a[k].get("next") != b[k].get("next"):
+            out.append("%s next=%s>%s" % (_id8(k), _id8(a[k].get("next")), _id8(b[k].get("next"))))
+    if not out and [key(x) for x in was] != [key(x) for x in now]:
+        out.append("order=" + ",".join(_id8(key(x)) for x in now))
+    return " ".join(out) or "-"
+
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
     def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None):
@@ -553,9 +596,13 @@ class Hub:
     async def _shows_frame(self, c, m, raw):
         # the room's shows aren't playback: any member edits them, a page whose player failed too
         # (review R2: a non-player's edits were dropped, so Edit room half-saved)
-        if c.room.party is not None and c.rec is not None and \
-                c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows"),
-                                       m.get("movie")):
+        if c.room.party is None or c.rec is None:
+            return
+        was = c.room.party.shows_wire()
+        if c.room.party.shows_edit(m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows"),
+                                   m.get("movie")):
+            log.info("shows group=%s by=%s op=%s %s", c.room.group, c.user, m.get("op"),
+                     shows_note(was, c.room.party.shows_wire()))
             await self.send_shows(c.room)
 
     async def _copy_pref_frame(self, c, m, raw):
@@ -565,6 +612,7 @@ class Hub:
         if c.room.party is None or c.rec is None or not isinstance(on, bool):
             return
         if c.room.party.set_stream_only(c.user, on):
+            log.info("stream-only group=%s user=%s %s", c.room.group, c.user, "on" if on else "off")
             self.save_history()
         data = json.dumps({"type": "copy-pref", "streamOnly": c.user in c.room.party.stream_only})
         for ws, rec in list(c.room.clients.items()):
@@ -634,6 +682,7 @@ class Hub:
         if not rec.get("player"):
             return
         now, players, who, rev = wire.now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
+        before = (tl.item, tl.phase, tl.position(now), tl.why, tl.rev)
         if mtype == "tl-load":
             changed = tl.load(now, players, who, m.get("item"), m.get("pos"), m.get("audio"), m.get("sub"),
                               m.get("queue"), m.get("play", True) is not False)
@@ -648,6 +697,9 @@ class Hub:
         else:                                    # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
+            line = timeline_note(before, tl, now, mtype, m.get("op"))
+            if line:
+                log.info("timeline group=%s by=%s %s", room.group, user, line)
             await self._send_timeline(room)
             return
         if mtype in ("tl-load", "tl-cmd", "tl-next"):

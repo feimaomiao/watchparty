@@ -51,7 +51,11 @@ _TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-
               "syncplay",    # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
               "copyshare",   # local-copy.js: a party copy downloading alongside a stream started/stopped
               "play",        # room-player.js: one load of the room's player, and why it isn't a copy
-              "copy"}        # local-copy.js: one download run of a party copy, how it ended and why
+              "copy",        # local-copy.js: one download run of a party copy, how it ended and why
+              "copyevent",   # local-copy.js: one change to the copies a browser holds (deleted, marked watched, cleaned up)
+              "copies",      # local-copy.js: what a browser holds (at start, and minutes after a change)
+              "page",        # chat-overlay.js: a page started (which browser storage, which build); the server adds `ua`
+              "jserror"}     # chat-overlay.js: an uncaught error in one of this server's scripts
 _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             "hint": 24, "effectiveType": 8,
             # play: the Jellyfin id beside `item`, the title
@@ -80,7 +84,19 @@ _TEL_STR = {"ts": 40, "user": 64, "item": 120, "src": 200, "srcKind": 16,
             # copy: the page that downloaded it, room | jellyfin
             "page": 8,
             # sample: the connection the latency probe rode, n (a new one had to be opened) | r (reused)
-            "probeConn": 2}
+            "probeConn": 2,
+            # copy: what stopped a run (user | stream | other-tab | share:<why> | stream-only | delete | store)
+            "stopBy": 24,
+            # play: the language of the sound heard (`sound`)
+            "soundLang": 8,
+            # copies / copyevent / page: the store (browser | folder); copies: what's held, as
+            # "name:state:MB[:w];…" (state d done, p partial, s stale, r a movie in pieces; w watched)
+            "store": 8, "held": 1500,
+            # page: the kind of page (room | jellyfin), the web build it started on, the User-Agent
+            # (set by the server from the request, never the client's word)
+            "kind": 8, "build": 16, "ua": 200,
+            # jserror: the message, the script's file name, and the first stack lines (query strings stripped)
+            "msg": 200, "file": 40, "stack": 600}
 _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "sinceLoadMs",
             "downlink", "rtt", "errorCode",
             "ahead", "rate", "sinceLastMs", "playbackRate", "readyState",
@@ -98,7 +114,14 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             "waitMs",    # copy: time spent waiting between a cut and its resume (not downloading)
             # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
             # end), and the buffer's shape at the start (ranges, the hole before the counted one)
-            "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState"}
+            "pausedMs", "posMoved", "framesDuring", "aheadAtEnd", "ranges", "gapAhead", "networkState",
+            # play: the sound track asked for and the one heard (Jellyfin indexes), the subtitle on
+            "audioPick", "sound", "sub",
+            # copies: how many copies (complete, partial, stale, watched), movies in pieces, the
+            # storage budget and the browser's own estimate of what the origin uses / may use (MB)
+            "copies", "complete", "partials", "stales", "watchedN", "rolls", "budgetMb", "usedMb", "quotaMb",
+            # jserror: where in the file; how many of the same error this page has had (the first is sent)
+            "line", "col", "count"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
              # the tab was in the background when the record was made / when its load began (Chrome
              # loads no media in a hidden tab that never played any, 2026-11-08/09)
@@ -106,7 +129,11 @@ _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
              "auto",      # copy: downloaded ahead by itself, not a click
              # copy: saved on the server's word for its cached file, the tab being hidden (2026-11-09)
              "serverCheck",
-             "paced")     # copy: held to a pace for some of it (a call, or alongside a stream)
+             "paced",     # copy: held to a pace for some of it (a call, or alongside a stream)
+             # copies: the browser promised to keep this origin's storage (navigator.storage.persisted)
+             "persisted",
+             # page: party copies on in this browser, this viewer streams only (in this room / account)
+             "copiesOn", "streamOnly")
 # startup trace: {mark name: ms since the trigger}; names are client-chosen, so shape-checked
 _MARK_KEY = re.compile(r"^[a-z0-9_]{1,24}$")
 _MARKS_MAX = 48
@@ -438,6 +465,25 @@ _TEL_CORS = {"Access-Control-Allow-Origin": "*",
              "Access-Control-Allow-Headers": "Content-Type"}
 
 
+def _short_device(dev):
+    """A device id for a log line: a room page's own (wproom-…) whole, a Jellyfin DeviceId (base64 of
+    the User-Agent + a timestamp, ~170 chars) by its last 8, which is what tells two browsers apart."""
+    dev = str(dev or "")
+    return dev if len(dev) <= 28 else "…" + dev[-8:]
+
+
+def _sound_note(rec):
+    """ asked=<index> heard=<index>/<lang> sub=<index> for a play row that says any of them."""
+    out = ""
+    if rec.get("audioPick") is not None:
+        out += " asked=%s" % rec["audioPick"]
+    if rec.get("sound") is not None or rec.get("soundLang"):
+        out += " heard=%s%s" % (rec.get("sound", "?"), "/" + rec["soundLang"] if rec.get("soundLang") else "")
+    if rec.get("sub") is not None:
+        out += " sub=%s" % rec["sub"]
+    return out
+
+
 async def telemetry_options(request):
     # For the client's fetch() fallback; sendBeacon (the normal path) never preflights.
     return web.Response(status=204, headers=_TEL_CORS)
@@ -464,6 +510,9 @@ async def telemetry_post(request):
         return web.Response(status=400, text=err or "invalid", headers=_TEL_CORS)
     times.append(now)
     rec["sv_ts"] = int(now)
+    rec.pop("ua", None)                      # (the server's to say, below)
+    if rec["type"] == "page":
+        rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
     # Behind tailscale serve every peer is 127.0.0.1; the proxy forwards the client's
     # tailnet IP in X-Forwarded-For (same trust as Jellyfin's KnownProxies setup).
     rec["ip"] = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For")
@@ -487,12 +536,13 @@ async def telemetry_post(request):
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("mode"), rec.get("ahead"), rec.get("rateKbps"), rec.get("mb"))
     if rec["type"] == "play":
-        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s",
+        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("srcKind"), rec.get("reason"),
                  rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
-                 " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "")
+                 " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "",
+                 _sound_note(rec))
     if rec["type"] == "copy":
-        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s",
+        log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("how"), rec.get("source"), rec.get("action"),
                  rec.get("reason"), rec.get("mb"), rec.get("fromMb"), rec.get("expectMb"),
                  round(rec.get("durationMs", 0) / 1000), rec.get("rateKbps"), rec.get("retries"), rec.get("stalls"),
@@ -502,7 +552,32 @@ async def telemetry_post(request):
                  " page=%s" % rec["page"] if rec.get("page") else "",
                  " waited=%ss" % round(rec["waitMs"] / 1000) if rec.get("waitMs") else "",
                  " paced" if rec.get("paced") else "",
-                 " cuts=%s" % rec["cuts"] if rec.get("cuts") else "")
+                 " cuts=%s" % rec["cuts"] if rec.get("cuts") else "",
+                 " stop-by=%s" % rec["stopBy"] if rec.get("stopBy") else "")
+    if rec["type"] == "copyevent":
+        log.info("telemetry copyevent user=%s item=%s action=%s reason=%s mb=%s page=%s store=%s%s%s",
+                 rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"), rec.get("mb"),
+                 rec.get("page"), rec.get("store"), " auto" if rec.get("auto") else "",
+                 " why=%r" % rec["detail"] if rec.get("detail") else "")
+    if rec["type"] == "copies":
+        log.info("telemetry copies user=%s device=%s page=%s store=%s copies=%s complete=%s partial=%s stale=%s watched=%s "
+                 "rolls=%s mb=%s budget=%sMB used=%sMB quota=%sMB%s reason=%s held=%s",
+                 rec.get("user", "?"), _short_device(rec.get("deviceId")), rec.get("page"), rec.get("store"),
+                 rec.get("copies"), rec.get("complete"), rec.get("partials"), rec.get("stales"), rec.get("watchedN"),
+                 rec.get("rolls"), rec.get("mb"), rec.get("budgetMb"), rec.get("usedMb"), rec.get("quotaMb"),
+                 " persisted" if rec.get("persisted") else "", rec.get("reason"), rec.get("held", ""))
+    if rec["type"] == "page":
+        hub = request.app.get("hub")
+        build = getattr(hub, "build", None)
+        log.info("telemetry page user=%s kind=%s reason=%s device=%s build=%s%s store=%s%s%s%s ua=%r",
+                 rec.get("user", "?"), rec.get("kind"), rec.get("reason"), _short_device(rec.get("deviceId")), rec.get("build"),
+                 " STALE(server %s)" % build if build and rec.get("build") and rec["build"] != build else "",
+                 rec.get("store"), " copies" if rec.get("copiesOn") else "", " stream-only" if rec.get("streamOnly") else "",
+                 " hidden" if rec.get("hidden") else "", rec.get("ua", ""))
+    if rec["type"] == "jserror":
+        log.info("telemetry jserror user=%s page=%s file=%s:%s:%s count=%s msg=%r stack=%r",
+                 rec.get("user", "?"), rec.get("page"), rec.get("file"), rec.get("line"), rec.get("col"),
+                 rec.get("count"), rec.get("msg", ""), rec.get("stack", ""))
     if rec["type"] == "syncplay":
         log.info("telemetry syncplay user=%s action=%s reason=%s after=%sms",
                  rec.get("user", "?"), rec.get("action"), rec.get("reason"), rec.get("durationMs"))

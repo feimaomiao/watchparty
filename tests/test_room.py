@@ -911,3 +911,56 @@ def test_clean_play_takes_only_a_well_formed_report():
     for bad in (None, "x", dict(good, item="A" * 32), dict(good, item=None), dict(good, pos=-1), dict(good, pos=True),
                 dict(good, pos=float("nan")), dict(good, at="1"), dict(good, at=-5), dict(good, pos=1e7)):
         assert wire.clean_play(bad) is None, bad
+
+
+def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog):
+    """2026-11-10: the room switched shows at 96% of an episode and nothing on the server said so."""
+    async def scenario():
+        runner, url, _ = await _start()
+        with caplog.at_level("INFO", logger="watchparty"):
+            async with websockets.connect(url) as a, websockets.connect(url) as b:
+                await _join(a, "alice")
+                await _join(b, "bob")
+                await _send(a, type="tl-load", item=A, pos=2690)
+                t = await _recv_type(a, "timeline")
+                await _send(a, type="tl-ready", rev=t["rev"])
+                await _send(b, type="tl-ready", rev=t["rev"])
+                t = await _recv_type(a, "timeline")                   # playing: no line of its own
+                await _send(b, type="tl-cmd", op="pause")
+                t = await _recv_type(a, "timeline")
+                await _send(b, type="tl-cmd", op="seek", pos=2697, rev=t["rev"])
+                await _recv_type(a, "timeline")
+                await _send(a, type="tl-load", item=B, pos=0)
+                await _recv_type(a, "timeline")
+                await _send(a, type="shows", op="add", series=A, next=A)
+                await _recv_type(a, "shows")
+                await _send(b, type="shows", op="next", series=A, next=B)
+                await _recv_type(a, "shows")
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith(("timeline ", "shows "))]
+        assert lines[0] == "timeline group=%s by=alice op=tl-load item=aaaaaaaa pos=2690 phase=starting why=load from=-@0" % ROOM
+        assert lines[1].startswith("timeline group=%s by=bob op=tl-cmd/pause item=aaaaaaaa pos=" % ROOM)
+        assert lines[1].endswith("phase=paused why=pause")
+        assert lines[2].startswith("timeline group=%s by=bob op=tl-cmd/seek item=aaaaaaaa pos=2697 phase=paused why=seek from=@2690" % ROOM)
+        assert lines[3].startswith("timeline group=%s by=alice op=tl-load item=bbbbbbbb pos=0 phase=starting why=load from=aaaaaaaa@2697" % ROOM)
+        assert lines[4:] == ["shows group=%s by=alice op=add +aaaaaaaa" % ROOM,
+                             "shows group=%s by=bob op=next aaaaaaaa next=aaaaaaaa>bbbbbbbb" % ROOM]
+        assert len(lines) == 6
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_shows_note_and_timeline_note_say_only_what_changed():
+    x, y = {"series": A, "next": A}, {"movie": B}
+    assert hub.shows_note([x], [x, y]) == "+bbbbbbbb"
+    assert hub.shows_note([x, y], [y]) == "-aaaaaaaa"
+    assert hub.shows_note([x, y], [y, x]) == "order=bbbbbbbb,aaaaaaaa"
+    assert hub.shows_note([x], [x]) == "-"
+    tl = timeline.Timeline()
+    assert hub.timeline_note((None, "idle", 0, "", 0), tl, 0, "tl-ready") == ""            # nothing moved
+    tl.item, tl.phase, tl.why, tl.rev, tl.pos = A, "playing", "load", 3, 5.0
+    assert hub.timeline_note((A, "starting", 5.0, "load", 2), tl, 0, "tl-ready") == ""     # the start itself
+    tl.why = "buffering"
+    assert hub.timeline_note((A, "waiting", 5.0, "buffering", 2), tl, 0, "tl-wait") == ""  # back after a stall
+    tl.phase = "waiting"
+    assert hub.timeline_note((A, "playing", 5.0, "load", 2), tl, 0, "tl-wait") == \
+        "op=tl-wait item=aaaaaaaa pos=5 phase=waiting why=buffering"                    # who stalled it: a line

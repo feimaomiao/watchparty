@@ -80,6 +80,18 @@
     return best;
   }
   // Where the room is at server time `now` (seconds): moving only while playing, and not before `at`.
+  // The room left an episode of a listed show for something else (another show, a movie, nothing)
+  // past the watched line: the show moves on past it, as an episode played to its end does
+  // (2026-11-10: Show B S2E19 left at 96% for Show A stayed the show's next, though Jellyfin marked it
+  // played). left: {item, series, pos, dur}; now: the item loaded next (its Jellyfin item; null:
+  // nothing on); show: the room's show for left.series. Only while the show is still at that episode
+  // (a rewatch of an older one leaves the show alone), and not when the next one is of the same show
+  // (that load moves the show to itself).
+  var WATCHED_PCT = 0.9;                    // Jellyfin's own "played" line (MaxResumePct, 90 on server)
+  function leftShow(left, now, show) {
+    if (!left || !left.series || !show || show.next !== left.item || !(left.dur > 0) || !(left.pos >= left.dur * WATCHED_PCT)) return false;
+    return !now || now.SeriesId !== left.series;
+  }
   function targetPos(tl, now) {
     if (!tl || tl.phase !== 'playing') return tl ? tl.pos : 0;
     return tl.pos + Math.max(0, now - tl.at) / 1000;
@@ -607,7 +619,15 @@
     return { type: 'play', ts: o.ts, user: o.user, deviceId: o.deviceId, item: p.info ? itemTitle(p.info) : '', itemId: p.item, pos: Math.round(p.startAt * 100) / 100,
              srcKind: srcKindOf(p), reason: p.why || undefined, ahead: o.ahead == null ? undefined : Math.round(o.ahead), pct: o.pct == null ? undefined : o.pct,
              trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call,
-             hidden: !!o.hidden, startHidden: !!p.hidden0 };
+             hidden: !!o.hidden, startHidden: !!p.hidden0,
+             // the sound asked for and the one heard (Jellyfin indexes; 2026-11-10's English label over
+             // Japanese sound), and the subtitle on (-1 none)
+             audioPick: num(p.audioPick), sound: num(p.sound), soundLang: langOf(p.ms, p.sound), sub: num(p.subNow) };
+  }
+  function num(v) { return typeof v === 'number' && isFinite(v) ? v : undefined; }
+  function langOf(ms, index) {
+    var s = ms && index != null && (ms.MediaStreams || []).filter(function (x) { return x.Type === 'Audio' && x.Index === index; })[0];
+    return s && s.Language ? String(s.Language).slice(0, 8) : undefined;
   }
   function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
   // a copy's state (local-copy.js status) as a badge
@@ -687,7 +707,7 @@
                   liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote, playNote: playNote,
                   startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
                   hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
-  helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
+  helpers.leftShow = leftShow; helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   helpers.directSound = directSound; helpers.roomSoundPick = roomSoundPick; helpers.roomSoundSave = roomSoundSave;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
@@ -1322,6 +1342,7 @@
 
   // what the parts use of the core
   R.copyFeed = copyFeed; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
+  R.leftShow = leftShow;
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
     R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;

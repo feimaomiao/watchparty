@@ -893,8 +893,36 @@
     return !replay && !!m && !!m.user && m.user !== me && !!String(m.text || '').trim();
   }
 
+  // -- script errors, as telemetry (jserror rows; 2026-11-11) --
+  // Whose a page error is, by the file it came from: this server's script ('room.js', ...), '' for
+  // one the browser hid ("Script error." with no file: a script from another origin loaded without
+  // CORS, which on a Jellyfin page is most likely ours), or null (another script's: jellyfin-web's, a
+  // plugin's, or the browser's own with no file, such as ResizeObserver's loop warning).
+  function errSource(filename, base, msg) {
+    var f = String(filename || '');
+    if (!f) return /^(Uncaught )?Script error\.?$/.test(String(msg || '')) ? '' : null;
+    f = f.split(/[?#]/)[0];
+    var b = String(base || '').replace(/\/+$/, '');
+    if (b && f.indexOf(b + '/') === 0) return f.slice(b.length + 1).slice(0, 40);
+    return null;
+  }
+  // a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets) and
+  // blob: URLs shortened, at most max chars
+  function cleanErrText(text, max) {
+    return String(text == null ? '' : text).replace(/(blob:[^\s)'"]*)/g, 'blob:').replace(/\?[^\s)'"#]*/g, '')
+      .replace(/[\u0000-\u001f]+/g, ' ').slice(0, max || 200);
+  }
+  // the first stack lines that are this server's (a frame "at f (https://wp/x.js:1:2)" -> "at f (x.js:1:2)")
+  function errStack(stack, base, lines) {
+    var b = String(base || '').replace(/\/+$/, ''), out = [];
+    String(stack || '').split('\n').slice(1).forEach(function (l) {
+      if (out.length < (lines || 6)) out.push(l.trim().split(b + '/').join(''));
+    });
+    return cleanErrText(out.join(' | '), 600);
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { rejoinLeftOut: rejoinLeftOut, parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
+    module.exports = { errSource: errSource, cleanErrText: cleanErrText, errStack: errStack, rejoinLeftOut: rejoinLeftOut, parseRgb: parseRgb, firstRgb: firstRgb, pickAccent: pickAccent, pickBase: pickBase,
                        subRound: subRound, subItemKey: subItemKey, subOffsetText: subOffsetText, subOffsetMap: subOffsetMap,
                        liftAccent: liftAccent, themeVars: themeVars, contrast: contrast,
                        detailsIdFrom: detailsIdFrom, watchTogetherFor: watchTogetherFor,
@@ -1624,6 +1652,7 @@
   function noteBuild(b) {
     if (typeof b !== 'string' || !b) return;
     if (!state.build) { state.build = b; return; }
+    if (b !== state.build) staleReport(b);
     if (b === state.build || !state.panel || state.panel.querySelector('[data-wp="reload"]')) return;   // (joined + config.json: one line)
     var row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
     if (!row) return;
@@ -3459,6 +3488,7 @@
     if (typeof fetch !== 'function') return;
     fetch(BASE + '/config.json').then(function (r) { return r.json(); }).then(function (cfg) {
       if (cfg) noteBuild(cfg.build);
+      if (cfg) pageReport(cfg);
       if (cfg) { state.roomsOn = !!cfg.jellyfinPublicUrl; renderWatchTogether(); }
       if (cfg && cfg.instanceName) {
         state.instanceName = cfg.instanceName;
@@ -3606,7 +3636,72 @@
     var s = document.createElement('script');
     s.src = BASE + '/' + file;
     s.async = true;
+    corsScript(s);
     (document.head || document.documentElement).appendChild(s);
+  }
+  // A script from this server on a page of another origin (jellyfin-web) loads as CORS (the server
+  // sends Access-Control-Allow-Origin: * on every file), so an error in it says where it was.
+  function corsScript(s) { try { if (/^https?:/.test(BASE) && BASE.indexOf(location.origin) !== 0) s.crossOrigin = 'anonymous'; } catch (e) {} }
+
+  // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: bob's room
+  // in a second browser profile had no copies, and nothing said it was another browser) ----
+  function telPost(row) {
+    var body = JSON.stringify(row);
+    try { if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return; } catch (e) {}
+    try { fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }).catch(function () {}); } catch (e) {}
+  }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function hostDevice() { try { var a = host().apiClient(); return a && a.deviceId ? String(a.deviceId() || '').slice(0, 256) : null; } catch (e) { return null; } }
+  var pageSent = false, staleSent = false;
+  function pageRow(u, cfg) {
+    var so = null;
+    try { if (room() && room().streamOnly) so = !!room().streamOnly(); } catch (e) {}
+    return { type: 'page', ts: new Date().toISOString(), user: u || '', kind: room() ? 'room' : 'jellyfin', deviceId: hostDevice(),
+             build: state.build || (cfg && cfg.build) || '', store: lsGet('wp_lc_store') === 'folder' ? 'folder' : 'browser',
+             copiesOn: cfg && cfg.partyCopies != null ? !!cfg.partyCopies : undefined, streamOnly: so == null ? undefined : so,
+             hidden: !!document.hidden };
+  }
+  // this tab runs an older build than the server's now (open across a deploy): a page row, once, that
+  // says so (the server's log marks it STALE)
+  function staleReport(now) {
+    if (staleSent) return;
+    staleSent = true;
+    currentUser().then(null, function () { return null; }).then(function (u) { telPost(Object.assign(pageRow(u), { reason: 'stale' })); });
+  }
+  function pageReport(cfg, n) {
+    if (pageSent) return;
+    currentUser().then(function (u) {
+      if (pageSent) return;
+      if (!u && (n || 0) < 20) { setTimeout(function () { pageReport(cfg, (n || 0) + 1); }, 3000); return; }
+      pageSent = true;
+      telPost(Object.assign(pageRow(u, cfg), { reason: 'start' }));
+    }, function () {});
+  }
+  // one row per error (its first time), again at its 10th and 100th; at most ERR_MAX rows a page
+  var ERR_MAX = 12, errs = { sent: 0, seen: {} };
+  function onPageError(msg, file, line, col, stack) {
+    var src = errSource(file, BASE, msg);
+    if (src === null) return;                          // not ours
+    var key = msg + '|' + src + '|' + line, n = errs.seen[key] = (errs.seen[key] || 0) + 1;
+    if ((n !== 1 && n !== 10 && n !== 100) || errs.sent >= ERR_MAX) return;
+    errs.sent++;
+    currentUser().then(null, function () { return null; }).then(function (u) {
+      telPost({ type: 'jserror', ts: new Date().toISOString(), user: u || '', page: room() ? 'room' : 'jellyfin', file: src || '(hidden)',
+                line: line || 0, col: col || 0, count: n, msg: cleanErrText(msg, 200), stack: errStack(stack, BASE) });
+    });
+  }
+  function watchErrors() {
+    window.addEventListener('error', function (e) {
+      if (!e || e.target !== window && e.target && e.target.tagName) return;     // (a failed <img>/<script> load: not a script error)
+      onPageError(e.message || 'error', e.filename, e.lineno, e.colno, e.error && e.error.stack);
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason, stack = r && r.stack ? String(r.stack) : '';
+      // whose: the first stack frame naming a file
+      var m = /(https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(stack);
+      if (!m) return;                                    // (a rejection with no stack: can't tell whose)
+      onPageError('unhandled rejection: ' + (r && (r.message || r.name) || String(r)), m[1], +m[2], +m[3], stack);
+    });
   }
 
   // Stall telemetry rides the same injection: it hooks ANY <video> (not just SyncPlay),
@@ -3674,6 +3769,7 @@
       var s = document.createElement('script');
       s.src = BASE + '/' + f;
       s.async = false;
+      corsScript(s);
       s.onerror = function () {
         if (s.parentNode) s.parentNode.removeChild(s);
         if ((tries || 0) < 5) setTimeout(function () { loadParts(done, (tries || 0) + 1); }, 2000 * ((tries || 0) + 1));
@@ -3686,6 +3782,7 @@
   function start() {
     if (started) return;
     started = true;
+    watchErrors();
     // jellyfin-web's ApiClient opens its socket soon after it exists: hook it before that
     if (!room()) (function hookSoon(n) {
       hookSyncPlay();

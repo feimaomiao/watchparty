@@ -110,7 +110,7 @@
     }, function () { renderManager(); });
   }
   function switchStore(interactive) {
-    if (st.job) stop();
+    if (st.job) stop('store');
     Object.keys(st.urls).forEach(revoke);
     st.idx = null; st.idxErr = null;
     return loadIndex(!!interactive);

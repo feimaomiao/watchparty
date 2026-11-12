@@ -931,3 +931,24 @@ console.log('review 2026-10-10 overlay helpers ok');
   ['synced', 'still-in', 'halt', 'other', 'left', 'reload', null].forEach((o) => assert.strictEqual(rejoinLeftOut(o, 'join'), false));
   console.log('rejoin outcomes ok');
 }
+
+// ---- script errors, as jserror rows (2026-11-11): whose, and nothing secret in them ----
+{
+  const { errSource, cleanErrText, errStack } = require('./chat-overlay.js');
+  const B = 'https://watchparty.example.ts.net';
+  assert.strictEqual(errSource(B + '/local-copy.js', B), 'local-copy.js');
+  assert.strictEqual(errSource(B + '/room.js?v=2#x', B + '/'), 'room.js');
+  assert.strictEqual(errSource('', B, 'Script error.'), '');                    // hidden by the browser
+  assert.strictEqual(errSource('', B, 'ResizeObserver loop completed with undelivered notifications.'), null);   // the browser's own
+  assert.strictEqual(errSource('', B), null);
+  assert.strictEqual(errSource('https://jellyfin.example.ts.net/web/main.js', B), null);   // jellyfin-web's own
+  assert.strictEqual(errSource(B + 'evil.example/x.js', B), null);              // only whole path segments
+  const t = cleanErrText('GET https://jf/Videos/1/stream?api_key=SECRET&static=true 404 at blob:https://wp/9f2c-11 (copy?t=TICKET)');
+  assert.ok(!/SECRET|TICKET|9f2c/.test(t), t);
+  assert.strictEqual(cleanErrText('x'.repeat(500)).length, 200);
+  assert.strictEqual(cleanErrText('a\nb\u0007c', 50), 'a b c');
+  assert.strictEqual(errStack('TypeError: no\n    at dl (' + B + '/local-copy.js:1740:12)\n    at x (https://jf/main.js:1:1)', B),
+                     'at dl (local-copy.js:1740:12) | at x (https://jf/main.js:1:1)');
+  assert.strictEqual(errStack('', B), '');
+  console.log('script errors ok');
+}
