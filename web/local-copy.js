@@ -767,7 +767,41 @@
     }).join(';');
   }
 
-  var helpers = { copyWhy: copyWhy, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
+  // What a browser holds, for its `copies` row: counts, MB, and each copy as "label:state:MB[:w]"
+  // (state d done, p partial, s stale, r a movie in pieces; w marked watched), oldest first, as many
+  // whole entries as fit in max chars. copies/rolls: the index's records.
+  function copyLabel(rec) {
+    var m = copyMeta(rec);
+    if (m.kind === 'episode') return (m.series ? String(m.series).slice(0, 14) + ' ' : '') + 'S' + m.season + 'E' + m.episode;
+    return String(m.title || rec.name || '?').slice(0, 24);
+  }
+  function heldSummary(copies, rolls, max) {
+    var out = { copies: 0, complete: 0, partials: 0, stales: 0, watchedN: 0, rolls: 0, bytes: 0, held: '' };
+    var rows = [], mb = function (b) { return Math.round((b || 0) / 1e6); };
+    Object.keys(copies || {}).forEach(function (k) {
+      var r = copies[k], state = recState(r);
+      out.copies++; out.bytes += r.bytes || 0;
+      if (state === 'done') out.complete++; else if (state === 'stale') out.stales++; else out.partials++;
+      if (r.watched) out.watchedN++;
+      rows.push({ at: r.added || r.done || 0, s: copyLabel(r).replace(/[:;]/g, ' ') + ':' + state.charAt(0) + ':' + mb(r.bytes) + (r.watched ? ':w' : '') });
+    });
+    Object.keys(rolls || {}).forEach(function (k) {
+      var r = rolls[k], b = r.init || 0, p = r.parts || {};
+      Object.keys(p).forEach(function (i) { b += p[i] || 0; });
+      out.rolls++; out.bytes += b;
+      rows.push({ at: r.at || 0, s: String(r.name || '?').slice(0, 24).replace(/[:;]/g, ' ') + ':r:' + mb(b) });
+    });
+    rows.sort(function (a, b) { return a.at - b.at; });
+    var parts = [], len = 0, cap = max || 1400;
+    for (var i = 0; i < rows.length; i++) {
+      if (len + rows[i].s.length + 1 > cap) { parts.push('+' + (rows.length - i)); break; }
+      parts.push(rows[i].s); len += rows[i].s.length + 1;
+    }
+    out.held = parts.join(';');
+    return out;
+  }
+
+  var helpers = { copyWhy: copyWhy, heldSummary: heldSummary, copyLabel: copyLabel, sourceDiff: sourceDiff, soundFits: soundFits, copyGone: copyGone, roomOrder: roomOrder,
                   cutKind: cutKind, connKind: connKind, cutsNote: cutsNote, CUTS_MAX: CUTS_MAX,
                   downloadProfile: downloadProfile, streamFollows: streamFollows, shareGate: shareGate, sharePace: sharePace,
                   shareBudget: shareBudget, bufferAhead: bufferAhead, reloadFree: reloadFree, capFor: capFor, SMALL_BPS: SMALL_BPS, fmtRate: fmtRate,
@@ -827,7 +861,7 @@
     else { userPref.on = on; setPref(soKey(), on ? 'on' : 'off'); postPref(on); prefChanged(); }
   }
   function prefChanged() {
-    if (streamOnly()) { stop(); if (room) { clearTimeout(room.waitT); room.waitT = null; room.waited = false; } }
+    if (streamOnly()) { stop('stream-only'); if (room) { clearTimeout(room.waitT); room.waitT = null; room.waited = false; } }
     share.retryAt = 0; emit();
   }
   // the account's choice: asked of the server at start, when the dialog opens, when the tab comes back,
@@ -900,11 +934,20 @@
   // bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
   function rollHeld() {
     var t = 0, r = st.idx && st.idx.rolls || {};
-    Object.keys(r).forEach(function (k) { var p = r[k].parts || {}; Object.keys(p).forEach(function (i) { t += p[i] || 0; }); t += r[k].init || 0; });
+    Object.keys(r).forEach(function (k) { t += rollBytes(r[k]); });
+    return t;
+  }
+  function rollBytes(roll) {
+    var t = roll.init || 0, p = roll.parts || {};
+    Object.keys(p).forEach(function (i) { t += p[i] || 0; });
     return t;
   }
   // a movie in pieces deleted (the copies dialog): its parts, its record
-  function removeRoll(itemId) { return part('roll').then(function () { return LC.rollRemove(itemId); }); }
+  function removeRoll(itemId) {
+    var id = String(itemId || '').toLowerCase(), r = st.idx && st.idx.rolls && st.idx.rolls[id];
+    var rec = r ? { itemId: id, name: r.name || '', bytes: rollBytes(r) } : null;
+    return part('roll').then(function () { return LC.rollRemove(itemId); }).then(function () { if (rec) copyEvent('deleted', rec, 'hand'); });
+  }
   // a movie in pieces' folder: its own, beside a whole copy of it (OWN_DIR_RE: swept if orphaned)
   function rollDir(item) { return dirName(item).replace(/ \[([0-9a-f]{8})\]$/, ' (in pieces) [$1]'); }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
@@ -1186,7 +1229,7 @@
     if (msg.streaming) {                              // another tab streams: give it the bandwidth too
       idle.streamAt = Date.now();
       if (shareJob()) share.why = 'other-tab';
-      if (st.job && st.job.auto && st.job.state !== 'verifying') { stop(); toast('Stopped downloading ahead: another tab is streaming.'); }
+      if (st.job && st.job.auto && st.job.state !== 'verifying') { stop('other-tab'); toast('Stopped downloading ahead: another tab is streaming.'); }
     }
   }
   function useIndex(j) {
@@ -1226,14 +1269,19 @@
           if (!r.complete && !canResume(r)) {
             delete j.copies[k]; changed = true;
             dir.removeEntry(r.dir, { recursive: true }).catch(function () {});
+            copyEvent('cleaned', r, 'cant-resume', null, true);
           }
         });
         Object.keys(j.rolls).forEach(function (k) { used[j.rolls[k].dir] = true; });
         names.forEach(function (n) {
           var m = OWN_DIR_RE.exec(n);
-          if (m && !used[n] && !busy[n.slice(-9, -1)]) dir.removeEntry(n, { recursive: true }).catch(function () {});
+          if (m && !used[n] && !busy[n.slice(-9, -1)]) {
+            dir.removeEntry(n, { recursive: true }).catch(function () {});
+            copyEvent('cleaned', { name: n.slice(0, 120) }, 'orphan', null, true);
+          }
         });
         if (changed) saveIndex();
+        heldSoon('start');
       });
     }).then(null, function (e) { st.idx = null; st.idxErr = e.code || 'error'; })
       .then(emit);
@@ -1782,6 +1830,7 @@
         // what can resume keeps its committed parts; a conversion straight from Jellyfin can't
         if (!canResume(rec) || code === 'short') {
           delete st.idx.copies[rec.itemId];
+          copyEvent('deleted', rec, code === 'short' ? 'incomplete' : 'cant-resume', null, !!job.auto);
           (dir ? job.root.removeEntry(rec.dir, { recursive: true }).catch(function () {}) : resolved()).then(saveIndex);
         } else saveIndex();
       }
@@ -1998,7 +2047,7 @@
     if (!j || j.state === 'verifying') return;
     share.why = share.why || why;                      // (a seek's own stall doesn't rename it)
     if (next.tries[j.itemId] > 0) next.tries[j.itemId]--;   // (not one of its NEXT_TRIES, as pauseAuto)
-    stop();
+    stop('share:' + (share.why || why || ''));
   }
   ['waiting', 'seeking'].forEach(function (k) {         // (media events don't bubble: capture)
     document.addEventListener(k, function (e) {
@@ -2045,8 +2094,59 @@
                              durationMs: Math.round(secs * 1000), rateKbps: got > 0 && secs > 1 ? Math.round(got * 8 / secs / 1000) : null,
                              retries: job.drops || 0, stalls: job.stalls || 0, cuts: job.cuts && job.cuts.length ? cutsNote(job.cuts) : null, proto: job.proto || null,
                              waitMs: job.waitMs || null, paced: !!job.paced, page: inRoom() ? 'room' : 'jellyfin',
-                             auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0, serverCheck: !!job.serverCheck }, 'copy');
+                             auto: !!job.auto, hidden: !!document.hidden, startHidden: !!job.hidden0, serverCheck: !!job.serverCheck,
+                             stopBy: outcome === 'stopped' ? job.stopBy || 'unknown' : null }, 'copy');
     } catch (x) {}
+    heldSoon();
+  }
+  // -- what changes the copies held, and what's held (2026-11-11: the 11-10 night's deletes left no
+  // trace, and a second browser profile looked like the same browser) --
+  // copyEvent: action deleted | not-deleted | watched | unwatched | cleaned (start-up: a partial that
+  // can't resume, an orphaned folder), reason (watched, stale, hand, season, series, played, ...),
+  // auto: done by itself, not a click. Sent once the viewer is known (a start-up cleanup runs first).
+  function whenUser(fn, n) {
+    var a = api(), name = null;
+    try { name = a && a._currentUser && a._currentUser.Name; } catch (e) {}
+    if (name || (n || 0) >= 30) return fn();
+    setTimeout(function () { whenUser(fn, (n || 0) + 1); }, 2000);
+  }
+  var EVENTS_MAX = 60, eventsSent = 0;               // a page's copyevent rows (a start-up sweep of many orphans)
+  function copyEvent(action, rec, reason, e, auto) {
+    heldSoon();
+    if (++eventsSent > EVENTS_MAX) return;
+    var row = { item: rec.name || '', itemId: rec.itemId || null, reason: reason, mb: rec.bytes != null ? Math.round(rec.bytes / 1e5) / 10 : null,
+                page: inRoom() ? 'room' : 'jellyfin', store: storeKind(), auto: !!auto,
+                detail: e ? String(e.name && e.name !== 'Error' ? e.name + ': ' : '') + explain(e) : null };
+    whenUser(function () { try { shareReport(action, row, 'copyevent'); } catch (x) {} });
+  }
+  // copies: at start (once the index is read) and a few minutes after a change, at most every HELD_MS
+  var HELD_MS = 5 * 60000, HELD_AFTER_MS = 60000, held = { t: null, at: 0, started: false };
+  function heldSoon(reason) {
+    if (reason === 'start') {
+      if (held.started) return;
+      held.started = true;
+      whenUser(function () { heldReport('start'); });
+      return;
+    }
+    if (!held.started || held.t) return;
+    held.t = setTimeout(function () { held.t = null; heldReport('change'); }, Math.max(HELD_AFTER_MS, held.at + HELD_MS - Date.now()));
+  }
+  function heldReport(reason) {
+    if (!st.idx) return;
+    held.at = Date.now();
+    var sum = heldSummary(st.idx.copies, st.idx.rolls), a = api(), dev = null;
+    try { dev = a && a.deviceId ? a.deviceId() : null; } catch (e) {}
+    var sto = navigator.storage || {}, mb = function (b) { return b ? Math.round(b / 1e6) : null; };
+    Promise.all([sto.estimate ? sto.estimate().then(null, function () { return null; }) : null,
+                 sto.persisted ? sto.persisted().then(null, function () { return null; }) : null]).then(function (r) {
+      var est = r[0] || {};
+      try {
+        shareReport('held', { reason: reason, deviceId: dev, page: inRoom() ? 'room' : 'jellyfin', store: storeKind(),
+                              copies: sum.copies, complete: sum.complete, partials: sum.partials, stales: sum.stales, watchedN: sum.watchedN,
+                              rolls: sum.rolls, mb: Math.round(sum.bytes / 1e5) / 10, held: sum.held,
+                              budgetMb: mb(budgetSet() * 1073741824), usedMb: mb(est.usage), quotaMb: mb(est.quota), persisted: r[1] === true }, 'copies');
+      } catch (x) {}
+    });
   }
   function spellNote() {                               // a share job seen starting, or gone
     var j = shareJob(), sp = share.spell;
@@ -2134,6 +2234,7 @@
   var WATCHED_PCT = 0.9;                     // Jellyfin's own "played" line (MaxResumePct, 90 on server)
   var WATCH_TICK_MS = 1500, GRACE_MS = 10 * 60000, SEEN_EVERY_MS = 60000, SERVED_MS = 30000;
   var dropping = {};                         // itemId -> a delete is under way
+  var dropFailed = {};                       // itemId -> its failed delete was reported (sweepWatched retries every tick)
   function cleanOn() { return pref('wp_lc_clean', 'on') !== 'off'; }
   // the watched line and the grace period (tests only set wp_lc_watched_pct / wp_lc_grace_ms)
   function watchedPct() { var n = +pref('wp_lc_watched_pct', 0); return n > 0 && n < 1 ? n : WATCHED_PCT; }
@@ -2157,6 +2258,7 @@
         if (v.duration > 0 && isFinite(v.duration)) w.dur = v.duration;
         if (rec && !rec.watched && (w.episode ? cleanOn() : true) && watchedEnough(w.max, w.dur, watchedPct())) {
           rec.watched = rec.seen = now; saveIndex(); emit();
+          copyEvent('watched', rec, 'played', null, true);
         } else if (rec && rec.watched && now - (rec.seen || 0) >= SEEN_EVERY_MS) { rec.seen = now; saveIndex(); }
       } else if (++w.miss >= 2) {             // (one miss: a gap between src swaps isn't leaving)
         st.watch = null;
@@ -2198,9 +2300,12 @@
       var cur = st.idx && st.idx.copies[rec.itemId];
       if (cur && cur.added === rec.added) delete st.idx.copies[rec.itemId];   // (not a newer copy of it)
       if (st.idx && !stale) st.idx.done[rec.itemId] = Date.now();
+      copyEvent('deleted', rec, stale ? 'stale' : 'watched', null, true);
       toast(stale ? 'Deleted your outdated copy of ' + rec.name + ' (the library file changed).' : 'Deleted your copy of ' + rec.name + ': watched.');
       return saveIndex().then(emit);
-    }, function () {})                         // no access now (a folder): kept, marked, tried again later
+    }, function (e) {                          // no access now (a folder): kept, marked, tried again later
+      if (!dropFailed[rec.itemId]) { dropFailed[rec.itemId] = true; copyEvent('not-deleted', rec, stale ? 'stale' : 'watched', e, true); }
+    })
       .then(function () { delete dropping[rec.itemId]; });
   }
 
@@ -2379,7 +2484,7 @@
     var j = st.job;
     if (!(j && j.auto && j.state !== 'verifying')) return;
     if (next.tries[j.itemId] > 0) next.tries[j.itemId]--;
-    stop();
+    stop('stream');
     toast(canResume(j.rec) ? 'Paused downloading ahead: you\'re streaming. It picks up where it stopped.'
                            : 'Stopped downloading ahead: you\'re streaming now.');
   }
@@ -2410,7 +2515,14 @@
     if (e && e.name === 'QuotaExceededError') return 'out of storage space.';
     return (e && (e.message || e.code)) || 'unknown error';
   }
-  function stop() { if (st.job) st.job.ctrl.abort(); }
+  // why: who stopped it, for its copy row (stopBy): the copies dialog's Stop (user, the default), a
+  // stream starting (stream), another tab streaming (other-tab), the share giving way (share:<why>),
+  // Streaming only turned on (stream-only), its copy deleted (delete), the store switched (store)
+  function stop(why) {
+    if (!st.job) return;
+    if (!st.job.stopBy) st.job.stopBy = typeof why === 'string' && why ? why.slice(0, 24) : 'user';
+    st.job.ctrl.abort();
+  }
   // Delete copies (one, a season, a series): the store's root once (a folder store may ask for
   // permission, and only right after the click), the index once. An episode deleted by hand isn't
   // downloaded ahead again (idx.done); a whole series deleted is no longer followed.
@@ -2418,7 +2530,7 @@
   function removeMany(ids, seriesId) {
     var recs = ids.map(function (id) { return st.idx && st.idx.copies[id]; }).filter(Boolean);
     if (!recs.length) return resolved();
-    if (st.job && ids.indexOf(st.job.itemId) >= 0) stop();
+    if (st.job && ids.indexOf(st.job.itemId) >= 0) stop('delete');
     recs.forEach(function (rec) {
       revoke(rec.itemId);
       delete st.idx.copies[rec.itemId];
@@ -2427,9 +2539,14 @@
     if (seriesId) {                                     // (an entry, not a deletion: mergeIndex)
       st.idx.follow[seriesId] = { name: (st.idx.follow[seriesId] || {}).name || '', at: Date.now(), off: true };
     }
+    var why = seriesId ? 'series' : recs.length > 1 ? 'season' : 'hand';
     return root(true).then(function (r) {
-      return Promise.all(recs.map(function (rec) { return r.removeEntry(rec.dir, { recursive: true }).catch(function () {}); }));
-    }).then(saveIndex).then(emit, emit);
+      return Promise.all(recs.map(function (rec) {
+        return r.removeEntry(rec.dir, { recursive: true }).then(function () { copyEvent('deleted', rec, why); }, function (e) {
+          if (e && e.name === 'NotFoundError') copyEvent('deleted', rec, why); else copyEvent('not-deleted', rec, why, e);
+        });
+      }));
+    }, function (e) { recs.forEach(function (rec) { copyEvent('not-deleted', rec, why, e); }); }).then(saveIndex).then(emit, emit);
   }
   // marked watched by hand (it then goes like one watched: an episode after the grace period if
   // "delete once watched" is on, a movie after its days), or unmarked (kept)
@@ -2438,6 +2555,7 @@
     if (!rec) return;
     if (on) rec.watched = rec.seen = Date.now(); else { delete rec.watched; delete rec.seen; }
     saveIndex(); emit();
+    copyEvent(on ? 'watched' : 'unwatched', rec, 'hand');
   }
 
   // ---- UI ----

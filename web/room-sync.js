@@ -25,6 +25,7 @@
     notice(n.text);
   }
   function onTimeline(tl, quiet) {
+    var prev = R.TL;
     R.TL = tl;
     if (tl) delete R.TL.type;
     narrate(tl, quiet);
@@ -33,6 +34,7 @@
     R.feedCopies();                                     // (what's queued downloads ahead, listed or not)
     renderSkip();
     if (tl && tl.why === 'ended' && R.P && R.P.info && R.P.info.SeriesId) R.advanceShow(R.P.info.SeriesId, R.P.item, 1);
+    noteLeft(prev, tl, quiet);
     if (!tl || !tl.item) { R.stopItem(); msg(''); return; }        // nothing on: the stage shows the lobby (room-info.js)
     askSegments(tl.item);
     R.askItem(tl.queue && tl.queue[0]);                 // the up-next panel's title
@@ -45,6 +47,21 @@
     }
     apply();
   }
+  // The room left the episode on screen for another item, or for nothing: where it left it, so the
+  // show moves on past an episode watched to the line (R.leftShow). Settled once the next item is
+  // known (room-player.js: same show or not), or now, with nothing on.
+  function noteLeft(prev, tl, quiet) {
+    if (quiet || !prev || !prev.item || (tl && tl.item === prev.item)) return;
+    var info = R.P && R.P.item === prev.item ? R.P.info : null;
+    if (!info || info.Type !== 'Episode' || !info.SeriesId) return;
+    R.leftItem = { item: prev.item, series: info.SeriesId, pos: targetPos(prev, sNow()), dur: R.P.duration || (info.RunTimeTicks || 0) / 1e7 };
+    if (!tl || !tl.item) R.settleLeft(null);
+  }
+  R.settleLeft = function (now) {
+    var l = R.leftItem;
+    R.leftItem = null;
+    if (l && R.leftShow(l, now, R.showOf(l.series))) R.advanceShow(l.series, l.item, 1);
+  };
   // who a start waits for changed, with no new timeline (a tl-ready that didn't open it, a join, a leave)
   function onWaiting(m) {
     if (!R.TL || m.rev !== R.TL.rev) return;

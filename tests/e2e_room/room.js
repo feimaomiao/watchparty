@@ -434,6 +434,37 @@ async function signIn(page, token, url) {
     const moved = await until(() => A.evaluate((n) => { const tl = window.__wpRoom._debug.tl(), sh = window.__wpRoom._debug.shows(); return tl.item && tl.item !== n && sh[0].next === tl.item ? { item: tl.item, next: sh[0].next } : null; }, nextId), 30000, 500);
     ck('9 the room moved to the next episode and the show is up to it', !!moved, moved || await A.evaluate(() => window.__wpRoom._debug.tl()));
 
+    // 9c. (2026-11-11) the room leaves an episode at 95% for a movie: the show moves on past it (it had
+    // stayed on Show B S2E19, left at 96% for another show), then ▶ on the show plays where it is now
+    if (!(await state(A)).paused) { await A.click('#wp-pp'); await until(async () => (await state(A)).paused, 8000); }
+    await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = '950'; s.dispatchEvent(new Event('change')); });
+    await until(async () => { const tl = await A.evaluate(() => window.__wpRoom._debug.tl()); const p = await A.evaluate(() => window.__wpRoom._debug.player());
+      return p && p.end > 0 && tl.pos >= p.end * 0.9; }, 8000, 250);
+    await A.fill('#wp-search', 'WP Test D');
+    const picked9 = await until(() => A.evaluate(() => { const r = [...document.querySelectorAll('#wp-results .wp-res')].find((x) => /WP Test D/.test(x.textContent));
+      const b = r && r.querySelector('button[title="Play it for the room"]'); if (b) b.click(); return !!b; }), 8000, 250);
+    ck('9c the movie picked from the search', !!picked9);
+    const left9 = await until(() => B.evaluate((n) => { const sh = window.__wpRoom._debug.shows(), tl = window.__wpRoom._debug.tl();
+      return tl.item !== n && sh[0] && sh[0].next && sh[0].next !== n ? { next: sh[0].next, on: tl.item } : null; }, moved && moved.item), 15000, 500);
+    ck('9c left at 95% for a movie: the show moved on past that episode', !!left9 && left9.next !== left9.on, left9 || await B.evaluate(() => window.__wpRoom._debug.shows()));
+    await B.click('#wp-showsbtn').catch(() => {});
+    await B.evaluate(() => { const b = document.querySelector('#wp-showlist .wp-show-h .wp-play'); if (b) b.click(); });
+    const back9c = await until(() => A.evaluate((n) => { const tl = window.__wpRoom._debug.tl(), d = window.__wpRoom._debug.player(); return tl.item === n && d && d.item === n && d.rs >= 3; }, left9 && left9.next), 30000, 500);
+    ck('9c ▶ on the show plays the episode after the one left', !!back9c);
+    await A.click('#wp-pp');
+    await until(async () => { const g = await gap(A, B); return !g.paused[0] && !g.paused[1]; }, 15000);
+    // the night's other blind spots, in this run's telemetry: each page, what each browser holds, the
+    // copy deleted by hand in 9b
+    const tel9 = fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    const pages9 = tel9.filter((r) => r.type === 'page' && r.kind === 'room');
+    ck('9c each room page reported itself, with its device and the server\'s User-Agent', new Set(pages9.map((r) => r.user)).size >= 2 &&
+       pages9.every((r) => r.deviceId && /Chrome/.test(r.ua || '') && r.build), pages9);
+    ck('9c what each browser holds reached the server', tel9.some((r) => r.type === 'copies' && r.page === 'room'), tel9.filter((r) => r.type === 'copies'));
+    ck('9c the copy B deleted by hand is in it', tel9.some((r) => r.type === 'copyevent' && r.action === 'deleted' && r.reason === 'hand' && r.itemId === nextId),
+       tel9.filter((r) => r.type === 'copyevent'));
+    const plays9 = tel9.filter((r) => r.type === 'play' && r.action === 'ok');
+    ck('9c play rows say the sound heard', plays9.some((r) => r.sound != null), plays9.slice(-3));
+
     // 10. a third browser with no copies (D) joins while the room streams an episode, with "also while
     // streaming" on: once its stream holds the rest of the episode it downloads the show's next one
     // alongside, and its bar says so

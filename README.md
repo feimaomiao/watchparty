@@ -58,7 +58,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
-| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy rows). |
+| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy / copyevent / copies / page / jserror rows). |
 | `WATCHPARTY_LOG` | `watchparty.log` beside `WATCHPARTY_CONFIG` | The server's log, also kept in this file (20 MB, 5 old ones kept) so a deploy, which recreates the container and `docker logs` with it, keeps it. Empty: `docker logs` only. |
 | `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and admins for `/live.json` (the dashboard widget). |
 | `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
@@ -345,7 +345,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
   the stream holds the rest of the episode, paced before that while it's well ahead (the room keeps a
   600 s stream buffer, like jellyfin-web with the deep-buffer patch). A download under way shows in the
   control bar ("↓ S1E4 37%", "(alongside)"; click it for the Shows panel). ✓ / % per episode is this browser's copy. **Download now** starts the next episode in the list that isn't downloaded here, at once and as if picked by hand: no 15 s wait, and streaming doesn't pause it (pressed while one is downloading ahead, that one keeps going at full speed). Nothing else holds it back: episodes you deleted here come down again (and downloading ahead fetches the rest of the list once more); with Streaming only on, the button first asks "Turn off Streaming only and download?" and a second click turns it off for you in this room; and if someone else is converting on the server, it waits and starts by itself. **▶** plays a show's next episode for the
-  room, and anyone with the whole copy plays it from disk ("· your copy"). These are party copies
+  room, and anyone with the whole copy plays it from disk ("· your copy"). A show moves on when the room
+  plays one of its episodes to the end, starts another of its episodes, or leaves an episode past 90% for
+  something else (another show, a movie, nothing), as Jellyfin marks it played. These are party copies
   (local-copy.js, in the room): the same settings, the server's conversion slot and copy cache, and
   watched episodes are cleaned up the same way; copies made through Jellyfin's page aren't visible here.
 - **Movies, in pieces** (spec `docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`): a
@@ -577,6 +579,38 @@ long it was without a socket, `how=` close (the browser reported it), dead (the 
 socket up itself) or connect (it never opened), how long the lost socket had been open and quiet,
 the browser's close code, and `offline` or `hidden` if the page was. A socket this server closes
 for silence logs its age, pings, last pong, queue and write buffer first.
+
+A copy row that ends `stopped` says what stopped it (`stopBy`): `user` (the copies dialog's Stop),
+`stream` (a stream started, which gets the bandwidth), `other-tab` (another tab streams), `share:<why>`
+(a download alongside the stream gave way), `stream-only`, `delete` (its copy was deleted) or `store`
+(the copies' store was switched).
+
+Every change to the copies a browser holds posts a `copyevent` row (logged as `telemetry copyevent`):
+`action` deleted, not-deleted (with the error in `detail`), watched, unwatched or cleaned, and why
+(`reason`): watched (played past the 90% line, then 10 minutes off screen), stale (the library file
+changed), hand (one copy deleted from the dialog), season, series, played (marked watched by playing),
+cant-resume or incomplete (a partial that can't continue), orphan (a folder with no record, found at
+start). `auto` says it happened by itself. Each browser also posts a `copies` row when its index is
+read and a few minutes after a change: how many copies (complete, partial, stale, watched), movies in
+pieces, MB, the budget, the browser's own storage estimate, and each copy as `name:state:MB[:w]`
+(`held`; state `d` done, `p` partial, `s` stale, `r` in pieces; `w` watched), with the device id, so
+two browsers of the same viewer read as two.
+
+Each page posts one `page` row when it starts (`reason: start`): room or jellyfin, its device id, the
+web build it started on, the copies store, and the User-Agent, which the server takes from the
+request. A tab still open after a deploy sends one more (`reason: stale`) when it first sees the
+server's new build, and the log marks it `STALE(server …)`: a tab that needs a reload. An uncaught
+error in one of this server's scripts posts a `jserror` row (the file, line, message and first stack
+lines, with query strings taken out), the first time and again at its 10th and 100th, at most 12 per
+page. On a Jellyfin page the scripts the overlay loads come with CORS, so their errors say where they
+were. Errors in `chat-overlay.js` itself, which the JavaScript-Injector loads without it, show as
+`(hidden)`. A `play` row also says the sound asked for (`audioPick`), the one heard (`sound`,
+`soundLang`) and the subtitle on (`sub`).
+
+The server logs a party room's own changes too: `timeline … op=… item=… pos=… phase=… why=…` for each
+load, play, pause, seek, stall and end (where the room left an item: `from=<item>@<s>`), `shows …` for
+an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
+turns Streaming only on or off.
 
 On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
 `dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
