@@ -68,17 +68,20 @@ def room_meta(d):
 
 
 def edit_meta(meta, user, m, now):
-    """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it (no name makes it
-    a passing room again: wiped once empty, open to anyone) and changes its settings (dropPause, duck);
-    only its creator changes who may join.
-    The first editor of a room nobody created becomes its creator."""
+    """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
+    settings (dropPause, duck); only its creator takes the name away (no name makes it a passing room
+    again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
+    The first editor of a room nobody created becomes its creator (rooms from before 2026-11-12: a hello
+    now makes its first comer the creator)."""
     meta = dict(meta)
+    creator = meta.get("by") or user
     if "name" in m:
-        meta["name"] = room_name(m.get("name"))
+        name = room_name(m.get("name"))
+        if name or user == creator:
+            meta["name"] = name
     for k in ("dropPause", "duck"):
         if k in m:
             meta[k] = m[k]
-    creator = meta.get("by") or user
     if "access" in m and user == creator:
         if m.get("access") == "list":
             meta["access"], meta["allowed"] = "list", room_allowed(m.get("allowed"))

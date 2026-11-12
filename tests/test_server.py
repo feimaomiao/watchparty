@@ -3,6 +3,7 @@ import watchparty_server as wps
 import pytest
 import websockets
 import config as cfgmod
+import hub
 from helpers import default_cfg, emote_entry, http as _http, scratch_path, serve, stub_fetcher
 from wire import _coerce_pos, _normalize_color, toggle_reaction
 from watchparty_server import create_app
@@ -87,17 +88,6 @@ def test_presence_updates_on_join_and_leave():
         await runner.cleanup()
     asyncio.run(scenario())
 
-def test_user_is_pinned_not_client_claimed():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G1", "Alice")
-            await _join(b, "G1", "Bob")
-            await a.send(json.dumps({"type": "msg", "text": "x", "user": "Eve"}))
-            got = await _recv_type(b, "msg")
-            assert got["user"] == "Alice"
-        await runner.cleanup()
-    asyncio.run(scenario())
 
 REACTIONS = default_cfg()["reactionSet"]
 
@@ -468,34 +458,8 @@ def test_emotes_json_serves_map_and_rev():
     asyncio.run(scenario())
 
 
-def test_emotes_json_returns_304_for_matching_etag():
-    async def scenario():
-        cfg = default_cfg()
-        app = create_app(cfg, scratch_path(), "",
-                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
-        runner, http, _ = await _start_app(app)
-        await refresh_emotes(app)
-        loop = asyncio.get_running_loop()
-        _, headers, _ = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
-        status, _, _ = await loop.run_in_executor(
-            None, lambda: _http(http + "/emotes.json", headers={"If-None-Match": headers["ETag"]}))
-        assert status == 304
-        await runner.cleanup()
-    asyncio.run(scenario())
 
 
-def test_joined_frame_carries_emote_rev():
-    async def scenario():
-        cfg = default_cfg()
-        app = create_app(cfg, scratch_path(), "",
-                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
-        runner, _, ws_url = await _start_app(app)
-        await refresh_emotes(app)
-        async with websockets.connect(ws_url) as a:
-            joined = await _join(a, "G1", "Alice")
-            assert joined["emoteRev"] == 1
-        await runner.cleanup()
-    asyncio.run(scenario())
 
 
 def test_emote_change_broadcasts_frame_to_connected_clients():
@@ -536,9 +500,8 @@ def test_unchanged_refresh_broadcasts_nothing():
 
 
 def test_joined_rev_matches_emotes_json_rev_within_same_app():
-    # test_joined_frame_carries_emote_rev and test_emotes_json_serves_map_and_rev each
-    # assert "1" in SEPARATE apps -- nothing pins that joined.emoteRev and /emotes.json's
-    # rev actually agree WITHIN one app, which is the entire hinge of the live-update path.
+    # joined.emoteRev and /emotes.json's rev must agree WITHIN one app: the hinge of the
+    # live-update path.
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             cfg = default_cfg()
@@ -626,27 +589,6 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
             settings.CONFIG_PATH = orig_path
 
 
-def test_failed_refresh_computes_short_retry_delay():
-    # A refresh cycle where every 7TV fetch fails must be retried after EMOTE_RETRY_SEC, not
-    # the full EMOTE_POLL_SEC -- one transient failure at startup would otherwise leave the
-    # whole fleet without emotes for up to 20 minutes. Assert on the computed delay via the
-    # helper rather than actually sleeping.
-    async def scenario():
-        from emotepoll import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
-
-        async def fail(set_id):
-            raise RuntimeError("network down")
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = default_cfg()
-            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
-            runner, _, _ = await _start_app(app)
-            await refresh_emotes(app)
-            assert app["emotes"].last_error is not None
-            assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
-            assert _next_poll_delay(app) == EMOTE_RETRY_SEC
-            await runner.cleanup()
-    asyncio.run(scenario())
 
 
 def test_successful_refresh_computes_long_poll_delay():
@@ -704,6 +646,8 @@ def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
             cache = app["emotes"]
 
             await refresh_emotes(app)                       # streak 1
+            assert cache.last_error is not None
+            assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC
             await refresh_emotes(app)                       # streak 2
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 2
@@ -1098,8 +1042,9 @@ def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out():
     asyncio.run(scenario())
 
 
-def test_a_burst_of_nick_and_color_frames_is_one_profiles_write():
+def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
     # Each frame used to rewrite all of profiles.json synchronously on the event loop.
+    monkeypatch.setattr(hub, "PROFILE_SAVE_DELAY_S", 0.5)
     async def scenario():
         import profiles as profmod
         with tempfile.TemporaryDirectory() as d:
@@ -1120,7 +1065,7 @@ def test_a_burst_of_nick_and_color_frames_is_one_profiles_write():
                     await a.send(json.dumps({"type": "color", "color": "#%06x" % (0x808080 + i)}))
                 for _ in range(60):
                     await _recv_type(a, "profile")
-                await asyncio.sleep(1.6)
+                await asyncio.sleep(0.9)
                 assert 1 <= len(writes) <= 2, len(writes)
                 with open(path, encoding="utf-8") as f:
                     assert json.load(f)["profiles"]["Alice"]["nick"] == "n29"

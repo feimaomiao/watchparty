@@ -1,5 +1,5 @@
 """Party rooms on the real server: the timeline over the chat socket (spec 2026-10-30 §5)."""
-import asyncio, json, time, urllib.request
+import asyncio, base64, json, time, urllib.request
 import aiohttp
 import pytest
 import websockets
@@ -964,3 +964,66 @@ def test_shows_note_and_timeline_note_say_only_what_changed():
     tl.phase = "waiting"
     assert hub.timeline_note((A, "playing", 5.0, "load", 2), tl, 0, "tl-wait") == \
         "op=tl-wait item=aaaaaaaa pos=5 phase=waiting why=buffering"                    # who stalled it: a line
+
+
+def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch):
+    # a hello to any unused room id makes a room, and a name keeps it for good: without this, one
+    # account could keep rooms past ROOMS_MAX and fill the server for everyone
+    import rooms
+    monkeypatch.setattr(rooms, "ROOMS_MAX", 2)
+    async def scenario():
+        runner, url, app = await _start()
+        parties = app["hub"].parties
+        async with websockets.connect(url) as a:
+            for i in range(2):
+                parties.create("alice", "kept %d" % i, [])
+            await _join(a, "mallory", group="room:passing0001")
+            await _send(a, type="room-meta", name="mine now", dropPause=False)
+            assert (await _recv_type(a, "error"))["reason"] == "rooms-full"
+            meta = (await _recv_type(a, "room-meta"))["meta"]      # the rest of the edit still saves
+            assert meta.get("name", "") == "" and meta["dropPause"] is False
+            room = app["hub"].rooms["room:passing0001"]
+            assert not room.party.kept
+            # a room that is kept already can still be renamed at the cap
+            kept = next(r for g, r in app["hub"].rooms.items() if r.party is not None and r.party.kept)
+            assert await parties.edit(kept, "alice", {"name": "renamed"})
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_the_room_page_and_admin_cannot_be_framed_by_another_site():
+    async def scenario():
+        app = create_app(default_cfg(), scratch_path(), "pw")
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            admin = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+            for path, headers in (("/room/k3x9q2m7pa", {}), ("/", {}), ("/room.html", {}), ("/admin", admin)):
+                async with s.get(base + path, headers=headers) as r:
+                    assert r.status == 200, path
+                    assert r.headers["X-Content-Type-Options"] == "nosniff", path
+                    assert r.headers["Content-Security-Policy"] == "frame-ancestors 'self'", path
+                    assert r.headers["X-Frame-Options"] == "SAMEORIGIN", path
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_guest_cant_take_a_room_or_unkeep_it():
+    async def scenario():
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")                              # her link: a room nobody created
+            await _join(b, "bob")
+            room = app["hub"].rooms[ROOM]
+            assert room.party.meta["by"] == "alice"
+            # bob's edit doesn't make him its creator, so he can't lock alice out
+            await _send(b, type="room-meta", name="Bob's now", access="list", allowed=["bob"])
+            meta = (await _recv_type(a, "room-meta"))["meta"]
+            assert meta["by"] == "alice" and meta.get("access") is None and meta["name"] == "Bob's now"
+            # he renames it, but can't take the name away (that would let it be wiped: creator-only delete)
+            await _send(b, type="room-meta", name="", dropPause=False)
+            meta = (await _recv_type(a, "room-meta"))["meta"]
+            assert meta["name"] == "Bob's now" and meta["dropPause"] is False and room.party.kept
+            await _send(a, type="room-meta", name="")
+            assert "name" not in (await _recv_type(a, "room-meta"))["meta"]   # alice can
+        await runner.cleanup()
+    asyncio.run(scenario())

@@ -95,12 +95,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   cursor: pointer; padding: 2px 4px; border-radius: 6px; transition: color .12s, background .12s;
 }
 .wp-close:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
-.wp-setbtn {
-  background: none; border: 0; color: var(--wp-faint); font-size: 15px; line-height: 1;
-  cursor: pointer; padding: 3px 5px; margin: 0 -4px 0 -5px; border-radius: 6px; transition: color .12s, background .12s;
-}
-.wp-setbtn:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
-.wp-setbtn--on { color: var(--wp-accent); background: var(--wp-accent-soft); }
 
 /* ---- message log ---- */
 .wp-msgs {
@@ -614,13 +608,6 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-dock .wp-call-audio { margin: 0; padding: 5px 9px; border-radius: 999px; flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
-.wp-callcam {
-  flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; padding: 5px 8px;
-  border-radius: 999px; color: var(--wp-dim); background: rgba(255, 255, 255, .03); border: 1px solid var(--wp-line);
-}
-.wp-callcam:hover { color: var(--wp-text); background: rgba(255, 255, 255, .07); }
-.wp-callbtn[data-state="live"] + .wp-callcam { border-color: rgba(var(--wp-accent-rgb), .6); background: var(--wp-accent-soft); }
-.wp-callcam:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
 
 /* settings panel: opened from the dock's ⚙, placed beside it */
 .wp-setpanel {

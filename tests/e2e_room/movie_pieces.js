@@ -1,4 +1,4 @@
-// End-to-end: movies in pieces (spec docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md).
+// End-to-end: movies in pieces (spec `git show 9272cfa:docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`).
 // REAL watchparty (:8799, its copy cache on) and the REAL throwaway Jellyfin 10.11 (throwaway_jellyfin.sh,
 // :18096). Movie C there is an mkv with AC3 first, so its party copy is Jellyfin's conversion -- the one
 // kind that comes in pieces. Small parts (4 MiB) and a small budget (32 MB = 8 parts) make the 73 MB,

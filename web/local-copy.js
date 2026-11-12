@@ -2676,8 +2676,10 @@
       var after = row.querySelector('.btnPlaystate');
       row.insertBefore(b, after || null);
     }
-    b.style.display = '';
-    b.setAttribute('data-id', id);
+    // (this runs every 800 ms: a write of the same value still invalidates style, and fitButton then
+    // measures the row, a forced layout each time; so only what changed is written)
+    if (b.style.display) b.style.display = '';
+    if (b.getAttribute('data-id') !== id) b.setAttribute('data-id', id);
     var rec = st.idx && st.idx.copies[id], job = st.job && st.job.itemId === id ? st.job : null;
     var target = job && job.rec ? (job.rec.expected || job.rec.estimate) : 0;
     var look = streamOnly() ? buttonLook('streamonly') : show ? showLook(pref(langKey({ Id: showId(item) }), '')) : buttonLook(job ? 'downloading' : recState(rec),
@@ -2686,8 +2688,8 @@
     if (ic.className !== cls) ic.className = cls;
     var lbl = b.querySelector('.wp-lc-lbl');
     if (lbl.textContent !== look.label) lbl.textContent = look.label;
-    b.title = look.title;
-    b.setAttribute('aria-label', look.label);
+    if (b.title !== look.title) b.title = look.title;
+    if (b.getAttribute('aria-label') !== look.label) b.setAttribute('aria-label', look.label);
     b.classList.toggle('wp-lc-done', look.icon === 'offline_pin');
     fitButton(row, b);
   }

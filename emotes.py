@@ -3,12 +3,15 @@
 The ONLY module that knows about the 7TV API. The overlay client is a dumb consumer of
 the merged map this produces — keep it that way; the logic used to live in both places.
 """
-import asyncio, hashlib, json, logging, time
+import asyncio, hashlib, json, logging, re, time
 
 import aiohttp
 
 SEVENTV_SET_URL = "https://7tv.io/v3/emote-sets/{}"
 CDN_BASE = "https://cdn.7tv.app/emote/{}/"
+# 7TV ids are 24-hex ObjectIDs or 26-char ULIDs. The id goes into a URL and a srcset as it is, so
+# anything else (a space, a comma, a slash) could add a candidate image on another host.
+_EMOTE_ID_RE = re.compile(r"[0-9A-Za-z]{1,40}")
 FETCH_TIMEOUT = 10          # seconds, per set
 
 log = logging.getLogger("watchparty.emotes")
@@ -33,7 +36,7 @@ def build_emote_map(emotes):
         if not isinstance(e, dict):
             continue
         name, eid = e.get("name"), e.get("id")
-        if not isinstance(name, str) or not isinstance(eid, str) or not name or not eid:
+        if not isinstance(name, str) or not isinstance(eid, str) or not name or not _EMOTE_ID_RE.fullmatch(eid):
             continue
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         zw = bool((_int_flag(e.get("flags")) & 1) or (_int_flag(data.get("flags")) & 256))

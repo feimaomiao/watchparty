@@ -11,7 +11,7 @@ import timeline as tlmod
 import calls
 from identity import Identity
 import rooms
-from party import PartyRoom
+from party import PartyRoom, room_meta, room_name
 from stickers import clamp01, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok, sticker_wire
 from telemetry import rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
 import wire
@@ -590,8 +590,14 @@ class Hub:
         await self._watch_gate(room, frame["waitingFor"])
 
     async def _room_meta_frame(self, c, m, raw):
-        if c.room.party is not None:
-            await self.parties.edit(c.room, c.user, m)
+        if c.room.party is None:
+            return
+        # naming a passing room keeps it for good: past ROOMS_MAX that would be a way around create()'s
+        # cap (a hello to any unused room id makes one), so the name stays off and the editor is told
+        if not c.room.party.kept and room_name(m.get("name")) and self.parties.full():
+            m = {k: v for k, v in m.items() if k != "name"}
+            await self._send(c.ws, json.dumps({"type": "error", "reason": "rooms-full"}))
+        await self.parties.edit(c.room, c.user, m)
 
     async def _shows_frame(self, c, m, raw):
         # the room's shows aren't playback: any member edits them, a page whose player failed too
@@ -936,6 +942,10 @@ class Hub:
                 self.save_profiles()
             self.profiles.touch(user)
             room = self.room(group)
+            if room.party is not None and not room.party.meta.get("by"):
+                # a room made by a hello (a link to an unused id) is its first comer's: a guest's first
+                # Edit room no longer makes them its creator, who decides who may join
+                room.party.meta = room_meta(dict(room.party.meta, by=user, created=int(time.time())))
             if room.expire is not None:          # someone came back before the wipe
                 room.expire.cancel()
                 room.expire = None

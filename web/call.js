@@ -9,7 +9,7 @@
  * way before abr-lite has to: camera first, audio keeps a 24 kbps floor. It never pauses, seeks
  * or touches Jellyfin quality.
  *
- * Spec: docs/superpowers/specs/2026-09-27-watchparty-call-design.md. ES5 only. */
+ * Spec: `git show 9272cfa:docs/superpowers/specs/2026-09-27-watchparty-call-design.md`. ES5 only. */
 (function () {
   'use strict';
 

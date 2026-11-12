@@ -4,6 +4,6 @@
   "description": "Dev-only: Playwright drives the real-time browser harnesses (web/realtime-*.html). Not needed to run the server.",
   "devDependencies": {
     "playwright": "^1.55.0",
-    "livekit-client": "^2.22.3"
+    "livekit-client": "^2.24.0"
   }
 }

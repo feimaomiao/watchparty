@@ -465,3 +465,22 @@ def test_streaming_only_follows_the_account_not_the_browser():
             assert r.status == 204 and r.headers.get("Access-Control-Allow-Origin") == "*"
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_one_account_cant_take_every_live_audio_ticket(monkeypatch):
+    # 256 tickets lasting 6 h, server-wide: one account asking in a loop turned live audio off for everyone
+    monkeypatch.setattr(liveaudio, "AUDIO_TICKETS_PER_USER", 3)
+    async def scenario():
+        app = _live_app()
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            async def take(tok):
+                r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": tok, "item": ITEM_A}))
+                return (await r.json())["ticket"]
+            alice = [await take("tokenAlice-1234") for _ in range(5)]
+            mine = [k for k, t in app["audio_tickets"].items() if t["user"] == "alice"]
+            assert mine == alice[-3:]                      # her own oldest went, newest first kept
+            bob = await take("tokenBob-12345")
+            assert bob in app["audio_tickets"]             # and nobody else's
+        await runner.cleanup()
+    asyncio.run(scenario())

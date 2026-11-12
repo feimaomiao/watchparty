@@ -1,4 +1,4 @@
-livekit-client 2.22.3 (web/livekit-client.umd.js) — https://github.com/livekit/client-sdk-js
+livekit-client 2.24.0 (web/livekit-client.umd.js) — https://github.com/livekit/client-sdk-js
 Vendored from the npm package's dist/livekit-client.umd.js; only the trailing sourceMappingURL comment is removed (the .map is not served). License: Apache-2.0 (below).
 
 

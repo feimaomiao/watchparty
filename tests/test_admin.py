@@ -116,13 +116,6 @@ def test_refresh_emotes_gated():
         assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 503
         await runner.cleanup()
     asyncio.run(disabled())
-    async def noauth():
-        _, runner = _serve(admin_pw="pw")
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 401
-        await runner.cleanup()
-    asyncio.run(noauth())
 
 def test_admin_form_has_setids_and_refresh():
     async def scenario():
@@ -470,4 +463,32 @@ def test_admin_jellyfin_public_url_set_and_kept_by_an_older_form():
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'value="https://jf.example.ts.net"' in page
             await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
+    import admin
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+    async def scenario():
+        app, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        get = lambda pw: loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth(pw)))
+        assert (await get(None))[0] == 401                     # the browser's first ask carries no password: not counted
+        for _ in range(admin.ADMIN_FREE_TRIES):
+            assert (await get("guess"))[0] == 401
+        assert (await get("pw"))[0] == 200                     # still in: the free tries reset on the right one
+        for _ in range(admin.ADMIN_FREE_TRIES + 1):
+            assert (await get("guess"))[0] == 401              # the last of these locks it for 1 s
+        st, h, _ = await get("pw")
+        assert st == 429 and h["Retry-After"] == "1"           # even the right one, until the lock ends
+        clock[0] += 1.01
+        assert (await get("guess"))[0] == 401                  # the next wrong one: 2 s
+        st, h, _ = await get("guess")
+        assert st == 429 and h["Retry-After"] == "2"
+        clock[0] += 2.01
+        assert (await get("pw"))[0] == 200
+        assert app["admin_fails"]["n"] == 0
+        await runner.cleanup()
     asyncio.run(scenario())

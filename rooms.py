@@ -58,10 +58,14 @@ class PartyRooms:
     def _not_invited(party):
         return {"type": "error", "reason": "not-invited", "by": party.meta.get("by", ""), "name": party.meta.get("name", "")}
 
+    def full(self):
+        """The server keeps ROOMS_MAX named rooms already."""
+        return sum(1 for r in self.hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX
+
     def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None):
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
-        if sum(1 for r in hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX:
+        if self.full():
             raise ValueError("this server has %d rooms already: delete one first" % ROOMS_MAX)
         name = room_name(name) or (user + "'s room")[:60]
         for _ in range(20):
@@ -182,10 +186,18 @@ async def rooms_delete(request):
     return web.Response(status=204)
 
 
+# The page keeps a viewer's Jellyfin sign-in (localStorage): no other site may frame it (clickjacking
+# its buttons); X-Frame-Options for a browser that reads only the old header. The test harnesses that
+# use frames are on this origin. Referrer-Policy: what browsers do anyway, said outright (a room link
+# never goes further than this origin).
+PAGE_HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'self'",
+                "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "strict-origin-when-cross-origin"}
+
+
 async def room_page(request):
     """The party room (web/room.html) at /room and /room/<id>, and the homepage at / (the same page:
     it reads the id from the URL, and with none shows the rooms)."""
     rid = request.match_info.get("rid")
     if rid is not None and not _ROOM_ID_RE.match(rid):
         raise web.HTTPNotFound()
-    return web.FileResponse(os.path.join(settings.WEB_DIR, "room.html"), headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(os.path.join(settings.WEB_DIR, "room.html"), headers=dict(PAGE_HEADERS, **{"Cache-Control": "no-cache"}))

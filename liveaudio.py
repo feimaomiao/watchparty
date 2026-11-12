@@ -24,6 +24,7 @@ log = logging.getLogger("watchparty")
 FFMPEG = os.environ.get("WATCHPARTY_FFMPEG", "ffmpeg")
 AUDIO_TICKET_TTL_S = 6 * 3600
 AUDIO_TICKETS_MAX = 256
+AUDIO_TICKETS_PER_USER = 8     # past it, the user's own oldest goes (one account can't fill the server's)
 AUDIO_MAX = 6                  # live tracks at once, server-wide
 AUDIO_READRATE = "1.25"        # x real time: headroom for SyncPlay's speed-ups
 AUDIO_BURST_S = "10"
@@ -73,6 +74,11 @@ async def copies_audio_ticket(request):
         return _slot_json({"ok": False, "error": why}, 503 if why == "jellyfin" else 403)
     now = time.monotonic()
     _audio_prune(app, now)
+    mine = [k for k, x in app["audio_tickets"].items() if x["user"] == user]     # (oldest first: dict order)
+    if len(mine) >= AUDIO_TICKETS_PER_USER:
+        idle = [k for k in mine if app["audio_tickets"][k]["proc"] is None or app["audio_tickets"][k]["proc"].returncode is not None]
+        old = app["audio_tickets"].pop((idle or mine)[0])
+        _audio_kill(old["proc"])
     if len(app["audio_tickets"]) >= AUDIO_TICKETS_MAX:
         return _slot_json({"ok": False, "error": "busy"}, 503)
     ticket = secrets.token_urlsafe(18)
