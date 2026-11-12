@@ -263,7 +263,7 @@
   // so a positive offset shows them EARLIER and the same fix as an offset is -x.
   function toRoomOffset(x) { return Math.round(-x * 100) / 100 + 0; }
   // What the subtitle timing row says of a sync answer (subsync.py; null: nothing to say):
-  // {text, act: 'apply' | 'undo' | null, hint: worth pointing at}. cur: the room's offset now;
+  // {text, act: 'apply' | 'undo' | null, hint: worth pointing at, short: the bar chip's words (with hint)}. cur: the room's offset now;
   // fileKey: the synced file the room plays for this subtitle, if any; prev: the offset before an
   // Apply here (undo puts it back).
   function syncView(j, cur, fileKey, prev) {
@@ -273,11 +273,12 @@
     var undo = prev != null ? 'undo' : null;
     if (Math.abs(j.scale - 1) >= 0.0005) {
       if (fileKey && fileKey === j.key) return { text: 'Synced to this sound (they ran ×' + j.scale.toFixed(3) + ').', act: undo || 'undo', hint: false };
-      return { text: 'The subtitles drift against this sound (×' + j.scale.toFixed(3) + ').', act: 'apply', hint: true };
+      return { text: 'The subtitles drift against this sound (×' + j.scale.toFixed(3) + ').', act: 'apply', hint: true, short: 'Subtitles drift from the sound' };
     }
     var d = toRoomOffset(j.offset) - cur;
     if (fileKey || Math.abs(d) < 0.1) return { text: 'In step with this sound.', act: undo, hint: false };
-    return { text: 'The subtitles are ' + Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early') + ' for this sound.', act: 'apply', hint: true };
+    var how = Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early');
+    return { text: 'The subtitles are ' + how + ' for this sound.', act: 'apply', hint: true, short: 'Subtitles ' + how };
   }
   function profileSounds(p) {
     var out = {};
@@ -1070,12 +1071,18 @@
     $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
     $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
     R.applyVolume();
-    $('wp-sub').addEventListener('change', function () {
+    // a subtitle picked (the Subtitles list, or the bar's CC button)
+    R.pickSub = function (index) {
       if (!R.P) return;
-      R.P.subPick = +this.value;
-      setPref('wp_room_sub_' + R.P.show, this.value);     // the next episode of the show starts with it
-      R.setSub(+this.value);
-    });
+      R.P.subPick = index;
+      setPref('wp_room_sub_' + R.P.show, String(index));     // the next episode of the show starts with it
+      R.setSub(index);
+    };
+    $('wp-sub').addEventListener('change', function () { R.pickSub(+this.value); });
+    $('wp-cc').addEventListener('click', function () { R.toggleCc(); });
+    $('wp-mute').addEventListener('click', function () { R.toggleMute(); });
+    $('wp-syncchip-go').addEventListener('click', function () { R.applySync(); });
+    $('wp-syncchip-x').addEventListener('click', function () { R.hideSyncChip(); });
     Array.prototype.forEach.call($('wp-off').querySelectorAll('button'), function (b) {
       b.addEventListener('click', function () {
         if (!R.P) return;
@@ -1197,6 +1204,7 @@
       else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
+      else if (e.key === 'm' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) R.toggleMute();
       else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();

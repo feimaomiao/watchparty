@@ -187,11 +187,11 @@ eq('profile: after the browser refused HEVC, H.264 only', r.roomProfile(can, tru
   eq('sync view: nothing asked', r.syncView(null, 0, null, null), null);
   eq('sync view: checking', r.syncView({ state: 'running' }, 0, null, null).act, null);
   eq('sync view: failed says why', r.syncView({ state: 'failed', error: 'sound' }, 0, null, null).text, 'Couldn\'t check the subtitles against the sound (sound).');
-  eq('sync view: late by the sound', r.syncView(done(-2.34, 1), 0, null, null), { text: 'The subtitles are 2.3 s late for this sound.', act: 'apply', hint: true });
+  eq('sync view: late by the sound', r.syncView(done(-2.34, 1), 0, null, null), { text: 'The subtitles are 2.3 s late for this sound.', act: 'apply', hint: true, short: 'Subtitles 2.3 s late' });
   eq('sync view: counts the offset already set', r.syncView(done(-2.34, 1), 3, null, null).text, 'The subtitles are 0.7 s early for this sound.');
   eq('sync view: in step, nothing to do', r.syncView(done(-2.34, 1), 2.3, null, null), { text: 'In step with this sound.', act: null, hint: false });
   eq('sync view: in step after an Apply here: Undo', r.syncView(done(-2.34, 1), 2.34, null, 0).act, 'undo');
-  eq('sync view: a drift wants the synced file', r.syncView(done(1.1, 1.0427), 0, null, null), { text: 'The subtitles drift against this sound (×1.043).', act: 'apply', hint: true });
+  eq('sync view: a drift wants the synced file', r.syncView(done(1.1, 1.0427), 0, null, null), { text: 'The subtitles drift against this sound (×1.043).', act: 'apply', hint: true, short: 'Subtitles drift from the sound' });
   eq('sync view: the synced file playing: Undo', r.syncView(done(1.1, 1.0427), 0, 'k'.repeat(24), null), { text: 'Synced to this sound (they ran ×1.043).', act: 'undo', hint: false });
 }
 

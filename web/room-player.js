@@ -429,6 +429,9 @@
     if (!R.P || !R.P.ms) return;
     dropSubs();
     R.P.subNow = index;
+    // what the bar's CC button turns back on (the page's, not the player's: burned-in subtitles reload it)
+    if (index !== -1) ccLast = { item: R.P.item, index: index };
+    renderCc();
     var s = streams('Subtitle').filter(function (x) { return x.Index === index; })[0];
     $('wp-off').hidden = !s;                     // the room's subtitle timing: only with a subtitle on
     var kind = s ? subtitleKind(s.Codec) : null, p = R.P, off = subOffset();
@@ -458,6 +461,9 @@
           workerUrl: here + '/subtitles-octopus-worker.js', legacyWorkerUrl: here + '/subtitles-octopus-worker.js', timeOffset: off,
           onError: function () { msg('These subtitles failed to load.'); } };
         if (got[1] != null) o.subContent = got[1]; else o.subUrl = url;       // (ours failed: Jellyfin's, whole)
+        // libass hears the time only from the video's timeupdate / seeking / playing: turned on while
+        // the room is paused, it drew nothing until someone played or seeked. Told once it's up.
+        o.onReady = function () { if (R.P === p && p.octo && p.v.paused) p.octo.setCurrentTime(p.v.currentTime + p.octo.timeOffset); };
         p.octo = new window.SubtitlesOctopus(o);
       });
     } else if (kind === 'pgs') {
@@ -481,7 +487,7 @@
   // the subtitle and sound track this player has; polled to the answer. The answer is only offered:
   // Apply sets the room's offset (a plain shift), or plays the synced file for everyone (a fix that
   // changes speed, which an offset can't make).
-  var SYNC_AFTER_MS = 20000, SYNC_POLL_MS = 4000, syncSig = '';
+  var SYNC_AFTER_MS = 20000, SYNC_POLL_MS = 4000, syncSig = '', syncHidden = null, ccSig = '', ccLast = null;
   function syncFmt(kind) { return kind === 'text' ? 'srt' : kind === 'ass' ? 'ass' : null; }
   function scheduleSync(p, index, kind) {
     var a = soundOf(p), pos = audioPos(p.ms, a);
@@ -516,7 +522,42 @@
     $('wp-synct').textContent = v ? v.text : '';
     $('wp-syncbtn').hidden = !v || !v.act;
     $('wp-syncbtn').textContent = v && v.act === 'undo' ? 'Undo' : 'Apply';
-    $('wp-avbtn').classList.toggle('wp-hint', !!(v && v.hint));
+    // worth acting on: a chip in the bar too (until its ×: the same suggestion stays hidden; a new one shows)
+    var chip = !!(v && v.hint && v.act === 'apply') && sig !== syncHidden;
+    $('wp-syncchip').hidden = !chip;
+    $('wp-syncchip-t').textContent = chip ? v.short || v.text : '';
+    $('wp-avbtn').classList.toggle('wp-hint', !!(v && v.hint) && !chip);    // hidden from the bar: a dot on tune
+  }
+  function hideSyncChip() { syncHidden = syncSig; syncSig = ''; renderSync(); }
+  // The bar's CC button: subtitles off, or back on. On: the track last on in this item, else the
+  // show's pick, else the source's default, else the first one listed (the Subtitles list's tracks only).
+  function ccTrack() {
+    var p = R.P, opts = $('wp-sub').options, ok = function (i) {
+      if (i == null || i === -1 || !isFinite(i)) return false;
+      for (var k = 0; k < opts.length; k++) if (opts[k].value === String(i)) return true;
+      return false;
+    };
+    var c = [ccLast && ccLast.item === p.item ? ccLast.index : null, +pref('wp_room_sub_' + p.show, '-1'), p.ms && p.ms.DefaultSubtitleStreamIndex, opts.length > 1 ? +opts[1].value : null];
+    for (var i = 0; i < c.length; i++) if (ok(c[i])) return c[i];
+    return null;
+  }
+  function renderCc() {
+    var b = $('wp-cc'), p = R.P, has = !!(p && p.ms && $('wp-sub').options.length > 1);
+    var on = has && p.subNow != null && p.subNow !== -1, sig = has + '|' + on;
+    if (sig === ccSig) return;                     // (called with every bar render)
+    ccSig = sig;
+    b.hidden = !has;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.classList.toggle('wp-on', on);
+    b.firstChild.textContent = on ? 'closed_caption' : 'closed_caption_off';
+    b.title = on ? 'Subtitles off' : 'Subtitles on';
+  }
+  function toggleCc() {
+    if (!R.P || !R.P.ms) return;
+    var on = R.P.subNow != null && R.P.subNow !== -1, to = on ? -1 : ccTrack();
+    if (to == null) return;
+    $('wp-sub').value = String(to);
+    R.pickSub(to);
   }
   function applySync() {
     var p = R.P, j = p && p.sync, v = p ? syncView(j, subOffset(), syncFileKey(p), p.syncPrev) : null;
@@ -613,6 +654,16 @@
     lab.textContent = pct + '%';
     lab.classList.toggle('wp-boost', pct > 100);
     $('wp-volicon').textContent = pct === 0 ? 'volume_off' : pct < 50 ? 'volume_down' : 'volume_up';
+    var m = $('wp-mute');
+    m.setAttribute('aria-pressed', pct === 0 ? 'true' : 'false');
+    m.title = pct === 0 ? 'Unmute (m)' : 'Mute (m)';
+    m.setAttribute('aria-label', pct === 0 ? 'Unmute' : 'Mute');
+  }
+  // The bar's speaker button (and m): to 0, and back to what it was (the default after a reload muted)
+  var unmuteTo = null;
+  function toggleMute() {
+    var v = volume();
+    if (v > 0) { unmuteTo = v; setVolume(0); } else setVolume(unmuteTo || VOL_DEFAULT);
   }
   function setVolume(v) {
     v = clamp(+v || 0, 0, VOL_MAX);
@@ -630,6 +681,7 @@
     $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
     if (!R.dragging && dur) $('wp-seek').value = String(Math.round(1000 * pos / dur));
     applyOffset();
+    renderCc();
   }
   function toggleFullscreen() {
     var el = document.documentElement;        // the whole page: the chat and the call stay with the movie
@@ -647,7 +699,7 @@
   }
 
   R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.drawTextSubs = drawTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
-    R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.stopItem = stopItem; R.subOffset = subOffset;
+    R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.toggleMute = toggleMute; R.toggleCc = toggleCc; R.hideSyncChip = hideSyncChip; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');
 })();

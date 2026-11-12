@@ -94,10 +94,20 @@
     <button id="wp-pp" class="wp-icon" type="button" title="Play / pause (space)" aria-label="Play or pause"><span class="material-icons">play_arrow</span></button>
     <span id="wp-time">0:00 / 0:00</span>
     <button id="wp-dl" type="button" hidden title="This browser's party copy downloading now"></button>
+    <!-- the subtitle check's suggestion (room-player.js renderSync), only while it's worth acting on -->
+    <div id="wp-syncchip" role="status" hidden>
+      <span class="material-icons" aria-hidden="true">subtitles</span><span id="wp-syncchip-t"></span>
+      <button id="wp-syncchip-go" type="button" title="Fix the subtitle timing for everyone in the room">Apply</button>
+      <button id="wp-syncchip-x" class="wp-icon" type="button" title="Hide this suggestion (it stays under Sound, subtitles and quality)" aria-label="Hide this suggestion"><span class="material-icons">close</span></button>
+    </div>
+    <div id="wp-volbox" title="Volume, in this browser only (↑ / ↓ by 5%, Shift for 1%; past 100% the sound is boosted)">
+      <button id="wp-mute" class="wp-icon" type="button" title="Mute (m)" aria-label="Mute" aria-pressed="false"><span id="wp-volicon" class="material-icons">volume_up</span></button>
+      <input id="wp-vol" type="range" min="0" max="150" step="1" value="60" aria-label="Volume"><span id="wp-volv">60%</span>
+    </div>
+    <button id="wp-cc" class="wp-icon" type="button" hidden title="Subtitles on / off" aria-label="Subtitles" aria-pressed="false"><span class="material-icons">closed_caption_off</span></button>
     <div id="wp-avwrap">
       <button id="wp-avbtn" class="wp-icon" type="button" title="Sound, subtitles and quality" aria-label="Sound, subtitles and quality"><span class="material-icons">tune</span></button>
       <div id="wp-avpop" hidden>
-        <label class="wp-sel" title="Volume, in this browser only (↑ / ↓ by 5%, Shift for 1%; past 100% the sound is boosted)"><span id="wp-volicon" class="material-icons">volume_up</span><input id="wp-vol" type="range" min="0" max="150" step="1" value="60" aria-label="Volume"><span id="wp-volv">60%</span></label>
         <label class="wp-sel"><span class="material-icons">audiotrack</span><select id="wp-audio" aria-label="Sound"></select></label>
         <label class="wp-sel"><span class="material-icons">subtitles</span><select id="wp-sub" aria-label="Subtitles"></select></label>
         <span id="wp-off" title="Subtitle offset for everyone in the room: + shows them earlier, − later">

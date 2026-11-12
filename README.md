@@ -311,7 +311,9 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **Subtitles** are drawn by the page: text, ASS/SSA (with the file's own fonts, via libass) and PGS
   (via libpgs); DVD subtitles are burned in by Jellyfin. The subtitle offset (− / +, ±0.1 s and ±0.5 s;
   + shows them earlier) is the room's, for everyone. Sound, subtitle track, quality and volume
-  (0–150 %, ↑ / ↓) are each viewer's own (remembered per show; volume per browser).
+  (0–150 %, ↑ / ↓) are each viewer's own (remembered per show; volume per browser). The bar holds
+  volume (the speaker button or **m** mutes) and **CC** (subtitles off, and back on to the track you
+  had); sound and subtitle tracks, subtitle timing and quality are under the tune button.
 - **The movie drops while your partner talks** in a call: 12 dB by default, within about 0.1 s of them
   starting, back up about a second after they stop. It's on the room, not the viewer: Edit room turns it
   off or changes the amount (3–30 dB), for everyone in it. Your own voice never lowers it, nor does
@@ -321,7 +323,8 @@ Design and spike results: `docs/superpowers/specs/2026-10-30-watchparty-party-ro
 - **Subtitles against the sound:** 20 s into a text or ASS subtitle, while the room plays, the server
   lines it up with the speech in the sound track that viewer picked (ffsubsync, in the Docker image;
   `subsync.py`, ~20–40 s, one at a time, kept per episode, subtitle and track). The timing row then
-  says what it found, e.g. *2.3 s late for this sound* · **Apply** (the tune button gets a dot); nothing
+  says what it found, e.g. *2.3 s late for this sound* · **Apply**, and a fix worth making also shows
+  as a chip in the bar (its × leaves just a dot on the tune button); nothing
   moves until someone applies it, for the whole room, and **Undo** puts it back. A plain shift sets the
   room's offset; a subtitle that drifts (a different frame rate) is played for everyone from a synced
   copy of it. ffsubsync's answers aren't always right (the library sweep confirmed ~40 % of its shifts),
