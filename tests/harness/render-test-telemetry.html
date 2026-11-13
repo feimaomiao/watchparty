@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TELEMETRY_PENDING</title>
+<!-- Harness for the browser half of stall-telemetry.js — the seam the node tests can't
+     reach (event wiring, one-record-per-stall, beacon payload). Run headless:
+       chrome --headless=new --virtual-time-budget=12000 --dump-dom file://…/render-test-telemetry.html
+     and grep the <title>: TELEMETRY_OK / TELEMETRY_FAIL: <reasons>. -->
+<script>
+  window.__WATCHPARTY_BASE = 'http://127.0.0.1:1/wp';   // never contacted — beacon is stubbed
+  var sent = [];
+  navigator.sendBeacon = function (url, body) { sent.push({ url: url, body: body }); return true; };
+</script>
+<script src="../../web/stall-telemetry.js"></script>
+<video id="v"></video>
+<script>
+  (function () {
+    'use strict';
+    var v = document.getElementById('v');
+    var fails = [];
+    function ck(name, cond) { if (!cond) fails.push(name); }
+    function done() {
+      document.title = fails.length ? 'TELEMETRY_FAIL: ' + fails.join('; ') : 'TELEMETRY_OK';
+    }
+    setTimeout(function () {              // > SAMPLE_MS: the first tick has bound + hooked it
+      ck('video hooked by tick', v.dataset.wpTelHooked === '1');
+      // Movie-health global for call.js (read-only consumers; plan Task 4).
+      var h0 = window.__wpPlayHealth;
+      ck('health published by tick', !!h0 && typeof h0.t === 'number' && Date.now() - h0.t < 2500);
+      ck('health idle shape', !!h0 && h0.playing === false && h0.stalled === false &&
+         h0.stalledAt === 0 && typeof h0.ahead === 'number');
+
+      // Stall 1: plain waiting -> playing must emit exactly one well-formed record.
+      v.dispatchEvent(new Event('waiting'));
+      var hs = window.__wpPlayHealth || {};
+      ck('health marks stall at once', hs.stalled === true && hs.stalledAt > 0);
+      ck('health stallKind classified (not seek) for a plain stall', typeof hs.stallKind === 'string' && hs.stallKind !== 'seek' && hs.stallKind !== '');
+      setTimeout(function () {
+        v.dispatchEvent(new Event('playing'));
+        var hr = window.__wpPlayHealth || {};
+        ck('health clears stall on playing', hr.stalled === false && hr.stalledAt === hs.stalledAt);
+        ck('one beacon after recovery', sent.length === 1);
+        var rec = {};
+        try { rec = JSON.parse(sent[0].body); } catch (e) { ck('beacon body is JSON', false); }
+        ck('posted to /telemetry', sent.length > 0 && sent[0].url.indexOf('/telemetry') !== -1);
+        ck('type is stall', rec.type === 'stall');
+        ck('recovered true', rec.recovered === true);
+        ck('durationMs is a number', typeof rec.durationMs === 'number' && rec.durationMs >= 0);
+        ck('aheadAtStall is a number', typeof rec.aheadAtStall === 'number');
+        ck('hint is set', typeof rec.hint === 'string' && rec.hint.length > 0);
+        ck('no seek context on plain stall', rec.sinceSeekMs === null);
+        ck('src carries no query string', String(rec.src || '').indexOf('?') === -1);
+
+        // Stall 2: opened right after `seeking` must be stamped with sinceSeekMs.
+        v.dispatchEvent(new Event('seeking'));
+        v.dispatchEvent(new Event('waiting'));
+        setTimeout(function () {          // 2 s: also clears MIN_GAP_MS for the second post
+          v.dispatchEvent(new Event('playing'));
+          ck('second beacon sent', sent.length === 2);
+          var r2 = {};
+          try { r2 = JSON.parse((sent[1] || {}).body); } catch (e) {}
+          ck('sinceSeekMs stamped', typeof r2.sinceSeekMs === 'number' && r2.sinceSeekMs <= 5000);
+          ck('health stallKind is seek for a post-seek stall', (window.__wpPlayHealth || {}).stallKind === 'seek');
+
+          // Stall 3: a second `waiting` while a stall is open must NOT double-record.
+          v.dispatchEvent(new Event('waiting'));
+          v.dispatchEvent(new Event('waiting'));
+          setTimeout(function () {
+            v.dispatchEvent(new Event('playing'));
+            ck('nested waiting folded into one record', sent.length === 3);
+            done();
+          }, 2000);
+        }, 2000);
+      }, 500);
+    }, 1600);
+  })();
+</script>

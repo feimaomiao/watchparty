@@ -1,7 +1,7 @@
 {
   "name": "watchparty-dev",
   "private": true,
-  "description": "Dev-only: Playwright drives the real-time browser harnesses (web/realtime-*.html). Not needed to run the server.",
+  "description": "Dev-only: Playwright drives the real-time browser harnesses (tests/harness/realtime-*.html). Not needed to run the server.",
   "devDependencies": {
     "playwright": "^1.55.0",
     "livekit-client": "^2.24.0"

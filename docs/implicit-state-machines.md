@@ -108,7 +108,7 @@ Corrections to the first version of this report:
 
 Fixed from this tier, on 2026-11-06 (party room upgrades, Piece E). #14 was reproduced with the real
 server and a truncated fragmented file. #17 and #25 were reproduced with the real `local-copy.js`
-and `room-player.js` under `vm` on a stub page (`web/test-localcopy-logic.js`, `web/test-room-logic.js`),
+and `room-player.js` under `vm` on a stub page (`tests/web/test-localcopy-logic.js`, `tests/web/test-room-logic.js`),
 not in a browser.
 
 | # | Fix | Decision or limit to know about |

@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<script>
+  // stub Jellyfin + WS so the overlay renders without a real server
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  // fake SyncPlay button so ensureButton() has an anchor
+  var sp = document.createElement('button'); sp.className = 'btnSyncPlay';
+  document.body.appendChild(sp);
+  window.WebSocket = function () { this.readyState = 0;
+    setTimeout(function(){}, 0); return this; };
+  window.WebSocket.prototype.send = function(){};
+  window.WebSocket.prototype.close = function(){};
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  setTimeout(function () {
+    var ok = !!document.querySelector('.wp-panel') && !!document.querySelector('.wp-btn');
+    document.title = ok ? 'RENDER_OK' : 'RENDER_FAIL';
+    console.log(document.title);
+  }, 200);
+</script>
+</body></html>

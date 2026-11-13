@@ -1,0 +1,335 @@
+"""The /admin page (password-gated, server-rendered HTML) and its JSON."""
+import base64, hmac, json, logging, time
+from aiohttp import web
+from watchparty import config as cfgmod
+
+from watchparty.chat.emotepoll import refresh_emotes
+from watchparty.room.rooms import PAGE_HEADERS
+
+log = logging.getLogger("watchparty")
+
+# Wrong passwords: the first ADMIN_FREE_TRIES are free, then each one locks the check for twice as long
+# (1 s, 2 s, 4 s ... ADMIN_LOCK_MAX_S), so guessing from any host on the tailnet goes nowhere. A lock
+# turns away the right password too until it ends (it can't be told apart: that's the point); a right
+# one afterwards starts the count again, and so do ADMIN_FAIL_FORGET_S without a wrong one.
+ADMIN_FREE_TRIES = 5
+ADMIN_LOCK_MAX_S = 300
+ADMIN_FAIL_FORGET_S = 900
+
+
+def _now():
+    return time.monotonic()      # (tests move it; asyncio's own clock is time.monotonic too)
+
+
+def _admin_state(request):
+    pw = request.app["admin_pw"]
+    if not pw:
+        return "disabled"
+    hdr = request.headers.get("Authorization", "")
+    if hdr.startswith("Basic "):
+        fails, now = request.app["admin_fails"], _now()
+        if now < fails["until"]:
+            return "locked"
+        if now - fails["last"] > ADMIN_FAIL_FORGET_S:
+            fails["n"] = 0
+        try:
+            supplied = base64.b64decode(hdr[6:]).decode("utf-8", "replace")
+            supplied = supplied.split(":", 1)[1] if ":" in supplied else supplied
+        except Exception:
+            supplied = ""
+        # bytes: compare_digest raises TypeError on a str with non-ASCII characters
+        if hmac.compare_digest(supplied.encode("utf-8"), pw.encode("utf-8")):
+            fails["n"] = 0
+            return "ok"
+        fails["n"] += 1
+        fails["last"] = now
+        if fails["n"] > ADMIN_FREE_TRIES:
+            lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
+            fails["until"] = now + lock
+            log.warning("admin: %d wrong passwords in a row; locked for %d s", fails["n"], lock)
+    return "unauth"
+
+
+def _admin_guard(request):
+    """Return an error Response if not authorized, else None."""
+    state = _admin_state(request)
+    if state == "disabled":
+        return web.Response(status=503, text="Admin disabled: set WATCHPARTY_ADMIN_PASSWORD to enable it.")
+    if state == "locked":
+        wait = max(1, int(request.app["admin_fails"]["until"] - _now() + 0.999))
+        return web.Response(status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait)
+    if state != "ok":
+        return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="watchparty"'}, text="Unauthorized")
+    return None
+
+
+async def admin_get(request):
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    sfu = request.app["sfu"]
+    if not sfu.configured:
+        st = "LiveKit is not set up on this server (WATCHPARTY_LIVEKIT_KEY / _SECRET) — calls stay direct."
+    else:
+        st = "LiveKit at %s: %s." % (sfu.url, "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct")
+    return web.Response(text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
+                        content_type="text/html", headers=PAGE_HEADERS)
+
+
+async def admin_post(request):
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    # CSRF posture: aiohttp's request.json() ignores Content-Type, so without this check a
+    # cross-site HTML form (which can only send text/plain, application/x-www-form-urlencoded,
+    # or multipart/form-data without triggering a CORS preflight) could reach this handler.
+    # Requiring application/json forces a preflight, and /admin returns no CORS headers, so
+    # the browser blocks the cross-site request before it ever lands here.
+    if request.content_type != "application/json":
+        return web.json_response({"error": "Content-Type must be application/json"}, status=415)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "invalid JSON"}, status=400)
+    # A form that predates a field (an admin tab left open across a deploy) omits its key; keep the
+    # current value rather than let the defaults merge reset it.
+    if isinstance(data, dict) and "callSfu" not in data:          # the routing switch
+        data["callSfu"] = request.app["config"].get("callSfu", False)
+    if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
+        data["partyCopies"] = request.app["config"].get("partyCopies", True)
+    if isinstance(data, dict) and "roomGraceMin" not in data:     # and for party rooms
+        data["roomGraceMin"] = request.app["config"].get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
+    if isinstance(data, dict) and "jellyfinPublicUrl" not in data:
+        data["jellyfinPublicUrl"] = request.app["config"].get("jellyfinPublicUrl", "")
+    cfg, err = cfgmod.validate_config(data)
+    if err:
+        return web.json_response({"error": err}, status=400)
+    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
+    before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
+    try:
+        cfgmod.save_config(request.app["config_path"], cfg)
+    except OSError as e:
+        # Same posture as refresh_emotes' save, but nothing is applied: a live config the
+        # file doesn't hold would silently revert at the next restart.
+        log.warning("admin save: cannot write config (%s); nothing applied", e)
+        return web.json_response({"error": f"could not save config: {e.strerror or e}"}, status=500)
+    # A successful save means the on-disk file is valid again by construction -- clear the
+    # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
+    # the possible refresh_emotes() call below, or that refresh would still see the stale
+    # flag and skip its own (now-safe) save.
+    state = request.app["config_state"]
+    state["on_disk_ok"] = True
+    state["warned_unpersisted"] = False
+    request.app["config"].clear()
+    request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
+    # Editing set IDs should take effect now, not at the next poll.
+    if json.dumps(cfg["sevenTv"], sort_keys=True) != before:
+        await refresh_emotes(request.app)
+    return web.json_response({"ok": True})
+
+
+async def admin_calls_json(request):
+    """The admin page's Calls section (fetched by the page every few seconds)."""
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    hub = request.app["hub"]
+    return web.json_response(hub.calllog.view(hub.calls.rosters()),
+                             headers={"Cache-Control": "no-store"})
+
+
+async def admin_refresh_emotes(request):
+    """Poll 7TV now. Live viewers get the new map over the WebSocket if it changed --
+    this is the manual escape hatch for "I just added an emote and don't want to wait
+    for the poll"."""
+    guard = _admin_guard(request)
+    if guard is not None:
+        return guard
+    if request.content_type != "application/json":      # the same CSRF barrier as admin_post
+        return web.json_response({"error": "Content-Type must be application/json"}, status=415)
+    changed = await refresh_emotes(request.app)
+    cache = request.app["emotes"]
+    return web.json_response({"ok": True, "emoteRev": cache.rev, "changed": changed,
+                              "count": len(cache.merged), "error": cache.last_error})
+
+
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
+def _ago(seconds):
+    s = int(max(0, seconds))
+    if s < 90:
+        return "%ds" % s
+    if s < 5400:
+        return "%dm" % (s // 60)
+    return "%dh" % (s // 3600)
+
+
+def _emote_status(cache):
+    """One-line health summary for the admin page. This is also how we confirm after a
+    deploy that the server can actually reach 7tv.io."""
+    parts = ["%d emotes loaded (rev %d)" % (len(cache.merged), cache.rev)]
+    parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok)
+                 if cache.last_ok else "never refreshed")
+    if cache.last_error:
+        parts.append("last error: " + cache.last_error)
+    return " · ".join(parts)
+
+
+# The admin page's Calls section: filled from /admin/calls.json every 10 s. Injected as a
+# format() VALUE (not part of the template), so its braces need no doubling. Every name and
+# string from the data goes in with textContent — nicknames are user-controlled.
+_ADMIN_CALLS = r"""
+<h2>Calls</h2>
+<style>
+ #calls{width:min(1040px,96vw);margin-left:calc(50% - min(520px,48vw))}   /* wider than the form: the stats table */
+ #calls table{border-collapse:collapse;width:100%;font-size:12.5px;margin:6px 0 14px}
+ #calls th,#calls td{border-bottom:1px solid #2a2a33;padding:4px 6px;text-align:left;white-space:nowrap}
+ #calls th{color:#aaa;font-weight:600} #calls .scroll{overflow-x:auto}
+ #calls .muted{color:#888} #calls .bad{color:#f87171} #calls .ok{color:#4ade80} #calls .warn{color:#fbbf24}
+ #calls h3{font-size:14px;margin:14px 0 4px}
+</style>
+<div id="calls"><span class="muted">Loading…</span></div>
+<script>
+(function(){
+ var box=document.getElementById('calls');
+ function el(tag,text,cls){var e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(cls)e.className=cls;return e;}
+ function table(head,rows){var w=el('div',null,'scroll'),t=el('table'),tr=el('tr');
+   head.forEach(function(h){tr.appendChild(el('th',h));});t.appendChild(tr);
+   rows.forEach(function(r){var row=el('tr');r.forEach(function(c){var td=el('td');
+     if(c&&typeof c==='object'&&c.t!==undefined){td.textContent=c.t;td.className=c.c||'';}else td.textContent=c==null?'—':String(c);
+     row.appendChild(td);});t.appendChild(row);});w.appendChild(t);return w;}
+ function ago(t,now){var s=Math.max(0,Math.round(now-t));return s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';}
+ function dur(s){s=Math.round(s);return s<60?s+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.round(s%3600/60)+' min';}
+ function when(t){return new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+ function ms(v,warn,bad){return v==null?null:{t:v+' ms',c:v>=bad?'bad':v>=warn?'warn':''};}
+ function skew(v){if(v==null)return null;var a=Math.abs(v);return {t:a<20?'in sync':'voice '+a+' ms '+(v>0?'ahead':'behind'),c:a>=400?'bad':a>=150?'warn':''};}
+ function people(p){return Object.keys(p).map(function(u){var q=p[u],x=u+(q.cam?' 📷':'');
+   if(q.reconnects)x+=' ↻'+q.reconnects; if(q.drops)x+=' ✕'+q.drops; return x;}).join(', ');}
+ function render(j){
+   box.textContent='';
+   if(j.writeFailing)box.appendChild(el('p','⚠ telemetry.jsonl is not writable: history will not survive a restart.','bad'));
+   box.appendChild(el('h3','Now'));
+   if(!j.live.length)box.appendChild(el('p','No call right now.','muted'));
+   j.live.forEach(function(s){
+     box.appendChild(el('p','Call running '+dur(s.durationS)+' · peak '+s.peak+' · joins '+s.joins+' · reconnects '+s.reconnects+' · drops '+s.drops+(s.afterRestart?' · started right after a server restart':''),''));
+     box.appendChild(table(['Person','Camera','Mic','State'],s.roster.map(function(m){
+       return [m.nick?m.nick+' ('+m.user+')':m.user,m.cam?'on':'off',m.mic?'on':{t:'muted',c:'warn'},m.grace?{t:'reconnecting',c:'warn'}:{t:'connected',c:'ok'}];})));
+     if(s.pairs.length)box.appendChild(table(['From → to','Call RTT','Chat RTT','In','Out','Loss','Jitter','Lip sync','Receiving','Sending','Path','Layout','Voice iso','Updated'],
+       s.pairs.map(function(r){return [r.user+' → '+r.peer,ms(r.rttMs,150,400),ms(r.chatRttMs,150,400),
+         r.inKbps!=null?r.inKbps+' kbps':null,r.outKbps!=null?r.outKbps+' kbps':null,
+         r.lossPct!=null?{t:r.lossPct+'%',c:r.lossPct>=5?'bad':r.lossPct>=1?'warn':''}:null,
+         r.jitterMs!=null?r.jitterMs+' ms':null,skew(r.avSkewMs),r.inH?r.inH+'p'+(r.inFps?' @'+Math.round(r.inFps):''):'—',
+         r.outH?r.outH+'p'+(r.outFps?' @'+Math.round(r.outFps):''):'—',
+         r.cand?(r.cand==='relay'||r.candRemote==='relay'?{t:'relayed',c:'warn'}:{t:'direct ('+r.cand+'/'+(r.candRemote||'?')+')',c:''}):null,
+         (r.chat||'?')+' chat · '+(r.video||'?')+' video',r.voiceIso||'off',ago(r.t,j.now)];})));
+     else box.appendChild(el('p','No connection stats yet (the first report comes 30 s into the call).','muted'));
+   });
+   box.appendChild(el('h3','Recent calls'));
+   if(!j.recent.length)box.appendChild(el('p','None yet.','muted'));
+   else box.appendChild(table(['Started','Length','People','Peak','Joins','Reconnects','Drops','Note'],j.recent.map(function(s){
+     return [when(s.start),dur(s.durationS),people(s.people),s.peak,s.joins,s.reconnects,s.drops?{t:s.drops,c:'warn'}:0,
+       s.cut?{t:'cut by a server restart',c:'warn'}:s.afterRestart?'started just after a restart (may continue an earlier call)':''];})));
+   box.appendChild(el('h3','Layouts in use'));
+   var lu=Object.keys(j.layoutUsage);
+   box.appendChild(lu.length?table(['Chat · video','People'],lu.map(function(k){return [k,j.layoutUsage[k]];})):el('p','No reports yet.','muted'));
+   box.appendChild(el('h3','Events'));
+   box.appendChild(j.events.length?table(['When','Person','Event','How','Error'],j.events.map(function(e){
+     return [ago(e.t,j.now),e.user,/fail|error/.test(e.ev)?{t:e.ev,c:'bad'}:e.ev==='join-fallback'?{t:e.ev,c:'warn'}:e.ev,e.method,e.detail||e.err];})):el('p','None.','muted'));
+ }
+ function load(){fetch(location.pathname.replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
+   .then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(render)
+   .catch(function(e){box.textContent='';box.appendChild(el('p','Could not load call data ('+e.message+').','bad'));});}
+ load(); setInterval(load,10000);
+})();
+</script>
+"""
+
+
+def render_admin(cfg, cache, sfu_status=""):
+    return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ body{{background:#16161a;color:#eee;font:14px/1.4 system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}}
+ label{{display:block;margin:14px 0 4px;font-weight:600}}
+ input[type=text],input[type=number],textarea{{width:100%;box-sizing:border-box;padding:8px;border-radius:6px;
+   border:1px solid #444;background:#111;color:#eee;font:inherit}}
+ textarea{{resize:vertical}} .row{{display:flex;gap:8px;align-items:center}} .row input[type=checkbox]{{width:auto}}
+ button{{margin-top:18px;padding:9px 16px;border:0;border-radius:6px;background:#3b82f6;color:#fff;cursor:pointer;font:inherit}}
+ #preview span{{font-size:22px;margin-right:4px}} #msg{{margin-top:12px}}
+ .snip{{background:#111;border:1px solid #333;border-radius:6px;padding:8px;display:block;white-space:pre-wrap;word-break:break-all}}
+</style></head><body>
+<h1>Watch Party — Admin</h1>
+<form id="adminForm">
+<label>Instance name</label><input id="instanceName" type="text" value="{name}">
+<label>Reaction emoji (space-separated)</label><input id="reactionSet" type="text" value="{reactions}">
+<div id="preview"></div>
+<label>7TV emotes</label>
+<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span></div>
+<label>Emote-set IDs (one per line, up to 20 — top line wins on name conflicts; use <code>global</code> for the built-in 7TV set)</label>
+<textarea id="sevenSetIds" rows="4" placeholder="global">{seven_setids}</textarea>
+<button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
+<div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>
+<div id="refreshMsg" style="margin-top:8px"></div>
+<label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
+<label>Call routing</label>
+<div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
+<label>Party copies</label>
+<div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
+<label>Jellyfin address for party rooms (as viewers' browsers reach it, e.g. https://jellyfin.example.ts.net; empty = no rooms)</label><input id="jellyfinPublicUrl" type="text" value="{jf_public}">
+<label>Party room kept after everyone leaves (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}">
+<div style="font-size:12px;opacity:.7;margin-top:6px">A party room's chat and where the movie was stay this long once the last viewer leaves; a link opened later starts fresh (from Jellyfin's resume position).</div>
+<button id="save" type="button">Save</button>
+</form>
+<div id="msg"></div>
+{calls}
+<h2>Loader snippet</h2>
+<p>Paste this into the <b>JavaScript-Injector</b> plugin (it runs entries as JavaScript — this is a JS loader, not an HTML &lt;script&gt; tag):</p>
+<div class="snip" id="snippet"></div>
+<script>
+ var $=function(id){{return document.getElementById(id)}};
+ function renderPreview(){{
+   $('preview').innerHTML='';
+   $('reactionSet').value.trim().split(/\\s+/).forEach(function(e){{
+     if(!e)return; var s=document.createElement('span'); s.textContent=e; $('preview').appendChild(s);
+   }});
+ }}
+ $('reactionSet').addEventListener('input',renderPreview); renderPreview();
+ var base=location.origin+location.pathname.replace(/\\/admin$/,'');
+ $('snippet').textContent="(function(){{if(window.__wpChatLoaded)return;window.__wpChatLoaded=true;"+
+   "window.__WATCHPARTY_BASE="+JSON.stringify(base)+";var s=document.createElement('script');"+
+   "s.src=window.__WATCHPARTY_BASE+'/chat-overlay.js';s.async=true;document.head.appendChild(s);}})();";
+ $('save').addEventListener('click',function(){{
+   var payload={{instanceName:$('instanceName').value,
+     reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
+     sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
+     historySize:parseInt($('historySize').value,10),
+     callSfu:$('callSfu').checked,
+     partyCopies:$('partyCopies').checked,
+     roomGraceMin:parseInt($('roomGraceMin').value,10),
+     jellyfinPublicUrl:$('jellyfinPublicUrl').value.trim()}};
+   fetch('',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(payload)}})
+     .then(function(r){{return r.json().then(function(j){{return {{ok:r.ok,j:j}}}})}})
+     .then(function(res){{ $('msg').textContent=res.ok?'Saved.':('Error: '+(res.j.error||'failed'));
+       $('msg').style.color=res.ok?'#4ade80':'#f87171'; }});
+ }});
+ $('refreshEmotes').addEventListener('click',function(){{
+   fetch(location.pathname.replace(/\\/$/,'')+'/refresh-emotes',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:'{{}}'}}).then(function(r){{return r.json();}}).then(function(j){{
+     $('refreshMsg').textContent=j.ok?(j.changed?('Updated to rev '+j.emoteRev+' — '+j.count+' emotes; live viewers already have it.'):(j.count+' emotes, unchanged.')):'Refresh failed';
+     $('refreshMsg').style.color=j.ok?'#4ade80':'#f87171';
+   }}).catch(function(){{ $('refreshMsg').textContent='Refresh failed'; $('refreshMsg').style.color='#f87171'; }});
+ }});
+</script></body></html>""".format(
+        name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
+        seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
+        seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
+        history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
+        sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
+        copies_checked=("checked" if cfg.get("partyCopies") else ""),
+        room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
+        jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),
+        calls=_ADMIN_CALLS)

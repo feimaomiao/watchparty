@@ -1,0 +1,225 @@
+<!doctype html><html><head>
+<meta name="virtual-time-budget" content="15000"><meta charset="utf-8">
+<title>POPOUT_PENDING</title>
+<link rel="stylesheet" href="../../web/chat-overlay.css">
+<style>*, *::before, *::after { transition: none !important; animation: none !important; }</style></head>
+<body>
+<!-- Harness for the call's video in its own tab (the dock's ↗, overlay-call.js popOut): the tiles
+     move into a stage in that window (every camera apart, you as the inset), this page shows none
+     of them, the pictures are measured there for call.js, pure call keeps them there, and they come
+     home when ↗ is pressed again, when the tab is closed, and are gone when the call ends (which
+     closes it). A blocked pop-up says so. The "tab" is a same-origin iframe off screen (window.open
+     is stubbed to return its window). Title: POPOUT_OK / POPOUT_FAIL: <reasons>. -->
+<video id="movie" muted></video>
+<script>
+  try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
+  var uncaught = [];
+  window.addEventListener('error', function (e) { uncaught.push(e.message); });
+  var movie = document.getElementById('movie');
+  Object.defineProperty(movie, 'paused', { get: function () { return true; } });
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice', 'Bob', 'Cara', 'Dan'] }]); },
+    ajax: function () { return Promise.resolve({}); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+  // window.open: a fresh off-screen iframe per call (null while "blocked"); close() removes it
+  var frames = [], blocked = false, openedNames = [];
+  window.open = function (u, name) {
+    openedNames.push(name);
+    if (blocked) return null;
+    var f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-3000px;top:0;width:960px;height:540px;border:0';
+    document.body.appendChild(f);
+    frames.push(f);
+    var w = f.contentWindow;
+    w.close = function () { if (f.parentNode) f.parentNode.removeChild(f); };
+    return w;
+  };
+
+  window.__wpCallStarted = true;
+  var listeners = [], calls = { heights: [] };
+  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false },
+               caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } }, peers: {},
+               photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function () {},
+    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
+    setHeadphones: function () {}, resumeAudio: function () {},
+    setDisplayHeight: function () {}, setDisplayHeights: function (m) { calls.heights.push(m); },
+    reportEvent: function () {}, setPure: function () {},
+    setRoomPure: function (on) { emit({ roomPure: { on: on, by: 'Alice', paused: false, live: true } }); },
+    setPhotos: function () {}, takePhoto: function () { return null; }, onPhoto: function () { return function () {}; }
+  };
+  function fakeStream() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
+    return c.captureStream(5);
+  }
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { if (uncaught.length) fails.push('uncaught: ' + uncaught.join(' | ')); document.title = fails.length ? 'POPOUT_FAIL: ' + fails.join('; ') : 'POPOUT_OK'; }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
+  function vis(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }
+  function R(el) { return el.getBoundingClientRect(); }
+  function has(c) { return document.body.classList.contains(c); }
+  function apart(rs) { for (var i = 0; i < rs.length; i++) for (var j = i + 1; j < rs.length; j++) {
+    var a = rs[i], b = rs[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false; } return true; }
+  function T() { return window.__WATCHPARTY_TEST__; }
+  function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
+  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
+  function sysText() { return (T().notices || []).map(function (n) { return n.text; }).join(' | '); }
+  var NAMES = ['Bob', 'Cara', 'Dan'], STREAMS = {};
+  function call() {
+    var peers = {};
+    for (var i = 0; i < 3; i++) {
+      STREAMS['p' + i] = STREAMS['p' + i] || fakeStream();
+      peers['p' + i] = { stream: STREAMS['p' + i], state: 'connected', name: NAMES[i], user: NAMES[i].toLowerCase(), hasVideo: true,
+                         remoteCam: true, remoteMic: true, level: 0, shooting: false };
+    }
+    STREAMS.me = STREAMS.me || fakeStream();
+    emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'bob' }, { id: 'p1', user: 'cara' }, { id: 'p2', user: 'dan' }, { id: 'me', user: 'alice' }],
+           local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers });
+  }
+  function popDoc() { var f = frames[frames.length - 1]; return f && f.parentNode ? f.contentDocument : null; }
+  // a pointer drag on el (in the tab: its own PointerEvent), from its point (fx, fy) by (dx, dy)
+  function drag(el, dx, dy, fx, fy) {
+    var W = el.ownerDocument.defaultView, r = R(el), x = r.left + r.width * (fx === undefined ? 0.5 : fx), y = r.top + r.height * (fy === undefined ? 0.5 : fy);
+    function ev(type, cx, cy) { el.dispatchEvent(new W.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 7, clientX: cx, clientY: cy })); }
+    ev('pointerdown', x, y); ev('pointermove', x + dx / 2, y + dy / 2); ev('pointermove', x + dx, y + dy); ev('pointerup', x + dx, y + dy);
+  }
+  function near(a, b) { return Math.abs(a.left - b.left) <= 2 && Math.abs(a.top - b.top) <= 2 && Math.abs(a.width - b.width) <= 2; }
+  function rs4(r) { return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(','); }
+  function popKeys() { return Object.keys(localStorage).filter(function (k) { return k.indexOf('wp_pop_') === 0; }); }
+  function lastHeights() { return calls.heights[calls.heights.length - 1] || {}; }
+
+  setTimeout(function () {
+    var p = T().state.panel, btn, d, stage;
+    try {
+      T().state.btn.click();                                   // the chat open, docked (default sidebar)
+      call();
+      btn = $('[data-wp="callpop"]');
+      ck('0 dock has the ↗ button, not pressed', vis(btn) && btn.getAttribute('aria-pressed') === 'false');
+      ck('0 cameras in the sidebar', remoteTiles(p).length === 3);
+
+      // ---- 1 ↗: every picture moves to the stage in the new tab ----
+      btn.click();
+      d = popDoc();
+      stage = d && $('[data-wp="popstage"]', d);
+      ck('1 opened one named tab', openedNames.join() === 'wp-call-video' && !!stage, openedNames.join());
+      ck('1 titled', d && d.title === 'Watch party: call video', d && d.title);
+      ck('1 the theme carried over', d && d.documentElement.style.getPropertyValue('--wp-base-rgb') === document.documentElement.style.getPropertyValue('--wp-base-rgb'));
+      ck('1 this page shows no picture', $$('.wp-tile', document).length === 0 && has('wp-callpop'));
+      var st = remoteTiles(stage);
+      ck('1 every camera and you in the tab', st.length === 3 && $$('.wp-tile--self', stage).length === 1, st.length);
+      ck('1 the same streams', st.every(function (t) { var v = $('video', t); return v.muted && [STREAMS.p0, STREAMS.p1, STREAMS.p2].indexOf(v.srcObject) !== -1; }));
+      ck('1 ↗ pressed', btn.getAttribute('aria-pressed') === 'true' && btn.classList.contains('wp-cb--on'));
+    } catch (e) { fails.push('A threw: ' + e.message); done(); return; }
+    setTimeout(function () {                                  // the stylesheet in the tab, then a relayout
+      try {
+        var sr = R(stage), rs = remoteTiles(stage).map(R);
+        ck('2 the stage fills the tab', vis(stage) && Math.abs(sr.width - 960) <= 1 && Math.abs(sr.height - 540) <= 1, sr.width + 'x' + sr.height);
+        ck('2 pictures apart, 16:9, big', rs.length === 3 && apart(rs) && rs.every(function (r) { return Math.abs(r.width / r.height - 16 / 9) < 0.03 && r.height > 120; }),
+           JSON.stringify(rs.map(function (r) { return [r.width, r.height]; })));
+        emit({});                                              // a later snapshot keeps them there
+        ck('2 still in the tab after a render', remoteTiles(stage).length === 3 && $$('.wp-tile', document).length === 0);
+        var h = lastHeights();
+        ck('2 call.js told their size in the tab', ['p0', 'p1', 'p2'].every(function (k) { return h[k] > 120; }), JSON.stringify(h));
+        ck('2 no picture-in-picture button there', $$('[data-wp="pip"]', stage).every(function (b) { return !vis(b); }));
+        T().checkTiles();                                      // the watchdog judges them there (no throw)
+
+        // ---- 2b the pictures in the tab are dragged: moved, resized, kept through renders ----
+        var arrange = $('[data-wp="poparrange"]', d), t0 = remoteTiles(stage)[0], auto0 = R(t0), selfT = $('.wp-tile--self', stage), autoSelf = R(selfT);
+        ck('2b no Arrange before anything moved', arrange && !vis(arrange));
+        drag($('video', t0), -60, 40);
+        var m0 = R(t0);
+        ck('2b moved', Math.abs(m0.left - auto0.left) > 20 || Math.abs(m0.top - auto0.top) > 20, rs4(auto0) + ' -> ' + rs4(m0));
+        emit({});
+        ck('2b kept after a render', near(R(t0), m0), rs4(m0) + ' -> ' + rs4(R(t0)));
+        ck('2b remembered per person', popKeys().length === 1 && /^wp_pop_peer:(bob|cara|dan)$/.test(popKeys()[0]) &&
+           /^[\d.]+,[\d.]+,[\d.]+$/.test(localStorage.getItem(popKeys()[0])), JSON.stringify(popKeys()));
+        ck('2b Arrange shown', vis(arrange));
+        var grip = $('.wp-tile-size', t0);
+        ck('2b resize corner shown in the tab', grip && d.defaultView.getComputedStyle(grip).display !== 'none');
+        drag(grip, -100, 0);
+        emit({});
+        var g0 = R(t0);
+        ck('2b resized smaller, still 16:9', g0.width < m0.width - 50 && Math.abs(g0.width / g0.height - 16 / 9) < 0.03, rs4(m0) + ' -> ' + rs4(g0));
+        drag($('video', selfT), -300, 200);
+        emit({});
+        var s0 = R(selfT);
+        ck('2b you are moved too', Math.abs(s0.left - autoSelf.left) > 100 && Math.abs(s0.top - autoSelf.top) > 50, rs4(autoSelf) + ' -> ' + rs4(s0));
+        var pinB = $('[data-wp="pin"]', t0), beforePin = R(t0);
+        drag(pinB, 80, 0);
+        ck('2b a button is still a click, not a drag', near(R(t0), beforePin), rs4(beforePin) + ' -> ' + rs4(R(t0)));
+
+        // ---- 3 pure call keeps them in the tab; this page's stage stays hidden ----
+        $('[data-wp="callpure"]').click();
+        ck('3 pure: still in the tab', has('wp-pure') && remoteTiles(stage).length === 3);
+        ck('3 pure: no stage over this page', !$$('.wp-stage', document).some(vis));
+        $('[data-wp="callpure"]').click();
+        ck('3 pure off: still in the tab', !has('wp-pure') && remoteTiles(stage).length === 3);
+
+        // ---- 4 ↗ again: the tab closes, the pictures come home ----
+        btn.click();
+        ck('4 the tab closed', !popDoc());
+        ck('4 back in the sidebar', remoteTiles(p).length === 3 && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false');
+        ck('4 shown, not staged', remoteTiles(p).every(function (t) { return vis(t) && !t.classList.contains('wp-tile--staged'); }));
+        ck('4 no tab spot left on them', $$('.wp-tile', p).every(function (t) { return !t.classList.contains('wp-tile--moved') && !t.style.left && !t.style.top && !t.style.zIndex; }),
+           $$('.wp-tile', p).map(function (t) { return t.className + '|' + t.style.cssText; }).join(' / '));
+        ck('4 no resize corner on this page', $$('.wp-tile-size', p).every(function (g) { return !vis(g); }));
+
+        // ---- 5 the viewer closes the tab ----
+        btn.click();
+        ck('5 out again', remoteTiles(popDoc()).length === 3);
+        // (the tab's stylesheet is still loading: its spots read from the inline geometry)
+        var d5 = popDoc(), st5 = $('[data-wp="popstage"]', d5);
+        function spot(t) { return { left: parseFloat(t.style.left), top: parseFloat(t.style.top), width: parseFloat(t.style.width) }; }
+        ck('5 the moved pictures are back where they were put', near(spot($('.wp-tile--self', st5)), s0) && remoteTiles(st5).some(function (t) { return near(spot(t), g0); }),
+           rs4(spot($('.wp-tile--self', st5))) + ' vs ' + rs4(s0));
+        $('[data-wp="poparrange"]', d5).click();
+        ck('5 Arrange: the auto layout again', !$('.wp-tile--self', st5).style.left && !vis($('[data-wp="poparrange"]', d5)) &&
+           !$$('.wp-tile--moved', st5).length && !popKeys().length, JSON.stringify(popKeys()));
+        var f = frames[frames.length - 1];
+        f.parentNode.removeChild(f);
+      } catch (e) { fails.push('B threw: ' + e.message); done(); return; }
+      setTimeout(function () {
+        try {
+          ck('5 closed by the viewer: back in the sidebar', remoteTiles(p).length === 3 && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false',
+             remoteTiles(p).length);
+
+          // ---- 6 a blocked pop-up says so ----
+          blocked = true;
+          btn.click();
+          blocked = false;
+          ck('6 blocked: told', /blocked the new tab/.test(sysText()), sysText());
+          ck('6 blocked: pictures stay', remoteTiles(p).length === 3);
+
+          // ---- 7 the call ends: the tab closes ----
+          btn.click();
+          ck('7 out', !!popDoc());
+          emit({ inCall: false, peers: {}, members: [] });
+          ck('7 call over: tab closed, no tiles', !popDoc() && $$('.wp-tile', document).length === 0 && !has('wp-callpop'));
+        } catch (e) { fails.push('C threw: ' + e.message); }
+        done();
+      }, 200);
+    }, 300);
+  }, 5000);
+})();
+</script></body></html>

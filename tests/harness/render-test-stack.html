@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<div id="out"></div>
+<script>
+  // stub Jellyfin + WS so the overlay boots without a real server
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  var sp = document.createElement('button'); sp.className = 'btnSyncPlay';
+  document.body.appendChild(sp);
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__ || {};
+    var out = document.getElementById('out');
+    var map = { Dance: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: false },
+                RainTime: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: true },
+                SteerR: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', zw: true } };
+    var a = document.createElement('span'); out.appendChild(a);
+    T.appendEmoteRun(a, 'Dance RainTime SteerR', map);           // base + 2 overlays
+    var stack = a.querySelector('.wp-emote-stack');
+    var ok1 = !!stack && stack.querySelectorAll('.wp-emote-zw').length === 2
+              && !!stack.querySelector('.wp-emote:not(.wp-emote-zw)');
+    var b = document.createElement('span'); out.appendChild(b);
+    T.appendEmoteRun(b, 'RainTime', map);                        // orphan zw -> inline base
+    var ok2 = !b.querySelector('.wp-emote-stack') && !!b.querySelector('.wp-emote');
+    var c = document.createElement('span'); out.appendChild(c);
+    T.appendEmoteRun(c, 'Dance', map);                           // plain emote unchanged
+    var ok3 = !c.querySelector('.wp-emote-stack') && !!c.querySelector('.wp-emote');
+    document.title = (ok1 && ok2 && ok3) ? 'STACK_OK' : 'STACK_FAIL';
+    console.log(document.title, { ok1: ok1, ok2: ok2, ok3: ok3 });
+  }, 250);
+</script>
+</body></html>

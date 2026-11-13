@@ -7,7 +7,7 @@ fail=0
 skipped=
 PY=.venv/bin/python; [ -x "$PY" ] || PY=python3
 "$PY" -m pytest -q || fail=1
-for t in web/test-*.js; do
+for t in tests/web/test-*.js; do
   node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }
 done
 if [ "${1:-}" != "--no-browser" ]; then
@@ -15,11 +15,11 @@ if [ "${1:-}" != "--no-browser" ]; then
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
   # render-test-playback.html replays ~10 s of <video> events in compressed virtual time.
   # render-test-theme.html runs against real third-party theme CSS, fetched rather than committed
-  if [ ! -s web/fixtures/themes/dark.css ] && ! web/fixtures/fetch-themes.sh >/dev/null 2>&1; then
-    skipped="${skipped:+$skipped, }theme harness (JELLYFIN_URL=… web/fixtures/fetch-themes.sh)"
+  if [ ! -s tests/fixtures/themes/dark.css ] && ! tests/fixtures/fetch-themes.sh >/dev/null 2>&1; then
+    skipped="${skipped:+$skipped, }theme harness (JELLYFIN_URL=… tests/fixtures/fetch-themes.sh)"
   fi
-  for t in web/render-*.html; do
-    case "$t" in *render-test-theme.html) [ -s web/fixtures/themes/dark.css ] || continue ;; esac
+  for t in tests/harness/render-*.html; do
+    case "$t" in *render-test-theme.html) [ -s tests/fixtures/themes/dark.css ] || continue ;; esac
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
     title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \
@@ -28,10 +28,10 @@ if [ "${1:-}" != "--no-browser" ]; then
     case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
   done
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
-  node web/run-realtime.js; rc=$?
+  node tests/harness/run-realtime.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
   # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events).
-  node web/run-dock-hover.js; rc=$?
+  node tests/harness/run-dock-hover.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }dock hover (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
 fi
 if [ $fail = 0 ]; then echo "ALL TESTS PASSED${skipped:+ — SKIPPED: $skipped}"; else echo "SOME TESTS FAILED"; fi

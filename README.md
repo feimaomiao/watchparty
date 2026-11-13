@@ -685,7 +685,7 @@ python3 -m venv .venv
 
 Run everything (pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
-(`web/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
+(`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
 
 ```bash
@@ -694,15 +694,15 @@ Without it they're reported as SKIPPED, never as passed:
 
 The three layers, individually:
 
-- **pytest** (`tests/`, config in `pytest.ini`) — server logic, config, profiles, emotes,
+- **pytest** (`tests/server/`, config in `pytest.ini`) — server logic, config, profiles, emotes,
   telemetry, `/live.json`, and the WebSocket wire protocol against a real server on port 0.
-  `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs) is in
-  `tests/helpers.py`.
-- **Node** (`web/test-*-logic.js`) — the pure helpers each browser module exports under
+  `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
+  wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
+- **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
   `module.exports` (colors, emote parsing, reply excerpts, ABR decisions, dashboard cells).
   Several helpers are deliberately duplicated across modules (each loads standalone into the
-  page); these tests also assert the copies agree. `node web/test-overlay-logic.js` etc.
-- **Browser harnesses** (`web/render-*.html`) — what Node can't reach: CSS layout, DOM writes
+  page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
+- **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each sets `document.title` to `*_OK` or `*_FAIL`; the runner
   loads them with headless Chrome (`CHROME=` overrides the binary). `--virtual-time-budget`
   is required, not cosmetic: `render-test-playback.html` replays a ~10-second sequence of
@@ -710,9 +710,9 @@ The three layers, individually:
   populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to open the
   emote picker.
 
-- **Real-time harnesses** (`web/realtime-*.html`) — real `RTCPeerConnection`s never settle
+- **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
-  `node web/run-realtime.js` (Playwright, system Chrome, fake camera/mic).
+  `node tests/harness/run-realtime.js` (Playwright, system Chrome, fake camera/mic).
   `realtime-test-call.html` puts three `call.js` peers in iframes around a fake relay that can
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
@@ -771,82 +771,79 @@ asserts the results. It is not collected by pytest.
 
 ## File layout
 
+The server is the `watchparty/` package, grouped by feature; `web/` holds exactly the files the
+server serves (one flat folder, because it is one flat URL space: each module loads its siblings
+from beside itself); every test lives under `tests/`.
+
 ```
-watchparty/
-  watchparty_server.py          # aiohttp app: create_app wires the modules below, static files, main
-  hub.py, calls.py              # the chat WebSocket (Hub, Room, history) and call relay (CallRelay)
-  party.py, rooms.py            # a party room's state (PartyRoom) and its lifecycle + HTTP (PartyRooms)
-  identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
-  stickers.py, telemetry.py     # sticker rules; telemetry sink, live view, RTT
-  copies.py, liveaudio.py       # party copies' conversion slot + cache; live audio tracks
-  fmp4.py                       # a converted copy's fragment index (time -> bytes), for movies in pieces
-  subsync.py                    # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
-  sfu.py, admin.py, emotepoll.py, settings.py   # LiveKit proxy, /admin, the 7TV poll, env paths
-  config.py                     # config load/save helpers
-  emotes.py                     # 7TV set fetch/merge/hash + EmoteCache
+watchparty_server.py            # the launcher: `python watchparty_server.py`
+watchparty/                     # the server (aiohttp)
+  app.py                        # create_app wires everything below; make_app (production), main, logging
+  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
+  settings.py                   # env: port, web folder, the state files beside config.json
+  config.py                     # config.json: defaults, validation, load/save
   profiles.py                   # per-user nickname/color store, persisted beside config.json
-  timeline.py                   # party room timeline: server-owned play/pause/seek, start gate, buffering waits
-  requirements.txt
-  requirements-dev.txt          # + pytest, websockets
-  pytest.ini
-  run-tests.sh                  # every automated check (see Development)
-  Dockerfile
-  docker-compose.yml
-  LICENSE
-  web/
-    chat-overlay.js             # browser overlay (group detection, WS client, chat UI)
-    overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
-    room.html, room.js, room.css # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
-    room-sync.js, room-shows.js, room-home.js, room-player.js   # room.js's parts, loaded in order
-    test-room-logic.js          # Node unit tests for room.js helpers (clock, drift, VTT, profile; copies agree)
-    hls.min.js                  # vendored hls.js 1.7.4 (hls-NOTICE.txt)
-    subtitles-octopus*.js/.wasm # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
-    libpgs.js, libpgs.worker.js # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
-    material-icons.woff2        # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)
-    chat-overlay.css            # panel + button styles
-    stall-telemetry.js          # player telemetry: stalls, errors, periodic samples -> /telemetry
-    abr-lite.js                 # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
-    dash-live.js                # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
-    call.js                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-    call-sfu.js, call-photos.js # its parts, loaded when needed: a call routed through LiveKit; call photos
-    local-copy.js               # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
-    local-copy-dialog.js        # its manager dialog, loaded at the first open
-    local-copy-roll.js          # its movies in pieces: parts within a storage budget, hls.js loaders (party rooms)
-    test-localcopy-roll-logic.js  # Node unit tests for local-copy-roll.js (MSE patch, playlist, window, bursts)
-    test-localcopy-logic.js     # Node unit tests for local-copy.js (download plan, PlaybackInfo rewrite, part writer)
-    test-call-logic.js          # Node unit tests for call.js helpers (tiers, pressure, adaptation, routing)
-    render-test-callui.html     # browser harness: call UI (button states, top-half video, tiles, popout)
-    render-test-syncplay.html   # browser harness: the party only on a page that itself joined the SyncPlay group
-    render-test-callwire.html   # browser harness: overlay <-> call.js seam (frames, sends, group leave)
-    realtime-test-call.html     # REAL-TIME harness: 3-peer mesh through a fake relay (run-realtime.js)
-    call-peer-fixture.html      # one peer for realtime-test-call.html (not a harness itself)
-    run-realtime.js             # Playwright runner for realtime-*.html
-    test-overlay-logic.js       # Node unit tests for pure overlay helpers
-    test-telemetry-logic.js     # Node unit tests for stall-telemetry.js helpers
-    test-abr-logic.js           # Node unit tests for abr-lite.js decisions
-    test-dash-logic.js          # Node unit tests for dash-live.js cells (+ cross-module copies agree)
-    render-test.html            # browser harness: emote rendering
-    render-test-stack.html      # browser harness: emote stack (zero-width overlay) rendering
-    render-test-picker.html     # browser harness: emote picker cell containment / aspect ratio
-    render-test-playback.html   # browser harness: playback system-line coalescing
-    render-test-emoticon.html   # browser harness: emoticon glyphs (render, picker, autocomplete)
-    render-test-reply.html      # browser harness: reply quote block, grouping break, ping, quote-click flash
-    render-test-wire.html       # browser harness: WS wire boundary (hello seeds, profile frame, reply-id send, joined resets the chip)
-    render-test-loader.html     # browser harness: the overlay really loads stall-telemetry.js and call.js on a plain page
-    render-test-dashloader.html # browser harness: dash-live.js loads only on the dashboard route
-    render-test-dash.html       # browser harness: Delivery widget mounts beside Devices and renders rows
-    render-test-telemetry.html  # browser harness: stall-telemetry.js against a fake <video>
-    render-test-telemetry-room.html # browser harness: stall-telemetry.js on a room-kind page (identity, traces, wp-tel, pieces)
-    render-preview.html         # browser harness: populated panel (screenshots + layout overflow)
-  tests/                        # pytest tests
-    helpers.py                  # shared test plumbing
-    deploy_smoke.py             # manual post-deploy check against a LIVE server (not run by pytest)
-    e2e_call/                   # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
-    e2e_syncplay/               # manual SyncPlay rejoin + party copies end-to-end: real jellyfin-web + a throwaway Jellyfin
-  docs/                         # design notes and plans
-  deploy/
-    macos/
-      com.user.watchparty-chat.plist      # LaunchAgent: server
-      com.user.watchparty-reinject.plist  # LaunchAgent: auto-reinject on Jellyfin update
-      install-overlay.sh                  # idempotent Jellyfin bundle patcher
+  identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
+  jsonfile.py                   # the atomic write every JSON state file uses
+  admin.py                      # /admin (password-gated)
+  telemetry.py                  # telemetry sink, live view (/live.json), RTT, the tailscale sampler
+  chat/
+    hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
+    stickers.py                 # sticker rules (the server owns the board)
+    emotes.py, emotepoll.py     # 7TV set fetch/merge/hash + EmoteCache; the poll
+  call/
+    calls.py                    # call signaling relay (CallRelay)
+    sfu.py                      # calls routed through LiveKit: tokens, the /sfu proxy
+    calltel.py                  # call telemetry (the admin Calls section)
+  room/
+    rooms.py                    # party rooms' lifecycle + HTTP (PartyRooms, /rooms, the room page)
+    party.py                    # one room's own state (PartyRoom: timeline, meta, shows)
+    timeline.py                 # server-owned play/pause/seek, start gate, buffering waits
+  media/
+    copies.py                   # party copies: the conversion slot, the copy cache, /copies/*
+    fmp4.py                     # a converted copy's fragment index (time -> bytes), for movies in pieces
+    liveaudio.py                # another audio track beside a copy (ffmpeg)
+    subsync.py                  # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
+web/                            # what the browser loads; nothing else lives here
+  chat-overlay.js               # browser overlay (group detection, WS client, chat UI)
+  overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
+  chat-overlay.css              # panel + button styles
+  stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
+  abr-lite.js                   # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
+  dash-live.js                  # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
+  call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
+  call-sfu.js, call-photos.js   # its parts, loaded when needed: a call routed through LiveKit; call photos
+  local-copy.js                 # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
+  local-copy-dialog.js          # its manager dialog, loaded at the first open
+  local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders (party rooms)
+  room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
+  room-sync.js, room-shows.js, room-home.js, room-player.js, room-info.js   # room.js's parts, loaded in order
+  rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
+  livekit-client.umd.js         # vendored LiveKit SDK (livekit-NOTICE.txt)
+  hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
+  subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
+  libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
+  material-icons.woff2          # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)
+tests/
+  server/                       # pytest: test_*.py, helpers.py (shared plumbing), fake_ffmpeg.py
+  web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
+  harness/                      # browser harnesses, loaded from file:// against ../../web
+    render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
+    realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
+    call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
+    run-realtime.js             #   Playwright runner for realtime-*.html
+    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
+  fixtures/                     # frag.mp4 (a real fMP4 fragment); fetch-themes.sh + themes/ (fetched, not committed)
+  e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
+  e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
+  e2e_syncplay/                 # manual SyncPlay rejoin + party copies end-to-end: real jellyfin-web + a throwaway Jellyfin
+  e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
+  deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
+run-tests.sh                    # every automated check (see Development)
+requirements.txt, requirements-dev.txt   # aiohttp; + pytest, websockets, pyflakes
+pytest.ini, package.json        # pytest config; dev-only Playwright for the harnesses
+Dockerfile, docker-compose.yml
+docs/                           # design notes and plans
+scripts/spikes/                 # one-off measurements kept for reference
+deploy/macos/                   # native macOS: LaunchAgents (server, auto-reinject) + the Jellyfin bundle patcher
 ```
