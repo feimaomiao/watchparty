@@ -12,6 +12,6 @@ telemetry.jsonl*
 watchparty.log*
 *.log
 node_modules/
-web/fixtures/themes/
+tests/fixtures/themes/
 .playwright-mcp/
 .serena/

@@ -1,6 +1,6 @@
 # ffmpeg for party copies' live audio, built to just what audio_cmd() runs: the original over http
 # from Jellyfin, the library's containers and audio codecs in, AAC stereo out as ADTS; and for the
-# party room's subtitle sync (subsync.py): one track out as 16 kHz mono WAV, which ffsubsync reads
+# party room's subtitle sync (watchparty/media/subsync.py): one track out as 16 kHz mono WAV, which ffsubsync reads
 # back as raw s16le. Debian's
 # ffmpeg package links 212 libraries (LLVM alone 118 MB): image 580 MB with it, ~175 MB with this.
 # A container or audio codec not listed here = that file's live track fails (the copy's own sound
@@ -35,17 +35,13 @@ RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.
 # browser that accepts Brotli, else the .gz one (chat-overlay.js 140 KB -> 40 KB gzip, ~18% less again
 # as Brotli; the subtitle wasm 943 KB -> 733 KB). Built from the files in this image, so they can never
 # go stale against the originals; both keep the original's mtime, which the ETag is made from.
+# web/ holds only what is served (tests/server/test_manifest.py), so every script, stylesheet, page and
+# wasm in it is taken; fonts are compressed already and the NOTICE files are small.
 FROM python:3.13-slim AS compressed
 RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/*
 WORKDIR /web
 COPY web ./
-RUN gzip -k -9 -n chat-overlay.js overlay-call.js overlay-stickers.js chat-overlay.css \
-      stall-telemetry.js dash-live.js abr-lite.js \
-      call.js call-sfu.js call-photos.js local-copy.js local-copy-dialog.js local-copy-roll.js rnnoise-worklet.js rnnoise.wasm rnnoise_simd.wasm \
-      livekit-client.umd.js \
-      room.html room.js room-sync.js room-shows.js room-home.js room-player.js room-info.js room.css hls.min.js \
-      subtitles-octopus.js subtitles-octopus-worker.js \
-      subtitles-octopus-worker.wasm libpgs.js libpgs.worker.js \
+RUN gzip -k -9 -n *.js *.css *.html *.wasm \
     && for f in *.gz; do brotli -k -q 11 "${f%.gz}"; done \
     && mkdir /out && mv *.gz *.br /out/
 
@@ -65,8 +61,9 @@ RUN pip install --no-cache-dir --no-deps ffsubsync==0.5.1 numpy==2.5.4 webrtcvad
       pysubs2==1.9.1 srt==3.5.3 ffmpeg-python==0.2.0 faust-cchardet==3.2.0 \
       tqdm==4.70.1 typing_extensions==4.16.0 future==1.0.0 \
     && ffsubsync --version
-# every top-level module: a new one can't be left out of the image (tests/test_manifest.py)
-COPY *.py ./
+# the whole package: a new module can't be left out of the image (tests/server/test_manifest.py)
+COPY watchparty_server.py ./
+COPY watchparty ./watchparty
 COPY web ./web
 COPY --from=compressed /out/ ./web/
 ENV WATCHPARTY_HOST=0.0.0.0 \

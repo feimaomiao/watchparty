@@ -1,0 +1,217 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="virtual-time-budget" content="20000">
+<link rel="stylesheet" href="../../web/chat-overlay.css">
+<style>html, body { margin: 0; } #movie { position: fixed; left: 0; top: 0; width: 1000px; height: 500px; background: #000; }</style>
+</head>
+<body>
+<video id="movie"></video>
+<script>
+  // Stickers + message pop-ups over the movie (spec 2026-09-30-watchparty-video-reactions-toasts).
+  // Scriptable socket (the render-test-wire.html pattern); the "movie" is a bare <video> box,
+  // so the picture rect is the box itself (videoWidth 0 -> contentRect falls back to it).
+  // Fullscreen can't run headless: the layer re-fits on the same onView hook resize uses.
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  var PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  window.fetch = function (url) {
+    if (/emotes\.json/.test(String(url))) {
+      return Promise.resolve({ ok: true, json: function () {
+        return Promise.resolve({ rev: 1, emotes: { KEKW: { url: PNG } } }); } });
+    }
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
+  };
+  try { localStorage.clear(); } catch (e) {}
+  window.__wpSocket = null;
+  function FakeWebSocket(url) {
+    this.url = url; this.readyState = 0; this.sent = [];
+    window.__wpSocket = this;
+    var self = this;
+    setTimeout(function () { self.readyState = 1; if (self.onopen) self.onopen({}); }, 0);
+  }
+  FakeWebSocket.prototype.send = function (d) { this.sent.push(d); };
+  FakeWebSocket.prototype.close = function () { this.readyState = 3; if (this.onclose) this.onclose({}); };
+  window.WebSocket = FakeWebSocket;
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  var fails = [], res = {};
+  function check(name, cond) { if (!cond) fails.push(name); }
+  function frame(o) { window.__wpSocket.onmessage({ data: JSON.stringify(o) }); }
+  function sentOf(type) {
+    return window.__wpSocket.sent.map(function (d) { return JSON.parse(d); })
+      .filter(function (m) { return m.type === type; });
+  }
+  function near(a, b) { return Math.abs(a - b) < 1.5; }
+  // layout box in viewport px (the layer sits at the movie's corner), NOT getBoundingClientRect:
+  // that includes the 150 ms pop-in transform
+  function box(el) {
+    var f = document.querySelector('.wp-fx').getBoundingClientRect();
+    return { left: f.left + el.offsetLeft, top: f.top + el.offsetTop, width: el.offsetWidth };
+  }
+  function stk(id) { var T = window.__WATCHPARTY_TEST__; return T.state.stickers[id]; }
+  function steps(list) {
+    var i = 0;
+    (function next() {
+      if (i >= list.length) return finish();
+      try { list[i++](); } catch (e) { fails.push('threw: ' + e); return finish(); }
+      setTimeout(next, 400);
+    })();
+  }
+  function finish() {
+    document.title = fails.length ? 'FX_FAIL: ' + fails.join('; ') : 'FX_OK';
+    var out = document.createElement('pre'); out.id = 'result';
+    out.textContent = JSON.stringify(res); document.body.appendChild(out);
+    console.log(document.title, JSON.stringify(res));
+  }
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__;
+    if (!window.__wpSocket || !T) { fails.push('no socket/test hook'); return finish(); }
+    T.state.user = 'Alice';
+    steps([
+      function () {
+        // 1. joined: the live board is drawn; history replay makes no toast
+        frame({ type: 'joined', room: 'g1', you: 'Alice', nick: '', color: '', present: ['Alice', 'Bob'],
+                reactionSet: ['🔥', '👍'], emoteRev: 1, call: null,
+                history: [{ id: '1', user: 'Bob', nick: 'Bob', text: 'old news', ts: 1, reactions: {} }],
+                stickers: [{ id: 's1', e: '🔥', x: 0.5, y: 0.5, s: 1, user: 'Bob', nick: 'Bob', color: '', ttl_ms: 9000 }] });
+        var fx = document.querySelector('.wp-fx');
+        check('layer exists', !!fx);
+        var r = fx && fx.getBoundingClientRect();
+        res.layer = r && [r.left, r.top, r.width, r.height];
+        check('layer fits the movie', r && near(r.left, 0) && near(r.top, 0) && near(r.width, 1000) && near(r.height, 500));
+        var s1 = stk('s1');
+        check('joined sticker drawn', !!(s1 && s1.el.isConnected));
+        var b = s1 && box(s1.el);
+        res.s1 = b && [b.left, b.top, b.width];
+        // 1x = 10 % of 500 = 50 px, centred on (500, 250)
+        check('joined sticker placed', b && near(b.width, 50) && near(b.left, 475) && near(b.top, 225));
+        check('no toast for history', !document.querySelector('.wp-toast'));
+      },
+      function () {
+        // 2. a live sticker lands at its relative spot; a 7TV name draws the image
+        frame({ type: 'sticker', id: 's2', e: 'KEKW', x: 0.25, y: 0.2, s: 2, user: 'Bob', nick: 'Bob',
+                color: '#7fd1c0', ttl_ms: 15000, evicted: [] });
+        var s2 = stk('s2'), b = s2 && box(s2.el);
+        res.s2 = b && [b.left, b.top, b.width];
+        check('7TV sticker is an img', !!(s2 && s2.el.querySelector('img.wp-stk-img')));
+        // 2x = 100 px centred on (250, 100) -> top clamped to 50, left 200
+        check('sticker placed relative', b && near(b.width, 100) && near(b.left, 200) && near(b.top, 50));
+        check('sender name shown', s2 && /Bob/.test(s2.el.textContent));
+        // 3. the movie resizes: stickers follow the picture
+        var v = document.getElementById('movie');
+        v.style.width = '800px'; v.style.height = '400px';
+        window.dispatchEvent(new Event('resize'));
+        b = box(s2.el);
+        res.s2resized = [b.left, b.top, b.width];
+        check('re-placed on resize', near(b.width, 80) && near(b.left, 160) && near(b.top, 40));
+      },
+      function () {
+        // 4. eviction and early removal
+        frame({ type: 'sticker', id: 's3', e: '👍', x: 0.9, y: 0.9, s: 1, user: 'Carol', nick: 'Carol',
+                color: '', ttl_ms: 15000, evicted: ['s1'] });
+        check('evicted sticker gone', !stk('s1'));
+        frame({ type: 'unsticker', id: 's3' });
+        check('unsticker removes', !stk('s3'));
+        // 5. a refusal shows a note
+        frame({ type: 'sticker-no', reason: 'full', retry_ms: 0 });
+        var n = document.querySelector('.wp-stk-note');
+        check('full note', !!(n && /Screen full/.test(n.textContent)));
+      },
+      function () {
+        // 6. drag from the tray: wheel resizes, drop sends relative x/y + snapped size
+        var btn = document.querySelector('[data-wp="stickbtn"]');
+        check('dock has the sticker button', !!btn);
+        btn.click();
+        var tray = document.querySelector('.wp-stktray');
+        check('tray opens', !!(tray && tray.style.display !== 'none'));
+        var item = tray && Array.prototype.filter.call(tray.querySelectorAll('.wp-emote-pick'),
+          function (b) { return b.textContent === '🔥'; })[0];
+        check('tray offers the reaction set', !!item);
+        if (!item) return;
+        var P = function (t, x, y) { return new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y }); };
+        item.dispatchEvent(P('pointerdown', 10, 10));
+        item.dispatchEvent(P('pointermove', 200, 100));
+        document.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+        var ghost = document.querySelector('.wp-stk-ghost');
+        check('ghost follows the drag', !!ghost);
+        res.ghostCost = ghost && ghost.querySelector('.wp-stk-cost').textContent;
+        check('ghost shows size + budget', ghost && /1\.25×/.test(res.ghostCost) && /\/5/.test(res.ghostCost));
+        item.dispatchEvent(P('pointermove', 400, 300));
+        item.dispatchEvent(P('pointerup', 400, 300));
+        var sent = sentOf('sticker').pop();
+        res.sent = sent;
+        // the movie is 800 x 400 now: (400, 300) -> (0.5, 0.75)
+        check('drop sends the sticker', sent && sent.e === '🔥' && sent.x === 0.5 && sent.y === 0.75 && sent.s === 1.25);
+        check('ghost removed', !document.querySelector('.wp-stk-ghost'));
+        // dropping outside the picture sends nothing
+        var n0 = sentOf('sticker').length;
+        item.dispatchEvent(P('pointerdown', 10, 10));
+        item.dispatchEvent(P('pointermove', 900, 450));
+        item.dispatchEvent(P('pointerup', 900, 450));
+        check('drop outside the movie cancels', sentOf('sticker').length === n0);
+      },
+      function () {
+        // 7. my own sticker: click to remove
+        frame({ type: 'sticker', id: 's4', e: '🔥', x: 0.5, y: 0.75, s: 1.25, user: 'Alice', nick: '',
+                color: '', ttl_ms: 15000, evicted: [] });
+        var s4 = stk('s4');
+        check('own sticker clickable', !!(s4 && s4.el.classList.contains('wp-stk--mine')));
+        s4 && s4.el.click();
+        var u = sentOf('unsticker').pop();
+        check('click sends unsticker', !!(u && u.id === 's4'));
+        // 8. Stickers-from-others off: Bob's isn't drawn, mine still is
+        localStorage.setItem('wp_fx_stickers', '0');
+        frame({ type: 'sticker', id: 's5', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Bob', nick: 'Bob', color: '', ttl_ms: 15000, evicted: [] });
+        frame({ type: 'sticker', id: 's6', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Alice', nick: '', color: '', ttl_ms: 15000, evicted: [] });
+        check('others hidden when off', !!stk('s5') && !stk('s5').el);
+        check('hidden still counts toward the budget', stk('s5') && stk('s5').cost === 1);
+        check('own shown when off', !!stk('s6'));
+        localStorage.removeItem('wp_fx_stickers');
+      },
+      function () {
+        // 9. message pop-ups: others' live messages, with 7TV emotes; not my own
+        frame({ type: 'msg', id: '2', user: 'Bob', nick: 'Bob', color: '#7fd1c0', text: 'lol KEKW', ts: 2, reactions: {} });
+        frame({ type: 'msg', id: '3', user: 'Alice', nick: '', text: 'mine', ts: 3, reactions: {} });
+        var ts = document.querySelectorAll('.wp-toast');
+        res.toasts = ts.length;
+        check('one toast (own excluded)', ts.length === 1);
+        check('toast renders the 7TV emote', !!(ts[0] && ts[0].querySelector('img.wp-emote')));
+        check('toast names the sender', ts[0] && /Bob/.test(ts[0].textContent));
+        var stack = document.querySelector('.wp-toasts').getBoundingClientRect();
+        check('toast at bottom-left', near(stack.left, 16) && stack.bottom > 300);
+        // 10. at most 3
+        frame({ type: 'msg', id: '4', user: 'Bob', nick: 'Bob', text: 'two', ts: 4, reactions: {} });
+        frame({ type: 'msg', id: '5', user: 'Bob', nick: 'Bob', text: 'three', ts: 5, reactions: {} });
+        frame({ type: 'msg', id: '6', user: 'Bob', nick: 'Bob', text: 'four @Alice', ts: 6, reactions: {} });
+        var live = document.querySelectorAll('.wp-toast:not(.wp-toast--out)');
+        res.liveToasts = live.length;
+        check('max 3 toasts', live.length === 3);
+        check('mention marked', live[2] && live[2].classList.contains('wp-toast--mention'));
+      },
+      function () {
+        // 11. a subtitle line reaching the stack lifts it
+        var base = parseFloat(document.querySelector('.wp-toasts').style.bottom) || 16;
+        var sub = document.createElement('div');
+        sub.className = 'videoSubtitlesInner';
+        sub.textContent = 'A long line of dialogue';
+        sub.style.cssText = 'position:fixed;left:50px;width:700px;top:340px;height:40px;';
+        document.body.appendChild(sub);
+        frame({ type: 'msg', id: '7', user: 'Bob', nick: 'Bob', text: 'over the subs', ts: 7, reactions: {} });
+        var lifted = parseFloat(document.querySelector('.wp-toasts').style.bottom);
+        res.lift = [base, lifted];
+        check('lifted over subtitles', lifted >= 400 - 340 + 8 - 0.5);
+        sub.parentNode.removeChild(sub);
+        // 12. pop-ups off
+        localStorage.setItem('wp_fx_toasts', '0');
+        var n = document.querySelectorAll('.wp-toast').length;
+        frame({ type: 'msg', id: '8', user: 'Bob', nick: 'Bob', text: 'quiet', ts: 8, reactions: {} });
+        check('no toast when off', document.querySelectorAll('.wp-toast').length === n);
+        localStorage.removeItem('wp_fx_toasts');
+      }
+    ]);
+  }, 1500);
+</script>
+</body></html>

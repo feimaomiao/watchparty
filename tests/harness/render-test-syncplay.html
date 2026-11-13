@@ -1,0 +1,397 @@
+<!doctype html><html><head>
+<meta name="virtual-time-budget" content="900000"><meta charset="utf-8">
+<title>SYNCPLAY_PENDING</title>
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<!-- Harness: the party (pill, chat room, call) is offered only to a page that is itself in the
+     SyncPlay group, not to every page signed in as a listed account. SyncPlay/List always lists
+     Alice in g1; what differs is what THIS page's jellyfin-web socket said (GroupJoined /
+     GroupLeft, through a jellyfin-style Events on a stub ApiClient). ApiClients are swapped in
+     to replay page loads: hooked before the socket opened (sees everything), after (unknown ->
+     by account), with the group carried across a reload, and a hook that never hears a frame.
+     Steps 7-15: back into the group after the page drops out of it (2026-10-10 23:22): a fake
+     Jellyfin (richClient) whose socket drops and comes back, which answers Join / Ping like
+     the 10.11 server, and whose "jellyfin-web" side reports Ready / halts on cue.
+     Title: SYNCPLAY_OK / SYNCPLAY_FAIL: <reasons>. -->
+<script>
+  try { ['wp_sp_group', 'wp_sp_rejoin', 'wp_sp_rejoin_reload'].forEach(function (k) { sessionStorage.removeItem(k); }); } catch (e) {}
+  window.Events = {
+    on: function (o, t, f) { o._cb = o._cb || {}; (o._cb[t] = o._cb[t] || []).push(f); },
+    off: function (o, t, f) { var l = o._cb && o._cb[t], i = l ? l.indexOf(f) : -1; if (i >= 0) l.splice(i, 1); },
+    trigger: function (o, t, a) { ((o._cb && o._cb[t]) || []).slice().forEach(function (f) { f.apply(o, [{ type: t }].concat(a || [])); }); }
+  };
+  var listPolls = 0;
+  var LIST = [{ GroupId: 'g1', Participants: ['Alice', 'Bob'] }];     // what SyncPlay/List says
+  function apiClient(socketOpen) {
+    var a = {
+      _currentUser: { Name: 'Alice' }, _open: socketOpen,
+      isWebSocketOpen: function () { return a._open; },
+      getUrl: function (p) { return '/' + p; },
+      getJSON: function () { listPolls++; return Promise.resolve(JSON.parse(JSON.stringify(LIST))); }
+    };
+    return a;
+  }
+  window.ApiClient = apiClient(false);
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  var beacons = [];     // the rejoin outcomes the overlay reports to /telemetry
+  navigator.sendBeacon = function (u, b) {
+    try { var r = JSON.parse(b); if (r && r.type === 'syncplay') beacons.push(r.action + ' ' + r.reason); } catch (e) {}
+    return true;
+  };
+  var sockets = 0;
+  window.WebSocket = function () { sockets++; this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+  // ---- __wpCall stub (the real call.js sees __wpCallStarted and stays inert) ----
+  window.__wpCallStarted = true;
+  var leaves = [], listeners = [];
+  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false }, peers: {} };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function (why) { leaves.push(why); }
+  };
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { document.title = fails.length ? 'SYNCPLAY_FAIL: ' + fails.join('; ') : 'SYNCPLAY_OK'; }
+  var S = window.__WATCHPARTY_TEST__.state;
+  function pill() { return !!document.querySelector('.wp-dock'); }
+  function frame(api, msg) { window.Events.trigger(api, 'message', [msg]); }
+  function update(api, Type, gid) {
+    frame(api, { MessageType: 'SyncPlayGroupUpdate', Data: { GroupId: gid, Type: Type, Data: Type === 'GroupJoined' ? { GroupId: gid, Participants: ['Alice', 'Bob'] } : gid } });
+  }
+  function stored() { try { return sessionStorage.getItem('wp_sp_group'); } catch (e) { return 'ERR'; } }
+  var steps = [], at = 0;
+  function step(ms, fn) { at += ms; steps.push([at, fn]); }
+  var a1 = window.ApiClient, a2, a3, a4;
+
+  // 1. Alice's second device: listed by account, but this page never joined
+  step(5000, function () {
+    ck('1 hooked before the socket opened', S.spApi === a1 && S.spGroup === null, String(S.spGroup));
+    // nothing to ask: this page is in no group and not in a call, whatever the list says
+    ck('1 SyncPlay/List not polled while this page is in no group', listPolls === 0, listPolls);
+    ck('1 no pill on a page that never joined', !pill());
+    ck('1 not in the chat room', S.groupId === null && sockets === 0, S.groupId + '/' + sockets);
+    frame(a1, { MessageType: 'ForceKeepAlive', Data: 60 });
+  });
+  step(35000, function () {
+    ck('1 a live hook stays authoritative past the proving window', !pill() && S.groupId === null);
+  });
+  // 2. this page joins from Jellyfin's SyncPlay menu: the pill comes at once (no 4 s poll wait)
+  step(100, function () { update(a1, 'GroupJoined', 'g1'); });
+  step(400, function () {
+    ck('2 pill right after GroupJoined', pill() && S.groupId === 'g1', S.groupId);
+    ck('2 the list is polled once this page is in a group', listPolls > 0, listPolls);
+    ck('2 group carried for a reload', stored() === 'g1', stored());
+    // 3. in a call, a leave never ends the call through this path (by account + the old grace)
+    emit({ inCall: true });
+    update(a1, 'GroupLeft', 'g1');
+    ck('3 leave forgets the carried group', stored() === null, stored());
+  });
+  step(70000, function () {
+    ck('3 in a call: still in the room 70 s after the page left SyncPlay', S.groupId === 'g1' && pill(), S.groupId);
+    ck('3 the call was not left', leaves.length === 0, leaves.join(','));
+    emit({ inCall: false });
+  });
+  // ...out of the call, the page that left loses the party after the usual grace
+  step(13000, function () {
+    ck('3 out of the call: pill gone after the grace', !pill() && S.groupId === null, S.groupId);
+  });
+  // 4. a reload in the group: the new page carries the tab's group (the server kept it)
+  step(100, function () {
+    try { sessionStorage.setItem('wp_sp_group', 'g1'); } catch (e) {}
+    window.ApiClient = a2 = apiClient(false);
+  });
+  step(5000, function () {
+    ck('4 carried group: pill after the reload', S.spApi === a2 && pill() && S.groupId === 'g1', S.groupId);
+  });
+  // 5. a page whose overlay came after its socket opened: unknown -> by account, as before
+  step(100, function () {
+    try { sessionStorage.removeItem('wp_sp_group'); } catch (e) {}
+    window.ApiClient = a3 = apiClient(true);
+  });
+  step(5000, function () {
+    ck('5 late hook: unknown', S.spApi === a3 && S.spGroup === undefined, String(S.spGroup));
+    ck('5 late hook: by account (pill stays)', pill() && S.groupId === 'g1', S.groupId);
+    // ...until a leave says otherwise
+    update(a3, 'GroupLeft', 'g1');
+  });
+  step(13000, function () {
+    ck('5 late hook + GroupLeft: pill gone', !pill() && S.groupId === null, S.groupId);
+  });
+  // 6. a hook nothing reaches (a jellyfin-web that changed): by account after the proving window
+  step(100, function () { window.ApiClient = a4 = apiClient(false); });
+  step(10000, function () { ck('6 unproven hook: no pill at first', S.spApi === a4 && !pill()); });
+  step(25000, function () {
+    ck('6 unproven hook after 30 s: by account', pill() && S.groupId === 'g1', S.groupId);
+    ck('6 the old client was unhooked', !(a1._cb && a1._cb.message && a1._cb.message.length), a1._cb && a1._cb.message && a1._cb.message.length);
+  });
+
+  // ---- 7-15: back into the group after the page drops out of it ----
+  // J = the fake Jellyfin: net (sockets can open), inGroup (this session is a member), queueAt
+  // (the group's queue LastUpdate). calls = what the page asked of it, in order.
+  var T1 = '2026-10-11T06:20:00.000Z', T2 = '2026-10-11T06:23:56.258Z', T3 = '2026-10-11T06:30:00.000Z';
+  var J = { net: true, inGroup: true, queueAt: T1, calls: [], readies: [] };
+  function richClient() {
+    var a = apiClient(true);
+    a.ensureWebSocket = function () {
+      J.calls.push('ensure');
+      if (a._open || a._connecting) return;
+      a._connecting = true;
+      setTimeout(function () {                    // a failed attempt closes, a good one opens
+        a._connecting = false;
+        if (J.net) { a._open = true; window.Events.trigger(a, 'websocketopen'); }
+        else window.Events.trigger(a, 'websocketclose');
+      }, 100);
+    };
+    a.joinSyncPlayGroup = function (req) {
+      J.calls.push('join:' + req.GroupId);
+      setTimeout(function () {                    // Group.SessionJoin: GroupJoined, then the queue
+        J.inGroup = true;
+        LIST.forEach(function (g) { if (g.GroupId === 'g1' && g.Participants.indexOf('Alice') < 0) g.Participants.push('Alice'); });
+        update(a, 'GroupJoined', 'g1');
+        queue(a, J.queueAt);
+      }, 100);
+      return Promise.resolve();
+    };
+    a.sendSyncPlayPing = function () {
+      J.calls.push('ping');
+      if (!J.inGroup) setTimeout(function () { update(a, 'NotInGroup', '00000000000000000000000000000000'); }, 50);
+      return Promise.resolve();
+    };
+    a.requestSyncPlayReady = function (req) { J.calls.push('ready'); J.readies.push(req); return Promise.resolve(); };
+    a.requestSyncPlaySetIgnoreWait = function (req) { J.calls.push('ignorewait:' + req.IgnoreWait); return Promise.resolve(); };
+    a.leaveSyncPlayGroup = function () {
+      J.calls.push('leave');
+      setTimeout(function () { J.inGroup = false; update(a, 'GroupLeft', 'g1'); }, 50);
+      return Promise.resolve();
+    };
+    return a;
+  }
+  function queue(api, lastUpdate) {
+    frame(api, { MessageType: 'SyncPlayGroupUpdate', Data: { GroupId: 'g1', Type: 'PlayQueue', Data: {
+      Reason: 'NewPlaylist', LastUpdate: lastUpdate, PlayingItemIndex: 0, StartPositionTicks: 0, IsPlaying: false,
+      Playlist: [{ ItemId: 'e17', PlaylistItemId: 'p17' }] } } });
+  }
+  function command(api, c) {
+    var now = new Date().toISOString();
+    frame(api, { MessageType: 'SyncPlayCommand', Data: { GroupId: 'g1', Command: c, When: now, EmittedAt: now, PositionTicks: 0, PlaylistItemId: 'p17' } });
+  }
+  // the socket drops: Jellyfin ends the session, which takes it out of the group
+  function drop(api, keepMember) {
+    api._open = false;
+    if (!keepMember) {
+      J.inGroup = false;
+      LIST.forEach(function (g) { g.Participants = g.Participants.filter(function (p) { return p !== 'Alice'; }); });
+    }
+    window.Events.trigger(api, 'websocketclose');
+  }
+  function calls(prefix) { return J.calls.filter(function (c) { return c.indexOf(prefix) === 0; }).length; }
+  // the movie: a <video> outside the overlay; live = loaded (currentSrc, readyState)
+  var MV = { src: 'blob:movie', rs: 4, t: 1268.4, paused: false };
+  var mv = document.createElement('video');
+  Object.defineProperty(mv, 'currentSrc', { get: function () { return MV.src; } });
+  Object.defineProperty(mv, 'readyState', { get: function () { return MV.rs; } });
+  Object.defineProperty(mv, 'currentTime', { get: function () { return MV.t; }, set: function () {} });
+  mv.pause = function () { MV.paused = true; };
+  var a5, a6, a7, base;
+  function joinedPage(api) {        // this page in g1 with Alice listed, the queue at J.queueAt
+    J.inGroup = true;
+    LIST = [{ GroupId: 'g1', Participants: ['Alice', 'Bob'] }];
+    update(api, 'GroupJoined', 'g1');
+    queue(api, J.queueAt);
+  }
+
+  // 7. the 23:22 blip: the socket drops, nothing in the queue changes, the movie keeps playing
+  step(100, function () {
+    document.body.appendChild(mv);
+    window.ApiClient = a5 = richClient();
+  });
+  step(5000, function () {
+    joinedPage(a5);
+  });
+  step(1000, function () {
+    ck('7 in g1 with the movie loaded', S.spApi === a5 && pill() && S.groupId === 'g1', S.groupId);
+    J.net = false;                                 // the network is down for a while
+    drop(a5);
+    base = J.calls.length;
+  });
+  step(12000, function () {
+    ck('7 rejoin under way, reopening the socket', !!S.rj && S.rj.step === 'socket' && calls('ensure') >= 2, (S.rj && S.rj.step) + ' ensure=' + calls('ensure'));
+    // outside a call the no-group grace is 7 s: the party stays while the rejoin runs
+    ck('7 party kept while the group is still there', pill() && S.groupId === 'g1', S.groupId);
+    ck('7 no join while the socket is down', calls('join') === 0, J.calls.join(','));
+    J.net = true;                                  // back: the next attempt opens
+  });
+  step(20000, function () {
+    ck('7 joined once', calls('join:g1') === 1, J.calls.join(','));
+    ck('7 no probe: the list already said we were out', calls('ping') === 0, J.calls.join(','));
+    var r = J.readies[0] || {};
+    ck('7 reported Ready for jellyfin-web (it ignores a queue it already has)',
+       J.readies.length === 1 && r.IsPlaying === false && r.PositionTicks === 12684000000 && r.PlaylistItemId === 'p17', JSON.stringify(r));
+    ck('7 the movie paused locally until the group moves', MV.paused === true);
+    ck('7 waiting for the group', !!S.rj && S.rj.step === 'settle' && S.rj.plan === 'ready', S.rj && (S.rj.step + '/' + S.rj.plan));
+    ck('7 told the viewer', /Rejoined the SyncPlay group after the connection dropped/.test(document.body.textContent));
+    command(a5, 'Unpause');                        // within tolerance: the group resumes
+  });
+  step(500, function () {
+    ck('7 synced on the group\'s Unpause', !S.rj && beacons[beacons.length - 1] === 'synced socket/ready', beacons.join(','));
+    ck('7 the page is still in g1', S.spGroup === 'g1' && pill(), S.spGroup);
+  });
+
+  // 8. the group moved on while we were out (NextItem): jellyfin-web restarts the item itself
+  step(1000, function () {
+    J.queueAt = T2; MV.paused = false;
+    drop(a5);                                      // the network is up: the first attempt opens
+  });
+  step(8000, function () {
+    ck('8 joined', calls('join:g1') === 2, J.calls.join(','));
+    ck('8 no Ready of ours for a newer queue', J.readies.length === 1, J.readies.length);
+    ck('8 waiting on jellyfin-web', !!S.rj && S.rj.step === 'settle' && S.rj.plan === 'jf', S.rj && (S.rj.step + '/' + S.rj.plan));
+    a5.requestSyncPlayReady({ PlaylistItemId: 'p17' });   // jellyfin-web: started at the group's position
+  });
+  step(500, function () {
+    ck('8 synced on jellyfin-web\'s own Ready', !S.rj && beacons[beacons.length - 1] === 'synced socket/jf', beacons.join(','));
+  });
+
+  // 9. jellyfin-web's start times out (30 s): it halts and stops following -> say how to resume
+  step(1000, function () { J.queueAt = T3; drop(a5); });
+  step(8000, function () {
+    ck('9 joined', calls('join:g1') === 3, J.calls.join(','));
+    a5.requestSyncPlaySetIgnoreWait({ IgnoreWait: true });
+  });
+  step(500, function () {
+    ck('9 halt reported', !S.rj && beacons[beacons.length - 1] === 'halt socket/jf', beacons.join(','));
+    ck('9 the viewer is told how to catch up', /Resume local playback/.test(document.body.textContent));
+  });
+
+  // 10. listed under our account after the reconnect: ask before joining
+  step(1000, function () { drop(a5, true); });     // another tab on this device kept the session
+  step(10000, function () {
+    ck('10 probed', calls('ping') === 1, J.calls.join(','));
+    ck('10 still a member: no join', calls('join:g1') === 3 && !S.rj && beacons[beacons.length - 1] === 'still-in socket', beacons.join(','));
+    J.inGroup = false;                             // ...and this time the server did drop us
+    drop(a5, true);
+  });
+  step(10000, function () {
+    ck('10 NotInGroup -> joined', calls('ping') === 2 && calls('join:g1') === 4, J.calls.join(','));
+    ck('10 the NotInGroup did not count as a leave', S.spGroup === 'g1', S.spGroup);
+    a5.requestSyncPlayReady({ PlaylistItemId: 'p17' });
+  });
+
+  // 11. the group ended while we were out: no join, and the party goes after the usual grace
+  step(1000, function () {
+    ck('11 previous rejoin settled', !S.rj, S.rj && S.rj.step);
+    LIST = [];
+    drop(a5);
+  });
+  step(6000, function () {
+    ck('11 gone: no join', calls('join:g1') === 4 && !S.rj && beacons[beacons.length - 1] === 'gone socket', beacons.join(','));
+  });
+  step(12000, function () {
+    ck('11 party gone after the grace', !pill() && S.groupId === null, S.groupId);
+    joinedPage(a5);
+  });
+
+  // 12. a deliberate leave from Jellyfin's menu: never pulled back in
+  step(5000, function () {
+    ck('12 back in g1', pill() && S.spGroup === 'g1', S.spGroup);
+    a5.leaveSyncPlayGroup();
+    drop(a5);
+    base = calls('ensure');
+  });
+  step(20000, function () {
+    ck('12 no rejoin after a leave', !S.rj && calls('ensure') === base && calls('join:g1') === 4, J.calls.join(','));
+    joinedPage(a5);
+  });
+  // ...nor a leave while a rejoin is under way
+  step(3000, function () {
+    J.net = false;
+    drop(a5);
+  });
+  step(3000, function () {
+    ck('12 rejoin under way', !!S.rj, '');
+    a5.leaveSyncPlayGroup();
+  });
+  step(1000, function () {
+    ck('12 a leave stops the rejoin', !S.rj && beacons[beacons.length - 1] === 'left socket', beacons.join(','));
+    J.net = true;
+  });
+  step(20000, function () {
+    ck('12 and nothing rejoins later', calls('join:g1') === 4, J.calls.join(','));
+  });
+
+  // 13. nothing loaded and the queue unchanged: only a fresh page starts the item -> reload
+  var reloads = 0;
+  step(100, function () {
+    S.reloadPage = function () { reloads++; };
+    a5._open = true; J.queueAt = T3;
+    joinedPage(a5);
+    MV.src = '';                                   // the player is closed
+  });
+  step(5000, function () { drop(a5); });
+  step(8000, function () {
+    ck('13 reloaded for a fresh jellyfin-web', reloads === 1 && beacons[beacons.length - 1] === 'reload socket/reload', beacons.join(','));
+    var m = null; try { m = JSON.parse(sessionStorage.getItem('wp_sp_rejoin')); } catch (e) {}
+    ck('13 the reloaded page is told to rejoin g1', !!m && m.group === 'g1', JSON.stringify(m));
+    // the reload: the old page's socket closed, so Jellyfin dropped the session from the group
+    // (no event: that page is gone). The new page: a new ApiClient, and a QueueCore that never
+    // saw this queue.
+    a5._open = false; J.inGroup = false;
+    LIST.forEach(function (g) { g.Participants = g.Participants.filter(function (p) { return p !== 'Alice'; }); });
+    S.spQueueAt = 0;
+    window.ApiClient = a6 = richClient();
+  });
+  step(12000, function () {
+    ck('13 the reloaded page joined', calls('join:g1') === 6 && !!S.rj && S.rj.why === 'reload' && S.rj.plan === 'jf',
+       J.calls.join(',') + ' ' + (S.rj && S.rj.why + '/' + S.rj.plan));
+    ck('13 told the viewer', /Rejoined the SyncPlay group after the page reloaded/.test(document.body.textContent));
+  });
+  // ...and if jellyfin-web never reports Ready there either, no second reload within 10 min
+  step(50000, function () {
+    ck('13 a stuck rejoin after a rescue reload gives up', !S.rj && reloads === 1 && beacons[beacons.length - 1] === 'gave-up reload/jf', beacons.join(','));
+    ck('13 and says so', /Couldn’t get back into the SyncPlay group/.test(document.body.textContent));
+  });
+
+  // 14. a real page unload in a group leaves a mark; its own socket closing is not a drop
+  step(1000, function () {
+    MV.src = 'blob:movie';
+    joinedPage(a6);
+  });
+  step(3000, function () {
+    try { sessionStorage.removeItem('wp_sp_rejoin'); } catch (e) {}
+    document.dispatchEvent(new PageTransitionEvent('pagehide', { bubbles: true }));
+    var m = null; try { m = JSON.parse(sessionStorage.getItem('wp_sp_rejoin')); } catch (e) {}
+    ck('14 pagehide marks the group for the reloaded page', !!m && m.group === 'g1' && typeof m.t === 'number', JSON.stringify(m));
+    drop(a6);
+    base = calls('ensure');
+  });
+  step(5000, function () {
+    ck('14 the unloading page does not chase its socket', !S.rj && calls('ensure') === base, J.calls.join(','));
+    document.dispatchEvent(new PageTransitionEvent('pageshow', { bubbles: true }));
+    // jellyfin-web's own bubbling "pagehide" at an in-app navigation is not an unload
+    try { sessionStorage.removeItem('wp_sp_rejoin'); } catch (e) {}
+    document.body.dispatchEvent(new Event('pagehide', { bubbles: true }));
+    ck('14 jellyfin-web\'s fake pagehide leaves no mark', !sessionStorage.getItem('wp_sp_rejoin') && !S.unloading);
+  });
+
+  // 15. a mark older than 2 minutes is not acted on
+  step(1000, function () {
+    try { sessionStorage.setItem('wp_sp_rejoin', JSON.stringify({ group: 'g1', t: Date.now() - 180000 })); } catch (e) {}
+    base = calls('join:g1');
+    window.ApiClient = a7 = richClient();
+  });
+  step(10000, function () {
+    ck('15 stale mark: no rejoin', !S.rj && calls('join:g1') === base && !sessionStorage.getItem('wp_sp_rejoin'), J.calls.join(','));
+    done();
+  });
+  steps.forEach(function (s) { setTimeout(s[1], s[0]); });
+})();
+</script>
+</body></html>

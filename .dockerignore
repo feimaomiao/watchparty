@@ -4,8 +4,8 @@ venv
 tests
 docs
 .superpowers
-__pycache__
-*.pyc
+**/__pycache__
+**/*.pyc
 config.json
 deploy
 *.md
@@ -20,11 +20,4 @@ watchparty.log*
 node_modules
 package.json
 package-lock.json
-web/fixtures
-# the browser tests and their harnesses: run from the repo (run-tests.sh), never served (_WEB_ASSETS)
-web/test-*
-web/render-*
-web/realtime-*
-web/run-*
-web/pw-*
-web/call-peer-fixture.html
+**/.DS_Store

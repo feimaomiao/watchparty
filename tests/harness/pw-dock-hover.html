@@ -1,0 +1,50 @@
+<!doctype html><html><head>
+<meta charset="utf-8">
+<title>Dock hover harness</title>
+<link rel="stylesheet" href="../../web/chat-overlay.css">
+<style>*, *::before, *::after { transition: none !important; animation: none !important; }</style></head>
+<body>
+<!-- Stub page for tests/harness/run-dock-hover.js (real Playwright mouse; not a title harness): an
+     in-call dock, its saved spot from ?pos=fx,fy, window.__left counts leave() calls. -->
+<script>
+  try {
+    localStorage.clear(); var q=new URLSearchParams(location.search); localStorage.setItem('wp_dock_pos', q.get('pos')||'1,0.5');
+    // v16 settings, to be carried over: Theater layout + the floating-chat switch
+    localStorage.setItem('wp_layout', 'theater'); localStorage.setItem('wp_chatfloat', '1');
+  } catch (e) {}
+  // an exception inside a click handler never reaches the checks below: collect them all
+  var uncaught = [];
+  window.addEventListener('error', function (e) { uncaught.push(e.message); });
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+
+  window.__wpCallStarted = true;
+  var listeners = [];
+  var SNAP = { inCall: true, id: 'me', members: [{id:'me',user:'Alice',cam:false,mic:true},{id:'b',user:'Bob',cam:false,mic:true}], audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false },
+               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function () { window.__left = (window.__left||0)+1; },
+    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
+    setHeadphones: function () {}, resumeAudio: function () {}
+  };
+  function fakeStream() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
+    return c.captureStream(5);
+  }
+  var playCalls = 0;
+  HTMLMediaElement.prototype.play = function () { playCalls++; return Promise.resolve(); };
+</script>
+<script src="../../web/chat-overlay.js"></script></body></html>

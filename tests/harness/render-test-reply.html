@@ -1,0 +1,164 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<script>
+  // Regression harness for replies. Covers what Node cannot: the quote block's DOM shape
+  // and one-line clamp, that a reply breaks an author block, that a reply to you pings,
+  // and that clicking a quote flashes its parent (or no-ops when the parent is gone).
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  };
+  window.fetch = function (url) {
+    if (/emotes\.json/.test(String(url))) {
+      return Promise.resolve({ ok: true, json: function () {
+        return Promise.resolve({ rev: 1, emotes: {} }); } });
+    }
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
+  };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  var T0 = 1770000000;
+  // >80 chars, well over a ~260px column at 11.5px — long enough that the one-line clamp
+  // actually has to do something, not just short text that happens to fit.
+  var LONG_REPLY_TEXT = 'Alice, I really think the twist you predicted earlier makes way ' +
+    'more sense now that we watched the finale together';
+  setTimeout(function () {
+    var T = window.__WATCHPARTY_TEST__;
+    var res = {};
+    var ok;
+    try {
+      T.state.user = 'Alice';
+      T.state.open = true;
+
+      T.addMessage({ id: '1', user: 'bob', nick: 'Bob', text: 'the twist is coming up',
+                     ts: T0, color: '#7fd1c0', reactions: {} }, true);
+      // Same author, 10s later — would normally group. The reply must still name Bob.
+      T.addMessage({ id: '2', user: 'bob', nick: 'Bob', text: 'called it', ts: T0 + 10,
+                     reactions: {},
+                     replyTo: { id: '1', user: 'bob', nick: 'Bob', color: '#7fd1c0',
+                                text: 'the twist is coming up' } }, true);
+      // A reply to Alice pings her the way a mention does.
+      T.addMessage({ id: '3', user: 'carol', nick: 'Carol', text: 'agreed', ts: T0 + 20,
+                     reactions: {},
+                     replyTo: { id: '9', user: 'Alice', nick: '', color: '',
+                                text: 'I called it first' } }, true);
+      // A reply whose quoted excerpt is long and mentions Alice by name: proves the CSS
+      // clamp holds a real overflowing quote to one line, that a mention pill never grows
+      // inside quoted words, and (via a wild explicit color) that the quote author's tint
+      // comes from THIS payload's frozen color rather than the identity-hue fallback.
+      T.addMessage({ id: '4', user: 'dave', nick: 'Dave', text: 'good point', ts: T0 + 30,
+                     reactions: {},
+                     replyTo: { id: '1', user: 'bob', nick: 'Bob', color: '#ff00ff',
+                                text: LONG_REPLY_TEXT } }, true);
+      // A long-nicked author: replying to them must not let the chip's name label paint
+      // past its 45% box into the excerpt (the meow-meow overlap bug).
+      T.addMessage({ id: '5', user: 'meow', nick: 'meow meow meow meow meow', ts: T0 + 40,
+                     text: 'its good', reactions: {} }, true);
+
+      var quotes = document.querySelectorAll('.wp-quote');
+      var rows = document.querySelectorAll('.wp-msg');
+      res.quotes = quotes.length;                                        // want 3
+      res.replyNotGrouped = rows[1] &&
+        rows[1].className.indexOf('wp-msg--cont') === -1;                // want true
+      res.pinged = rows[2] &&
+        rows[2].className.indexOf('wp-msg--mention') !== -1;             // want true
+      res.notPingedOnOthers = rows[1] &&
+        rows[1].className.indexOf('wp-msg--mention') === -1;             // want true
+      // One line, always: the excerpt is pre-collapsed server-side and CSS clamps it.
+      res.oneLine = quotes[0] && quotes[0].getClientRects().length === 1;
+      res.quoteText = quotes[0] ? quotes[0].textContent : '';
+      res.replyButtons = document.querySelectorAll('.wp-reply-add').length;   // want 5
+
+      // The quote renders as the row's FIRST child (its own line, above name/time/text) —
+      // a regression that appends it last would still pass every other assertion here.
+      res.quoteIsFirstChild = !!rows[1] && !!rows[1].firstChild &&
+        rows[1].firstChild.className === 'wp-quote';
+
+      // The long quote: stays a single line AND is actually overflowing its column — the
+      // two together prove the ellipsis clamp is doing real work, not that the text is
+      // merely short enough to fit unclamped.
+      var longQuote = quotes[2];
+      res.longOneLine = !!longQuote && longQuote.getBoundingClientRect().height < 20;
+      res.longOverflowing = !!longQuote && longQuote.scrollWidth > longQuote.clientWidth;
+
+      // The quote author is tinted from THIS reply's frozen color (#ff00ff), not recomputed
+      // via colorForUser('bob') — that fallback returns an hsl(...) string, never this hex.
+      var probe = document.createElement('span');
+      probe.style.color = '#ff00ff';
+      var expectFrozenColor = probe.style.color;
+      var longQuoteUser = longQuote && longQuote.querySelector('.wp-quote-user');
+      res.quoteFrozenColor = !!longQuoteUser && longQuoteUser.style.color === expectFrozenColor;
+
+      // A mention pill never renders inside quoted words, even when the quoted text
+      // contains the current user's name.
+      res.noMentionInQuote = document.querySelector('.wp-quote .wp-mention') === null;
+
+      // Clicking a quote flashes the parent row it points at...
+      quotes[0].click();
+      res.flashed = rows[0].className.indexOf('wp-flash') !== -1;        // want true
+      // ...and clicking one whose parent is gone (id 9 was never rendered) is a no-op.
+      try { quotes[1].click(); res.threw = false; } catch (e) { res.threw = true; }
+
+      // Composing: the reply button opens a chip, and × clears it.
+      document.querySelectorAll('.wp-reply-add')[0].click();
+      var chip = document.querySelector('[data-wp="replychip"]');
+      res.chipShown = !!chip && chip.style.display !== 'none' && /Bob/.test(chip.textContent);
+      res.pending = !!T.state.replyTo && T.state.replyTo.id === '1';
+      chip.querySelector('.wp-reply-x').click();
+      res.chipCleared = chip.style.display === 'none' && T.state.replyTo === null;
+
+      // A send that fails because the socket is down (the stub's readyState is 0, never 1)
+      // keeps both the chip and the typed text — sendCurrent's not-connected branch must
+      // not clear either.
+      document.querySelectorAll('.wp-reply-add')[1].click();
+      res.pending2 = !!T.state.replyTo && T.state.replyTo.id === '2';
+      var inp = document.querySelector('[data-wp="input"]');
+      inp.value = 'trying to send this';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      res.replyKeptOnFailedSend = !!T.state.replyTo && T.state.replyTo.id === '2';
+      res.inputKeptOnFailedSend = inp.value === 'trying to send this';
+
+      // Escape still clears a pending reply.
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      res.escapeClearsReply = T.state.replyTo === null;
+
+      // Replying to a long-nicked author: the chip's name label must be genuinely wider
+      // than its clamped box (so the clamp is doing real work) AND clip that spill — an
+      // unclipped label paints its tail over the excerpt.
+      document.querySelectorAll('.wp-reply-add')[4].click();
+      var chipLab = chip.querySelector('.wp-quote-user');
+      res.chipLabelClamped = !!chipLab && chipLab.scrollWidth > chipLab.clientWidth;
+      var labCS = chipLab && getComputedStyle(chipLab);
+      res.chipLabelClipped = !!labCS && labCS.overflowX === 'hidden' &&
+        labCS.textOverflow === 'ellipsis';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+      ok = res.quotes === 3 && res.replyNotGrouped === true && res.pinged === true &&
+           res.notPingedOnOthers === true && res.oneLine === true &&
+           /the twist is coming up/.test(res.quoteText) &&
+           res.replyButtons === 5 && res.quoteIsFirstChild === true &&
+           res.longOneLine === true && res.longOverflowing === true &&
+           res.quoteFrozenColor === true && res.noMentionInQuote === true &&
+           res.flashed === true && res.threw === false &&
+           res.chipShown === true && res.pending === true && res.chipCleared === true &&
+           res.pending2 === true && res.replyKeptOnFailedSend === true &&
+           res.inputKeptOnFailedSend === true && res.escapeClearsReply === true &&
+           res.chipLabelClamped === true && res.chipLabelClipped === true;
+    } catch (e) {
+      res.err = String(e);
+    }
+    document.title = ok ? 'REPLY_OK' : 'REPLY_FAIL';
+    var out = document.createElement('pre');
+    out.id = 'result';
+    out.textContent = JSON.stringify(res);
+    document.body.appendChild(out);
+    console.log(document.title, JSON.stringify(res));
+  }, 500);
+</script>
+</body></html>

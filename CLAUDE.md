@@ -17,17 +17,19 @@ auto-memory (`MEMORY.md`); `README.md` is the user-facing doc (env vars, feature
 `./run-tests.sh` runs every automated check (`--no-browser` skips the Chrome harnesses). Its
 layers, run one at a time:
 
-- **pytest** (`tests/`): `.venv/bin/pytest -q`, or one test with
-  `.venv/bin/pytest tests/test_call.py -k name`. `tests/helpers.py` starts a real server on port 0.
-- **Node unit tests**: `node web/test-overlay-logic.js` (also `test-call-`, `-abr-`, `-dash-`,
-  `-telemetry-` and `-localcopy-logic.js`). Plain `assert`; they test what each browser module
-  exports under `module.exports`.
-- **Headless Chrome harnesses** (`web/render-*.html`): each one sets `document.title` to `*_OK`
-  or `*_FAIL: reasons`. `run-tests.sh` loads them with `--virtual-time-budget`, which is
-  required (the run does not work without it). `render-test-theme.html` needs
-  `web/fixtures/fetch-themes.sh`.
-- **Real-time harnesses** (`web/realtime-*.html`, real WebRTC): `node web/run-realtime.js [file]`.
-  Exit code 2 means Playwright is missing, and `run-tests.sh` reports it as SKIPPED.
+- **pytest** (`tests/server/`): `.venv/bin/pytest -q`, or one test with
+  `.venv/bin/pytest tests/server/test_call.py -k name`. `tests/server/helpers.py` starts a real
+  server on port 0 and holds the chat socket's shared steps (`join`, `recv_type`, `call_join`).
+- **Node unit tests** (`tests/web/`): `node tests/web/test-overlay-logic.js` (also `test-call-`,
+  `-abr-`, `-dash-`, `-room-`, `-telemetry-`, `-localcopy-` and `-localcopy-roll-logic.js`). Plain
+  `assert`; they test what each browser module exports under `module.exports`.
+- **Headless Chrome harnesses** (`tests/harness/render-*.html`): each one sets `document.title` to
+  `*_OK` or `*_FAIL: reasons`. `run-tests.sh` loads them with `--virtual-time-budget`, which is
+  required (the run does not work without it). They load the modules from `../../web/`.
+  `render-test-theme.html` needs `tests/fixtures/fetch-themes.sh`.
+- **Real-time harnesses** (`tests/harness/realtime-*.html`, real WebRTC):
+  `node tests/harness/run-realtime.js [file]`. Exit code 2 means Playwright is missing, and
+  `run-tests.sh` reports it as SKIPPED.
 
 Manual end-to-end checks, not part of `run-tests.sh` (their headers have the details):
 - `node tests/e2e_call/e2e_call.js`: run it for any call change before deploying. It is the only
@@ -42,16 +44,25 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 - `tests/deploy_smoke.py`: runs after a deploy, against the live server. It needs
   `WP_SMOKE_TOKEN`.
 
-Run the server locally with `.venv/bin/python watchparty_server.py`. Config comes from env vars
+Run the server locally with `.venv/bin/python watchparty_server.py` (the launcher; the code is the
+`watchparty/` package). Config comes from env vars
 (README → Environment). `WATCHPARTY_JELLYFIN_AUTH=off` makes the server trust the `user` name in
 each hello, so it runs without a Jellyfin.
 
 ## Architecture
 
-**Server**: one aiohttp app on one port. `watchparty_server.py` holds `create_app()`, which
+**Layout**: `watchparty/` is the server package, `web/` is exactly what the server serves (flat,
+because it is one flat URL space and each module loads its siblings from beside itself), and
+every test is under `tests/` (`server/` pytest, `web/` Node, `harness/` browser pages,
+`fixtures/`, `e2e_*/`). README → File layout lists every file.
+
+**Server**: one aiohttp app on one port. `watchparty/app.py` holds `create_app()`, which
 wires everything and takes injectable fakes (Jellyfin checks, ffmpeg, notifier, `*_path=None`
 for in-memory state; tests rely on these), `make_app()` (the production wiring, reading
-`settings.*` at call time) and `main`. The modules:
+`settings.*` at call time) and `main`. The modules, by folder (`chat/`: hub, stickers, emotes,
+emotepoll; `call/`: calls, sfu, calltel; `room/`: rooms, party, timeline; `media/`: copies, fmp4,
+liveaudio, subsync; shared ones at the package root), imported as
+`from watchparty.chat import hub`:
 - `hub.py`: `Hub` holds the chat WebSocket (`/ws`), one `Room` per group id (a SyncPlay group,
   or `room:<id>` for a party room). The first frame is `hello`, and with Jellyfin auth on, the
   user is whoever the hello's Jellyfin token belongs to (`identity.Identity`, `Hub.ident`, which
@@ -66,10 +77,12 @@ for in-memory state; tests rely on these), `make_app()` (the production wiring, 
   `emotepoll.py`); `/telemetry` and `/live.json` (`telemetry.py`); `/copies/slot` and
   `/copies/audio`, `/copies/index` (`copies.py`, `liveaudio.py`; `fmp4.py` indexes a conversion's
   fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms` (`rooms.py`); `/admin`
-  (`admin.py`, password-gated). `wire.py` cleans frames (and `read_json_body`), `stickers.py`
-  holds the sticker rules, `settings.py` the env paths.
+  (`admin.py`, password-gated). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
+  `stickers.py` holds the sticker rules, `settings.py` the env paths (`beside_config()` for state
+  files), `assets.py` the served web files (`WEB_ASSETS`, `web_build()`).
 - `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
-  `HistoryStore` persist JSON beside `WATCHPARTY_CONFIG`.
+  `HistoryStore` persist JSON beside `WATCHPARTY_CONFIG`, written with `jsonfile.write_json`
+  (atomic).
 - A value tests monkeypatch is read through its home module at call time (`identity.JELLYFIN_URL`,
   `settings.WEB_DIR`, `wire.now_ms()`), never `from x import`ed by value.
 
@@ -99,8 +112,10 @@ namespace; a part aliases the core's helpers once and calls other parts through 
 Some pure helpers are copied into several modules on purpose, because each module loads on its
 own. The Node tests check that the copies agree, so when you change one, change them all.
 
-**Adding a served web file**: it must go in `_WEB_ASSETS` in the server (the server only
-serves files on that list) and in the deploy `FILES=` list (+ `VERIFY_PAIRS`). If the page loads
-it, also add it to the Dockerfile `gzip` line. `web/` and every top-level `*.py` are COPY'd whole,
-but a new **Python** module still has to go on the deploy `FILES=` list. `tests/test_manifest.py`
-checks the Dockerfile, `_WEB_ASSETS` and the deploy list agree (it fails until they do).
+**Adding a served web file**: put it in `web/`, add it to `WEB_ASSETS` in `watchparty/assets.py`
+(the server only serves files on that list) and to the deploy `FILES=` list (+ `VERIFY_PAIRS`).
+The Dockerfile copies `web/` and the `watchparty/` package whole and pre-compresses every
+`.js/.css/.html/.wasm` in `web/`, so it needs no edit; a new **Python** module only has to go on
+the deploy `FILES=` list (a new folder needs its `__init__.py` there too). Nothing but served
+files and their NOTICEs may live in `web/`. `tests/server/test_manifest.py` checks all of this
+(it fails until they agree).

@@ -1,0 +1,290 @@
+<!doctype html><html><head>
+<meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
+<title>PURE_PENDING</title>
+<link rel="stylesheet" href="../../web/chat-overlay.css">
+<style>*, *::before, *::after { transition: none !important; animation: none !important; }</style></head>
+<body>
+<!-- Harness for pure call + call photos (spec 2026-10-10): the dock ⛶ button and the Settings
+     checkbox, the stage over the area the movie plays in (a .wp-float, sized beside the docked
+     chat, re-laid out when that area changes), Everyone / Speaker pictures from stageRects, your
+     inset, name cards when nobody's camera is on, the group pause (SyncPlay) when it's switched on
+     during playback and nothing on the way out, call.js told the receive ceiling (setPure), and
+     the photo shutter (only when everyone allows photos), its saved file, the pop-ups and the
+     chat lines, both sides. window.__wpCall is a scriptable stub. Title: PURE_OK / PURE_FAIL: <reasons>. -->
+<video id="movie" muted></video>
+<script>
+  try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
+  var uncaught = [];
+  window.addEventListener('error', function (e) { uncaught.push(e.message); });
+  // the movie: "playing" until something pauses it
+  var movie = document.getElementById('movie'), moviePaused = false, localPauses = 0;
+  Object.defineProperty(movie, 'paused', { get: function () { return moviePaused; } });
+  Object.defineProperty(movie, 'ended', { get: function () { return false; } });
+  movie.pause = function () { localPauses++; moviePaused = true; };
+  var ajaxCalls = [], pmPauses = 0;
+  window.__jfPM = { pause: function () { pmPauses++; } };
+  window.ApiClient = {
+    _currentUser: { Name: 'Alice' },
+    getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice', 'Bob', 'Cara', 'Dan'] }]); },
+    ajax: function (o) { ajaxCalls.push(o.type + ' ' + o.url); return Promise.resolve({}); }
+  };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  navigator.sendBeacon = function () { return true; };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
+  var downloads = [], opened = [];
+  HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push(this.download); };
+  window.open = function (u) { opened.push(u); return null; };
+
+  window.__wpCallStarted = true;
+  var listeners = [], photoListeners = [], calls = { setPure: [], setRoomPure: [], setPhotos: [], takePhoto: [], events: [], heights: [] };
+  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
+               local: { stream: null, mic: true, cam: false, headphones: false },
+               caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } }, peers: {},
+               photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } };
+  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  var nextPhoto = null;
+  window.__wpCall = {
+    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
+    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
+    join: function () { return Promise.resolve(); }, leave: function () {},
+    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
+    setHeadphones: function () {}, resumeAudio: function () {},
+    setDisplayHeight: function () {}, setDisplayHeights: function (m) { calls.heights.push(m); },
+    reportEvent: function (d) { calls.events.push(d.ev + ':' + (d.detail || '')); },
+    setPure: function (on) { calls.setPure.push(on); },
+    // the server's answer to a switch: a call-state with the call's new mode, by me
+    setRoomPure: function (on, paused) { calls.setRoomPure.push([on, paused]); emit({ roomPure: { on: on, by: 'Alice', paused: on && paused, live: true } }); },
+    setPhotos: function (on) { calls.setPhotos.push(on); SNAP.photos = { mine: on, allOn: SNAP.photos.allOn, off: SNAP.photos.off }; emit({}); },
+    takePhoto: function (id) { calls.takePhoto.push(id); return nextPhoto; },
+    onPhoto: function (fn) { photoListeners.push(fn); return function () {}; }
+  };
+  function fakeStream() {
+    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
+    return c.captureStream(5);
+  }
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+  // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
+  var fakePip = null;
+  Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
+  Document.prototype.exitPictureInPicture = function () { fakePip = null; return Promise.resolve(); };
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+(function () {
+  var fails = [];
+  function ck(n, c, info) { if (!c) fails.push(n + (info !== undefined ? ' [' + info + ']' : '')); }
+  function done() { if (uncaught.length) fails.push('uncaught: ' + uncaught.join(' | ')); document.title = fails.length ? 'PURE_FAIL: ' + fails.join('; ') : 'PURE_OK'; }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
+  function vis(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }
+  function R(el) { return el.getBoundingClientRect(); }
+  function has(c) { return document.body.classList.contains(c); }
+  function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  function inside(r, o) { return r.left >= o.left - 1 && r.top >= o.top - 1 && r.right <= o.right + 1 && r.bottom <= o.bottom + 1; }
+  function apart(rs) { for (var i = 0; i < rs.length; i++) for (var j = i + 1; j < rs.length; j++) {
+    var a = rs[i], b = rs[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false; } return true; }
+  var NAMES = ['Bob', 'Cara', 'Dan'];
+  function peer(i, cam, extra) {
+    var p = { stream: fakeStream(), state: 'connected', name: NAMES[i], user: NAMES[i].toLowerCase(), hasVideo: !!cam,
+              remoteCam: !!cam, remoteMic: true, level: 0, shooting: false };
+    for (var k in extra || {}) p[k] = extra[k];
+    return p;
+  }
+  var STREAMS = {};
+  function call(cams, photos) {
+    var peers = {};
+    for (var i = 0; i < 3; i++) { peers['p' + i] = peer(i, cams); if (STREAMS['p' + i]) peers['p' + i].stream = STREAMS['p' + i]; else STREAMS['p' + i] = peers['p' + i].stream; }
+    STREAMS.me = STREAMS.me || fakeStream();
+    emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'bob' }, { id: 'p1', user: 'cara' }, { id: 'p2', user: 'dan' }, { id: 'me', user: 'alice' }],
+           local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers,
+           photos: photos || { mine: false, allOn: false, off: ['Bob', 'Cara', 'Dan'] } });
+  }
+  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
+  function sysText() { return (T().notices || []).map(function (n) { return n.text; }).join(' | '); }
+  function T() { return window.__WATCHPARTY_TEST__; }
+  function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
+
+  setTimeout(function () {
+    var p = T().state.panel, stage, sr;
+    try {
+      T().state.btn.click();                                  // the chat open, docked (default sidebar)
+      call(true);
+      // ---- 1 an ordinary call: no stage; the shutter needs everyone's photos on ----
+      ck('1 no stage outside pure call', !vis($('.wp-stage')) && !has('wp-pure'));
+      ck('1 cameras in the sidebar', remoteTiles(p).length === 3);
+      ck('1 shutter hidden until everyone allows photos', remoteTiles(document).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
+      ck('1 ceiling told: not pure', calls.setPure.length === 0 || calls.setPure[calls.setPure.length - 1] === false, calls.setPure.join());
+      var pureBtn = $('[data-wp="callpure"]');
+      ck('1 dock has the pure call button, not pressed', vis(pureBtn) && pureBtn.getAttribute('aria-pressed') === 'false');
+
+      // ---- 2 ⛶ while the movie plays: group pause, then the stage ----
+      pureBtn.click();
+      stage = $('.wp-stage');
+      ck('2 the switch goes to the whole call (with "I paused it")', JSON.stringify(calls.setRoomPure) === '[[true,true]]', JSON.stringify(calls.setRoomPure));
+      ck('2 everyone is told who switched and that it paused the movie', /📺 Alice switched the call to pure call and paused the movie/.test(sysText()), sysText());
+      ck('2 the group is paused through SyncPlay, once', ajaxCalls.join() === 'POST /SyncPlay/Pause', ajaxCalls.join());
+      ck('2 no local pause when SyncPlay took it', pmPauses === 0 && localPauses === 0, pmPauses + '/' + localPauses);
+      ck('2 reported', calls.events.indexOf('pure:on paused') !== -1, calls.events.join());
+      ck('2 stage shown, a .wp-float', !!stage && vis(stage) && has('wp-pure') && stage.classList.contains('wp-float'));
+      sr = R(stage);
+      var pr = R(p);
+      ck('2 stage = the area beside the docked chat', Math.abs(sr.left) <= 1 && Math.abs(sr.right - pr.left) <= 1 && Math.abs(sr.height - innerHeight) <= 1, JSON.stringify([sr.left, sr.right, pr.left]));
+      var st = remoteTiles(stage);
+      ck('2 every camera on the stage', st.length === 3 && remoteTiles(p).length === 0, st.length);
+      var rs = st.map(R);
+      ck('2 pictures inside the stage, apart, 16:9, big', rs.every(function (r) { return inside(r, sr) && Math.abs(r.width / r.height - 16 / 9) < 0.03 && r.height > 120; }) && apart(rs),
+         JSON.stringify(rs.map(function (r) { return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })));
+      ck('2 their videos skip movieVideo()', st.every(function (t) { return !!$('video', t).closest('.wp-panel, .wp-float'); }));
+      var self = $('.wp-tile--self', stage);
+      ck('2 you: an inset at the stage\'s top-right', !!self && vis(self) && sr.right - R(self).right >= 8 && sr.right - R(self).right <= 24 &&
+         R(self).top <= sr.top + 24 && R(self).width <= 300 && R(self).width < sr.width * 0.4,
+         self && JSON.stringify(R(self)));
+      ck('2 call.js told the 1080p ceiling', calls.setPure[calls.setPure.length - 1] === true, calls.setPure.join());
+      ck('2 dock button pressed', pureBtn.getAttribute('aria-pressed') === 'true' && pureBtn.classList.contains('wp-cb--on'));
+      var hs = calls.heights[calls.heights.length - 1] || {};
+      ck('2 reports the stage sizes', ['p0', 'p1', 'p2'].every(function (k) { return hs[k] > 120; }), JSON.stringify(hs));
+      ck('2 still-playing note (the stub movie ignored the pause)', vis($('[data-wp="stagemovie"]')));
+      settings(true);
+      ck('2 settings checkbox mirrors it', $('[data-wp="setpure"]').checked);
+      settings(false);
+      ck('2 dock and chat stay above the stage', +getComputedStyle($('.wp-dock')).zIndex > +getComputedStyle(stage).zIndex &&
+         +getComputedStyle(p).zIndex > +getComputedStyle(stage).zIndex);
+    } catch (e) { fails.push('A threw: ' + e.message); }
+
+    // ---- 3 Speaker view on the stage; 4 the chat closes -> the stage widens ----
+    try {
+      settings(true); $('[data-wp="setview"] [data-mode="speaker"]').click(); settings(false);
+      var big = remoteTiles(stage).map(R).sort(function (a, b) { return b.height - a.height; });
+      ck('3 speaker: one large, a strip of two below', big.length === 3 && big[0].height > big[1].height * 2 && big[1].top >= big[0].bottom && Math.abs(big[1].top - big[2].top) <= 1,
+         JSON.stringify(big.map(function (r) { return [Math.round(r.top), Math.round(r.height)]; })));
+      settings(true); $('[data-wp="setview"] [data-mode="everyone"]').click(); settings(false);
+      $('[data-wp="close"]', p).click();
+    } catch (e) { fails.push('B threw: ' + e.message); }
+    var t1 = null, shot = null;
+    setTimeout(function () {
+      try {
+        var sr2 = R(stage);
+        ck('4 chat closed: the stage takes the window', Math.abs(sr2.width - innerWidth) <= 1, sr2.width);
+        var rs2 = remoteTiles(stage).map(R);
+        ck('4 pictures laid out again for the wider stage', rs2.length === 3 && rs2.every(function (r) { return inside(r, sr2); }) && rs2.some(function (r) { return r.right > sr.right + 20; }),
+           JSON.stringify(rs2.map(function (r) { return Math.round(r.right); })));
+        // ---- 5 nobody's camera on: name cards, not a blank screen ----
+        call(false);
+        var cards = $$('.wp-stage-card', stage);
+        ck('5 name cards for the voice-only people', vis($('[data-wp="stagepeople"]', stage)) && cards.length === 3 &&
+           cards.map(function (c) { return c.textContent; }).join() === 'BBob,CCara,DDan', cards.map(function (c) { return c.textContent; }).join());
+        // ---- 6 photos: everyone on -> shutter; a photo is saved, shown, noted ----
+        call(true, { mine: true, allOn: true, off: [] });
+        ck('5 cards gone once cameras are on', !vis($('[data-wp="stagepeople"]', stage)));
+        t1 = remoteTiles(stage).filter(function (t) { return $('.wp-tile-name', t).textContent === 'Cara'; })[0];
+        shot = t1 && $('[data-wp="shot"]', t1);
+        ck('6 shutter shown when everyone allows photos', !!shot && !shot.hidden);
+      } catch (e) { fails.push('C threw: ' + e.message); }
+      var c = document.createElement('canvas'); c.width = 64; c.height = 36;
+      c.toBlob(function (b) {
+       try {
+        nextPhoto = Promise.resolve({ blob: b, w: 1920, h: 1080, id: 'p1', user: 'cara', name: 'Cara' });
+        shot.click();
+        ck('6 asked call.js for Cara\'s photo', calls.takePhoto.join() === 'p1', calls.takePhoto.join());
+        ck('6 shutter flash', t1.classList.contains('wp-tile--flash'));
+       } catch (e) { fails.push('C2 threw: ' + e.message); }
+       setTimeout(function () {
+        try {
+          ck('6 saved as a file', downloads.length === 1 && /^watchparty-Cara-\d{8}-\d{6}\.jpg$/.test(downloads[0]), downloads.join());
+          var card = $('.wp-shot');
+          ck('6 pop-up with the thumbnail', !!card && vis(card) && /Photo of Cara saved/.test(card.textContent) && /1920×1080/.test(card.textContent) && /^blob:/.test($('img', card).src));
+          ck('6 chat line', /📸 Photo of Cara saved \(1920×1080\)/.test(sysText()), sysText());
+          // ---- 7 a refused photo says why ----
+          nextPhoto = Promise.reject(Object.assign(new Error('camera-off'), { reason: 'camera-off' }));
+          nextPhoto.catch(function () {});
+          $('[data-wp="shot"]', remoteTiles(stage)[0]).click();
+        } catch (e) { fails.push('D threw: ' + e.message); }
+        setTimeout(function () {
+          try {
+            ck('7 a refusal is explained', /Couldn't take a photo of \w+ — their camera is off\./.test(sysText()), sysText());
+            // ---- 8 someone took MY photo: I see it ----
+            var c2 = document.createElement('canvas'); c2.width = 32; c2.height = 18;
+            c2.toBlob(function (b) {
+              try {
+                photoListeners.forEach(function (f) { f({ kind: 'of-me', by: 'Bob', user: 'bob', blob: b, w: 3840, h: 2160 }); });
+                var cards2 = $$('.wp-shot');
+                ck('8 subject sees the photo taken of them', cards2.some(function (k) { return /Bob took a photo of you/.test(k.textContent) && /3840×2160/.test(k.textContent); }));
+                ck('8 and a chat line', /📸 Bob took a photo of you/.test(sysText()));
+                // ---- 9 settings: the photo switch and who the room is waiting for ----
+                call(true, { mine: false, allOn: false, off: ['Bob', 'Cara'] });
+                settings(true);
+                var box = $('[data-wp="setphotos"]');
+                ck('9 photos off by default', !box.checked);
+                box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+                ck('9 switch goes to call.js', calls.setPhotos.join() === 'true', calls.setPhotos.join());
+                ck('9 who the room is waiting for', /Waiting for: Bob, Cara\./.test($('[data-wp="photonote"]').textContent), $('[data-wp="photonote"]').textContent);
+                ck('9 shutter hidden while not everyone allows', remoteTiles(stage).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
+                // ---- 10 pure call off (Settings): back to the sidebar, nothing resumed ----
+                var pc = $('[data-wp="setpure"]');
+                pc.checked = false; pc.dispatchEvent(new Event('change', { bubbles: true }));
+                settings(false);
+                ck('10 stage gone', !vis(stage) && !has('wp-pure') && JSON.stringify(calls.setRoomPure[calls.setRoomPure.length - 1]) === '[false,false]');
+                ck('10 notice: ended', /📺 Alice ended pure call/.test(sysText()), sysText());
+                var back = remoteTiles(document).filter(function (t) { return !t.closest('.wp-stage'); });
+                ck('10 cameras back in the video layout, stage geometry dropped', back.length === 3 &&
+                   back.every(function (t) { return !t.classList.contains('wp-tile--staged') && !t.style.left && !t.style.width; }));
+                ck('10 call.js told: 720p again', calls.setPure[calls.setPure.length - 1] === false);
+                ck('10 nothing resumed', ajaxCalls.join() === 'POST /SyncPlay/Pause', ajaxCalls.join());
+                // ---- 11 on again with the movie paused: no second pause ----
+                moviePaused = true;
+                $('[data-wp="callpure"]').click();
+                ck('11 paused movie: no pause request', ajaxCalls.length === 1 && has('wp-pure'));
+                ck('11 no still-playing note', !vis($('[data-wp="stagemovie"]')));
+                // ---- 11b someone ELSE switches: my screen follows, I pause nothing ----
+                emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
+                ck('11b Bob ends it: my stage goes', !has('wp-pure'));
+                var before = sysText();
+                emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
+                ck('11b Bob starts it: my stage comes up', has('wp-pure') && vis(stage) && remoteTiles(stage).length === 3);
+                ck('11b no pause request from me', ajaxCalls.length === 1, ajaxCalls.join());
+                ck('11b told who switched (no pause mentioned)', /📺 Bob switched the call to pure call$/.test(sysText().split(' | ').pop()), sysText().split(' | ').pop());
+                // the state as found on a reconnect (joined, not a live switch) changes the screen silently
+                var n0 = sysText();
+                emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
+                ck('11b a reconnect\'s state is applied without a notice', !has('wp-pure') && sysText() === n0, sysText().split(' | ').pop());
+                emit({ roomPure: { on: true, by: 'Cara', paused: false, live: false } });
+                // ---- 12 out of the call: no stage even with the setting on ----
+                emit({ inCall: false, peers: {}, members: [] });
+                ck('12 no stage out of a call', !vis(stage) && !has('wp-pure'));
+                settings(true);
+                ck('12 the pure call switch is for calls only', !vis($('[data-wp="setpuresec"]')));
+                settings(false);
+                ck('12 no stray staged tiles', $$('.wp-tile', document).length === 0);
+                // ---- 13 a camera popped out (picture-in-picture) on the stage, closed after pure call
+                // ended, video Floating: back in its window (2026-10-10 21:29-21:33, it stayed invisible
+                // until its owner turned their camera off and on) ----
+                emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
+                call(true);
+                settings(true); $('[data-wp="setvideo"] [data-mode="float"]').click(); settings(false);
+                var ft = T().state.call.callTiles.p0;
+                ck('13 Floating: a window per camera', !!ft && !!ft.el.closest('.wp-vbox') && vis(ft.el));
+                emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
+                ck('13 on the stage', !!ft.el.closest('.wp-stage') && vis(ft.el));
+                fakePip = ft.video; ft.video.dispatchEvent(new Event('enterpictureinpicture'));
+                ck('13 popped out: off the stage', !vis(ft.el));
+                emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
+                ck('13 still popped out after pure call', !has('wp-pure') && !vis(ft.el));
+                fakePip = null; ft.video.dispatchEvent(new Event('leavepictureinpicture'));
+                ck('13 the same tile, back in its window and shown', T().state.call.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
+              } catch (e) { fails.push('E threw: ' + e.message); }
+              done();
+            }, 'image/jpeg');
+          } catch (e) { fails.push('F threw: ' + e.message); done(); }
+        }, 300);
+       }, 300);
+      }, 'image/jpeg');
+    }, 300);
+  }, 5000);
+})();
+</script></body></html>
