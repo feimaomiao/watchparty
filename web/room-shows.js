@@ -64,11 +64,24 @@
       if (!x.series) return null;
       var c = showEps[x.series];
       if (!x.next || (c && c.next === x.next && c.n >= n && Date.now() - c.at < 600000)) return null;
-      return jf('/Shows/' + x.series + '/Episodes?userId=' + R.A.user + '&startItemId=' + x.next + '&limit=' + n + '&fields=MediaSources').then(function (r) {
+      // (at least two: a next already watched moves on to the one after it, healNext)
+      return jf('/Shows/' + x.series + '/Episodes?userId=' + R.A.user + '&startItemId=' + x.next + '&limit=' + Math.max(2, n) + '&fields=MediaSources').then(function (r) {
         showEps[x.series] = { next: x.next, n: n, eps: r.Items || [], at: Date.now() };
+        healShow(x, r.Items || []);
       }, function () {});
     }));
     return Promise.all([p1, p2]).then(function () { renderShows(); feedCopies(); });
+  }
+  // the show's next was watched since the room set it (R.healNext): on to the first one that wasn't.
+  // Once per next per page: every page in the room may send it, and the server takes the first.
+  var healed = {};
+  function healShow(x, eps) {
+    var sh = showOf(x.series), k = x.series + ':' + x.next;
+    if (!sh || sh.next !== x.next || healed[k]) return;
+    var h = R.healNext(eps, sh, R.TL && R.TL.item);
+    if (!h) return;
+    healed[k] = true;
+    if (h.id) setNext(x.series, h.id); else advanceShow(x.series, h.after, 1);
   }
   // a show's next n episodes as fetched (n: those kept ahead)
   function showList(x, n) { var c = x.series && showEps[x.series]; return c && c.next === x.next ? c.eps.slice(0, n == null ? aheadN() : n) : []; }
@@ -187,7 +200,7 @@
       row.appendChild(h);
       var n = document.createElement('div'); n.className = 'wp-show-n';
       var lbl = document.createElement('span');
-      lbl.textContent = x.next ? 'Next: ' + (first ? epLabel(first) : '…') : 'All watched';
+      lbl.textContent = x.next ? 'Next: ' + (first ? epLabel(first) + R.epWhere(first, R.TL, R.sNow()) : '…') : 'All watched';
       n.appendChild(lbl);
       row.appendChild(n);
       if (eps.length && lc && lc.status) {

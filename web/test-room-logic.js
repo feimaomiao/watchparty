@@ -759,6 +759,29 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   eq('row: none asked for, none known, subtitles off', [none.audioPick, none.sound, none.soundLang, none.sub], [undefined, undefined, undefined, -1]);
 }
 
+// ---- healNext: a show's next Jellyfin marked played after the room set it moves on (11-12: Show B S2E19) ----
+{
+  const ep = (id, played, last) => ({ Id: id, UserData: { Played: played, LastPlayedDate: last } });
+  const T = '2026-11-11T06:09:12.1234567Z', ms = Date.parse('2026-11-11T06:09:12.123Z');
+  eq('playedSince: Jellyfin\'s 7-digit fraction', [r.playedSince(ep('a', true, T), ms - 1), r.playedSince(ep('a', true, T), ms)], [true, false]);
+  eq('playedSince: not played, no date, no stamp', [r.playedSince(ep('a', false, T), 0), r.playedSince(ep('a', true, null), 0), r.playedSince(ep('a', true, T), undefined)], [false, false, true]);
+  const eps = [ep('e19', true, T), ep('s3e1', false, null), ep('s3e2', false, null)];
+  eq('healNext: played, no stamp (from before 11-12): the next one', r.healNext(eps, { series: 'av', next: 'e19' }, 'showB8'), { id: 's3e1' });
+  eq('healNext: played before it was picked (a rewatch): stays', r.healNext(eps, { series: 'av', next: 'e19', nextAt: ms + 5000 }, null), null);
+  eq('healNext: played after it was set', r.healNext(eps, { series: 'av', next: 'e19', nextAt: ms - 60000 }, null), { id: 's3e1' });
+  eq('healNext: the room is on it now', r.healNext(eps, { series: 'av', next: 'e19' }, 'e19'), null);
+  eq('healNext: not played', r.healNext([ep('e8', false, null)], { series: 'showB', next: 'e8' }, null), null);
+  eq('healNext: two played: past both', r.healNext([ep('a', true, T), ep('b', true, T), ep('c', false, null)], { next: 'a' }, null), { id: 'c' });
+  eq('healNext: every one fetched played: the one after the last', r.healNext([ep('a', true, T), ep('b', true, T)], { next: 'a' }, null), { after: 'b' });
+  eq('healNext: a list from an older next', r.healNext(eps, { series: 'av', next: 'zz' }, null), null);
+  const tl = { item: 'e8', pos: 512.6, phase: 'paused' };
+  eq('resumeAt: the room\'s item: the room\'s place', r.resumeAt({ Id: 'e8', UserData: { PlaybackPositionTicks: 0 } }, tl, 0), 512);
+  eq('resumeAt: another: this viewer\'s Jellyfin place', r.resumeAt({ Id: 'e9', UserData: { PlaybackPositionTicks: 3e9 } }, tl, 0), 300);
+  eq('resumeAt: played, or not started', [r.resumeAt({ Id: 'e9', UserData: { Played: true, PlaybackPositionTicks: 3e9 } }, tl, 0), r.resumeAt({ Id: 'e9' }, null, 0)], [0, 0]);
+  eq('resumeText', [r.resumeText(512), r.resumeText(0)], [' · at 8:32', '']);
+  eq('epWhere: playing now / paused / another', [r.epWhere({ Id: 'e8' }, Object.assign({}, tl, { phase: 'playing', at: 0 }), 1000), r.epWhere({ Id: 'e8' }, tl, 0), r.epWhere({ Id: 'e1' }, tl, 0)], [' · on now', ' · at 8:32', '']);
+}
+
 // ---- leftShow: a show moves on past an episode left at its watched line (2026-11-10 Show B S2E19) ----
 {
   const left = { item: 'e19', series: 'showA', pos: 2697, dur: 2797 };
