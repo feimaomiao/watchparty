@@ -92,6 +92,36 @@
     if (!left || !left.series || !show || show.next !== left.item || !(left.dur > 0) || !(left.pos >= left.dur * WATCHED_PCT)) return false;
     return !now || now.SeriesId !== left.series;
   }
+  // A show's next that Jellyfin marked played after the room set it (show.nextAt, party.py next_at;
+  // none: set before 11-12) moves on: the room watched it some way leftShow didn't see (Show B S2E19,
+  // left at 96% on 11-10, before leftShow). One picked by hand after
+  // its last play (a rewatch) stays, and so does the episode the room is on now. eps: the show's
+  // episodes from its next on (Jellyfin's order, with UserData); onItem: the room's item. -> {id}: the
+  // first one not played since; {after}: all of eps were, so the one after the last; null: leave it.
+  function playedSince(ep, atMs) {
+    var u = ep && ep.UserData, t = u && u.Played && u.LastPlayedDate ? Date.parse(String(u.LastPlayedDate).replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    return isFinite(t) && t > (atMs || 0);
+  }
+  function healNext(eps, show, onItem) {
+    if (!show || !show.next || !eps || !eps.length || eps[0].Id !== show.next || onItem === show.next) return null;
+    var i = 0;
+    while (i < eps.length && playedSince(eps[i], show.nextAt)) i++;
+    if (!i) return null;
+    return i < eps.length ? { id: eps[i].Id } : { after: eps[eps.length - 1].Id };
+  }
+  // Where an episode was left (s; 0: not started): the room's place in it when it's the room's item,
+  // else this viewer's Jellyfin resume point (each page reports its place: room-player.js report).
+  function resumeAt(ep, tl, now) {
+    if (!ep) return 0;
+    var s = tl && tl.item === ep.Id ? targetPos(tl, now) : ep.UserData && !ep.UserData.Played ? (ep.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
+    return s >= 1 ? Math.floor(s) : 0;
+  }
+  function resumeText(s) { return s ? ' · at ' + fmtTime(s) : ''; }
+  // the same, said after an episode's name: the room playing it now says so (its place moves)
+  function epWhere(ep, tl, now) {
+    if (ep && tl && tl.item === ep.Id && tl.phase === 'playing') return ' · on now';
+    return resumeText(resumeAt(ep, tl, now));
+  }
   function targetPos(tl, now) {
     if (!tl || tl.phase !== 'playing') return tl ? tl.pos : 0;
     return tl.pos + Math.max(0, now - tl.at) / 1000;
@@ -708,7 +738,7 @@
                   liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote, playNote: playNote,
                   startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
                   hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
-  helpers.leftShow = leftShow; helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
+  helpers.leftShow = leftShow; helpers.playedSince = playedSince; helpers.healNext = healNext; helpers.resumeAt = resumeAt; helpers.resumeText = resumeText; helpers.epWhere = epWhere; helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
   helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
   helpers.directSound = directSound; helpers.roomSoundPick = roomSoundPick; helpers.roomSoundSave = roomSoundSave;
   // A Jellyfin path or URL with the viewer's key on it. The key goes to Jellyfin only: a subtitle's
@@ -1359,7 +1389,7 @@
 
   // what the parts use of the core
   R.copyFeed = copyFeed; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
-  R.leftShow = leftShow;
+  R.leftShow = leftShow; R.healNext = healNext; R.resumeAt = resumeAt; R.resumeText = resumeText; R.epWhere = epWhere;
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
     R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;

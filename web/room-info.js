@@ -17,8 +17,11 @@
   var SLOT_WAIT_MS = 2000;  // a title card gives the call its half only once it has been up this long: the
                             // start gate before the next episode (1-3 s) mustn't bounce the cameras over and back
   var got = {}, asked = {}; // id -> the item (Users/Items: overview, image tags); ids already asked for
+  var gotN = 0;             // items come in so far (a redraw's cue: one asked for again comes back)
   var card = null;          // {item, on}: the item a title card is for, and whether it still shows
   var feat = 0;             // which of the room's shows the lobby features (this viewer's pick)
+  var pick = -1;            // on a paused item's title card: a show of the room's looked at instead (-1: what's on)
+  var nextsFor;             // the item on when the shows' next episodes were last asked for (their places move)
   var mode = null;          // 'lobby' | 'card' | null (the picture)
   var sig = '', outT = null, artOn = null, artLayer = 0;
   var slotAt = 0, slotT = null, slotWas = false;   // when the call may take the half; what 'wp-callslot' last said
@@ -28,7 +31,7 @@
   function getItem(id) {
     if (!id || got[id] || asked[id] || !R.A) return;
     asked[id] = true;
-    jf('/Users/' + R.A.user + '/Items/' + id).then(function (it) { got[id] = it; render(); },
+    jf('/Users/' + R.A.user + '/Items/' + id).then(function (it) { got[id] = it; gotN++; render(); },
                                                  function () { delete asked[id]; });
   }
   function el(tag, cls, text) {
@@ -51,7 +54,7 @@
     var tl = R.TL;
     if (!R.joined) return null;
     if (!tl || !tl.item) { card = null; return 'lobby'; }
-    if (!card || card.item !== tl.item) card = { item: tl.item, on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S) };
+    if (!card || card.item !== tl.item) { card = { item: tl.item, on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S) }; pick = -1; }
     return card.on ? 'card' : null;
   }
   function slotOn() { return mode === 'lobby' || (mode === 'card' && Date.now() >= slotAt); }
@@ -110,7 +113,7 @@
   function episodeBlock(ep, upNext) {
     var p = el('p', 'wp-info-ep'), where = episodePlace(ep);
     if (ep.Name) p.appendChild(el('span', 'wp-info-epname', ep.Name));
-    if (where) p.appendChild(el('span', 'wp-info-where', upNext ? 'Up next: ' + where.charAt(0).toLowerCase() + where.slice(1) : where));
+    if (where) p.appendChild(el('span', 'wp-info-where', (upNext ? 'Up next: ' + where.charAt(0).toLowerCase() + where.slice(1) : where) + (upNext ? R.epWhere(ep, R.TL, sNow()) : '')));
     return p;
   }
   function metaBlock(it) {
@@ -161,51 +164,65 @@
       return;
     }
     if (feat >= shows.length) feat = 0;
-    var x = shows[feat], s = got[x.series || x.movie], ep = x.next ? got[x.next] : null;
-    shows.forEach(function (y) { getItem(y.series || y.movie); getItem(y.next); });
+    feature(body, shows, feat, null);
+  }
+  // One of the room's shows featured: its art and logo, the next episode (where it was left), Play for
+  // the room, and the strip of the others. In the lobby (back null), or looked at from a paused item's
+  // title card (to switch shows from the main screen): then Play
+  // switches the room to it, and back returns to what's on.
+  function feature(body, shows, i, back) {
+    var x = shows[i], s = got[x.series || x.movie], ep = x.next ? got[x.next] : null;
+    askShows(shows);
     if (s) setArt(imageUrl(R.JF, infoArt(s).backdrop, ART_W));
     if (!s || (x.next && !ep)) return;              // (the art first; the words once both are in)
-    if (x.movie) { movieLobby(body, x, s, shows); return; }
     add(body, titleBlock(s, s.Name));
-    if (ep) add(body, episodeBlock(ep, true));
-    add(body, metaBlock(ep || s));
+    if (x.movie) add(body, metaBlock(s));
+    else {
+      if (ep) add(body, episodeBlock(ep, true));
+      add(body, metaBlock(ep || s));
+    }
     var over = (ep && ep.Overview) || s.Overview;
     if (over) add(body, el('p', 'wp-info-over', over));
-    var act = el('div', 'wp-info-act');
-    if (x.next) act.appendChild(button('play', 'Play for the room', 'play_arrow', function () {
+    var act = el('div', 'wp-info-act'), id = x.movie || x.next;
+    if (id) act.appendChild(button('play', back ? 'Switch the room to this' : 'Play for the room', back ? 'swap_horiz' : 'play_arrow', function () {
       var b = this;
       b.disabled = true;                              // (once: the room's answer redraws the view; a failure says so)
       setTimeout(function () { b.disabled = false; }, 4000);
-      R.startItem(x.next, true);
+      R.startItem(id, !x.movie || !!back);            // (switching back to a movie left part way: where it was)
     }, true));
     else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
+    if (back) act.appendChild(button('back', back, 'undo', function () { pick = -1; render(); }));
     act.appendChild(here());
     body.appendChild(act);
     add(body, together());
-    if (shows.length > 1) body.appendChild(strip(shows));
+    if (shows.length > 1 || back) body.appendChild(back ? strip(shows, i, onNowAt(shows), true) : strip(shows, feat, -1, false));
   }
-  // a listed movie featured: its title, what it is, Play for the room
-  function movieLobby(body, x, m, shows) {
-    add(body, titleBlock(m, m.Name));
-    add(body, metaBlock(m));
-    if (m.Overview) add(body, el('p', 'wp-info-over', m.Overview));
-    var act = el('div', 'wp-info-act');
-    act.appendChild(button('play', 'Play for the room', 'play_arrow', function () {
-      var b = this;
-      b.disabled = true;
-      setTimeout(function () { b.disabled = false; }, 4000);
-      R.startItem(x.movie, false);
-    }, true));
-    act.appendChild(here());
-    body.appendChild(act);
-    add(body, together());
-    if (shows.length > 1) body.appendChild(strip(shows));
+  // the room's shows and their next episodes, asked for; a next's place (UserData) again once the
+  // room has had something else on since it was asked
+  function askShows(shows) {
+    var on = (R.TL && R.TL.item) || '';
+    if (nextsFor !== on) {
+      if (nextsFor !== undefined) shows.forEach(function (y) { if (y.next && got[y.next]) { delete got[y.next]; delete asked[y.next]; } });
+      nextsFor = on;
+    }
+    shows.forEach(function (y) { getItem(y.series || y.movie); getItem(y.next); });
+  }
+  // which of the room's shows the item on now is of (-1: none)
+  function onNowAt(shows) {
+    var tl = R.TL, it = tl && got[tl.item];
+    for (var k = 0; k < shows.length; k++) {
+      var y = shows[k];
+      if (tl && (y.movie === tl.item || y.next === tl.item || (it && y.series && it.SeriesId === y.series))) return k;
+    }
+    return -1;
   }
   // The other shows, in a row that scrolls sideways. In a call it has half the stage and shows two or
   // three, so: ‹ › at its ends while there's
   // more that way, the wheel scrolls it, and a rebuild (every chat or call change) keeps where it was
   // scrolled to, with the featured show in sight (stripKeep).
-  function strip(shows) {
+  // sel: the tile shown pressed. On a title card (inCard), a tile picks the show to look at, and onNow
+  // (the tile of what's on, -1: none) says so and picks the card back.
+  function strip(shows, sel, onNow, inCard) {
     var wrap = el('div', 'wp-info-strip'), box = el('div', 'wp-info-reel');
     wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'The room\'s shows');
     var prev = stripArrow('prev', 'chevron_left', 'Earlier shows', -1, box), next = stripArrow('next', 'chevron_right', 'More shows', 1, box);
@@ -222,13 +239,20 @@
     shows.forEach(function (y, i) {
       var s = got[y.series || y.movie], nx = y.next ? got[y.next] : null, b = el('button', 'wp-info-tile');
       b.type = 'button'; b.setAttribute('data-k', 'tile-' + i);
-      b.setAttribute('aria-pressed', i === feat ? 'true' : 'false');
+      b.setAttribute('aria-pressed', i === sel ? 'true' : 'false');
       var pic = el('span', 'wp-info-pic'), u = s ? imageUrl(R.JF, infoArt(s).thumb, 480) : null;
       if (u) pic.style.backgroundImage = 'url("' + u + '")';
       b.appendChild(pic);
       b.appendChild(el('span', 'wp-info-tname', s ? s.Name : '…'));
-      b.appendChild(el('span', 'wp-info-tnext', y.movie ? 'Movie' + (s && s.ProductionYear ? ' · ' + s.ProductionYear : '') : y.next ? (nx ? epLabel(nx) : '…') : 'All watched'));
-      b.addEventListener('click', function () { feat = i; render(); });
+      var tn = (i === onNow ? 'On now · ' : '') +
+        (y.movie ? 'Movie' + (s && s.ProductionYear ? ' · ' + s.ProductionYear : '') : y.next ? (nx ? epLabel(nx) + (i === onNow ? '' : R.epWhere(nx, R.TL, sNow())) : '…') : 'All watched');
+      b.appendChild(el('span', 'wp-info-tnext', tn));
+      b.title = (s ? s.Name + ' — ' : '') + tn;          // (the tile cuts a long one short)
+      b.addEventListener('click', function () {
+        if (!inCard) feat = i;
+        else pick = i === onNow ? -1 : i;
+        render();
+      });
       box.appendChild(b);
     });
     return wrap;
@@ -265,8 +289,10 @@
   }
 
   function titleCard(body) {
-    var tl = R.TL, it = got[tl.item];
+    var tl = R.TL, it = got[tl.item], shows = tl.phase === 'paused' ? R.roomShows() : [];
     getItem(tl.item);
+    if (pick >= shows.length || pick === onNowAt(shows)) pick = -1;
+    if (pick >= 0) { feature(body, shows, pick, 'Back to ' + (it ? it.SeriesName || it.Name : 'what\'s on')); return; }
     if (!it) return;
     setArt(imageUrl(R.JF, infoArt(it).backdrop, ART_W));
     add(body, titleBlock(it, it.SeriesName || it.Name));
@@ -284,6 +310,12 @@
     body.appendChild(act);
     body.appendChild(here());
     add(body, together());
+    // paused: the room's shows, to look at one and switch the room to it
+    if (shows.length) {
+      askShows(shows);
+      var on = onNowAt(shows);
+      if (shows.length > 1 || on < 0) body.appendChild(strip(shows, on, on, true));
+    }
   }
   // what the room is doing, said on the card (the stage's status line is hidden while it's up)
   function cardState(tl) {
@@ -296,8 +328,8 @@
     var m = whichMode();
     setMode(m);
     if (!m) return;
-    var tl = R.TL || {}, s = [m, feat, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
-                              Object.keys(got).length, R.present.join('\n'), R.roomMeta.name || '', JSON.stringify(overlayView())].join('|');
+    var tl = R.TL || {}, s = [m, feat, pick, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
+                              gotN, R.present.join('\n'), R.roomMeta.name || '', JSON.stringify(overlayView())].join('|');
     if (s === sig) return;
     sig = s;
     var body = $('wp-info-body'), focusKey = body.contains(document.activeElement) && document.activeElement.getAttribute('data-k');

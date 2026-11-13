@@ -571,10 +571,14 @@ def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
             await _join(a, "alice")
             await _join(b, "bob")
             await _send(b, type="shows", op="add", series=S1, next=E1)       # before anything plays
-            assert (await _recv_type(a, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "bob"}]
+            got = (await _recv_type(a, "shows"))["shows"]
+            at1 = got[0].pop("nextAt")                                       # when its next was set (room.js healNext)
+            assert got == [{"series": S1, "next": E1, "by": "bob"}] and at1 > 0
             await _recv_type(b, "shows")                                     # the sender hears it too
             await _send(a, type="shows", op="next", series=S1, next=E2)
-            assert (await _recv_type(b, "shows"))["shows"][0]["next"] == E2
+            got = (await _recv_type(b, "shows"))["shows"][0]
+            assert got["next"] == E2 and got["nextAt"] >= at1
+            at2 = got["nextAt"]
             await _send(a, type="shows", op="remove", series="9" * 32)       # a no-op: nobody hears of it
             with pytest.raises(asyncio.TimeoutError):
                 await _recv_type(b, "shows", timeout=0.4)
@@ -584,7 +588,7 @@ def test_the_rooms_shows_go_to_everyone_and_survive_a_restart():
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as c:
             j = await _join(c, "carol")
-            assert j["shows"] == [{"series": S1, "next": E2, "by": "bob"}] and "shows" not in j["timeline"]
+            assert j["shows"] == [{"series": S1, "next": E2, "by": "bob", "nextAt": at2}] and "shows" not in j["timeline"]
         await runner.cleanup()
     asyncio.run(scenario())
 

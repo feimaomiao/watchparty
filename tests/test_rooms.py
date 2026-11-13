@@ -53,7 +53,8 @@ def test_create_list_rename_and_delete_a_room(caplog):
                 assert (await _recv_type(a, "room-meta"))["meta"]["name"] == "Film Fridays"
                 assert (await _recv_type(a, "shows"))["shows"] == [] and (await _recv_type(b, "shows"))["shows"] == []
                 await a.send(json.dumps({"type": "room-meta", "name": "Film Fridays", "shows": [{"series": S1, "next": E1}]}))
-                assert (await _recv_type(b, "shows"))["shows"] == [{"series": S1, "next": E1, "by": "alice"}]   # (no rename to tell)
+                assert [{k: v for k, v in x.items() if k != "nextAt"} for x in (await _recv_type(b, "shows"))["shows"]] == \
+                        [{"series": S1, "next": E1, "by": "alice"}]   # (no rename to tell)
                 renames = [r.getMessage() for r in caplog.records if "room renamed" in r.getMessage()]
                 assert renames == ["room renamed id=%s by=bob 'Movie nights' -> 'Film Fridays'" % rid]   # who renamed it, logged once
                 r = await s.delete(base + "/rooms/" + rid, headers=H)

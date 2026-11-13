@@ -3,6 +3,7 @@ join) and its shows. `Room.party` holds one for a `room:` group and is None for 
 "is this a party room" has one answer."""
 import logging, math
 import timeline as tlmod
+import wire
 from wire import _clean_field
 
 log = logging.getLogger("watchparty")
@@ -121,6 +122,10 @@ class PartyRoom:
         self.meta = {}
         self.shows = []            # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
         self.stream_only = set()   # who downloads nothing in this room (their own choice; the rest download)
+        # series -> when its `next` last changed (wall ms). A browser moves a show on past a `next` Jellyfin
+        # marked played after this (room.js healNext: Show B S2E19, left at 96% on 11-10 before leftShow
+        # existed); one picked by hand later than its last play (a rewatch) stays. None: from before 11-12.
+        self.next_at = {}
 
     @property
     def drop_pause(self):
@@ -137,14 +142,16 @@ class PartyRoom:
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
-    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None, movie=None):
+    def shows_edit(self, op, series=None, next_ep=None, index=None, who="", shows=None, movie=None, now=None):
         """The `shows` frame: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the
         next episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
         added it, then moved on as the room watches, or set by hand). Not playback: nobody's timeline
         changes. add (an id already there: False), remove, move (to index), next (set the episode).
         set (the whole list at once: Edit room's Save; `shows` [{series, next} | {movie}], each keeping
         its `by` when it was already listed). A movie (`movie` instead of `series`) is added, removed
-        and moved the same way; it has no next. False for a bad or no-op edit."""
+        and moved the same way; it has no next. False for a bad or no-op edit. A show whose next changes
+        (added, or a new next) is stamped `now` in next_at; a Save that keeps it keeps its stamp."""
+        now = wire.now_ms() if now is None else now
         if op == "set":
             if not isinstance(shows, list):
                 return False
@@ -154,6 +161,10 @@ class PartyRoom:
                 x["by"] = x["by"] or str(who or "")[:64]
             if new == self.shows:
                 return False
+            was = {x["series"]: x["next"] for x in self.shows if "series" in x}
+            self.next_at = {x["series"]: (now if was.get(x["series"], 0) != x["next"] else self.next_at.get(x["series"]))
+                            for x in new if "series" in x}
+            self.next_at = {k: v for k, v in self.next_at.items() if v is not None}
             self.shows = new
             return True
         is_movie = series is None and movie is not None
@@ -166,10 +177,13 @@ class PartyRoom:
                 return False
             by = str(who or "")[:64]
             self.shows.append({"movie": key, "by": by} if is_movie else {"series": key, "next": tlmod.clean_item(next_ep), "by": by})
+            if not is_movie:
+                self.next_at[key] = now
             return True
         if at is None:
             return False
         if op == "remove":
+            self.next_at.pop(key, None)
             del self.shows[at]
             return True
         if op == "move":
@@ -185,6 +199,7 @@ class PartyRoom:
             if n is None or "series" not in self.shows[at] or self.shows[at]["next"] == n:
                 return False
             self.shows[at]["next"] = n
+            self.next_at[key] = now
             return True
         return False
 
@@ -201,7 +216,8 @@ class PartyRoom:
         return True
 
     def shows_wire(self):
-        return [dict(x) for x in self.shows]
+        """The list as frames and history.json carry it: a show's next_at stamp as its `nextAt`."""
+        return [dict(x, nextAt=self.next_at[x["series"]]) if x.get("series") in self.next_at else dict(x) for x in self.shows]
 
     def to_json(self, now, active):
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
@@ -234,5 +250,10 @@ class PartyRoom:
         # (before 10-31 the shows were saved inside the timeline)
         tl = d.get("timeline") if isinstance(d.get("timeline"), dict) else {}
         p.shows = clean_shows(d["shows"] if "shows" in d else tl.get("shows"))
+        listed = {x["series"] for x in p.shows if "series" in x}
+        for x in d.get("shows") if isinstance(d.get("shows"), list) else []:
+            at = x.get("nextAt") if isinstance(x, dict) else None
+            if x.get("series") in listed and isinstance(at, int) and not isinstance(at, bool) and at > 0:
+                p.next_at[x["series"]] = at
         p.stream_only = set(user_names(d.get("streamOnly"), STREAM_ONLY_MAX))
         return p

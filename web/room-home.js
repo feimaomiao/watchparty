@@ -67,7 +67,7 @@
         return jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&seasonId=' + seasonId + '&fields=').then(function (j) {
           var eps = j.Items || [], pick = want || ((eps.filter(function (e) { return !(e.UserData && e.UserData.Played); })[0] || eps[0] || {}).Id);
           eps.forEach(function (e) {
-            ep.appendChild(new Option('E' + (e.IndexNumber || '?') + ' ' + (e.Name || '') + (e.UserData && e.UserData.Played ? ' ✓' : ''), e.Id, false, e.Id === pick));
+            ep.appendChild(new Option('E' + (e.IndexNumber || '?') + ' ' + (e.Name || '') + (e.UserData && e.UserData.Played ? ' ✓' : '') + R.epWhere(e, R.TL, R.sNow()), e.Id, false, e.Id === pick));
           });
           r.next = pick || null;
         });

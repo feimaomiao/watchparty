@@ -136,3 +136,25 @@ def test_room_settings_survive_a_save_and_restore():
     # a hand-edited file can't carry a value the rules refuse
     r = PartyRoom.from_json({"meta": {"name": "x", "dropPause": "no", "duck": {"on": True, "db": 500}}})
     assert r.meta == {"name": "x", "duck": {"on": True, "db": 30}} and r.drop_pause
+
+
+def test_a_shows_next_is_stamped_when_it_changes_and_only_then():
+    """next_at (room.js healNext): when each show's next last changed. A Save that keeps a show's next
+    keeps its stamp (else saving Edit room over a stale next would make it look freshly picked)."""
+    M1 = "a" * 32
+    p = PartyRoom()
+    assert p.shows_edit("add", S1, E1, who="a", now=100) and p.next_at == {S1: 100}
+    assert p.shows_edit("add", movie=M1, who="a", now=110) and p.next_at == {S1: 100}     # a movie has no next
+    assert p.shows_edit("move", S1, index=1, now=120) and p.next_at == {S1: 100}
+    assert p.shows_edit("next", S1, E2, now=130) and p.next_at == {S1: 130}
+    assert not p.shows_edit("next", S1, E2, now=140) and p.next_at == {S1: 130}
+    assert p.shows_edit("set", who="b", shows=[{"series": S1, "next": E2}, {"series": S2, "next": E1}], now=150)
+    assert p.next_at == {S1: 130, S2: 150}                                                 # S1 kept, S2 new
+    assert p.shows_edit("set", who="b", shows=[{"series": S1, "next": E1}, {"series": S2, "next": E1}], now=160)
+    assert p.next_at == {S1: 160, S2: 150}
+    assert p.shows_wire()[0] == {"series": S1, "next": E1, "by": "a", "nextAt": 160}
+    assert p.shows_edit("remove", S2, now=170) and p.next_at == {S1: 160}
+    q = PartyRoom.from_json(p.to_json(0, 1))
+    assert q.shows == p.shows and q.next_at == {S1: 160}
+    old = PartyRoom.from_json({"shows": [{"series": S1, "next": E1, "by": "a"}, {"series": S2, "next": E1, "nextAt": "x"}]})
+    assert old.next_at == {} and old.shows_wire()[0] == {"series": S1, "next": E1, "by": "a"}   # from before 11-12: none
