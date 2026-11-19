@@ -11,8 +11,9 @@ EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- 
 
 
 async def refresh_emotes(app):
-    """One refresh cycle. Persists the new rev and tells every connected client, but only
-    when the resolved map actually changed.
+    """One refresh cycle: the default sets (/admin), then every party room's own (Edit room).
+    Persists the new default rev and tells the rooms on the default map, but only when it actually
+    changed; a room with its own sets is told when its map changed. Returns whether the default did.
 
     If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see
     make_app), skip the save: make_app's log promises the operator their bad file is left
@@ -25,25 +26,60 @@ async def refresh_emotes(app):
     fetcher = app["emote_fetch"]
     if fetcher is None:
         return False
-    cfg, cache = app["config"], app["emotes"]
+    cfg, cache, hub = app["config"], app["emotes"], app["hub"]
     stv = cfg.get("sevenTv", {})
-    changed = await cache.refresh(fetcher, stv.get("setIds", []), stv.get("enabled", True))
-    if not changed:
-        return False
-    cfg["emoteRev"] = cache.rev
-    state = app["config_state"]
-    if state["on_disk_ok"]:
-        try:
-            cfgmod.save_config(app["config_path"], cfg)
-        except OSError as e:
-            log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
-    elif not state["warned_unpersisted"]:
-        log.warning("not persisting emoteRev: config.json on disk is invalid and was left "
-                    "untouched for the operator to fix; serving the new map from memory only")
-        state["warned_unpersisted"] = True
-    await app["hub"].broadcast_all({"type": "emotes", "rev": cache.rev})
-    log.info("emotes updated rev=%d count=%d", cache.rev, len(cache.merged))
-    return True
+    enabled = stv.get("enabled", True)
+    changed = await cache.refresh(fetcher, stv.get("setIds", []), enabled)
+    if changed:
+        cfg["emoteRev"] = cache.rev
+        state = app["config_state"]
+        if state["on_disk_ok"]:
+            try:
+                cfgmod.save_config(app["config_path"], cfg)
+            except OSError as e:
+                log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
+        elif not state["warned_unpersisted"]:
+            log.warning("not persisting emoteRev: config.json on disk is invalid and was left "
+                        "untouched for the operator to fix; serving the new map from memory only")
+            state["warned_unpersisted"] = True
+    rooms_changed = await cache.refresh_rooms(fetcher, room_sets(hub), enabled)
+    if changed:
+        # every room on the default map (a room with its own sets is told below, if it changed)
+        for g, room in list(hub.rooms.items()):
+            if g not in cache.rooms:
+                await hub._broadcast(room, {"type": "emotes", "rev": cache.rev})
+        log.info("emotes updated rev=%d count=%d", cache.rev, len(cache.merged))
+    for g in rooms_changed:
+        if not (changed and g not in cache.rooms):        # (back on the default: told just above)
+            await tell_room(hub, cache, g)
+    return changed
+
+
+def room_sets(hub):
+    """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
+    return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items())
+            if r.party is not None and r.party.meta.get("emoteSets")}
+
+
+async def tell_room(hub, cache, group):
+    """A room's map changed: its viewers fetch /emotes.json?room= again."""
+    room = hub.rooms.get(group)
+    if room is not None:
+        merged, _, rev = cache.view(group)
+        await hub._broadcast(room, {"type": "emotes", "rev": rev})
+        log.info("room emotes updated group=%s rev=%d count=%d", group, rev, len(merged))
+
+
+async def refresh_room_emotes(app, group):
+    """A room's own sets just changed (Edit room, or a new room with some): resolve them now
+    rather than at the next poll, and tell the room."""
+    fetcher = app["emote_fetch"]
+    if fetcher is None:
+        return
+    cache, hub = app["emotes"], app["hub"]
+    enabled = app["config"].get("sevenTv", {}).get("enabled", True)
+    for g in await cache.refresh_rooms(fetcher, room_sets(hub), enabled, only=group):
+        await tell_room(hub, cache, g)
 
 
 def _next_poll_delay(app):
@@ -88,6 +124,15 @@ async def _emote_poll_loop(app):
         await asyncio.sleep(_next_poll_delay(app))
 
 
+async def _room_refresh_logged(app, group):
+    try:
+        await refresh_room_emotes(app, group)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.warning("room emote refresh failed group=%s: %s", group, e)
+
+
 async def _emote_ctx(app):
     """Owns the 7TV ClientSession + poll task for the app's lifetime."""
     session = None
@@ -95,7 +140,16 @@ async def _emote_ctx(app):
         session = aiohttp.ClientSession()
         app["emote_fetch"] = emotesmod.http_fetcher(session)
     task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
+    pending = set()
+
+    def sets_changed(group):          # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
+        t = asyncio.create_task(_room_refresh_logged(app, group))
+        pending.add(t)
+        t.add_done_callback(pending.discard)
+    app["hub"].emote_sets_changed = sets_changed
     yield
+    for t in list(pending):
+        t.cancel()
     if task is not None:
         task.cancel()
         try:

@@ -15,6 +15,7 @@ _EMOTE_ID_RE = re.compile(r"[0-9A-Za-z]{1,40}")
 FETCH_TIMEOUT = 10          # seconds, per set
 
 log = logging.getLogger("watchparty.emotes")
+ROOM_SET_IDS_MAX = 40      # 7TV sets fetched for party rooms' own lists, all rooms together
 
 
 def _int_flag(value):
@@ -83,10 +84,20 @@ class EmoteCache:
         self.last_error = None
         self.fail_streak = 0       # consecutive cycles with any failure; drives poll backoff
         self._lock = None          # asyncio.Lock, created lazily (see refresh)
+        # Party rooms with their own sets (Edit room): group -> {"merged", "hash", "rev"}. A room
+        # with none, or not resolved yet, gets the default map above.
+        self.rooms = {}
+        self.room_per_set = {}     # set_id -> last-known-good, for ids only rooms use
 
-    def snapshot(self):
+    def view(self, group=None):
+        """(merged, hash, rev) that `group`'s viewers get: its own sets' map, else the default."""
+        r = self.rooms.get(group) if group else None
+        return (r["merged"], r["hash"], r["rev"]) if r else (self.merged, self.hash, self.rev)
+
+    def snapshot(self, group=None):
         """The /emotes.json body."""
-        return {"rev": self.rev, "emotes": self.merged}
+        merged, _, rev = self.view(group)
+        return {"rev": rev, "emotes": merged}
 
     async def refresh(self, fetcher, set_ids, enabled=True):
         """Resolve `set_ids` through `fetcher`; returns True if the merged map changed.
@@ -143,6 +154,51 @@ class EmoteCache:
             self.merged, self.hash = merged, h
             self.rev = min(self.rev + 1, 1_000_000_000)   # matches config.py's emoteRev range
             return True
+
+
+    async def refresh_rooms(self, fetcher, room_sets, enabled=True, only=None):
+        """Resolve each party room's own sets (`room_sets`: group -> [set ids]); returns the groups
+        whose map changed (new, different, or back to the default). `only`: fetch just that group's
+        ids now (its Edit room just changed them); the others keep what they have.
+
+        Ids the default list has come from `per_set` (refresh just fetched them). At most
+        ROOM_SET_IDS_MAX other ids are fetched in all, so rooms can't make the server poll 7tv.io
+        without bound. A room's rev comes from its map's hash: deterministic across restarts and
+        unequal to the last one whenever the map changes (viewers compare revs with !==)."""
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            before = {g: r["hash"] for g, r in self.rooms.items()}
+            if not enabled:
+                self.rooms, self.room_per_set = {}, {}
+                return sorted(before)
+            wanted = []
+            for g in sorted(room_sets):
+                for sid in room_sets[g]:
+                    if sid not in self.per_set and sid not in wanted:
+                        wanted.append(sid)
+            dropped = wanted[ROOM_SET_IDS_MAX:]
+            if dropped:
+                log.warning("room emote sets over the cap of %d: not fetching %s", ROOM_SET_IDS_MAX, ", ".join(dropped))
+            wanted = wanted[:ROOM_SET_IDS_MAX]
+            fetch = [i for i in wanted if only is None or i in room_sets.get(only, ())]
+            results = await asyncio.gather(*[fetcher(i) for i in fetch], return_exceptions=True)
+            for sid, res in zip(fetch, results):
+                if isinstance(res, BaseException):
+                    log.warning("room emote set %s: %s", sid, res)      # keeps its last-known-good
+                else:
+                    self.room_per_set[sid] = build_emote_map(res)
+            self.room_per_set = {k: v for k, v in self.room_per_set.items() if k in wanted}
+            rooms = {}
+            for g, ids in room_sets.items():
+                have = [i for i in ids if i in self.per_set or i in self.room_per_set]
+                if not have:
+                    continue                    # nothing resolved yet: the default map until it is
+                merged = merge_emote_sets([self.per_set.get(i) or self.room_per_set.get(i) or {} for i in have])
+                h = map_hash(merged)
+                rooms[g] = {"merged": merged, "hash": h, "rev": int(h[:7], 16) + 1}
+            self.rooms = rooms
+            return sorted(g for g in set(before) | set(rooms) if before.get(g) != (rooms.get(g) or {}).get("hash"))
 
 
 def http_fetcher(session):

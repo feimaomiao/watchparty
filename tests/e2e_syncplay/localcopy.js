@@ -165,6 +165,7 @@ async function openPage(browser, auth, deviceId, name, outOfNetwork) {
         ManualAddress: origin, LocalAddress: origin, Id: auth.serverId, Name: 'wp-sptest',
         AccessToken: auth.token, UserId: auth.userId, DateLastAccessed: Date.now(), LastConnectionMode: 2 }] }));
       localStorage.setItem('wp_dock_hide', '0');
+      if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off');   // (on by default since 2026-11-14: step 11 turns it on)
     } catch (e) {}
     window.__spFrames = [];
     const hook = setInterval(() => {

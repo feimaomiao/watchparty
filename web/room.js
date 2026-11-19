@@ -417,7 +417,31 @@
     var out = {}, was = duckSetting(opened);
     if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
     if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
+    if (v.emoteSets && v.emoteSets.join(' ') !== ((opened && opened.emoteSets) || []).join(' ')) out.emoteSets = v.emoteSets;
     return out;
+  }
+  // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
+  // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
+  // carried in `acc` (reset when the direction turns). Copied in room.js and chat-overlay.js (a test
+  // checks they agree).
+  var WHEEL_STEP_PX = 40;
+  function wheelSteps(acc, dy, mode) {
+    var px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
+    if (!px) return { steps: 0, acc: acc || 0 };
+    if (Math.abs(px) >= WHEEL_STEP_PX) return { steps: px < 0 ? 1 : -1, acc: 0 };
+    acc = (acc || 0) * px > 0 ? acc + px : px;
+    if (Math.abs(acc) >= WHEEL_STEP_PX) return { steps: acc < 0 ? 1 : -1, acc: 0 };
+    return { steps: 0, acc: acc };
+  }
+  // Edit room's "7TV emote sets" box -> set ids (party.py clean_emote_sets keeps the same ones): ids or
+  // 7tv.app links, split on spaces and commas, no repeats, at most 5. [] = the server's own sets.
+  function parseEmoteSets(text) {
+    var out = [];
+    String(text || '').split(/[\s,]+/).forEach(function (w) {
+      var m = /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w), id = m ? m[1] : (/^[0-9A-Za-z]{1,40}$/.test(w) ? w : '');
+      if (id && out.indexOf(id) === -1) out.push(id);
+    });
+    return out.slice(0, 5);
   }
   // The room is held for a viewer whose connection went (timeline.py): play releases it (Keep watching).
   function dropHeld(tl) { return !!tl && tl.phase === 'waiting' && tl.why === 'dropped'; }
@@ -733,7 +757,7 @@
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
                   fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
-                  dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, dropHeld: dropHeld, hostPauses: hostPauses,
+                  dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, parseEmoteSets: parseEmoteSets, wheelSteps: wheelSteps, dropHeld: dropHeld, hostPauses: hostPauses,
                   infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
                   liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote, playNote: playNote,
                   startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
@@ -785,7 +809,7 @@
   R.bitrate = null;              // measured once per page (or the quality picker's choice)
   R.noteWaiting = null;          // a load's chat line waiting for its title
   var showInfo = {};               // series id -> item
-  R.roomMeta = {};                // the room's {name, by, created, access, allowed, dropPause, duck} (named: kept until deleted)
+  R.roomMeta = {};                // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets} (named: kept until deleted)
   R.joined = false;               // the room has answered (joined) at least once
   R.present = [];                 // who's in the room (present frames), and this viewer's name among them
   R.myName = '';
@@ -1109,6 +1133,13 @@
       R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
     });
     $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
+    var volWheel = 0;                    // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
+    $('wp-vol').addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var w = wheelSteps(volWheel, e.deltaY || e.deltaX, e.deltaMode);
+      volWheel = w.acc;
+      if (w.steps) R.setVolume(Math.round(+this.value + w.steps * (e.shiftKey ? 1 : 5)) / 100);
+    }, { passive: false });
     $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
     R.applyVolume();
     // a subtitle picked (the Subtitles list, or the bar's CC button)
@@ -1149,7 +1180,14 @@
     $('wp-signout').addEventListener('click', signOut);
     $('wp-showsbtn').addEventListener('click', function () { R.toggleShows(); });
     $('wp-editbtn').addEventListener('click', R.openEdit);
+    // ← Room while an item is on: the room's home first (room-info.js goHome), the picture in a small window;
+    // from there, or with nothing on, ← Home page: the homepage (a middle or modified click opens that as usual)
     $('wp-homelink').href = BASE + '/';
+    $('wp-homelink').addEventListener('click', function (e) {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (R.goHome()) e.preventDefault();
+    });
+    $('wp-mini').addEventListener('click', function () { R.leaveHome(); });
     var ah = $('wp-ahead');
     [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
@@ -1181,7 +1219,7 @@
     });
     setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
     var share = $('wp-share');
-    share.checked = pref('wp_lc_stream_share', 'off') === 'on';
+    share.checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
     share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
     var dl = $('wp-dl');
     dl.addEventListener('click', function () { R.toggleShows(true); });
@@ -1244,6 +1282,7 @@
       else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
+      else if (e.key === 'Escape' && !document.fullscreenElement) R.leaveHome();
       else if (e.key === 'm' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) R.toggleMute();
       else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -1404,7 +1443,7 @@
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
     R.tel = tel;
     R.parseSegments = parseSegments; R.skipAction = skipAction; R.upNextArm = upNextArm; R.upNextView = upNextView;
-    R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit;
+    R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit; R.parseEmoteSets = parseEmoteSets;
     R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
     R.startAhead = startAhead; R.resumeDue = resumeDue; R.seekStuck = seekStuck; R.visibleMs = visibleMs; R.lateLoad = lateLoad;
     R.hlsRecovery = hlsRecovery; R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;

@@ -1,7 +1,7 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
 join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
-import logging, math
+import logging, math, re
 from watchparty.room import timeline as tlmod
 from watchparty import wire
 from watchparty.wire import _clean_field
@@ -11,6 +11,8 @@ ROOM_ALLOWED_MAX = 50
 DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30    # how far the movie drops while your partner talks
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
+EMOTE_SETS_MAX = 5           # a room's own 7TV emote sets (in place of the server's, from /admin)
+_EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")    # 7TV ids (and "global"): they go into a 7tv.io URL
 
 
 def room_name(v):
@@ -32,6 +34,17 @@ def room_allowed(v):
     return user_names(v, ROOM_ALLOWED_MAX)
 
 
+def clean_emote_sets(v):
+    """A room's 7TV emote set ids, no repeats, at most EMOTE_SETS_MAX; [] = the server's own sets.
+    Stricter than /admin's: anyone in a room sets these, and each id is fetched from 7tv.io."""
+    out = []
+    for x in v if isinstance(v, list) else []:
+        x = x.strip() if isinstance(x, str) else ""
+        if _EMOTE_SET_RE.match(x) and x not in out:
+            out.append(x)
+    return out[:EMOTE_SETS_MAX]
+
+
 def clean_duck(v):
     """Lower the movie while your partner talks: {on, db}, db decibels in range. None for the default
     (on at DUCK_DB) or anything else: only a difference is stored."""
@@ -45,11 +58,12 @@ def clean_duck(v):
 
 
 def room_meta(d):
-    """A party room's {name, by, created, access, allowed, dropPause, duck}, each only when set. A name keeps the room
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets}, each only when set. A name keeps the room
     until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
     name once dropped the creator and the guest list, so any guest could take an invite-only room).
     access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in.
-    dropPause is stored only as False, duck only when it isn't the default (spec 2026-11-06)."""
+    dropPause is stored only as False, duck only when it isn't the default (spec 2026-11-06), emoteSets
+    only when the room has its own (else it uses the server's)."""
     if not isinstance(d, dict):
         return {}
     m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
@@ -65,12 +79,15 @@ def room_meta(d):
     duck = clean_duck(d.get("duck"))
     if duck is not None:
         m["duck"] = duck
+    sets = clean_emote_sets(d.get("emoteSets"))
+    if sets:
+        m["emoteSets"] = sets
     return m
 
 
 def edit_meta(meta, user, m, now):
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
-    settings (dropPause, duck); only its creator takes the name away (no name makes it a passing room
+    settings (dropPause, duck, emoteSets); only its creator takes the name away (no name makes it a passing room
     again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
     The first editor of a room nobody created becomes its creator (rooms from before 2026-11-12: a hello
     now makes its first comer the creator)."""
@@ -80,7 +97,7 @@ def edit_meta(meta, user, m, now):
         name = room_name(m.get("name"))
         if name or user == creator:
             meta["name"] = name
-    for k in ("dropPause", "duck"):
+    for k in ("dropPause", "duck", "emoteSets"):
         if k in m:
             meta[k] = m[k]
     if "access" in m and user == creator:

@@ -284,6 +284,7 @@ class Hub:
         self.profiles = profiles if profiles is not None else profilesmod.ProfileStore(None)
         self._profile_warned_unpersisted = False  # mirrors config_state.warned_unpersisted below
         self.emotes = None               # EmoteCache (set by make_app): sticker names are checked against it
+        self.emote_sets_changed = None   # (group) -> None: a room's own 7TV sets changed (emotepoll sets it)
         self.build = ""                  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.calls = calls.CallRelay(self)    # call + photo frames (calls.py)
         # what each frame type does: every handler is (conn, frame, raw text)
@@ -455,7 +456,7 @@ class Hub:
                 room.stickers.remove(st)
                 await self._broadcast(room, {"type": "unsticker", "id": sid})
             return
-        names = self.emotes.merged if self.emotes is not None else {}
+        names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
         e = m.get("e")
         scale = snap_scale(m.get("s"))
 
@@ -737,12 +738,6 @@ class Hub:
             if ws is not exclude:
                 await self._send(ws, data)
 
-    async def broadcast_all(self, obj):
-        """Send to every client in every room. Used for emote-map invalidation, which is
-        room-independent — unlike chat, which is always scoped to one room."""
-        for room in list(self.rooms.values()):
-            await self._broadcast(room, obj)
-
     def latency_rows(self):
         """Per chat connection: {user, ip, rttMs, jitterMs, lastMs, n} (for /live.json)."""
         rows = []
@@ -955,7 +950,7 @@ class Hub:
                 "history": [hist_wire(e) for e in room.history],
                 "present": self._present(room),
                 "reactionSet": list(self.config.get("reactionSet", [])),
-                "emoteRev": self.config.get("emoteRev", 0),
+                "emoteRev": self.emotes.view(group)[2] if self.emotes is not None else self.config.get("emoteRev", 0),
                 "build": self.build,
                 "call": self.calls.view(room),
                 "stickers": [sticker_wire(st, time.monotonic())

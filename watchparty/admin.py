@@ -171,6 +171,9 @@ def _emote_status(cache):
     """One-line health summary for the admin page. This is also how we confirm after a
     deploy that the server can actually reach 7tv.io."""
     parts = ["%d emotes loaded (rev %d)" % (len(cache.merged), cache.rev)]
+    if cache.rooms:
+        parts.append("%d room%s with %s own sets" % (len(cache.rooms), "" if len(cache.rooms) == 1 else "s",
+                                                     "its" if len(cache.rooms) == 1 else "their"))
     parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok)
                  if cache.last_ok else "never refreshed")
     if cache.last_error:
@@ -267,8 +270,8 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Reaction emoji (space-separated)</label><input id="reactionSet" type="text" value="{reactions}">
 <div id="preview"></div>
 <label>7TV emotes</label>
-<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled</span></div>
-<label>Emote-set IDs (one per line, up to 20 — top line wins on name conflicts; use <code>global</code> for the built-in 7TV set)</label>
+<div class="row"><input id="sevenEnabled" type="checkbox" {seven_checked}><span>enabled (off: no 7TV emotes anywhere, rooms' own sets too)</span></div>
+<label>Default emote-set IDs (one per line, up to 20 — top line wins on name conflicts; use <code>global</code> for the built-in 7TV set). SyncPlay chats use these, and so does every party room that hasn't picked its own in Edit room.</label>
 <textarea id="sevenSetIds" rows="4" placeholder="global">{seven_setids}</textarea>
 <button id="refreshEmotes" type="button" style="background:#6b7280">Refresh emotes</button>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>

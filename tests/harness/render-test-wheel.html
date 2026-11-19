@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8"></head>
+<body>
+<div id="box"><input id="vol" type="range" min="0" max="150" step="1" value="60" class="v">
+  <input id="other" type="range" min="0" max="100" value="50"></div>
+<script>
+  // The wheel over a volume slider (chat-overlay.js wheelRange: the dock's movie volume, each person's
+  // call volume) moves it 5% a notch, 1% with Shift, clamped, firing 'input' like a drag; a slider
+  // the selector doesn't name is left alone, and the page doesn't scroll.
+  window.ApiClient = { _currentUser: { Name: 'Alice' }, getUrl: function (p) { return '/' + p; },
+    getJSON: function () { return Promise.resolve([]); } };
+  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {}; window.WebSocket.prototype.close = function () {};
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  var O = window.__wpOverlayApp, vol = document.getElementById('vol'), other = document.getElementById('other');
+  var inputs = 0, c = {};
+  vol.addEventListener('input', function () { inputs++; });
+  O.wheelRange(document.getElementById('box'), '.v');
+  function wheel(el, dy, shift) {
+    var e = new WheelEvent('wheel', { deltaY: dy, deltaMode: 0, shiftKey: !!shift, bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+  c.prevented = wheel(vol, -100);  c.up = vol.value;            // 65
+  wheel(vol, 100); wheel(vol, 100); c.down = vol.value;          // 55
+  wheel(vol, -100, true); c.fine = vol.value;                    // 56
+  for (var i = 0; i < 40; i++) wheel(vol, -100);
+  c.top = vol.value; c.inputs = inputs;                          // 150; no input once at the top
+  c.otherPrevented = wheel(other, -100); c.other = other.value;  // false, 50
+  var ok = c.prevented === true && c.up === '65' && c.down === '55' && c.fine === '56' && c.top === '150' &&
+    c.inputs === 4 + 19 && c.otherPrevented === false && c.other === '50';
+  document.title = ok ? 'WHEEL_OK' : 'WHEEL_FAIL: ' + JSON.stringify(c);
+</script>
+</body></html>

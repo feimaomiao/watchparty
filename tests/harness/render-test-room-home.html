@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/room.css">
+<style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
+<body>
+<div id="wp-room">
+  <header id="wp-top"><a id="wp-homelink" href="/" title="The homepage: all rooms"><span id="wp-homelink-t">Home page</span></a><input id="wp-search"></header>
+  <main id="wp-stage">
+    <div id="wp-video"><video></video></div>
+    <button id="wp-mini" type="button" hidden></button>
+    <div id="wp-info" hidden>
+      <div class="wp-info-art"></div><div class="wp-info-art"></div><div class="wp-info-scrim"></div>
+      <div id="wp-info-body"></div>
+      <div id="wp-infocall"></div>
+    </div>
+    <div id="wp-textsubs"></div>
+  </main>
+</div>
+<script>
+  // room-info.js's room home: ← while an item plays shows the room's lobby, the
+  // picture on in a small window over it, the show that's on featured with Back to it; ← again (goHome
+  // false: the link goes on to Rooms) and nothing on (goHome false) go to the Rooms page. Back, the
+  // small window's click (leaveHome) and switching the room to another show bring the picture back.
+  var started = [];
+  var ITEMS = {
+    s1: { Id: 's1', Type: 'Series', Name: 'Show One' }, e1: { Id: 'e1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show One' },
+    e1b: { Id: 'e1b', Type: 'Episode', Name: 'Second', SeriesId: 's1', SeriesName: 'Show One' },
+    s2: { Id: 's2', Type: 'Series', Name: 'Show Two' }, e2: { Id: 'e2', Type: 'Episode', Name: 'Start', SeriesId: 's2', SeriesName: 'Show Two' }
+  };
+  var R = window.__wpRoomApp = {
+    $: function (id) { return document.getElementById(id); },
+    callLine: function () { return ''; }, episodePlace: function () { return ''; }, epLabel: function () { return 'S1E1'; },
+    epWhere: function () { return ''; }, hereLine: function () { return 'Alice is here'; },
+    imageUrl: function () { return null; }, infoArt: function () { return {}; }, infoMeta: function () { return []; },
+    jf: function (p) { var id = p.split('/').pop(); return Promise.resolve(ITEMS[id]); },
+    sNow: function () { return Date.now(); }, statusLine: function () { return 'Playing'; },
+    targetPos: function (tl) { return tl.pos; },
+    ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'],
+    roomMeta: { name: 'Test Room' }, joined: true, TL: null, P: null,
+    roomShows: function () { return [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }]; },
+    openEdit: function () {}, togglePlay: function () {}, playNext: function () {},
+    startItem: function (id) { started.push(id); }
+  };
+</script>
+<script src="../../web/room-info.js"></script>
+<script>
+  var c = {}, body = document.body, $ = R.$;
+  function mini() { return body.classList.contains('wp-mini'); }
+  function texts(sel) { return Array.prototype.map.call($('wp-info-body').querySelectorAll(sel), function (b) { return b.textContent; }); }
+  setTimeout(function () {
+    c.noItemHome = R.goHome();                                     // false: nothing on, the link goes to Rooms
+    R.TL = { item: 'e1', phase: 'playing', pos: 600 };
+    R.P = { item: 'e1' };
+    R.renderInfo();
+    c.playing = R.infoShown();                                     // false: the picture
+    c.titleIn = $('wp-homelink').title; c.labelIn = $('wp-homelink-t').textContent;            // Room
+    c.home = R.goHome();                                           // true: the room's home
+    c.again = R.goHome();                                          // false: ← again goes on to Rooms
+    c.titleHome = $('wp-homelink').title; c.labelHome = $('wp-homelink-t').textContent;        // Home page
+    setTimeout(function () {
+      c.miniOn = mini() && !$('wp-mini').hidden && R.infoShown();
+      var v = $('wp-video').getBoundingClientRect(), st = $('wp-stage').getBoundingClientRect(), m = $('wp-mini').getBoundingClientRect();
+      c.small = v.width < st.width / 2 && v.width >= 199 && Math.abs(v.height - v.width * 9 / 16) < 2 && v.right <= st.right - 15 && v.top >= st.top + 15;
+      c.overVideo = Math.abs(m.left - v.left) < 1 && Math.abs(m.width - v.width) < 1 && Math.abs(m.height - v.height) < 1;
+      c.onTop = +getComputedStyle($('wp-video')).zIndex > +getComputedStyle($('wp-info')).zIndex;
+      c.subsHidden = getComputedStyle($('wp-textsubs')).display === 'none';
+      c.buttons = texts('.wp-info-act button');                    // the show that's on: only Back to it
+      c.primary = texts('.wp-info-act .wp-primary');
+      c.tiles = texts('.wp-info-tile .wp-info-tnext');
+      c.epOn = texts('.wp-info-epname');                           // the episode on, not the show's next
+      // the other show, from the strip: Switch the room to this, and Back
+      $('wp-info-body').querySelector('[data-k="tile-1"]').click();
+      c.buttons2 = texts('.wp-info-act button');
+      R.leaveHome();                                               // the small window's click / Esc
+      c.backPlaying = !R.infoShown() && !mini() && $('wp-mini').hidden;
+      R.goHome();
+      $('wp-info-body').querySelector('[data-k="back"]').click();  // Back to Show One
+      c.backBtn = !R.infoShown() && !mini();
+      R.goHome();
+      $('wp-info-body').querySelector('[data-k="tile-1"]').click();
+      $('wp-info-body').querySelector('[data-k="play"]').click();  // Switch the room to Show Two
+      c.started = started.slice();
+      R.TL = { item: 'e2', phase: 'paused', pos: 0 };
+      R.renderInfo();
+      c.switchedCard = !mini() && $('wp-info-body').className === 'wp-info-card';
+      R.TL = null; R.P = null; R.renderInfo();                     // the room stops: plain lobby, no small window
+      c.stoppedLobby = !mini() && $('wp-info-body').className === 'wp-info-lobby' && R.goHome() === false;
+      var ok = c.noItemHome === false && c.playing === false && c.home === true && c.again === false &&
+        /home/.test(c.titleIn) && /homepage/.test(c.titleHome) && c.labelIn === 'Room' && c.labelHome === 'Home page' &&
+        c.miniOn && c.small && c.overVideo && c.onTop && c.subsHidden &&
+        JSON.stringify(c.buttons) === '["undoBack to Show One"]' && JSON.stringify(c.primary) === '["undoBack to Show One"]' &&
+        /^On now/.test(c.tiles[0]) && JSON.stringify(c.epOn) === '["Pilot"]' &&
+        JSON.stringify(c.buttons2) === '["swap_horizSwitch the room to this","undoBack to Show One"]' &&
+        c.backPlaying && c.backBtn && JSON.stringify(c.started) === '["e2"]' && c.switchedCard && c.stoppedLobby;
+      document.title = ok ? 'ROOM_HOME_OK' : 'ROOM_HOME_FAIL: ' + JSON.stringify(c);
+    }, 100);
+  }, 50);
+</script>
+</body></html>

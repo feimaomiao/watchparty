@@ -683,6 +683,15 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
   eq('settingsEdit: only what the dialog changed', r.settingsEdit({ dropPause: false }, { dropPause: true, duck: { on: true, db: 15 } }),
      { dropPause: true, duck: { on: true, db: 15 } });
   eq('settingsEdit: the duck on its own', r.settingsEdit({ duck: { on: false, db: 20 } }, { dropPause: true, duck: { on: true, db: 20 } }), { duck: { on: true, db: 20 } });
+  const same = { dropPause: true, duck: { on: true, db: 12 } };
+  eq('settingsEdit: emote sets unchanged (none either side) send nothing', r.settingsEdit({}, Object.assign({ emoteSets: [] }, same)), {});
+  eq('settingsEdit: emote sets unchanged', r.settingsEdit({ emoteSets: ['a', 'b'] }, Object.assign({ emoteSets: ['a', 'b'] }, same)), {});
+  eq('settingsEdit: emote sets reordered or cleared', [r.settingsEdit({ emoteSets: ['a', 'b'] }, Object.assign({ emoteSets: ['b', 'a'] }, same)),
+     r.settingsEdit({ emoteSets: ['a'] }, Object.assign({ emoteSets: [] }, same))], [{ emoteSets: ['b', 'a'] }, { emoteSets: [] }]);
+  eq('parseEmoteSets: ids and 7tv links, spaces or commas, no repeats',
+     r.parseEmoteSets(' https://7tv.app/emote-sets/01HKQT8EWR000ESSWF3625XCS4, global\n01HKQT8EWR000ESSWF3625XCS4 bad/id ../x '),
+     ['01HKQT8EWR000ESSWF3625XCS4', 'global']);
+  eq('parseEmoteSets: at most 5, empty is none', [r.parseEmoteSets('a b c d e f g').length, r.parseEmoteSets(''), r.parseEmoteSets(null)], [5, [], []]);
 }
 
 // ---- the Jellyfin key on a URL: Jellyfin's only ----
@@ -1184,4 +1193,14 @@ function finish() {
   if (--finishing) return;
   if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }
   console.log('all room helper tests passed');
+}
+
+// ---- the wheel over a volume slider (a copy in chat-overlay.js) ----
+{
+  const ov = require('../../web/chat-overlay.js');
+  const run = (f, evs) => { let acc = 0; return evs.map(([dy, mode]) => { const w = f(acc, dy, mode); acc = w.acc; return w.steps; }); };
+  const evs = [[-100, 0], [100, 0], [-3, 1], [10, 0], [10, 0], [10, 0], [10, 0], [-10, 0], [-10, 0], [20, 0], [0, 0], [1, 2]];
+  eq('wheel: a notch is one step, up is louder; small deltas add up; turning resets',
+     run(r.wheelSteps, evs), [1, -1, 1, 0, 0, 0, -1, 0, 0, 0, 0, -1]);
+  eq('wheel: copy agrees with chat-overlay.js', run(ov.wheelSteps, evs), run(r.wheelSteps, evs));
 }

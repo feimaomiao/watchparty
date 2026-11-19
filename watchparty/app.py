@@ -16,6 +16,7 @@ from watchparty.media.liveaudio import _audio_ctx, _audio_shutdown, copies_audio
 from watchparty.media import subsync
 from watchparty.assets import WEB_ASSETS, web_asset, web_build
 from watchparty.room.rooms import room_page, rooms_create, rooms_delete, rooms_json
+from watchparty.room import timeline as tlmod
 from watchparty import settings
 from watchparty.call.sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root
 from watchparty.telemetry import _net_ctx, live_json, live_options, telemetry_options, telemetry_post
@@ -64,15 +65,19 @@ async def config_json(request):
 async def emotes_json(request):
     """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
     cheap 304 — the global set is ~1500 emotes. CORS "*" for the same reason as
-    /config.json: the overlay fetch()es this from the Jellyfin origin."""
+    /config.json: the overlay fetch()es this from the Jellyfin origin. ?room=<id>: that party
+    room's map (its own sets from Edit room), else the server's."""
     cache = request.app["emotes"]
+    rid = request.query.get("room", "")
+    group = tlmod.ROOM_PREFIX + rid if re.fullmatch(r"[a-z0-9]{6,32}", rid) else None
+    _, h, rev = cache.view(group)
     # rev too: a restart bumps it with the map unchanged, and a hash-only ETag answered 304 --
     # the browser kept the old rev and refetched on every reconnect
-    etag = '"%s-%d"' % (cache.hash, cache.rev)
+    etag = '"%s-%d"' % (h, rev)
     headers = {"ETag": etag, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
-    resp = web.json_response(cache.snapshot(), headers=headers)
+    resp = web.json_response(cache.snapshot(group), headers=headers)
     resp.enable_compression()
     return resp
 

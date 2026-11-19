@@ -21,6 +21,7 @@
   var card = null;          // {item, on}: the item a title card is for, and whether it still shows
   var feat = 0;             // which of the room's shows the lobby features (this viewer's pick)
   var pick = -1;            // on a paused item's title card: a show of the room's looked at instead (-1: what's on)
+  var home = false;         // this viewer went to the room's home (its lobby) while an item is on (← in the header): the picture plays on in a small window; ← again is the homepage
   var nextsFor;             // the item on when the shows' next episodes were last asked for (their places move)
   var mode = null;          // 'lobby' | 'card' | null (the picture)
   var sig = '', outT = null, artOn = null, artLayer = 0;
@@ -53,8 +54,9 @@
   function whichMode() {
     var tl = R.TL;
     if (!R.joined) return null;
-    if (!tl || !tl.item) { card = null; return 'lobby'; }
+    if (!tl || !tl.item) { card = null; home = false; return 'lobby'; }
     if (!card || card.item !== tl.item) { card = { item: tl.item, on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S) }; pick = -1; }
+    if (home) return 'lobby';
     return card.on ? 'card' : null;
   }
   function slotOn() { return mode === 'lobby' || (mode === 'card' && Date.now() >= slotAt); }
@@ -149,14 +151,15 @@
   function here() { return el('p', 'wp-info-here', hereLine(R.present, R.myName)); }
 
   function lobby(body) {
-    var shows = R.roomShows();
+    var shows = R.roomShows(), back = homeBack();
     if (!shows.length) {
       setArt(null);
-      add(body, el('h2', 'wp-info-title', R.roomMeta.name || 'Nothing on yet'));
-      add(body, el('p', 'wp-info-over', (R.roomMeta.name ? 'Nothing on yet. ' : '') +
+      add(body, el('h2', 'wp-info-title', R.roomMeta.name || (back ? 'This room' : 'Nothing on yet')));
+      add(body, el('p', 'wp-info-over', (R.roomMeta.name && !back ? 'Nothing on yet. ' : '') +
         'Search for something to watch together, or choose the room\'s shows so everyone\'s next episodes download ahead of time.'));
       var row = el('div', 'wp-info-act');
-      row.appendChild(button('find', 'Find something to play', 'search', function () { $('wp-search').focus(); }, true));
+      if (back) row.appendChild(button('back', back.label, 'undo', back.fn, true));
+      row.appendChild(button('find', 'Find something to play', 'search', function () { $('wp-search').focus(); }, !back));
       row.appendChild(button('edit', 'Choose shows', null, function () { R.openEdit(); }));
       body.appendChild(row);
       body.appendChild(here());
@@ -164,38 +167,52 @@
       return;
     }
     if (feat >= shows.length) feat = 0;
-    feature(body, shows, feat, null);
+    feature(body, shows, feat, back);
   }
+  // the lobby while an item is on (home): back to its picture
+  function homeBack() {
+    var tl = R.TL;
+    if (!home || !tl || !tl.item) return null;
+    getItem(tl.item);
+    return { label: 'Back to ' + onName(), fn: leaveHome };
+  }
+  function onName() { var it = R.TL && got[R.TL.item]; return it ? it.SeriesName || it.Name : 'what\'s on'; }
   // One of the room's shows featured: its art and logo, the next episode (where it was left), Play for
-  // the room, and the strip of the others. In the lobby (back null), or looked at from a paused item's
-  // title card (to switch shows from the main screen): then Play
-  // switches the room to it, and back returns to what's on.
+  // the room, and the strip of the others. In the lobby (back null), or with an item on, back = {label,
+  // fn}: looked at from a paused item's title card (to switch shows from the main screen), or the lobby gone to while it plays (home). Then Play switches the room
+  // to it, and back returns to what's on; the show that's on has only back.
   function feature(body, shows, i, back) {
     var x = shows[i], s = got[x.series || x.movie], ep = x.next ? got[x.next] : null;
+    var onNow = back ? onNowAt(shows) : -1, isOn = back && i === onNow;
+    if (isOn && !x.movie && got[R.TL.item]) ep = got[R.TL.item];   // (the show that's on: the episode on, not up next)
     askShows(shows);
     if (s) setArt(imageUrl(R.JF, infoArt(s).backdrop, ART_W));
     if (!s || (x.next && !ep)) return;              // (the art first; the words once both are in)
     add(body, titleBlock(s, s.Name));
     if (x.movie) add(body, metaBlock(s));
     else {
-      if (ep) add(body, episodeBlock(ep, true));
+      if (ep) add(body, episodeBlock(ep, !isOn));
       add(body, metaBlock(ep || s));
     }
     var over = (ep && ep.Overview) || s.Overview;
     if (over) add(body, el('p', 'wp-info-over', over));
     var act = el('div', 'wp-info-act'), id = x.movie || x.next;
-    if (id) act.appendChild(button('play', back ? 'Switch the room to this' : 'Play for the room', back ? 'swap_horiz' : 'play_arrow', function () {
-      var b = this;
-      b.disabled = true;                              // (once: the room's answer redraws the view; a failure says so)
-      setTimeout(function () { b.disabled = false; }, 4000);
-      R.startItem(id, !x.movie || !!back);            // (switching back to a movie left part way: where it was)
-    }, true));
-    else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
-    if (back) act.appendChild(button('back', back, 'undo', function () { pick = -1; render(); }));
+    if (isOn) act.appendChild(button('back', back.label, 'undo', back.fn, true));
+    else {
+      if (id) act.appendChild(button('play', back ? 'Switch the room to this' : 'Play for the room', back ? 'swap_horiz' : 'play_arrow', function () {
+        var b = this;
+        b.disabled = true;                            // (once: the room's answer redraws the view; a failure says so)
+        setTimeout(function () { b.disabled = false; }, 4000);
+        home = false;                                 // (what it switches to comes up, its title card first)
+        R.startItem(id, !x.movie || !!back);          // (switching back to a movie left part way: where it was)
+      }, true));
+      else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
+      if (back) act.appendChild(button('back', back.label, 'undo', back.fn));
+    }
     act.appendChild(here());
     body.appendChild(act);
     add(body, together());
-    if (shows.length > 1 || back) body.appendChild(back ? strip(shows, i, onNowAt(shows), true) : strip(shows, feat, -1, false));
+    if (shows.length > 1 || back) body.appendChild(back ? strip(shows, i, onNow, !home) : strip(shows, feat, -1, false));
   }
   // the room's shows and their next episodes, asked for; a next's place (UserData) again once the
   // room has had something else on since it was asked
@@ -292,7 +309,7 @@
     var tl = R.TL, it = got[tl.item], shows = tl.phase === 'paused' ? R.roomShows() : [];
     getItem(tl.item);
     if (pick >= shows.length || pick === onNowAt(shows)) pick = -1;
-    if (pick >= 0) { feature(body, shows, pick, 'Back to ' + (it ? it.SeriesName || it.Name : 'what\'s on')); return; }
+    if (pick >= 0) { feature(body, shows, pick, { label: 'Back to ' + onName(), fn: function () { pick = -1; render(); } }); return; }
     if (!it) return;
     setArt(imageUrl(R.JF, infoArt(it).backdrop, ART_W));
     add(body, titleBlock(it, it.SeriesName || it.Name));
@@ -327,8 +344,9 @@
   function render() {
     var m = whichMode();
     setMode(m);
+    setMini(m === 'lobby' && home);
     if (!m) return;
-    var tl = R.TL || {}, s = [m, feat, pick, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
+    var tl = R.TL || {}, s = [m, feat, pick, home, JSON.stringify(R.roomShows()), tl.item, tl.phase, tl.why, tl.pos, tl.by,
                               gotN, R.present.join('\n'), R.roomMeta.name || '', JSON.stringify(overlayView())].join('|');
     if (s === sig) return;
     sig = s;
@@ -338,6 +356,31 @@
     body.className = 'wp-info-' + m;
     stripKeep(body);
     if (focusKey) { var f = body.querySelector('[data-k="' + focusKey + '"]'); if (f) f.focus(); }
+  }
+  // -- the room's home while an item is on: the lobby, with the picture in a small window (room.css
+  // body.wp-mini; #wp-mini over it, a click back to it). ← Room in the header comes here, then ← Home page --
+  function setMini(on) {
+    var a = $('wp-homelink'), toRoom = !on && !!(R.TL && R.TL.item);   // ← Room (this room's home), else ← Home page
+    var t = toRoom ? 'This room\'s home: its shows, with what\'s on playing in a small window' : 'The homepage: all rooms';
+    if (a.title !== t) { a.title = t; $('wp-homelink-t').textContent = toRoom ? 'Room' : 'Home page'; }
+    if (document.body.classList.contains('wp-mini') === on) return;
+    document.body.classList.toggle('wp-mini', on);
+    $('wp-mini').hidden = !on;
+  }
+  function goHome() {
+    var tl = R.TL;
+    if (home || !R.joined || !tl || !tl.item) return false;
+    home = true; pick = -1;
+    var on = onNowAt(R.roomShows());
+    if (on >= 0) feat = on;                           // (what's on, featured: the strip beside it to switch)
+    render();
+    return true;
+  }
+  function leaveHome() {
+    if (!home) return false;
+    home = false;
+    render();
+    return true;
   }
   // the item's picture is playing here: its title card goes
   function played() {
@@ -352,6 +395,7 @@
   R.renderInfo = render; R.infoPlayed = played;
   R.askItem = getItem; R.itemInfo = function (id) { return got[id] || null; };   // (asked for when frames come, read every tick)
   R.infoShown = function () { return !!mode; };
+  R.goHome = goHome; R.leaveHome = leaveHome;
   R.infoSlot = function () { return slotOn() ? $('wp-infocall') : null; };
   R.ready('info');
 })();
