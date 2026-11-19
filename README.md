@@ -92,7 +92,10 @@ The `/admin` page (password-gated) lets you change:
 - **Reaction emoji** — the set of emoji available for one-click reactions
 - **7TV emote sets** — an ordered list of 7TV emote-set IDs (one per line in the admin page);
   on a name conflict the set higher in the list wins. Use `global` for the built-in 7TV set.
-  The whole feature can be toggled on or off. Zero-width (overlay) 7TV emotes now render
+  This is the default: SyncPlay chats use it, and so does every party room that hasn't picked
+  its own sets in **Edit room** (up to 5 set ids or `7tv.app/emote-sets/…` links, in place of
+  the default; anyone in the room can change them). The server fetches at most 40 room-only sets
+  in all. The whole feature can be toggled on or off (off turns rooms' own sets off too). Zero-width (overlay) 7TV emotes now render
   stacked on the preceding emote. Emotes render at retina resolution on 2x displays (each
   image ships a `srcset` with 1x and 2x variants).
 - **History size** — how many messages to buffer per room
@@ -103,6 +106,8 @@ in order (first set wins on a name conflict), and serves the result at `/emotes.
 background poll refreshes every 20 minutes (`WATCHPARTY_EMOTE_POLL_SEC`), and when the
 resolved map actually changes the server bumps `emoteRev` and pushes a small
 `{"type":"emotes","rev":N}` frame to every connected client, which re-fetches the map.
+A party room with its own sets gets its own map at `/emotes.json?room=<id>` (falling back to the
+default until its sets resolve) and its own rev, and is told only when its map changes.
 **New emotes therefore appear without a page reload**, and viewers see a notice naming
 what was added or removed (up to 6 names per side, then `(+N more)`). That notice stays
 silent until the client already has a non-empty map, so it never fires on a client's own
@@ -276,7 +281,10 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   named rooms on the server, a name isn't saved until one is deleted.
 - **In a room**, **Edit room** opens the same form: rename it (or take the name off), change the shows,
   their order and where each starts, or **Delete room** (everyone in it goes back to the homepage).
-  **← Rooms** goes back to the homepage.
+  **← Home page** goes back to the homepage. While something is on, the link is **← Room** and goes to
+  the room's home: the room's shows, with the one that's on featured and **Switch the room to this**
+  on the others, while the picture plays on in a small window (click it, **Back to …**, or Esc to
+  return). There it is **← Home page** again.
 - **A room's settings** (Create a room and Edit room; anyone in the room can change them):
   **Pause when someone drops** (on by default, see below), and **Lower the movie while your partner
   talks**, on or off, by how much (3 to 30 dB, 12 by default).

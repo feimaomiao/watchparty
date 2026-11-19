@@ -338,3 +338,87 @@ def test_fail_streak_resets_when_disabled():
 
     asyncio.run(c.refresh(explode, ["s1"], enabled=False))
     assert c.fail_streak == 0
+
+
+# ---- party rooms' own sets (Edit room) ----
+
+def _counting(mapping):
+    calls = []
+    inner = _fetcher(mapping)
+
+    async def fetch(set_id):
+        calls.append(set_id)
+        return await inner(set_id)
+    return fetch, calls
+
+
+def test_room_sets_get_their_own_map_and_others_the_default():
+    c = emotes.EmoteCache()
+    f, calls = _counting({"d": [_emote("KEKW", "k")], "r": [_emote("Room", "r1")]})
+    asyncio.run(c.refresh(f, ["d"]))
+    changed = asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]}))
+    assert changed == ["room:aaaaaa"]
+    assert calls == ["d", "r"]                       # the default's set came from its own fetch
+    merged, h, rev = c.view("room:aaaaaa")
+    assert list(merged) == ["Room", "KEKW"] and rev == int(h[:7], 16) + 1
+    assert c.view("room:bbbbbb") == (c.merged, c.hash, c.rev)
+    assert c.snapshot("room:aaaaaa") == {"rev": rev, "emotes": merged}
+    assert asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]})) == []    # unchanged: no news
+
+
+def test_room_rev_is_the_same_after_a_restart():
+    f = _fetcher({"r": [_emote("Room", "r1")]})
+    revs = []
+    for _ in range(2):
+        c = emotes.EmoteCache(rev=3)
+        asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r"]}))
+        revs.append(c.view("room:aaaaaa")[2])
+    assert revs[0] == revs[1]
+
+
+def test_a_room_that_drops_its_sets_is_back_on_the_default():
+    c = emotes.EmoteCache()
+    f = _fetcher({"r": [_emote("Room", "r1")]})
+    asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r"]}))
+    assert asyncio.run(c.refresh_rooms(f, {})) == ["room:aaaaaa"]
+    assert c.view("room:aaaaaa")[2] == c.rev and c.room_per_set == {}
+
+
+def test_room_sets_keep_their_last_good_map_on_a_failure():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh_rooms(_fetcher({"r": [_emote("Room", "r1")]}), {"room:aaaaaa": ["r"]}))
+    assert asyncio.run(c.refresh_rooms(_fetcher({"r": RuntimeError("7tv down")}), {"room:aaaaaa": ["r"]})) == []
+    assert list(c.view("room:aaaaaa")[0]) == ["Room"]
+
+
+def test_a_room_whose_sets_never_resolved_uses_the_default():
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh_rooms(_fetcher({"r": RuntimeError("nope")}), {"room:aaaaaa": ["r"]}))
+    assert "room:aaaaaa" not in c.rooms
+
+
+def test_only_fetches_just_that_rooms_sets():
+    c = emotes.EmoteCache()
+    f, calls = _counting({"a": [_emote("A", "a1")], "b": [_emote("B", "b1")]})
+    sets = {"room:aaaaaa": ["a"], "room:bbbbbb": ["b"]}
+    asyncio.run(c.refresh_rooms(f, sets))
+    calls.clear()
+    asyncio.run(c.refresh_rooms(f, sets, only="room:bbbbbb"))
+    assert calls == ["b"] and list(c.view("room:aaaaaa")[0]) == ["A"]
+
+
+def test_room_set_fetches_are_capped_across_rooms():
+    n = emotes.ROOM_SET_IDS_MAX + 3
+    mapping = {"s%d" % i: [_emote("E%d" % i, "e%d" % i)] for i in range(n)}
+    f, calls = _counting(mapping)
+    c = emotes.EmoteCache()
+    asyncio.run(c.refresh_rooms(f, {"room:%06d" % i: ["s%d" % i] for i in range(n)}))
+    assert len(calls) == emotes.ROOM_SET_IDS_MAX and len(c.rooms) == emotes.ROOM_SET_IDS_MAX
+
+
+def test_7tv_off_drops_every_rooms_map():
+    c = emotes.EmoteCache()
+    f = _fetcher({"r": [_emote("Room", "r1")]})
+    asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r"]}))
+    assert asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r"]}, enabled=False)) == ["room:aaaaaa"]
+    assert c.rooms == {}

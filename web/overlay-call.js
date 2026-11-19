@@ -653,6 +653,7 @@
       var c = C();
       if (c && c.testSpeaker) c.testSpeaker();
     });
+    O.wheelRange(sp, '[data-wp="setmvol"], .wp-person input');   // the wheel turns the volumes
     var people = sp.querySelector('[data-wp="people"]');
     people.addEventListener('change', function (e) {
       var row = e.target.closest && e.target.closest('.wp-person');

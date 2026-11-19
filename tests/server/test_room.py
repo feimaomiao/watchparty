@@ -1026,3 +1026,85 @@ def test_a_guest_cant_take_a_room_or_unkeep_it():
             assert "name" not in (await _recv_type(a, "room-meta"))["meta"]   # alice can
         await runner.cleanup()
     asyncio.run(scenario())
+
+
+def test_a_room_with_its_own_emote_sets_gets_its_own_map():
+    from helpers import emote_entry
+    from watchparty.chat.emotepoll import refresh_emotes
+    sets = {"global": [emote_entry("KEKW", "k1")], "abc123": [emote_entry("RoomOnly", "r1")]}
+
+    async def fetch(set_id):
+        return sets[set_id]
+
+    async def scenario():
+        app = create_app(default_cfg(), scratch_path(), "", emote_fetcher=fetch)
+        runner, base = await serve(app)
+        url, loop = chat_ws(base), asyncio.get_running_loop()
+
+        async def emotes_json(q=""):
+            st, _, body = await loop.run_in_executor(None, http, base + "/emotes.json" + q)
+            assert st == 200
+            return json.loads(body)
+        await refresh_emotes(app)                                      # the server's (default) sets
+        default = await emotes_json()
+        assert list(default["emotes"]) == ["KEKW"]
+        async with websockets.connect(url) as a, websockets.connect(url) as s:
+            assert (await _join(a, "alice"))["emoteRev"] == default["rev"]
+            sp = await _join(s, "sam", group="0f8fad5b-d9cb-469f-a165-70867728950e")
+            await _send(a, type="room-meta", emoteSets=["abc123", "global", "../evil"])
+            assert (await _recv_type(a, "room-meta"))["meta"]["emoteSets"] == ["abc123", "global"]
+            rev = (await _recv_type(a, "emotes"))["rev"]               # told at once, not at the next poll
+            mine = await emotes_json("?room=k3x9q2m7pa")
+            assert mine["rev"] == rev != default["rev"] and list(mine["emotes"]) == ["RoomOnly", "KEKW"]
+            assert await emotes_json("?room=otherroom1") == default     # a room without any: the server's
+            assert await emotes_json("?room=../x") == default
+            # a sticker of the room's own emote is good here
+            await a.send('{"type":"sticker","e":"RoomOnly","s":1,"x":0.5,"y":0.5}')
+            assert (await _recv_type(a, "sticker"))["e"] == "RoomOnly"
+            # a rejoin is told the room's rev; a SyncPlay chat keeps the server's
+            b = await websockets.connect(url)
+            assert (await _join(b, "bob"))["emoteRev"] == rev
+            await b.close()
+            assert sp["emoteRev"] == default["rev"]
+            # a poll that changes the default tells the SyncPlay chat, not the room on its own sets
+            sets["global"] = [emote_entry("KEKW", "k2")]
+            await refresh_emotes(app)
+            assert (await _recv_type(s, "emotes"))["rev"] == app["emotes"].rev
+            got = await _recv_type(a, "emotes")                        # the room's map has KEKW too: changed
+            assert got["rev"] == (await emotes_json("?room=k3x9q2m7pa"))["rev"]
+            # clearing them: back on the server's
+            await _send(a, type="room-meta", emoteSets=[])
+            await _recv_type(a, "room-meta")
+            assert (await _recv_type(a, "emotes"))["rev"] == app["emotes"].rev
+            assert await emotes_json("?room=k3x9q2m7pa") == await emotes_json()
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
+def test_a_rooms_emote_sets_survive_a_restart():
+    from helpers import emote_entry
+    from watchparty.chat.emotepoll import refresh_emotes
+
+    async def fetch(set_id):
+        return {"global": [emote_entry("KEKW", "k1")], "abc123": [emote_entry("RoomOnly", "r1")]}[set_id]
+
+    async def scenario():
+        path = scratch_path()
+        app = create_app(default_cfg(), scratch_path(), "", history_path=path, emote_fetcher=fetch)
+        runner, base = await serve(app)
+        async with websockets.connect(chat_ws(base)) as a:
+            await _join(a, "alice")
+            await _send(a, type="room-meta", name="Fridays", emoteSets=["abc123"])
+            await _recv_type(a, "emotes")
+        await runner.cleanup()
+        app = create_app(default_cfg(), scratch_path(), "", history_path=path, emote_fetcher=fetch)
+        runner, base = await serve(app)
+        await refresh_emotes(app)                                      # the startup poll
+        async with websockets.connect(chat_ws(base)) as a:
+            j = await _join(a, "alice")
+            assert j["meta"]["emoteSets"] == ["abc123"]
+            st, _, body = await asyncio.get_running_loop().run_in_executor(None, http, base + "/emotes.json?room=k3x9q2m7pa")
+            assert st == 200 and list(json.loads(body)["emotes"]) == ["RoomOnly"]
+            assert j["emoteRev"] == json.loads(body)["rev"]
+        await runner.cleanup()
+    asyncio.run(scenario())

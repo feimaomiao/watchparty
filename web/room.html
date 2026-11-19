@@ -10,7 +10,18 @@
   // (the homepage is <base>/ itself)
   window.__WATCHPARTY_BASE = location.pathname.replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
   document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/room.css">');
+  // The chat's emote map, asked for now: the room's own socket sends its history as soon as the chat
+  // joins, and the chat (chat-overlay.js, loaded much later) takes this request over when the URL is
+  // the one it wants (its emotesUrl; a new room's id isn't known yet, so it asks again then).
+  (function () {
+    var m = /\/room\/([a-z0-9]{6,32})\/?$/.exec(location.pathname), url;
+    if (!m || typeof fetch !== 'function') return;
+    url = window.__WATCHPARTY_BASE + '/emotes.json?room=' + m[1];
+    window.__wpEmotesPrefetch = { url: url, p: fetch(url) };
+    window.__wpEmotesPrefetch.p.catch(function () {});    // (the chat sees a failure itself and asks again)
+  })();
 </script>
+<link rel="preconnect" href="https://cdn.7tv.app">
 </head><body>
 <div id="wp-home" hidden>
   <header class="wp-home-top">
@@ -38,7 +49,7 @@
 </div>
 <div id="wp-room">
   <header id="wp-top">
-    <a id="wp-homelink" href="#" title="All rooms"><span class="material-icons">arrow_back</span>Rooms</a>
+    <a id="wp-homelink" href="#" title="The homepage: all rooms"><span class="material-icons">arrow_back</span><span id="wp-homelink-t">Home page</span></a>
     <span id="wp-roomname"></span>
     <span id="wp-title">Watch Party</span>
     <span class="wp-sp"></span>
@@ -69,6 +80,8 @@
   </header>
   <main id="wp-stage">
     <div id="wp-video"></div>
+    <!-- over the picture while it's in a small window on the room's home (room-info.js goHome) -->
+    <button id="wp-mini" type="button" hidden title="Back to the picture (Esc)" aria-label="Back to the picture"><span class="material-icons" aria-hidden="true">open_in_full</span></button>
     <!-- the room info view (room-info.js): the lobby, or an item's title card until its picture plays;
          in a call, the cameras take #wp-infocall (never rebuilt: a staged tile may live in it) -->
     <div id="wp-info" hidden>

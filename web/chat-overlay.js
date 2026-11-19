@@ -495,6 +495,19 @@
     return out.slice(0, c);
   }
 
+  // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
+  // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
+  // carried in `acc` (reset when the direction turns). Copied in room.js and chat-overlay.js (a test
+  // checks they agree).
+  var WHEEL_STEP_PX = 40;
+  function wheelSteps(acc, dy, mode) {
+    var px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
+    if (!px) return { steps: 0, acc: acc || 0 };
+    if (Math.abs(px) >= WHEEL_STEP_PX) return { steps: px < 0 ? 1 : -1, acc: 0 };
+    acc = (acc || 0) * px > 0 ? acc + px : px;
+    if (Math.abs(acc) >= WHEEL_STEP_PX) return { steps: acc < 0 ? 1 : -1, acc: 0 };
+    return { steps: 0, acc: acc };
+  }
   // A message that is nothing but emotes renders them large. Capped: a wall of emotes
   // stays small so it can't take over the panel. Emoticons count — a bare `<3` gets the
   // same jumbo treatment a bare emote does.
@@ -942,7 +955,7 @@
                        planPlaybackLine: planPlaybackLine,
                        mentionsMe: mentionsMe, mentionToken: mentionToken,
                        shouldGroupMessage: shouldGroupMessage, splitLink: splitLink,
-                       pushRecent: pushRecent, isEmoteOnly: isEmoteOnly,
+                       pushRecent: pushRecent, isEmoteOnly: isEmoteOnly, wheelSteps: wheelSteps,
                        parseCommand: parseCommand, displayName: displayName,
                        parseColor: parseColor, validColor: validColor,
                        replyExcerpt: replyExcerpt, cutCodePoints: cutCodePoints,
@@ -2324,6 +2337,35 @@
   function appendEmoteRun(parent, text, map, names) {
     appendTokens(parent, tokenizeEmotes(text, map), names);
   }
+  // The `joined` frame (and its history) usually lands before /emotes.json does, so those
+  // rows were tokenized against an empty map and show emote names as plain words. Each time
+  // the map arrives or changes, re-tokenize the rows already on screen: only their text and
+  // quote, so reactions, an open picker and the row's place in a group are left alone.
+  function redrawMsgEmotes() {
+    if (!state.panel) return;
+    var box = state.panel.querySelector('[data-wp="msgs"]');
+    if (!box) return;
+    var atBottom = nearBottom(box);
+    var names = myNames();
+    var rows = box.querySelectorAll('.wp-msg');
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i], m = row._wpMsg;
+      if (!m) continue;
+      var txt = row.querySelector('.wp-text');
+      if (txt) {
+        var tokens = tokenizeEmotes(m.text, state.emoteMap);
+        txt.textContent = '';
+        appendTokens(txt, tokens, names);
+        row.classList.toggle('wp-msg--jumbo', isEmoteOnly(tokens));
+      }
+      var qb = m.replyTo && row.querySelector('.wp-quote-text');
+      if (qb) {
+        qb.textContent = '';
+        appendEmoteRun(qb, String(m.replyTo.text == null ? '' : m.replyTo.text), state.emoteMap, []);
+      }
+    }
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
   // The names that count as "me" for mention highlighting: Jellyfin account + local nickname.
   function myNames() {
     var out = [];
@@ -2385,6 +2427,7 @@
       row.appendChild(who); row.appendChild(sep);
     }
     row.appendChild(txt);
+    row._wpMsg = m;                            // redrawMsgEmotes re-tokenizes from this
     box.appendChild(row);
     state.msgRowCount++;
     state.lastMsgMeta = meta;
@@ -2615,6 +2658,23 @@
       if (!(scrollSel && e.target.closest && e.target.closest(scrollSel))) e.preventDefault();
     }, { passive: false });
   }
+  // The wheel over a range input inside `el` matching `sel` moves it 5% a step (Shift: 1%), as if
+  // dragged: an 'input' event, so the slider's own handler applies it.
+  function wheelRange(el, sel) {
+    el.addEventListener('wheel', function (e) {
+      var r = e.target && e.target.closest && e.target.closest(sel);
+      if (!r || r.type !== 'range' || r.disabled) return;
+      e.preventDefault(); e.stopPropagation();
+      var w = wheelSteps(r._wpWheel, e.deltaY || e.deltaX, e.deltaMode);
+      r._wpWheel = w.acc;
+      if (!w.steps) return;
+      var lo = +r.min || 0, hi = r.max === '' ? 100 : +r.max, v = Math.max(lo, Math.min(hi, +r.value + w.steps * (e.shiftKey ? 1 : 5)));
+      if (String(v) === r.value) return;
+      r.value = String(v);
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    }, { passive: false });
+  }
+  O.wheelRange = wheelRange;
   var NO_DRAG = 'button, select, input, label, a, textarea, .wp-call-q';
   // Pointer drag: move, or resize from a corner grip (o.resize: width, plus height when
   // o.height is given). Clamped to o.view() (default: the area over the movie); done(rect) runs
@@ -3482,6 +3542,14 @@
     }).catch(function () {});
   }
 
+  // A party room's map can be its own (Edit room's 7TV sets): ?room=<id>; the server falls back to its
+  // default for a room without any. Read at call time (__wpHost).
+  function emotesUrl() {
+    var h = room(), g = '';
+    try { g = h && h.group ? String(h.group()) : ''; } catch (e) {}
+    var m = /^room:([a-z0-9]{6,32})$/.exec(g);
+    return BASE + '/emotes.json' + (m ? '?room=' + m[1] : '');
+  }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
@@ -3505,7 +3573,15 @@
     // isn't lost.
     if (state.emoteFetching) { state.emotePending = true; return; }
     state.emoteFetching = true;
-    fetch(BASE + '/emotes.json').then(function (r) {
+    // room.html starts this same fetch as the page loads (window.__wpEmotesPrefetch), well before
+    // this script runs: the first load takes it over. Once only: anything later wants a newer map.
+    var url = emotesUrl(), pre = window.__wpEmotesPrefetch;
+    window.__wpEmotesPrefetch = null;
+    // (resolved first: at the server's root room.html's base is '' and this one is absolute)
+    var same = false;
+    try { same = !!(pre && pre.p) && new URL(pre.url, location.href).href === new URL(url, location.href).href; } catch (e) {}
+    var req = same ? pre.p.catch(function () { return fetch(url); }) : fetch(url);
+    req.then(function (r) {
       if (!r.ok) throw new Error('http ' + r.status);
       return r.json();
     }).then(function (d) {
@@ -3521,6 +3597,8 @@
       }
       state.emoteMap = next;
       state.emoteMapLoaded = true;
+      redrawMsgEmotes();
+      if (O.refreshStickerFaces) O.refreshStickerFaces();
     }).catch(function () {}).then(function () {
       // keep whatever map we already have on failure; clear the guard BEFORE the re-entrant
       // call below, or it immediately bounces off its own just-set flag and the update is lost

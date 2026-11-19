@@ -62,7 +62,11 @@ class PartyRooms:
         """The server keeps ROOMS_MAX named rooms already."""
         return sum(1 for r in self.hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX
 
-    def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None):
+    def _sets_changed(self, group):
+        if self.hub.emote_sets_changed is not None:
+            self.hub.emote_sets_changed(group)
+
+    def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None, emote_sets=None):
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if self.full():
@@ -74,11 +78,14 @@ class PartyRooms:
                 break
         room = hub.room(tlmod.ROOM_PREFIX + rid)
         room.party.meta = room_meta({"name": name, "by": user, "created": int(time.time()),
-                                     "access": access, "allowed": allowed, "dropPause": drop_pause, "duck": duck})
+                                     "access": access, "allowed": allowed, "dropPause": drop_pause, "duck": duck,
+                                     "emoteSets": emote_sets})
         room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
         room.active_at = time.time()
         hub._arm_expire(room.group, room)                # (named: nothing to arm; clears any old timer)
         hub.save_history()
+        if room.party.meta.get("emoteSets"):
+            self._sets_changed(room.group)
         log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.shows))
         return rid, name
 
@@ -92,13 +99,17 @@ class PartyRooms:
         if not (new_meta or new_shows):
             return False
         if new_meta:
-            old_name = party.meta.get("name", "")
+            old_name, old_sets = party.meta.get("name", ""), party.meta.get("emoteSets")
             party.meta = meta
             hub.save_history()
             if meta.get("name", "") != old_name:
                 log.info("room renamed id=%s by=%s %r -> %r", room.group[len(tlmod.ROOM_PREFIX):], user,
                          old_name, meta.get("name", ""))
             await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
+            if meta.get("emoteSets") != old_sets:
+                log.info("room emote sets id=%s by=%s %s", room.group[len(tlmod.ROOM_PREFIX):], user,
+                         ",".join(meta.get("emoteSets") or []) or "(the server's)")
+                self._sets_changed(room.group)
         if new_shows:
             await hub.send_shows(room)
         if new_meta:
@@ -159,7 +170,7 @@ async def rooms_json(request):
 
 async def rooms_create(request):
     """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed,
-    dropPause, duck} -> {id, name}."""
+    dropPause, duck, emoteSets} -> {id, name}."""
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
     if why == "size":
@@ -169,7 +180,8 @@ async def rooms_create(request):
     try:
         rid, name = request.app["hub"].parties.create(user, body.get("name"), body.get("shows"),
                                                       body.get("access"), body.get("allowed"),
-                                                      body.get("dropPause"), body.get("duck"))
+                                                      body.get("dropPause"), body.get("duck"),
+                                                      body.get("emoteSets"))
     except ValueError as e:
         raise web.HTTPConflict(text=str(e))
     return web.json_response({"id": rid, "name": name})

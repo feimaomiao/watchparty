@@ -88,6 +88,16 @@
     sp.textContent = e;                // textContent — XSS-safe
     return sp;
   }
+  // The board replays with `joined`, usually before /emotes.json lands, so an emote sticker was
+  // drawn as its name. Once the map is here, swap those faces for the image (loadEmotes calls this).
+  function refreshStickerFaces() {
+    Object.keys(state.stickers).forEach(function (id) {
+      var st = state.stickers[id], old = st.el && st.el.firstChild;
+      if (!old || !(old.classList && old.classList.contains('wp-stk-glyph'))) return;
+      var face = stickerFace(st.e);
+      if (face.className === 'wp-stk-img') st.el.replaceChild(face, old);
+    });
+  }
   function addSticker(m) {
     if (!m || !m.id) return;
     (m.evicted || []).forEach(function (id) { removeSticker(id, true); });
@@ -118,7 +128,7 @@
     }
     var ttl = Math.max(0, Number(m.ttl_ms) || 0), FADE = 4000;
     var st = { x: Number(m.x) || 0, y: Number(m.y) || 0, s: snapScale(m.s), el: el, user: m.user,
-               cost: stickerCost(snapScale(m.s)), timers: [] };
+               e: m.e, cost: stickerCost(snapScale(m.s)), timers: [] };
     state.stickers[m.id] = st;
     f.querySelector('.wp-stickers').appendChild(el);
     st.timers.push(setTimeout(function () {
@@ -447,6 +457,6 @@
 
   O.addSticker = addSticker; O.clearStickers = clearStickers; O.dropToast = dropToast; O.fxPref = fxPref;
     O.maybeToast = maybeToast; O.onStickerNo = onStickerNo; O.placeFx = placeFx; O.placeTray = placeTray;
-    O.removeSticker = removeSticker; O.toggleTray = toggleTray;
+    O.refreshStickerFaces = refreshStickerFaces; O.removeSticker = removeSticker; O.toggleTray = toggleTray;
   O.ready('stk');
 })();

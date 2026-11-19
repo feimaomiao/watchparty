@@ -26,7 +26,7 @@
     var save = R.mkBtn(opt.action, '', function () {
       save.disabled = true;
       var v = { name: name.value.trim(), shows: rows.map(function (r) { return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null }; }) };
-      var set = settings.get(); v.dropPause = set.dropPause; v.duck = set.duck;
+      var set = settings.get(); v.dropPause = set.dropPause; v.duck = set.duck; v.emoteSets = set.emoteSets;
       if (access) { var a = access.get(); v.access = a.access; v.allowed = a.allowed; }
       Promise.resolve(opt.onSave(v))
         .then(function () { save.disabled = false; }, function (e) { save.disabled = false; window.alert('Couldn\'t save: ' + (e && e.message || e)); });
@@ -109,7 +109,8 @@
       }, 250);
     });
   }
-  // The room's settings (anyone in the room changes them, like its name): party.py's dropPause and duck.
+  // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck and
+  // emoteSets (the room's own 7TV sets; empty: the server's, from /admin).
   function roomSettings(meta) {
     var el = document.createElement('div'), duck = R.duckSetting(meta);
     el.className = 'wp-ed-set';
@@ -131,7 +132,18 @@
     amount.addEventListener('input', show);
     lower.addEventListener('change', show);
     show();
-    return { el: el, get: function () { return { dropPause: pause.checked, duck: { on: lower.checked, db: +amount.value } }; } };
+    var eh = document.createElement('b'), sets = document.createElement('input'), en = document.createElement('div');
+    eh.className = 'wp-ed-sub'; eh.textContent = 'Emotes';
+    sets.type = 'text'; sets.className = 'wp-ed-sets'; sets.autocomplete = 'off'; sets.spellcheck = false;
+    sets.value = ((meta && meta.emoteSets) || []).join(' ');
+    sets.placeholder = "The server's 7TV emotes";
+    sets.setAttribute('aria-label', '7TV emote sets for this room');
+    en.className = 'wp-ed-note';
+    en.textContent = 'This room\'s own 7TV emote sets, in place of the server\'s: up to 5 set links or ids (7tv.app/emote-sets/…), first wins on a clash. Empty: the server\'s.';
+    [eh, sets, en].forEach(function (x) { el.appendChild(x); });
+    return { el: el, get: function () {
+      return { dropPause: pause.checked, duck: { on: lower.checked, db: +amount.value }, emoteSets: R.parseEmoteSets(sets.value) };
+    } };
   }
   // Who can join (the room's creator only, user 10-31): anyone signed in, or only the people ticked.
   // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on

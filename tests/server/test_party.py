@@ -158,3 +158,14 @@ def test_a_shows_next_is_stamped_when_it_changes_and_only_then():
     assert q.shows == p.shows and q.next_at == {S1: 160}
     old = PartyRoom.from_json({"shows": [{"series": S1, "next": E1, "by": "a"}, {"series": S2, "next": E1, "nextAt": "x"}]})
     assert old.next_at == {} and old.shows_wire()[0] == {"series": S1, "next": E1, "by": "a"}   # from before 11-12: none
+
+
+def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them():
+    from watchparty.room.party import clean_emote_sets, EMOTE_SETS_MAX
+    assert clean_emote_sets([" 01ABCdef ", "global", "global", "", "../x", "a/b", 7, "x" * 41]) == ["01ABCdef", "global"]
+    assert len(clean_emote_sets(["s%d" % i for i in range(9)])) == EMOTE_SETS_MAX
+    assert clean_emote_sets("global") == []
+    m = edit_meta({"by": "alice", "created": 1}, "bob", {"emoteSets": ["abc"]}, 5)
+    assert m["emoteSets"] == ["abc"]
+    assert "emoteSets" not in edit_meta(m, "bob", {"emoteSets": []}, 6)      # empty: the server's
+    assert "emoteSets" not in room_meta({"emoteSets": ["no way"]})
