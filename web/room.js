@@ -1181,7 +1181,7 @@
     });
     setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
     var share = $('wp-share');
-    share.checked = pref('wp_lc_stream_share', 'off') === 'on';
+    share.checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
     share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
     var dl = $('wp-dl');
     dl.addEventListener('click', function () { R.toggleShows(true); });

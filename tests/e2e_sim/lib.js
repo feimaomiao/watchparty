@@ -72,6 +72,8 @@ async function startServer(port, jfPublic, env) {
 // the room page in `tab`, signed in by Quick Connect when it asks (a profile signed in once stays so)
 async function openRoom(tab, token, url) {
   await tab.goto(url);
+  // downloads alongside a stream are on by default (2026-11-14): off unless a sim turns them on
+  await tab.eval(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const got = await until(() => tab.eval(() => {
     const s = document.getElementById('wp-signin'), c = document.getElementById('wp-code');
     if (!s) return null;

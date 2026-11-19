@@ -345,7 +345,7 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   there); after that the room moves each show on as you watch it together, and ◀ ▶ / ↺ (your Next Up) set
   it by hand. Each browser downloads the next *Episodes ahead* (default 2) of every show, one round at a
   time so each show's next episode comes first, whenever it isn't streaming (paused, nothing on, or
-  playing a copy). With **Also while streaming, when it can spare it** (in the Shows panel; off by
+  playing a copy). With **Also while streaming, when it can spare it** (in the Shows panel; on by
   default) it also downloads alongside a stream, judged by the stream's own buffer: at full speed once
   the stream holds the rest of the episode, paced before that while it's well ahead (the room keeps a
   600 s stream buffer, like jellyfin-web with the deep-buffer patch). A download under way shows in the
@@ -426,7 +426,7 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   watch party*): an episode streamed in a SyncPlay group, with no copy of it, makes its series one
   this tab follows, so the next idle spell downloads ahead for it. A series whose copies were
   deleted all at once (*Delete all*) is left alone.
-  **Also while streaming** (off by default, *Also while I stream, when the stream can spare it*):
+  **Also while streaming** (on by default since 2026-11-14, *Also while I stream, when the stream can spare it*):
   the episodes after the one being streamed download alongside it, judged by the stream's own
   buffer. Once the stream holds the rest of the episode (with the deep-buffer patch, about the
   last 10 minutes) at full speed; earlier, only while more than ~7 minutes (400 s) are buffered, paced to

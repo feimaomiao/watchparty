@@ -42,6 +42,8 @@ async function jf(pathq, token, opt) {
 const login = (u) => jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: u, Pw: PW }) }).then((r) => r.AccessToken);
 async function signIn(page, token, url) {
   await page.goto(url);
+  // downloads alongside a stream are on by default (2026-11-14): off unless a step turns them on
+  await page.evaluate(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
   if (!code) throw new Error('no Quick Connect code');
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });

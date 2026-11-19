@@ -654,7 +654,7 @@
     return !!(item && item.Type === 'Episode' && item.SeriesId) && !(prev && prev.off);
   }
 
-  // -- downloading ahead while streaming (wp_lc_stream_share, off by default) --
+  // -- downloading ahead while streaming (wp_lc_stream_share, on by default) --
   // When the stream can spare the connection, judged by the stream's own bank rather than a speed
   // test: bob's measured pipe swung 1.2-10 Mbps within minutes (2026-10-29) while the stream
   // needed 0.7-1.5. Two windows:
@@ -909,8 +909,11 @@
   function idleOn() { return pref('wp_lc_idle', 'on') !== 'off'; }
   // series streamed in a party are followed too (wp_lc_follow_streamed, on by default; followStreamed)
   function followStreamedOn() { return pref('wp_lc_follow_streamed', 'on') !== 'off'; }
-  // also while streaming, when the stream can spare it (wp_lc_stream_share, off by default; shareTick)
-  function shareOn() { return pref('wp_lc_stream_share', 'off') === 'on'; }
+  // also while streaming, when the stream can spare it (wp_lc_stream_share, on by default since
+  // 2026-11-14; shareTick). Off, a viewer who streamed one episode only got the next during pauses,
+  // so streamed that one too and never caught up (bob, Show A S2E9/E10: each copy cut by the play).
+  // room.js reads the same pref for its checkbox: keep the default the same there.
+  function shareOn() { return pref('wp_lc_stream_share', 'on') !== 'off'; }
   // What party copies may use in this browser, all of them (wp_lc_budget_gb, the copies dialog and the
   // room's panel; 10 GB by default): a movie held in pieces (local-copy-roll.js) keeps as much of itself
   // as the rest leaves, and downloading ahead stops short of it once the viewer has picked a size. Never more than ~80% of what the
@@ -2022,7 +2025,7 @@
       if (!got && !later) idle.quietUntil = Date.now() + IDLE_QUIET_X * idleAfter();   // all there: look again later
     }, function () { idle.busy = false; });
   }
-  // -- ahead while streaming (wp_lc_stream_share, off by default): the episodes after the one this
+  // -- ahead while streaming (wp_lc_stream_share, on by default): the episodes after the one this
   // tab streams, one at a time, while shareGate says the stream can spare the connection -- checked
   // every SHARE_EVERY_MS; a stall, a seek out of the bank or a new stream stops it at once (the
   // committed parts stay: it resumes from them through the server's copy cache). A spell is

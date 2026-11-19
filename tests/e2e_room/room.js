@@ -86,6 +86,8 @@ async function openAv(p) { if (await p.evaluate(() => document.getElementById('w
 
 async function signIn(page, token, url) {
   await page.goto(url);
+  // downloads alongside a stream are on by default (2026-11-14): off unless a step turns them on
+  await page.evaluate(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
   if (!code) throw new Error('no Quick Connect code');
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
@@ -559,6 +561,7 @@ async function signIn(page, token, url) {
         localStorage.setItem('_deviceId2', 'wp-e2e-room-web');
         localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{ ManualAddress: origin, LocalAddress: origin, Id: serverId,
           Name: 'wp-sptest', AccessToken: token, UserId: userId, DateLastAccessed: Date.now(), LastConnectionMode: 2 }] }));
+        if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off');
       } catch (e) {}
       window.__WATCHPARTY_BASE = wp;
       const add = () => { const s = document.createElement('script'); s.src = wp + '/chat-overlay.js'; document.head.appendChild(s); };
