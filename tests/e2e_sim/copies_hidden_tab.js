@@ -24,7 +24,7 @@ const nocache = process.argv[2] === 'nocache', port = +(process.env.WP_SIM_PORT 
     const A = await brA.newTab('about:blank');
     await L.openRoom(A, ta, srv.url + '/room?item=' + movieA);
     const room = await L.until(() => A.eval(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 8000);
-    await A.eval(() => { localStorage.setItem('wp_lc_ahead', '0'); });        // alice downloads nothing: bob's are the only jobs
+    await L.setting(A, 'wp_lc_ahead', '0');        // alice downloads nothing: bob's are the only jobs
     await L.until(async () => (await L.state(A)).rs >= 3, 30000);
     await A.eval(() => { const i = document.getElementById('wp-search'); i.value = 'WP Show'; i.dispatchEvent(new Event('input', { bubbles: true })); });
     await L.until(() => A.eval(() => { const r = [...document.querySelectorAll('#wp-results .wp-res')].find((x) => /WP Show.*\(show\)/.test(x.textContent)); const b = r && r.querySelector('.wp-add'); if (b) b.click(); return !!b; }), 10000);

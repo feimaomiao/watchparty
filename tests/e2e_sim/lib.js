@@ -69,11 +69,14 @@ async function startServer(port, jfPublic, env) {
   return { url, dir, lines, grep: (re) => lines.filter((l) => re.test(l) && !/"GET |"POST /.test(l)), stop: () => { try { proc.kill(); } catch (e) {} try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {} },
            telemetry: () => { try { return fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { return []; } } };
 }
+// a room's setting, on its open page (before 2026-11-24 they were the browser's: WP_SIM_ROOT on an old commit)
+const setting = (tab, k, v) => tab.eval((a, b) => { const h = window.__wpHost; if (h && h.setPref) h.setPref(a, b); else localStorage.setItem(a, b); }, k, v);
 // the room page in `tab`, signed in by Quick Connect when it asks (a profile signed in once stays so)
 async function openRoom(tab, token, url) {
   await tab.goto(url);
   // downloads alongside a stream are on by default (2026-11-14): off unless a sim turns them on
-  await tab.eval(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
+  // (a room's settings are its own: with wp_room_sets_at this far off, each seeds from the browser-wide ones)
+  await tab.eval(() => { localStorage.setItem('wp_room_sets_at', '9e15'); if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const got = await until(() => tab.eval(() => {
     const s = document.getElementById('wp-signin'), c = document.getElementById('wp-code');
     if (!s) return null;
@@ -100,4 +103,4 @@ function summary(name) {
   console.log('\n== ' + name + ': ' + (bad.length ? bad.length + ' FAILED: ' + bad.join(' | ') : 'all ' + results.length + ' checks ok'));
   return bad.length;
 }
-module.exports = { MAIN, ROOT, JF, Browser, sleep, log, ck, note, until, jf, login, itemId, clearPlayed, startServer, openRoom, state, click, summary, results };
+module.exports = { MAIN, ROOT, JF, Browser, sleep, log, ck, note, until, jf, login, itemId, clearPlayed, startServer, openRoom, setting, state, click, summary, results };

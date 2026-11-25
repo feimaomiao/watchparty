@@ -16,38 +16,44 @@
     name.placeholder = 'Room name, e.g. Friday Movie Night (a named room stays until someone deletes it)';
     var list = document.createElement('div'), rows = [];
     var find = document.createElement('div'); find.className = 'wp-ed-find';
-    var q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Add a show…'; q.autocomplete = 'off';
+    var q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Add a show or a movie…'; q.autocomplete = 'off';
     var res = document.createElement('div'); res.className = 'wp-ed-res'; res.hidden = true;
     find.appendChild(q); find.appendChild(res);
+    var note = document.createElement('div'); note.className = 'wp-ed-note'; note.hidden = true;
+    note.textContent = 'How much of a movie to download is yours, for this room, in this browser: the others pick their own (Shows, in the room). One that plays as it is comes whole either way.';
+    function noted() { note.hidden = !rows.some(function (r) { return r.movie; }); }
     var access = opt.access ? accessPicker(init) : null, settings = roomSettings(init.meta);
     var foot = document.createElement('div'); foot.className = 'wp-ed-foot';
     if (opt.onDelete) { var del = R.mkBtn('Delete room', 'Delete it for everyone: its chat, shows and place go too', opt.onDelete); del.className = 'wp-danger'; foot.appendChild(del); }
     if (opt.onCancel) foot.appendChild(R.mkBtn('Cancel', '', opt.onCancel));
     var save = R.mkBtn(opt.action, '', function () {
       save.disabled = true;
+      var whole = {};               // (this viewer's own, for this room: never sent)
+      rows.forEach(function (r) { if (r.movie) whole[r.movie] = r.whole; });
       var v = { name: name.value.trim(), shows: rows.map(function (r) { return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null }; }) };
       var set = settings.get(); v.dropPause = set.dropPause; v.duck = set.duck; v.emoteSets = set.emoteSets;
       if (access) { var a = access.get(); v.access = a.access; v.allowed = a.allowed; }
-      Promise.resolve(opt.onSave(v))
+      Promise.resolve(opt.onSave(v, whole))
         .then(function () { save.disabled = false; }, function (e) { save.disabled = false; window.alert('Couldn\'t save: ' + (e && e.message || e)); });
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    [name, list, find, settings.el].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
-    // a movie: its name, up, off (no season or episode to pick: everyone downloads its start)
+    [name, list, note, find, settings.el].concat(access ? [access.el] : [], [foot]).forEach(function (el) { box.appendChild(el); });
+    // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
     function addMovieRow(movie, info) {
       if (rows.some(function (r) { return r.movie === movie; })) return;
-      var r = { movie: movie }, el = document.createElement('div'), nm = document.createElement('b'), kind = document.createElement('span');
-      el.className = 'wp-ed-row';
+      var r = { movie: movie, whole: opt.whole ? opt.whole(movie) : false }, el = document.createElement('div'), nm = document.createElement('b');
+      el.className = 'wp-ed-row wp-ed-movie';
       nm.textContent = info ? info.Name : '…';
-      kind.className = 'wp-dim'; kind.textContent = 'Movie';
+      function kind(it) { return R.wholeSelect(movie, r.whole, it, function (on) { r.whole = on; }); }
+      var pick = kind(info);
       var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (it downloads first)', function () {
         var k = rows.indexOf(r); if (k > 0) { rows.splice(k, 1); rows.splice(k - 1, 0, r); list.insertBefore(el, rows[k].el); }
       });
-      var rm = R.mkIconBtn('close', 'Take it off', function () { rows.splice(rows.indexOf(r), 1); list.removeChild(el); });
-      [nm, kind, up, rm].forEach(function (x) { el.appendChild(x); });
-      r.el = el; rows.push(r); list.appendChild(el);
-      if (!info) jf('/Users/' + R.A.user + '/Items/' + movie).then(function (it) { nm.textContent = it.Name; }, function () {});
+      var rm = R.mkIconBtn('close', 'Take it off', function () { rows.splice(rows.indexOf(r), 1); list.removeChild(el); noted(); });
+      [nm, up, rm, pick].forEach(function (x) { el.appendChild(x); });
+      r.el = el; rows.push(r); list.appendChild(el); noted();
+      if (!info) jf('/Users/' + R.A.user + '/Items/' + movie).then(function (it) { nm.textContent = it.Name; var now = kind(it); el.replaceChild(now, pick); pick = now; }, function () {});
     }
     function addRow(series, next, info) {
       if (rows.some(function (r) { return r.series === series; })) return;
@@ -98,7 +104,7 @@
           (j.Items || []).forEach(function (it) {
             var movie = it.Type === 'Movie';
             res.appendChild(R.mkBtn(it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
-                                    movie ? 'Add it: everyone downloads its start ahead' : 'Add it, starting at your Jellyfin Next Up', function () {
+                                    movie ? 'Add it: everyone downloads it ahead, in parts or whole' : 'Add it, starting at your Jellyfin Next Up', function () {
               res.hidden = true; q.value = '';
               if (movie) { addMovieRow(it.Id, it); return; }
               R.myNextUp(it.Id).then(function (n) { addRow(it.Id, n, it); }, function () { addRow(it.Id, null, it); });
@@ -218,7 +224,13 @@
         if (!window.confirm('Delete this room for everyone? Its chat, shows and place go too.')) return;
         roomsApi('DELETE', '/rooms/' + R.roomId).then(function () { location.href = BASE + '/'; }, function (e) { window.alert('Couldn\'t delete it: ' + e.message); });
       },
-      onSave: function (v) {
+      whole: function (id) { return R.pref('wp_lc_whole:' + id, '') === 'on'; },
+      onSave: function (v, whole) {
+        Object.keys(whole).forEach(function (id) {
+          var lc = window.__wpLocalCopy;
+          if (whole[id] === (R.pref('wp_lc_whole:' + id, '') === 'on')) return;
+          if (lc && lc.setWhole) lc.setWhole(id, whole[id]); else R.setPref('wp_lc_whole:' + id, whole[id] ? 'on' : 'off');
+        });
         // one frame: the name, the shows and who can join land together or not at all
         var meta = { type: 'room-meta', name: v.name, shows: R.mergeShows(opened, v.shows, R.roomShows()) };
         if (mine) { meta.access = v.access; meta.allowed = v.allowed; }
@@ -244,7 +256,10 @@
     });
     makeEditor($('wp-create'), { name: '', shows: [] }, {
       action: 'Create room', access: true,
-      onSave: function (v) { return roomsApi('POST', '/rooms', v).then(function (r) { location.href = BASE + '/room/' + r.id; }); }
+      onSave: function (v, whole) { return roomsApi('POST', '/rooms', v).then(function (r) {
+        R.freshRoom(r.id);
+        Object.keys(whole).forEach(function (id) { if (whole[id]) R.setPrefOf(r.id, 'wp_lc_whole:' + id, 'on'); });
+        location.href = BASE + '/room/' + r.id; }); }
     });
     var gone = new URLSearchParams(location.search).get('deleted');
     if (gone !== null) {

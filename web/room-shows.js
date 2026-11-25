@@ -160,6 +160,7 @@
     var used = $('wp-used'), bud = $('wp-budget');
     if (lc && lc.usedBytes) used.textContent = gb(lc.usedBytes()) + ' used';
     bud.disabled = !!(lc && lc.streamOnly && lc.streamOnly());
+    if (lc && lc.budgetSet && bud.value !== String(lc.budgetSet()) && document.activeElement !== bud) R.showBudget();
     // who holds how much of what's on (each browser's own storage decides): from the copy-states frame
     var hold = $('wp-holders'), on = (R.HOLDERS || []).filter(function (u) { return R.TL && u.item === R.TL.item; });
     hold.hidden = !on.length;
@@ -175,11 +176,11 @@
     var sure = ns.why === 'streamonly' && Date.now() < (R.dlConfirmUntil || 0);   // (room.js: the first click)
     var label = sure ? 'Turn off Streaming only and download?' : 'Download now';
     if (dn.textContent !== label) dn.textContent = label;
-    dn.title = ns.why === 'streamonly' ? 'Streaming only is on for you in this room: Download now turns it off and downloads the next episode'
-      : ns.why === 'none' ? 'The next episodes of the room\'s shows are all downloaded here'
+    dn.title = ns.why === 'streamonly' ? 'Streaming only is on for you in this room: Download now turns it off and downloads what\'s next'
+      : ns.why === 'none' ? 'What the room\'s list downloads ahead is all here'
       : ns.why === 'waiting' ? 'Waiting for the server (it converts one episode at a time): starts by itself'
       : ns.why === 'downloading' ? (ns.can ? 'Downloading ahead already: keep it going even while you stream' : 'Downloading now') : ns.why === 'off' ? 'Party copies aren\'t ready here'
-      : 'Download the next episode of the room\'s shows now, even while you stream';
+      : 'Download the next episode (or movie) of the room\'s list now, even while you stream';
     // built aside, and put in only where it changed: the panel redraws every 2 s while it's open (the
     // badges and a movie's "ahead" move), and a Play button replaced between mousedown and mouseup lost
     // the click. Each row keeps its head (name, Play) while the same list is shown: its button acts on
@@ -187,7 +188,7 @@
     var out = document.createElement('div');
     if (!list.length) {
       var e = document.createElement('div'); e.id = 'wp-upempty';
-      e.textContent = 'Nothing listed yet: Edit room adds shows and movies (or + Show, + Movie in the search). Every browser here downloads the next episodes of each show, and the start of each movie.';
+      e.textContent = 'Nothing listed yet: Edit room adds shows and movies (or + Show, + Movie in the search). Every browser here downloads the next episodes of each show, and each movie: the start of it, or the whole movie where you pick that.';
       out.appendChild(e);
     }
     list.forEach(function (x, i) {
@@ -234,25 +235,49 @@
     });
   }
 
+  // How much of a movie this viewer downloads, in this room: in pieces as it's watched, or the whole of it
+  function wholeSelect(id, on, info, fn) {
+    var s = document.createElement('select'), secs = info && info.RunTimeTicks ? info.RunTimeTicks / 1e7 : 0;
+    s.className = 'wp-whole';
+    s.title = 'What this browser downloads of it, in this room (the others pick their own)';
+    s.setAttribute('aria-label', 'How much of it to download');
+    [['part', 'In parts'], ['whole', 'Whole movie']].forEach(function (o) {
+      var op = document.createElement('option');
+      op.value = o[0];
+      op.textContent = o[1] + (o[0] === 'whole' && secs ? ' (up to ~' + gb(secs * WHOLE_BPS / 8) + ')' : '');
+      if ((o[0] === 'whole') === on) op.setAttribute('selected', '');     // (the attribute: renderShows compares markup)
+      s.appendChild(op);
+    });
+    s.addEventListener('click', function (e) { e.stopPropagation(); });
+    s.addEventListener('change', function () { fn(s.value === 'whole'); });
+    return s;
+  }
+  var WHOLE_BPS = 5.4e6;             // the Smaller quality with its sound (a room's default)
+
   // a listed movie: its name, Play, and how much of it is here (in pieces: as much as the storage allows)
   function movieRow(x, lc) {
     var info = showInfo[x.movie], row = document.createElement('div'), h = document.createElement('div');
     row.className = 'wp-show';
     h.className = 'wp-show-h';
     var name = document.createElement('b'); name.textContent = (info ? info.Name : '…') + (info && info.ProductionYear ? ' (' + info.ProductionYear + ')' : ''); h.appendChild(name);
+    // (one that plays as it is has no parts: it comes whole, nothing to pick)
+    if (!(lc && lc.movieHow && lc.movieHow(x.movie) === 'original')) h.appendChild(wholeSelect(x.movie, R.pref('wp_lc_whole:' + x.movie, '') === 'on', null, function (on) {
+      var lc2 = window.__wpLocalCopy;
+      if (lc2 && lc2.setWhole) lc2.setWhole(x.movie, on); else R.setPref('wp_lc_whole:' + x.movie, on ? 'on' : 'off');
+      renderShows();
+    }));
     h.appendChild(mkIconBtn('play_arrow', 'Play it for the room', function () { toggleShows(false); R.startItem(x.movie, false); }, 'wp-play'));
     row.appendChild(h);
     var n = document.createElement('div'), st = lc && lc.rollStatus ? lc.rollStatus(x.movie) : null, whole = lc && lc.status ? lc.status(x.movie) : null;
     n.className = 'wp-show-n';
-    n.textContent = whole && whole.state === 'done' ? 'Movie · downloaded here, whole'
-      : st && st.held ? 'Movie · ' + gb(st.held) + ' of it here' + (st.open && st.aheadS ? ', ' + fmtTime(st.aheadS) + ' ahead of the room' : '') + (st.fetching ? ' · downloading' : '')
-      : 'Movie · not downloaded here yet' + (lc && lc.streamOnly && lc.streamOnly() ? ' (Streaming only)' : '');
+    n.textContent = R.movieLine({ want: !!(lc && lc.whole && lc.whole(x.movie)), how: lc && lc.movieHow ? lc.movieHow(x.movie) : '', roll: st, copy: whole,
+                                  streamOnly: !!(lc && lc.streamOnly && lc.streamOnly()) });
     row.appendChild(n);
     return row;
   }
 
   R.addMovie = addMovie; R.sendCopyState = sendCopyState; R.addShow = addShow; R.advanceShow = advanceShow; R.showOf = showOf; R.aheadN = aheadN; R.feedCopies = feedCopies;
-    R.mkBtn = mkBtn; R.mkIconBtn = mkIconBtn; R.myNextUp = myNextUp; R.onShows = onShows;
+    R.wholeSelect = wholeSelect; R.mkBtn = mkBtn; R.mkIconBtn = mkIconBtn; R.myNextUp = myNextUp; R.onShows = onShows;
     R.refreshShows = refreshShows; R.renderShows = renderShows; R.roomShows = roomShows;
     R.toggleShows = toggleShows;
   R.ready('shows');

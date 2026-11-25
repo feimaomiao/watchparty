@@ -32,7 +32,8 @@ const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sp
     const B = await br.newTab('about:blank');
     await L.openRoom(B, tb, pW.url + '/room?item=' + movieA);
     await L.until(async () => (await L.state(B)).rs >= 3, 30000);
-    await B.eval((part) => { localStorage.setItem('wp_lc_room_quiet_ms', '1000'); localStorage.setItem('wp_lc_ahead', '1');
+    await L.setting(B, 'wp_lc_ahead', '1');
+    await B.eval((part) => { localStorage.setItem('wp_lc_room_quiet_ms', '1000');
       localStorage.setItem('wp_lc_partsize', String(part)); localStorage.setItem('wp_lc_stall_ms', '8000'); }, PART);
     const term = kind === 'conv' ? 'WP Show' : 'WP Plain';
     if (kind === 'plain' && !await L.itemId(ta, 'WP Plain', 'Series')) throw new Error('no "WP Plain" show in the throwaway Jellyfin: bash tests/e2e_sim/plain_show.sh');

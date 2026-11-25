@@ -658,6 +658,20 @@
     });
     return out;
   }
+  // A listed movie's line in the Shows panel. o: {want (all of it), how (local-copy.js movieHow), roll
+  // (rollStatus: what's here in pieces), copy (status: a whole copy), streamOnly}
+  function movieLine(o) {
+    var sz = function (n) { return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB'; };
+    var c = o.copy || {}, r = o.roll, held = r && r.held;
+    if (c.state === 'done') return 'The whole movie is downloaded here';
+    if (c.state === 'downloading' || c.state === 'partial') return 'Whole movie · ' + (c.pct == null ? 'part of it' : c.pct + '%') + ' here' + (c.state === 'downloading' ? ' · downloading' : '');
+    if (o.streamOnly && !held) return 'Not downloaded here yet (Streaming only)';
+    if (o.want && r && r.nofit) return 'Whole movie needs ' + sz(r.need) + ': more than Storage for copies leaves, so it comes in parts · ' + sz(held) + ' here';
+    if (o.want && held) return 'Whole movie · ' + sz(held) + (r.size ? ' of ' + sz(r.size) : '') + ' here' + (r.all ? ' · all of it' : r.fetching ? ' · downloading' : '');
+    if (o.how === 'original') return 'Plays as it is, so it downloads whole · not here yet';
+    if (held) return 'In parts · ' + sz(held) + ' of it here' + (r.open && r.aheadS ? ', ' + fmtTime(r.aheadS) + ' ahead of the room' : '') + (r.fetching ? ' · downloading' : '');
+    return (o.want ? 'Whole movie' : 'In parts') + ' · not downloaded here yet';
+  }
   // -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
   // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
   function copyGate(o, lc) { return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : ''; }
@@ -752,7 +766,7 @@
   var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
                   piecesHere: piecesHere, PIECES_SAFE_S: PIECES_SAFE_S,
                   roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
-                  copyFeed: copyFeed, copyGate: copyGate, piecesSound: piecesSound, srcKindOf: srcKindOf, playRow: playRow,
+                  copyFeed: copyFeed, movieLine: movieLine, copyGate: copyGate, piecesSound: piecesSound, srcKindOf: srcKindOf, playRow: playRow,
                   downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
                   readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
                   roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
@@ -774,6 +788,61 @@
     return u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + token;
   }
   helpers.keyedUrl = keyedUrl;
+  // -- a viewer's settings for a room: this browser's, and that room's only --
+  // Each room keeps its own (2026-11-24; before that every room in a browser shared one value of each):
+  // {at, v: {key: value}} under wp_room_set:<id>, by the keys those values had before. What's about the
+  // browser rather than the room stays shared: the sign-in, the volume, the storage copies may take
+  // (wp_lc_budget_gb: one disk), where they're saved and when watched ones go (wp_lc_store, wp_lc_clean,
+  // wp_lc_movie_days), and the tests' own knobs.
+  // Streaming only is the server's, per user per room (copy-pref).
+  var SET_KEY = 'wp_room_set:', SET_ROOMS_MAX = 60;
+  var ROOM_SETTING = /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+  function roomSetting(k) { return ROOM_SETTING.test(k); }
+  function roomSettings(ls, id) {
+    try { var j = JSON.parse(ls.getItem(SET_KEY + id) || 'null'); if (j && j.v && typeof j.v === 'object') return j; } catch (e) {}
+    return null;
+  }
+  function roomSettingGet(ls, id, k, d) {
+    var s = id ? roomSettings(ls, id) : null, v = s ? s.v[k] : undefined;
+    return typeof v === 'string' ? v : d;
+  }
+  function roomSettingPut(ls, id, k, v, now) {
+    if (!id) return;
+    var s = roomSettings(ls, id), fresh = !s;
+    s = s || { v: {} };
+    if (v === null) delete s.v[k]; else s.v[k] = String(v);
+    s.at = now;
+    try { ls.setItem(SET_KEY + id, JSON.stringify(s)); } catch (e) {}
+    if (fresh) pruneRoomSettings(ls);
+  }
+  // the rooms set longest ago go past SET_ROOMS_MAX (a deleted room's own go when this page hears of it)
+  function pruneRoomSettings(ls) {
+    var all = [];
+    try {
+      for (var i = 0; i < ls.length; i++) {
+        var k = ls.key(i);
+        if (k && k.indexOf(SET_KEY) === 0) all.push({ k: k, at: (roomSettings(ls, k.slice(SET_KEY.length)) || {}).at || 0 });
+      }
+      all.sort(function (a, b) { return b.at - a.at; }).slice(SET_ROOMS_MAX).forEach(function (x) { ls.removeItem(x.k); });
+    } catch (e) {}
+  }
+  // A room from before its settings were its own starts with what this browser had for every room;
+  // one made since (created, s, after `since`, ms: when this browser first ran this) with the defaults.
+  // -> whether anything was taken over
+  function seedRoomSettings(ls, id, created, since, now) {
+    if (!id || roomSettings(ls, id) || !(since > 0) || (created > 0 && created * 1000 >= since)) return false;
+    var v = {}, n = 0;
+    try {
+      for (var i = 0; i < ls.length; i++) {
+        var k = ls.key(i);
+        if (k && roomSetting(k)) { v[k] = String(ls.getItem(k)); n++; }
+      }
+      ls.setItem(SET_KEY + id, JSON.stringify({ at: now, v: v }));
+    } catch (e) { return false; }
+    return n > 0;
+  }
+  helpers.roomSetting = roomSetting; helpers.roomSettingGet = roomSettingGet; helpers.roomSettingPut = roomSettingPut;
+  helpers.seedRoomSettings = seedRoomSettings; helpers.SET_ROOMS_MAX = SET_ROOMS_MAX;
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
   if (typeof window === 'undefined') return;   // node import stops here
 
@@ -814,8 +883,24 @@
   R.present = [];                 // who's in the room (present frames), and this viewer's name among them
   R.myName = '';
 
-  function pref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
-  function setPref(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  // (a room's setting is that room's: roomSetting)
+  function pref(k, d) {
+    try {
+      if (roomSetting(k)) return roomSettingGet(localStorage, R.roomId, k, d);
+      var v = localStorage.getItem(k); return v === null ? d : v;
+    } catch (e) { return d; }
+  }
+  function setPref(k, v) {
+    try {
+      if (roomSetting(k)) roomSettingPut(localStorage, R.roomId, k, v, Date.now());
+      else if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+    } catch (e) {}
+  }
+  function setPrefOf(id, k, v) { try { roomSettingPut(localStorage, id, k, v, Date.now()); } catch (e) {} }
+  // a room made by this browser just now: its settings start empty (nothing to take over, whatever the clocks say)
+  function freshRoom(id) { try { roomSettingPut(localStorage, id, 'wp_lc_ahead', null, Date.now()); } catch (e) {} }
+  // when this browser first ran per-room settings (seedRoomSettings)
+  if (!(+pref('wp_room_sets_at', 0) > 0)) setPref('wp_room_sets_at', String(Date.now()));
   function sNow() { return Date.now() + clock.offset; }
   // What the page has to say on the stage, as a small panel; action {label, href | fn} is its button.
   function msg(text, action) {
@@ -1001,8 +1086,12 @@
         chans.forEach(openChan);
         R.me = m.you; R.suboffsets = m.suboffsets || {}; R.subfiles = m.subfiles || {};
         R.present = m.present || []; R.myName = m.nick || m.you;     // (present lists display names)
+        R.roomMeta = m.meta || {};
+        var took = false;                  // (the settings first: copies and the player read them from here on)
+        try { took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now()); } catch (x) {}
+        if (took || !R.joined) showSettings();
         copyPref(m.streamOnly === true);
-        R.roomMeta = m.meta || {}; R.renderRoomName();
+        R.renderRoomName();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
@@ -1025,6 +1114,7 @@
         if ((R.roomMeta.name || '') !== oldName) R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
+        setPref(SET_KEY + R.roomId, null);
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
       }
       else if (m.type === 'clock') onClock(m);
@@ -1088,6 +1178,23 @@
     if (ws) { try { ws.close(); } catch (e) {} } else connect();
   }
 
+  // the room's settings in their controls (at start, and once the room has answered: its own may have
+  // just been taken over, and a room opened without an id has one only then)
+  function showSettings() {
+    $('wp-quality').value = pref('wp_room_bitrate', '0');
+    var lc = window.__wpLocalCopy;
+    $('wp-ahead').value = String(lc && lc.aheadSet ? lc.aheadSet() : R.aheadN());     // (the setting: ahead() is 0 until the room has answered)
+    $('wp-share').checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
+    showBudget();
+  }
+  // Storage for copies: the whole browser's, every room's (the dialog or another tab may have changed it)
+  function showBudget() {
+    var bud = $('wp-budget'), now = +pref('wp_lc_budget_gb', 10) || 10, all = [2, 5, 10, 20, 40, 80, 160];
+    if (all.indexOf(now) < 0) all.push(now);
+    bud.innerHTML = '';
+    all.sort(function (a, b) { return a - b; }).forEach(function (g) { bud.appendChild(new Option(g + ' GB', String(g))); });
+    bud.value = String(now);
+  }
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
     $('wp-keepwatching').addEventListener('click', R.togglePlay);
@@ -1160,10 +1267,10 @@
         send({ type: 'suboffset', item: R.P.item, s: Math.round((R.subOffset() + +b.getAttribute('data-d')) * 100) / 100 });
       });
     });
-    var q = $('wp-quality'), cur = pref('wp_room_bitrate', '0');
+    var q = $('wp-quality');
     [['0', 'Auto'], ['40000000', '40 Mbps'], ['20000000', '20 Mbps'], ['10000000', '10 Mbps'], ['8000000', '8 Mbps'],
      ['6000000', '6 Mbps'], ['4000000', '4 Mbps'], ['3000000', '3 Mbps'], ['2000000', '2 Mbps']].forEach(function (o) {
-      q.appendChild(new Option(o[1], o[0], false, o[0] === cur));
+      q.appendChild(new Option(o[1], o[0]));
     });
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
@@ -1189,12 +1296,10 @@
     });
     $('wp-mini').addEventListener('click', function () { R.leaveHome(); });
     var ah = $('wp-ahead');
-    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n), false, n === R.aheadN())); });
+    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n))); });
     ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
     $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
-    var bud = $('wp-budget'), budNow = +pref('wp_lc_budget_gb', 10) || 10;
-    [2, 5, 10, 20, 40, 80, 160].concat([2, 5, 10, 20, 40, 80, 160].indexOf(budNow) < 0 ? [budNow] : []).sort(function (a, b) { return a - b; })
-      .forEach(function (g) { bud.appendChild(new Option(g + ' GB', String(g), false, g === budNow)); });
+    var bud = $('wp-budget');
     bud.addEventListener('change', function () {
       var lc = window.__wpLocalCopy;
       if (lc && lc.setBudget) lc.setBudget(bud.value); else setPref('wp_lc_budget_gb', bud.value);
@@ -1219,8 +1324,8 @@
     });
     setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
     var share = $('wp-share');
-    share.checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
     share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
+    showSettings();
     var dl = $('wp-dl');
     dl.addEventListener('click', function () { R.toggleShows(true); });
     setInterval(function () {        // this browser's download under way, in the bar
@@ -1250,7 +1355,7 @@
             b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
             b.addEventListener('click', function () { results.hidden = true; search.value = ''; R.startItem(it.Id, it.Type === 'Series'); });
             row.appendChild(b);
-            // a movie goes on the room's list too: everyone downloads its start ahead, in pieces
+            // a movie goes on the room's list too: everyone downloads its start ahead, in pieces (or all of it)
             if (it.Type === 'Movie') {
               var addm = document.createElement('button');
               addm.type = 'button'; addm.className = 'wp-add'; addm.textContent = '+ Movie';
@@ -1329,6 +1434,7 @@
     started = true;
     if (!R.roomId) {
       R.roomId = newRoomId();
+      freshRoom(R.roomId);
       history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
     }
     window.__wpRoom = { _debug: { tl: function () { return R.TL; }, shows: function () { return R.SHOWS; }, clock: function () { return clock; },
@@ -1369,6 +1475,8 @@
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
       stream: function () { return stream; },
+      // a setting this browser keeps for this room alone (local-copy.js's pref asks for each key)
+      roomSetting: roomSetting, pref: pref, setPref: setPref,
       // Streaming only, this user's choice for this room (the server keeps it per user per room)
       streamOnly: function () { return R.streamOnly; },
       setStreamOnly: function (on) { copyPref(!!on); send({ type: 'copy-pref', streamOnly: !!on }); },
@@ -1427,7 +1535,7 @@
   }
 
   // what the parts use of the core
-  R.copyFeed = copyFeed; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
+  R.copyFeed = copyFeed; R.movieLine = movieLine; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
   R.leftShow = leftShow; R.healNext = healNext; R.resumeAt = resumeAt; R.resumeText = resumeText; R.epWhere = epWhere;
   R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
     R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
@@ -1438,7 +1546,7 @@
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
     R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;
     R.reachable = reachable; R.readyEnough = readyEnough; R.roomIdFromLink = roomIdFromLink;
-    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.showInfo = showInfo;
+    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.setPrefOf = setPrefOf; R.freshRoom = freshRoom; R.showBudget = showBudget; R.showInfo = showInfo;
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
     R.tel = tel;

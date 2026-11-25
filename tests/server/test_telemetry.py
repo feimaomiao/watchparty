@@ -733,6 +733,16 @@ def test_what_a_browser_holds_is_logged_with_its_device(caplog):
     assert any("device=wproom-zh7vb93mkajs5v25iwjy " in m for m in msgs)       # a room page's own id: whole
 
 
+def test_the_storage_a_browser_can_use_and_has_used_is_logged(caplog):
+    row = {"type": "storage", "user": "alice", "deviceId": "wproom-zh7vb93mkajs5v25iwjy", "page": "room", "store": "browser",
+           "reason": "start", "quotaMb": 250000, "usedMb": 4600, "freeMb": 245400, "copiesMb": 4500, "budgetMb": 10737,
+           "leftMb": 6237, "persisted": True, "junk": 1}
+    stored, msgs = _post_rows(caplog, [row])
+    assert (stored[0]["quotaMb"], stored[0]["usedMb"], stored[0]["leftMb"]) == (250000, 4600, 6237) and "junk" not in stored[0]
+    assert "telemetry storage user=alice device=wproom-zh7vb93mkajs5v25iwjy page=room store=browser can=250000MB used=4600MB " \
+           "free=245400MB copies=4500MB limit=10737MB left=6237MB persisted reason=start" in msgs
+
+
 def test_a_page_row_gets_the_servers_user_agent_and_says_when_its_build_is_old(caplog):
     ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/157.0.0.0 Safari/537.36"
     row = {"type": "page", "user": "bob", "kind": "room", "deviceId": "wproom-q7e8t2aqeey5u87exbir",

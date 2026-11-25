@@ -12,6 +12,9 @@
  * Fetched in bursts: the window is filled while the link allows, then nothing until a quarter of it
  * has played -- the link stays the call's. In a call the burst is paced like downloading ahead, unless
  * the movie is nearly out of what's here (ROLL_URGENT_S): then the movie comes first.
+ * A viewer can have all of a movie instead (wp_lc_whole, per room): nothing is dropped while it fits
+ * the storage, it plays from what's here all along, and once every part is in it becomes a whole copy
+ * (settle): it needs no server from then on.
  * Rolling copies live in their own map (idx.rolls), apart from idx.copies: no whole-copy path (the
  * dialog's list, playback on jellyfin-web pages, the start-up sweep, verify) ever sees one. */
 (function () {
@@ -94,6 +97,23 @@
 
   // whether part i is here whole: held[i] bytes from i*part on, the part's full size or up to the end
   function partFull(held, i, part, size) { var n = held[i]; return !!n && (n >= part || (size > 0 && i * part + n >= size)); }
+  // whether all of it is here (rec: a rolls record; size: the whole conversion's, once the server has it)
+  function allHere(rec, part) {
+    var n = rec && rec.size > 0 ? Math.ceil(rec.size / part) : 0;
+    for (var i = 0; i < n; i++) if (!partFull(rec.parts || {}, i, part, rec.size)) return false;
+    return n > 0;
+  }
+  // the whole copy's record (idx.copies) a movie in pieces becomes, all of it here: rec.copy is what its
+  // plan said, its parts stay where they are, under their own names (pre)
+  function wholeRec(rec, part, now) {
+    var parts = [], n = Math.ceil(rec.size / part), out = {};
+    for (var i = 0; i < n; i++) parts.push(rec.parts[i]);
+    Object.keys(rec.copy || {}).forEach(function (k) { out[k] = rec.copy[k]; });
+    out.itemId = rec.itemId; out.name = rec.name; out.kind = 'convert'; out.ver = rec.ver; out.dir = rec.dir; out.pre = 'p';
+    out.parts = parts; out.bytes = rec.size; out.expected = null; out.runTicks = rec.runTicks || 0; out.dl = null;
+    out.type = 'Movie'; out.added = rec.added || now; out.done = now; out.complete = true;
+    return out;
+  }
   // whether bytes [a, b) are all here
   function rangeHere(held, a, b, part) {
     for (var i = Math.floor(a / part); i * part < b; i++) {
@@ -105,11 +125,12 @@
 
   // What a rolling copy should hold now. o: {pos (s, where the room is), ix {init, frags, end (bytes
   // there are, while fetching), size, done}, held {i: bytes}, part, budget (bytes this movie may
-  // hold), backS}. The window: from the part ROLL_BACK_S behind the room to as many parts as the
+  // hold), backS, whole (all of it, while it fits the budget: estimate until the size is known)}. The window: from the part ROLL_BACK_S behind the room to as many parts as the
   // budget allows (at least 2 ahead), only parts the server has whole (or the last, once done).
   // -> {at: the room's part, from, to, want: [parts to fetch, nearest first], drop: [parts held
   //     outside it], missing (parts of [at, to] not here, fetchable or not), aheadS (s here,
-  //     unbroken, from pos), frontS (s the server has converted, Infinity once done)}
+  //     unbroken, from pos), frontS (s the server has converted, Infinity once done), whole (it's after
+  //     all of it: nothing dropped, the parts behind the room fetched last), need (bytes of all of it)}
   function rollPlan(o) {
     var P = o.part, ix = o.ix, frags = ix.frags || [], k = fragAt(frags, o.pos);
     var kb = fragAt(frags, Math.max(0, o.pos - o.backS));
@@ -119,13 +140,16 @@
     var total = ix.done && ix.size > 0 ? Math.ceil(ix.size / P) - 1 : Infinity;
     to = Math.min(to, total);
     var fetchable = ix.done ? total : Math.floor((ix.end || 0) / P) - 1;
+    var need = ix.done ? ix.size : Math.max(o.estimate || 0, ix.end || 0), whole = !!o.whole && need <= o.budget;
+    if (whole) { from = 0; to = fetchable; }
     var want = [], missing = 0, drop = [], i;
     for (i = at; i <= to; i++) {
       if (partFull(o.held, i, P, ix.done ? ix.size : 0)) continue;
       missing++;
       if (i <= fetchable) want.push(i);
     }
-    Object.keys(o.held).forEach(function (s) { var j = +s; if (j < from || j > to) drop.push(j); });
+    for (i = 0; whole && i < at && i <= to; i++) if (!partFull(o.held, i, P, ix.done ? ix.size : 0)) { missing++; want.push(i); }
+    if (!whole) Object.keys(o.held).forEach(function (s) { var j = +s; if (j < from || j > to) drop.push(j); });
     drop.sort(function (a, b) { return a - b; });
     var aheadS = 0;
     if (k >= 0) {
@@ -136,14 +160,14 @@
       }
     }
     var last = frags.length ? frags[frags.length - 1] : null;
-    return { at: at, from: from, to: to, want: want, drop: drop, missing: missing, aheadS: Math.max(0, aheadS),
+    return { at: at, from: from, to: to, want: want, drop: drop, missing: missing, aheadS: Math.max(0, aheadS), whole: whole, need: need,
              frontS: ix.done ? Infinity : last ? last[2] + last[3] : 0 };
   }
   // whether to fetch now: a burst under way goes on while anything is wanted; otherwise one starts
   // when the room's part or the next is missing, or a quarter (ROLL_LOW) of the window is
   function rollGo(plan, bursting, low) {
     if (!plan.want.length) return false;
-    if (bursting) return true;
+    if (bursting || plan.whole) return true;
     if (plan.want[0] <= plan.at + 1) return true;
     return plan.missing >= Math.max(1, Math.ceil((plan.to - plan.at + 1) * (low == null ? ROLL_LOW : low)));
   }
@@ -203,7 +227,7 @@
     }).then(function (b) { over(); return b; }, function (e) { over(); throw late ? coded('timeout') : e; });
   }
 
-  var helpers = { mseFix: mseFix, fragAt: fragAt, playlist: playlist, partFull: partFull, rangeHere: rangeHere, rollWhyOf: rollWhyOf,
+  var helpers = { mseFix: mseFix, fragAt: fragAt, playlist: playlist, partFull: partFull, allHere: allHere, wholeRec: wholeRec, rangeHere: rangeHere, rollWhyOf: rollWhyOf,
                   quietRead: quietRead, READ_QUIET_MS: READ_QUIET_MS,
                   rollPlan: rollPlan, rollGo: rollGo, rollPace: rollPace, rollBudget: rollBudget, rollLink: rollLink, rollRate: rollRate,
                   ROLL_BACK_S: ROLL_BACK_S, ROLL_URGENT_S: ROLL_URGENT_S, ROLL_FRONT_S: ROLL_FRONT_S };
@@ -234,11 +258,11 @@
     var off = !st.enabled ? 'off' : !st.idx ? 'not-ready' : streamOnly() ? 'streaming-only' : !playCopies() ? 'play-off' : '';
     if (off) return none(off);
     function given(x, api) { if (!x && o.play && !LC.rollWhy) LC.rollWhy = 'error'; return x ? api : null; }
-    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.pos != null) at(cur, o.pos, true); return inTime(cur, o).then(function (x) { return given(x, x && x.api); }); }
+    if (cur && cur.itemId === id && !cur.closed) { if (o.play) cur.play = true; if (o.now) cur.now = true; if (o.pos != null) at(cur, o.pos, true); return inTime(cur, o).then(function (x) { return given(x, x && x.api); }); }
     if (cur && !cur.play) close(cur);              // (filling another movie ahead: this one comes first)
     if (cur && !cur.closed) return none('roll-busy');
-    var s = cur = { itemId: id, play: !!o.play, pos: o.pos || 0, closed: false, files: {}, fetch: null, bursting: false,
-                    job: { itemId: id, auto: !o.play }, ix: null, samples: [], speed: 0 };
+    var s = cur = { itemId: id, play: !!o.play, now: !!o.now, pos: o.pos || 0, closed: false, files: {}, fetch: null, bursting: false,
+                    job: { itemId: id, auto: !o.play && !o.now }, ix: null, samples: [], speed: 0 };
     s.ready = getItem(id).then(function (item) {
       if (s.closed) return null;
       if (item.Type !== 'Movie') throw err('notmovie');
@@ -270,6 +294,9 @@
                         runTicks: s.item.RunTimeTicks || 0, added: Date.now(), cap: s.plan.cap ? s.plan.cap.bps : 0 };
       if (s.owner) {
         s.rec.used = Date.now();
+        var p = s.plan;
+        s.rec.copy = { msId: p.msId, reencode: !!p.reencode, cap: p.cap ? p.cap.bps : 0, container: p.container, audio: p.audio || null,
+                       estimate: p.estimate || null, sourceSize: p.sourceSize || null, title: s.item.Name || '' };
         rolls()[id] = s.rec;
         LC.liveRoll = function () { return cur && !cur.closed && cur.owner ? cur.rec : null; };
         saveIndex();                                     // (before its folder: another tab's start-up sweep spares only listed ones)
@@ -290,6 +317,7 @@
       return s;
     }).then(null, function (e) {
       if (s.play && !s.late) LC.rollWhy = rollWhyOf(e && e.code);
+      s.error = e;
       if (!s.closed) close(s, e && e.code);
       if (s.play && e && e.code && !/^(notmovie|asis|nocache|front|stopped)$/.test(e.code)) toast('Your copy of this movie can\'t come in pieces: ' + explain(e));
       return null;
@@ -349,7 +377,41 @@
     } else releaseSlot(s.job, why ? 'stopped' : 'done');
     if (cur === s) cur = null;
     if (s.rec && s.owner) { s.rec.used = Date.now(); saveIndex(); }
+    if (s.rec && s.owner) setTimeout(function () { settle(s.itemId); }, 1000);      // (its lock is let go a moment later)
     emit();
+  }
+  // All of a movie this viewer wants whole is here: it's a whole copy from now on (idx.copies), played
+  // from disk with no server, and no longer one that rolls. The server's word that these bytes are that
+  // file, whole, stands (cacheVouches: the index as it was when the server had all of it). Every part is
+  // looked at once more; one that isn't what the record says is fetched again. -> whether it's under way
+  // (settling[id]: its promise)
+  var settling = {};
+  function settle(itemId) {
+    var id = String(itemId || '').toLowerCase(), r = rolls()[id];
+    if (!r || settling[id] || !r.copy || !r.ix || !LC.wantWhole || !LC.wantWhole(id) || !allHere(r, PART)) return false;
+    if ((cur && cur.itemId === id && !cur.closed) || (st.job && st.job.itemId === id) || LC.savedHere(id)) return false;
+    var c = wholeRec(r, PART, Date.now());
+    if (!LC.cacheVouches(r.ix, c, (r.runTicks || 0) / 1e7)) return false;
+    settling[id] = LC.withLockIfFree('wp-lc-roll:' + id, function () {
+      var dir;
+      return root(false).then(function (d) { dir = d; return d.getDirectoryHandle(r.dir); }).then(function (d) {
+        return Promise.all(c.parts.map(function (n, i) {
+          return d.getFileHandle('p' + i).then(function (h) { return h.getFile(); }).then(function (f) { return f.size === n; }, function () { return false; });
+        })).then(function (ok) {
+          if (rolls()[id] !== r || (cur && cur.itemId === id && !cur.closed)) return;
+          var bad = false;
+          ok.forEach(function (x, i) { if (!x) { bad = true; delete r.parts[i]; } });
+          if (bad) { delete r.full; return saveIndex(); }
+          var prev = st.idx.copies[id];                   // (part of a whole copy, from before: not needed)
+          if (prev && prev.dir && prev.dir !== c.dir) dir.removeEntry(prev.dir, { recursive: true }).catch(function () {});
+          st.idx.copies[id] = c;
+          delete rolls()[id];
+          LC.copyEvent('saved', c, 'whole', null, true);
+          return saveIndex().then(function () { d.removeEntry('init').catch(function () {}); toast('Saved ' + c.name + ' (' + fmtBytes(c.bytes) + '): the whole movie is here.'); });
+        });
+      });
+    }).then(null, function () {}).then(function () { delete settling[id]; emit(); });
+    return true;
   }
 
   function ticketUrl(s, path) { return BASE + path + '?t=' + encodeURIComponent(s.job.file); }
@@ -369,7 +431,10 @@
       var frags = (s.ix ? s.ix.frags.slice(0, j.from) : []).concat(j.frags || []);
       var last = frags.length ? frags[frags.length - 1] : null;
       s.ix = { init: j.init, frags: frags, end: j.end, size: j.size, done: !!j.done, frontS: j.done ? Infinity : last ? last[2] + last[3] : 0 };
-      if (j.done) s.rec.size = j.size;
+      if (j.done) {
+        s.rec.size = j.size;
+        s.rec.ix = { ok: true, done: true, ver: j.ver, init: j.init, whole: j.whole, secs: j.secs, size: j.size };   // (settle)
+      }
     }).then(null, function (e) {
       if (e && (e.code === 'gone' || e.code === 'notfmp4')) { close(s, e.code); throw e; }
     }).then(function () { clearTimeout(quietT); s.ixP = null; }, function (e) { clearTimeout(quietT); s.ixP = null; throw e; });
@@ -382,9 +447,16 @@
     if (seek) loop(s, true);
   }
   function plan(s) {
-    return rollPlan({ pos: s.pos, ix: s.ix, held: s.rec.parts, part: PART, backS: ROLL_BACK_S,
-                      budget: rollBudget(LC.budget(), usedBytes() - heldBytes(s.rec), PART) });
+    var share = shareOf(s.rec), p = rollPlan({ pos: s.pos, ix: s.ix, held: s.rec.parts, part: PART, backS: ROLL_BACK_S,
+                      budget: share, whole: !!(LC.wantWhole && LC.wantWhole(s.itemId)), estimate: s.plan ? s.plan.estimate : 0 });
+    // a conversion that came out over its estimate, so all of it doesn't fit after all: what came in as a
+    // whole movie stays (the storage made smaller, or In parts picked, does drop it)
+    if (p.whole) s.wholeAt = share;
+    else if (s.wholeAt && share >= s.wholeAt && LC.wantWhole(s.itemId)) p.drop = [];
+    return p;
   }
+  // the bytes this movie may hold: what the other copies leave of the budget
+  function shareOf(rec) { return rollBudget(LC.budget(), usedBytes() - heldBytes(rec), PART); }
   // Each second, and at once after a seek: drop what's outside the window, stop a fetch that no
   // longer belongs (a seek far away), start the next one when it's time.
   function loop(s, seeked) {
@@ -393,13 +465,21 @@
     p.drop.forEach(function (i) { if (!(s.fetch && s.fetch.i === i)) dropPart(s, i); });
     if (s.fetch) {
       var f = s.fetch.i;                         // (the init, -1: always finished)
+      if (f >= 0 && held(s)) { s.fetch.ctrl.abort(); return; }
       if (f >= 0 && (p.want.indexOf(f) < 0 || (seeked && p.want[0] !== f && p.want[0] <= p.at + 1))) s.fetch.ctrl.abort();
       return;
     }
     if (s.retryAt > Date.now() || s.full) return;
+    if (held(s)) return;
     if (!s.rec.init) { if (s.ix.init) fetchInit(s); return; }
     s.bursting = rollGo(p, s.bursting);
     if (s.bursting) fetchPart(s, p.want[0]);
+  }
+  // a fill ahead waits while this page streams (that link is the stream's), unless it was asked for now
+  function held(s) {
+    if (s.play || s.now || !(LC.roomStreaming && LC.inRoom && LC.inRoom() && LC.roomStreaming())) return false;
+    s.bursting = false;
+    return true;
   }
   function dropPart(s, i) {
     delete s.rec.parts[i]; delete s.files[i];
@@ -482,9 +562,9 @@
   function failed(s, e) {
     var code = e && (e.code || e.name);
     if (code === 'gone') { close(s, 'gone'); return; }
-    if (code === 'space' || code === 'QuotaExceededError') { s.full = true; toast('This browser\'s storage is full: the rest of the movie streams.'); return; }
+    if (code === 'space' || code === 'QuotaExceededError') { s.full = true; s.bursting = false; if (LC.storageReport) LC.storageReport('full'); toast('This browser\'s storage is full: the rest of the movie streams.'); return; }
     s.fails = (s.fails || 0) + 1;
-    if (s.fails >= ROLL_FAILS) { s.full = true; return; }
+    if (s.fails >= ROLL_FAILS) { s.full = true; s.bursting = false; return; }
     s.retryAt = Date.now() + Math.min(120000, 5000 * Math.pow(2, s.fails - 1));
   }
   // bytes the browser lets this site still use (null: unknown, or a folder store)
@@ -623,30 +703,75 @@
   // A movie that can't come in pieces here (Jellyfin plays it as is, the server's slot or cache busy)
   // isn't asked again for PREFETCH_RETRY_MS, nor one filled lately for PREFETCH_AGAIN_MS: either
   // would hold the room's other movies and episodes back, and book the server's slot every tick.
-  var PREFETCH_RETRY_MS = 10 * 60000, PREFETCH_AGAIN_MS = 60 * 60000, tried = {};
+  var PREFETCH_RETRY_MS = 10 * 60000, PREFETCH_AGAIN_MS = 60 * 60000, tried = {}, noCache = {};
   function prefetch(item, pos) {
     if (cur && !cur.closed) return !!(cur.fetch || cur.bursting);
     if (!item || item.Type !== 'Movie' || !playCopies() || streamOnly()) return false;
-    var id = String(item.Id).toLowerCase(), r = rolls()[id], now = Date.now();
-    if (r && r.full && now - r.full < PREFETCH_AGAIN_MS) return false;
+    var id = String(item.Id).toLowerCase(), now = Date.now();
+    if (st.idx.done && st.idx.done[id] > 0) return false;      // (deleted here: not by itself again)
+    if (settle(id)) return true;
+    if (filled(id)) return false;
     if (tried[id] && now - tried[id] < PREFETCH_RETRY_MS) return false;
-    tried[id] = now;
-    open(item.Id, { pos: pos || 0 }).then(function (sx) {
-      if (!sx) return;
-      delete tried[id];
-      var t = setInterval(function () {                                 // full: done, the link is free again
-        if (!cur || cur.itemId !== sx.itemId || cur.closed) { clearInterval(t); return; }
-        if (cur.play) { clearInterval(t); return; }
-        if (cur.ix.done && cur.last && !cur.last.want.length && cur.rec.init && !cur.fetch) { cur.rec.full = Date.now(); clearInterval(t); close(cur); }
-      }, 2000);
-    });
+    fill(id, pos, false);
     return true;
+  }
+  // what was wanted of it came in lately: all of it, the window, or (all of it wanted) as much as the
+  // storage takes -- which, changed since, may take the rest
+  function filled(id) {
+    var r = rolls()[id];
+    if (!r || !r.full) return false;
+    if (LC.wantWhole && LC.wantWhole(id) && !allHere(r, PART)) return r.nofit > shareOf(r);
+    return Date.now() - r.full < PREFETCH_AGAIN_MS;
+  }
+  // -> null once it's coming in, or the code of what stopped it
+  function fill(id, pos, now) {
+    tried[id] = Date.now();
+    var p = open(id, { pos: pos || 0, now: now }), s = cur && cur.itemId === id ? cur : null;
+    return p.then(function (sx) {
+      if (!sx) {
+        var e = s && s.error, code = (e && e.code) || 'error';
+        if (code === 'nocache') noCache[id] = true;
+        if (now && code !== 'slot') toast('This movie can\'t download now: ' + (e ? explain(e) : 'try again in a moment.'));
+        return code;
+      }
+      delete tried[id]; delete noCache[id];
+      watchFill(sx.itemId);
+      return null;
+    });
+  }
+  var fillT = null;
+  function watchFill(id) {
+    clearInterval(fillT);
+    fillT = setInterval(function () {                                 // full: done, the link is free again
+      if (!cur || cur.itemId !== id || cur.closed || cur.play) { clearInterval(fillT); return; }
+      if (cur.full) { tried[id] = Date.now(); clearInterval(fillT); close(cur, 'full'); return; }   // (no more comes: not left open, holding every other movie off)
+      if (cur.ix.done && cur.last && !cur.last.want.length && cur.rec.init && !cur.fetch) {
+        cur.rec.full = Date.now();
+        if (LC.wantWhole && LC.wantWhole(id) && !cur.last.whole) cur.rec.nofit = cur.last.need; else delete cur.rec.nofit;
+        clearInterval(fillT); close(cur);
+      }
+    }, 2000);
+  }
+  // Download now: at once, while streaming too -> null, or the code of what stopped it ('slot': the server's busy)
+  function fillNow(item, pos) {
+    var id = String(item.Id).toLowerCase();
+    if (cur && !cur.closed && cur.itemId === id) { cur.now = true; if (cur.ix) loop(cur); emit(); return resolved(null); }
+    if (settle(id)) return resolved(null);
+    return fill(id, pos, true);
+  }
+  // what was tried is tried again (the storage or the pick changed); id: that movie only
+  function forget(id) {
+    if (id) delete tried[id]; else tried = {};
+    var n = 0;
+    Object.keys(rolls()).forEach(function (k) { if ((!id || k === id) && rolls()[k].full) { delete rolls()[k].full; delete rolls()[k].nofit; n++; } });
+    if (n) saveIndex();
+    if (id) settle(id);
   }
   // the movie's state for the room's panel: {held bytes, pct of it here, aheadS (when open), open}
   function status(itemId) {
     var id = String(itemId || '').toLowerCase(), r = rolls()[id];
-    if (cur && cur.itemId === id && !cur.closed) { var i = info(cur); return { held: i.held, aheadS: i.aheadS, open: true, fetching: i.fetching, size: cur.ix ? cur.ix.size : 0 }; }
-    return r ? { held: heldBytes(r), aheadS: 0, open: false, fetching: false, size: r.size || 0 } : null;
+    if (cur && cur.itemId === id && !cur.closed) { var i = info(cur); return { held: i.held, aheadS: i.aheadS, open: true, fetching: i.fetching, size: cur.ix ? cur.ix.size : 0, need: cur.last ? cur.last.need : 0, nofit: !!(cur.last && LC.wantWhole && LC.wantWhole(id) && !cur.last.whole), all: !!(cur.rec && allHere(cur.rec, PART)) }; }
+    return r ? { held: heldBytes(r), aheadS: 0, open: false, fetching: false, size: r.size || 0, need: r.nofit || r.size || 0, nofit: r.nofit > shareOf(r), all: allHere(r, PART) } : null;
   }
   // Rolling copies of movies not opened for ROLL_KEEP_DAYS go (a movie half-watched long ago).
   var ROLL_KEEP_MS = 14 * 86400000;
@@ -664,17 +789,23 @@
     var id = String(itemId || '').toLowerCase(), r = rolls()[id];
     if (cur && cur.itemId === id) close(cur, 'stopped');
     if (!r) return resolved();
+    (st.idx.done = st.idx.done || {})[id] = Date.now();     // (not downloaded ahead again by itself)
     return root(false).then(function (dir) { return dir.removeEntry(r.dir, { recursive: true }).catch(function () {}); }, function () {})
       .then(function () { delete rolls()[id]; saveIndex(); emit(); });
   }
 
-  LC.rollOpen = open; LC.rollPrefetch = prefetch; LC.rollStatus = status; LC.rollRemove = removeRoll;
+  LC.rollOpen = open; LC.rollPrefetch = prefetch; LC.rollNow = fillNow; LC.rollFilled = filled; LC.rollForget = forget;
+  LC.rollSettle = function (id) { return settle(id) || settling[id] ? settling[id] : resolved(); };
+  LC.rollNoCache = function (id) { return !!noCache[id]; };
+  LC.rollPlaying = function () { return cur && !cur.closed && cur.play ? cur.itemId : null; };
+  LC.rollFill = function () { return cur && !cur.closed && !cur.play && (cur.fetch || cur.bursting || !cur.tick) ? { itemId: cur.itemId, now: !!cur.now } : null; };
+  LC.rollStatus = status; LC.rollRemove = removeRoll;
   LC.rollBusy = function () { return !!(cur && !cur.closed && (cur.fetch || cur.bursting)); };
   // An episode is due (roomTick): a movie's fill ahead stops, what's here stays, and it picks up after.
   // Only once the server holds the whole conversion: until then the slot is taken anyway, and freeing
   // the booking would stop the server's fetch and cost the parts. -> whether it stopped.
   LC.rollYield = function () {
-    if (!cur || cur.closed || cur.play || !cur.ix || !cur.ix.done) return false;
+    if (!cur || cur.closed || cur.play || cur.now || !cur.ix || !cur.ix.done) return false;
     close(cur);
     return true;
   };

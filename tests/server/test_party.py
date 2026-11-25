@@ -169,3 +169,17 @@ def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them():
     assert m["emoteSets"] == ["abc"]
     assert "emoteSets" not in edit_meta(m, "bob", {"emoteSets": []}, 6)      # empty: the server's
     assert "emoteSets" not in room_meta({"emoteSets": ["no way"]})
+
+
+def test_rooms_settings_are_their_own():
+    """Two rooms: what one sets (Edit room, its shows, who streams only) is never the other's."""
+    a, b = PartyRoom(), PartyRoom()
+    a.meta = edit_meta(a.meta, "alice", {"name": "A", "dropPause": False, "duck": {"on": False, "db": 20},
+                                               "emoteSets": ["abc"], "access": "list", "allowed": ["bob"]}, 1)
+    a.shows_edit("add", movie="a" * 32, who="alice")
+    a.set_stream_only("bob", True)
+    assert (b.meta, b.shows, b.stream_only, b.drop_pause) == ({}, [], set(), True)
+    back = PartyRoom.from_json(a.to_json(1, 1))
+    b.meta = edit_meta(b.meta, "bob", {"name": "B", "dropPause": True}, 2)
+    assert back.meta == a.meta and a.meta["dropPause"] is False and "dropPause" not in b.meta
+    assert back.stream_only == {"bob"} and "duck" not in b.meta and "emoteSets" not in b.meta

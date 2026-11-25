@@ -87,7 +87,7 @@
     else if (t.name === 'wp-lc-follow-streamed') { setPref('wp_lc_follow_streamed', t.checked ? 'on' : 'off'); emit(); }
     else if (t.name === 'wp-lc-movies') { setPref('wp_lc_movie_days', t.value); emit(); }
     else if (t.name === 'wp-lc-clean') { setPref('wp_lc_clean', t.value); emit(); }
-    else if (t.name === 'wp-lc-budget') { setPref('wp_lc_budget_gb', t.value); emit(); }
+    else if (t.name === 'wp-lc-budget') { setPref('wp_lc_budget_gb', t.value); LC.budgetChanged(); }
     else if (t.name === 'wp-lc-quality') {
       setPref('wp_lc_quality', t.value);
       var it = dlgItem;                                   // its plan follows; a download under way doesn't
@@ -143,6 +143,7 @@
       'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them.');
     box.appendChild(el('div', 'wp-lc-note', LC.inRoom() ? 'Just for you, in this room: other rooms, and Jellyfin outside party rooms, keep their own choice.'
       : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'));
+    if (LC.inRoom() && !so) box.appendChild(el('div', 'wp-lc-note', 'Quality, what plays, the sound of each show and episodes ahead are this room\'s too, in this browser: changing them here changes no other room. Storage, where copies are saved, and when watched ones go, are this browser\'s, for every room.'));
     if (!so) renderSettings(box);
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
@@ -217,9 +218,9 @@
     pick(nx, 'wp-lc-ahead', String(ahead()), [['0', 'no episodes'], ['1', '1 episode'], ['2', '2 episodes'], ['3', '3 episodes'], ['5', '5 episodes']]);
     nx.appendChild(el('span', null, 'ahead downloaded'));
     box.appendChild(el('div', 'wp-lc-note', 'While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped; see below), and slows down while you\'re in a call.'));
-    check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
+    if (!LC.inRoom()) check(box, 'wp-lc-idle', idleOn(), 'Also while Jellyfin is open and idle',
       'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' + Math.round(LONG_PAUSE_MS / 60000) + ' minutes. One tab at a time.', !ahead());
-    check(box, 'wp-lc-follow-streamed', followStreamedOn(), 'Also for series I stream in a watch party',
+    if (!LC.inRoom()) check(box, 'wp-lc-follow-streamed', followStreamedOn(), 'Also for series I stream in a watch party',
       'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.', !ahead() || !idleOn());
     check(box, 'wp-lc-stream-share', shareOn(), 'Also while I stream, when the stream can spare it',
       'Downloads the episodes after the one you\'re streaming: at full speed once the stream has the rest of the episode, and slowly while it has over ' + Math.round(SHARE.startS / 60) + ' minutes buffered. It stops the moment the stream runs low, stalls or jumps.', !ahead());
@@ -238,7 +239,7 @@
     bg.appendChild(el('span', null, 'Party copies may use up to'));
     pick(bg, 'wp-lc-budget', set, opts.sort(function (a, b) { return a - b; }).map(function (g) { return [g, g + ' GB']; }));
     bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
-    box.appendChild(el('div', 'wp-lc-note', 'In a party room a movie comes in pieces: as much of it ahead of the room as this leaves, the parts the room has watched deleted as it goes. Downloading episodes ahead stops short of it too, once you\'ve picked a size here.'));
+    box.appendChild(el('div', 'wp-lc-note', 'In a party room a movie comes in pieces: as much of it ahead of the room as this leaves, the parts the room has watched deleted as it goes (or all of it, kept, where you pick Whole movie in Shows). Downloading episodes ahead stops short of it too, once you\'ve picked a size here.'));
     // the movies in pieces here (local-copy-roll.js; not opened for 14 days, they go by themselves)
     var rolls = st.idx && st.idx.rolls ? Object.keys(st.idx.rolls).map(function (k) { return st.idx.rolls[k]; }) : [];
     if (rolls.length) {

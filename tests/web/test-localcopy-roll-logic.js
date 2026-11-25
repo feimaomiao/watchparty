@@ -97,6 +97,26 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   eq('done: no front', h.rollPlan(Object.assign({}, base, { pos: 0, held: {} })).frontS, Infinity);
 }
 
+// ---- a whole movie (2026-11-24): all of it, nothing dropped, while it fits ----
+{
+  const W = Object.assign({}, base, { whole: true, budget: movie.size });
+  const p = h.rollPlan(Object.assign({}, W, { pos: 3600, held: held(0, 2) }));
+  eq('whole: from the room on, then what is behind it', [p.whole, p.want[0], p.want.length, p.want.slice(-2), p.drop], [true, 67, parts - 3, [65, 66], []]);
+  eq('whole: a fetch goes on until it is all here', [h.rollGo(p, false), h.rollGo(Object.assign({}, p, { want: [] }), false)], [true, false]);
+  eq('whole: all here, nothing to do', h.rollPlan(Object.assign({}, W, { pos: 3600, held: held(0, parts - 1) })).want, []);
+  const no = h.rollPlan(Object.assign({}, W, { pos: 3600, held: held(60, 70), budget: 10 * P }));
+  eq('whole: more than the storage: the window, and how much it needs', [no.whole, no.from, no.to, no.drop, no.need], [false, 64, 73, [60, 61, 62, 63], movie.size]);
+  const conv = Object.assign({}, movie, { done: false, frags: movie.frags.slice(0, 200), end: 1300 + 200 * FR, size: 0 });
+  const c = h.rollPlan(Object.assign({}, W, { ix: conv, pos: 100, held: {}, estimate: movie.size }));
+  eq('whole: converting: what the server has', [c.whole, c.want], [true, [1, 2, 3, 4, 5, 6, 0]]);
+  eq('whole: converting: an estimate over the storage: the window', h.rollPlan(Object.assign({}, W, { ix: conv, pos: 0, held: {}, estimate: movie.size + 1 })).whole, false);
+  const rec = { itemId: 'm', name: 'M', ver: 'v', dir: 'd', size: movie.size, runTicks: 7, added: 1, parts: held(0, parts - 1), copy: { msId: 's', audio: { index: 1 }, container: 'mp4' } };
+  eq('allHere', [h.allHere(rec, P), h.allHere(Object.assign({}, rec, { parts: held(0, parts - 2) }), P), h.allHere(Object.assign({}, rec, { size: 0 }), P), h.allHere(null, P)], [true, false, false, false]);
+  const w = h.wholeRec(rec, P, 99);
+  eq('wholeRec: a complete copy of its parts, in order', [w.complete, w.parts.length, w.parts.reduce((a, b) => a + b, 0), w.bytes, w.pre, w.dir, w.msId, w.kind, w.ver, w.type],
+     [true, parts, movie.size, movie.size, 'p', 'd', 's', 'convert', 'v', 'Movie']);
+}
+
 // ---- rollGo: bursts ----
 {
   const mk = (want, missing, at, to) => ({ want, missing, at: at || 0, to: to == null ? 9 : to });
