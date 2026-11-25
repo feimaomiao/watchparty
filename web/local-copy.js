@@ -769,6 +769,15 @@
     }).join(';');
   }
 
+  // A `storage` row's sizes, MB (storageReport). est: navigator.storage.estimate()'s; a folder store's
+  // copies are outside it, so there only the budget limits them.
+  function storageRow(est, copies, budget, store) {
+    var mb = function (b) { return b == null ? null : Math.round(b / 1e6); };
+    var quota = est && est.quota > 0 ? est.quota : null, used = est && est.usage >= 0 ? est.usage : null;
+    var free = quota != null && used != null ? Math.max(0, quota - used) : null, left = Math.max(0, budget - copies);
+    if (store !== 'folder' && free != null) left = Math.min(left, free);
+    return { quotaMb: mb(quota), usedMb: mb(used), freeMb: mb(free), copiesMb: mb(copies), budgetMb: mb(budget), leftMb: mb(left) };
+  }
   // What a browser holds, for its `copies` row: counts, MB, and each copy as "label:state:MB[:w]"
   // (state d done, p partial, s stale, r a movie in pieces; w marked watched), oldest first, as many
   // whole entries as fit in max chars. copies/rolls: the index's records.
@@ -810,7 +819,7 @@
                   liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, cacheVouches: cacheVouches, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
-                  partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
+                  storageRow: storageRow, partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
                   copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, STALE_MS: STALE_MS, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
@@ -927,8 +936,7 @@
   // room.js reads the same pref for its checkbox: keep the default the same there.
   function shareOn() { return pref('wp_lc_stream_share', 'on') !== 'off'; }
   // What party copies may use (wp_lc_budget_gb, the copies dialog and the room's panel; 10 GB by
-  // default): in a party room, what that room downloaded here (each record says: rec.room), so one
-  // room's copies never squeeze another's; elsewhere, all of this browser's. A movie held in pieces (local-copy-roll.js) keeps as much of itself
+  // default): all of this browser's, every party room's together (shared browser storage). A movie held in pieces (local-copy-roll.js) keeps as much of itself
   // as the rest leaves, and downloading ahead stops short of it once the viewer has picked a size. Never more than ~80% of what the
   // browser lets this site keep (navigator.storage.estimate, a folder store aside).
   var BUDGET_GB_DEFAULT = 10, quota = { at: 0, bytes: 0 };
@@ -939,22 +947,14 @@
       quota.at = now;
       navigator.storage.estimate().then(function (e) { quota.bytes = e && e.quota ? e.quota * 0.8 : 0; }, function () {});
     }
-    if (!(storeKind() === 'browser' && quota.bytes > 0)) return b;
-    return Math.min(b, Math.max(0, quota.bytes - (heldBytes() - usedBytes())));   // (the other rooms' are on the same disk)
+    return storeKind() === 'browser' && quota.bytes > 0 ? Math.min(b, quota.bytes) : b;
   }
-  // bytes the copies here hold (only(rec): those): whole ones (as far as they got) and movies in pieces
-  function heldBytes(only) {
-    var t = 0, r = st.idx && st.idx.rolls || {};
-    if (!st.idx) return 0;
-    Object.keys(st.idx.copies).forEach(function (k) {
-      var c = st.idx.copies[k];
-      if (!only || only(c)) t += st.job && st.job.itemId === k && st.job.sink ? st.job.sink.bytes() : c.bytes || 0;
-    });
-    Object.keys(r).forEach(function (k) { if (!only || only(r[k])) t += rollBytes(r[k]); });
-    return t;
+  // bytes the copies here hold: whole ones (as far as they got) and movies in pieces
+  function usedBytes() {
+    var t = 0;
+    if (st.idx) Object.keys(st.idx.copies).forEach(function (k) { var r = st.idx.copies[k]; t += st.job && st.job.itemId === k && st.job.sink ? st.job.sink.bytes() : r.bytes || 0; });
+    return t + rollHeld();
   }
-  // ... those the budget counts
-  function usedBytes() { var g = inRoom() ? partyGroup() : null; return heldBytes(g ? function (r) { return r.room === g; } : null); }
   // the budget changed (its controls): what didn't fit before is tried again
   function budgetChanged() { next.tries = {}; idle.hardAt = 0; if (LC.rollForget) LC.rollForget(); emit(); }
   // bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
@@ -1801,7 +1801,6 @@
       if (item.Type === 'Episode') {
         rec.seriesId = item.SeriesId || null; rec.series = item.SeriesName || ''; rec.season = item.ParentIndexNumber || 0; rec.episode = item.IndexNumber || 0;
       }
-      if (inRoom()) rec.room = partyGroup();           // (whose budget it counts in)
       rec.active = true;
       if (job.lease) rec.lease = job.lease; else delete rec.lease;   // (reloadFree)
       job.rec = rec; job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : serverUrl(plan.url);
@@ -1867,6 +1866,7 @@
       }
       st.note = code === 'stopped' ? 'Stopped.' : code === 'slot' ? 'Can\'t start yet: ' + explain(e) : 'Download failed: ' + explain(e);
       if (code !== 'slot') copyReport(job, plan, code === 'stopped' ? 'stopped' : 'failed', e);
+      if (code === 'space' || code === 'budget' || (e && e.name === 'QuotaExceededError')) storageReport('full');
       emit();
       return code || 'error';
     });
@@ -2178,6 +2178,26 @@
                               budgetMb: mb(budgetSet() * 1073741824), usedMb: mb(est.usage), quotaMb: mb(est.quota), persisted: r[1] === true }, 'copies');
       } catch (x) {}
     });
+  }
+  // What the browser lets this site keep, and what's in use (navigator.storage.estimate: the whole site's,
+  // every room and tab of it, not one page's): a `storage` row. freeMb: what's left of that; copiesMb: what
+  // the party copies hold; budgetMb: what the viewer lets them take (Storage for copies); leftMb: what
+  // they may still take, the smaller of the two. reason: start | used (it moved by STORAGE_STEP_MB, or an
+  // hour went by: looked at every STORAGE_EVERY_MS) | full (a download had no room).
+  var STORAGE_EVERY_MS = 10 * 60000, STORAGE_STEP_MB = 50, STORAGE_MAX_MS = 3600000, storageLast = { at: 0, used: null, fullAt: 0 };
+  function storageReport(reason) {
+    var sto = navigator.storage;
+    if (!sto || !sto.estimate) return resolved();
+    if (reason === 'full') { if (Date.now() - storageLast.fullAt < 60000) return resolved(); storageLast.fullAt = Date.now(); }
+    return Promise.all([sto.estimate(), sto.persisted ? sto.persisted().then(null, function () { return false; }) : false]).then(function (r) {
+      var row = storageRow(r[0], usedBytes(), budgetSet() * 1073741824, storeKind());
+      if (reason === 'used' && storageLast.used != null && Math.abs(row.usedMb - storageLast.used) < STORAGE_STEP_MB && Date.now() - storageLast.at < STORAGE_MAX_MS) return;
+      storageLast.at = Date.now(); storageLast.used = row.usedMb;
+      var a = api(), dev = null;
+      try { dev = a && a.deviceId ? a.deviceId() : null; } catch (e) {}
+      row.reason = reason; row.deviceId = dev; row.page = inRoom() ? 'room' : 'jellyfin'; row.store = storeKind(); row.persisted = r[1] === true;
+      shareReport('storage', row, 'storage');
+    }).then(null, function () {});
   }
   function spellNote() {                               // a share job seen starting, or gone
     var j = shareJob(), sp = share.spell;
@@ -2885,7 +2905,7 @@
     LC.BASE = BASE; LC.bookSlot = bookSlot; LC.budget = budget; LC.callOn = callOn; LC.err = err; LC.getPlan = getPlan;
     LC.itemName = itemName; LC.paceRate = paceRate; LC.partSize = partSize; LC.releaseSlot = releaseSlot; LC.resolved = resolved;
     LC.rollDir = rollDir; LC.removeRoll = removeRoll; LC.rollHeld = rollHeld; LC.root = root; LC.saveIndex = saveIndex; LC.toast = toast; LC.usedBytes = usedBytes; LC.budgetSet = budgetSet;
-    LC.inRoom = inRoom; LC.partyGroup = partyGroup; LC.wantWhole = wantWhole; LC.savedHere = savedHere; LC.roomStreaming = roomStreaming; LC.cacheVouches = cacheVouches; LC.copyEvent = copyEvent;
+    LC.inRoom = inRoom; LC.wantWhole = wantWhole; LC.savedHere = savedHere; LC.roomStreaming = roomStreaming; LC.cacheVouches = cacheVouches; LC.storageReport = storageReport; LC.copyEvent = copyEvent;
     LC.budgetChanged = budgetChanged; LC.withLockIfFree = withLockIfFree; LC.setStreamOnly = setStreamOnly; LC.storeKind = storeKind; LC.streamOnly = streamOnly; LC.syncPref = syncPref; LC.supports = supports; LC.trackName = trackName; LC.watchedPct = watchedPct;
 
   window.__wpLocalCopy = {
@@ -3013,7 +3033,9 @@
       st.enabled = !!(c && c.partyCopies) && supports('browser');
       st.liveAudio = !!(c && c.liveAudio);
     }, function () { st.enabled = false; }).then(function () {
-      if (!st.enabled) { readyResolve(); return; }
+      if (!st.enabled) { readyResolve(); whenUser(function () { storageReport('start'); }); return; }
+      ready.then(function () { whenUser(function () { storageReport('start'); }); });     // (the index is read: what the copies hold)
+      setInterval(function () { storageReport('used'); }, STORAGE_EVERY_MS);
       ensureStyles();
       if (storeKind() === 'folder') folderHandle().then(function (h) { if (h) st.folderName = h.name; }, function () {});
       loadIndex(false).then(readyResolve, readyResolve);

@@ -6,7 +6,8 @@
 //      and both still come down; C's pieces become a whole copy, A's original is one
 //   2. nothing about Whole movie goes to the server; B, in the same room, has C in parts
 //   3. C plays from A's disk with the server's copies cut off
-//   4. a second room: its settings are the defaults, whatever the first one's are, and the other way
+//   4. a second room: its settings are the defaults, whatever the first one's are, and the other way; the
+//      storage is one for the browser, and what it can use and has used is logged (telemetry storage)
 //   5. partial: C in parts stays within a small storage; Whole movie in it says it doesn't fit; more
 //      storage and all of it comes, the parts already here kept
 //   6. Download now starts a movie with no quiet wait; a movie deleted here doesn't come back by itself
@@ -173,14 +174,18 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
     ck('4 a reload keeps the room\'s settings', JSON.stringify(await controls(A)) === JSON.stringify(set1) && set1.ahead === '5' && set1.budget === '40' && set1.share === false, [set1, await controls(A)]);
     const room2 = await create(A, 'Another night', [['WP Test C', false]]);
     const s4 = await controls(A);
-    ck('4 another room starts with the defaults', room2 !== room1 && s4.ahead === '2' && s4.budget === '10' && s4.share === true && s4.quality === '0', s4);
+    ck('4 another room starts with the defaults', room2 !== room1 && s4.ahead === '2' && s4.share === true && s4.quality === '0', s4);
     ck('4 ... and C in parts there', (await A.evaluate((i) => window.__wpLocalCopy.whole(i), movieC)) === false);
-    ck('4 its storage counts its own copies only', (await A.evaluate(() => window.__wpLocalCopy.usedBytes())) === 0);
+    ck('4 the storage is the browser\'s: the same limit, and the first room\'s copies in it', s4.budget === '40' && (await A.evaluate(() => window.__wpLocalCopy.usedBytes())) > 100e6, s4.budget);
+    await openPanel(A);
+    await A.evaluate(() => { const e = document.getElementById('wp-budget'); e.value = '20'; e.dispatchEvent(new Event('change')); });
     await A.evaluate(() => { const e = document.getElementById('wp-ahead'); e.value = '3'; e.dispatchEvent(new Event('change')); });
     await A.goto(WP + '/room/' + room1); await joined(A);
-    ck('4 the first room is as it was', JSON.stringify(await controls(A)) === JSON.stringify(set1), await controls(A));
+    ck('4 the first room is as it was, but for the storage', JSON.stringify(await controls(A)) === JSON.stringify(Object.assign({}, set1, { budget: '20' })), await controls(A));
     const used1 = await A.evaluate(() => window.__wpLocalCopy.usedBytes());
-    ck('4 ... its copies counted in its storage', used1 > 100e6, used1);
+    ck('4 ... its copies counted in the storage', used1 > 100e6, used1);
+    const stor = await until(() => { const l = srvLog.join('').split('\n').filter((x) => /telemetry storage user=wp-alice .*page=room/.test(x)); return l.length ? l : null; }, 15000);
+    ck('4 the server logged what the browser can use and has used', stor && stor.some((l) => /can=\d+MB used=\d+MB free=\d+MB copies=1\d\dMB limit=\d+MB left=\d+MB.* reason=start/.test(l)), stor && stor.slice(-2));
     await A.close();
 
     // 5. in parts, in a small storage; then whole

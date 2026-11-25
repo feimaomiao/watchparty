@@ -110,11 +110,11 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   const c = h.rollPlan(Object.assign({}, W, { ix: conv, pos: 100, held: {}, estimate: movie.size }));
   eq('whole: converting: what the server has', [c.whole, c.want], [true, [1, 2, 3, 4, 5, 6, 0]]);
   eq('whole: converting: an estimate over the storage: the window', h.rollPlan(Object.assign({}, W, { ix: conv, pos: 0, held: {}, estimate: movie.size + 1 })).whole, false);
-  const rec = { itemId: 'm', name: 'M', ver: 'v', dir: 'd', size: movie.size, runTicks: 7, added: 1, room: 'room:x', parts: held(0, parts - 1), copy: { msId: 's', audio: { index: 1 }, container: 'mp4' } };
+  const rec = { itemId: 'm', name: 'M', ver: 'v', dir: 'd', size: movie.size, runTicks: 7, added: 1, parts: held(0, parts - 1), copy: { msId: 's', audio: { index: 1 }, container: 'mp4' } };
   eq('allHere', [h.allHere(rec, P), h.allHere(Object.assign({}, rec, { parts: held(0, parts - 2) }), P), h.allHere(Object.assign({}, rec, { size: 0 }), P), h.allHere(null, P)], [true, false, false, false]);
   const w = h.wholeRec(rec, P, 99);
-  eq('wholeRec: a complete copy of its parts, in order', [w.complete, w.parts.length, w.parts.reduce((a, b) => a + b, 0), w.bytes, w.pre, w.dir, w.room, w.msId, w.kind, w.ver, w.type],
-     [true, parts, movie.size, movie.size, 'p', 'd', 'room:x', 's', 'convert', 'v', 'Movie']);
+  eq('wholeRec: a complete copy of its parts, in order', [w.complete, w.parts.length, w.parts.reduce((a, b) => a + b, 0), w.bytes, w.pre, w.dir, w.msId, w.kind, w.ver, w.type],
+     [true, parts, movie.size, movie.size, 'p', 'd', 's', 'convert', 'v', 'Movie']);
 }
 
 // ---- rollGo: bursts ----

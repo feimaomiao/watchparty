@@ -160,6 +160,7 @@
     var used = $('wp-used'), bud = $('wp-budget');
     if (lc && lc.usedBytes) used.textContent = gb(lc.usedBytes()) + ' used';
     bud.disabled = !!(lc && lc.streamOnly && lc.streamOnly());
+    if (lc && lc.budgetSet && bud.value !== String(lc.budgetSet()) && document.activeElement !== bud) R.showBudget();
     // who holds how much of what's on (each browser's own storage decides): from the copy-states frame
     var hold = $('wp-holders'), on = (R.HOLDERS || []).filter(function (u) { return R.TL && u.item === R.TL.item; });
     hold.hidden = !on.length;

@@ -112,7 +112,6 @@
     out.itemId = rec.itemId; out.name = rec.name; out.kind = 'convert'; out.ver = rec.ver; out.dir = rec.dir; out.pre = 'p';
     out.parts = parts; out.bytes = rec.size; out.expected = null; out.runTicks = rec.runTicks || 0; out.dl = null;
     out.type = 'Movie'; out.added = rec.added || now; out.done = now; out.complete = true;
-    if (rec.room) out.room = rec.room;
     return out;
   }
   // whether bytes [a, b) are all here
@@ -295,8 +294,7 @@
                         runTicks: s.item.RunTimeTicks || 0, added: Date.now(), cap: s.plan.cap ? s.plan.cap.bps : 0 };
       if (s.owner) {
         s.rec.used = Date.now();
-        var p = s.plan, g = LC.inRoom && LC.inRoom() ? LC.partyGroup() : null;
-        if (g) s.rec.room = g;                           // (whose budget it counts in: the room it was last opened in)
+        var p = s.plan;
         s.rec.copy = { msId: p.msId, reencode: !!p.reencode, cap: p.cap ? p.cap.bps : 0, container: p.container, audio: p.audio || null,
                        estimate: p.estimate || null, sourceSize: p.sourceSize || null, title: s.item.Name || '' };
         rolls()[id] = s.rec;
@@ -457,11 +455,8 @@
     else if (s.wholeAt && share >= s.wholeAt && LC.wantWhole(s.itemId)) p.drop = [];
     return p;
   }
-  // the bytes this movie may hold: what the other copies the budget counts leave (its own may be another room's)
-  function shareOf(rec) {
-    var g = LC.inRoom && LC.inRoom() ? LC.partyGroup() : null;
-    return rollBudget(LC.budget(), usedBytes() - (!g || rec.room === g ? heldBytes(rec) : 0), PART);
-  }
+  // the bytes this movie may hold: what the other copies leave of the budget
+  function shareOf(rec) { return rollBudget(LC.budget(), usedBytes() - heldBytes(rec), PART); }
   // Each second, and at once after a seek: drop what's outside the window, stop a fetch that no
   // longer belongs (a seek far away), start the next one when it's time.
   function loop(s, seeked) {
@@ -567,7 +562,7 @@
   function failed(s, e) {
     var code = e && (e.code || e.name);
     if (code === 'gone') { close(s, 'gone'); return; }
-    if (code === 'space' || code === 'QuotaExceededError') { s.full = true; s.bursting = false; toast('This browser\'s storage is full: the rest of the movie streams.'); return; }
+    if (code === 'space' || code === 'QuotaExceededError') { s.full = true; s.bursting = false; if (LC.storageReport) LC.storageReport('full'); toast('This browser\'s storage is full: the rest of the movie streams.'); return; }
     s.fails = (s.fails || 0) + 1;
     if (s.fails >= ROLL_FAILS) { s.full = true; s.bursting = false; return; }
     s.retryAt = Date.now() + Math.min(120000, 5000 * Math.pow(2, s.fails - 1));

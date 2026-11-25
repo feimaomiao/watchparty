@@ -791,11 +791,12 @@
   // -- a viewer's settings for a room: this browser's, and that room's only --
   // Each room keeps its own (2026-11-24; before that every room in a browser shared one value of each):
   // {at, v: {key: value}} under wp_room_set:<id>, by the keys those values had before. What's about the
-  // browser rather than the room stays shared: the sign-in, the volume, where copies are saved and when
-  // watched ones go (wp_lc_store, wp_lc_clean, wp_lc_movie_days), and the tests' own knobs.
+  // browser rather than the room stays shared: the sign-in, the volume, the storage copies may take
+  // (wp_lc_budget_gb: one disk), where they're saved and when watched ones go (wp_lc_store, wp_lc_clean,
+  // wp_lc_movie_days), and the tests' own knobs.
   // Streaming only is the server's, per user per room (copy-pref).
   var SET_KEY = 'wp_room_set:', SET_ROOMS_MAX = 60;
-  var ROOM_SETTING = /^(?:wp_lc_(?:ahead|next|stream_share|budget_gb|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+  var ROOM_SETTING = /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
   function roomSetting(k) { return ROOM_SETTING.test(k); }
   function roomSettings(ls, id) {
     try { var j = JSON.parse(ls.getItem(SET_KEY + id) || 'null'); if (j && j.v && typeof j.v === 'object') return j; } catch (e) {}
@@ -1184,6 +1185,10 @@
     var lc = window.__wpLocalCopy;
     $('wp-ahead').value = String(lc && lc.aheadSet ? lc.aheadSet() : R.aheadN());     // (the setting: ahead() is 0 until the room has answered)
     $('wp-share').checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
+    showBudget();
+  }
+  // Storage for copies: the whole browser's, every room's (the dialog or another tab may have changed it)
+  function showBudget() {
     var bud = $('wp-budget'), now = +pref('wp_lc_budget_gb', 10) || 10, all = [2, 5, 10, 20, 40, 80, 160];
     if (all.indexOf(now) < 0) all.push(now);
     bud.innerHTML = '';
@@ -1541,7 +1546,7 @@
     R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
     R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;
     R.reachable = reachable; R.readyEnough = readyEnough; R.roomIdFromLink = roomIdFromLink;
-    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.setPrefOf = setPrefOf; R.freshRoom = freshRoom; R.showInfo = showInfo;
+    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.setPrefOf = setPrefOf; R.freshRoom = freshRoom; R.showBudget = showBudget; R.showInfo = showInfo;
     R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
     R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
     R.tel = tel;

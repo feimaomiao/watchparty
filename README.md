@@ -58,7 +58,7 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
 | `WATCHPARTY_ADMIN_PASSWORD` | empty | Empty disables admin — `/admin` returns 503. |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
-| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy / copyevent / copies / page / jserror rows). |
+| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy / copyevent / copies / storage / page / jserror rows). |
 | `WATCHPARTY_LOG` | `watchparty.log` beside `WATCHPARTY_CONFIG` | The server's log, also kept in this file (20 MB, 5 old ones kept) so a deploy, which recreates the container and `docker logs` with it, keeps it. Empty: `docker logs` only. |
 | `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and admins for `/live.json` (the dashboard widget). |
 | `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
@@ -291,11 +291,12 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   talks**, on or off, by how much (3 to 30 dB, 12 by default).
 - **No settings are shared between rooms.** Those above are the room's, on the server. Your own for a
   room are kept by this browser for that room only (`wp_room_set:<id>`): the Shows panel's (Episodes
-  ahead, Also while streaming, Storage for copies, each movie's In parts / Whole movie), the Copies
+  ahead, Also while streaming, each movie's In parts / Whole movie), the Copies
   dialog's Quality and When I have a copy, the stream quality, and each show's sound and subtitles.
   Streaming only is per user per room, on the server. A new room starts with the defaults; a room
   from before this (2026-11-24) starts with what this browser had for all of them. What belongs to the
-  browser stays the browser's: the sign-in, the volume, where copies are saved, when watched ones go,
+  browser stays the browser's: the sign-in, the volume, Storage for copies (every room's
+  together), where copies are saved, when watched ones go,
   and the copies themselves (a movie downloaded in one room plays in another).
 - **Starting something:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin
   (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
@@ -376,7 +377,7 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   movie played in a room, or listed with **+ Movie** (search, or Edit room), doesn't wait for a whole
   copy. Its conversion (the server's copy cache) comes down in 32 MiB parts, each in its own file, as
   many ahead of where the room is as this browser's **Storage for copies** leaves (Shows panel or the
-  Copies dialog; 10 GB by default, each person's own, for this room's copies): a burst while the link allows, then nothing until
+  Copies dialog; 10 GB by default, each person's own, for all rooms together): a burst while the link allows, then nothing until
   a quarter of it has played, so the link is the call's. In a call a burst is paced to half of what the
   link brings (measured from the parts themselves, quick to fall when the link turns bad), unless the
   movie has under 2 minutes here. Parts more than 2 minutes behind the room are
@@ -626,6 +627,13 @@ read and a few minutes after a change: how many copies (complete, partial, stale
 pieces, MB, the budget, the browser's own storage estimate, and each copy as `name:state:MB[:w]`
 (`held`; state `d` done, `p` partial, `s` stale, `r` in pieces; `w` watched), with the device id, so
 two browsers of the same viewer read as two.
+
+Each page with party copies in it posts a `storage` row (logged as `telemetry storage`): what the browser
+lets this site keep (`quotaMb`, logged as `can`) and what's in use of it (`usedMb`, `freeMb`) -- the whole
+site's, every room and tab of it, from `navigator.storage.estimate()` -- what the party copies hold
+(`copiesMb`), their limit (`budgetMb`, Storage for copies) and what they may still take (`leftMb`). Sent
+at start, every 10 minutes once it moved by 50 MB (or an hour went by), and when a download had no room
+(`reason`: start, used, full).
 
 Each page posts one `page` row when it starts (`reason: start`): room or jellyfin, its device id, the
 web build it started on, the copies store, and the User-Agent, which the server takes from the

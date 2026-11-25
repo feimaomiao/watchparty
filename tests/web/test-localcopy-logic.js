@@ -795,7 +795,7 @@ function fakeDir() {
     vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy.js', 'utf8'), { window: win, XMLHttpRequest: XHR, HTMLMediaElement: Media, console, Promise, Date: Clock,
       setTimeout: (f, ms) => { if (ms > 4000) return 0; const t = setTimeout(f, 1); t.unref(); return t; }, clearTimeout, setInterval: (f, ms) => { if (ms === 500) page.drive = f; return 0; }, clearInterval() {},
       document: { readyState: 'complete', addEventListener() {}, getElementById: () => ({}), createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }), head: { appendChild() {} }, querySelector: () => null, querySelectorAll: () => [], body: { appendChild() {} }, documentElement: {} },
-      navigator: { storage: { getDirectory: () => (page.mode === 'noroot' ? Promise.reject(bare('SecurityError')) : Promise.resolve(dir)) } },
+      navigator: page.nav = { storage: { getDirectory: () => (page.mode === 'noroot' ? Promise.reject(bare('SecurityError')) : Promise.resolve(dir)) } },
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
       fetch: (u, o) => { if (/\/telemetry$/.test(String(u))) posts.push(JSON.parse(o.body)); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ partyCopies: true }) }); }, location: win.location, URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} }, Blob: function () {}, AbortController });
     await new Promise((d) => setTimeout(d, 30));
@@ -964,14 +964,31 @@ function fakeDir() {
     LC.setPref('wp_lc_ahead', '5'); lc.setBudget(40); LC.setPref('wp_lc_quality', 'full'); lc.setWhole(mv.Id, true);
     eq('room A\'s', [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
     now = 'B';
-    eq('room B has its own (the defaults)', [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [2, 10, 'small', false]);
-    eq('...and none of it is the browser\'s', [store.wp_lc_ahead, store.wp_lc_budget_gb, store.wp_lc_quality], [undefined, undefined, undefined]);
-    // the storage: each room's copies count in its own
-    fresh(copy({ bytes: 100, room: 'room:A' }));
-    st.idx.rolls.x = { itemId: 'x', parts: { 0: 7 }, init: 0, room: 'room:B' };
-    eq('usedBytes: room B\'s', lc.usedBytes(), 7);
+    eq('room B has its own (the defaults); the storage is one for all', [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [2, 40, 'small', false]);
+    eq('...and only the storage is the browser\'s', [store.wp_lc_ahead, store.wp_lc_budget_gb, store.wp_lc_quality], [undefined, '40', undefined]);
+    // the storage: every room's copies count in it
+    fresh(copy({ bytes: 100 }));
+    st.idx.rolls.x = { itemId: 'x', parts: { 0: 7 }, init: 0 };
+    eq('usedBytes: in room B, all of it', lc.usedBytes(), 107);
     now = 'A';
-    eq('usedBytes: room A\'s', lc.usedBytes(), 100);
+    eq('usedBytes: in room A, the same', lc.usedBytes(), 107);
+    // the storage row (2026-11-25): what the browser lets the site keep, and what's in use
+    eq('storageRow: the browser\'s storage', h.storageRow({ quota: 10e9, usage: 3e9 }, 2e9, 10.74e9, 'browser'), { quotaMb: 10000, usedMb: 3000, freeMb: 7000, copiesMb: 2000, budgetMb: 10740, leftMb: 7000 });
+    eq('storageRow: the limit is the smaller', h.storageRow({ quota: 100e9, usage: 3e9 }, 2e9, 5e9, 'browser').leftMb, 3000);
+    eq('storageRow: a folder: only the limit', h.storageRow({ quota: 1e9, usage: 1e9 }, 2e9, 5e9, 'folder').leftMb, 3000);
+    eq('storageRow: over the limit', h.storageRow({ quota: 100e9, usage: 9e9 }, 9e9, 5e9, 'browser').leftMb, 0);
+    eq('storageRow: no answer', h.storageRow({}, 2e9, 5e9, 'browser'), { quotaMb: null, usedMb: null, freeMb: null, copiesMb: 2000, budgetMb: 5000, leftMb: 3000 });
+    posts.length = 0;
+    const est = win.__est = { quota: 10e9, usage: 1e9 };
+    page.nav.storage.estimate = () => Promise.resolve(est);
+    const rows = () => posts.filter((x) => x.type === 'storage').map((x) => [x.reason, x.quotaMb, x.usedMb, x.page, x.user]);
+    await LC.storageReport('start'); await LC.storageReport('used');
+    eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'room', 'bob']]);
+    est.usage = 1.2e9; await LC.storageReport('used');
+    page.skew += 2 * 3600000; await LC.storageReport('used');
+    await LC.storageReport('full'); await LC.storageReport('full');
+    eq('storage: it moved; an hour on; full (once a minute)', rows().slice(1), [['used', 10000, 1200, 'room', 'bob'], ['used', 10000, 1200, 'room', 'bob'], ['full', 10000, 1200, 'room', 'bob']]);
+    delete page.nav.storage.estimate;
     // a movie taken as a whole copy from its pieces plays its parts under their own names
     const asked2 = [], gf = folder.getFileHandle;
     folder.getFileHandle = (n) => { asked2.push(n); return gf(n); };

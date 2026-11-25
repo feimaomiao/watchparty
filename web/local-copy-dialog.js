@@ -143,7 +143,7 @@
       'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them.');
     box.appendChild(el('div', 'wp-lc-note', LC.inRoom() ? 'Just for you, in this room: other rooms, and Jellyfin outside party rooms, keep their own choice.'
       : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'));
-    if (LC.inRoom() && !so) box.appendChild(el('div', 'wp-lc-note', 'Quality, what plays, the sound of each show, episodes ahead and storage are this room\'s too, in this browser: changing them here changes no other room. Where copies are saved, and when watched ones go, are this browser\'s.'));
+    if (LC.inRoom() && !so) box.appendChild(el('div', 'wp-lc-note', 'Quality, what plays, the sound of each show and episodes ahead are this room\'s too, in this browser: changing them here changes no other room. Storage, where copies are saved, and when watched ones go, are this browser\'s, for every room.'));
     if (!so) renderSettings(box);
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
@@ -236,7 +236,7 @@
     box.appendChild(el('div', 'wp-lc-sec', 'Storage'));
     var bg = box.appendChild(el('label', 'wp-lc-snd')), set = String(LC.budgetSet()), opts = ['2', '5', '10', '20', '40', '80', '160'];
     if (opts.indexOf(set) < 0) opts.push(set);
-    bg.appendChild(el('span', null, LC.inRoom() ? 'This room\'s copies may use up to' : 'Party copies may use up to'));
+    bg.appendChild(el('span', null, 'Party copies may use up to'));
     pick(bg, 'wp-lc-budget', set, opts.sort(function (a, b) { return a - b; }).map(function (g) { return [g, g + ' GB']; }));
     bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
     box.appendChild(el('div', 'wp-lc-note', 'In a party room a movie comes in pieces: as much of it ahead of the room as this leaves, the parts the room has watched deleted as it goes (or all of it, kept, where you pick Whole movie in Shows). Downloading episodes ahead stops short of it too, once you\'ve picked a size here.'));

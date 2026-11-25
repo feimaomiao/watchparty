@@ -53,6 +53,7 @@ _TEL_TYPES = {"stall", "error", "sample", "abr", "startup",   # "net" is server-
               "play",        # room-player.js: one load of the room's player, and why it isn't a copy
               "copy",        # local-copy.js: one download run of a party copy, how it ended and why
               "copyevent",   # local-copy.js: one change to the copies a browser holds (deleted, marked watched, cleaned up)
+              "storage",     # local-copy.js: what the browser lets this site keep, and what's in use
               "copies",      # local-copy.js: what a browser holds (at start, and minutes after a change)
               "page",        # chat-overlay.js: a page started (which browser storage, which build); the server adds `ua`
               "jserror"}     # chat-overlay.js: an uncaught error in one of this server's scripts
@@ -120,6 +121,9 @@ _TEL_NUM = {"pos", "aheadAtStall", "ingestRate", "durationMs", "sinceSeekMs", "s
             # copies: how many copies (complete, partial, stale, watched), movies in pieces, the
             # storage budget and the browser's own estimate of what the origin uses / may use (MB)
             "copies", "complete", "partials", "stales", "watchedN", "rolls", "budgetMb", "usedMb", "quotaMb",
+            # storage: what's left of the browser's estimate, what the party copies hold, and what they
+            # may still take (the smaller of that and the rest of the budget), MB
+            "freeMb", "copiesMb", "leftMb",
             # jserror: where in the file; how many of the same error this page has had (the first is sent)
             "line", "col", "count"}
 _TEL_BOOL = ("recovered", "paused", "seeked", "syncplay", "restoreAuto", "call",
@@ -566,6 +570,11 @@ async def telemetry_post(request):
                  rec.get("copies"), rec.get("complete"), rec.get("partials"), rec.get("stales"), rec.get("watchedN"),
                  rec.get("rolls"), rec.get("mb"), rec.get("budgetMb"), rec.get("usedMb"), rec.get("quotaMb"),
                  " persisted" if rec.get("persisted") else "", rec.get("reason"), rec.get("held", ""))
+    if rec["type"] == "storage":
+        log.info("telemetry storage user=%s device=%s page=%s store=%s can=%sMB used=%sMB free=%sMB copies=%sMB limit=%sMB left=%sMB%s reason=%s",
+                 rec.get("user", "?"), _short_device(rec.get("deviceId")), rec.get("page"), rec.get("store"),
+                 rec.get("quotaMb"), rec.get("usedMb"), rec.get("freeMb"), rec.get("copiesMb"), rec.get("budgetMb"),
+                 rec.get("leftMb"), " persisted" if rec.get("persisted") else "", rec.get("reason"))
     if rec["type"] == "page":
         hub = request.app.get("hub")
         build = getattr(hub, "build", None)
