@@ -53,7 +53,7 @@ async function itemId(token, term, type) {
 async function signIn(page, token, url) {
   await page.goto(url);
   // downloads alongside a stream are on by default (2026-11-14): off unless a step turns them on
-  await page.evaluate(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
+  await page.evaluate(() => { localStorage.setItem('wp_room_sets_at', '9e15'); if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
   if (!code) throw new Error('no Quick Connect code');
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
@@ -71,6 +71,8 @@ const partFiles = (p) => p.evaluate(async () => {
   return out.filter((f) => /^p\d+$/.test(f)).map((f) => +f.slice(1)).sort((a, b) => a - b);
 });
 const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
+  // (the rooms' settings are each room's own: seeded from these, as for a room from before that)
+  localStorage.setItem('wp_room_sets_at', '9e15');
   localStorage.setItem('wp_lc_partsize', String(part)); localStorage.setItem('wp_lc_budget_gb', String(gb));
   localStorage.setItem('wp_lc_quality', 'full');               // Jellyfin's remux: seconds, not minutes, on the throwaway
   localStorage.setItem('wp_lc_room_quiet_ms', '3000');
@@ -155,7 +157,7 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     // 3b. in a call: a burst with plenty here is paced (the call's pace: 2 MB/s at most), one that's
     // nearly out of parts isn't. (The call stubbed: callOn() asks window.__wpCall.inCall().)
     // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past ROLL_URGENT_S)
-    await A.evaluate(() => { localStorage.setItem('wp_lc_budget_gb', '0.06'); window.__wpCall = Object.assign(window.__wpCall || {}, { inCall: () => true }); });
+    await A.evaluate(() => { window.__wpHost.setPref('wp_lc_budget_gb', '0.06'); window.__wpCall = Object.assign(window.__wpCall || {}, { inCall: () => true }); });
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 300 / 600)); s.dispatchEvent(new Event('change')); });
     const seen = {};
     await until(async () => {
@@ -166,7 +168,7 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     const parts = Object.keys(seen).map((k) => seen[k]), paced = parts.filter((x) => x.paced), fast = parts.filter((x) => !x.paced);
     ck('3b in a call, with plenty here: paced (<= ~2 MB/s)', paced.length > 0 && paced.every((x) => x.rate < 2.4e6), seen);
     ck('3b ... and at full speed while nearly out', fast.length > 0 && Math.max.apply(null, fast.map((x) => x.rate)) > 4e6, seen);
-    await A.evaluate((gb) => { window.__wpCall.inCall = () => false; localStorage.setItem('wp_lc_budget_gb', String(gb)); }, BUDGET_GB);
+    await A.evaluate((gb) => { window.__wpCall.inCall = () => false; window.__wpHost.setPref('wp_lc_budget_gb', String(gb)); }, BUDGET_GB);
 
     // 4. B joins: pieces from the server's cache; the panel says who holds what
     await signIn(B, tb, WP + '/room/' + room);
@@ -191,7 +193,7 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     const pre = await until(async () => { const f = await partFiles(C); return f.length >= 3 ? f : null; }, 60000, 1000);
     ck('5 the third browser downloads parts of the listed movie ahead', !!pre, pre || await partFiles(C));
     await C.evaluate(() => { if (document.getElementById('wp-shows').hidden) document.getElementById('wp-showsbtn').click(); });
-    const rows = await until(async () => { const t = await C.evaluate(() => document.getElementById('wp-showlist').textContent); return /Movie · \d+ MB of it here/.test(t) ? t : null; }, 10000, 500);
+    const rows = await until(async () => { const t = await C.evaluate(() => document.getElementById('wp-showlist').textContent); return /In parts · \d+ MB of it here/.test(t) ? t : null; }, 10000, 500);
     ck('5 its panel shows the movie and how much of it is here', !!rows, rows || await C.evaluate(() => document.getElementById('wp-showlist').textContent));
     const stopped = await until(async () => { const a = await partFiles(C); await sleep(4000); const b = await partFiles(C); return a.length && JSON.stringify(a) === JSON.stringify(b) ? b : null; }, 40000, 500);
     ck('5 ... and it stops once its window is full', !!stopped, stopped);
@@ -204,7 +206,7 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     const cdp = await A.context().newCDPSession(A);
     await cdp.send('Network.enable');
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 600000, uploadThroughput: 600000 });
-    await A.evaluate(() => { localStorage.setItem('wp_lc_budget_gb', '0.06'); window.__wpCall.inCall = () => true; });
+    await A.evaluate(() => { window.__wpHost.setPref('wp_lc_budget_gb', '0.06'); window.__wpCall.inCall = () => true; });
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 100 / 600)); s.dispatchEvent(new Event('change')); });
     const seen6 = {}, before6 = JSON.stringify((await player(A)).roll.last);
     await until(async () => {
@@ -216,7 +218,7 @@ const setPrefs = (ctx) => ctx.addInitScript(([part, gb]) => {
     ck('6 the link measured slow from the parts at full speed', slow.length > 0, seen6);
     ck('6 ... and the pace followed: about half of it (its pace, give or take 10%), far under the 2 MB/s ceiling', paced6.length >= 2 && paced6.every((x) => x.lim < 4e5 && x.rate < x.lim * 1.1), seen6);
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-    await A.evaluate((gb) => { window.__wpCall.inCall = () => false; localStorage.setItem('wp_lc_budget_gb', String(gb)); }, BUDGET_GB);
+    await A.evaluate((gb) => { window.__wpCall.inCall = () => false; window.__wpHost.setPref('wp_lc_budget_gb', String(gb)); }, BUDGET_GB);
 
     // 7. D (Smaller: a re-encode) joins the playing room; then the room seeks past what its conversion has
     await A.evaluate(() => { const s = document.getElementById('wp-seek'); s.value = String(Math.round(1000 * 40 / 600)); s.dispatchEvent(new Event('change')); });

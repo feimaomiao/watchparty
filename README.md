@@ -269,7 +269,8 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
 - **The homepage** (`https://your-server/`, after the same Quick Connect sign-in): **Join a room** lists
   every room on the server (anyone signed in sees them all): its name, who's in it and what's on, and
   its shows; or paste a room link. **Create a room**: a name, the shows, and for each where it starts
-  (season and episode; the default is your Jellyfin Next Up). A **named room stays until someone
+  (season and episode; the default is your Jellyfin Next Up), and movies, for each how much of it your
+  browser downloads (*In parts* or *Whole movie*, below). A **named room stays until someone
   deletes it**; an unnamed one (Watch together's) goes once it has been empty for *Party room kept
   after everyone leaves*.
 - **Who can join** (Create a room, and Edit room for its creator): *Anyone signed in*, or *Only these
@@ -288,6 +289,14 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
 - **A room's settings** (Create a room and Edit room; anyone in the room can change them):
   **Pause when someone drops** (on by default, see below), and **Lower the movie while your partner
   talks**, on or off, by how much (3 to 30 dB, 12 by default).
+- **No settings are shared between rooms.** Those above are the room's, on the server. Your own for a
+  room are kept by this browser for that room only (`wp_room_set:<id>`): the Shows panel's (Episodes
+  ahead, Also while streaming, Storage for copies, each movie's In parts / Whole movie), the Copies
+  dialog's Quality and When I have a copy, the stream quality, and each show's sound and subtitles.
+  Streaming only is per user per room, on the server. A new room starts with the defaults; a room
+  from before this (2026-11-24) starts with what this browser had for all of them. What belongs to the
+  browser stays the browser's: the sign-in, the volume, where copies are saved, when watched ones go,
+  and the copies themselves (a movie downloaded in one room plays in another).
 - **Starting something:** **Watch together** on a movie's, episode's, series' or season's page in Jellyfin
   (next to Play; a series opens its Next Up episode) opens a new room for it; ▶ on one of the room's
   shows (**Shows** in its header); or search in the room. **Copy link** shares the room. Everyone in the room controls play, pause and seek.
@@ -367,7 +376,7 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   movie played in a room, or listed with **+ Movie** (search, or Edit room), doesn't wait for a whole
   copy. Its conversion (the server's copy cache) comes down in 32 MiB parts, each in its own file, as
   many ahead of where the room is as this browser's **Storage for copies** leaves (Shows panel or the
-  Copies dialog; 10 GB by default, each person's own): a burst while the link allows, then nothing until
+  Copies dialog; 10 GB by default, each person's own, for this room's copies): a burst while the link allows, then nothing until
   a quarter of it has played, so the link is the call's. In a call a burst is paced to half of what the
   link brings (measured from the parts themselves, quick to fall when the link turns bad), unless the
   movie has under 2 minutes here. Parts more than 2 minutes behind the room are
@@ -376,8 +385,17 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   that's queued or listed: an episode that comes due stops the movie's fill once the server holds the
   whole conversion, and the fill picks up where it was. The title reads
   "· your copy (in pieces)", and the Shows panel lists how far ahead each person holds it. Only Jellyfin
-  *conversions* come in pieces (a file the browser plays as is streams, as before), only in party
-  rooms, and a room past what the server has converted so far streams instead.
+  *conversions* come in pieces, only in party rooms, and a room past what the server has converted so
+  far streams instead. A listed movie the browser plays as is can't be cut: its original downloads
+  whole, if it fits **Storage for copies**, and streams until then.
+- **Whole movie** (per movie: Create a room, Edit room, or the Shows panel; each person's own, for that
+  room): all of it downloads and stays, instead of as much as fits ahead of the room. It's the same
+  parts, so it plays from what's here while the rest comes, from where the room is first and what's
+  behind it last; nothing is dropped. Once every part is in, it's a whole copy ("· your copy"), played
+  from disk with no server. It has to fit Storage for copies; if it doesn't, the panel says how much it
+  needs and it comes in parts. *Episodes ahead: Off* doesn't hold movies back, a movie's download waits
+  while this page streams, **Download now** starts a movie too, and one deleted here comes back only by
+  Download now or picking Whole movie again.
 - Not yet: adaptive quality in the room.
 
 ## Party copies (download ahead, play your own copy)
@@ -599,8 +617,8 @@ A copy row that ends `stopped` says what stopped it (`stopBy`): `user` (the copi
 (the copies' store was switched).
 
 Every change to the copies a browser holds posts a `copyevent` row (logged as `telemetry copyevent`):
-`action` deleted, not-deleted (with the error in `detail`), watched, unwatched or cleaned, and why
-(`reason`): watched (played past the 90% line, then 10 minutes off screen), stale (the library file
+`action` deleted, not-deleted (with the error in `detail`), watched, unwatched, cleaned, or saved (a
+movie's pieces, all here, became a whole copy: `whole`), and why (`reason`): watched (played past the 90% line, then 10 minutes off screen), stale (the library file
 changed), hand (one copy deleted from the dialog), season, series, played (marked watched by playing),
 cant-resume or incomplete (a partial that can't continue), orphan (a folder with no record, found at
 start). `auto` says it happened by itself. Each browser also posts a `copies` row when its index is
@@ -752,6 +770,9 @@ More manual checks, for what no harness can fake:
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
   a second viewer from the server's cache, the per-person panel, a listed movie downloaded ahead.
+- `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
+  or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
+  rooms' settings stay apart.
 - `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
   downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is

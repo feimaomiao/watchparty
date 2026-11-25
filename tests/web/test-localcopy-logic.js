@@ -881,6 +881,8 @@ function fakeDir() {
     let job = null;
     const jobs = [];
     Object.defineProperty(st, 'job', { get: () => job, set: (v) => { job = v; if (v) jobs.push(v.itemId); } });
+    const planned = (id2, how) => { st.plans[id2] = { how, itemId: id2, item: { Id: id2, Type: 'Movie' }, quality: 'small', bps: 5e6, resuming: false, lang: '' }; };
+    planned(mv.Id, 'convert');
     const tick = async () => { page.skew += 60000; page.drive(); for (let i = 0; i < 20; i++) await new Promise((d) => setImmediate(d)); };
     fresh();
     lc.setRoomList([mv, ep]);
@@ -909,6 +911,78 @@ function fakeDir() {
     asked = 0;
     await tick();
     eq('roomTick: no episode due: the fill isn\'t stopped', [asked, opened.length], [0, 0]);
+    // ---- 2026-11-24: a room's movies: not held by Episodes ahead, whole where they play as they are ----
+    LC.rollBusy = () => false;
+    fresh();
+    store.wp_lc_ahead = '0';
+    opened.length = jobs.length = 0;
+    lc.setRoomList([mv, ep]);
+    await tick();
+    eq('roomTick: Episodes ahead off: the movie still comes, the episode doesn\'t', [opened, jobs], [[mv.Id], []]);
+    const asIs = { Id: 'd'.repeat(32), Type: 'Movie', Name: 'A' };
+    planned(asIs.Id, 'original');
+    opened.length = 0;
+    lc.setRoomList([asIs]);
+    await tick();
+    eq('roomTick: a movie that plays as it is comes whole', [opened, jobs], [[], [asIs.Id]]);
+    planned(asIs.Id, 'original');       // (the try dropped its plan, to ask afresh)
+    eq('nowState: a movie can be downloaded now', [lc.nowState().can, lc.nowState().why], [true, '']);
+    fresh(); jobs.length = 0;
+    planned(asIs.Id, 'original');
+    st.idx.done[asIs.Id] = 5;
+    lc.setRoomList([asIs]);
+    await tick();
+    eq('roomTick: one deleted here doesn\'t come back by itself', jobs, []);
+    fresh();
+    st.idx.copies[mv.Id] = copy({ itemId: mv.Id });
+    opened.length = 0;
+    lc.setRoomList([mv]);
+    await tick();
+    eq('roomTick: one saved whole isn\'t opened again', [opened, lc.nowState().why], [[], 'none']);
+    planned(mv.Id, 'convert');
+    LC.rollFilled = () => false;
+    fresh(); lc.setRoomList([mv]);
+    eq('nowState: a movie in pieces not filled: Download now', lc.nowState().can, true);
+    LC.rollFilled = () => true;
+    eq('nowState: filled: none', lc.nowState().why, 'none');
+    LC.rollFilled = () => false; LC.rollFill = () => ({ itemId: mv.Id, now: false });
+    eq('nowState: filling ahead: can be made now', lc.nowState(), { can: true, why: 'downloading' });
+    LC.rollFill = () => ({ itemId: mv.Id, now: true });
+    eq('nowState: filling now', lc.nowState(), { can: false, why: 'downloading' });
+    const nows = [];
+    LC.rollFill = () => null; LC.rollNow = (m, pos) => { nows.push([m.Id, pos]); return Promise.resolve(null); };
+    LC.parts = { roll: true };
+    win.__wpHost.setStreamOnly = () => {};
+    // the room's settings: the page's, when it says a key is the room's; another room's page has its own
+    delete store.wp_lc_ahead;
+    const rooms = { A: {}, B: {} }; let now = 'A';
+    const H = win.__wpHost;
+    H.roomSetting = require('../../web/room.js').roomSetting;
+    H.pref = (k, d) => (k in rooms[now] ? rooms[now][k] : d);
+    H.setPref = (k, v) => { rooms[now][k] = v; };
+    H.group = () => 'room:' + now;
+    LC.setPref('wp_lc_ahead', '5'); lc.setBudget(40); LC.setPref('wp_lc_quality', 'full'); lc.setWhole(mv.Id, true);
+    eq('room A\'s', [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
+    now = 'B';
+    eq('room B has its own (the defaults)', [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [2, 10, 'small', false]);
+    eq('...and none of it is the browser\'s', [store.wp_lc_ahead, store.wp_lc_budget_gb, store.wp_lc_quality], [undefined, undefined, undefined]);
+    // the storage: each room's copies count in its own
+    fresh(copy({ bytes: 100, room: 'room:A' }));
+    st.idx.rolls.x = { itemId: 'x', parts: { 0: 7 }, init: 0, room: 'room:B' };
+    eq('usedBytes: room B\'s', lc.usedBytes(), 7);
+    now = 'A';
+    eq('usedBytes: room A\'s', lc.usedBytes(), 100);
+    // a movie taken as a whole copy from its pieces plays its parts under their own names
+    const asked2 = [], gf = folder.getFileHandle;
+    folder.getFileHandle = (n) => { asked2.push(n); return gf(n); };
+    fresh(copy({ pre: 'p', parts: [4, 4], bytes: 8 }));
+    await ask();
+    folder.getFileHandle = gf;
+    eq('copyFor: a copy that came in pieces: its own part names', asked2, ['p0', 'p1']);
+    eq('rollDir: not the folder a whole copy of it kept', [LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces) ') > 0,
+       (st.idx.copies[id].dir = LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' }), LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces 2) ') > 0)], [true, true]);
+    delete H.roomSetting;
+    LC.rollBusy = LC.rollFill = LC.rollFilled = null;
     // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
     fresh(copy());
     st.job = { itemId: id, ctrl: new AbortController() };

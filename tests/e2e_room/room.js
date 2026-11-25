@@ -87,7 +87,7 @@ async function openAv(p) { if (await p.evaluate(() => document.getElementById('w
 async function signIn(page, token, url) {
   await page.goto(url);
   // downloads alongside a stream are on by default (2026-11-14): off unless a step turns them on
-  await page.evaluate(() => { if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
+  await page.evaluate(() => { localStorage.setItem('wp_room_sets_at', '9e15');   /* (a room's settings seed from these) */ if (localStorage.getItem('wp_lc_stream_share') === null) localStorage.setItem('wp_lc_stream_share', 'off'); });
   const code = await until(() => page.evaluate(() => { const c = document.getElementById('wp-code').textContent; return /^\d{6}$/.test(c) ? c : null; }), 20000);
   if (!code) throw new Error('no Quick Connect code');
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
@@ -400,7 +400,7 @@ async function signIn(page, token, url) {
 
     // 9. the room's shows: added from search, both browsers download the next episodes while the room
     // is paused, ▶ plays from each one's copy, in step, and the show follows the room along
-    for (const p of [A, B]) await p.evaluate(() => { localStorage.setItem('wp_lc_room_quiet_ms', '1000'); localStorage.setItem('wp_lc_ahead', '2'); });
+    for (const p of [A, B]) await p.evaluate(() => { localStorage.setItem('wp_lc_room_quiet_ms', '1000'); window.__wpHost.setPref('wp_lc_ahead', '2'); });
     if (!(await state(A)).paused) { await A.click('#wp-pp'); await until(async () => (await state(A)).paused, 8000); }
     await A.fill('#wp-search', 'WP Show');
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
@@ -492,6 +492,7 @@ async function signIn(page, token, url) {
     const ctxD = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     await ctxD.addInitScript((wp) => {
       if (location.origin !== wp) return;
+      localStorage.setItem('wp_room_sets_at', '9e15');        // (the room's settings seed from these)
       localStorage.setItem('wp_lc_stream_share', 'on'); localStorage.setItem('wp_lc_share_calm_ms', '3000');
       localStorage.setItem('wp_lc_ahead', '2'); localStorage.setItem('wp_lc_room_quiet_ms', '600000');   // (not the paused kind)
     }, WP);

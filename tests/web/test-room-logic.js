@@ -11,6 +11,43 @@ function eq(name, got, want) {
 }
 const ranges = (rs) => ({ length: rs.length, start: (i) => rs[i][0], end: (i) => rs[i][1] });
 
+// ---- a viewer's settings for a room are that room's only (2026-11-24) ----
+{
+  const mk = (init) => { const m = new Map(Object.entries(init || {})); return { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, m }; };
+  eq('room settings: which keys', ['wp_lc_ahead', 'wp_lc_budget_gb', 'wp_lc_quality', 'wp_lc_play', 'wp_lc_stream_share', 'wp_lc_lang:x', 'wp_lc_whole:x', 'wp_room_bitrate', 'wp_room_audio_s', 'wp_room_sub_s'].every(r.roomSetting), true);
+  eq('room settings: the browser\'s own', ['wp_room_vol', 'wp_room_auth', 'wp_room_device', 'wp_lc_store', 'wp_lc_clean', 'wp_lc_movie_days', 'wp_lc_profile', 'wp_lc_partsize', 'wp_lc_share_calm_ms', 'wp_lc_ahead2'].some(r.roomSetting), false);
+  const ls = mk();
+  r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
+  eq('room settings: set in one, not in another', [r.roomSettingGet(ls, 'aaaaaa', 'wp_lc_ahead', 'd'), r.roomSettingGet(ls, 'bbbbbb', 'wp_lc_ahead', 'd'), r.roomSettingGet(ls, null, 'wp_lc_ahead', 'd')], ['5', 'd', 'd']);
+  r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', null, 2);
+  eq('room settings: taken off: the default', r.roomSettingGet(ls, 'aaaaaa', 'wp_lc_ahead', 'd'), 'd');
+  r.roomSettingPut(ls, null, 'wp_lc_ahead', '1', 3);
+  eq('room settings: no room, nothing written', ls.m.size, 1);
+  ls.setItem('wp_room_set:bad', '{');
+  eq('room settings: unreadable ones are the defaults', r.roomSettingGet(ls, 'bad', 'wp_lc_ahead', 'd'), 'd');
+  // before: one value for every room. A room from then keeps it, a room made since doesn't get it
+  const old = mk({ wp_lc_budget_gb: '40', wp_lc_ahead: '0', wp_room_vol: '1', wp_room_auth: 'x' });
+  eq('seed: a room made since: the defaults', [r.seedRoomSettings(old, 'newone', 2000, 1500000, 9), r.roomSettingGet(old, 'newone', 'wp_lc_budget_gb', '10')], [false, '10']);
+  eq('seed: a room from before', [r.seedRoomSettings(old, 'oldone', 1000, 1500000, 9), r.roomSettingGet(old, 'oldone', 'wp_lc_budget_gb', '10'), r.roomSettingGet(old, 'oldone', 'wp_lc_ahead', '2'), r.roomSettingGet(old, 'oldone', 'wp_room_vol', '-')], [true, '40', '0', '-']);
+  r.roomSettingPut(old, 'oldone', 'wp_lc_budget_gb', '20', 10);
+  eq('seed: once', [r.seedRoomSettings(old, 'oldone', 1000, 1500000, 11), r.roomSettingGet(old, 'oldone', 'wp_lc_budget_gb', '10'), old.getItem('wp_lc_budget_gb')], [false, '20', '40']);
+  const many = mk();
+  for (let i = 0; i < r.SET_ROOMS_MAX + 5; i++) r.roomSettingPut(many, 'room' + i, 'wp_lc_ahead', '1', i);
+  eq('room settings: the rooms set longest ago go', [many.m.size, many.getItem('wp_room_set:room4'), !!many.getItem('wp_room_set:room5')], [r.SET_ROOMS_MAX, null, true]);
+}
+
+// ---- a listed movie's line in the Shows panel ----
+{
+  const L = r.movieLine, GB = 1073741824;
+  eq('movie: whole, here', L({ copy: { state: 'done' } }), 'The whole movie is downloaded here');
+  eq('movie: whole, as a file', L({ copy: { state: 'downloading', pct: 40 }, how: 'original' }), 'Whole movie · 40% here · downloading');
+  eq('movie: whole, in pieces so far', L({ want: true, copy: { state: 'none' }, roll: { held: 2 * GB, size: 4 * GB, fetching: true } }), 'Whole movie · 2.0 GB of 4.0 GB here · downloading');
+  eq('movie: whole doesn\'t fit', L({ want: true, roll: { held: GB, need: 22 * GB, nofit: true } }), 'Whole movie needs 22.0 GB: more than Storage for copies leaves, so it comes in parts · 1.0 GB here');
+  eq('movie: in parts', L({ roll: { held: GB, open: true, aheadS: 600 } }), 'In parts · 1.0 GB of it here, 10:00 ahead of the room');
+  eq('movie: plays as it is', L({ how: 'original', copy: { state: 'none' } }), 'Plays as it is, so it downloads whole · not here yet');
+  eq('movie: nothing yet', [L({}), L({ want: true }), L({ streamOnly: true })], ['In parts · not downloaded here yet', 'Whole movie · not downloaded here yet', 'Not downloaded here yet (Streaming only)']);
+}
+
 // ---- the shared clock: the shortest round trip wins ----
 eq('clock: best sample', r.clockOffset([{ c: 1000, s: 5100, r: 1200 }, { c: 2000, s: 6020, r: 2040 }, { c: 3000, s: 7000, r: 3300 }]),
    { offset: 4000, rtt: 40 });
