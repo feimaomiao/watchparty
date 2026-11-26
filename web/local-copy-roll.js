@@ -272,6 +272,7 @@
       if (!plan || s.closed) return null;
       if (plan.how !== 'convert') throw err('asis');
       s.plan = plan;
+      handOver(id);
       return bookSlot(s.job, plan).then(function () {
         // closed while the booking was asked for (the player displaced this fill): free what came back
         if (s.closed) { releaseSlot(s.job, 'stopped'); return null; }
@@ -318,7 +319,9 @@
     }).then(null, function (e) {
       if (s.play && !s.late) LC.rollWhy = rollWhyOf(e && e.code);
       s.error = e;
-      if (!s.closed) close(s, e && e.code);
+      // not converted far enough yet: the player streams, but the conversion goes on (the booking kept),
+      // so the movie's download picks it up from the server instead of Jellyfin starting over (2026-11-25)
+      if (!s.closed) close(s, e && e.code, !!(e && e.code === 'front'));
       if (s.play && e && e.code && !/^(notmovie|asis|nocache|front|stopped)$/.test(e.code)) toast('Your copy of this movie can\'t come in pieces: ' + explain(e));
       return null;
     });
@@ -333,7 +336,7 @@
   function inTime(s, o) {
     if (!o.play) return s.ready;
     return new Promise(function (res) {
-      var t = setTimeout(function () { s.late = true; LC.rollWhy = 'slow'; close(s, 'slow'); res(null); }, ROLL_OPEN_MS);
+      var t = setTimeout(function () { s.late = true; LC.rollWhy = 'slow'; close(s, 'slow', true); res(null); }, ROLL_OPEN_MS);
       s.ready.then(function (x) { clearTimeout(t); res(x); });
     });
   }
@@ -366,12 +369,13 @@
     clearInterval(s.tick); clearInterval(s.ixT);
     if (s.fetch) s.fetch.ctrl.abort();
     if (s.unlock) s.unlock();
-    if (keep && s.job.lease && s.ix && !s.ix.done) {
+    if (keep && s.job.lease && s.job.file && !(s.ix && s.ix.done)) {
       var t0 = Date.now();
       s.ixP = null;
+      lingering[s.itemId] = s;
       s.linger = setInterval(function () {
         fetch(ticketUrl(s, '/copies/index') + '&from=999999999', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-          if ((j && j.done) || !(j && j.ok) || Date.now() - t0 > 4 * 3600000) { clearInterval(s.linger); releaseSlot(s.job, 'done'); }
+          if ((j && j.done) || !(j && j.ok) || Date.now() - t0 > 4 * 3600000) { clearInterval(s.linger); if (lingering[s.itemId] === s) delete lingering[s.itemId]; releaseSlot(s.job, 'done'); }
         }, function () {});
       }, 15000);
     } else releaseSlot(s.job, why ? 'stopped' : 'done');
@@ -414,6 +418,17 @@
     return true;
   }
 
+  // A booking kept for a conversion going on with nobody fetching (close's keep): the next open of that
+  // movie here books it again and the server hands the fetch over (taken over). This one lets go of it
+  // without a word, so the two don't each book it back from the other every renewal.
+  var lingering = {};
+  function handOver(id) {
+    var o = lingering[id];
+    if (!o) return;
+    delete lingering[id];
+    clearInterval(o.linger); clearInterval(o.job.renewT);
+    o.job.lease = null;
+  }
   function ticketUrl(s, path) { return BASE + path + '?t=' + encodeURIComponent(s.job.file); }
   // the server's index, what's new of it (one ask at a time: the playlist's reloads and the timer share it)
   function refreshIx(s) {

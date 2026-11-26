@@ -387,7 +387,8 @@ async def copies_slot_post(request):
     out = {"ok": True, "lease": got["id"], "ttl": slot.ttl}
     if src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
-        if not cache.refused_now(src[1]) and cache.can_start(need) and token:
+        refused = cache.refused_now(src[1])
+        if not refused and cache.can_start(need) and token:
             # (the runtime the tab has for this item: a tab that lies only refuses its own fill or skips
             # the check on it, and an overlay cached from before sends none: the mfra rule still holds)
             ticks = _copy_size(data.get("runTicks"))
@@ -395,6 +396,10 @@ async def copies_slot_post(request):
                                lambda f, done: _copy_fill_done(app, f, done), run_s=ticks / 1e7 if ticks else None)
             got["fill"] = fill.key
             out.update(file=cache.ticket(fill.key, user, now), ver=cache.entries[fill.key].ver, source="jellyfin")
+        elif refused:
+            log.info("copy cache: not fetching %s again yet (its last fetch came back short) -- the tab fetches it from Jellyfin itself", name)
+        elif not token:
+            log.info("copy cache: no Jellyfin token for %s -- the tab fetches it from Jellyfin itself", name)
         else:
             log.info("copy cache: no room for %s (%s) -- the tab fetches it from Jellyfin itself", name, _fmt_size(need) or "size unknown")
     return _slot_json(out)

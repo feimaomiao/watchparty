@@ -11,6 +11,7 @@
 //   5. partial: C in parts stays within a small storage; Whole movie in it says it doesn't fit; more
 //      storage and all of it comes, the parts already here kept
 //   6. Download now starts a movie with no quiet wait; a movie deleted here doesn't come back by itself
+//   9. resumed mid-way before the conversion got there (2026-11-25): it streams, the conversion goes on for the download
 //   8. Whole movie at Smaller, a room's default quality: a re-encode, coming in as it converts
 //   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
 // Manual, not in run-tests.sh. Run on the laptop's docker:
@@ -19,6 +20,7 @@
 // HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
+const { flaky } = require('../e2e_sim/flaky');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -61,8 +63,8 @@ const knobs = (ctx, quiet) => ctx.addInitScript(([part, q]) => {
   if (localStorage.getItem('wp_lc_room_quiet_ms') === null) localStorage.setItem('wp_lc_room_quiet_ms', String(q));
 }, [PART, quiet || 2000]);
 // a room made on the homepage: movies [[title, whole]]
-async function create(page, name, movies) {
-  await page.goto(WP + '/');
+async function create(page, name, movies, wp) {
+  await page.goto((wp || WP) + '/');
   await page.waitForSelector('#wp-create .wp-ed-find input', { timeout: 15000 });
   await page.fill('#wp-create .wp-ed-name', name);
   for (const [title, whole] of movies) {
@@ -102,7 +104,7 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
   const srv = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, {
     WATCHPARTY_PORT: '8799', WATCHPARTY_CONFIG: path.join(dir, 'config.json'), WATCHPARTY_JELLYFIN_URL: JF,
     WATCHPARTY_NET_SAMPLER: 'off', WATCHPARTY_FFMPEG: 'none', WATCHPARTY_EMOTE_POLL_SEC: '999999' }) });
-  const srvLog = [];
+  const srvLog = [], stop = [];
   srv.stderr.on('data', (d) => srvLog.push(String(d)));
   const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
@@ -286,11 +288,49 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
     await F.click('#wp-showlist .wp-show:nth-child(1) .wp-play');
     const p8 = await until(async () => { const x = await player(F); return x && x.kind === 'file' && x.rs >= 3 ? x : null; }, 30000, 500);
     ck('8 plays from the disk, the server\'s copies cut off', p8 && p8.method === 'DirectPlay' && !p8.roll, p8 || await player(F));
+
+    // 9. 2026-11-25 in production: the room resumes a movie mid-way, Smaller (a re-encode), Whole movie.
+    // The player can't play it in pieces yet (not converted that far) and streams; the conversion must go
+    // on for the download -- it was stopped, booked again with the same Jellyfin session, came back short,
+    // and the server refused the movie (logging "no room"), so the tab converted it from Jellyfin itself
+    await jf('/UserItems/' + movieC + '/UserData?userId=' + (await jf('/Users/Me', tb)).Id, tb, { method: 'POST', body: JSON.stringify({ PlaybackPositionTicks: 500 * 1e7, Played: false }) });
+    // (the throwaway converts this 10-minute movie in seconds: a second server, its link to Jellyfin's
+    // conversions slowed to 150 kB/s, so it's behind the room as a 4K movie's was)
+    const slow = await flaky(JF, { rate: 150000, isDl: (u) => /^\/videos\/[0-9a-f-]+\/stream/i.test(u) });
+    const WP2 = 'http://127.0.0.1:8797', log9 = [], dir9 = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-dl9-'));
+    fs.writeFileSync(path.join(dir9, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
+    const srv9 = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, {
+      WATCHPARTY_PORT: '8797', WATCHPARTY_CONFIG: path.join(dir9, 'config.json'), WATCHPARTY_JELLYFIN_URL: slow.url,
+      WATCHPARTY_NET_SAMPLER: 'off', WATCHPARTY_FFMPEG: 'none', WATCHPARTY_EMOTE_POLL_SEC: '999999' }) });
+    srv9.stderr.on('data', (d) => log9.push(String(d)));
+    stop.push(() => { srv9.kill(); slow.close(); });
+    await until(() => fetch(WP2 + '/healthz').then((r) => r.ok), 15000);
+    const G = await page('G', 4000);
+    await G.addInitScript(() => localStorage.setItem('wp_lc_cap', '150000'));
+    await signIn(G, tb, WP2 + '/');
+    const since9 = () => log9.join('').split('\n');
+    const tel9 = () => { try { return fs.readFileSync(path.join(dir9, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { return []; } };
+    await create(G, 'Resumed', [['WP Test C', true]], WP2);
+    await G.evaluate((m) => window.__wpRoomApp.startItem(m, true), movieC);
+    const p9 = await until(async () => { const x = await player(G); return x && x.item === movieC && x.rs >= 3 && x.t > 490 ? x : null; }, 60000, 500);
+    const rows9 = tel9().filter((r) => r.type === 'play' && r.user === 'wp-bob' && /Test C/.test(r.item || ''));
+    ck('9 resumed at 8:20 before the conversion got there: it streams', p9 && !p9.roll && rows9.some((r) => r.reason === 'not-converted'), [p9, rows9.map((r) => r.reason)]);
+    await G.click('#wp-pp');                                    // paused: the download goes on
+    // (all here: a whole copy once the player lets go of it -- it holds the parts while the movie is on)
+    const f9 = await until(async () => { const s = await status(G, movieC); return s.copy.state === 'done' || (s.roll && s.roll.all) ? s : null; }, 240000, 1000);
+    ck('9 the whole movie came down', !!f9, f9 || [await line(G, 0), await status(G, movieC)]);
+    const l9 = since9();
+    const fetched9 = l9.filter((x) => /copy cache: fetching WP Test C from Jellyfin/.test(x));
+    ck('9 the server converted it once, and kept it (the player\'s fallback didn\'t stop it)', fetched9.length === 1 && l9.some((x) => /copy cache: have WP Test C/.test(x)), l9.filter((x) => /copy (cache|slot)/.test(x)));
+    const swaps9 = l9.filter((x) => /copy slot (replaced|taken over)/.test(x));
+    ck('9 the download took the booking over once, and kept it', swaps9.length <= 2, swaps9);
+    ck('9 no short fetch, no refusal, no tab converting it itself', !l9.some((x) => /failed after|not fetching .* again|no room|fetches it from Jellyfin itself/.test(x)), l9.filter((x) => /copy cache/.test(x)));
   } catch (e) {
     ck('no exception', false, String(e && e.stack || e).slice(0, 800));
   } finally {
     await browser.close();
     srv.kill();
+    stop.forEach((f) => { try { f(); } catch (e) {} });
     if (fails.length) console.log(srvLog.join('').split('\n').slice(-40).join('\n'));
     console.log(fails.length ? 'FAILED: ' + fails.join('; ') : 'ALL PASS');
     process.exit(fails.length ? 1 : 0);

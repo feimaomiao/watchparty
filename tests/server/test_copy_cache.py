@@ -484,8 +484,9 @@ def test_a_refused_fill_ends_as_a_failed_fetch_does(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch):
+def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch, caplog):
     # a wrong runtime fails every time: the tab fetches this one itself until the hold ends
+    caplog.set_level("INFO", logger="watchparty")
     async def scenario():
         body = _frag_body()[:fmp4.scan_file(FRAG).end]
         jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
@@ -496,6 +497,9 @@ def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch):
             st, b = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             assert st == 200 and b["ok"] and "file" not in b
             assert jf.hits == 1
+            # (the log says why: not "no room", which sent a look at the disk on 2026-11-25)
+            said = [r.getMessage() for r in caplog.records if "the tab fetches it from Jellyfin itself" in r.getMessage()]
+            assert said and "came back short" in said[-1] and "no room" not in said[-1]
             # (a cut-off is a shorter hold than a wrong runtime: it may just be one bad night for ffmpeg)
             left = max(app["copy_cache"].refused.values()) - time.monotonic()
             assert left <= copies.COPY_CUT_HOLD_S < copies.COPY_REFUSED_HOLD_S
