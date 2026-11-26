@@ -8,9 +8,11 @@
 //   3. C plays from A's disk with the server's copies cut off
 //   4. a second room: its settings are the defaults, whatever the first one's are, and the other way; the
 //      storage is one for the browser, and what it can use and has used is logged (telemetry storage)
+//   4b. the whole copy the player has ready deleted by hand: it loads again by itself
 //   5. partial: C in parts stays within a small storage; Whole movie in it says it doesn't fit; more
 //      storage and all of it comes, the parts already here kept
 //   6. Download now starts a movie with no quiet wait; a movie deleted here doesn't come back by itself
+//   10. a stream whose first loads fail (Jellyfin restarting its encode) recovers with no Retry
 //   9. resumed mid-way before the conversion got there (2026-11-25): it streams, the conversion goes on for the download
 //   8. Whole movie at Smaller, a room's default quality: a re-encode, coming in as it converts
 //   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
@@ -105,6 +107,7 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
     WATCHPARTY_PORT: '8799', WATCHPARTY_CONFIG: path.join(dir, 'config.json'), WATCHPARTY_JELLYFIN_URL: JF,
     WATCHPARTY_NET_SAMPLER: 'off', WATCHPARTY_FFMPEG: 'none', WATCHPARTY_EMOTE_POLL_SEC: '999999' }) });
   const srvLog = [], stop = [];
+  const telRows = () => { try { return fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { return []; } };
   srv.stderr.on('data', (d) => srvLog.push(String(d)));
   const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
@@ -178,15 +181,23 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
     const s4 = await controls(A);
     ck('4 another room starts with the defaults', room2 !== room1 && s4.ahead === '2' && s4.share === true && s4.quality === '0', s4);
     ck('4 ... and C in parts there', (await A.evaluate((i) => window.__wpLocalCopy.whole(i), movieC)) === false);
-    ck('4 the storage is the browser\'s: the same limit, and the first room\'s copies in it', s4.budget === '40' && (await A.evaluate(() => window.__wpLocalCopy.usedBytes())) > 100e6, s4.budget);
+    const used4 = await until(() => A.evaluate(() => { const n = window.__wpLocalCopy.usedBytes(); return n > 100e6 ? n : null; }), 10000);   // (once the index is read)
+    ck('4 the storage is the browser\'s: the same limit, and the first room\'s copies in it', s4.budget === '40' && !!used4, [s4.budget, used4]);
     await openPanel(A);
     await A.evaluate(() => { const e = document.getElementById('wp-budget'); e.value = '20'; e.dispatchEvent(new Event('change')); });
     await A.evaluate(() => { const e = document.getElementById('wp-ahead'); e.value = '3'; e.dispatchEvent(new Event('change')); });
     await A.goto(WP + '/room/' + room1); await joined(A);
     ck('4 the first room is as it was, but for the storage', JSON.stringify(await controls(A)) === JSON.stringify(Object.assign({}, set1, { budget: '20' })), await controls(A));
-    const used1 = await A.evaluate(() => window.__wpLocalCopy.usedBytes());
+    const used1 = await until(() => A.evaluate(() => { const n = window.__wpLocalCopy.usedBytes(); return n > 0 ? n : null; }), 10000);   // (once the index is read)
     ck('4 ... its copies counted in the storage', used1 > 100e6, used1);
     const stor = await until(() => { const l = srvLog.join('').split('\n').filter((x) => /telemetry storage user=wp-alice .*page=room/.test(x)); return l.length ? l : null; }, 15000);
+    // 4b. 2026-11-25: the whole copy the player has ready, deleted by hand: it loads again (pieces or a stream), no failure
+    const p4b = await until(async () => { const x = await player(A); return x && x.item === movieC && x.kind === 'file' && x.rs >= 3 ? x : null; }, 30000, 500);
+    ck('4b the room\'s player has the whole copy ready', !!p4b, p4b || await player(A));
+    await A.evaluate((m) => window.__wpLocalCopyApp.removeMany([m]), movieC);
+    const g4b = await until(async () => { const x = await player(A); return x && x.item === movieC && x.kind !== 'file' && x.rs >= 3 ? x : null; }, 45000, 500);
+    ck('4b deleted under it: the player loads again by itself, from pieces or a stream', !!g4b && !(await A.evaluate(() => window.__wpRoom._debug.sent().failed)), g4b || await player(A));
+    ck('4b ... as a fallback, from its pieces', telRows().some((r) => r.type === 'play' && r.srcKind === 'pieces' && r.trigger === 'fallback' && r.action === 'ok'), telRows().filter((r) => r.type === 'play').slice(-3).map((r) => [r.srcKind, r.reason, r.action]));
     ck('4 the server logged what the browser can use and has used', stor && stor.some((l) => /can=\d+MB used=\d+MB free=\d+MB copies=1\d\dMB limit=\d+MB left=\d+MB.* reason=start/.test(l)), stor && stor.slice(-2));
     await A.close();
 
@@ -325,6 +336,31 @@ const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path:
     const swaps9 = l9.filter((x) => /copy slot (replaced|taken over)/.test(x));
     ck('9 the download took the booking over once, and kept it', swaps9.length <= 2, swaps9);
     ck('9 no short fetch, no refusal, no tab converting it itself', !l9.some((x) => /failed after|not fetching .* again|no room|fetches it from Jellyfin itself/.test(x)), l9.filter((x) => /copy cache/.test(x)));
+
+    // 10. 2026-11-25: a stream whose loads fail for a while (Jellyfin restarting its encode): it comes
+    // back by itself -- tries spaced out, then one fresh load -- with no Retry to press
+    const H = await page('H', 600000);
+    await signIn(H, ta, WP + '/');
+    await create(H, 'Shaky stream', [['WP Test C', false]]);
+    await H.evaluate(() => window.__wpHost.setStreamOnly(true));      // (nothing from copies: Jellyfin's stream)
+    // (the playlist fails for 4 s from the first ask: past hls.js's own retry, so the player's fresh load
+    // takes over; hls.js rides out failing segments by itself -- 20 over 45 s, tried here first)
+    let bad10 = 0, from10 = 0;
+    await H.route(/\/videos\/[0-9a-f-]+\/(master|main)\.m3u8/i, (r) => {
+      from10 = from10 || Date.now();
+      if (Date.now() - from10 < 4000) { bad10++; return r.fulfill({ status: 500, body: 'canceled' }); }
+      return r.continue();
+    });
+    await openPanel(H);
+    await H.click('#wp-showlist .wp-show:nth-child(1) .wp-play');
+    const p10 = await until(async () => { const x = await player(H); return x && x.item === movieC && x.rs >= 3 ? x : null; }, 120000, 500);
+    // (the rows reach the server a moment after the page plays)
+    const mine10 = () => telRows().filter((r) => r.type === 'play' && r.srcKind === 'transcode' && /Test C/.test(r.item || '') && r.user === 'wp-alice');
+    await until(() => mine10().some((r) => r.action === 'ok'), 15000);
+    const rows10 = mine10().map((r) => [r.srcKind, r.action, r.trigger, r.detail]);
+    ck('10 the stream plays in the end, by itself, after ' + bad10 + ' failed loads', !!p10 && bad10 > 0 && !(await H.evaluate(() => window.__wpRoom._debug.sent().failed)), [p10, rows10]);
+    log('  10 rows', JSON.stringify(rows10));
+    ck('10 ... the player\'s own fresh load did it, and its row says what stopped the first', rows10.some((r) => r[2] === 'retry' && r[1] === 'ok') && rows10.some((r) => r[1] === 'failed' && /500/.test(r[3] || '')), rows10);
   } catch (e) {
     ck('no exception', false, String(e && e.stack || e).slice(0, 800));
   } finally {

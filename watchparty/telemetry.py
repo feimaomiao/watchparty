@@ -540,11 +540,11 @@ async def telemetry_post(request):
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("action"), rec.get("reason"),
                  rec.get("mode"), rec.get("ahead"), rec.get("rateKbps"), rec.get("mb"))
     if rec["type"] == "play":
-        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s",
+        log.info("telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("srcKind"), rec.get("reason"),
                  rec.get("trigger"), rec.get("action"), rec.get("durationMs"),
                  " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "",
-                 _sound_note(rec))
+                 _sound_note(rec), " why=%r" % rec["detail"] if rec.get("detail") else "")
     if rec["type"] == "copy":
         log.info("telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s%s",
                  rec.get("user", "?"), rec.get("item", "?"), rec.get("how"), rec.get("source"), rec.get("action"),
