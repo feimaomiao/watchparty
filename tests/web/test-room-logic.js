@@ -896,6 +896,69 @@ const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolv
     t.R.stopItem();
     eq('copy: one row per load', t.rows.length, 1);
   }
+  // 2026-11-25: the whole copy the player had ready was deleted by hand: it loads again (its pieces, or
+  // a stream) where the room is, before the <video> fails on it; a copy still here is left alone
+  {
+    const t = playerPage();
+    let state = 'done', asked = 0;
+    t.win.__wpLocalCopy = hasCopy({ status: () => ({ state }), copyFor() { asked++; return state === 'done' ? Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }) : Promise.resolve({ url: null, why: 'not-listed', pct: null }); } });
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    const was = t.last();
+    t.R.copyCheck();
+    await t.settle();
+    eq('copy still here: nothing', [t.last() === was, asked], [true, 1]);
+    state = 'none';
+    t.R.copyCheck();
+    await t.settle();
+    eq('copy deleted: loaded again, asking for a copy (or its pieces) once more, at the room', [t.last() !== was, asked, t.R.P.noCopy, t.R.P.startAt, t.R.P.trigger], [true, 2, false, 42, 'fallback']);
+    eq('copy deleted: the copy load\'s row says it failed', t.rows.map((x) => [x.srcKind, x.action]).slice(0, 1), [['copy', 'failed']]);
+    // and the <video>'s own error on a copy that's gone asks again too, not for a stream only
+    const u = playerPage();
+    let st2 = 'done';
+    u.win.__wpLocalCopy = hasCopy({ status: () => ({ state: st2 }) });
+    u.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await u.settle();
+    st2 = 'none'; u.last().error = { code: 4 }; u.last().fire('error');
+    await u.settle();
+    eq('copy gone, the video errs: not noCopy', u.R.P.noCopy, false);
+  }
+  // 2026-11-25: a stream whose loads all failed while Jellyfin restarted its encode: hls.js is given a
+  // moment between tries, then the item loads once more from scratch, and only after that the Retry message
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('not-listed');
+    t.page.ms = { Id: 'm1', SupportsDirectPlay: false, SupportsDirectStream: false, TranscodingUrl: '/videos/i1/master.m3u8?AudioStreamIndex=1', DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mkv' };
+    t.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await t.settle();
+    const first = t.page.hls, err = { fatal: true, type: 'n', details: 'fragLoadError', response: { code: 500 }, frag: { sn: 'initSegment' } };
+    const waits = [];
+    for (let i = 0; i < 5; i++) { const n = t.timers.length; first.h.e(null, err); waits.push(t.timers.length > n ? t.timers[t.timers.length - 1].ms : null); }
+    eq('stream: each try after a wait, longer each time', waits, [1000, 2000, 4000, 8000, 8000]);
+    first.h.e(null, err);
+    await t.settle();
+    const later = t.timers.filter((x) => x.ms === 5000 && x.f);
+    eq('stream: out of tries, a fresh load after a moment', [later.length, t.page.hls === first], [1, true]);
+    later[0].f();
+    await t.settle();
+    eq('stream: out of tries, it loads again from scratch (no message yet)', [t.failed, t.page.hls !== first, t.R.P.trigger, t.R.P.tries], [[], true, 'retry', 1]);
+    eq('stream: the failed load\'s row says what stopped it', t.rows.map((x) => [x.action, x.detail]), [['failed', 'fragLoadError 500 init']]);
+    for (let i = 0; i < 6; i++) t.page.hls.h.e(null, err);
+    await t.settle();
+    eq('stream: failing again: the Retry message, no third load', [t.failed.length, t.timers.filter((x) => x.ms === 5000 && x.f).length], [1, 1]);
+    // the playlist itself didn't come: no tries that can't fetch it again, a fresh load at once
+    const u = playerPage();
+    u.win.__wpLocalCopy = noCopyHere('not-listed');
+    u.page.ms = t.page.ms;
+    u.R.loadItem('i1', { start: 10, trigger: 'item' });
+    await u.settle();
+    const h0 = u.page.hls;
+    h0.h.e(null, { fatal: true, type: 'n', details: 'manifestLoadError', response: { code: 500 } });
+    await u.settle();
+    u.timers.filter((x) => x.ms === 5000 && x.f)[0].f();
+    await u.settle();
+    eq('stream: no playlist: loaded again, no tries first', [u.page.hls !== h0, u.R.P.trigger, u.rows.map((x) => x.detail)], [true, 'retry', ['manifestLoadError 500']]);
+  }
   // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
   for (const code of [3, 2, 4]) {
     const t = playerPage();
@@ -923,8 +986,13 @@ const noCopyHere = (why, extra) => Object.assign({ copyFor: () => Promise.resolv
     t.R.loadItem('i1', { noCopy: true, why: 'copy-failed', trigger: 'fallback' });
     await t.settle();
     t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
-    eq('a failed stream: the page\'s Retry', t.failed.length, 1);
-    eq('a failed stream: the row', t.rows.map((x) => [x.srcKind, x.action, x.reason]), [['transcode', 'failed', 'copy-failed']]);
+    await t.settle();
+    t.timers.filter((x) => x.ms === 5000 && x.f)[0].f();
+    await t.settle();
+    eq('a failed stream: once more from scratch, still not the copy that failed', [t.failed.length, t.R.P.noCopy, t.R.P.trigger], [0, true, 'retry']);
+    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    eq('a failed stream: then the page\'s Retry', t.failed.length, 1);
+    eq('a failed stream: the rows', t.rows.map((x) => [x.srcKind, x.action, x.reason, x.detail]), [['transcode', 'failed', 'copy-failed', 'x'], ['transcode', 'failed', 'copy-failed', 'x']]);
   }
   // no outcome yet: stopped, or the 60 s timeout, and nothing after
   {

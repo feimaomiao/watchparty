@@ -764,6 +764,12 @@ def test_a_script_error_is_kept_and_logged(caplog):
                for m in msgs)
 
 
+def test_a_play_row_says_what_stopped_a_stream(caplog):
+    stored, msgs = _post_rows(caplog, [dict(PLAY, action="failed", detail="fragLoadError 500 init")])
+    assert stored[0]["detail"] == "fragLoadError 500 init"
+    assert any(m.startswith("telemetry play") and m.endswith("why='fragLoadError 500 init'") for m in msgs)
+
+
 def test_a_play_row_says_the_sound_asked_for_and_heard(caplog):
     stored, msgs = _post_rows(caplog, [dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4), dict(PLAY, trigger="join")])
     assert (stored[0]["audioPick"], stored[0]["sound"], stored[0]["soundLang"], stored[0]["sub"]) == (2, 1, "jpn", 4)

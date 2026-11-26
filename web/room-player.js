@@ -42,6 +42,22 @@
     try { fetch(BASE + '/telemetry', { method: 'POST', body: row, keepalive: true }).catch(function () {}); } catch (e2) {}
   }
   function failed(text) { playDone('failed'); playerFailed(text); }
+  // a whole copy of the item is here (true when it can't be told: then it's taken as there)
+  function copyHere(id) {
+    var lc = window.__wpLocalCopy, s = lc && lc.status ? lc.status(id) : null;
+    return !s || s.state === 'done';
+  }
+  // the whole copy this player plays isn't one here any more (deleted, outdated)
+  function copyGone(p) { return !!(p && p.copy && p.kind === 'file') && !copyHere(p.item); }
+  // The copies changed (local-copy.js onChange): a whole copy deleted under the player (2026-11-25: the
+  // page had it ready, the viewer deleted it, Play failed on it) loads again where the room is, from its
+  // pieces or a stream, before the <video> trips over a file that's gone.
+  function copyCheck() {
+    var p = R.P;
+    if (!p || p.loading || !copyGone(p)) return;
+    playDone('failed', p);
+    loadItem(p.item, { audio: p.audioPick, sub: p.subPick, start: R.curPos(), h264: p.h264, why: 'copy-gone', trigger: 'fallback' });
+  }
 
   // -- the player --
   var waitTimer = null, BITRATE_TEST_MS = 15000;
@@ -256,6 +272,23 @@
       R.P.loading = false;
       setMediaSession();
     }
+    // A stream that won't recover: loaded once more from scratch, as Retry would (a fallback from a copy
+      // asks for the copy or its pieces again: one gone is no longer offered), then the Retry message.
+    function giveUp(text, why) {
+      if (R.P !== me0) return;
+      me0.failWhy = why;
+      if (lateLoad(me0.tries) === 'fail') { failed(text); return; }
+      playDone('failed');
+      // (after a moment: what broke it -- Jellyfin restarting an encode -- may still be going on)
+      if (me0.retryT) return;
+      msg('Reconnecting to the stream…');
+      me0.retryT = setTimeout(function () {
+        if (R.P !== me0 || R.failed) return;
+        // (a copy that failed and is still here stays out of it: it would fail again)
+        loadItem(id, { audio: me0.audioPick, sub: me0.subPick, start: R.curPos(), h264: me0.h264, burn: me0.burn, noDirect: me0.noDirect,
+                       noCopy: me0.noCopy && !(me0.why === 'copy-failed' && !copyHere(id)), why: me0.why, trigger: 'retry', tries: me0.tries + 1 });
+      }, RELOAD_WAIT_MS);
+    }
     function stream() {
       var ms = R.P.ms, v = R.P.v, pi = { PlaySessionId: R.P.psid }, startAt = o.start || 0;
       R.P.stage = 'media';
@@ -297,10 +330,14 @@
               loadItem(id, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: true, noCopy: R.P.noCopy, why: R.P.why, trigger: 'fallback' });
               return;
             }
+            // the playlist itself didn't come: loading on can't fetch it again, only a fresh load can
+            if (/^manifest/.test(d.details || '')) { giveUp('Playback failed (' + d.details + ').', hlsWhy(d)); return; }
             var act = hlsRecovery(recovered, errorKind(d), v.currentTime);
-            if (act === 'net') { hls.startLoad(); return; }
+            // (a moment first, longer each time: 2026-11-25 Jellyfin was restarting its encode at the seek,
+            // and five loads at once all failed inside it)
+            if (act === 'net') { setTimeout(function () { if (R.P === me0) hls.startLoad(); }, netWait(recovered.net)); return; }
             if (act === 'media') { hls.recoverMediaError(); return; }
-            failed('Playback failed (' + d.details + ').');
+            giveUp('Playback failed (' + d.details + ').', hlsWhy(d));
           });
           hls.loadSource(abs(ms.TranscodingUrl));
           hls.attachMedia(v);
@@ -311,6 +348,14 @@
       setMediaSession();
     }
   }
+  // what an hls.js error was, for the play row (`detail`): its kind, the HTTP status, the fragment
+  function hlsWhy(d) {
+    var c = d.response && d.response.code, f = d.frag;
+    return String(d.details || d.type || 'error') + (c != null ? ' ' + c : '') + (f ? ' ' + (f.sn === 'initSegment' ? 'init' : 'sn' + f.sn) : '');
+  }
+  var RELOAD_WAIT_MS = 5000;     // a stream given up on loads again from scratch after this
+  // ms before hls.js loads again after its nth fatal network error: 1, 2, 4, 8 s
+  function netWait(n) { return Math.min(8000, 500 * Math.pow(2, n)); }
   // an hls.js error, for hlsRecovery (room.js)
   function errorKind(d) {
     return d.type === window.Hls.ErrorTypes.NETWORK_ERROR ? 'net' : d.type === window.Hls.ErrorTypes.MEDIA_ERROR ? 'media' : '';
@@ -344,7 +389,8 @@
         var lc = window.__wpLocalCopy;
         if (code === 3 && lc && lc.copyBad) lc.copyBad(R.P.item);
         playDone('failed');
-        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: true, why: 'copy-failed', trigger: 'fallback' });
+        // (deleted here meanwhile: the movie's pieces, if it has any, before a stream)
+        loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, noCopy: !copyGone(R.P), why: 'copy-failed', trigger: 'fallback', tries: R.P.tries });
         return;
       }
       // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
@@ -710,7 +756,7 @@
     } catch (e) {}
   }
 
-  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.startTextSubs = startTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.renderBar = renderBar;
+  R.applyOffset = applyOffset; R.applySync = applySync; R.applyVolume = applyVolume; R.startTextSubs = startTextSubs; R.duckLease = duckLease; R.duckTo = duckTo; R.loadItem = loadItem; R.copyCheck = copyCheck; R.renderBar = renderBar;
     R.report = report; R.setSub = setSub; R.setVolume = setVolume; R.toggleMute = toggleMute; R.toggleCc = toggleCc; R.hideSyncChip = hideSyncChip; R.stopItem = stopItem; R.subOffset = subOffset;
     R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

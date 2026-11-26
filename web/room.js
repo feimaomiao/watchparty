@@ -691,7 +691,8 @@
              hidden: !!o.hidden, startHidden: !!p.hidden0,
              // the sound asked for and the one heard (Jellyfin indexes; 2026-11-10's English label over
              // Japanese sound), and the subtitle on (-1 none)
-             audioPick: num(p.audioPick), sound: num(p.sound), soundLang: langOf(p.ms, p.sound), sub: num(p.subNow) };
+             audioPick: num(p.audioPick), sound: num(p.sound), soundLang: langOf(p.ms, p.sound), sub: num(p.subNow),
+             detail: p.failWhy || undefined };          // (what stopped a stream: room-player.js hlsWhy)
   }
   function num(v) { return typeof v === 'number' && isFinite(v) ? v : undefined; }
   function langOf(ms, index) {
@@ -1508,7 +1509,7 @@
     loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(function () {
-      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { R.renderShows(); });
+      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { R.renderShows(); R.copyCheck(); });
       R.feedCopies();
     }, function () {});
     setInterval(R.tick, 250);
