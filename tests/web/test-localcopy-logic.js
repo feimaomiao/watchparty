@@ -664,6 +664,18 @@ function fakeDir() {
        { url: '/Items/x/Download', range: 'bytes=' + (64 << 20) + '-', from: 64 << 20 });
     eq('fetchFrom: nothing yet', h.fetchFrom(Object.assign({}, conv, { bytes: 0 }), U, 'abc123'), { url: U, from: 0 });
   }
+  // each booking a play session of its own (2026-11-25: one reusing a stopped one's got its dying file)
+  {
+    const plan = { how: 'convert', dl: { device: 'd-wpcopy', session: 'wpcopy1' }, url: '/videos/x/stream.mp4?DeviceId=d-wpcopy&PlaySessionId=wpcopy1&AudioStreamIndex=1' };
+    h.freshSession(plan);
+    const s1 = plan.dl.session;
+    h.freshSession(plan);
+    eq('freshSession: a new session each time, in the URL too', [s1 !== 'wpcopy1', plan.dl.session !== s1, plan.dl.device, plan.url.indexOf('PlaySessionId=' + plan.dl.session) > 0, /AudioStreamIndex=1/.test(plan.url), (plan.url.match(/PlaySessionId/g) || []).length],
+       [true, true, 'd-wpcopy', true, true, 1]);
+    const orig = { how: 'original', url: '/Items/x/Download' };
+    h.freshSession(orig);
+    eq('freshSession: an original has none', orig.url, '/Items/x/Download');
+  }
   // open() twice for one movie (a fill ahead, then Play): both get the session's API
   {
     const vm = require('vm');
@@ -718,10 +730,14 @@ function fakeDir() {
       const realNow = Date.now, t0 = realNow();
       const late = Object.assign({}, ix, { frags: [], done: false });
       const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f, ms) => { if (ms <= 1000) setImmediate(f); return 0; }, setInterval: () => 0,   // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
+      const freed = [], lingers = [];
+      x.bookSlot = (job) => { job.file = 't'.repeat(20); job.ver = 'v1'; job.lease = 'L1'; return Promise.resolve(); };
+      x.releaseSlot = (job, how) => { freed.push(how); };
+      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), { window: { __wpLocalCopyApp: x }, navigator: {}, setTimeout: (f, ms) => { if (ms <= 1000) setImmediate(f); return 0; }, setInterval: (f, ms) => { if (ms === 15000) lingers.push(f); return 0; },   // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
         clearInterval() {}, clearTimeout() {}, console, Promise, fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }), Blob: function () {}, AbortController, performance: { now: () => 0 },
         Date: { now: () => realNow() + (realNow() - t0) * 1000 } });
       eq('rollWhy: not converted that far', [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy], [null, 'not-converted']);
+      eq('...the booking is kept: the conversion goes on for the download (2026-11-25: it was stopped)', [freed, lingers.length], [[], 1]);
     }
     // a step of the player's open that went quiet (2026-11-10 review): the player isn't held, nor the session left open
     {

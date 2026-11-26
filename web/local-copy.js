@@ -819,7 +819,7 @@
                   liveLeadFor: liveLeadFor, canResume: canResume, retryWait: retryWait, netFailure: netFailure, RETRY_TRIES: RETRY_TRIES, visibleDeadline: visibleDeadline, cacheVouches: cacheVouches, keepPartial: keepPartial, fetchFrom: fetchFrom, PART_SIZE: PART,
                   fallbackProfile: fallbackProfile, query: query, setParams: setParams,
                   normContainer: normContainer, mimeOf: mimeOf, planDownload: planDownload, rewritePlaybackInfo: rewritePlaybackInfo,
-                  storageRow: storageRow, partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
+                  freshSession: freshSession, storageRow: storageRow, partName: partName, dirName: dirName, fmtBytes: fmtBytes, fmtEta: fmtEta, recState: recState, planText: planText,
                   buttonLook: buttonLook, slotText: slotText, nextEpisodeOf: nextEpisodeOf, nextEpisodesOf: nextEpisodesOf, watchedEnough: watchedEnough,
                   copyMeta: copyMeta, groupCopies: groupCopies, dueForDrop: dueForDrop, STALE_MS: STALE_MS, mergeIndex: mergeIndex,
                   audioTracks: audioTracks, pickAudio: pickAudio, trackName: trackName, byIndex: byIndex,
@@ -1457,7 +1457,16 @@
   // server fetches this conversion from Jellyfin itself (source jellyfin, with a booking), another
   // viewer's fetch of the very same one is under way (shared), or it's all there (cache) -- the
   // last two need no booking at all. Without a ticket: from Jellyfin, as before.
+  // Each booking asks Jellyfin with a play session of its own: one with the session of a conversion just
+  // stopped got that dying encode's file, which ended short (2026-11-25: a second fetch came back at
+  // 2:56 of 1:55:28, so the server refused the movie for 10 min). The cache key leaves the session out.
+  function freshSession(plan) {
+    if (!plan || !plan.dl || plan.how !== 'convert') return;
+    plan.dl = { device: plan.dl.device, session: 'wpcopy' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+    plan.url = setParams(plan.url, { PlaySessionId: plan.dl.session });
+  }
   function bookSlot(job, plan) {
+    freshSession(plan);
     var take = { op: 'take', token: token(), item: job.itemId, name: itemName(plan.item), size: plan.estimate, dl: plan.dl, auto: !!job.auto,
                  src: slotSrc(plan.url), sourceSize: plan.sourceSize, runTicks: plan.item.RunTimeTicks || 0 };
     return slotCall(take).then(function (j) {
