@@ -328,6 +328,9 @@ eq('slotText: just started', h.slotText({ busy: true, user: 'bob', name: 'Heat',
   eq('dueForDrop: a movie within them', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 7 * 864e5 })), false);
   eq('dueForDrop: the grace never applies to a movie', h.dueForDrop(Object.assign({}, mov, { seen: now - 7e5 }), now, Object.assign({}, o, { movieMs: 864e5 })), false);
   eq('dueForDrop: nothing unwatched goes', h.dueForDrop({ type: 'Episode' }, now, o), false);
+  eq('dueForDrop: a party room still on it keeps it', h.dueForDrop(Object.assign({ itemId: 'e1' }, epi), now, Object.assign({}, o, { roomItems: { e1: true } })), false);
+  eq('dueForDrop: a room on something else does not', h.dueForDrop(Object.assign({ itemId: 'e1' }, epi), now, Object.assign({}, o, { roomItems: { e2: true } })), true);
+  eq('dueForDrop: an outdated copy goes even with a room on it', h.dueForDrop({ itemId: 'e1', stale: true, staleAt: now - h.STALE_MS }, now, Object.assign({}, o, { roomItems: { e1: true } })), true);
   eq('slotSrc: the token goes, the rest stays', h.slotSrc('/videos/x/stream.mp4?DeviceId=d&api_key=SECRET&Tag=t'), '/videos/x/stream.mp4?DeviceId=d&Tag=t');
   eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key=S')], ['/v?a=1', '/v']);
   eq('dueForDrop: an outdated copy goes STALE_MS after it was found out', h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS }, now, o), true);

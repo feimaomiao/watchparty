@@ -310,7 +310,10 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
   **Skip Intro**, **Skip Recap** and **Skip Credits** appear over the picture (`s`), on everyone's screen
   and for the whole room when pressed. With something queued, a countdown starts when the credits do
   (without segments, 15 s before the end): after 15 s the room moves on. **Play now** goes at once;
-  **Cancel** (`c`) means stop after this one, and the room then waits at the end with **Play next**. A pause
+  **Cancel** (`c`) means stop after this one, and the room then waits at the end with **Play next**
+  (▶ and Space do the same; **Play again** starts it over). A Cancel is for that one ending: seeking back
+  before it makes the room move on again next time. **Play again** left by everyone within 2 minutes
+  doesn't count: the room moves on to the next one, paused at its start. A pause
   or a stall freezes the count. Either viewer can do any of it. An episode the room moved on from counts
   as watched in Jellyfin, wherever the credits were.
 - **When someone drops** (their last tab closes, or their connection dies: a silent one is noticed
@@ -475,7 +478,8 @@ them, so a slow or flaky connection stops mattering once the copy is there.
   plays the copy and restarts the wait). A movie is marked too, and kept by default, or deleted a
   day, a week or a month after it was last on screen. The mark and when it was last on screen are
   saved with the copy, so a tab closed at the end of the night deletes it at its next start, and a
-  reload mid-episode keeps it. Going back later just streams it.
+  reload mid-episode keeps it. A copy of what a party room is still on stays (`POST /copies/rooms`,
+  asked every 2 minutes) until the room moves on. Going back later just streams it.
 - **Your copies** (in the dialog): movies, then each series with its seasons and episodes in
   order, with sizes. *Mark watched* on a copy (only here, not in Jellyfin's *played*) sends it the
   way of a watched one (the row says when it goes); *Unmark* keeps it. *Delete season* and *Delete

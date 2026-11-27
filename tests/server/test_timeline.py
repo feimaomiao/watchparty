@@ -496,15 +496,20 @@ def test_go_made_before_a_seek_is_dropped_and_go_after_a_pause_counts():
     assert t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == B       # a pause doesn't move the position
 
 
-def test_a_seek_clears_next_at_and_keeps_stay_and_a_load_clears_both():
+def test_a_seek_clears_next_at_a_seek_back_clears_stay_and_a_load_clears_both():
     t = credits()
     t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 110)
     t.command(AT, NOBODY, BOB, "seek", 30)
     assert t.next_at is None
     t = credits()
     t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
-    t.command(AT, NOBODY, BOB, "seek", 30)
+    t.command(AT, NOBODY, BOB, "seek", 115)            # on through the credits (Skip Credits after a Cancel)
     assert t.stay == "Bob"
+    t.command(AT, NOBODY, BOB, "seek", 30)             # back before it: the cancel was for that ending
+    assert t.stay == ""
+    assert t.ended(AT + 1000, NOBODY, ALICE, t.rev) and t.item == B       # so this ending moves on
+    t = credits()
+    t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
     t.load(AT, NOBODY, ALICE, C)
     assert (t.next_at, t.stay) == (None, "")
     t = credits()
@@ -764,3 +769,61 @@ def test_the_last_one_out_forgets_the_drops():
     t = soft_dropped()
     assert t.leave(T0 + 3000, set(), 1)
     assert t.phase == "starting" and not t.drops
+
+
+# ---- Play again right after the end (2026-11-26: the room sat on a finished episode overnight) ----
+def ended_room(queue=(B, C)):
+    t = credits(queue=queue)
+    t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
+    assert t.ended(AT + 20_000, {1, 2}, ALICE, t.rev) and t.why == "ended"
+    return t
+
+
+def test_a_restart_left_at_once_moves_the_room_on_paused():
+    t = ended_room()
+    t.command(AT + 27_000, {1, 2}, ALICE, "seek", 0)
+    t.command(AT + 27_000, {1, 2}, ALICE, "play")
+    assert t.again
+    t.command(AT + 29_000, {1, 2}, BOB, "pause")
+    assert t.leave(AT + 30_000, {2}, 1) is not None
+    assert t.item == A                                   # someone's still here: nothing moves
+    assert t.leave(AT + 32_000, set(), 2)
+    assert (t.item, t.pos, t.phase, t.why, t.queue, t.again) == (B, 0, "paused", "next", [C], False)
+    assert t.note.startswith("restarted after the end")
+
+
+def test_a_restart_watched_past_again_s_or_a_later_seek_stays():
+    t = ended_room()
+    t.command(AT + 27_000, {1}, ALICE, "seek", 0)
+    t.command(AT + 27_000, {1}, ALICE, "play")
+    t.mark_ready(AT + 27_000, {1}, 1, t.rev)
+    assert t.phase == "playing"
+    t.leave(AT + 27_000 + int(tlmod.AGAIN_S * 1000) + 5000, set(), 1)
+    assert t.item == A and not t.again                  # they meant it: the room holds its place
+    t = ended_room()
+    t.command(AT + 27_000, {1}, ALICE, "seek", 0)
+    t.command(AT + 28_000, {1}, ALICE, "seek", 5)        # not a restart of the end any more
+    t.leave(AT + 29_000, set(), 1)
+    assert t.item == A
+
+
+def test_a_restart_with_nothing_queued_or_not_from_the_end_holds_its_place():
+    t = ended_room(queue=())
+    t.command(AT + 27_000, {1}, ALICE, "seek", 0)
+    assert not t.again
+    t.leave(AT + 29_000, set(), 1)
+    assert t.item == A
+    t = credits()
+    t.command(AT, {1}, ALICE, "seek", 0)
+    assert not t.again
+
+
+def test_again_survives_a_restart():
+    t = ended_room()
+    t.command(AT + 27_000, {1}, ALICE, "seek", 0)
+    saved = t.to_json(AT + 28_000)
+    assert saved["again"] is True and "again" not in t.wire()
+    t2 = Timeline.from_json(saved)
+    assert t2.again
+    assert t2.leave(AT + 29_000, set(), 1) and t2.item == B
+    assert "again" not in t2.to_json(AT + 30_000)

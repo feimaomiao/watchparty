@@ -468,6 +468,31 @@ def test_streaming_only_follows_the_account_not_the_browser():
     asyncio.run(scenario())
 
 
+# ---- /copies/rooms: what the party rooms are on (a watched copy of one stays) ----
+def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
+    async def scenario():
+        app, _ = _slot_app()
+        runner, base = await serve(app)
+        hub = app["hub"]
+        on, idle, private = hub.parties.create("alice", "On", [])[0], hub.parties.create("alice", "Idle", [])[0], \
+            hub.parties.create("alice", "Mine", [], access="list", allowed=["alice"])[0]
+        hub.rooms["room:" + on].party.timeline.load(1, set(), ("alice", ""), "a" * 32)
+        hub.rooms["room:" + private].party.timeline.load(1, set(), ("alice", ""), "b" * 32)
+        async with aiohttp.ClientSession() as s:
+            async def post(body):
+                r = await s.post(base + "/copies/rooms", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"})
+                return r.status, await r.json()
+            assert await post({"token": "tokenAlice-1234"}) == (200, {"ok": True, "items": ["a" * 32, "b" * 32]})
+            assert await post({"token": "tokenBob-12345"}) == (200, {"ok": True, "items": ["a" * 32]})   # not invited to Mine
+            assert (await post({"token": "nope-nope-nope"}))[0] == 403
+            assert (await post({"token": "tokenDown-1234"}))[0] == 503
+            r = await s.options(base + "/copies/rooms")
+            assert r.status == 204 and r.headers.get("Access-Control-Allow-Origin") == "*"
+        assert idle
+        await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_one_account_cant_take_every_live_audio_ticket(monkeypatch):
     # 256 tickets lasting 6 h, server-wide: one account asking in a loop turned live audio off for everyone
     monkeypatch.setattr(liveaudio, "AUDIO_TICKETS_PER_USER", 3)

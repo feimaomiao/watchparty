@@ -323,8 +323,19 @@
     if (dropHeld(R.TL)) { send({ type: 'tl-cmd', op: 'play' }); return; }     // Keep watching
     if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') { send({ type: 'tl-cmd', op: 'pause' }); return; }
     var end = itemEnd();
-    // finished (seeks stop a second short of the end, so only the end itself is this close): from the top
-    if (R.TL.why === 'ended' || (end && R.TL.pos >= end - 0.5)) send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
+    // finished (seeks stop a second short of the end, so only the end itself is this close): the next
+    // one when something is queued (11-26: a ▶ on a finished episode restarted it, and the room sat on
+    // it till the next night), else from the top
+    if (R.TL.why === 'ended' || (end && R.TL.pos >= end - 0.5)) {
+      if (R.TL.queue && R.TL.queue.length) { playNext(); return; }
+      send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
+    }
+    send({ type: 'tl-cmd', op: 'play' });
+  }
+  // the title card's Play again on a finished item: from the top, even with something queued
+  function playAgain() {
+    if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
+    send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
     send({ type: 'tl-cmd', op: 'play' });
   }
   // never past the last second: a start there could never get everyone ready
@@ -373,7 +384,7 @@
 
   R.apply = apply; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd; R.notice = notice;
     R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.onWaiting = onWaiting; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
-    R.cancelNext = cancelNext; R.playNext = playNext; R.pressSkip = pressSkip; R.skipKey = skipKey;
+    R.cancelNext = cancelNext; R.playNext = playNext; R.playAgain = playAgain; R.pressSkip = pressSkip; R.skipKey = skipKey;
     R.rejoined = rejoined; R.sayStalled = sayStalled; R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
   R.ready('sync');
 })();

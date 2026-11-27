@@ -281,6 +281,24 @@ async def copies_slot_get(request):
     return _slot_json(view)
 
 
+async def copies_rooms_post(request):
+    """What the party rooms this viewer may join are on: {token} -> {ok, items: [item id]}. A browser
+    keeps a watched copy of one of these (web/local-copy.js sweepWatched; 2026-11-26: bob's copy
+    of the episode a room was still on was deleted from another room's page, then streamed)."""
+    data, bad = await read_json_object(request, COPY_SLOT_BODY_MAX)
+    if bad:
+        return _slot_json({"ok": False, "error": bad[0]}, bad[1])
+    token = data.get("token")
+    token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
+    hub = request.app["hub"]
+    user, why = await hub.ident.user(token, data.get("user"), "someone")
+    if why:
+        return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
+    items = sorted({r.party.timeline.item for r in hub.rooms.values()
+                    if r.party is not None and r.party.timeline.item and r.party.lets_in(user)})
+    return _slot_json({"ok": True, "items": items})
+
+
 async def copies_prefs_post(request):
     """This viewer's own party-copies choice outside party rooms (Streaming only: nothing downloads, no
     copy plays): {token} reads it, {token, streamOnly} sets it. Per Jellyfin account (profiles.json), so

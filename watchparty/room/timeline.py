@@ -38,7 +38,13 @@ no player yet and may still need a click (2026-11-09).
 
 Up next (spec 2026-11-06): the page says when the credits start, and the room then moves on at an
 item POSITION, `next_at`, so pause and stalls freeze it, unless someone cancels (`stay`, their name:
-stop after this one). The first arm sets it, so both screens count down to one number.
+stop after this one). The first arm sets it, so both screens count down to one number. A cancel is
+for that one ending: a seek back before where the room was drops it, so the next time the item ends
+the room moves on again.
+
+Play again on a finished item with something queued (`again`, 2026-11-26: a play press on a finished
+episode restarted it, everyone left seconds later, and the next night opened on it from the top): the
+last player out before AGAIN_S moves the room on to the queue's next item instead, paused at 0.
 """
 import math, re
 
@@ -53,6 +59,7 @@ NEXT_SLACK_S = 1.0            # a client's `auto` may be this early: the two clo
 DROP_GRACE_S = 30.0           # a drop with no goodbye lets the room play on this long (hub.py reads it here)
 RECON_SLACK_S = 3.0           # a returner this close behind carries on (the page's own drift seek closes it)
 PLAY_AGE_MAX_MS = 10000       # a hello's `play` this old (or from the future) isn't projected further
+AGAIN_S = 120.0               # a finished item restarted and left before this: the room moves on anyway
 
 
 def is_room(group):
@@ -109,6 +116,7 @@ class Timeline:
         self.good = set()          # player keys that got ready since this item loaded (whose stalls count)
         self.next_at = None        # the item position the room moves on at (armed), else None
         self.stay = ""             # who cancelled moving on (display name): stop after this one
+        self.again = False         # restarted from the top after it ended, with something queued
         self.drops = {}            # user -> {lo, item, pos_rev, nick, until}: who dropped, for back()'s reconcile;
                                    # until (wall ms) while the room still plays on for them (grace), else None
         self.note = ""             # what the last back/grace_over did, for hub.py's log line
@@ -171,7 +179,7 @@ class Timeline:
             return False
         self.item, self.pos, self.audio, self.sub = item, pos, audio, sub
         self.queue = [i for i in (self.queue if queue is None else clean_queue(queue)) if i != item]
-        self.next_at, self.stay = None, ""
+        self.next_at, self.stay, self.again = None, "", False
         self.good = set()
         self._set("starting" if play else "loading", who, "load")
         self.pos_rev = self.rev
@@ -200,6 +208,9 @@ class Timeline:
             if pos is None or (isinstance(rev, int) and not isinstance(rev, bool) and rev < self.pos_rev):
                 return False
             moving = self.phase in ("playing", "starting", "waiting")
+            if pos < self.position(now) - 1:
+                self.stay = ""                     # (a cancel was for that ending: back before it, it ends again)
+            self.again = self.why == "ended" and pos < AGAIN_S and bool(self.queue)
             self.pos, self.next_at = pos, None
             if self._drop_held():                  # the place moves; only play goes on without them
                 self._set("waiting", (self.by, self.by_nick), "dropped")
@@ -308,7 +319,8 @@ class Timeline:
         self.waiters.discard(key)
         self.good.discard(key)
         if not players:
-            return self._hold(now)
+            moved = self._again_off(now)
+            return self._hold(now) or moved
         if dropped is not None and self.phase in ("playing", "starting", "waiting"):
             lo = self.position(min(now, heard_at) if isinstance(heard_at, (int, float)) else now)
             soft = grace and self.phase == "playing"
@@ -396,6 +408,19 @@ class Timeline:
         self._set("waiting", (rest[0] if rest else "", ""), "dropped" if rest else "buffering")
         return True
 
+    def _again_off(self, now):
+        """The last player out of a finished item that was only just restarted (`again`): the room
+        moves on to the queue's next item, paused at its start, as if Play next had been pressed."""
+        if not (self.again and self.queue and self.item) or self.position(now) >= AGAIN_S:
+            self.again = False
+            return False
+        was = self.item
+        if not self.load(now, {}, (self.by, self.by_nick), self.queue[0], 0, self.audio, self.sub, self.queue[1:], False):
+            return False
+        self.why = "next"
+        self.note = "restarted after the end, nobody left: moved on from %s" % was[:8]
+        return True
+
     def _hold(self, now):
         """Nobody left to play it: the room stays where it had reached, as over a restart (to_json),
         not running on by the time everyone was away."""
@@ -430,6 +455,8 @@ class Timeline:
         d = self.wire()
         if self.phase == "playing" and now is not None:
             d["pos"], d["phase"] = self.position(now), "starting"
+        if self.again:
+            d["again"] = True
         return d
 
     @classmethod
@@ -458,4 +485,5 @@ class Timeline:
         t.queue = clean_queue(d.get("queue"))
         t.next_at = clean_pos(d.get("nextAt"))
         t.stay = str(d.get("stay") or "")[:64]
+        t.again = d.get("again") is True
         return t
