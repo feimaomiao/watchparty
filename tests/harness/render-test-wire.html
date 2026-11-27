@@ -76,6 +76,34 @@
       res.profileNick = T.state.nick;
       res.profileColor = T.state.color;
 
+      // 2b. Settings > You sends the same frames as /nickname and /color, and the answering
+      // `profile` frame redraws it (the server's color, not the pick).
+      var setBtn = document.querySelector('[data-wp="settings"]');
+      if (setBtn) setBtn.click();
+      var sp = document.querySelector('.wp-setpanel'), nickIn = sp && sp.querySelector('[data-wp="setnick"]');
+      res.setNickShown = !!nickIn && nickIn.value === 'Ali' && nickIn.placeholder === 'Alice';
+      var b0 = sock.sent.length;
+      nickIn.focus(); nickIn.value = '  Allie ';
+      nickIn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));   // blurs -> change
+      sp.querySelector('.wp-swatch[title="purple"]').click();
+      var setFrames = sock.sent.slice(b0).map(function (x) { return JSON.parse(x); });
+      res.setFrames = setFrames;
+      res.setSent = setFrames.length === 2 && setFrames[0].type === 'nick' && setFrames[0].nick === 'Allie' &&
+                    setFrames[1].type === 'color' && setFrames[1].color === '#b07cff';
+      sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '#b07cff' }) });
+      res.setRedrawn = sp.querySelector('[data-wp="setme"]').textContent === 'Allie' &&
+                       sp.querySelector('.wp-swatch[title="purple"]').getAttribute('aria-pressed') === 'true' &&
+                       !sp.querySelector('[data-wp="setcolor0"]').disabled;
+      var b1 = sock.sent.length;
+      sp.querySelector('[data-wp="setcolor0"]').click();
+      var resetFrame = sock.sent[b1] ? JSON.parse(sock.sent[b1]) : null;
+      res.setReset = !!resetFrame && resetFrame.type === 'color' && resetFrame.color === '';
+      sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '' }) });
+      res.setResetDrawn = sp.querySelector('[data-wp="setcolor0"]').disabled &&
+                          sp.querySelector('.wp-swatch[aria-pressed="true"]') === null;
+      setBtn.click();
+      res.setClosed = sp.style.display === 'none';
+
       // 3. A connected send attaches the reply id, and the chip clears afterward.
       T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
                      color: '#7fd1c0', reactions: {} }, true);
@@ -134,6 +162,8 @@
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
            res.helloNick === SEED_NICK && res.helloColor === SEED_COLOR &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
+           res.setNickShown === true && res.setSent === true && res.setRedrawn === true &&
+           res.setReset === true && res.setResetDrawn === true && res.setClosed === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&
            res.sendText === 'replying to bob' && res.chipClearedAfterSend === true &&
            res.repliedM2 === true &&

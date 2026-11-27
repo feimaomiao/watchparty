@@ -1580,6 +1580,9 @@
       if (state.color) localStorage.setItem('wp_color', state.color);
       else localStorage.removeItem('wp_color');
     } catch (e) {}
+    state.nickAsked = null;
+    var sp = state.setPanel;
+    if (sp && sp.style.display !== 'none') { profileNote(sp, ''); renderProfileControls(sp); }
     if (!announce || !state.panel) return;
     if (state.nick !== prevNick) {
       addSystemLine(state.panel, state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
@@ -2980,6 +2983,84 @@
     applyMovieVol();                                // (from the slider's input: a gesture, so the context runs)
   }
 
+  // ---- Settings > You: the same nickname / color as /nickname and /color ----
+  // The swatches are COLOR_NAMES' colors, once each (gray and grey are one).
+  function colorSwatches() {
+    var out = [], seen = {};
+    for (var k in COLOR_NAMES) {
+      if (!Object.prototype.hasOwnProperty.call(COLOR_NAMES, k) || seen[COLOR_NAMES[k]]) continue;
+      seen[COLOR_NAMES[k]] = true;
+      out.push({ name: k, hex: COLOR_NAMES[k] });
+    }
+    return out;
+  }
+  function profileNote(s, text) {
+    var n = s.querySelector('[data-wp="setmenote"]');
+    n.textContent = text || '';
+    n.style.display = text ? '' : 'none';
+  }
+  // Like /color: the server answers with a `profile` frame (dark colors lifted), which redraws this.
+  function pickColor(s, hex) {
+    if (hex === (state.color || '')) return;
+    if (!sendControl({ type: 'color', color: hex })) profileNote(s, 'Not connected: your color was not changed.');
+  }
+  function wireProfileControls(s) {
+    var box = s.querySelector('[data-wp="setcolors"]');
+    colorSwatches().forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wp-swatch'; b.style.background = c.hex;
+      b.setAttribute('data-hex', c.hex); b.title = c.name; b.setAttribute('aria-label', c.name);
+      b.addEventListener('click', function () { pickColor(s, c.hex); });
+      box.appendChild(b);
+    });
+    // any other color: the browser's own picker, under a rainbow swatch (its value once picked)
+    var own = document.createElement('label');
+    own.className = 'wp-swatch wp-swatch-own'; own.title = 'Any color';
+    own.innerHTML = '<input type="color" data-wp="setcolorown" aria-label="Any color">';
+    box.appendChild(own);
+    own.querySelector('input').addEventListener('change', function (e) {
+      var hex = parseColor(e.target.value);
+      if (hex) pickColor(s, hex);
+    });
+    s.querySelector('[data-wp="setcolor0"]').addEventListener('click', function () { pickColor(s, ''); });
+    // saved on Enter or on leaving the field; asked once until the server answers
+    var nick = s.querySelector('[data-wp="setnick"]');
+    function commitNick() {
+      var n = cutCodePoints(String(nick.value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim(), 64);
+      nick.value = n;
+      if (n === (state.nick || '') || n === state.nickAsked) return;
+      if (sendControl({ type: 'nick', nick: n })) { state.nickAsked = n; return; }
+      profileNote(s, 'Not connected: your name was not changed.');
+      nick.value = state.nick || '';
+    }
+    nick.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;          // the IME's own Enter / Escape
+      if (e.key === 'Enter') { e.preventDefault(); commitNick(); nick.blur(); }
+      else if (e.key === 'Escape') nick.value = state.nick || '';   // (the panel then closes)
+    });
+    nick.addEventListener('change', commitNick);
+  }
+  function renderProfileControls(s) {
+    var nick = s.querySelector('[data-wp="setnick"]');
+    nick.placeholder = state.user ? String(state.user) : 'Your Jellyfin name';
+    if (document.activeElement !== nick) nick.value = state.nick || '';
+    var cur = validColor(state.color).toLowerCase(), inPalette = false;
+    var bs = s.querySelectorAll('.wp-swatch[data-hex]');
+    for (var i = 0; i < bs.length; i++) {
+      var on = bs[i].getAttribute('data-hex') === cur;
+      if (on) inPalette = true;
+      bs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var own = s.querySelector('.wp-swatch-own'), ownIn = own.querySelector('input'), mine = !!cur && !inPalette;
+    own.classList.toggle('wp-swatch--on', mine);
+    own.style.background = mine ? cur : '';
+    if (document.activeElement !== ownIn) ownIn.value = cur || '#5b9cff';
+    var me = s.querySelector('[data-wp="setme"]');
+    me.textContent = displayName(state.nick, state.user) || 'you';    // textContent — XSS-safe
+    me.style.color = cur || colorForUser(state.user);
+    s.querySelector('[data-wp="setcolor0"]').disabled = !cur;
+  }
+
   // ---- settings panel (⚙ in the dock): every setting in one place ----
   function ensureSettings() {
     if (state.setPanel && document.body.contains(state.setPanel)) return state.setPanel;
@@ -2988,6 +3069,13 @@
     s.setAttribute('data-wp', 'laymenu');
     s.style.display = 'none';
     s.innerHTML =
+      '<div class="wp-set-sec">You</div>' +
+      '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
+      '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
+      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
+      '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
+      '<button type="button" class="wp-cb wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="setmenote" style="display:none"></div>' +
       '<div class="wp-set-sec">Hide these controls</div>' +
       '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide these controls" data-wp="setdockhide">' +
       '<button type="button" role="radio" data-mode="0" title="Always show the full controls">Never</button>' +
@@ -3069,6 +3157,7 @@
         prefSet('wp_set_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
       });
     });
+    wireProfileControls(s);
     document.body.appendChild(s);
     state.setPanel = s;
     // a click anywhere else closes it (the dock's ⚙ toggles it itself); registered once
@@ -3136,6 +3225,7 @@
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.classList.toggle('wp-cb--on', open);
     if (!open) return;
+    renderProfileControls(s);
     var prefs = layoutPrefs(), inCall = !!(state.callSnap && state.callSnap.inCall);
     var seg = function (name, cur) {
       var bs = s.querySelectorAll('[data-wp="' + name + '"] [data-mode]');
