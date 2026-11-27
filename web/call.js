@@ -55,6 +55,36 @@
   function effectiveCap(myUp, peerDown, adapt) {
     return { v: Math.min(myUp.v, peerDown.v, adapt.v), a: Math.min(myUp.a, peerDown.a, adapt.a) };
   }
+  // What holds a link's video tier down, for the logs: the first of these at the lowest value wins.
+  // send (what I send them): my upload setting, what they ask for, the link's own shedding.
+  // ask (what I ask them for): my receive setting, the size they have on this screen (displayV is
+  // already under the pure-call / free-link ceiling). 'none' = the top tier.
+  function lowest(list) {
+    var best = list[0];
+    for (var i = 1; i < list.length; i++) if (list[i].v < best.v) best = list[i];
+    return best.v >= MAX.v ? { v: best.v, why: 'none' } : best;
+  }
+  function sendLimit(up, peerDown, adapt) {
+    return lowest([{ v: up, why: 'my-setting' }, { v: peerDown, why: 'they-ask' }, { v: adapt, why: 'link' }]);
+  }
+  function askLimit(down, display) { return lowest([{ v: down, why: 'my-setting' }, { v: display, why: 'my-screen' }]); }
+  // One line per person while pure call is on: both directions, the limit of each, and the camera's
+  // real height. Compared as text, so only a change is sent (the height arriving is added as it's
+  // sent: it wanders with the encoder, and would keep restarting the hold).
+  function pureLine(user, send, ask, camH) {
+    return 'with ' + user + ': send=' + VIDEO[send.v].name + '/' + send.why + ' ask=' + VIDEO[ask.v].name + '/' + ask.why +
+           ' cam=' + (camH || 0);
+  }
+  // When a pure line is due: it held PURE_LOG_HOLD_MS (the ceiling takes a moment to settle after the
+  // switch, and a camera coming back climbs through the tiers) and it isn't the one sent last.
+  var PURE_LOG_HOLD_MS = 10000;
+  function pureDue(st, line, now) {
+    if (line !== st.line) return { line: line, since: now, sent: st.sent, due: false };
+    var due = line !== st.sent && now - st.since >= PURE_LOG_HOLD_MS;
+    return { line: line, since: st.since, sent: due ? line : st.sent, due: due };
+  }
+  function capsText(c) { return 'up=' + c.up.v + '/' + c.up.a / 1000 + 'k down=' + c.down.v + '/' + c.down.a / 1000 + 'k'; }
+
   // The smallest video tier that fills the biggest picture actually on screen (height in DEVICE
   // pixels = CSS px x devicePixelRatio), by what each tier really DELIVERS — measured 2026-09-28
   // from a 1280x720 camera, 20 s steady state: 'low' (150 kbps cap) settles at ~180 lines (the
@@ -455,7 +485,7 @@
 
   var helpers = { VIDEO: VIDEO, AUDIO: AUDIO, MOVIE_V: MOVIE_V, tierIndex: tierIndex, encodingFor: encodingFor,
                   collectStats: collectStats, statsDelta: statsDelta, AV: AV, avWatch: avWatch, tierForDisplay: tierForDisplay, displayTier: displayTier,
-                  receiveCeil: receiveCeil, linkFree: linkFree, PIECES_SAFE_S: PIECES_SAFE_S, piecesSafe: piecesSafe, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
+                  receiveCeil: receiveCeil, sendLimit: sendLimit, askLimit: askLimit, pureLine: pureLine, pureDue: pureDue, PURE_LOG_HOLD_MS: PURE_LOG_HOLD_MS, capsText: capsText, linkFree: linkFree, PIECES_SAFE_S: PIECES_SAFE_S, piecesSafe: piecesSafe, effectiveCap: effectiveCap, pressureFromHealth: pressureFromHealth,
                   shedOrder: shedOrder, initialAdapt: initialAdapt, initialPeerDown: initialPeerDown, nextTier: nextTier,
                   newCallId: newCallId, isOfferer: isOfferer, isPolite: isPolite, sigRoute: sigRoute,
                   parseCaps: parseCaps, capsJson: capsJson, capsFromUi: capsFromUi, capsIdx: capsIdx, rejoinPlan: rejoinPlan,
@@ -949,10 +979,24 @@
       if (eff.v >= MAX.v) anyFull = true;
       if (eff.v !== peer.applied.v) applyEnc(peer, 'video', eff.v);
       if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
+      notePureLink(peer, up, now);
       sampleStats(peer);
     }
     manageCapture(anyFull || holdForPhotos(S.photos, S.members, S.myPressure), now);
     reconcile(now);
+  }
+
+  // Pure call is meant to be 1080p: say (call-event 'pure-link') what each direction runs at and
+  // what holds it there, whenever that changes. On 2026-11-20/21 one ran at 540p for hours and the
+  // logs could only say it was someone's setting, not whose nor since when.
+  function notePureLink(peer, up, now) {
+    if (!S.pure || !peer.everConnected || peer.badSince !== null) { peer.pureLog = null; return; }
+    var m = memberOf(peer.id), vt = track('video'), camH = 0;
+    try { camH = vt ? vt.getSettings().height || 0 : 0; } catch (e) {}
+    var line = pureLine((m && m.user) || peer.user || '?', sendLimit(up.v, peer.peerDown.v, peer.adapt.v),
+                        askLimit(capsIdx(S.caps).down.v, peer.displayV), S.cam ? camH : 0);
+    peer.pureLog = pureDue(peer.pureLog || { line: '', since: now, sent: '' }, line, now);
+    if (peer.pureLog.due) wsSend({ type: 'call-event', data: { ev: 'pure-link', detail: (line + ' in=' + (peer.inTier ? peer.inTier.height : 0)).slice(0, 200) } });
   }
 
   // The camera runs at 720p unless someone is being sent 1080p (a pure-call viewer showing me
@@ -1047,6 +1091,9 @@
     // min(my upload cap, their receive cap peerDownV, adaptation adaptV from max(my pressure,
     // their pressure peerP)); dispV = the tier their picture on MY screen asks for
     data.prio = S.prio;
+    // my own quality settings (tier 0..4): what capped tierV or the ask, by whose choice
+    var mine = capsIdx(S.caps);
+    data.capUpV = mine.up.v; data.capDownV = mine.down.v;
     if (peer.applied) data.tierV = peer.applied.v;
     if (peer.adapt) data.adaptV = peer.adapt.v;
     if (peer.peerDown) data.peerDownV = peer.peerDown.v;
@@ -1839,8 +1886,10 @@
   }
 
   function setCaps(caps) {
+    var was = capsText(S.caps);
     S.caps = capsFromUi(caps);
     lsSet('wp_call_caps', capsJson(S.caps));
+    if (capsText(S.caps) !== was) wsSend({ type: 'call-event', data: { ev: 'caps', detail: capsText(S.caps) + ' was ' + was } });
     sendDownCaps();
     tick();
     emit();

@@ -14,6 +14,7 @@ startup so a deploy doesn't blank the page. None of these types are accepted by 
 /telemetry endpoint (its sanitizer only knows the player types), so they can't be forged.
 """
 import json
+import logging
 import os
 import re
 import time
@@ -28,6 +29,8 @@ STATS_FRESH_S = 90         # a pair's latest stats count as "live" this long
 TAIL_BYTES = 2_000_000     # how much of telemetry.jsonl startup reads back
 RESTART_WINDOW_S = 120     # a session that starts this soon after startup may be a restart split
 
+log = logging.getLogger("watchparty")
+
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
 # Field contracts for what clients may send. Anything else is dropped; strings are
@@ -38,6 +41,8 @@ _STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "ji
               # which limit holds the link's video tier (0..3, see call.js maybeReport) and how
               # many remote camera tiles are actually on this viewer's screen
               "tierV": 4, "adaptV": 4, "peerDownV": 4, "peerP": 3, "dispV": 4, "tiles": 50,
+              # this viewer's own quality settings, send and receive (tier 0..4, 2026-11-23)
+              "capUpV": 4, "capDownV": 4,
               # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
               "capH": 10000,
               # the party room: share of the call's time the movie was lowered for a voice (call.js)
@@ -54,7 +59,9 @@ _STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure", "free")
 _EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
                 "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
-                "tile-heal", "photo", "pure", "av-heal", "sound-fallback"}
+                "tile-heal", "photo", "pure", "av-heal", "sound-fallback", "pure-link", "caps"}
+# these also get a line in the server's own log, beside the rest of the night
+_EVENT_LOGGED = {"pure-link", "caps"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 
@@ -211,6 +218,14 @@ class CallLog:
         if group in self.live:
             _apply(self.live[group], "media", self._row(group, "media", user=user, cam=bool(cam), mic=bool(mic)))
 
+    def pure(self, group, user, on, paused=False, why="switched"):
+        """Pure call went on or off for the whole call (the server's own state, as it changed).
+        why: switched | resume (a rejoin after a server restart brought it back)."""
+        log.info("call pure %s group=%s user=%s why=%s%s", "on" if on else "off", group, user, why,
+                 " paused" if paused else "")
+        if group in self.live:
+            self._row(group, "pure", user=user, on=bool(on), paused=bool(paused), why=why)
+
     def left(self, group, user, count, dropped=False):
         """A member left (dropped = grace expired). count = members now; 0 ends the session."""
         if group not in self.live:
@@ -264,6 +279,8 @@ class CallLog:
         if len(self._evrate) > 2000:
             self._evrate = {k: v for k, v in self._evrate.items() if v}
         row: dict = dict(clean, type="callevent", group=group, user=user, t=round(now, 1))
+        if clean["ev"] in _EVENT_LOGGED:
+            log.info("call %s group=%s user=%s %s", clean["ev"], group, user, clean.get("detail", ""))
         self.events.append(row)
         self._append(row)
         return row
