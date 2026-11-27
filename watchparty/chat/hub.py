@@ -551,7 +551,11 @@ class Hub:
         pong = lat.get("pong_at")
         heard_at = now - int((time.monotonic() - pong) * 1000) if pong is not None else None
         grace = dropped is not None and getattr(ws, "close_code", None) not in (1000, 1001)
-        if tl.leave(now, self._players(room), id(ws), dropped, grace=grace, heard_at=heard_at):
+        changed = tl.leave(now, self._players(room), id(ws), dropped, grace=grace, heard_at=heard_at)
+        if tl.note:
+            log.info("timeline group=%s %s", room.group, tl.note)
+            tl.note = ""
+        if changed:
             await self._send_timeline(room)
         else:
             await self._watch_gate(room)

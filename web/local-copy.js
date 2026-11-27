@@ -368,6 +368,7 @@
   function dueForDrop(rec, now, o) {
     if (rec.stale) return !!rec.staleAt && now - rec.staleAt >= (o.staleMs || STALE_MS);
     if (!rec.watched) return false;
+    if (o.roomItems && o.roomItems[rec.itemId]) return false;   // a party room is still on it (/copies/rooms)
     var off = now - (rec.seen || rec.watched);
     return copyMeta(rec).kind === 'episode' ? !!o.clean && off >= o.graceMs : o.movieMs > 0 && off >= o.movieMs;
   }
@@ -2336,10 +2337,32 @@
   function onScreen(itemId, now) {
     return (st.watch && st.watch.id === itemId) || (itemId === st.playing && now - (st.playingAt || 0) < SERVED_MS);
   }
+  // What the party rooms this viewer may join are on (/copies/rooms, every ROOMS_EVERY_MS): a watched
+  // copy of one stays (2026-11-26: a room left on an episode bob had watched; their copy of it
+  // went from another room's page at the next start, then the room streamed it). The sweep waits
+  // for the first answer, at most ROOMS_WAIT_MS: a room's own player asks for its copy only after
+  // Jellyfin's PlaybackInfo, which can come after the sweep's first tick.
+  var ROOMS_EVERY_MS = 2 * 60000, ROOMS_WAIT_MS = 30000;
+  var roomsOn = { items: null, at: 0, busy: false, since: Date.now() };   // items: {itemId: true}, null until heard
+  function askRooms(now) {
+    if (roomsOn.busy || (roomsOn.at && now - roomsOn.at < ROOMS_EVERY_MS) || !token()) return;
+    roomsOn.busy = true;
+    fetch(BASE + '/copies/rooms', { method: 'POST', body: JSON.stringify({ token: token(), user: userName() }), cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.ok || !(j.items instanceof Array)) return;
+        var m = {};
+        j.items.forEach(function (id) { if (typeof id === 'string') m[id.toLowerCase()] = true; });
+        roomsOn.items = m;
+      }, function () {})
+      .then(function () { roomsOn.busy = false; roomsOn.at = Date.now(); });
+  }
   // watched copies off screen long enough (also the ones from an earlier sitting)
   function sweepWatched(now) {
     if (!st.idx) return;
-    var o = { clean: cleanOn(), graceMs: graceMs(), movieMs: movieMs() };
+    askRooms(now);
+    if (roomsOn.items === null && now - roomsOn.since < ROOMS_WAIT_MS) return;
+    var o = { clean: cleanOn(), graceMs: graceMs(), movieMs: movieMs(), roomItems: roomsOn.items };
     Object.keys(st.idx.copies).forEach(function (k) {
       var r = st.idx.copies[k];
       if (dropping[k] || onScreen(k, now)) return;

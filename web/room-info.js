@@ -318,10 +318,15 @@
     if (it.Overview) add(body, el('p', 'wp-info-over', it.Overview));
     var act = el('div', 'wp-info-act');
     if (tl.phase === 'paused') {
-      var label = tl.why === 'ended' ? 'Play again' : tl.pos < 1 ? 'Play for the room' : 'Resume for the room';
-      act.appendChild(button('play', label, 'play_arrow', function () { R.togglePlay(); }, true));
-      // (someone cancelled up next and the room stopped: the stage's panel is hidden under this card)
-      if (tl.why === 'ended' && tl.queue && tl.queue.length) act.appendChild(button('next', 'Play next', 'skip_next', function () { R.playNext(); }, false));
+      // finished with something queued (someone cancelled up next and the room stopped: the stage's
+      // panel is hidden under this card): the next one first, as ▶ and Space do
+      if (tl.why === 'ended' && tl.queue && tl.queue.length) {
+        act.appendChild(button('next', 'Play next', 'skip_next', function () { R.playNext(); }, true));
+        act.appendChild(button('again', 'Play again', 'replay', function () { R.playAgain(); }, false));
+      } else {
+        var label = tl.why === 'ended' ? 'Play again' : tl.pos < 1 ? 'Play for the room' : 'Resume for the room';
+        act.appendChild(button('play', label, 'play_arrow', function () { R.togglePlay(); }, true));
+      }
     }
     act.appendChild(el('span', 'wp-info-state', cardState(tl)));
     body.appendChild(act);

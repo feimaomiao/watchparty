@@ -700,6 +700,22 @@ eq('call line', [r.callLine([]), r.callLine(['Bob']), r.callLine(['Bob', 'Carol'
     b.R.togglePlay();
     eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause' }]);
   }
+  // ▶ on a finished item: the next one when something is queued (2026-11-26), else from the top
+  {
+    const done = { item: 'i', phase: 'paused', why: 'ended', pos: 100, rev: 9, queue: ['n'] };
+    const q = load({ TL: done, P: null });
+    q.R.togglePlay();
+    eq('togglePlay: finished with a queue plays the next one', q.sent, [{ type: 'tl-next', op: 'go', item: 'i', rev: 9, pos: undefined }]);
+    const e = load({ TL: Object.assign({}, done, { queue: [] }), P: null });
+    e.R.togglePlay();
+    eq('togglePlay: finished with nothing queued plays it again', e.sent, [{ type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 }, { type: 'tl-cmd', op: 'play' }]);
+    const a = load({ TL: done, P: null });
+    a.R.playAgain();
+    eq('playAgain: from the top, even with a queue', a.sent, [{ type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 }, { type: 'tl-cmd', op: 'play' }]);
+    const m = load({ TL: Object.assign({}, done, { why: 'pause', pos: 40 }), P: null });
+    m.R.togglePlay();
+    eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play' }]);
+  }
 }
 {
   eq('#23: host.pause covers a buffering wait', [r.hostPauses({ phase: 'playing' }), r.hostPauses({ phase: 'starting' }), r.hostPauses({ phase: 'waiting' }),

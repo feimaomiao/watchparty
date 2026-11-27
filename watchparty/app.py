@@ -8,7 +8,7 @@ from watchparty.call import calltel
 from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
 from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes
-from watchparty.media.copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_index, copies_prefs_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish
+from watchparty.media.copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_index, copies_prefs_post, copies_rooms_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
 from watchparty.identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami
@@ -215,6 +215,8 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         web.options("/copies/slot", copies_slot_options),
         web.post("/copies/prefs", copies_prefs_post),
         web.options("/copies/prefs", copies_slot_options),
+        web.post("/copies/rooms", copies_rooms_post),
+        web.options("/copies/rooms", copies_slot_options),
         web.post("/copies/audio/ticket", copies_audio_ticket),
         web.options("/copies/audio/ticket", copies_slot_options),
         web.get("/copies/audio", copies_audio),
