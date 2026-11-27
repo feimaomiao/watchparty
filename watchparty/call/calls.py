@@ -96,6 +96,7 @@ class CallRelay:
             if mine is not None and on != room.call_pure:
                 room.call_pure, room.call_pure_by = on, _display_name(rec)
                 room.call_pure_paused = on and bool(m.get("paused"))
+                self.hub.calllog.pure(room.group, rec["user"], on, room.call_pure_paused)
                 await self.send_state(room)
             return
         if mtype == "call-media":
@@ -133,7 +134,8 @@ class CallRelay:
             return
         switched = mine is not None
         # a resume into an empty call (the server restarted) brings the call's pure mode back
-        if not room.call and m.get("mode") is not None and m.get("pure") is True:
+        resumed_pure = not room.call and m.get("mode") is not None and m.get("pure") is True
+        if resumed_pure:
             room.call_pure, room.call_pure_by, room.call_pure_paused = True, "", False
         if switched:                                         # this tab switched ids: one entry per tab
             room.call.pop(mine, None)
@@ -153,6 +155,8 @@ class CallRelay:
                 self.hub.calllog.reconnected(room.group, rec["user"])
             else:
                 self.hub.calllog.joined(room.group, rec["user"], cam, mic, len(room.call))
+        if resumed_pure:
+            self.hub.calllog.pure(room.group, rec["user"], True, why="resume")     # (after the session's start row)
         await self.hub._send(ws, json.dumps(self.ok(room, cid, rec)))
         await self.send_state(room)
         if fell_back:

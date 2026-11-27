@@ -399,5 +399,29 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   eq('boost: a throttled tick (4 s late, voice in, nothing out) adds nothing', c.boostVerdict({ stallMs: 0, quietMs: 3000 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B), { st: { stallMs: 0, quietMs: 3000 }, fail: null });
 }
 
+// ---- pure-call logging: what holds each direction, and when a line is due ----
+eq('send limit: nothing holds it', c.sendLimit(4, 4, 4), { v: 4, why: 'none' });
+eq('send limit: my upload setting', c.sendLimit(2, 4, 4), { v: 2, why: 'my-setting' });
+eq('send limit: what they ask for', c.sendLimit(4, 2, 4), { v: 2, why: 'they-ask' });
+eq('send limit: the link sheds below both', c.sendLimit(2, 2, 0), { v: 0, why: 'link' });
+eq('ask limit: my receive setting, my screen, neither', [c.askLimit(2, 4), c.askLimit(4, 3), c.askLimit(4, 4)],
+   [{ v: 2, why: 'my-setting' }, { v: 3, why: 'my-screen' }, { v: 4, why: 'none' }]);
+eq('the 11-20 pure call, as each side would have logged it',
+   [c.pureLine('alice', c.sendLimit(2, 4, 4), c.askLimit(2, 4), 720), c.pureLine('bob', c.sendLimit(4, 2, 4), c.askLimit(4, 4), 720)],
+   ['with alice: send=med/my-setting ask=med/my-setting cam=720', 'with bob: send=med/they-ask ask=full/none cam=720']);
+{
+  const H = c.PURE_LOG_HOLD_MS, z = { line: '', since: 0, sent: '' };
+  let s = c.pureDue(z, 'a', 100);
+  eq('pure line: a new one waits', [s.due, s.since], [false, 100]);
+  eq('pure line: not before the hold', c.pureDue(s, 'a', 100 + H - 1).due, false);
+  s = c.pureDue(s, 'a', 100 + H);
+  eq('pure line: due once held', [s.due, s.sent], [true, 'a']);
+  eq('pure line: sent once', c.pureDue(s, 'a', 100 + 5 * H).due, false);
+  let t = c.pureDue(s, 'b', 200 + H);
+  t = c.pureDue(t, 'a', 300 + H);
+  eq('pure line: a flicker back to the one sent says nothing', c.pureDue(t, 'a', 300 + 3 * H).due, false);
+}
+eq('caps as text', c.capsText(c.parseCaps('{"up":{"v":"med","a":64000},"down":{"v":"full","a":32000},"ver":2}')), 'up=med/64k down=full/32k');
+
 if (failures) { console.error(`${failures} FAILED`); process.exit(1); }
 console.log('all call helper tests passed');

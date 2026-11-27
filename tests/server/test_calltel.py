@@ -99,6 +99,31 @@ def test_events_rate_limited_per_socket():
     assert sum(1 for r in ok if r) == calltel.EVENTS_PER_MIN
 
 
+def test_pure_switches_and_quality_settings_are_rows_and_log_lines(caplog):
+    caplog.set_level("INFO", logger="watchparty")
+    path = scratch_path("telemetry.jsonl")
+    log = calltel.CallLog(path, now=Clock(100.0))
+    log.joined("G", "Alice", True, True, 1)
+    log.pure("G", "Alice", True, paused=True)
+    log.client_event(1, "G", "Alice", {"ev": "pure-link", "detail": "with Bob: send=med/my-setting ask=full/none cam=720 in=540"})
+    log.client_event(1, "G", "Alice", {"ev": "caps", "detail": "up=med/64k down=med/64k was up=full/64k down=full/64k"})
+    log.client_event(1, "G", "Alice", {"ev": "join-ok"})
+    row = log.client_stats(1, "G", "Alice", {"peer": "Bob", "capUpV": 2, "capDownV": 4})
+    assert (row["capUpV"], row["capDownV"]) == (2, 4)
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(ln) for ln in f]
+    pure = [r for r in rows if r["type"] == "call" and r["ev"] == "pure"]
+    assert [(r["user"], r["on"], r["paused"], r["why"]) for r in pure] == [("Alice", True, True, "switched")]
+    assert [r["ev"] for r in rows if r["type"] == "callevent"] == ["pure-link", "caps", "join-ok"]
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("call ")]
+    assert lines == ["call pure on group=G user=Alice why=switched paused",
+                     "call pure-link group=G user=Alice with Bob: send=med/my-setting ask=full/none cam=720 in=540",
+                     "call caps group=G user=Alice up=med/64k down=med/64k was up=full/64k down=full/64k"]
+    b = calltel.CallLog(path, now=Clock(500.0))            # a pure row doesn't disturb the rebuilt session
+    b.load_tail()
+    assert b.view()["recent"][0]["people"].keys() == {"Alice"}
+
+
 def test_load_tail_rebuilds_sessions_and_marks_a_cut_one():
     path = scratch_path("telemetry.jsonl")
     c = Clock(100.0)
