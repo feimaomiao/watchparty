@@ -36,7 +36,15 @@
  * can spare it, wp_lc_stream_share), what goes once watched
  * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
  * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
- * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only. */
+ * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only.
+ *
+ * Party rooms only since 2026-12-07 (user: "I don't think we should download things in Jellyfin at
+ * all"; that afternoon a paused movie on a plain Jellyfin page had downloaded three episodes of a show
+ * being watched in a room). On a jellyfin-web page this module only notes what plays (nowItem, for the
+ * overlay and stall telemetry): st.enabled stays false, so nothing downloads or plays from a copy, and
+ * the copies such a page saved before are deleted at its start (dropPageCopies). The jellyfin-web-only
+ * paths below (the details page button, idle and next-episode downloads, the account's Streaming only,
+ * copies over SyncPlay) are not reached from then on. */
 (function () {
   'use strict';
 
@@ -1031,7 +1039,7 @@
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this, args = arguments, m = PI_RE.exec(xhr.__wpLcUrl || '');
     if (m) notePlayed(m[1].toLowerCase(), body);
-    if (!m || st.enabled === false) return nSend.apply(xhr, args);
+    if (!m || st.enabled === false || !inRoom()) return nSend.apply(xhr, args);   // (a Jellyfin page: no copies, never held up)
     var go = function () { try { nSend.apply(xhr, args); } catch (e) {} };   // (aborted meanwhile: nothing to send)
     ready.then(function () { return decide(xhr, m[1].toLowerCase(), body); })
       .then(function (copy) {
@@ -3060,12 +3068,43 @@
     });
   }
 
+  // A Jellyfin page's own copies, saved before party copies became the rooms' alone: deleted at its
+  // start, since nothing can play them now (a room is another origin, with its own store). Only this
+  // browser's private store: a folder store is the viewer's own folder, left as it is. Not where the
+  // rooms share this page's origin (a watch party served on Jellyfin's own host): that store is theirs.
+  // Not while a tab still on the old overlay holds a download (its lock): the next start tries again.
+  // One copyevent row per copy (`dropped`, reason jellyfin-page), so the server sees where they went.
+  var DROP_DIR = 'watchparty-copies';
+  function dropPageCopies() {
+    var top, base;
+    try { base = new URL(BASE || '/', location.href).origin; } catch (e) { return resolved(); }
+    if (base === location.origin || !supports('browser')) return resolved();
+    return navigator.storage.getDirectory().then(function (t) { top = t; return t.getDirectoryHandle(DROP_DIR); }).then(function (dir) {
+      return heldJobs().then(function (held) {
+        if (Object.keys(held).length) return;
+        return withLock('wp-lc-index', function () {
+          return readIndex(dir, false).then(function (j) {
+            return top.removeEntry(DROP_DIR, { recursive: true }).then(function () {
+              Object.keys(j.copies || {}).forEach(function (k) {
+                var r = j.copies[k];
+                if (++eventsSent > EVENTS_MAX) return;
+                var row = { item: r.name || '', itemId: r.itemId || k, reason: 'jellyfin-page', page: 'jellyfin', store: 'browser', auto: true,
+                            mb: r.bytes != null ? Math.round(r.bytes / 1e5) / 10 : null };
+                whenUser(function () { try { shareReport('dropped', row, 'copyevent'); } catch (x) {} });
+              });
+            });
+          });
+        });
+      });
+    }).then(null, function () {});       // (NotFoundError: nothing was saved here)
+  }
+
   function start() {
     fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) {
-      st.enabled = !!(c && c.partyCopies) && supports('browser');
+      st.enabled = !!(c && c.partyCopies) && supports('browser') && inRoom();    // (party rooms only: see the top)
       st.liveAudio = !!(c && c.liveAudio);
     }, function () { st.enabled = false; }).then(function () {
-      if (!st.enabled) { readyResolve(); whenUser(function () { storageReport('start'); }); return; }
+      if (!st.enabled) { readyResolve(); (inRoom() ? resolved() : dropPageCopies()).then(function () { whenUser(function () { storageReport('start'); }); }); return; }
       ready.then(function () { whenUser(function () { storageReport('start'); }); });     // (the index is read: what the copies hold)
       setInterval(function () { storageReport('used'); }, STORAGE_EVERY_MS);
       ensureStyles();

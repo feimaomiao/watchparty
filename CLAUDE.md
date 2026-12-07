@@ -34,9 +34,9 @@ layers, run one at a time:
 Manual end-to-end checks, not part of `run-tests.sh` (their headers have the details):
 - `node tests/e2e_call/e2e_call.js`: run it for any call change before deploying. It is the only
   test that runs the real server, overlay and `call.js` together.
-- `tests/e2e_syncplay/{rejoin,localcopy}.js`: drive the real jellyfin-web against a throwaway
-  Jellyfin (`throwaway_jellyfin.sh`). Run localcopy on the laptop's own Docker with
-  `build_ffmpeg.sh`.
+- `tests/e2e_syncplay/rejoin.js`: drives the real jellyfin-web against a throwaway Jellyfin
+  (`throwaway_jellyfin.sh`). `localcopy.js` beside it is retired: since 2026-12-07 party copies are
+  party rooms' only (Jellyfin pages never download or play one).
 - `tests/e2e_sim/*.js` (`bash tests/e2e_sim/run.sh` for all, ~20 min; `lib.js` lists them): real
   incidents replayed with plain headless Chrome over raw CDP. Use these, not Playwright, for
   anything about a background tab (Playwright pages are always "visible") or autoplay (the
@@ -92,8 +92,8 @@ it detects the page's SyncPlay group, runs the WS client and the chat/dock UI, a
 host Jellyfin theme. It loads its sibling modules once each (`loadScriptOnce`). Each module owns
 its own lifecycle and exposes a `window.__wp*` handle:
 - `call.js` (`__wpCall`): WebRTC mesh/SFU, quality tiers, RNNoise voice isolation
-- `local-copy.js` (`__wpLocalCopy`): party copies, downloaded ahead; it rewrites PlaybackInfo
-  so the player plays the local copy
+- `local-copy.js` (`__wpLocalCopy`): party copies, downloaded ahead, in party rooms only (on a
+  jellyfin-web page it only notes what plays, and deletes copies saved there before 2026-12-07)
 - `stall-telemetry.js`, `abr-lite.js` (needs `window.__jfPM` from the ops repo's jellyfin-web
   patch), `dash-live.js` (admin dashboard widget)
 
