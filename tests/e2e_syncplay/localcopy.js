@@ -1,3 +1,6 @@
+// RETIRED 2026-12-07: party copies are party rooms' only, and jellyfin-web pages never download or
+// play one (see the top of web/local-copy.js), so every step below now fails by design. Kept for its
+// history until the jellyfin-web-only code goes; the room's copies are tests/e2e_room/ and tests/e2e_sim/.
 // End-to-end: party copies (web/local-copy.js). A viewer downloads movies ahead through the
 // overlay's own UI, then plays the party from them while the other viewer streams; SyncPlay keeps
 // both together. REAL jellyfin-web and REAL Jellyfin 10.11 (throwaway_jellyfin.sh: movie C is

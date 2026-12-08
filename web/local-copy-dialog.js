@@ -128,7 +128,7 @@
     var head = box.appendChild(el('div', 'wp-lc-head'));
     head.appendChild(el('b', null, 'Party copies'));
     var x = head.appendChild(el('button', 'wp-lc-x', '×')); x.setAttribute('data-lc', 'close'); x.setAttribute('aria-label', 'Close');
-    box.appendChild(el('div', 'wp-lc-note', 'Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads — moving around Jellyfin in it is fine.'));
+    box.appendChild(el('div', 'wp-lc-note', 'Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads. Party copies are for party rooms: Jellyfin\'s own pages always stream.'));
     box.appendChild(el('div', 'wp-lc-note', 'Not the same as Jellyfin\'s own ⋯ → Download, which saves the original file to your Downloads folder for other players. A party copy stays here and only Jellyfin\'s player uses it.'));
 
     var so = streamOnly(), di = dlgItem && st.items[dlgItem];
@@ -141,7 +141,7 @@
     radio(box, 'wp-lc-stream-only', 'off', !so, 'Download party copies', 'When you press Download, and the next episodes as set below.');
     radio(box, 'wp-lc-stream-only', 'on', so, 'Streaming only',
       'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them.');
-    box.appendChild(el('div', 'wp-lc-note', LC.inRoom() ? 'Just for you, in this room: other rooms, and Jellyfin outside party rooms, keep their own choice.'
+    box.appendChild(el('div', 'wp-lc-note', LC.inRoom() ? 'Just for you, in this room: other rooms keep their own choice.'
       : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'));
     if (LC.inRoom() && !so) box.appendChild(el('div', 'wp-lc-note', 'Quality, what plays, the sound of each show and episodes ahead are this room\'s too, in this browser: changing them here changes no other room. Storage, where copies are saved, and when watched ones go, are this browser\'s, for every room.'));
     if (!so) renderSettings(box);

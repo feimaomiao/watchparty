@@ -281,7 +281,7 @@ def render_admin(cfg, cache, sfu_status=""):
 <div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
 <label>Party copies</label>
-<div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>Let viewers download a movie ahead of a party and play their copy instead of streaming it (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
+<div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>In party rooms, let viewers download a movie ahead and play their copy instead of streaming it; Jellyfin's own pages always stream (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
 <label>Jellyfin address for party rooms (as viewers' browsers reach it, e.g. https://jellyfin.example.ts.net; empty = no rooms)</label><input id="jellyfinPublicUrl" type="text" value="{jf_public}">
 <label>Party room kept after everyone leaves (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}">

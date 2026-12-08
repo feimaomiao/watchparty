@@ -404,6 +404,15 @@ Design and spike results: `git show 9272cfa:docs/superpowers/specs/2026-10-30-wa
 
 ## Party copies (download ahead, play your own copy)
 
+**Party rooms only, since 2026-12-07.** Jellyfin's own pages (SyncPlay groups included) neither
+download nor play copies any more: no Party copy button, no episodes ahead while idle or alongside a
+stream, no *Party copies* row in the dock. A Jellyfin page deletes the copies it saved before at its
+start (this browser's private storage only; a folder you picked is left alone), posting a `copyevent`
+row per copy (`dropped`, reason `jellyfin-page`); a tab still running the old overlay keeps
+downloading until it's reloaded. What follows was written for both and holds for the room (the room's
+Shows panel and Copies dialog); the parts about item pages, idle spells, series streamed in a
+SyncPlay party and the account-wide Streaming only describe the Jellyfin pages as they were.
+
 On by default (untick **Party copies** in `/admin` to turn it off). Every movie and episode page gets a
 **Party copy** button next to Play (an outlined pill with the "offline" icon — deliberately unlike
 Jellyfin's own ⋯ → Download, which saves the original file to the Downloads folder for other players
@@ -785,7 +794,7 @@ More manual checks, for what no harness can fake:
 - `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
   or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
   rooms' settings stay apart.
-- `node tests/e2e_syncplay/localcopy.js`: party copies on the same throwaway Jellyfin. One Chrome
+- `node tests/e2e_syncplay/localcopy.js` (**retired 2026-12-07**: Jellyfin pages have no party copies now, so it fails by design): party copies on the same throwaway Jellyfin. One Chrome
   downloads through the Party copy dialog (a conversion while it stops a playback of its own; an original
   stopped and resumed, checked byte for byte; the other Chrome is told the conversion slot is
   taken meanwhile; a *Smaller* copy re-encoded to a test-sized cap), then plays the party from its copies while the
