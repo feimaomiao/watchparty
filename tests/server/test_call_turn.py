@@ -177,6 +177,12 @@ def test_client_ip_takes_the_configured_headers_last_entry(monkeypatch):
     assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"  # (no line breaks in a log)
 
 
+def test_admin_says_when_turn_is_withheld():
+    t = Turn(key_id="", key_token="", urls="", secret="")
+    t.withheld = True
+    assert "NOT handed out" in t.status() and "JELLYFIN_AUTH is off" in t.status()
+
+
 def test_turn_env_defaults_are_off():
     # a plain install sets none of these: direct calls stay as they were (no STUN contacted)
     assert calls.TURN_TTL_S >= 600

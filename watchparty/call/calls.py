@@ -131,6 +131,7 @@ class Turn:
             self.kind = "stun"
         else:
             self.kind = None
+        self.withheld = False  # TURN set up but not handed out (make_app: Jellyfin auth off)
         self._cache = {}  # user -> (ice servers, wall-clock expiry)
         self._fail_until = 0.0
         self.last_error = ""
@@ -175,6 +176,11 @@ class Turn:
     def status(self, now=None):
         """One line for /admin."""
         now = time.time() if now is None else now
+        if self.withheld:
+            return (
+                "TURN is set up but NOT handed out: WATCHPARTY_JELLYFIN_AUTH is off, so anyone could ask for it%s."
+                % ("; STUN only" if self.kind == "stun" else "")
+            )
         if self.kind is None:
             return "No STUN/TURN set up (WATCHPARTY_TURN_KEY_ID / WATCHPARTY_ICE_URLS): direct calls work on a tailnet or LAN only."
         if self.kind == "stun":

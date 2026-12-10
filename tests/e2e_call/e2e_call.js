@@ -3,6 +3,8 @@
 // fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
 // mid-call. Manual, not in run-tests.sh (needs ports 8797/8810 free and ~40 s).
 // Usage (repo root): node tests/e2e_call/e2e_call.js [screenshot-dir]
+//   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
+//   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn, also that it relayed.
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
 const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
@@ -158,6 +160,35 @@ const portTaken = port =>
     (await Promise.all(all.map(peers))).every(x => x && x.length === want && x.every(s => s === 'connected+v')),
     await Promise.all(all.map(peers))
   );
+  if (process.env.WP_E2E_TURN === '1') {
+    // the server's STUN/TURN reached each mesh pair, with this caller's own credentials
+    const turnUrl = (process.env.WP_E2E_TURN_URLS || 'turn:127.0.0.1:3479').split(',').find(u => u.startsWith('turn'));
+    const conf = await A.evaluate(() =>
+      Object.values(__wpCall._debug.peers()).map(pr => pr.pc.getConfiguration().iceServers)
+    );
+    ck(
+      "turn: each of Alice's pairs has the server TURN, as Alice",
+      conf.length === want &&
+        conf.every(ice => ice.some(s => s.urls.indexOf(turnUrl) >= 0 && /:Alice$/.test(s.username || ''))),
+      conf
+    );
+    ck(
+      'turn: no credentials in the snapshot',
+      !JSON.stringify(await A.evaluate(() => __wpCall.snapshot())).includes(':Alice')
+    );
+    if (process.env.WP_E2E_TURN_URLS) {
+      // a real TURN server: it took the HMAC credentials if a relay candidate was gathered
+      const relay = await A.evaluate(async () => {
+        let n = 0;
+        for (const pr of Object.values(__wpCall._debug.peers()))
+          (await pr.pc.getStats()).forEach(s => {
+            if (s.type === 'local-candidate' && s.candidateType === 'relay') n++;
+          });
+        return n;
+      });
+      ck('turn: the TURN server gave Alice relay candidates', relay > 0, relay);
+    }
+  }
   const selfTop = await A.evaluate(() => {
     const s = document.querySelector('[data-wp="callself"]');
     const r = s.getBoundingClientRect();

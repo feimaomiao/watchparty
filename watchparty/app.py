@@ -313,6 +313,7 @@ def make_app():
         # can reach the socket says who they are, so TURN would be a free relay for the internet.
         log.warning("TURN is set up but WATCHPARTY_JELLYFIN_AUTH is off: TURN credentials are NOT handed out")
         turn = callsmod.Turn(key_id="", key_token="", urls=[u for u in turn.urls if u.startswith("stun:")])
+        turn.withheld = True
     return create_app(
         cfg,
         settings.CONFIG_PATH,
@@ -323,7 +324,7 @@ def make_app():
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
         identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
-        turn=turn if turn.configured else None,
+        turn=turn if turn.configured or turn.withheld else None,
         copy_cache_dir=settings.beside_config("copies"),
         subsync_dir=settings.beside_config("subsync"),
     )
