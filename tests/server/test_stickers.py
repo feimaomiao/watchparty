@@ -1,5 +1,6 @@
 """Stickers: emotes dropped onto the movie (spec 2026-09-30-watchparty-video-reactions-toasts)."""
-import asyncio, json
+import asyncio
+import json
 import pytest
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
@@ -193,7 +194,8 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
 def test_emoticon_glyphs_match_the_overlay():
     """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js -- a drifted glyph (e.g.
     a heart without U+FE0F) would have its sticker refused as "bad"."""
-    import os, re
+    import os
+    import re
     from watchparty.chat.stickers import EMOTICON_GLYPHS
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "chat-overlay.js"), encoding="utf-8").read()
     table = src[src.index("var EMOTICONS = ["):src.index("];", src.index("var EMOTICONS = ["))]

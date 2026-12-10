@@ -1,5 +1,7 @@
 """Cleaning what clients send, and the chat entry's wire form (pure helpers)."""
-import json, re, time
+import json
+import re
+import time
 from aiohttp.http_exceptions import HttpProcessingError
 
 # Control chars (incl. newlines) in a client-supplied username would let it forge log lines.

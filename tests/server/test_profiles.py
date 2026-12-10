@@ -1,4 +1,6 @@
-import json, os, tempfile
+import json
+import os
+import tempfile
 from watchparty import profiles as p
 
 

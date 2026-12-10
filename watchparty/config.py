@@ -1,5 +1,7 @@
 """Watch-party server configuration: defaults, validation, JSON persistence."""
-import copy, json, re
+import copy
+import json
+import re
 from watchparty.jsonfile import write_json
 
 DEFAULTS = {

@@ -1,5 +1,8 @@
 """Who a Jellyfin token belongs to (the hello, the room list, copies), and whether it's an admin's."""
-import hashlib, os, re, time
+import hashlib
+import os
+import re
+import time
 import aiohttp
 from watchparty.wire import _clean_field
 # /live.json — the Jellyfin admin dashboard decoration (web/dash-live.js) reads a per-viewer

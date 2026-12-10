@@ -1,5 +1,7 @@
 """7TV emote sets, refreshed on a timer: the server resolves them, viewers get the merged map."""
-import asyncio, logging, os
+import asyncio
+import logging
+import os
 import aiohttp
 from watchparty import config as cfgmod
 from watchparty.chat import emotes as emotesmod

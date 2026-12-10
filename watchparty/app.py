@@ -1,5 +1,9 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
-import json, logging, logging.handlers, os, re
+import json
+import logging
+import logging.handlers
+import os
+import re
 from collections import deque
 from aiohttp import web
 from aiohttp.web_log import AccessLogger

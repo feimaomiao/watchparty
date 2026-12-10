@@ -1,6 +1,15 @@
 """Party copies: the server's one conversion slot, ntfy notices, and the copy cache."""
 import urllib.parse
-import asyncio, hashlib, hmac, json, logging, os, re, secrets, shutil, time
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import time
 import aiohttp
 from aiohttp import web
 

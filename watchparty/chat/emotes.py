@@ -3,7 +3,12 @@
 The ONLY module that knows about the 7TV API. The overlay client is a dumb consumer of
 the merged map this produces — keep it that way; the logic used to live in both places.
 """
-import asyncio, hashlib, json, logging, re, time
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import time
 
 import aiohttp
 
@@ -119,7 +124,7 @@ class EmoteCache:
             if enabled:
                 results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
                 maps, errors = [], []
-                for sid, res in zip(ids, results):
+                for sid, res in zip(ids, results, strict=True):
                     if isinstance(res, BaseException):
                         errors.append("%s: %s" % (sid, res))
                         maps.append(self.per_set.get(sid, {}))     # last-known-good
@@ -183,7 +188,7 @@ class EmoteCache:
             wanted = wanted[:ROOM_SET_IDS_MAX]
             fetch = [i for i in wanted if only is None or i in room_sets.get(only, ())]
             results = await asyncio.gather(*[fetcher(i) for i in fetch], return_exceptions=True)
-            for sid, res in zip(fetch, results):
+            for sid, res in zip(fetch, results, strict=True):
                 if isinstance(res, BaseException):
                     log.warning("room emote set %s: %s", sid, res)      # keeps its last-known-good
                 else:

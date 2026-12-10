@@ -4,7 +4,9 @@ With identity checking on (production: make_app), the hello must carry the page'
 the server asks Jellyfin who it is and pins that account name, whatever `user` the hello asserts.
 No token, a token Jellyfin rejects, or Jellyfin unreachable: the hello is refused. create_app
 without identity_check trusts the hello (every other test relies on that)."""
-import asyncio, json, logging
+import asyncio
+import json
+import logging
 import websockets
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
 from watchparty.app import create_app

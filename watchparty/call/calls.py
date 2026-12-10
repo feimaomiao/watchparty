@@ -1,5 +1,9 @@
 """Voice/video calls: the server only introduces peers and relays signaling (mesh), or routes to the SFU."""
-import asyncio, json, logging, re, time
+import asyncio
+import json
+import logging
+import re
+import time
 from watchparty.call.sfu import SFU_PATH
 from watchparty.wire import _clean_field, _display_name
 
@@ -230,7 +234,8 @@ class CallRelay:
             return
         room.photos.pop(rid, None)
         if mtype == "call-photo-end":
-            dim = lambda v: v if type(v) is int and 0 < v <= 20000 else 0
+            def dim(v):
+                return v if type(v) is int and 0 < v <= 20000 else 0
             out = {"type": "call-photo-end", "from": mine, "rid": rid, "w": dim(m.get("w")), "h": dim(m.get("h"))}
             if m.get("p2p") is True:          # the bytes went peer to peer: this only closes the request
                 out["p2p"] = True

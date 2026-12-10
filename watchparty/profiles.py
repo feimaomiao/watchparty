@@ -4,7 +4,10 @@ The store is keyed on the user a chat socket is: its Jellyfin account, verified 
 with WATCHPARTY_JELLYFIN_AUTH=off, the name the client asserts -- see README Security). A
 profile is display state, never a permission.
 """
-import json, os, re, time
+import json
+import os
+import re
+import time
 from watchparty.jsonfile import write_json
 
 LIMIT = 500                              # entries kept on disk; least-recently-seen evicted

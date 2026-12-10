@@ -1,6 +1,10 @@
 """Party rooms (spec 2026-10-30): the PartyRooms service (who gets in, create, Edit room, delete, the
 homepage's list) and its HTTP routes. A room's own state is party.PartyRoom."""
-import logging, os, re, secrets, time
+import logging
+import os
+import re
+import secrets
+import time
 from aiohttp import web
 from watchparty.room import timeline as tlmod
 
@@ -183,7 +187,7 @@ async def rooms_create(request):
                                                       body.get("dropPause"), body.get("duck"),
                                                       body.get("emoteSets"))
     except ValueError as e:
-        raise web.HTTPConflict(text=str(e))
+        raise web.HTTPConflict(text=str(e)) from None
     return web.json_response({"id": rid, "name": name})
 
 
@@ -192,9 +196,9 @@ async def rooms_delete(request):
     try:
         request.app["hub"].parties.delete(request.match_info["rid"], user)
     except LookupError:
-        raise web.HTTPNotFound()
+        raise web.HTTPNotFound() from None
     except PermissionError as e:
-        raise web.HTTPForbidden(text=str(e))
+        raise web.HTTPForbidden(text=str(e)) from None
     return web.Response(status=204)
 
 

@@ -1,6 +1,7 @@
 """Chat history on disk (history.json): kept across a restart and a quick rejoin, wiped once
 the room has been empty for ROOM_EMPTY_GRACE_S (the watch group ended)."""
-import asyncio, json
+import asyncio
+import json
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
 from watchparty.app import create_app

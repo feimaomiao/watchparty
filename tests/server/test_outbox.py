@@ -1,6 +1,12 @@
 """Per-connection send queues (review 2026-10-10 #4). A socket that reads slowly, or not at all,
 must delay only its own frames: never the sender's read loop, never the rest of the room."""
-import asyncio, base64, json, os, socket, struct, time
+import asyncio
+import base64
+import json
+import os
+import socket
+import struct
+import time
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, chat_ws
 from watchparty.app import create_app

@@ -1,7 +1,8 @@
 # fmp4.py: where each moment of a converted party copy is in its bytes (spec 2026-11-02 movie chunks).
 # The fixture is shaped like Jellyfin's conversion: ffmpeg -movflags frag_keyframe+empty_moov+delay_moov
 # (8 s, a keyframe each second; tfhd with an absolute base-data-offset, an mfra at the end).
-import os, random
+import os
+import random
 from watchparty.media import fmp4
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "frag.mp4")
@@ -19,7 +20,7 @@ def test_the_whole_file_scanned_gives_every_fragment_in_order():
     assert ix.bad is None and ix.init_end == 1355 and len(frags) == 8
     assert [f[2] for f in frags] == [float(k) for k in range(8)] and all(f[3] == 1.0 for f in frags)
     assert frags[0][0] == ix.init_end
-    for a, b in zip(frags, frags[1:]):
+    for a, b in zip(frags, frags[1:], strict=False):
         assert a[0] + a[1] == b[0]                          # moof+mdat back to back
     assert body[frags[0][0] + 4:frags[0][0] + 8] == b"moof"
     assert ix.end == frags[-1][0] + frags[-1][1] and body[ix.end + 4:ix.end + 8] == b"mfra"

@@ -1,6 +1,10 @@
 # The copy cache: one conversion fetched from Jellyfin once, downloaded by every viewer who asks
 # for the same one (watchparty/media/copies.py "the copy cache", web/local-copy.js bookSlot).
-import asyncio, json, os, tempfile, time
+import asyncio
+import json
+import os
+import tempfile
+import time
 import aiohttp
 from aiohttp import web
 from helpers import default_cfg, scratch_path, serve
@@ -244,7 +248,7 @@ def test_cap_evicts_the_least_recently_read_and_no_room_means_direct(monkeypatch
         body = os.urandom(100000)
         jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body, cap=250000)
         async with aiohttp.ClientSession() as s:
-            for i, br in enumerate(("1", "2", "3")):
+            for br in ("1", "2", "3"):
                 st, a = await _post(s, base, _take("tokenAlice-1234", size=100000, src=src(bitrate=br)))
                 assert a["source"] == "jellyfin"
                 assert await _read(s, base, a["file"]) == body

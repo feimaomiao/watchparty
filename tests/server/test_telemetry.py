@@ -1,5 +1,8 @@
 """Telemetry endpoint + sink tests. Style matches test_server.py: real AppRunner on port 0."""
-import asyncio, json, os, tempfile
+import asyncio
+import json
+import os
+import tempfile
 
 import aiohttp
 from aiohttp import web
@@ -702,7 +705,7 @@ def _post_rows(caplog, rows, headers=None):
                         r = await s.post(base + "/telemetry", data=json.dumps(row), headers=headers or {})
                         assert r.status == 204, await r.text()
             with open(path) as f:
-                stored = [json.loads(l) for l in f]
+                stored = [json.loads(ln) for ln in f]
             await runner.cleanup()
             return stored, [rec.getMessage() for rec in caplog.records]
     return asyncio.run(scenario())

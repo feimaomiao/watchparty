@@ -1,5 +1,6 @@
 """The homepage's rooms (GET /rooms.json, POST /rooms, DELETE /rooms/<id>) and room-meta (Edit room)."""
-import asyncio, json
+import asyncio
+import json
 import websockets
 import aiohttp
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
@@ -263,7 +264,8 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
 
 def test_the_room_id_alphabets_agree():
     # room.js makes ids for Watch together (newRoomId), the server for the homepage: one alphabet
-    import os, re
+    import os
+    import re
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "room.js"), encoding="utf-8").read()
     js = re.search(r"var ID_CHARS = '([^']+)'", src).group(1)
     assert js == rooms._ROOM_ID_CHARS

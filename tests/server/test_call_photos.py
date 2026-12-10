@@ -2,7 +2,9 @@
 request reaches its subject only when EVERYONE in the call has it on, and the subject's still is
 relayed (never stored) to the requester alone: in order, size-capped, only for a request the
 server forwarded, only from that request's subject."""
-import asyncio, base64, json
+import asyncio
+import base64
+import json
 import pytest
 import websockets
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C

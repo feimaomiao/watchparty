@@ -1,4 +1,6 @@
-import json, os, tempfile
+import json
+import os
+import tempfile
 from watchparty import config as c
 
 def test_defaults_complete():

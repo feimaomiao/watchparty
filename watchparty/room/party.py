@@ -1,7 +1,9 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
 join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
-import logging, math, re
+import logging
+import math
+import re
 from watchparty.room import timeline as tlmod
 from watchparty import wire
 from watchparty.wire import _clean_field

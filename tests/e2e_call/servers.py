@@ -1,6 +1,10 @@
 """Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:8797 (fresh temp config), or with the
 argument "shells", a stand-in Jellyfin origin on :8810 whose pages load the overlay cross-origin."""
-import sys, tempfile, os, asyncio, json
+import sys
+import tempfile
+import os
+import asyncio
+import json
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from aiohttp import web
 from watchparty import config as c

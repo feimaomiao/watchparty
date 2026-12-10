@@ -1,5 +1,16 @@
 """The party room's subtitle sync: one subtitle track aligned to the sound track picked, by ffsubsync."""
-import asyncio, collections, gzip, hashlib, json, logging, os, re, secrets, shutil, tempfile, time
+import asyncio
+import collections
+import gzip
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import tempfile
+import time
 from aiohttp import ClientSession, ClientTimeout, web
 
 from watchparty import identity
@@ -150,7 +161,7 @@ async def _run_proc(cmd, timeout, why):
         proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     except OSError as e:
-        raise SubsyncError(why, str(e))
+        raise SubsyncError(why, str(e)) from e
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except (asyncio.TimeoutError, asyncio.CancelledError) as e:
@@ -159,7 +170,7 @@ async def _run_proc(cmd, timeout, why):
         await proc.wait()
         if isinstance(e, asyncio.CancelledError):    # (the server stopping)
             raise
-        raise SubsyncError("timeout", why)
+        raise SubsyncError("timeout", why) from e
     text = out.decode("utf-8", "replace")
     if proc.returncode != 0:
         raise SubsyncError(why, text[-_ERR_TAIL:])
@@ -181,7 +192,7 @@ def real_runner(tools):
                         if len(body) > SUB_MAX_BYTES:
                             break
         except (OSError, asyncio.TimeoutError) as e:
-            raise SubsyncError("subtitle", str(e))
+            raise SubsyncError("subtitle", str(e)) from e
         if not body or len(body) > SUB_MAX_BYTES:
             raise SubsyncError("subtitle", "%d bytes" % len(body))
         return body

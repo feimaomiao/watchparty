@@ -1,7 +1,9 @@
 """Call telemetry (calltel.py + its Hub hooks): sessions from the server's own membership view,
 client stats/events over the chat socket (stamped, gated, rate-limited, never relayed), the
 admin calls.json, and rebuilding recent sessions from telemetry.jsonl after a restart."""
-import asyncio, base64, json
+import asyncio
+import base64
+import json
 import websockets
 from watchparty.call import calltel
 from helpers import default_cfg, scratch_path, serve, http, join as _join, chat_ws
@@ -242,7 +244,7 @@ def test_http_telemetry_refuses_call_types():
         runner, base, url, app = await _start()
         loop = asyncio.get_running_loop()
         for t in ("call", "callstats", "callevent"):
-            st, _, _ = await loop.run_in_executor(None, lambda: http(
+            st, _, _ = await loop.run_in_executor(None, lambda t=t: http(
                 base + "/telemetry", data=json.dumps({"type": t, "user": "x"}).encode(),
                 headers={"Content-Type": "application/json"}))
             assert st == 400, t
@@ -266,7 +268,7 @@ def test_voice_isolation_files_are_served_like_the_overlay():
         loop = asyncio.get_running_loop()
         import urllib.request
         for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
-            r = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + name))
+            r = await loop.run_in_executor(None, lambda name=name: urllib.request.urlopen(base + "/" + name))
             assert r.status == 200, name
             assert r.headers.get("Access-Control-Allow-Origin") == "*", name   # addModule/fetch are cross-origin
         body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
@@ -279,7 +281,10 @@ def test_voice_isolation_files_are_served_like_the_overlay():
 def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkeypatch):
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
-    import gzip, os, shutil, urllib.request
+    import gzip
+    import os
+    import shutil
+    import urllib.request
     src = os.path.join(os.path.dirname(__file__), "..", "..", "web", "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()

@@ -1,5 +1,9 @@
 """Party copies' live audio: another sound track of the original, from ffmpeg, beside a copy."""
-import asyncio, logging, os, secrets, time
+import asyncio
+import logging
+import os
+import secrets
+import time
 from aiohttp import web
 
 from watchparty.media.copies import COPY_SLOT_BODY_MAX, _SLOT_CORS, _TICKET_RE, _slot_json

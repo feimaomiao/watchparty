@@ -1,5 +1,7 @@
 """The party room's subtitle sync: /subsync jobs (a fake runner), their kept results, the room's subfile frame."""
-import asyncio, json, os
+import asyncio
+import json
+import os
 import aiohttp
 import websockets
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws

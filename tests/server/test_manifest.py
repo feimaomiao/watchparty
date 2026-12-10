@@ -5,7 +5,8 @@
 - the Dockerfile copies the whole server package and its launcher
 - with the ops repo checked out beside it (~/ops): its deploy list carries every server
   module and every web file, and what it verifies is on it."""
-import os, re
+import os
+import re
 import pytest
 from watchparty import assets
 
@@ -35,7 +36,7 @@ def test_every_package_of_the_server_is_importable_and_goes_into_the_image():
     for d, dirs, names in os.walk(os.path.join(ROOT, "watchparty")):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
         assert "__init__.py" in names, "%s is not a package (no __init__.py)" % os.path.relpath(d, ROOT)
-    copies = [l.split()[1:] for l in dockerfile().splitlines() if l.startswith("COPY ") and "--from" not in l]
+    copies = [ln.split()[1:] for ln in dockerfile().splitlines() if ln.startswith("COPY ") and "--from" not in ln]
     assert ["watchparty", "./watchparty"] in copies and ["watchparty_server.py", "./"] in copies
 
 

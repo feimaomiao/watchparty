@@ -1,6 +1,10 @@
 """Calls routed through LiveKit (spec 2026-09-28 §3-4): the room's mode (sfu | mesh) picked by the
 first join, the fallbacks to the mesh, the join tokens, the /sfu/* proxy and the admin switch."""
-import asyncio, base64, hashlib, hmac, json
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import aiohttp
 import websockets
 from aiohttp import web, WSMsgType

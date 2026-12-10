@@ -1,5 +1,6 @@
 """The web files the pages load from us: which they are, the build hash over them, and how each is served."""
-import hashlib, os
+import hashlib
+import os
 from aiohttp import web
 from watchparty import settings
 from watchparty.room.rooms import PAGE_HEADERS

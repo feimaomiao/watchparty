@@ -1,7 +1,10 @@
 # A stand-in for ffmpeg (tests/server/test_local_copy.py, live audio). "-h full" lists the burst option;
 # otherwise it prints its arguments as one JSON line, then streams zeros until it is killed.
 # FAKE_FFMPEG_MODE=fail: an error on stderr, no output, exit 1; =silent: no output, ever.
-import json, os, sys, time
+import json
+import os
+import sys
+import time
 
 if "-h" in sys.argv:
     print("-readrate_initial_burst <double> (initial burst)")

@@ -1,6 +1,11 @@
 """Shared test plumbing: a real AppRunner on port 0, a blocking HTTP helper, 7TV stubs, and the chat
 socket's first steps (hello, a call join, waiting for a frame)."""
-import asyncio, atexit, json, tempfile, urllib.error, urllib.request
+import asyncio
+import atexit
+import json
+import tempfile
+import urllib.error
+import urllib.request
 
 from aiohttp import web
 

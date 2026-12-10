@@ -1,5 +1,6 @@
 """The room's subtitle offset: one per item, sent to everyone, replayed to a page that joins later."""
-import asyncio, json
+import asyncio
+import json
 import pytest
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws

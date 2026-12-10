@@ -1,4 +1,8 @@
-import asyncio, base64, json, os, tempfile
+import asyncio
+import base64
+import json
+import os
+import tempfile
 from aiohttp import web
 from watchparty import config as cfgmod
 from helpers import default_cfg, emote_entry, http, scratch_path, start as _start

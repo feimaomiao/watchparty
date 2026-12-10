@@ -1,6 +1,9 @@
 """/live.json + the live view it serves. Style matches test_telemetry.py: pure helpers
 first, then a real AppRunner on port 0 with an injected Jellyfin admin-token verifier."""
-import asyncio, json, os, tempfile
+import asyncio
+import json
+import os
+import tempfile
 
 import aiohttp
 

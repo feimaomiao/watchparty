@@ -1,6 +1,11 @@
 """Playback telemetry (/telemetry), the admin dashboard's live view (/live.json), chat round trips,
 and the Tailscale wire sampler."""
-import asyncio, json, logging, os, re, time
+import asyncio
+import json
+import logging
+import os
+import re
+import time
 import glob as globmod
 from collections import deque
 import aiohttp
@@ -243,7 +248,7 @@ def rtt_summary(rtts):
     srt = sorted(xs)
     mid = len(srt) // 2
     med = srt[mid] if len(srt) % 2 else (srt[mid - 1] + srt[mid]) / 2.0
-    jit = (sum(abs(b - a) for a, b in zip(xs, xs[1:])) / (len(xs) - 1)) if len(xs) > 1 else None
+    jit = (sum(abs(b - a) for a, b in zip(xs, xs[1:], strict=False)) / (len(xs) - 1)) if len(xs) > 1 else None
     return {"rttMs": round(med, 1), "jitterMs": None if jit is None else round(jit, 1),
             "lastMs": xs[-1], "n": len(xs)}
 

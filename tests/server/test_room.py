@@ -1,5 +1,9 @@
 """Party rooms on the real server: the timeline over the chat socket (spec 2026-10-30 §5)."""
-import asyncio, base64, json, time, urllib.request
+import asyncio
+import base64
+import json
+import time
+import urllib.request
 import aiohttp
 import pytest
 import websockets
@@ -776,7 +780,7 @@ def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
                   "subtitles-octopus-worker.wasm", "libass-default.woff2", "libpgs.js", "libpgs.worker.js",
                   "hls-NOTICE.txt", "libass-wasm-NOTICE.txt", "libpgs-NOTICE.txt",
                   "material-icons.woff2", "material-icons-NOTICE.txt"):
-            st = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + f).status)
+            st = await loop.run_in_executor(None, lambda f=f: urllib.request.urlopen(base + "/" + f).status)
             assert st == 200, f
         await runner.cleanup()
     asyncio.run(scenario())

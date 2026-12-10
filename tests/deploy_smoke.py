@@ -16,7 +16,10 @@ Usage:
   .venv/bin/python tests/deploy_smoke.py http://127.0.0.1:9999/ws  # any other instance
   WP_SMOKE_TOKEN=<a Jellyfin access token> .venv/bin/python tests/deploy_smoke.py
 """
-import asyncio, json, os, sys
+import asyncio
+import json
+import os
+import sys
 import aiohttp
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8770/ws"
