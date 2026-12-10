@@ -1909,6 +1909,16 @@
   }
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
+    $('wp-start').addEventListener('click', function () {
+      R.seekRoom(0);
+    });
+    $('wp-back10').addEventListener('click', function () {
+      R.seekRoom(R.curPos() - 10);
+    });
+    $('wp-fwd10').addEventListener('click', function () {
+      R.seekRoom(R.curPos() + 10);
+    });
+    $('wp-next').addEventListener('click', R.playNext);
     $('wp-keepwatching').addEventListener('click', R.togglePlay);
     $('wp-skip').addEventListener('click', R.pressSkip);
     $('wp-upnext-go').addEventListener('click', R.playNext);

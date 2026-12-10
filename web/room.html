@@ -105,7 +105,11 @@
   </main>
   <footer id="wp-bar">
     <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
+    <button id="wp-start" class="wp-icon" type="button" title="Back to the start" aria-label="Back to the start"><span class="material-icons">skip_previous</span></button>
+    <button id="wp-back10" class="wp-icon" type="button" title="Back 10 s (←)" aria-label="Back 10 seconds"><span class="material-icons">replay_10</span></button>
     <button id="wp-pp" class="wp-icon" type="button" title="Play / pause (space)" aria-label="Play or pause"><span class="material-icons">play_arrow</span></button>
+    <button id="wp-fwd10" class="wp-icon" type="button" title="Forward 10 s (→)" aria-label="Forward 10 seconds"><span class="material-icons">forward_10</span></button>
+    <button id="wp-next" class="wp-icon" type="button" title="Next episode" aria-label="Next episode" disabled><span class="material-icons">skip_next</span></button>
     <span id="wp-time">0:00 / 0:00</span>
     <button id="wp-dl" type="button" hidden title="This browser's party copy downloading now"></button>
     <!-- the subtitle check's suggestion (room-player.js renderSync), only while it's worth acting on -->
