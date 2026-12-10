@@ -1324,8 +1324,18 @@
     if (ppi.textContent !== pp) ppi.textContent = pp;
     $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
     if (!R.dragging && dur) $('wp-seek').value = String(Math.round((1000 * pos) / dur));
+    renderNextBtn();
     applyOffset();
     renderCc();
+  }
+  // ⏭ moves the room on to what's queued (the up-next box's Play now, any time); off with nothing queued
+  function renderNextBtn() {
+    var btn = $('wp-next'),
+      q = R.TL && R.TL.item && R.TL.queue && R.TL.queue.length ? R.TL.queue[0] : null,
+      info = q && R.itemInfo ? R.itemInfo(q) : null,
+      t = q ? 'Next episode' + (info && info.Name ? ': ' + info.Name : '') : 'Next episode (nothing queued)';
+    if (btn.disabled !== !q) btn.disabled = !q;
+    if (btn.title !== t) btn.title = t;
   }
   function toggleFullscreen() {
     var el = document.documentElement; // the whole page: the chat and the call stay with the movie
