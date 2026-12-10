@@ -70,6 +70,13 @@ def _admin_guard(request):
     return None
 
 
+def _turn_status(app):
+    turn = app.get("turn")
+    if turn is None:
+        return "no STUN or TURN set up, so they connect on a tailnet or LAN only (README: Exposing it)."
+    return turn.status()
+
+
 async def admin_get(request):
     guard = _admin_guard(request)
     if guard is not None:
@@ -83,7 +90,9 @@ async def admin_get(request):
             "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct",
         )
     return web.Response(
-        text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
+        text=render_admin(
+            request.app["config"], request.app["emotes"], sfu_status=st, turn_status=_turn_status(request.app)
+        ),
         content_type="text/html",
         headers=PAGE_HEADERS,
     )
@@ -264,7 +273,7 @@ _ADMIN_CALLS = r"""
 """
 
 
-def render_admin(cfg, cache, sfu_status=""):
+def render_admin(cfg, cache, sfu_status="", turn_status=""):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -293,6 +302,7 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Call routing</label>
 <div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Direct calls: {turn_status}</div>
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>In party rooms, let viewers download a movie ahead and play their copy instead of streaming it; Jellyfin's own pages always stream (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
@@ -348,6 +358,7 @@ def render_admin(cfg, cache, sfu_status=""):
         status=_esc(_emote_status(cache)),
         sfu_checked=("checked" if cfg.get("callSfu") else ""),
         sfu_status=_esc(sfu_status),
+        turn_status=_esc(turn_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),

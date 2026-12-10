@@ -9,7 +9,7 @@ from collections import deque
 from aiohttp import web
 from aiohttp.web_log import AccessLogger
 from watchparty import config as cfgmod
-from watchparty.call import calltel
+from watchparty.call import calls as callsmod, calltel
 from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
 from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes
@@ -144,6 +144,7 @@ def create_app(
     telemetry_path=None,
     admin_check=None,
     sfu=None,
+    turn=None,
     history_path=None,
     identity_check=None,
     copy_cleanup=None,
@@ -202,11 +203,13 @@ def create_app(
     calllog.load_tail()  # a deploy must not blank the admin Calls section
     app["sfu"] = sfu if sfu is not None else Sfu()
     app["sfu_socks"] = set()  # open /sfu signaling proxies (closed on shutdown)
+    app["turn"] = turn  # calls.Turn: STUN/TURN for direct calls, or None
     app["hub"] = Hub(
         cfg,
         profiles=store,
         calllog=calllog,
         sfu=app["sfu"],
+        turn=turn,
         history=HistoryStore(history_path),
         identify=identity_check,
     )
@@ -304,6 +307,12 @@ def make_app():
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
+    turn = callsmod.Turn()
+    if turn.configured and turn.kind != "stun" and not JELLYFIN_AUTH:
+        # Cloudflare's own advice: credentials only for a signed-in user. With auth off anyone who
+        # can reach the socket says who they are, so TURN would be a free relay for the internet.
+        log.warning("TURN is set up but WATCHPARTY_JELLYFIN_AUTH is off: TURN credentials are NOT handed out")
+        turn = callsmod.Turn(key_id="", key_token="", urls=[u for u in turn.urls if u.startswith("stun:")])
     return create_app(
         cfg,
         settings.CONFIG_PATH,
@@ -314,6 +323,7 @@ def make_app():
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
         identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
+        turn=turn if turn.configured else None,
         copy_cache_dir=settings.beside_config("copies"),
         subsync_dir=settings.beside_config("subsync"),
     )

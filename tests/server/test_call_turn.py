@@ -1,0 +1,183 @@
+"""STUN/TURN for direct calls off a tailnet (calls.Turn, README "Exposing it"): what each caller is
+handed in call-ok (Cloudflare Realtime TURN, a shared-secret TURN server, STUN only, or nothing),
+the per-user cache, a failed mint never failing the join, and the client-IP header rule."""
+
+import asyncio
+import base64
+import hashlib
+import hmac
+
+import websockets
+from aiohttp.test_utils import make_mocked_request
+from helpers import call_join, chat_ws, default_cfg, join, scratch_path, serve
+
+from watchparty import wire
+from watchparty.app import create_app
+from watchparty.call import calls
+from watchparty.call.calls import Turn, clean_ice_servers, shared_secret_ice
+
+A, B = "call-aaaa1111", "call-bbbb2222"
+CF_ANSWER = {
+    "iceServers": [
+        {"urls": ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"]},
+        {
+            "urls": ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:443?transport=tcp"],
+            "username": "u" * 40,
+            "credential": "c" * 40,
+        },
+    ]
+}
+
+
+def _mint(answers):
+    """A fake Cloudflare: each call takes the next answer (an Exception is raised)."""
+    calls_made = []
+
+    async def mint(key_id, token, ttl):
+        calls_made.append((key_id, token, ttl))
+        a = answers[min(len(calls_made), len(answers)) - 1]
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    return mint, calls_made
+
+
+def test_shared_secret_credentials_are_coturn_rest():
+    ice = shared_secret_ice(
+        ["stun:t.example:3478", "turn:t.example:3478?transport=udp", "turns:t.example:5349"],
+        "s3cret",
+        "Al:ice B",
+        3600,
+        1000,
+    )
+    assert ice[0] == {"urls": ["stun:t.example:3478"]}
+    assert ice[1]["urls"] == ["turn:t.example:3478?transport=udp", "turns:t.example:5349"]
+    assert ice[1]["username"] == "4600:Al_ice_B"  # expiry:name, the name cleaned of ':'
+    want = base64.b64encode(hmac.new(b"s3cret", b"4600:Al_ice_B", hashlib.sha1).digest()).decode()
+    assert ice[1]["credential"] == want
+
+
+def test_clean_ice_servers_keeps_only_what_a_browser_can_use():
+    assert clean_ice_servers(CF_ANSWER["iceServers"]) == CF_ANSWER["iceServers"]
+    assert clean_ice_servers({"urls": "stun:x"}) is None  # (the old endpoint's object form)
+    assert clean_ice_servers([{"urls": "stun:x:3478"}]) == [{"urls": ["stun:x:3478"]}]
+    # TURN without credentials can't allocate: only its STUN survives
+    assert clean_ice_servers([{"urls": ["turn:x", "stun:y"]}]) == [{"urls": ["stun:y"]}]
+    assert clean_ice_servers([{"urls": ["https://evil", "javascript:x"]}, 3, None]) is None
+
+
+def test_kinds_and_nothing_set_means_none():
+    async def scenario():
+        assert not Turn(key_id="", key_token="", urls="", secret="").configured
+        assert await Turn(key_id="", key_token="", urls="", secret="").ice("alice") is None
+        stun = Turn(key_id="", key_token="", urls="stun:stun.example:3478, turn:t:3478", secret="")
+        assert stun.kind == "stun"  # a TURN URL without the secret is useless
+        assert await stun.ice("alice") == [{"urls": ["stun:stun.example:3478"]}]
+        assert Turn(key_id="", key_token="", urls="turn:t:3478", secret="s").kind == "secret"
+        assert Turn(key_id="k", key_token="t", urls="", secret="").kind == "cloudflare"
+
+    asyncio.run(scenario())
+
+
+def test_cloudflare_is_asked_once_per_user_while_half_the_ttl_is_left():
+    async def scenario():
+        mint, made = _mint([CF_ANSWER])
+        t = Turn(key_id="kid", key_token="tok", urls="", secret="", ttl=3600, mint=mint)
+        assert await t.ice("alice", now=0) == CF_ANSWER["iceServers"]
+        assert made == [("kid", "tok", 3600)]
+        await t.ice("alice", now=1700)
+        assert len(made) == 1  # cached
+        await t.ice("bob", now=1700)
+        assert len(made) == 2  # per user
+        await t.ice("alice", now=1801)
+        assert len(made) == 3  # past half its life: a fresh one
+        assert "credentials last issued" in t.status(now=1801)
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_mint_gives_no_ice_and_is_not_retried_for_a_minute():
+    async def scenario():
+        mint, made = _mint([RuntimeError("Cloudflare answered 401"), {"iceServers": "junk"}, CF_ANSWER])
+        t = Turn(key_id="kid", key_token="tok", urls="", secret="", mint=mint)
+        assert await t.ice("alice", now=0) is None
+        assert "FAILED (Cloudflare answered 401)" in t.status(now=1)
+        assert await t.ice("alice", now=30) is None and len(made) == 1  # held off
+        assert await t.ice("alice", now=61) is None and len(made) == 2  # a junk answer fails too
+        assert await t.ice("alice", now=122) == CF_ANSWER["iceServers"]
+        assert "FAILED" not in t.status(now=122)
+
+    asyncio.run(scenario())
+
+
+async def _start(turn):
+    app = create_app(default_cfg(), scratch_path(), "pw", turn=turn, telemetry_path=scratch_path("telemetry.jsonl"))
+    runner, base = await serve(app)
+    return runner, base
+
+
+def test_call_ok_carries_each_callers_own_credentials():
+    async def scenario():
+        t = Turn(key_id="", key_token="", urls="stun:t.example:3478,turn:t.example:3478", secret="s3cret")
+        runner, base = await _start(t)
+        async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
+            await join(a, "G", "Alice")
+            await join(b, "G", "Bob")
+            ok_a = await call_join(a, A)
+            ok_b = await call_join(b, B)
+            assert ok_a["ice"][1]["username"].endswith(":Alice")
+            assert ok_b["ice"][1]["username"].endswith(":Bob")
+            again = await call_join(a, A)  # asking again (a reconnect) gets them too
+            assert again["ice"] == ok_a["ice"]
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
+    async def scenario():
+        for turn in (None, Turn(key_id="k", key_token="t", urls="", secret="", mint=_mint([OSError("down")])[0])):
+            runner, base = await _start(turn)
+            async with websockets.connect(chat_ws(base)) as a:
+                await join(a, "G", "Alice")
+                ok = await call_join(a, A)
+                assert ok["type"] == "call-ok" and "ice" not in ok
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_admin_page_says_what_direct_calls_get():
+    async def scenario():
+        from helpers import http
+
+        loop = asyncio.get_running_loop()
+        auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+        for turn, want in (
+            (None, "no STUN or TURN set up"),
+            (Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""), "STUN only (stun:s.example:3478)"),
+        ):
+            runner, base = await _start(turn)
+            status, _, body = await loop.run_in_executor(None, http, base + "/admin", None, auth)
+            assert status == 200 and want in body
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_client_ip_takes_the_configured_headers_last_entry(monkeypatch):
+    def ip(headers):
+        return wire.client_ip(make_mocked_request("GET", "/", headers=headers))
+
+    assert ip({"X-Forwarded-For": "100.64.0.7"}) == "100.64.0.7"  # tailscale serve
+    assert ip({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}) == "203.0.113.9"  # (the first is the client's word)
+    monkeypatch.setattr(wire, "CLIENT_IP_HEADER", "CF-Connecting-IP")
+    assert ip({"CF-Connecting-IP": "198.51.100.4", "X-Forwarded-For": "6.6.6.6"}) == "198.51.100.4"
+    assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"  # (no line breaks in a log)
+
+
+def test_turn_env_defaults_are_off():
+    # a plain install sets none of these: direct calls stay as they were (no STUN contacted)
+    assert calls.TURN_TTL_S >= 600
+    assert Turn(key_id="", key_token="", urls="", secret="").status().startswith("No STUN/TURN")
