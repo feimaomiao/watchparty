@@ -16,6 +16,7 @@ Usage:
   .venv/bin/python tests/deploy_smoke.py http://127.0.0.1:9999/ws  # any other instance
   WP_SMOKE_TOKEN=<a Jellyfin access token> .venv/bin/python tests/deploy_smoke.py
 """
+
 import asyncio
 import json
 import os
@@ -42,18 +43,22 @@ async def main():
     out = {}
     async with aiohttp.ClientSession() as s:
         async with s.ws_connect(URL) as ws:
-            if TOKEN:      # a real user: no seeds, so nothing of theirs is adopted or changed
-                await ws.send_str(json.dumps({"type": "hello", "groupId": GROUP, "user": USER,
-                                              "token": TOKEN}))
-            else:          # with a localStorage-style seed, as a freshly-reloaded browser sends
-                await ws.send_str(json.dumps({"type": "hello", "groupId": GROUP, "user": USER,
-                                              "nick": "DeployCheck", "color": "#101018"}))
+            if TOKEN:  # a real user: no seeds, so nothing of theirs is adopted or changed
+                await ws.send_str(json.dumps({"type": "hello", "groupId": GROUP, "user": USER, "token": TOKEN}))
+            else:  # with a localStorage-style seed, as a freshly-reloaded browser sends
+                await ws.send_str(
+                    json.dumps(
+                        {"type": "hello", "groupId": GROUP, "user": USER, "nick": "DeployCheck", "color": "#101018"}
+                    )
+                )
             msg = await asyncio.wait_for(ws.receive(), timeout=5)
             j = json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
             if not TOKEN and j.get("type") == "error":
                 assert j.get("reason") == "auth", j
-                print("auth on: a hello without a Jellyfin token is refused. Set WP_SMOKE_TOKEN to "
-                      "a Jellyfin user's access token to run the full check as that user.")
+                print(
+                    "auth on: a hello without a Jellyfin token is refused. Set WP_SMOKE_TOKEN to "
+                    "a Jellyfin user's access token to run the full check as that user."
+                )
                 print("SMOKE OK (auth only)")
                 return
             assert j.get("type") == "joined" and j.get("room") == GROUP, j
@@ -75,21 +80,19 @@ async def main():
             out["stamped_nick"] = parent.get("nick")
             out["stamped_color"] = parent.get("color")
 
-            await ws.send_str(json.dumps({"type": "msg", "text": "reply line",
-                                          "replyTo": parent["id"]}))
+            await ws.send_str(json.dumps({"type": "msg", "text": "reply line", "replyTo": parent["id"]}))
             child = await recv(ws, "msg")
             while child.get("text") != "reply line":
                 child = await recv(ws, "msg")
             out["replyTo"] = child.get("replyTo")
 
             # an unknown parent id must still deliver the message, quote dropped
-            await ws.send_str(json.dumps({"type": "msg", "text": "orphan",
-                                          "replyTo": "999999"}))
+            await ws.send_str(json.dumps({"type": "msg", "text": "orphan", "replyTo": "999999"}))
             orphan = await recv(ws, "msg")
             while orphan.get("text") != "orphan":
                 orphan = await recv(ws, "msg")
             out["orphan_replyTo"] = orphan.get("replyTo")
-            if TOKEN:      # their own color back
+            if TOKEN:  # their own color back
                 await ws.send_str(json.dumps({"type": "color", "color": own_color}))
                 await recv(ws, "profile")
     print(json.dumps(out, indent=2, ensure_ascii=False))

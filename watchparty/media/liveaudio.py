@@ -1,4 +1,5 @@
 """Party copies' live audio: another sound track of the original, from ffmpeg, beside a copy."""
+
 import asyncio
 import logging
 import os
@@ -28,29 +29,54 @@ log = logging.getLogger("watchparty")
 FFMPEG = os.environ.get("WATCHPARTY_FFMPEG", "ffmpeg")
 AUDIO_TICKET_TTL_S = 6 * 3600
 AUDIO_TICKETS_MAX = 256
-AUDIO_TICKETS_PER_USER = 8     # past it, the user's own oldest goes (one account can't fill the server's)
-AUDIO_MAX = 6                  # live tracks at once, server-wide
-AUDIO_READRATE = "1.25"        # x real time: headroom for SyncPlay's speed-ups
+AUDIO_TICKETS_PER_USER = 8  # past it, the user's own oldest goes (one account can't fill the server's)
+AUDIO_MAX = 6  # live tracks at once, server-wide
+AUDIO_READRATE = "1.25"  # x real time: headroom for SyncPlay's speed-ups
 AUDIO_BURST_S = "10"
-AUDIO_FIRST_S = 20             # no sound this long after the start: ffmpeg is stuck, end it
-AUDIO_POLL_S = 5               # how often a silent stream checks the listener is still there
-AUDIO_ERR_TAIL = 600           # bytes of ffmpeg's stderr kept for the log
+AUDIO_FIRST_S = 20  # no sound this long after the start: ffmpeg is stuck, end it
+AUDIO_POLL_S = 5  # how often a silent stream checks the listener is still there
+AUDIO_ERR_TAIL = 600  # bytes of ffmpeg's stderr kept for the log
 
 
 def find_ffmpeg(name=FFMPEG):
     """-> the ffmpeg command prefix (a list) when ffmpeg is installed, else None (no live audio)."""
     import shutil
+
     path = shutil.which(name)
     return [path] if path else None
 
 
 def audio_cmd(prefix, token, item, pos, start, burst=True):
-    cmd = list(prefix) + ["-nostdin", "-hide_banner", "-loglevel", "error",
-                          "-headers", "X-Emby-Token: %s\r\n" % token, "-readrate", AUDIO_READRATE]
+    cmd = list(prefix) + [
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-headers",
+        "X-Emby-Token: %s\r\n" % token,
+        "-readrate",
+        AUDIO_READRATE,
+    ]
     if burst:
         cmd += ["-readrate_initial_burst", AUDIO_BURST_S]
-    return cmd + ["-ss", "%.3f" % start, "-i", "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
-                  "-map", "0:a:%d" % pos, "-vn", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-f", "adts", "pipe:1"]
+    return cmd + [
+        "-ss",
+        "%.3f" % start,
+        "-i",
+        "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
+        "-map",
+        "0:a:%d" % pos,
+        "-vn",
+        "-ac",
+        "2",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "160k",
+        "-f",
+        "adts",
+        "pipe:1",
+    ]
 
 
 def _audio_prune(app, now):
@@ -76,15 +102,25 @@ async def copies_audio_ticket(request):
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
     now = time.monotonic()
     _audio_prune(app, now)
-    mine = [k for k, x in app["audio_tickets"].items() if x["user"] == user]     # (oldest first: dict order)
+    mine = [k for k, x in app["audio_tickets"].items() if x["user"] == user]  # (oldest first: dict order)
     if len(mine) >= AUDIO_TICKETS_PER_USER:
-        idle = [k for k in mine if app["audio_tickets"][k]["proc"] is None or app["audio_tickets"][k]["proc"].returncode is not None]
+        idle = [
+            k
+            for k in mine
+            if app["audio_tickets"][k]["proc"] is None or app["audio_tickets"][k]["proc"].returncode is not None
+        ]
         old = app["audio_tickets"].pop((idle or mine)[0])
         _audio_kill(old["proc"])
     if len(app["audio_tickets"]) >= AUDIO_TICKETS_MAX:
         return _slot_json({"ok": False, "error": "busy"}, 503)
     ticket = secrets.token_urlsafe(18)
-    app["audio_tickets"][ticket] = {"user": user, "token": token, "item": item, "exp": now + AUDIO_TICKET_TTL_S, "proc": None}
+    app["audio_tickets"][ticket] = {
+        "user": user,
+        "token": token,
+        "item": item,
+        "exp": now + AUDIO_TICKET_TTL_S,
+        "proc": None,
+    }
     return _slot_json({"ok": True, "ticket": ticket, "ttl": AUDIO_TICKET_TTL_S})
 
 
@@ -108,16 +144,17 @@ async def copies_audio(request):
         return web.Response(status=400, headers=_SLOT_CORS)
     if not (0 <= pos < 32 and 0 <= start < 1e6):
         return web.Response(status=400, headers=_SLOT_CORS)
-    _audio_kill(t["proc"])                     # a seek: the stream before is done
+    _audio_kill(t["proc"])  # a seek: the stream before is done
     t["proc"] = None
     running = sum(1 for x in app["audio_tickets"].values() if x["proc"] is not None and x["proc"].returncode is None)
     if running >= AUDIO_MAX:
         return web.Response(status=503, headers=_SLOT_CORS)
     cmd = audio_cmd(app["audio_cmd"], t["token"], t["item"], pos, start, burst=app["audio_burst"])
     try:
-        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    except OSError as e:                       # gone since startup, or out of processes/files
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+    except OSError as e:  # gone since startup, or out of processes/files
         log.warning("live audio: can't start ffmpeg: %s", e)
         return web.Response(status=503, headers=_SLOT_CORS)
     t["proc"] = proc
@@ -147,7 +184,7 @@ async def copies_audio(request):
     except (ConnectionResetError, ConnectionError):
         pass
     finally:
-        replaced = t["proc"] is not proc       # a seek: the next request ended this one
+        replaced = t["proc"] is not proc  # a seek: the next request ended this one
         _audio_kill(proc)
         if not replaced:
             t["proc"] = None
@@ -157,8 +194,15 @@ async def copies_audio(request):
             tail = await asyncio.wait_for(errs, 2)
         except asyncio.TimeoutError:
             rc, tail = proc.returncode, ""
-        log.warning("live audio user=%s item=%s a=%d start=%.1f: no sound (%s)%s", t["user"], t["item"], pos, start,
-                    why or "ffmpeg exited %s" % rc, ": " + tail if tail else "")
+        log.warning(
+            "live audio user=%s item=%s a=%d start=%.1f: no sound (%s)%s",
+            t["user"],
+            t["item"],
+            pos,
+            start,
+            why or "ffmpeg exited %s" % rc,
+            ": " + tail if tail else "",
+        )
     errs.cancel()
     return resp
 
@@ -172,20 +216,28 @@ async def _audio_err_tail(stream):
             break
         buf += chunk
         del buf[:-AUDIO_ERR_TAIL]
-    return " | ".join(_CTRL_CHARS.sub("", ln).strip() for ln in buf.decode("utf-8", "replace").splitlines() if ln.strip())
+    return " | ".join(
+        _CTRL_CHARS.sub("", ln).strip() for ln in buf.decode("utf-8", "replace").splitlines() if ln.strip()
+    )
 
 
 async def _audio_ctx(app):
     """Whether this ffmpeg takes -readrate_initial_burst (FFmpeg 6.1+), then: no ffmpeg outlives the app."""
     if app["audio_cmd"] and app["audio_burst"] is None:
         try:
-            p = await asyncio.create_subprocess_exec(*app["audio_cmd"], "-hide_banner", "-h", "full",
-                                                     stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-                                                     stderr=asyncio.subprocess.DEVNULL)
+            p = await asyncio.create_subprocess_exec(
+                *app["audio_cmd"],
+                "-hide_banner",
+                "-h",
+                "full",
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
             out, _ = await asyncio.wait_for(p.communicate(), 10)
             app["audio_burst"] = b"readrate_initial_burst" in out
         except (OSError, asyncio.TimeoutError):
-            app["audio_cmd"] = None             # can't run it: no live audio
+            app["audio_cmd"] = None  # can't run it: no live audio
     yield
     await _audio_shutdown(app)
 

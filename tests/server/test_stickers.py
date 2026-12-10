@@ -1,10 +1,20 @@
 """Stickers: emotes dropped onto the movie (spec 2026-09-30-watchparty-video-reactions-toasts)."""
+
 import asyncio
 import json
 import pytest
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
-from watchparty.chat.stickers import STICKER_COOLDOWN_S, STICKER_TTL_S, plan_sticker, prune_stickers, snap_scale, sticker_gate, sticker_note, sticker_ok
+from watchparty.chat.stickers import (
+    STICKER_COOLDOWN_S,
+    STICKER_TTL_S,
+    plan_sticker,
+    prune_stickers,
+    snap_scale,
+    sticker_gate,
+    sticker_note,
+    sticker_ok,
+)
 from watchparty.app import create_app
 
 
@@ -14,14 +24,15 @@ def st(sid, user, cost, t=0.0):
 
 # ---- pure helpers ----
 
+
 def test_sticker_ok_whitelist():
     camp = "owosittingcomfortablyaroundanowocampfirewiththeirowofriendsallowoingtogethertomakealovelyowogroup"
     names = {"KEKW": {}, "PETPET": {}, camp: {}}
     rs = ["👍", "🔥"]
     assert sticker_ok("KEKW", names, rs)
-    assert sticker_ok(camp, names, rs)            # a real 97-character 7TV name in the set
+    assert sticker_ok(camp, names, rs)  # a real 97-character 7TV name in the set
     assert sticker_ok("🔥", names, rs)
-    assert sticker_ok("🙂", names, rs)            # emoticon glyph
+    assert sticker_ok("🙂", names, rs)  # emoticon glyph
     assert sticker_ok("❤️", names, rs)
     for bad in ("你好", ":)", "‮evil", "a" * 65, "", None, 5, "kekw", "💩"):
         assert not sticker_ok(bad, names, rs), bad
@@ -50,9 +61,9 @@ def test_plan_evicts_droppers_own_first():
 def test_plan_evicts_oldest_over_floor_of_others():
     board = [st("b1", "B", 1), st("b2", "B", 1), st("b3", "B", 1), st("c1", "C", 1), st("d1", "D", 1)]
     ok, ev = plan_sticker(board, "E", 1)
-    assert ok and ev == ["b1"]                    # B's newest (b3) is protected, b1 is the oldest
+    assert ok and ev == ["b1"]  # B's newest (b3) is protected, b1 is the oldest
     assert plan_sticker(board, "E", 2) == (True, ["b1", "b2"])
-    assert plan_sticker(board, "E", 2.25) == (False, [])   # b3, c1, d1 are protected
+    assert plan_sticker(board, "E", 2.25) == (False, [])  # b3, c1, d1 are protected
 
 
 def test_plan_never_evicts_within_floor_of_others():
@@ -62,7 +73,7 @@ def test_plan_never_evicts_within_floor_of_others():
 
 
 def test_plan_big_sticker_is_not_protected():
-    board = [st("big", "B", 4)]                  # one 2x sticker exceeds the floor on its own
+    board = [st("big", "B", 4)]  # one 2x sticker exceeds the floor on its own
     assert plan_sticker(board, "C", 4) == (True, ["big"])
 
 
@@ -85,17 +96,18 @@ def test_gate_three_per_window_then_cooldown():
         sticker_note(r, t)
     wait = sticker_gate(r, 3.0)
     assert wait == int(STICKER_COOLDOWN_S * 1000)
-    assert sticker_gate(r, 12.0) > 0               # still cooling (until 13.0)
+    assert sticker_gate(r, 12.0) > 0  # still cooling (until 13.0)
     assert sticker_gate(r, 13.5) == 0
 
 
 def test_gate_refusal_for_full_is_free():
     r = {"times": [], "until": 0.0}
-    for _ in range(10):                            # checked but never noted -> never limited
+    for _ in range(10):  # checked but never noted -> never limited
         assert sticker_gate(r, 0.0) == 0
 
 
 # ---- over the wire ----
+
 
 async def _start(cfg=None, names=()):
     app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
@@ -110,15 +122,19 @@ def test_sticker_broadcast_with_stamped_identity():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G", "Alice", nick="Ali")
             await _join(b, "G", "Bob")
-            await a.send(json.dumps({"type": "sticker", "e": "KEKW", "x": 1.7, "y": 0.25,
-                                     "s": 1.1, "user": "Mallory", "nick": "Mal"}))
+            await a.send(
+                json.dumps(
+                    {"type": "sticker", "e": "KEKW", "x": 1.7, "y": 0.25, "s": 1.1, "user": "Mallory", "nick": "Mal"}
+                )
+            )
             got = await _recv_type(b, "sticker")
             assert got["user"] == "Alice" and got["nick"] == "Ali"
             assert got["e"] == "KEKW" and got["x"] == 1.0 and got["y"] == 0.25 and got["s"] == 1.0
             assert got["evicted"] == [] and 14000 < got["ttl_ms"] <= 15000
-            mine = await _recv_type(a, "sticker")        # the sender gets it too
+            mine = await _recv_type(a, "sticker")  # the sender gets it too
             assert mine["id"] == got["id"]
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -128,12 +144,13 @@ def test_bad_emote_refused_to_sender_only():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G", "Alice")
             await _join(b, "G", "Bob")
-            await a.send(json.dumps({"type": "sticker", "e": "free text", "x": .5, "y": .5, "s": 1}))
+            await a.send(json.dumps({"type": "sticker", "e": "free text", "x": 0.5, "y": 0.5, "s": 1}))
             no = await _recv_type(a, "sticker-no")
             assert no["reason"] == "bad"
             with pytest.raises(asyncio.TimeoutError):
                 await _recv_type(b, "sticker", timeout=0.4)
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -144,12 +161,13 @@ def test_cooldown_shared_across_one_users_sockets():
             await _join(a1, "G", "Alice")
             await _join(a2, "G", "Alice")
             for ws in (a1, a2, a1):
-                await ws.send(json.dumps({"type": "sticker", "e": "🔥", "x": .5, "y": .5, "s": .5}))
+                await ws.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 0.5}))
                 await _recv_type(ws, "sticker")
-            await a2.send(json.dumps({"type": "sticker", "e": "🔥", "x": .5, "y": .5, "s": .5}))
+            await a2.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 0.5}))
             no = await _recv_type(a2, "sticker-no")
             assert no["reason"] == "cooldown" and no["retry_ms"] > 9000
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -159,13 +177,14 @@ def test_full_board_evicts_and_reports():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G", "Alice")
             await _join(b, "G", "Bob")
-            await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": .5, "y": .5, "s": 2}))  # 4
+            await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 2}))  # 4
             first = await _recv_type(b, "sticker")
-            await _recv_type(a, "sticker")                   # Alice's own echo
-            await b.send(json.dumps({"type": "sticker", "e": "👍", "x": .5, "y": .5, "s": 1.5}))  # 2.25
+            await _recv_type(a, "sticker")  # Alice's own echo
+            await b.send(json.dumps({"type": "sticker", "e": "👍", "x": 0.5, "y": 0.5, "s": 1.5}))  # 2.25
             got = await _recv_type(a, "sticker")
             assert got["user"] == "Bob" and got["evicted"] == [first["id"]]
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -175,19 +194,20 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G", "Alice")
             await _join(b, "G", "Bob")
-            await a.send(json.dumps({"type": "sticker", "e": "😂", "x": .3, "y": .6, "s": 1}))
+            await a.send(json.dumps({"type": "sticker", "e": "😂", "x": 0.3, "y": 0.6, "s": 1}))
             sid = (await _recv_type(b, "sticker"))["id"]
             async with websockets.connect(url) as c:
                 joined = await _join(c, "G", "Carol")
                 assert [x["id"] for x in joined["stickers"]] == [sid]
                 assert joined["history"] == []
-            await b.send(json.dumps({"type": "unsticker", "id": sid}))   # not Bob's
+            await b.send(json.dumps({"type": "unsticker", "id": sid}))  # not Bob's
             with pytest.raises(asyncio.TimeoutError):
                 await _recv_type(a, "unsticker", timeout=0.4)
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
             assert (await _recv_type(b, "unsticker"))["id"] == sid
             assert app["hub"].rooms["G"].stickers == []
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -197,7 +217,8 @@ def test_emoticon_glyphs_match_the_overlay():
     import os
     import re
     from watchparty.chat.stickers import EMOTICON_GLYPHS
+
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "chat-overlay.js"), encoding="utf-8").read()
-    table = src[src.index("var EMOTICONS = ["):src.index("];", src.index("var EMOTICONS = ["))]
+    table = src[src.index("var EMOTICONS = [") : src.index("];", src.index("var EMOTICONS = ["))]
     js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", table)}
     assert js and js == set(EMOTICON_GLYPHS)

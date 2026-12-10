@@ -5,6 +5,7 @@
 - the Dockerfile copies the whole server package and its launcher
 - with the ops repo checked out beside it (~/ops): its deploy list carries every server
   module and every web file, and what it verifies is on it."""
+
 import os
 import re
 import pytest
@@ -12,7 +13,7 @@ from watchparty import assets
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 DEPLOY_CONF = os.path.expanduser("~/deploy-files.conf")
-COMPRESSED = (".js", ".css", ".html", ".wasm")       # what the Dockerfile's gzip line takes from web/
+COMPRESSED = (".js", ".css", ".html", ".wasm")  # what the Dockerfile's gzip line takes from web/
 
 
 def server_files():

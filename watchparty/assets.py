@@ -1,4 +1,5 @@
 """The web files the pages load from us: which they are, the build hash over them, and how each is served."""
+
 import hashlib
 import os
 from aiohttp import web
@@ -10,22 +11,51 @@ from watchparty.room.rooms import PAGE_HEADERS
 _OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
 
 # Everything the Jellyfin page loads from us, served from web/ at the same basename.
-WEB_ASSETS = ("chat-overlay.js", "overlay-call.js", "overlay-stickers.js", "chat-overlay.css",
-              "stall-telemetry.js", "dash-live.js",
-              "abr-lite.js", "call.js", "call-sfu.js", "call-photos.js", "local-copy.js", "local-copy-dialog.js", "local-copy-roll.js",
-              # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
-              "rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm",
-              # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
-              "livekit-client.umd.js", "livekit-NOTICE.txt",
-              # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
-              "room.html", "room.js", "room-sync.js", "room-shows.js", "room-home.js", "room-player.js", "room-info.js", "room.css",
-              # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
-              "hls.min.js", "hls-NOTICE.txt",
-              "subtitles-octopus.js", "subtitles-octopus-worker.js", "subtitles-octopus-worker.wasm",
-              "libass-default.woff2", "libass-wasm-NOTICE.txt",
-              "libpgs.js", "libpgs.worker.js", "libpgs-NOTICE.txt",
-              # the overlay's icon font, which jellyfin-web provides and the room page doesn't
-              "material-icons.woff2", "material-icons-NOTICE.txt")
+WEB_ASSETS = (
+    "chat-overlay.js",
+    "overlay-call.js",
+    "overlay-stickers.js",
+    "chat-overlay.css",
+    "stall-telemetry.js",
+    "dash-live.js",
+    "abr-lite.js",
+    "call.js",
+    "call-sfu.js",
+    "call-photos.js",
+    "local-copy.js",
+    "local-copy-dialog.js",
+    "local-copy-roll.js",
+    # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
+    "rnnoise-worklet.js",
+    "rnnoise.wasm",
+    "rnnoise_simd.wasm",
+    # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
+    "livekit-client.umd.js",
+    "livekit-NOTICE.txt",
+    # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
+    "room.html",
+    "room.js",
+    "room-sync.js",
+    "room-shows.js",
+    "room-home.js",
+    "room-player.js",
+    "room-info.js",
+    "room.css",
+    # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
+    "hls.min.js",
+    "hls-NOTICE.txt",
+    "subtitles-octopus.js",
+    "subtitles-octopus-worker.js",
+    "subtitles-octopus-worker.wasm",
+    "libass-default.woff2",
+    "libass-wasm-NOTICE.txt",
+    "libpgs.js",
+    "libpgs.worker.js",
+    "libpgs-NOTICE.txt",
+    # the overlay's icon font, which jellyfin-web provides and the room page doesn't
+    "material-icons.woff2",
+    "material-icons-NOTICE.txt",
+)
 
 
 def web_build(names=WEB_ASSETS, web_dir=None):
@@ -50,4 +80,5 @@ def web_asset(name):
 
     async def handler(request):
         return web.FileResponse(path, headers=headers)
+
     return handler

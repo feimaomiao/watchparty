@@ -33,10 +33,11 @@
   // absolute buffered frontier, so the rate is immune to playback advancing.
   function ingestRate(samples) {
     if (!samples || samples.length < 2) return null;
-    var a = samples[0], b = samples[samples.length - 1];
+    var a = samples[0],
+      b = samples[samples.length - 1];
     var wall = (b.t - a.t) / 1000;
     if (wall <= 0) return null;
-    return Math.round(((b.pos + b.ahead) - (a.pos + a.ahead)) / wall * 100) / 100;
+    return Math.round(((b.pos + b.ahead - (a.pos + a.ahead)) / wall) * 100) / 100;
   }
 
   // Frontier gain per wall second between two emitted samples (NOT the 1s ring): keeps
@@ -46,15 +47,15 @@
     if (prevT == null || nowT == null) return null;
     var wall = (nowT - prevT) / 1000;
     if (wall <= 0) return null;
-    return Math.round((nowFrontier - prevFrontier) / wall * 100) / 100;
+    return Math.round(((nowFrontier - prevFrontier) / wall) * 100) / 100;
   }
 
   // The convenience verdict; raw numbers ride along so a reader can overrule it.
   function classifyStall(ahead, rate) {
-    if (ahead >= 2) return 'not-network';        // stalled WITH data in hand: decode/seek/render
+    if (ahead >= 2) return 'not-network'; // stalled WITH data in hand: decode/seek/render
     if (rate !== null && rate < 0.9) return 'network-starved';
     if (rate === null) return 'unknown';
-    return 'transient';                          // buffer ran dry but ingest had been keeping up
+    return 'transient'; // buffer ran dry but ingest had been keeping up
   }
 
   // A new item is still starting: the SyncPlay queue changed / a stream (re)started (traceAt)
@@ -63,9 +64,12 @@
   // the <video> across episodes, so without this the new item's first stall inherited the old
   // item's ingest history and read as 'network-starved' (call.js then shed every camera at
   // every episode change; telemetry 2026-10-05 22:51, 22:54, 23:16).
-  var STARTUP_SETTLE_MS = 8000, STARTUP_MAX_MS = 60000;
+  var STARTUP_SETTLE_MS = 8000,
+    STARTUP_MAX_MS = 60000;
   function inStartup(now, loadAt, playedAt, traceAt) {
-    var fresh = function (t) { return !!t && now - t >= 0 && now - t < STARTUP_MAX_MS; };
+    var fresh = function (t) {
+      return !!t && now - t >= 0 && now - t < STARTUP_MAX_MS;
+    };
     if (fresh(traceAt) && !(playedAt > traceAt && now - playedAt >= STARTUP_SETTLE_MS)) return true;
     if (!fresh(loadAt)) return false;
     return !(playedAt >= loadAt) || now - playedAt < STARTUP_SETTLE_MS;
@@ -73,27 +77,34 @@
 
   // Stream URLs carry api_key — the query string must never leave the page.
   function stripQuery(src) {
-    return String(src || '').split('?')[0].slice(0, 200);
+    return String(src || '')
+      .split('?')[0]
+      .slice(0, 200);
   }
 
   // isCopy(src): is this blob: a party copy (local-copy.js) rather than hls.js's MediaSource? A copy
   // plays the whole file from disk; counted as 'mse-hls' it read as a 1400 s HLS buffer (2026-10-27).
   function srcKind(src, isCopy) {
     var s = String(src || '');
-    if (s.indexOf('blob:') === 0) return isCopy && isCopy(s) ? 'copy' : 'mse-hls';   // else hls.js / MSE (transcode or remux)
+    if (s.indexOf('blob:') === 0) return isCopy && isCopy(s) ? 'copy' : 'mse-hls'; // else hls.js / MSE (transcode or remux)
     if (/\.m3u8/.test(s)) return 'hls-native';
-    if (s) return 'progressive';                          // DirectPlay <video src=…>
+    if (s) return 'progressive'; // DirectPlay <video src=…>
     return 'none';
   }
 
   // "Series S01E02 Title" for episodes, plain Name otherwise — from a Sessions DTO item.
-  function pad2(n) { n = Number(n); return (n < 10 ? '0' : '') + n; }
+  function pad2(n) {
+    n = Number(n);
+    return (n < 10 ? '0' : '') + n;
+  }
   function itemLabel(it) {
     if (!it) return '';
     var name = String(it.Name || '');
     if (it.SeriesName) {
-      var se = (it.ParentIndexNumber != null && it.IndexNumber != null)
-        ? 'S' + pad2(it.ParentIndexNumber) + 'E' + pad2(it.IndexNumber) + ' ' : '';
+      var se =
+        it.ParentIndexNumber != null && it.IndexNumber != null
+          ? 'S' + pad2(it.ParentIndexNumber) + 'E' + pad2(it.IndexNumber) + ' '
+          : '';
       return (String(it.SeriesName) + ' ' + se + name).replace(/\s+/g, ' ').trim();
     }
     return name;
@@ -117,19 +128,31 @@
   // plays. Requests come from Resource Timing (passive: nothing of Jellyfin's is wrapped).
   // A request URL as a short, id-free path: no origin, no query (api_key), ids -> ":id".
   function normPath(url) {
-    var p = String(url || '').split('?')[0].replace(/^[a-z]+:\/\/[^\/]*/i, '');
+    var p = String(url || '')
+      .split('?')[0]
+      .replace(/^[a-z]+:\/\/[^\/]*/i, '');
     p = p.replace(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/gi, ':id');
     return p.slice(0, 60);
   }
   // The mark a request stands for, '' for a request worth listing but unnamed, null for noise.
   var RES_RULES = [
-    [/\/PlaybackInfo$/i, 'pbinfo'], [/\/SyncPlay\/Ready$/i, 'ready'], [/\/SyncPlay\/Buffering$/i, 'buffer'],
-    [/\/Sessions\/Playing\/Stopped$/i, 'stopped'], [/\/Sessions\/Playing\/Progress$/i, null],
-    [/\/Sessions\/Playing$/i, 'started'], [/\/Videos\/ActiveEncodings/i, 'encdel'],
-    [/\/master\.m3u8$/i, 'master'], [/\/main\.m3u8$/i, 'main'], [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
-    [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'], [/\/MediaSegments\//i, 'mseg'], [/\/Intros$/i, 'intros'],
-    [/\/Subtitles\//i, 'subs'], [/\/Images\//i, null], [/\/(telemetry|healthz)$/i, null],
-    [/^\/web\//i, null]                                   // jellyfin-web's own static chunks
+    [/\/PlaybackInfo$/i, 'pbinfo'],
+    [/\/SyncPlay\/Ready$/i, 'ready'],
+    [/\/SyncPlay\/Buffering$/i, 'buffer'],
+    [/\/Sessions\/Playing\/Stopped$/i, 'stopped'],
+    [/\/Sessions\/Playing\/Progress$/i, null],
+    [/\/Sessions\/Playing$/i, 'started'],
+    [/\/Videos\/ActiveEncodings/i, 'encdel'],
+    [/\/master\.m3u8$/i, 'master'],
+    [/\/main\.m3u8$/i, 'main'],
+    [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
+    [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'],
+    [/\/MediaSegments\//i, 'mseg'],
+    [/\/Intros$/i, 'intros'],
+    [/\/Subtitles\//i, 'subs'],
+    [/\/Images\//i, null],
+    [/\/(telemetry|healthz)$/i, null],
+    [/^\/web\//i, null] // jellyfin-web's own static chunks
   ];
   function resMark(path) {
     for (var i = 0; i < RES_RULES.length; i++) if (RES_RULES[i][0].test(path)) return RES_RULES[i][1];
@@ -148,7 +171,7 @@
     if (nowMs - tr.t0 > TRACE_MAX_MS) return 'timeout';
     var m = tr.marks;
     if (tr.held && 'vcan' in m) return 'paused';
-    if (tr.syncplay ? ('ready_e' in m && 'vplay_u' in m) : ('vplay' in m)) return 'done';
+    if (tr.syncplay ? 'ready_e' in m && 'vplay_u' in m : 'vplay' in m) return 'done';
     return '';
   }
   function resString(list) {
@@ -164,7 +187,9 @@
   // Not the player's: jellyfin-web asks PlaybackInfo by XHR (local-copy.js rewrites it there), while
   // local-copy.js plans the copy ahead with fetch() -- which started a trace that no playback ever
   // finished: a 60 s 'timeout' after every episode played from a copy (2026-10-27, 10 of them).
-  function ownRequest(mark, initiatorType) { return mark === 'pbinfo' && initiatorType === 'fetch'; }
+  function ownRequest(mark, initiatorType) {
+    return mark === 'pbinfo' && initiatorType === 'fetch';
+  }
   // A 'waiting' this short nobody saw: the item change itself (0-1 ms, 'waiting' just before the
   // next loadstart), the last frames of an episode (77-253 ms) and decoder blips on a copy (5-42 ms);
   // telemetry 2026-10-20..27. Each still spent one of the page's MAX_EVENTS.
@@ -174,11 +199,13 @@
   function reachesEnd(pos, ahead, duration) {
     return isFinite(duration) && duration > 0 && pos + ahead >= duration - 0.5;
   }
-  function stallWorthPosting(durationMs) { return durationMs >= STALL_MIN_MS; }
+  function stallWorthPosting(durationMs) {
+    return durationMs >= STALL_MIN_MS;
+  }
   // What the viewer was doing when the stall began. 'startup' rows are the item's first buffering
   // (77 of 255 stalls 10-06..10-30 began < 2 s after the load, 75 of them hint 'unknown').
   function stallPhase(sinceSeekMs, isStarting) {
-    return sinceSeekMs !== null ? 'seek' : (isStarting ? 'startup' : 'play');
+    return sinceSeekMs !== null ? 'seek' : isStarting ? 'startup' : 'play';
   }
   // The buffer at the playhead: how many ranges, and the hole (s) between the playhead and the range
   // bufferAhead counted (it takes one starting up to 0.25 s later), null when none holds it. A
@@ -207,26 +234,44 @@
     return entry.connectEnd > entry.connectStart ? 'n' : 'r';
   }
 
-  var helpers = { bufferAhead: bufferAhead, movieVideo: movieVideo, ingestRate: ingestRate, deltaRate: deltaRate, connKind: connKind,
-                  classifyStall: classifyStall, stripQuery: stripQuery, srcKind: srcKind,
-                  ownRequest: ownRequest, stallWorthPosting: stallWorthPosting, reachesEnd: reachesEnd,
-                  itemLabel: itemLabel, normPath: normPath, resMark: resMark, addMark: addMark,
-                  traceDone: traceDone, resString: resString, inStartup: inStartup,
-                  stallPhase: stallPhase, bufferShape: bufferShape };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
-  if (typeof window === 'undefined') return;   // node import stops here
+  var helpers = {
+    bufferAhead: bufferAhead,
+    movieVideo: movieVideo,
+    ingestRate: ingestRate,
+    deltaRate: deltaRate,
+    connKind: connKind,
+    classifyStall: classifyStall,
+    stripQuery: stripQuery,
+    srcKind: srcKind,
+    ownRequest: ownRequest,
+    stallWorthPosting: stallWorthPosting,
+    reachesEnd: reachesEnd,
+    itemLabel: itemLabel,
+    normPath: normPath,
+    resMark: resMark,
+    addMark: addMark,
+    traceDone: traceDone,
+    resString: resString,
+    inStartup: inStartup,
+    stallPhase: stallPhase,
+    bufferShape: bufferShape
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = helpers;
+  }
+  if (typeof window === 'undefined') return; // node import stops here
   window.__WP_TELEMETRY_TEST__ = helpers;
 
   if (window.__wpTelStarted) return;
   window.__wpTelStarted = true;
 
   var SAMPLE_MS = 1000;
-  var RING_MAX = 30;           // ~30 s of pre-stall context
-  var MAX_EVENTS = 40;         // stall/error records per page load
+  var RING_MAX = 30; // ~30 s of pre-stall context
+  var MAX_EVENTS = 40; // stall/error records per page load
   var MIN_GAP_MS = 1500;
-  var SEEK_WINDOW_MS = 5000;   // a stall this soon after seeking gets sinceSeekMs stamped
+  var SEEK_WINDOW_MS = 5000; // a stall this soon after seeking gets sinceSeekMs stamped
   var SAMPLE_EVERY_MS = 20000; // continuous delivery samples; own budget below
-  var MAX_SAMPLES = 720;       // ~4h of samples per page load
+  var MAX_SAMPLES = 720; // ~4h of samples per page load
 
   function ownScriptBase() {
     try {
@@ -235,42 +280,67 @@
       if (!src) {
         var all = document.querySelectorAll('script[src]');
         for (var i = 0; i < all.length; i++) {
-          if (/stall-telemetry\.js(\?|$)/.test(all[i].src)) { src = all[i].src; break; }
+          if (/stall-telemetry\.js(\?|$)/.test(all[i].src)) {
+            src = all[i].src;
+            break;
+          }
         }
       }
       return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
-    } catch (e) { return ''; }
+    } catch (e) {
+      return '';
+    }
   }
   var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || '').replace(/\/+$/, '');
-  if (!BASE) return;   // nowhere to send — do nothing rather than guess an origin
+  if (!BASE) return; // nowhere to send — do nothing rather than guess an origin
   var URL_ = BASE + '/telemetry';
 
-  var sent = 0, lastSentAt = 0, samplesSent = 0;
+  var sent = 0,
+    lastSentAt = 0,
+    samplesSent = 0;
   function send(rec) {
     var body = JSON.stringify(rec);
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(URL_, body)) return;
     } catch (e) {}
-    try { fetch(URL_, { method: 'POST', body: body, keepalive: true }); } catch (e2) {}
+    try {
+      fetch(URL_, { method: 'POST', body: body, keepalive: true });
+    } catch (e2) {}
   }
-  function post(rec) {                          // stall/error events: capped + spaced
+  function post(rec) {
+    // stall/error events: capped + spaced
     var now = Date.now();
     if (sent >= MAX_EVENTS || now - lastSentAt < MIN_GAP_MS) return;
-    sent++; lastSentAt = now;
+    sent++;
+    lastSentAt = now;
     send(rec);
   }
-  function postSample(rec) {                    // periodic samples: own budget, self-paced
+  function postSample(rec) {
+    // periodic samples: own budget, self-paced
     if (samplesSent >= MAX_SAMPLES) return;
     samplesSent++;
     send(rec);
   }
 
   // The party room page (window.__wpHost, kind 'room'), read at call time; null on any other page.
-  function roomHost() { try { var h = window.__wpHost; return h && h.kind === 'room' ? h : null; } catch (e) { return null; } }
+  function roomHost() {
+    try {
+      var h = window.__wpHost;
+      return h && h.kind === 'room' ? h : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   function userName() {
     var room = roomHost();
-    if (room) { try { return String(room.user() || ''); } catch (e0) { return ''; } }   // (no ApiClient there)
+    if (room) {
+      try {
+        return String(room.user() || '');
+      } catch (e0) {
+        return '';
+      }
+    } // (no ApiClient there)
     try {
       var a = window.ApiClient;
       if (a && a._currentUser && a._currentUser.Name) return a._currentUser.Name;
@@ -279,12 +349,15 @@
       var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
       var srv = (creds.Servers || [])[0] || {};
       return srv.UserName || '';
-    } catch (e2) { return ''; }
+    } catch (e2) {
+      return '';
+    }
   }
 
   function deviceId() {
     try {
-      var room = roomHost(), a = room ? room.apiClient() : window.ApiClient;
+      var room = roomHost(),
+        a = room ? room.apiClient() : window.ApiClient;
       if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256);
     } catch (e) {}
     return '';
@@ -299,41 +372,88 @@
   function localItem() {
     var pm = window.__jfPM;
     if (!pm) return null;
-    try { var it = pm.currentItem(pm.getCurrentPlayer()); return it ? itemLabel(it) : null; } catch (e) { return null; }
+    try {
+      var it = pm.currentItem(pm.getCurrentPlayer());
+      return it ? itemLabel(it) : null;
+    } catch (e) {
+      return null;
+    }
   }
   // The page this runs in (window.__wpHost, see chat-overlay.js), read at call time: its party and
   // what's on (undefined: it can't tell). None: neither.
-  function hostNowItem() { try { var h = window.__wpHost; return h ? h.nowItem() : undefined; } catch (e) { return null; } }
-  function inParty() { try { var h = window.__wpHost; return !!(h && h.group()); } catch (e) { return false; } }
+  function hostNowItem() {
+    try {
+      var h = window.__wpHost;
+      return h ? h.nowItem() : undefined;
+    } catch (e) {
+      return null;
+    }
+  }
+  function inParty() {
+    try {
+      var h = window.__wpHost;
+      return !!(h && h.group());
+    } catch (e) {
+      return false;
+    }
+  }
   function refreshItem() {
     var now = Date.now();
     if (window.__jfPM) {
       var local = localItem();
-      if (local !== null) { itemCache.name = local; itemCache.at = now; }
+      if (local !== null) {
+        itemCache.name = local;
+        itemCache.at = now;
+      }
       return;
     }
     var it = hostNowItem();
-    if (it !== undefined) {                              // the page knows (local-copy.js, the room): no /Sessions (~670 KB a poll)
-      if (it) { itemCache.name = itemLabel(it); itemCache.at = now; }
+    if (it !== undefined) {
+      // the page knows (local-copy.js, the room): no /Sessions (~670 KB a poll)
+      if (it) {
+        itemCache.name = itemLabel(it);
+        itemCache.at = now;
+      }
       return;
     }
     if (itemCache.pending || now - itemCache.at < 60000) return;
     var a = window.ApiClient;
     if (!a || typeof a.getSessions !== 'function' || typeof a.deviceId !== 'function') return;
     itemCache.pending = true;
-    function settle(name) { itemCache.pending = false; itemCache.at = Date.now(); itemCache.name = name; }
+    function settle(name) {
+      itemCache.pending = false;
+      itemCache.at = Date.now();
+      itemCache.name = name;
+    }
     try {
       var dev = a.deviceId();
-      a.getSessions({ DeviceId: dev }).then(function (list) {
-        list = Array.isArray(list) ? list : [];
-        var s = null, i;
-        for (i = 0; i < list.length; i++) {
-          if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) { s = list[i]; break; }
+      a.getSessions({ DeviceId: dev }).then(
+        function (list) {
+          list = Array.isArray(list) ? list : [];
+          var s = null,
+            i;
+          for (i = 0; i < list.length; i++) {
+            if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) {
+              s = list[i];
+              break;
+            }
+          }
+          if (!s)
+            for (i = 0; i < list.length; i++) {
+              if (list[i] && list[i].NowPlayingItem) {
+                s = list[i];
+                break;
+              }
+            }
+          settle(s ? itemLabel(s.NowPlayingItem) : '');
+        },
+        function () {
+          settle(itemCache.name);
         }
-        if (!s) for (i = 0; i < list.length; i++) { if (list[i] && list[i].NowPlayingItem) { s = list[i]; break; } }
-        settle(s ? itemLabel(s.NowPlayingItem) : '');
-      }, function () { settle(itemCache.name); });
-    } catch (e) { settle(itemCache.name); }
+      );
+    } catch (e) {
+      settle(itemCache.name);
+    }
   }
   function itemTitle() {
     try {
@@ -350,34 +470,76 @@
   // probes (the first one pays for connection setup).
   // The probe's Resource Timing entry also says which connection it rode (connKind; the server
   // sends Timing-Allow-Origin so the Jellyfin page may read it): probeConn, '' when unknown.
-  var probeRing = [], probeConn = '';
+  var probeRing = [],
+    probeConn = '';
   function probeLatency(cb) {
-    var t0 = Date.now(), done = false, po = null, answered = false, url = BASE + '/healthz?p=' + t0, abs = url;
-    function finish() { if (!done) { done = true; try { if (po) po.disconnect(); } catch (e) {} cb(); } }
-    if (typeof fetch !== 'function') { finish(); return; }
+    var t0 = Date.now(),
+      done = false,
+      po = null,
+      answered = false,
+      url = BASE + '/healthz?p=' + t0,
+      abs = url;
+    function finish() {
+      if (!done) {
+        done = true;
+        try {
+          if (po) po.disconnect();
+        } catch (e) {}
+        cb();
+      }
+    }
+    if (typeof fetch !== 'function') {
+      finish();
+      return;
+    }
     probeConn = '';
     try {
       abs = new URL(url, location.href).href;
       po = new PerformanceObserver(function (list) {
-        list.getEntries().forEach(function (en) { if (en.name === abs) { probeConn = connKind(en); if (answered) finish(); } });
+        list.getEntries().forEach(function (en) {
+          if (en.name === abs) {
+            probeConn = connKind(en);
+            if (answered) finish();
+          }
+        });
       });
       po.observe({ type: 'resource' });
-    } catch (e0) { po = null; }
+    } catch (e0) {
+      po = null;
+    }
     var ctrl = null;
-    try { ctrl = (typeof AbortController === 'function') ? new AbortController() : null; } catch (e) {}
-    var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(); }, 5000);
     try {
-      fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctrl ? ctrl.signal : undefined })
-        .then(function () {
+      ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    } catch (e) {}
+    var timer = setTimeout(function () {
+      try {
+        if (ctrl) ctrl.abort();
+      } catch (e) {}
+      finish();
+    }, 5000);
+    try {
+      fetch(url, { cache: 'no-store', mode: 'no-cors', signal: ctrl ? ctrl.signal : undefined }).then(
+        function () {
           clearTimeout(timer);
           probeRing.push(Date.now() - t0);
           if (probeRing.length > 3) probeRing.shift();
           answered = true;
-          if (probeConn || !po) finish(); else setTimeout(finish, 300);     // (the entry follows the answer by a moment)
-        }, function () { clearTimeout(timer); finish(); });
-    } catch (e2) { clearTimeout(timer); finish(); }
+          if (probeConn || !po) finish();
+          else setTimeout(finish, 300); // (the entry follows the answer by a moment)
+        },
+        function () {
+          clearTimeout(timer);
+          finish();
+        }
+      );
+    } catch (e2) {
+      clearTimeout(timer);
+      finish();
+    }
   }
-  function probeMs() { return probeRing.length ? Math.min.apply(null, probeRing) : null; }
+  function probeMs() {
+    return probeRing.length ? Math.min.apply(null, probeRing) : null;
+  }
 
   function connInfo(rec) {
     try {
@@ -390,24 +552,42 @@
   }
 
   function isCopy(src) {
-    try { var lc = window.__wpLocalCopy; return !!(lc && lc.isCopyUrl && lc.isCopyUrl(src)); } catch (e) { return false; }
+    try {
+      var lc = window.__wpLocalCopy;
+      return !!(lc && lc.isCopyUrl && lc.isCopyUrl(src));
+    } catch (e) {
+      return false;
+    }
   }
   // What the page says this <video> is when its src can't ({kind, hereS, end}; only the room defines
   // source, for a movie in pieces: hls.js on a blob, whose buffer and duration say nothing of the disk
   // behind them), else null.
   function hostSource(v) {
-    try { var h = window.__wpHost; return v && h && h.source ? h.source(v) : null; } catch (e) { return null; }
+    try {
+      var h = window.__wpHost;
+      return v && h && h.source ? h.source(v) : null;
+    } catch (e) {
+      return null;
+    }
   }
-  function kindOf(v) { var s = hostSource(v); return s ? s.kind : srcKind(v && v.currentSrc, isCopy); }
+  function kindOf(v) {
+    var s = hostSource(v);
+    return s ? s.kind : srcKind(v && v.currentSrc, isCopy);
+  }
 
   function baseRecord(type, v) {
-    if (roomHost()) refreshItem();              // (a copy can start inside the 1 s tick that names the item)
-    var rec = { type: type, ts: new Date().toISOString(), user: userName(),
-                deviceId: deviceId(),   // joins this row to its dashboard session card
-                item: itemTitle(), src: stripQuery(v && v.currentSrc),
-                srcKind: kindOf(v),
-                pos: v ? Math.round(v.currentTime * 10) / 10 : 0,
-                hidden: !!document.hidden };
+    if (roomHost()) refreshItem(); // (a copy can start inside the 1 s tick that names the item)
+    var rec = {
+      type: type,
+      ts: new Date().toISOString(),
+      user: userName(),
+      deviceId: deviceId(), // joins this row to its dashboard session card
+      item: itemTitle(),
+      src: stripQuery(v && v.currentSrc),
+      srcKind: kindOf(v),
+      pos: v ? Math.round(v.currentTime * 10) / 10 : 0,
+      hidden: !!document.hidden
+    };
     var hs = hostSource(v);
     if (hs) rec.hereS = hs.hereS;
     connInfo(rec);
@@ -417,24 +597,46 @@
   // ---- per-video tracking ----
   // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
-  var cur = { v: null, samples: [], stall: null, lastSeekAt: 0,
-              lastSample: null, seekSinceSample: false, lastStallAt: 0, lastStallKind: '',
-              loadAt: 0, playedAt: 0 };
-  function starting(now) { return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0); }
+  var cur = {
+    v: null,
+    samples: [],
+    stall: null,
+    lastSeekAt: 0,
+    lastSample: null,
+    seekSinceSample: false,
+    lastStallAt: 0,
+    lastStallKind: '',
+    loadAt: 0,
+    playedAt: 0
+  };
+  function starting(now) {
+    return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0);
+  }
   // The SyncPlay group's last state (the socket's StateUpdate, see onSocketMessage), '' outside one.
   var groupState = '';
   function framesOf(v) {
-    try { var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality(); return q ? q.totalVideoFrames : null; } catch (e) { return null; }
+    try {
+      var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality();
+      return q ? q.totalVideoFrames : null;
+    } catch (e) {
+      return null;
+    }
   }
   // A new src on the same element (next episode, quality change, abr-lite restart): its ingest
   // history, stall verdict, last sample, seek and item name belong to the old stream -- as on an
   // element swap (tick). The first sample after an episode change used to compute its rate
   // across the two streams (-134x), and the old item's name rode the new one's first minute.
   function newLoad() {
-    cur.samples = []; cur.lastStallAt = 0; cur.lastStallKind = '';
-    cur.lastSample = null; cur.seekSinceSample = false; cur.lastSeekAt = 0;
-    cur.loadAt = Date.now(); cur.playedAt = 0;
-    itemCache.name = ''; itemCache.at = 0;
+    cur.samples = [];
+    cur.lastStallAt = 0;
+    cur.lastStallKind = '';
+    cur.lastSample = null;
+    cur.seekSinceSample = false;
+    cur.lastSeekAt = 0;
+    cur.loadAt = Date.now();
+    cur.playedAt = 0;
+    itemCache.name = '';
+    itemCache.at = 0;
   }
 
   // Movie health for call.js, which sheds call quality before the movie has to (plan
@@ -442,7 +644,8 @@
   // this file ever reads it back, so a consumer can't disturb the telemetry.
   function publishHealth(v) {
     try {
-      var ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0, hs = hostSource(v);
+      var ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0,
+        hs = hostSource(v);
       window.__wpPlayHealth = {
         ahead: Math.round(ahead * 100) / 100,
         // call.js: nothing left to fetch (a movie still converting: its duration ends where that has got to)
@@ -453,12 +656,12 @@
         // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (SyncPlay scrubs and
         // corrections seek everyone at once), else classifyStall's verdict.
         stallKind: cur.lastStallKind,
-        starting: starting(Date.now()),        // call.js: an item starting up is not a network verdict
+        starting: starting(Date.now()), // call.js: an item starting up is not a network verdict
         playing: !!(v && !v.paused),
-        srcKind: kindOf(v),                    // call.js reads DirectPlay's buffer differently
+        srcKind: kindOf(v), // call.js reads DirectPlay's buffer differently
         t: Date.now()
       };
-      if (hs) window.__wpPlayHealth.hereS = hs.hereS;   // call.js: what's on disk, past the 60 s buffer
+      if (hs) window.__wpPlayHealth.hereS = hs.hereS; // call.js: what's on disk, past the 60 s buffer
     } catch (e) {}
   }
 
@@ -470,7 +673,9 @@
     var st = cur.stall;
     if (!st) return;
     cur.stall = null;
-    var rec = st.rec, now = Date.now(), v = st.v;
+    var rec = st.rec,
+      now = Date.now(),
+      v = st.v;
     rec.durationMs = Math.max(0, now - st.at);
     rec.recovered = !!recovered;
     rec.endedBy = endedBy;
@@ -494,7 +699,7 @@
       rec.aheadAtStall = Math.round(ahead * 100) / 100;
       rec.ingestRate = rate;
       var sinceSeek = cur.lastSeekAt ? Date.now() - cur.lastSeekAt : null;
-      rec.sinceSeekMs = (sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS) ? sinceSeek : null;
+      rec.sinceSeekMs = sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS ? sinceSeek : null;
       rec.hint = classifyStall(ahead, rate);
       if (cur.loadAt) rec.sinceLoadMs = Date.now() - cur.loadAt;
       var now = Date.now();
@@ -502,10 +707,19 @@
       var shape = bufferShape(v.buffered, v.currentTime);
       rec.ranges = shape.ranges;
       if (shape.gapAhead !== null) rec.gapAhead = shape.gapAhead;
-      rec.readyState = v.readyState; rec.networkState = v.networkState;
+      rec.readyState = v.readyState;
+      rec.networkState = v.networkState;
       if (groupState && inParty()) rec.groupState = groupState;
-      cur.stall = { at: now, rec: rec, v: v, pos: v.currentTime, frames: framesOf(v),
-                    pausedMs: 0, pausedAt: 0, groupStates: [] };
+      cur.stall = {
+        at: now,
+        rec: rec,
+        v: v,
+        pos: v.currentTime,
+        frames: framesOf(v),
+        pausedMs: 0,
+        pausedAt: 0,
+        groupStates: []
+      };
       cur.lastStallAt = now;
       cur.lastStallKind = rec.phase === 'play' ? rec.hint : rec.phase;
       publishHealth(v);
@@ -515,17 +729,28 @@
     });
     v.addEventListener('play', function () {
       var st = cur.stall;
-      if (cur.v === v && st && st.pausedAt) { st.pausedMs += Date.now() - st.pausedAt; st.pausedAt = 0; }
+      if (cur.v === v && st && st.pausedAt) {
+        st.pausedMs += Date.now() - st.pausedAt;
+        st.pausedAt = 0;
+      }
     });
     v.addEventListener('playing', function () {
       if (cur.v !== v) return;
       if (!cur.playedAt) cur.playedAt = Date.now();
-      finishStall(true, 'playing'); publishHealth(v);
+      finishStall(true, 'playing');
+      publishHealth(v);
     });
-    v.addEventListener('loadstart', function () { if (cur.v === v) { finishStall(false, 'loadstart'); newLoad(); publishHealth(v); } });
+    v.addEventListener('loadstart', function () {
+      if (cur.v === v) {
+        finishStall(false, 'loadstart');
+        newLoad();
+        publishHealth(v);
+      }
+    });
     v.addEventListener('seeking', function () {
       if (cur.v !== v) return;
-      cur.lastSeekAt = Date.now(); cur.seekSinceSample = true;
+      cur.lastSeekAt = Date.now();
+      cur.seekSinceSample = true;
       // the ring's frontier is pos+ahead: across a backward seek past what's buffered behind the
       // playhead it read about -12x for the next 30 s, and call.js shed every member's call
       // video and audio for a SyncPlay rewind (review 2026-10-10). Ingest restarts from here.
@@ -566,7 +791,10 @@
     rec.playbackRate = Math.round((v.playbackRate || 0) * 100) / 100;
     try {
       var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality();
-      if (q) { rec.droppedFrames = q.droppedVideoFrames; rec.totalFrames = q.totalVideoFrames; }
+      if (q) {
+        rec.droppedFrames = q.droppedVideoFrames;
+        rec.totalFrames = q.totalVideoFrames;
+      }
     } catch (e) {}
     // The buffer numbers above are already frozen; the probe just delays the POST ≤5 s.
     probeLatency(function () {
@@ -580,74 +808,127 @@
   function tick() {
     var v = movieVideo();
     if (v !== cur.v) {
-      finishStall(false, 'swap');                // old element died mid-stall
-      cur.v = v; cur.samples = []; cur.lastSeekAt = 0; cur.lastStallAt = 0; cur.lastStallKind = '';
-      cur.lastSample = null; cur.seekSinceSample = false;
-      cur.loadAt = v ? Date.now() : 0; cur.playedAt = v && !v.paused ? Date.now() : 0;
-      if (v && !v.dataset.wpTelHooked) { v.dataset.wpTelHooked = '1'; hook(v); }
+      finishStall(false, 'swap'); // old element died mid-stall
+      cur.v = v;
+      cur.samples = [];
+      cur.lastSeekAt = 0;
+      cur.lastStallAt = 0;
+      cur.lastStallKind = '';
+      cur.lastSample = null;
+      cur.seekSinceSample = false;
+      cur.loadAt = v ? Date.now() : 0;
+      cur.playedAt = v && !v.paused ? Date.now() : 0;
+      if (v && !v.dataset.wpTelHooked) {
+        v.dataset.wpTelHooked = '1';
+        hook(v);
+      }
     }
-    if (v) refreshItem();                         // throttled inside (1/min)
+    if (v) refreshItem(); // throttled inside (1/min)
     maybeSample(v);
     publishHealth(v);
-    if (!v || v.paused || cur.stall) return;      // ring samples only while playing normally —
-                                                  // a stall must not pollute its own context
-    cur.samples.push({ t: Date.now(), pos: v.currentTime,
-                       ahead: bufferAhead(v.buffered, v.currentTime) });
+    if (!v || v.paused || cur.stall) return; // ring samples only while playing normally —
+    // a stall must not pollute its own context
+    cur.samples.push({ t: Date.now(), pos: v.currentTime, ahead: bufferAhead(v.buffered, v.currentTime) });
     if (cur.samples.length > RING_MAX) cur.samples.shift();
   }
 
   // ---- startup trace (see the helpers) ----
-  var trace = null, tracesSent = 0, TRACE_MAX = 30, RES_LIST_MAX = 40;
-  function perfNow() { try { return performance.now(); } catch (e) { return Date.now(); } }
+  var trace = null,
+    tracesSent = 0,
+    TRACE_MAX = 30,
+    RES_LIST_MAX = 40;
+  function perfNow() {
+    try {
+      return performance.now();
+    } catch (e) {
+      return Date.now();
+    }
+  }
   function startTrace(trigger, syncplay, t0) {
     if (trace) finishTrace('superseded');
-    trace = { t0: t0, wall: Date.now(), trigger: trigger, syncplay: !!syncplay, marks: {}, res: [], unpaused: false, segs: 0,
-              hidden0: !!document.hidden };
+    trace = {
+      t0: t0,
+      wall: Date.now(),
+      trigger: trigger,
+      syncplay: !!syncplay,
+      marks: {},
+      res: [],
+      unpaused: false,
+      segs: 0,
+      hidden0: !!document.hidden
+    };
   }
   function mark(name, tAbs) {
     if (!trace || tAbs < trace.t0 - 50) return;
     addMark(trace.marks, name, Math.max(0, tAbs - trace.t0));
   }
   function finishTrace(reason) {
-    var tr = trace; trace = null;
+    var tr = trace;
+    trace = null;
     if (!tr || tracesSent >= TRACE_MAX) return;
     tracesSent++;
     var rec = baseRecord('startup', movieVideo());
-    rec.trigger = tr.trigger; rec.syncplay = tr.syncplay; rec.reason = reason; rec.startHidden = tr.hidden0;
+    rec.trigger = tr.trigger;
+    rec.syncplay = tr.syncplay;
+    rec.reason = reason;
+    rec.startHidden = tr.hidden0;
     rec.durationMs = Math.round(perfNow() - tr.t0);
-    rec.marks = tr.marks; rec.res = resString(tr.res);
+    rec.marks = tr.marks;
+    rec.res = resString(tr.res);
     send(rec);
   }
   function onResource(e) {
-    var path = normPath(e.name), m = resMark(path), room = roomHost();
+    var path = normPath(e.name),
+      m = resMark(path),
+      room = roomHost();
     // A room asks PlaybackInfo by fetch too, as its local-copy.js does, so no request starts a trace
     // there (the room says when: 'trace'), and one seen during a trace is a mark like any other.
     if (m === null || e.initiatorType === 'img' || (!room && ownRequest(m, e.initiatorType))) return;
     if (!trace && m === 'pbinfo' && !room) startTrace('pbinfo', inParty(), e.startTime);
     if (!trace || e.startTime < trace.t0 - 50) return;
-    if (m) { mark(m + '_s', e.startTime); mark(m + '_e', e.responseEnd || e.startTime); }
-    if (m === 'seg' && ++trace.segs > 3) return;         // the first few segments tell the story
+    if (m) {
+      mark(m + '_s', e.startTime);
+      mark(m + '_e', e.responseEnd || e.startTime);
+    }
+    if (m === 'seg' && ++trace.segs > 3) return; // the first few segments tell the story
     if (trace.res.length < RES_LIST_MAX) {
-      trace.res.push({ p: m || path, s: Math.round(e.startTime - trace.t0),
-                       d: Math.round((e.responseEnd || e.startTime) - e.startTime) });
+      trace.res.push({
+        p: m || path,
+        s: Math.round(e.startTime - trace.t0),
+        d: Math.round((e.responseEnd || e.startTime) - e.startTime)
+      });
     }
   }
   try {
     var po = new PerformanceObserver(function (list) {
       var es = list.getEntries();
-      for (var i = 0; i < es.length; i++) { try { onResource(es[i]); } catch (e) {} }
+      for (var i = 0; i < es.length; i++) {
+        try {
+          onResource(es[i]);
+        } catch (e) {}
+      }
     });
-    try { po.observe({ type: 'resource' }); } catch (e1) { po.observe({ entryTypes: ['resource'] }); }
+    try {
+      po.observe({ type: 'resource' });
+    } catch (e1) {
+      po.observe({ entryTypes: ['resource'] });
+    }
   } catch (e) {}
   // The Jellyfin socket: SyncPlay's queue change starts the clock; the group's state changes
   // and Unpause land as marks. A second listener only — Jellyfin's own handler is untouched.
   var QUEUE_REASONS = { NextItem: 1, PreviousItem: 1, NewPlaylist: 1, SetCurrentItem: 1 };
   function onSocketMessage(ev) {
-    var t = perfNow(), msg = null;
-    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    var t = perfNow(),
+      msg = null;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch (e) {
+      return;
+    }
     if (!msg || !msg.Data) return;
     if (msg.MessageType === 'SyncPlayGroupUpdate') {
-      var d = msg.Data, inner = d.Data || {};
+      var d = msg.Data,
+        inner = d.Data || {};
       if (d.Type === 'PlayQueue' && QUEUE_REASONS[inner.Reason]) startTrace(inner.Reason, true, t);
       else if (d.Type === 'StateUpdate' && inner.State) {
         groupState = String(inner.State).toLowerCase().slice(0, 12);
@@ -655,27 +936,47 @@
         if (cur.stall && cur.stall.groupStates.length < 6) cur.stall.groupStates.push(groupState);
       }
     } else if (msg.MessageType === 'SyncPlayCommand' && msg.Data.Command === 'Unpause' && trace && !trace.unpaused) {
-      trace.unpaused = true; mark('unpause', t);
+      trace.unpaused = true;
+      mark('unpause', t);
     }
   }
   function hookSocket() {
     try {
-      var a = window.ApiClient, ws = a && a._webSocket;
-      if (ws && !ws.__wpTrHooked) { ws.__wpTrHooked = true; ws.addEventListener('message', onSocketMessage); }
+      var a = window.ApiClient,
+        ws = a && a._webSocket;
+      if (ws && !ws.__wpTrHooked) {
+        ws.__wpTrHooked = true;
+        ws.addEventListener('message', onSocketMessage);
+      }
     } catch (e) {}
   }
   function hookTraceVideo(v) {
-    function on(evName, markName) { v.addEventListener(evName, function () { mark(markName, perfNow()); }); }
-    on('loadstart', 'vload'); on('loadedmetadata', 'vmeta'); on('canplay', 'vcan'); on('waiting', 'vwait');
+    function on(evName, markName) {
+      v.addEventListener(evName, function () {
+        mark(markName, perfNow());
+      });
+    }
+    on('loadstart', 'vload');
+    on('loadedmetadata', 'vmeta');
+    on('canplay', 'vcan');
+    on('waiting', 'vwait');
     v.addEventListener('playing', function () {
-      var t = perfNow(); mark('vplay', t); if (trace && trace.unpaused) mark('vplay_u', t);
+      var t = perfNow();
+      mark('vplay', t);
+      if (trace && trace.unpaused) mark('vplay_u', t);
     });
   }
   function traceTick() {
     hookSocket();
     var v = movieVideo();
-    if (v && !v.dataset.wpTrHooked) { v.dataset.wpTrHooked = '1'; hookTraceVideo(v); }
-    if (trace) { var r = traceDone(trace, perfNow()); if (r) finishTrace(r); }
+    if (v && !v.dataset.wpTrHooked) {
+      v.dataset.wpTrHooked = '1';
+      hookTraceVideo(v);
+    }
+    if (trace) {
+      var r = traceDone(trace, perfNow());
+      if (r) finishTrace(r);
+    }
   }
   setInterval(traceTick, 250);
   // What only the party room knows (room.js tel(): a 'wp-tel' event on window, {op, trigger, t}):
@@ -687,25 +988,32 @@
   //   needclick  ready for a start but for a click: the browser won't start sound here yet (a mark)
   function onTel(e) {
     if (!roomHost()) return;
-    var d = e.detail || {}, t = typeof d.t === 'number' ? d.t : perfNow();
-    if (d.op === 'bind') { tick(); traceTick(); }
-    else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), false, t);
+    var d = e.detail || {},
+      t = typeof d.t === 'number' ? d.t : perfNow();
+    if (d.op === 'bind') {
+      tick();
+      traceTick();
+    } else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), false, t);
     else if (d.op === 'ready') mark('tlready', t);
     else if (d.op === 'needclick') mark('needclick', t);
     else if (d.op === 'held' && trace) trace.held = true;
   }
   window.addEventListener('wp-tel', onTel);
 
-  function flush(why) { finishStall(false, why); if (trace) finishTrace('pagehide'); }
+  function flush(why) {
+    finishStall(false, why);
+    if (trace) finishTrace('pagehide');
+  }
   // Only the browser's own pagehide (a PageTransitionEvent at the document): jellyfin-web fires
   // its own bubbling "pagehide" at every in-app navigation (same guard as call.js).
   window.addEventListener('pagehide', function (e) {
-    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))) return;
+    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)))
+      return;
     flush('pagehide');
   });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush('hidden');
-    else mark('shown', perfNow());          // a trace that began in a background tab: when it came to the front
+    else mark('shown', perfNow()); // a trace that began in a background tab: when it came to the front
   });
 
   setInterval(tick, SAMPLE_MS);

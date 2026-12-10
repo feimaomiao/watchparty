@@ -1,4 +1,5 @@
 """Cleaning what clients send, and the chat entry's wire form (pure helpers)."""
+
 import json
 import re
 import time
@@ -42,16 +43,18 @@ def _normalize_color(value):
     if not re.match(r"^#[0-9a-f]{6}$", s):
         return ""
     r, g, b = int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16)
-    lum = 0.299 * r + 0.587 * g + 0.114 * b   # perceived luminance, 0..255
-    floor = 115                                # ~0.45 of 255
+    lum = 0.299 * r + 0.587 * g + 0.114 * b  # perceived luminance, 0..255
+    floor = 115  # ~0.45 of 255
     if lum < floor:
         # blend toward white by t so luminance reaches the floor: lum + t*(255-lum) = floor
         t = (floor - lum) / (255 - lum) if lum < 255 else 0
-        r = round(r + t * (255 - r)); g = round(g + t * (255 - g)); b = round(b + t * (255 - b))
+        r = round(r + t * (255 - r))
+        g = round(g + t * (255 - g))
+        b = round(b + t * (255 - b))
     return "#%02x%02x%02x" % (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
 
 
-REPLY_EXCERPT_MAX = 120     # characters (code points), ellipsis included
+REPLY_EXCERPT_MAX = 120  # characters (code points), ellipsis included
 _WS_RUN = re.compile(r"\s+")
 
 
@@ -63,7 +66,7 @@ def reply_excerpt(text):
     s = _WS_RUN.sub(" ", _CTRL_CHARS.sub(" ", str(text if text is not None else ""))).strip()
     if len(s) <= REPLY_EXCERPT_MAX:
         return s
-    return s[:REPLY_EXCERPT_MAX - 1].rstrip() + "…"
+    return s[: REPLY_EXCERPT_MAX - 1].rstrip() + "…"
 
 
 def reply_wire(room, mid):
@@ -81,8 +84,13 @@ def reply_wire(room, mid):
     entry = room.find(mid)
     if entry is None:
         return None
-    return {"id": entry["id"], "user": entry["user"], "nick": entry.get("nick", ""),
-            "color": entry.get("color", ""), "text": reply_excerpt(entry["text"])}
+    return {
+        "id": entry["id"],
+        "user": entry["user"],
+        "nick": entry.get("nick", ""),
+        "color": entry.get("color", ""),
+        "text": reply_excerpt(entry["text"]),
+    }
 
 
 def toggle_reaction(reactions, emoji, user):
@@ -99,12 +107,18 @@ def toggle_reaction(reactions, emoji, user):
 
 def hist_wire(entry):
     """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
-    return {"id": entry["id"], "user": entry["user"], "text": entry["text"],
-            "nick": entry.get("nick", ""), "pos": entry.get("pos"),
-            "item": entry.get("item", ""), "color": entry.get("color", ""),
-            "replyTo": entry.get("replyTo"),
-            "ts": entry["ts"],
-            "reactions": {e: sorted(u) for e, u in entry["reactions"].items()}}
+    return {
+        "id": entry["id"],
+        "user": entry["user"],
+        "text": entry["text"],
+        "nick": entry.get("nick", ""),
+        "pos": entry.get("pos"),
+        "item": entry.get("item", ""),
+        "color": entry.get("color", ""),
+        "replyTo": entry.get("replyTo"),
+        "ts": entry["ts"],
+        "reactions": {e: sorted(u) for e, u in entry["reactions"].items()},
+    }
 
 
 _BACK_HOW = ("close", "dead", "connect")
@@ -119,10 +133,12 @@ def back_note(back):
     numbers clamped."""
     if not isinstance(back, dict) or back.get("how") not in _BACK_HOW:
         return ""
+
     def ms(key):
         v = back.get(key)
         ok = isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v <= 864e5
         return "%.1fs" % (v / 1000) if ok else "?"
+
     out = ["back=%s" % ms("awayMs"), "how=%s" % back["how"], "open=%s" % ms("openMs"), "quiet=%s" % ms("quietMs")]
     for key, lo, hi in (("code", 0, 4999), ("tries", 0, 9999)):
         v = back.get(key)
@@ -153,7 +169,7 @@ def clean_play(play):
     return {"item": item, "pos": round(float(pos), 3), "at": int(at), "playing": play.get("playing") is True}
 
 
-SUB_OFFSET_MAX_S = 300         # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
+SUB_OFFSET_MAX_S = 300  # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
 
 
 def now_ms():
@@ -167,11 +183,11 @@ def sub_offset(x):
         return None
     try:
         v = float(x)
-    except OverflowError:                     # an int past float's range
+    except OverflowError:  # an int past float's range
         return None
     if v != v or v in (float("inf"), float("-inf")):
         return None
-    return round(max(-SUB_OFFSET_MAX_S, min(SUB_OFFSET_MAX_S, v)), 2) + 0.0   # (+ 0.0: never -0.0)
+    return round(max(-SUB_OFFSET_MAX_S, min(SUB_OFFSET_MAX_S, v)), 2) + 0.0  # (+ 0.0: never -0.0)
 
 
 def _display_name(rec):
@@ -184,12 +200,20 @@ def _restore_entry(e):
     if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("text"), str):
         return None
     reacts = e.get("reactions") if isinstance(e.get("reactions"), dict) else {}
-    return {"id": e["id"], "user": str(e.get("user") or "guest"), "text": e["text"],
-            "nick": str(e.get("nick") or ""), "pos": e.get("pos"), "item": str(e.get("item") or ""),
-            "color": str(e.get("color") or ""),
-            "replyTo": e.get("replyTo") if isinstance(e.get("replyTo"), dict) else None,
-            "ts": int(e.get("ts") or 0),
-            "reactions": {str(k): set(map(str, v)) for k, v in reacts.items() if isinstance(v, list) and v}}
+    return {
+        "id": e["id"],
+        "user": str(e.get("user") or "guest"),
+        "text": e["text"],
+        "nick": str(e.get("nick") or ""),
+        "pos": e.get("pos"),
+        "item": str(e.get("item") or ""),
+        "color": str(e.get("color") or ""),
+        "replyTo": e.get("replyTo") if isinstance(e.get("replyTo"), dict) else None,
+        "ts": int(e.get("ts") or 0),
+        "reactions": {str(k): set(map(str, v)) for k, v in reacts.items() if isinstance(v, list) and v},
+    }
+
+
 _ITEM_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -201,7 +225,7 @@ async def read_json_body(request, limit):
         return None, "size"
     buf = bytearray()
     try:
-        while len(buf) <= limit:                 # (one read can hand back part of the body)
+        while len(buf) <= limit:  # (one read can hand back part of the body)
             chunk = await request.content.read(limit + 1 - len(buf))
             if not chunk:
                 break

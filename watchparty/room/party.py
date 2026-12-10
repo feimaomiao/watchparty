@@ -1,6 +1,7 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
 join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
 "is this a party room" has one answer."""
+
 import logging
 import math
 import re
@@ -10,11 +11,11 @@ from watchparty.wire import _clean_field
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
-DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30    # how far the movie drops while your partner talks
+DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30  # how far the movie drops while your partner talks
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
-EMOTE_SETS_MAX = 5           # a room's own 7TV emote sets (in place of the server's, from /admin)
-_EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")    # 7TV ids (and "global"): they go into a 7tv.io URL
+EMOTE_SETS_MAX = 5  # a room's own 7TV emote sets (in place of the server's, from /admin)
+_EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): they go into a 7tv.io URL
 
 
 def room_name(v):
@@ -139,8 +140,8 @@ class PartyRoom:
     def __init__(self):
         self.timeline = tlmod.Timeline()
         self.meta = {}
-        self.shows = []            # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
-        self.stream_only = set()   # who downloads nothing in this room (their own choice; the rest download)
+        self.shows = []  # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
+        self.stream_only = set()  # who downloads nothing in this room (their own choice; the rest download)
         # series -> when its `next` last changed (wall ms). A browser moves a show on past a `next` Jellyfin
         # marked played after this (room.js healNext: Show B S2E19, left at 96% on 11-10 before leftShow
         # existed); one picked by hand later than its last play (a rewatch) stays. None: from before 11-12.
@@ -181,8 +182,11 @@ class PartyRoom:
             if new == self.shows:
                 return False
             was = {x["series"]: x["next"] for x in self.shows if "series" in x}
-            self.next_at = {x["series"]: (now if was.get(x["series"], 0) != x["next"] else self.next_at.get(x["series"]))
-                            for x in new if "series" in x}
+            self.next_at = {
+                x["series"]: (now if was.get(x["series"], 0) != x["next"] else self.next_at.get(x["series"]))
+                for x in new
+                if "series" in x
+            }
             self.next_at = {k: v for k, v in self.next_at.items() if v is not None}
             self.shows = new
             return True
@@ -195,7 +199,9 @@ class PartyRoom:
             if at is not None or len(self.shows) >= SHOWS_MAX:
                 return False
             by = str(who or "")[:64]
-            self.shows.append({"movie": key, "by": by} if is_movie else {"series": key, "next": tlmod.clean_item(next_ep), "by": by})
+            self.shows.append(
+                {"movie": key, "by": by} if is_movie else {"series": key, "next": tlmod.clean_item(next_ep), "by": by}
+            )
             if not is_movie:
                 self.next_at[key] = now
             return True
@@ -236,7 +242,10 @@ class PartyRoom:
 
     def shows_wire(self):
         """The list as frames and history.json carry it: a show's next_at stamp as its `nextAt`."""
-        return [dict(x, nextAt=self.next_at[x["series"]]) if x.get("series") in self.next_at else dict(x) for x in self.shows]
+        return [
+            dict(x, nextAt=self.next_at[x["series"]]) if x.get("series") in self.next_at else dict(x)
+            for x in self.shows
+        ]
 
     def to_json(self, now, active):
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's

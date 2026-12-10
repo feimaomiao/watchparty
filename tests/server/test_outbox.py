@@ -1,5 +1,6 @@
 """Per-connection send queues (review 2026-10-10 #4). A socket that reads slowly, or not at all,
 must delay only its own frames: never the sender's read loop, never the rest of the room."""
+
 import asyncio
 import base64
 import json
@@ -33,8 +34,12 @@ def _stuck_client(port, group, user):
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     s.connect(("127.0.0.1", port))
     key = base64.b64encode(os.urandom(16)).decode()
-    s.sendall(("GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-               "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % key).encode())
+    s.sendall(
+        (
+            "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % key
+        ).encode()
+    )
     buf = b""
     while b"\r\n\r\n" not in buf:
         buf += s.recv(1)
@@ -66,7 +71,7 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room():
                 await _join(a, "G1", "Alice")
                 await _join(b, "G1", "Bob")
                 await asyncio.sleep(0.2)
-                n = 1500                                  # ~3 MB to the frozen socket: far past its buffers
+                n = 1500  # ~3 MB to the frozen socket: far past its buffers
                 got_a, got_b = {"n": 0}, {"n": 0}
                 ta = asyncio.create_task(_count_msgs(a, n, got_a))
                 tb = asyncio.create_task(_count_msgs(b, n, got_b))
@@ -79,6 +84,7 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room():
         finally:
             stuck.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -96,7 +102,7 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
                 room = app["hub"].rooms["G1"]
                 assert sorted(r["user"] for r in room.clients.values()) == ["Alice", "Frozen"]
                 got = {"n": 0}
-                reader = asyncio.create_task(_count_msgs(a, 10 ** 9, got))
+                reader = asyncio.create_task(_count_msgs(a, 10**9, got))
                 # ~4 MB for the frozen socket, paced: the test's client shares the server's event
                 # loop, and an unpaced burst piles up in Alice's queue before her reader runs
                 for i in range(2000):
@@ -113,6 +119,7 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
         finally:
             stuck.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 

@@ -1,4 +1,5 @@
 """Telemetry endpoint + sink tests. Style matches test_server.py: real AppRunner on port 0."""
+
 import asyncio
 import json
 import os
@@ -15,22 +16,35 @@ from watchparty import settings
 from watchparty import telemetry
 
 
-VALID = {"type": "stall", "ts": "2026-08-24T19:08:32Z", "user": "bob",
-         "item": "Something's Rotten in Redmund", "src": "http://j/Videos/1/stream.mp4",
-         "srcKind": "progressive", "pos": 2292.13, "aheadAtStall": 0.1,
-         "ingestRate": 0.42, "durationMs": 8300, "recovered": True,
-         "sinceSeekMs": None, "hint": "network-starved", "downlink": 1.4, "rtt": 210,
-         "effectiveType": "4g"}
+VALID = {
+    "type": "stall",
+    "ts": "2026-08-24T19:08:32Z",
+    "user": "bob",
+    "item": "Something's Rotten in Redmund",
+    "src": "http://j/Videos/1/stream.mp4",
+    "srcKind": "progressive",
+    "pos": 2292.13,
+    "aheadAtStall": 0.1,
+    "ingestRate": 0.42,
+    "durationMs": 8300,
+    "recovered": True,
+    "sinceSeekMs": None,
+    "hint": "network-starved",
+    "downlink": 1.4,
+    "rtt": 210,
+    "effectiveType": "4g",
+}
 
 
 # ---- sanitize_telemetry (pure) ----
+
 
 def test_sanitize_passes_known_fields_and_stamps_nothing():
     rec, err = sanitize_telemetry(dict(VALID))
     assert err is None
     assert rec["user"] == "bob" and rec["hint"] == "network-starved"
     assert rec["pos"] == 2292.13 and rec["recovered"] is True
-    assert "sv_ts" not in rec and "ip" not in rec   # server stamps those, never the client
+    assert "sv_ts" not in rec and "ip" not in rec  # server stamps those, never the client
 
 
 def test_sanitize_keeps_since_load_ms():
@@ -41,9 +55,20 @@ def test_sanitize_keeps_since_load_ms():
 
 def test_sanitize_keeps_stall_diagnostics():
     # stall-telemetry: phase, what ended it, time paused inside it, buffer shape, group state
-    extra = {"phase": "startup", "endedBy": "playing", "pausedMs": 2100, "posMoved": 0.4,
-             "framesDuring": 12, "aheadAtEnd": 6.5, "ranges": 2, "gapAhead": 0.2, "networkState": 2,
-             "readyState": 2, "groupState": "waiting", "groupStates": "waiting>playing"}
+    extra = {
+        "phase": "startup",
+        "endedBy": "playing",
+        "pausedMs": 2100,
+        "posMoved": 0.4,
+        "framesDuring": 12,
+        "aheadAtEnd": 6.5,
+        "ranges": 2,
+        "gapAhead": 0.2,
+        "networkState": 2,
+        "readyState": 2,
+        "groupState": "waiting",
+        "groupStates": "waiting>playing",
+    }
     rec, err = sanitize_telemetry(dict(VALID, **extra))
     assert err is None
     for k, v in extra.items():
@@ -64,8 +89,7 @@ def test_sanitize_rejects_non_object_and_bad_type():
 
 
 def test_sanitize_drops_unknown_keys_and_strips_ctrl():
-    rec, _ = sanitize_telemetry({"type": "stall", "user": "a\nb\x00c", "evil": "x",
-                                 "__proto__": "y"})
+    rec, _ = sanitize_telemetry({"type": "stall", "user": "a\nb\x00c", "evil": "x", "__proto__": "y"})
     assert rec["user"] == "abc"
     assert "evil" not in rec and "__proto__" not in rec
 
@@ -76,8 +100,9 @@ def test_sanitize_refuses_src_with_query_string():
 
 
 def test_sanitize_clamps_numbers_and_ignores_junk():
-    rec, _ = sanitize_telemetry({"type": "stall", "pos": "12.5", "rtt": "junk",
-                                 "durationMs": 1e12, "downlink": float("nan")})
+    rec, _ = sanitize_telemetry(
+        {"type": "stall", "pos": "12.5", "rtt": "junk", "durationMs": 1e12, "downlink": float("nan")}
+    )
     assert rec["pos"] == 12.5
     assert "rtt" not in rec and "durationMs" not in rec and "downlink" not in rec
 
@@ -89,12 +114,13 @@ def test_sanitize_truncates_long_strings():
 
 # ---- append_telemetry rotation ----
 
+
 def test_append_rotates_once_at_cap(monkeypatch):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "telemetry.jsonl")
         monkeypatch.setattr(telemetry, "TELEMETRY_MAX_BYTES", 100)
         append_telemetry(path, {"a": "x" * 120})
-        append_telemetry(path, {"b": 1})          # first is over cap -> rotates
+        append_telemetry(path, {"b": 1})  # first is over cap -> rotates
         assert os.path.exists(path + ".1")
         with open(path) as f:
             rows = [json.loads(line) for line in f]
@@ -103,9 +129,11 @@ def test_append_rotates_once_at_cap(monkeypatch):
 
 # ---- endpoint ----
 
+
 async def _start(telemetry_path):
-    app = create_app(default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"),
-                     "", telemetry_path=telemetry_path)
+    app = create_app(
+        default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"), "", telemetry_path=telemetry_path
+    )
     return await serve(app)
 
 
@@ -114,16 +142,19 @@ def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
-            host, port = base[len("http://"):].split(":")
+            host, port = base[len("http://") :].split(":")
             with caplog.at_level("INFO"):
                 rd, wr = await asyncio.open_connection(host, int(port))
-                wr.write(b"POST /telemetry HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\n"
-                         b"Content-Length: 900\r\n\r\n" + json.dumps(VALID).encode()[:40])
+                wr.write(
+                    b"POST /telemetry HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\n"
+                    b"Content-Length: 900\r\n\r\n" + json.dumps(VALID).encode()[:40]
+                )
                 await wr.drain()
-                wr.close()                      # the tab closed while its beacon was in flight
+                wr.close()  # the tab closed while its beacon was in flight
                 await asyncio.sleep(0.3)
                 await runner.cleanup()
             assert not os.path.exists(path)
+
     asyncio.run(scenario())
     assert not [r for r in caplog.records if r.levelname == "ERROR"], "no traceback for a client that left"
     assert any('"POST /telemetry HTTP/1.1" 400' in r.getMessage() for r in caplog.records)
@@ -139,6 +170,7 @@ def test_access_log_leaves_out_passing_health_checks(caplog):
                 assert (await s.get(base + "/config.json")).status == 200
                 assert (await s.get(base + "/healthz/nope")).status == 404
             await runner.cleanup()
+
     asyncio.run(scenario())
     lines = [r.getMessage() for r in caplog.records if r.name == "aiohttp.access"]
     assert not any('"GET /healthz HTTP' in ln for ln in lines)
@@ -152,8 +184,7 @@ def test_post_accepts_beacon_content_type_and_writes_row():
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
                 # sendBeacon(url, string) arrives as text/plain -- must be accepted
-                r = await s.post(base + "/telemetry", data=json.dumps(VALID),
-                                 headers={"Content-Type": "text/plain"})
+                r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
                 assert r.status == 204
                 assert r.headers["Access-Control-Allow-Origin"] == "*"
             with open(path) as f:
@@ -161,6 +192,7 @@ def test_post_accepts_beacon_content_type_and_writes_row():
             assert row["user"] == "bob" and row["type"] == "stall"
             assert isinstance(row["sv_ts"], int) and "ip" in row
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -171,12 +203,12 @@ def test_post_rejects_junk_oversize_and_bad_type():
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
                 assert (await s.post(base + "/telemetry", data=b"not json")).status == 400
-                assert (await s.post(base + "/telemetry",
-                                     data=json.dumps({"type": "nope"}))).status == 400
+                assert (await s.post(base + "/telemetry", data=json.dumps({"type": "nope"}))).status == 400
                 big = json.dumps({"type": "stall", "item": "x" * 9000})
                 assert (await s.post(base + "/telemetry", data=big)).status == 413
-            assert not os.path.exists(path)   # nothing written for any of them
+            assert not os.path.exists(path)  # nothing written for any of them
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -188,28 +220,27 @@ def test_rate_limit_429_after_burst(monkeypatch):
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
                 for _ in range(3):
-                    assert (await s.post(base + "/telemetry",
-                                         data=json.dumps(VALID))).status == 204
-                assert (await s.post(base + "/telemetry",
-                                     data=json.dumps(VALID))).status == 429
+                    assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 204
+                assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 429
             with open(path) as f:
                 assert len(f.readlines()) == 3
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_unwritable_sink_still_204_and_warns_once(caplog):
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "nosuchdir", "t.jsonl")   # parent missing -> OSError
+            path = os.path.join(d, "nosuchdir", "t.jsonl")  # parent missing -> OSError
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
                 for _ in range(2):
-                    assert (await s.post(base + "/telemetry",
-                                         data=json.dumps(VALID))).status == 204
+                    assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 204
             warns = [r for r in caplog.records if "cannot write telemetry" in r.message]
-            assert len(warns) == 1   # transition-warn, not per event (profiles pattern)
+            assert len(warns) == 1  # transition-warn, not per event (profiles pattern)
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -226,17 +257,33 @@ def test_asset_and_options_routes():
                 assert o.status == 204
                 assert o.headers["Access-Control-Allow-Origin"] == "*"
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- sample records (continuous delivery telemetry) ----
 
-SAMPLE = {"type": "sample", "ts": "2026-08-26T20:22:00Z", "user": "bob",
-          "item": "The Crimson Ticket", "src": "blob:https://j/x", "srcKind": "mse-hls",
-          "pos": 1200.4, "ahead": 52.6, "rate": 20.83, "sinceLastMs": 20011,
-          "paused": False, "seeked": True, "readyState": 4, "playbackRate": 1,
-          "droppedFrames": 3, "totalFrames": 28000, "downlink": 10, "rtt": 100,
-          "effectiveType": "4g"}
+SAMPLE = {
+    "type": "sample",
+    "ts": "2026-08-26T20:22:00Z",
+    "user": "bob",
+    "item": "The Crimson Ticket",
+    "src": "blob:https://j/x",
+    "srcKind": "mse-hls",
+    "pos": 1200.4,
+    "ahead": 52.6,
+    "rate": 20.83,
+    "sinceLastMs": 20011,
+    "paused": False,
+    "seeked": True,
+    "readyState": 4,
+    "playbackRate": 1,
+    "droppedFrames": 3,
+    "totalFrames": 28000,
+    "downlink": 10,
+    "rtt": 100,
+    "effectiveType": "4g",
+}
 
 
 def test_sanitize_accepts_sample_type_with_delivery_fields():
@@ -255,11 +302,15 @@ def test_sanitize_rejects_server_only_net_type_from_clients():
 
 # ---- net sampler (server-side wire truth) pure parts ----
 
-TS_STATUS = json.dumps({"Peer": {
-    "k1": {"HostName": "desktop", "TxBytes": 1000000, "RxBytes": 5000},
-    "k2": {"HostName": "laptop", "TxBytes": 200, "RxBytes": 100},
-    "k3": {"HostName": "idle", "TxBytes": 0, "RxBytes": 0},
-}})
+TS_STATUS = json.dumps(
+    {
+        "Peer": {
+            "k1": {"HostName": "desktop", "TxBytes": 1000000, "RxBytes": 5000},
+            "k2": {"HostName": "laptop", "TxBytes": 200, "RxBytes": 100},
+            "k3": {"HostName": "idle", "TxBytes": 0, "RxBytes": 0},
+        }
+    }
+)
 
 
 def _counters(peers):
@@ -283,8 +334,7 @@ def _c(tx, rx):
 
 def test_net_deltas_rates_floor_reset_and_baseline():
     prev = {"desktop": _c(1000, 100), "laptop": _c(5000, 0), "reset": _c(9000, 0)}
-    cur = {"desktop": _c(2049000, 4196), "laptop": _c(5100, 50), "reset": _c(500, 0),
-           "newpeer": _c(777777, 0)}
+    cur = {"desktop": _c(2049000, 4196), "laptop": _c(5100, 50), "reset": _c(500, 0), "newpeer": _c(777777, 0)}
     recs = telemetry.net_deltas(prev, cur, 20.0, floor_bytes=65536)
     # laptop under floor; reset went backwards (tailscaled restart); newpeer no baseline
     assert [r["peer"] for r in recs] == ["desktop"]
@@ -302,35 +352,37 @@ def test_net_sample_once_baselines_then_emits_with_sv_ts():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
-            outs = [json.dumps({"Peer": {"k": {"HostName": "desktop",
-                                               "TxBytes": 0, "RxBytes": 0}}}),
-                    json.dumps({"Peer": {"k": {"HostName": "desktop",
-                                               "TxBytes": 2097152, "RxBytes": 0}}}),
-                    json.dumps({"Peer": {"k": {"HostName": "desktop",
-                                               "TxBytes": 4194304, "RxBytes": 0}}})]
+            outs = [
+                json.dumps({"Peer": {"k": {"HostName": "desktop", "TxBytes": 0, "RxBytes": 0}}}),
+                json.dumps({"Peer": {"k": {"HostName": "desktop", "TxBytes": 2097152, "RxBytes": 0}}}),
+                json.dumps({"Peer": {"k": {"HostName": "desktop", "TxBytes": 4194304, "RxBytes": 0}}}),
+            ]
             calls = {"n": 0}
+
             async def fake_status():
                 out = outs[calls["n"]]
                 calls["n"] += 1
                 return out
+
             state = {"prev": None, "prev_t": 0.0}
             n1 = await telemetry.net_sample_once(state, fake_status, path, now=1000.0)
             n2 = await telemetry.net_sample_once(state, fake_status, path, now=1020.0)
             # a stale baseline (idle gap since prev) must re-baseline, not emit a giant delta
-            n3 = await telemetry.net_sample_once(state, fake_status, path,
-                                           now=1020.0 + telemetry.NET_BASELINE_MAX_S + 1)
+            n3 = await telemetry.net_sample_once(
+                state, fake_status, path, now=1020.0 + telemetry.NET_BASELINE_MAX_S + 1
+            )
             assert (n1, n2, n3) == (0, 1, 0)
             with open(path) as f:
                 rows = [json.loads(line) for line in f]
             assert len(rows) == 1
             assert rows[0]["peer"] == "desktop" and rows[0]["txB"] == 2097152
             assert rows[0]["txBps"] == 104857.6 and isinstance(rows[0]["sv_ts"], int)
+
     asyncio.run(scenario())
 
 
 def test_parse_proof_name_extracts_port_and_token():
-    assert telemetry.parse_proof_name("sameuserproof-60764-b39bb189982ed1730538") == \
-        (60764, "b39bb189982ed1730538")
+    assert telemetry.parse_proof_name("sameuserproof-60764-b39bb189982ed1730538") == (60764, "b39bb189982ed1730538")
     assert telemetry.parse_proof_name("sameuserproof-abc-x") is None
     assert telemetry.parse_proof_name("sameuserproof-60764-") is None
     assert telemetry.parse_proof_name("otherfile-60764-tok") is None
@@ -340,6 +392,7 @@ def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
     # In the container there is no /bin/zsh; a bind-mounted proof must still be found.
     async def no_zsh(*a, **k):
         raise FileNotFoundError("/bin/zsh")
+
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, "sameuserproof-49169-tok123"), "w").close()
         monkeypatch.setattr(telemetry, "TS_PROOF_GLOB", os.path.join(d, "sameuserproof-*"))
@@ -354,6 +407,7 @@ def test_net_sampler_off_starts_no_task(monkeypatch):
     monkeypatch.setattr(telemetry, "NET_SAMPLER", False)
     started = []
     monkeypatch.setattr(telemetry, "_net_poll_loop", lambda app: started.append(1))
+
     async def scenario():
         gen = telemetry._net_ctx({})
         await gen.__anext__()
@@ -361,16 +415,32 @@ def test_net_sampler_off_starts_no_task(monkeypatch):
             await gen.__anext__()
         except StopAsyncIteration:
             pass
+
     asyncio.run(scenario())
     assert started == []
 
 
 # ---- abr-lite records (web/abr-lite.js) ----
 
-ABR = {"type": "abr", "action": "down", "reason": "thin", "ts": "2026-09-05T10:20:50Z",
-       "user": "bob", "deviceId": "dev-x", "item": "The Mentalist S05E08",
-       "fromKbps": 120000, "toKbps": 1500, "pipeKbps": 1976, "contentKbps": 1812,
-       "headroom": 1.09, "tte": None, "ahead": 9, "pos": 29, "syncplay": False, "restoreAuto": False}
+ABR = {
+    "type": "abr",
+    "action": "down",
+    "reason": "thin",
+    "ts": "2026-09-05T10:20:50Z",
+    "user": "bob",
+    "deviceId": "dev-x",
+    "item": "The Mentalist S05E08",
+    "fromKbps": 120000,
+    "toKbps": 1500,
+    "pipeKbps": 1976,
+    "contentKbps": 1812,
+    "headroom": 1.09,
+    "tte": None,
+    "ahead": 9,
+    "pos": 29,
+    "syncplay": False,
+    "restoreAuto": False,
+}
 
 
 def test_sanitize_accepts_abr_record_with_kbps_fields():
@@ -379,7 +449,7 @@ def test_sanitize_accepts_abr_record_with_kbps_fields():
     assert rec["type"] == "abr" and rec["action"] == "down" and rec["reason"] == "thin"
     assert rec["fromKbps"] == 120000 and rec["toKbps"] == 1500 and rec["pipeKbps"] == 1976
     assert rec["headroom"] == 1.09 and rec["syncplay"] is False and rec["restoreAuto"] is False
-    assert "tte" not in rec   # None is dropped, not stored
+    assert "tte" not in rec  # None is dropped, not stored
 
 
 def test_sanitize_caps_abr_strings_and_keeps_120mbps_inside_bounds():
@@ -391,12 +461,28 @@ def test_sanitize_caps_abr_strings_and_keeps_120mbps_inside_bounds():
 
 
 def test_sanitize_startup_trace_keeps_valid_marks_only():
-    rec, err = sanitize_telemetry({
-        "type": "startup", "trigger": "NextItem", "syncplay": True, "reason": "done",
-        "durationMs": 9120, "res": "pbinfo@310+95;seg@2040+310",
-        "marks": {"pbinfo_s": 310.4, "ready_e": 8900, "vplay_u": 9120,
-                  "BadKey": 5, "neg": -1, "huge": 700000, "nan": float("nan"),
-                  "flag": True, "str": "12", "x" * 30: 1}})
+    rec, err = sanitize_telemetry(
+        {
+            "type": "startup",
+            "trigger": "NextItem",
+            "syncplay": True,
+            "reason": "done",
+            "durationMs": 9120,
+            "res": "pbinfo@310+95;seg@2040+310",
+            "marks": {
+                "pbinfo_s": 310.4,
+                "ready_e": 8900,
+                "vplay_u": 9120,
+                "BadKey": 5,
+                "neg": -1,
+                "huge": 700000,
+                "nan": float("nan"),
+                "flag": True,
+                "str": "12",
+                "x" * 30: 1,
+            },
+        }
+    )
     assert err is None
     assert rec["type"] == "startup" and rec["trigger"] == "NextItem" and rec["syncplay"] is True
     assert rec["res"] == "pbinfo@310+95;seg@2040+310"
@@ -425,8 +511,9 @@ def test_absurd_numbers_are_dropped_not_a_500():
                 row = json.loads(f.readline())
             assert "ahead" not in row and row["pos"] == 12.5
             await runner.cleanup()
+
     asyncio.run(scenario())
-    rec, err = sanitize_telemetry({"type": "startup", "marks": {"vplay": 10 ** 400}})
+    rec, err = sanitize_telemetry({"type": "startup", "marks": {"vplay": 10**400}})
     assert err is None and rec["marks"] == {}
 
 
@@ -445,20 +532,25 @@ def test_an_app_without_a_telemetry_path_writes_nothing():
         await runner.cleanup()
         after = os.path.getsize(root) if os.path.exists(root) else None
         assert after == before
+
     asyncio.run(scenario())
 
 
 # ---- SyncPlay rejoin outcomes (chat-overlay.js rjReport) ----
 
-SYNCPLAY = {"type": "syncplay", "action": "synced", "reason": "socket/ready",
-            "durationMs": 93000, "user": "bob"}
+SYNCPLAY = {"type": "syncplay", "action": "synced", "reason": "socket/ready", "durationMs": 93000, "user": "bob"}
 
 
 def test_sanitize_accepts_syncplay_rejoin_outcome():
     rec, err = sanitize_telemetry(dict(SYNCPLAY))
     assert err is None
-    assert rec == {"type": "syncplay", "action": "synced", "reason": "socket/ready",
-                   "durationMs": 93000, "user": "bob"}
+    assert rec == {
+        "type": "syncplay",
+        "action": "synced",
+        "reason": "socket/ready",
+        "durationMs": 93000,
+        "user": "bob",
+    }
     # the longest outcomes the overlay sends fit the caps
     rec, _ = sanitize_telemetry(dict(SYNCPLAY, action="still-in", reason="socket/reload"))
     assert rec["action"] == "still-in" and rec["reason"] == "socket/reload"
@@ -476,17 +568,31 @@ def test_syncplay_outcome_is_stored_and_logged(caplog):
             with open(path) as f:
                 row = json.loads(f.readline())
             assert row["type"] == "syncplay" and row["action"] == "synced"
-            assert any("telemetry syncplay user=bob action=synced reason=socket/ready after=93000ms"
-                       in rec.getMessage() for rec in caplog.records)
+            assert any(
+                "telemetry syncplay user=bob action=synced reason=socket/ready after=93000ms" in rec.getMessage()
+                for rec in caplog.records
+            )
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- party copies downloading alongside a stream (local-copy.js shareReport) ----
 
-COPYSHARE = {"type": "copyshare", "action": "stop", "reason": "low", "mode": "mid", "user": "bob",
-             "item": "Show A S02E02 Pilot", "ahead": 238, "rateKbps": 1080, "pipeKbps": 3000,
-             "contentKbps": 720, "mb": 61.5, "syncplay": True}
+COPYSHARE = {
+    "type": "copyshare",
+    "action": "stop",
+    "reason": "low",
+    "mode": "mid",
+    "user": "bob",
+    "item": "Show A S02E02 Pilot",
+    "ahead": 238,
+    "rateKbps": 1080,
+    "pipeKbps": 3000,
+    "contentKbps": 720,
+    "mb": 61.5,
+    "syncplay": True,
+}
 
 
 def test_sanitize_accepts_copyshare_record():
@@ -509,18 +615,34 @@ def test_copyshare_is_stored_and_logged(caplog):
             with open(path) as f:
                 row = json.loads(f.readline())
             assert row["type"] == "copyshare" and row["mb"] == 61.5
-            assert any("telemetry copyshare user=bob item=Show A S02E02 Pilot action=stop "
-                       "reason=low mode=mid ahead=238 rate=1080kbps mb=61.5" in rec.getMessage()
-                       for rec in caplog.records)
+            assert any(
+                "telemetry copyshare user=bob item=Show A S02E02 Pilot action=stop "
+                "reason=low mode=mid ahead=238 rate=1080kbps mb=61.5" in rec.getMessage()
+                for rec in caplog.records
+            )
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # one load of the room's player: what it played, why not a copy, how it went (room-player.js)
-PLAY = {"type": "play", "ts": "2026-11-06T21:04:00Z", "user": "bob", "deviceId": "dev1",
-        "item": "Show A S02E02 Pilot", "itemId": "85bf5a793047af6ad04258be4ff9ffb2", "pos": 12.5,
-        "srcKind": "transcode", "reason": "downloading", "ahead": 18, "pct": 42, "trigger": "item",
-        "durationMs": 1840, "action": "ok", "call": True}
+PLAY = {
+    "type": "play",
+    "ts": "2026-11-06T21:04:00Z",
+    "user": "bob",
+    "deviceId": "dev1",
+    "item": "Show A S02E02 Pilot",
+    "itemId": "85bf5a793047af6ad04258be4ff9ffb2",
+    "pos": 12.5,
+    "srcKind": "transcode",
+    "reason": "downloading",
+    "ahead": 18,
+    "pct": 42,
+    "trigger": "item",
+    "durationMs": 1840,
+    "action": "ok",
+    "call": True,
+}
 
 
 def test_sanitize_accepts_play_record():
@@ -530,8 +652,19 @@ def test_sanitize_accepts_play_record():
 
 
 def test_play_row_is_capped_and_cleaned():
-    rec, err = sanitize_telemetry(dict(PLAY, reason="x" * 50, itemId="a" * 50, trigger="t" * 50, action="b" * 50,
-                                       srcKind="s" * 50, call="yes", pct="junk", evil="x"))
+    rec, err = sanitize_telemetry(
+        dict(
+            PLAY,
+            reason="x" * 50,
+            itemId="a" * 50,
+            trigger="t" * 50,
+            action="b" * 50,
+            srcKind="s" * 50,
+            call="yes",
+            pct="junk",
+            evil="x",
+        )
+    )
     assert err is None and "evil" not in rec and "pct" not in rec
     assert [len(rec[k]) for k in ("reason", "itemId", "trigger", "action", "srcKind")] == [16, 32, 16, 12, 16]
     assert rec["call"] is True
@@ -542,9 +675,11 @@ def test_play_row_is_capped_and_cleaned():
 
 
 def test_every_play_reason_fits_the_cap():
-    reasons = ("not-ready burned-subs other-audio off streaming-only play-off not-listed queued deleted-here gave-up "
-               "downloading partial stale unreadable as-is slot-busy slot-error no-cache not-converted roll-busy "
-               "error past-converted pieces-failed copy-failed source-changed").split()
+    reasons = (
+        "not-ready burned-subs other-audio off streaming-only play-off not-listed queued deleted-here gave-up "
+        "downloading partial stale unreadable as-is slot-busy slot-error no-cache not-converted roll-busy "
+        "error past-converted pieces-failed copy-failed source-changed"
+    ).split()
     for r in reasons:
         rec, _ = sanitize_telemetry(dict(PLAY, reason=r))
         assert rec["reason"] == r
@@ -564,37 +699,67 @@ def test_play_row_is_stored_and_logged_and_stays_out_of_the_live_view(caplog):
                 row = json.loads(f.readline())
             assert row["type"] == "play" and row["itemId"] == PLAY["itemId"] and row["call"] is True
             assert app["live"]["clients"] == {}
-            assert any("telemetry play user=bob item=Show A S02E02 Pilot src=transcode "
-                       "reason=downloading trigger=item action=ok after=1840ms" in rec.getMessage()
-                       for rec in caplog.records)
+            assert any(
+                "telemetry play user=bob item=Show A S02E02 Pilot src=transcode "
+                "reason=downloading trigger=item action=ok after=1840ms" in rec.getMessage()
+                for rec in caplog.records
+            )
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
-COPY = {"type": "copy", "action": "failed", "user": "bob", "item": "Show B — Chapter Two",
-        "itemId": "8e95bf26be429df7b3a657c7c6f9f505", "how": "original", "source": "jellyfin",
-        "reason": "stall", "detail": "no data for 45 s" + "x" * 300, "mb": 211.4, "fromMb": 96.5,
-        "expectMb": 412.3, "durationMs": 905000, "rateKbps": 1015, "retries": 9, "stalls": 2,
-        "auto": True, "hidden": True, "startHidden": False, "junk": "dropped"}
+COPY = {
+    "type": "copy",
+    "action": "failed",
+    "user": "bob",
+    "item": "Show B — Chapter Two",
+    "itemId": "8e95bf26be429df7b3a657c7c6f9f505",
+    "how": "original",
+    "source": "jellyfin",
+    "reason": "stall",
+    "detail": "no data for 45 s" + "x" * 300,
+    "mb": 211.4,
+    "fromMb": 96.5,
+    "expectMb": 412.3,
+    "durationMs": 905000,
+    "rateKbps": 1015,
+    "retries": 9,
+    "stalls": 2,
+    "auto": True,
+    "hidden": True,
+    "startHidden": False,
+    "junk": "dropped",
+}
 
 
 def test_a_copy_row_is_kept_and_logged_with_why(caplog):
     # 2026-11-09: a party copy failing in a viewer's browser left no trace on the server
     rec, err = sanitize_telemetry(dict(COPY))
     assert err is None and "junk" not in rec
-    assert (rec["how"], rec["source"], rec["fromMb"], rec["expectMb"], rec["retries"], rec["stalls"], rec["auto"]) == \
-        ("original", "jellyfin", 96.5, 412.3, 9, 2, True)
+    assert (rec["how"], rec["source"], rec["fromMb"], rec["expectMb"], rec["retries"], rec["stalls"], rec["auto"]) == (
+        "original",
+        "jellyfin",
+        96.5,
+        412.3,
+        9,
+        2,
+        True,
+    )
     assert len(rec["detail"]) == 160
 
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            app = create_app(
+                default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl")
+            )
             runner, base = await serve(app)
             with caplog.at_level("INFO", logger="watchparty"):
                 async with aiohttp.ClientSession() as s:
                     r = await s.post(base + "/telemetry", data=json.dumps(COPY))
                     assert r.status == 204
             await runner.cleanup()
+
     asyncio.run(scenario())
     line = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")][0]
     assert "user=bob" in line and "action=failed reason=stall mb=211.4 from=96.5 of=412.3 after=905s" in line
@@ -603,23 +768,43 @@ def test_a_copy_row_is_kept_and_logged_with_why(caplog):
 
 def test_a_copy_row_says_what_ended_each_attempt(caplog):
     # 2026-11-10: 14 and 37 retries, and nothing on why any of them happened
-    cut = dict(COPY, action="done", reason=None, detail=None, retries=3, stalls=0, waitMs=9400, paced=True, page="room",
-               proto="h2", cuts="23+19:body:11.3:hn;50+2:connect:0:oex;61+20:body:9.9:r")
+    cut = dict(
+        COPY,
+        action="done",
+        reason=None,
+        detail=None,
+        retries=3,
+        stalls=0,
+        waitMs=9400,
+        paced=True,
+        page="room",
+        proto="h2",
+        cuts="23+19:body:11.3:hn;50+2:connect:0:oex;61+20:body:9.9:r",
+    )
     rec, err = sanitize_telemetry(dict(cut))
     assert err is None
-    assert (rec["cuts"], rec["proto"], rec["waitMs"], rec["paced"], rec["page"]) == (cut["cuts"], "h2", 9400, True, "room")
+    assert (rec["cuts"], rec["proto"], rec["waitMs"], rec["paced"], rec["page"]) == (
+        cut["cuts"],
+        "h2",
+        9400,
+        True,
+        "room",
+    )
     assert len(sanitize_telemetry(dict(cut, cuts="1+1:body:0:;" * 400))[0]["cuts"]) == 1500
     assert "cuts" not in sanitize_telemetry(dict(COPY))[0] and "paced" not in sanitize_telemetry(dict(COPY))[0]
 
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            app = create_app(
+                default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl")
+            )
             runner, base = await serve(app)
             with caplog.at_level("INFO", logger="watchparty"):
                 async with aiohttp.ClientSession() as s:
                     assert (await s.post(base + "/telemetry", data=json.dumps(cut))).status == 204
                     assert (await s.post(base + "/telemetry", data=json.dumps(COPY))).status == 204
             await runner.cleanup()
+
     asyncio.run(scenario())
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")]
     assert lines[0].endswith("retries=3 stalls=0 auto hidden page=room waited=9s paced cuts=" + cut["cuts"])
@@ -640,6 +825,7 @@ def test_the_health_check_may_be_timed_from_another_origin():
             r = await s.get(base + "/healthz?c=1")
             assert r.status == 200 and await r.text() == "ok" and r.headers["Timing-Allow-Origin"] == "*"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -652,12 +838,15 @@ def test_a_copy_saved_on_the_servers_word_says_so(caplog):
 
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
-            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl"))
+            app = create_app(
+                default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t.jsonl")
+            )
             runner, base = await serve(app)
             with caplog.at_level("INFO", logger="watchparty"):
                 async with aiohttp.ClientSession() as s:
                     assert (await s.post(base + "/telemetry", data=json.dumps(done))).status == 204
             await runner.cleanup()
+
     asyncio.run(scenario())
     line = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")][0]
     assert line.endswith("retries=9 stalls=2 auto hidden server-check")
@@ -665,11 +854,14 @@ def test_a_copy_saved_on_the_servers_word_says_so(caplog):
 
 def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_path, monkeypatch):
     import logging
+
     f = srv._RedactSecrets()
-    r = logging.LogRecord("aiohttp.access", logging.INFO, "", 0, '"GET /copies/file?t=SECRETticket123&from=5 HTTP/1.1" 200', None, None)
+    r = logging.LogRecord(
+        "aiohttp.access", logging.INFO, "", 0, '"GET /copies/file?t=SECRETticket123&from=5 HTTP/1.1" 200', None, None
+    )
     f.filter(r)
     assert "SECRETticket123" not in r.getMessage() and "t=[redacted]&from=5" in r.getMessage()
-    r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)   # not a ticket
+    r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)  # not a ticket
     f.filter(r)
     assert r.getMessage() == "GET /emotes.json?at=7"
     path = str(tmp_path / "watchparty.log")
@@ -686,15 +878,17 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_pa
             if h not in before:
                 root.removeHandler(h)
                 h.close()
-    srv._log_to_file("")                                   # off: no handler
+    srv._log_to_file("")  # off: no handler
     assert root.handlers == before
 
 
 # ---- 2026-11-11: what the 11-10 night couldn't answer (deletes, what a browser holds, which
 # browser, why a download stopped, which sound played, script errors) ----
 
+
 def _post_rows(caplog, rows, headers=None):
     """POST each row; -> (stored rows, log messages)."""
+
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
@@ -708,63 +902,136 @@ def _post_rows(caplog, rows, headers=None):
                 stored = [json.loads(ln) for ln in f]
             await runner.cleanup()
             return stored, [rec.getMessage() for rec in caplog.records]
+
     return asyncio.run(scenario())
 
 
 def test_a_deleted_copy_is_kept_and_logged(caplog):
-    row = {"type": "copyevent", "user": "bob", "item": "Show A — Episode Six", "itemId": "54db1488e88e0999677bfeb1f55797f8",
-           "action": "deleted", "reason": "watched", "mb": 385.9, "page": "room", "store": "browser", "auto": True}
-    stored, msgs = _post_rows(caplog, [row, dict(row, action="not-deleted", reason="hand", auto=False, detail="NotAllowedError")])
+    row = {
+        "type": "copyevent",
+        "user": "bob",
+        "item": "Show A — Episode Six",
+        "itemId": "54db1488e88e0999677bfeb1f55797f8",
+        "action": "deleted",
+        "reason": "watched",
+        "mb": 385.9,
+        "page": "room",
+        "store": "browser",
+        "auto": True,
+    }
+    stored, msgs = _post_rows(
+        caplog, [row, dict(row, action="not-deleted", reason="hand", auto=False, detail="NotAllowedError")]
+    )
     assert stored[0]["action"] == "deleted" and stored[0]["mb"] == 385.9 and stored[0]["store"] == "browser"
-    assert "telemetry copyevent user=bob item=Show A — Episode Six action=deleted reason=watched mb=385.9 " \
-           "page=room store=browser auto" in msgs
+    assert (
+        "telemetry copyevent user=bob item=Show A — Episode Six action=deleted reason=watched mb=385.9 "
+        "page=room store=browser auto" in msgs
+    )
     assert any("action=not-deleted reason=hand" in m and "why='NotAllowedError'" in m for m in msgs)
 
 
 def test_what_a_browser_holds_is_logged_with_its_device(caplog):
     dev = "TW96aWxsYS81LjAgKE1hY2ludG9zaDsg" * 5 + "MTc4MTgxNDU0MjUxNDU"
-    row = {"type": "copies", "user": "bob", "deviceId": dev, "page": "room", "store": "browser", "reason": "start",
-           "copies": 3, "complete": 2, "partials": 1, "stales": 0, "watchedN": 1, "rolls": 0, "mb": 1290.5,
-           "budgetMb": 20000, "usedMb": 1300, "quotaMb": 250000, "persisted": False,
-           "held": "S2E8 Part One:d:414:w;S2E9 Part Two:d:367;S2E10 Part Three:p:120", "junk": 1}
+    row = {
+        "type": "copies",
+        "user": "bob",
+        "deviceId": dev,
+        "page": "room",
+        "store": "browser",
+        "reason": "start",
+        "copies": 3,
+        "complete": 2,
+        "partials": 1,
+        "stales": 0,
+        "watchedN": 1,
+        "rolls": 0,
+        "mb": 1290.5,
+        "budgetMb": 20000,
+        "usedMb": 1300,
+        "quotaMb": 250000,
+        "persisted": False,
+        "held": "S2E8 Part One:d:414:w;S2E9 Part Two:d:367;S2E10 Part Three:p:120",
+        "junk": 1,
+    }
     stored, msgs = _post_rows(caplog, [row])
     assert stored[0]["held"].startswith("S2E8 Part One:d:414:w") and "junk" not in stored[0]
     line = [m for m in msgs if m.startswith("telemetry copies")][0]
     assert "device=…0MjUxNDU " in line and "copies=3 complete=2 partial=1 stale=0 watched=1 rolls=0 mb=1290.5" in line
     assert "budget=20000MB used=1300MB quota=250000MB reason=start held=S2E8 Part One:d:414:w;" in line
     stored, msgs = _post_rows(caplog, [dict(row, deviceId="wproom-zh7vb93mkajs5v25iwjy")])
-    assert any("device=wproom-zh7vb93mkajs5v25iwjy " in m for m in msgs)       # a room page's own id: whole
+    assert any("device=wproom-zh7vb93mkajs5v25iwjy " in m for m in msgs)  # a room page's own id: whole
 
 
 def test_the_storage_a_browser_can_use_and_has_used_is_logged(caplog):
-    row = {"type": "storage", "user": "alice", "deviceId": "wproom-zh7vb93mkajs5v25iwjy", "page": "room", "store": "browser",
-           "reason": "start", "quotaMb": 250000, "usedMb": 4600, "freeMb": 245400, "copiesMb": 4500, "budgetMb": 10737,
-           "leftMb": 6237, "persisted": True, "junk": 1}
+    row = {
+        "type": "storage",
+        "user": "alice",
+        "deviceId": "wproom-zh7vb93mkajs5v25iwjy",
+        "page": "room",
+        "store": "browser",
+        "reason": "start",
+        "quotaMb": 250000,
+        "usedMb": 4600,
+        "freeMb": 245400,
+        "copiesMb": 4500,
+        "budgetMb": 10737,
+        "leftMb": 6237,
+        "persisted": True,
+        "junk": 1,
+    }
     stored, msgs = _post_rows(caplog, [row])
-    assert (stored[0]["quotaMb"], stored[0]["usedMb"], stored[0]["leftMb"]) == (250000, 4600, 6237) and "junk" not in stored[0]
-    assert "telemetry storage user=alice device=wproom-zh7vb93mkajs5v25iwjy page=room store=browser can=250000MB used=4600MB " \
-           "free=245400MB copies=4500MB limit=10737MB left=6237MB persisted reason=start" in msgs
+    assert (stored[0]["quotaMb"], stored[0]["usedMb"], stored[0]["leftMb"]) == (
+        250000,
+        4600,
+        6237,
+    ) and "junk" not in stored[0]
+    assert (
+        "telemetry storage user=alice device=wproom-zh7vb93mkajs5v25iwjy page=room store=browser can=250000MB used=4600MB "
+        "free=245400MB copies=4500MB limit=10737MB left=6237MB persisted reason=start" in msgs
+    )
 
 
 def test_a_page_row_gets_the_servers_user_agent_and_says_when_its_build_is_old(caplog):
     ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/157.0.0.0 Safari/537.36"
-    row = {"type": "page", "user": "bob", "kind": "room", "deviceId": "wproom-q7e8t2aqeey5u87exbir",
-           "build": "000000000000", "store": "browser", "copiesOn": True, "streamOnly": False, "ua": "the client's word"}
+    row = {
+        "type": "page",
+        "user": "bob",
+        "kind": "room",
+        "deviceId": "wproom-q7e8t2aqeey5u87exbir",
+        "build": "000000000000",
+        "store": "browser",
+        "copiesOn": True,
+        "streamOnly": False,
+        "ua": "the client's word",
+    }
     stored, msgs = _post_rows(caplog, [row, dict(row, type="sample", ua="x")], headers={"User-Agent": ua})
-    assert stored[0]["ua"] == ua and "ua" not in stored[1]                   # only the server says it, and only here
+    assert stored[0]["ua"] == ua and "ua" not in stored[1]  # only the server says it, and only here
     line = [m for m in msgs if m.startswith("telemetry page")][0]
-    assert line.startswith("telemetry page user=bob kind=room reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server ")
+    assert line.startswith(
+        "telemetry page user=bob kind=room reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server "
+    )
     assert "store=browser copies ua=" in line and "Chrome/157" in line
 
 
 def test_a_script_error_is_kept_and_logged(caplog):
-    row = {"type": "jserror", "user": "alice", "page": "room", "file": "local-copy.js", "line": 1740, "col": 12,
-           "count": 1, "msg": "TypeError: Cannot read properties of null (reading 'rec')", "stack": "at download (local-copy.js:1740:12)"}
+    row = {
+        "type": "jserror",
+        "user": "alice",
+        "page": "room",
+        "file": "local-copy.js",
+        "line": 1740,
+        "col": 12,
+        "count": 1,
+        "msg": "TypeError: Cannot read properties of null (reading 'rec')",
+        "stack": "at download (local-copy.js:1740:12)",
+    }
     stored, msgs = _post_rows(caplog, [row, dict(row, msg="m" * 500, stack="s" * 900, file="f" * 90)])
     assert stored[0]["line"] == 1740 and stored[0]["file"] == "local-copy.js"
     assert (len(stored[1]["msg"]), len(stored[1]["stack"]), len(stored[1]["file"])) == (200, 600, 40)
-    assert any(m.startswith("telemetry jserror user=alice page=room file=local-copy.js:1740:12 count=1 msg=\"TypeError")
-               for m in msgs)
+    assert any(
+        m.startswith('telemetry jserror user=alice page=room file=local-copy.js:1740:12 count=1 msg="TypeError')
+        for m in msgs
+    )
 
 
 def test_a_play_row_says_what_stopped_a_stream(caplog):
@@ -774,15 +1041,26 @@ def test_a_play_row_says_what_stopped_a_stream(caplog):
 
 
 def test_a_play_row_says_the_sound_asked_for_and_heard(caplog):
-    stored, msgs = _post_rows(caplog, [dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4), dict(PLAY, trigger="join")])
+    stored, msgs = _post_rows(
+        caplog, [dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4), dict(PLAY, trigger="join")]
+    )
     assert (stored[0]["audioPick"], stored[0]["sound"], stored[0]["soundLang"], stored[0]["sub"]) == (2, 1, "jpn", 4)
     lines = [m for m in msgs if m.startswith("telemetry play")]
     assert lines[0].endswith(" asked=2 heard=1/jpn sub=4") and lines[1].endswith("action=ok after=1840ms")
 
 
 def test_a_copy_row_says_what_stopped_it(caplog):
-    row = {"type": "copy", "user": "bob", "item": "Show B — Chapter One", "action": "stopped", "reason": "stopped",
-           "how": "original", "source": "jellyfin", "mb": 33.6, "stopBy": "stream"}
+    row = {
+        "type": "copy",
+        "user": "bob",
+        "item": "Show B — Chapter One",
+        "action": "stopped",
+        "reason": "stopped",
+        "how": "original",
+        "source": "jellyfin",
+        "mb": 33.6,
+        "stopBy": "stream",
+    }
     stored, msgs = _post_rows(caplog, [row])
     assert stored[0]["stopBy"] == "stream"
     assert any(m.startswith("telemetry copy user=bob") and m.endswith(" stop-by=stream") for m in msgs)

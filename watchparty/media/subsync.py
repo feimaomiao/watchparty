@@ -1,4 +1,5 @@
 """The party room's subtitle sync: one subtitle track aligned to the sound track picked, by ffsubsync."""
+
 import asyncio
 import collections
 import gzip
@@ -40,13 +41,13 @@ SUBSYNC_BODY_MAX = 2048
 # a subtitle file larger than this isn't one. Fansub Show A S2 ASS tracks are 17 MB (64k events, all
 # but ~260 of them frame-by-frame OP/ED karaoke), their SRT 8.4 MB: 8 MiB refused them (2026-11-10)
 SUB_MAX_BYTES = 32 * 1024 * 1024
-SRT_MIN_CUE_S = 0.2                    # shorter SRT cues are karaoke/typesetting frames, not speech (trim_srt)
-SUBSYNC_KEEP = 400                     # results kept (oldest dropped with their files)
-SUBSYNC_QUEUE_MAX = 6                  # jobs waiting at once, server-wide
-SUBSYNC_RETRY_S = 600                  # a failed job is asked again only after this
+SRT_MIN_CUE_S = 0.2  # shorter SRT cues are karaoke/typesetting frames, not speech (trim_srt)
+SUBSYNC_KEEP = 400  # results kept (oldest dropped with their files)
+SUBSYNC_QUEUE_MAX = 6  # jobs waiting at once, server-wide
+SUBSYNC_RETRY_S = 600  # a failed job is asked again only after this
 DECODE_TIMEOUT_S = 600
 SYNC_TIMEOUT_S = 300
-MAX_OFFSET_S = 60                      # ffsubsync's default and Bazarr's guard; two-part files can need more
+MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
 FMTS = ("srt", "ass")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")
 _FILE_RE = re.compile(r"^([A-Za-z0-9_-]{24})\.(srt|ass)$")
@@ -57,6 +58,7 @@ _ERR_TAIL = 600
 
 class SubsyncError(Exception):
     """A job that ended without an answer; .why is the short reason the room shows."""
+
     def __init__(self, why, detail=""):
         super().__init__(why)
         self.why, self.detail = why, detail
@@ -96,14 +98,51 @@ def find_tools():
 
 
 def decode_cmd(ffmpeg, token, item, pos, wav):
-    return ["nice", "-n", "10", ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-            "-headers", "X-Emby-Token: %s\r\n" % token, "-i", "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
-            "-map", "0:a:%d" % pos, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "-y", wav]
+    return [
+        "nice",
+        "-n",
+        "10",
+        ffmpeg,
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-headers",
+        "X-Emby-Token: %s\r\n" % token,
+        "-i",
+        "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
+        "-map",
+        "0:a:%d" % pos,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "wav",
+        "-y",
+        wav,
+    ]
 
 
 def sync_cmd(tools, wav, sub_in, sub_out):
-    return ["nice", "-n", "10", tools["ffsubsync"], wav, "-i", sub_in, "-o", sub_out,
-            "--max-offset-seconds", str(MAX_OFFSET_S), "--ffmpeg-path", os.path.dirname(tools["ffmpeg"])]
+    return [
+        "nice",
+        "-n",
+        "10",
+        tools["ffsubsync"],
+        wav,
+        "-i",
+        sub_in,
+        "-o",
+        sub_out,
+        "--max-offset-seconds",
+        str(MAX_OFFSET_S),
+        "--ffmpeg-path",
+        os.path.dirname(tools["ffmpeg"]),
+    ]
 
 
 _ASS_T = re.compile(r"^(\d+):(\d{2}):(\d{2})\.(\d{2})$")
@@ -138,7 +177,7 @@ def shift_ass(text, scale, offset):
             for name in ("start", "end"):
                 i = fields.index(name) if name in fields else -1
                 if 0 <= i < len(parts):
-                    lead = parts[i][:len(parts[i]) - len(parts[i].lstrip())]
+                    lead = parts[i][: len(parts[i]) - len(parts[i].lstrip())]
                     try:
                         parts[i] = lead + _ass_t(scale * _ass_s(parts[i].strip()) + offset)
                     except ValueError:
@@ -158,8 +197,9 @@ def parse_result(text):
 
 async def _run_proc(cmd, timeout, why):
     try:
-        proc = await asyncio.create_subprocess_exec(*cmd, stdin=asyncio.subprocess.DEVNULL,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        )
     except OSError as e:
         raise SubsyncError(why, str(e)) from e
     try:
@@ -168,7 +208,7 @@ async def _run_proc(cmd, timeout, why):
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
-        if isinstance(e, asyncio.CancelledError):    # (the server stopping)
+        if isinstance(e, asyncio.CancelledError):  # (the server stopping)
             raise
         raise SubsyncError("timeout", why) from e
     text = out.decode("utf-8", "replace")
@@ -179,6 +219,7 @@ async def _run_proc(cmd, timeout, why):
 
 def real_runner(tools):
     """The job itself: (token, item, msid, sub, pos, fmt) -> {offset, scale, data (the synced file)}."""
+
     async def fetch(token, item, msid, sub, fmt):
         url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, sub, fmt)
         try:
@@ -209,7 +250,7 @@ def real_runner(tools):
             got = parse_result(text)
             if got is None or not os.path.exists(sub_out):
                 raise SubsyncError("sync", text[-_ERR_TAIL:])
-            if abs(got[0]) >= MAX_OFFSET_S - 0.5:          # pinned to the cap: it found nothing it trusts
+            if abs(got[0]) >= MAX_OFFSET_S - 0.5:  # pinned to the cap: it found nothing it trusts
                 raise SubsyncError("unsure", "offset %+.2f x%.4f" % got)
             if fmt == "ass":
                 ass = (await fetch(token, item, msid, sub, "ass")).decode("utf-8-sig", "replace")
@@ -219,13 +260,15 @@ def real_runner(tools):
                     data = f.read()
             return {"offset": got[0], "scale": got[1], "data": data}
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)        # (the WAV: ~120 MB for an hour)
+            shutil.rmtree(tmp, ignore_errors=True)  # (the WAV: ~120 MB for an hour)
+
     return run
 
 
 class SubsyncStore:
     """Results by job key -> {key (the file's name), offset, scale, fmt, at}; files beside index.json.
     path None: in memory only (tests), files in a temp dir."""
+
     def __init__(self, path):
         self.path = path
         self.dir = path or tempfile.mkdtemp(prefix="wp-subsync-store-")
@@ -270,11 +313,11 @@ def setup(app, run=None, path=None):
     if run is not None:
         try:
             store = SubsyncStore(path).load()
-        except OSError as e:                 # (an unwritable data dir must not take the chat down)
+        except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("subtitle sync off: can't use %s (%s)", path, e)
             run = None
     app["subsync"] = {"run": run, "store": store, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
-    app["subs_gz"] = collections.OrderedDict()             # /subs: gzipped subtitles, by content hash
+    app["subs_gz"] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
 
 
 def _json(d, status=200):
@@ -282,7 +325,14 @@ def _json(d, status=200):
 
 
 def _done(rec):
-    return {"ok": True, "state": "done", "offset": rec["offset"], "scale": rec["scale"], "key": rec["key"], "fmt": rec["fmt"]}
+    return {
+        "ok": True,
+        "state": "done",
+        "offset": rec["offset"],
+        "scale": rec["scale"],
+        "key": rec["key"],
+        "fmt": rec["fmt"],
+    }
 
 
 async def _job(app, src, job, args):
@@ -293,13 +343,28 @@ async def _job(app, src, job, args):
             got = await ss["run"](*args)
             rec = ss["store"].put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"])
             ss["jobs"].pop(src, None)
-            log.info("subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f in %.0f s",
-                     job["user"], args[1], args[3], args[4], rec["offset"], rec["scale"], time.monotonic() - t0)
+            log.info(
+                "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f in %.0f s",
+                job["user"],
+                args[1],
+                args[3],
+                args[4],
+                rec["offset"],
+                rec["scale"],
+                time.monotonic() - t0,
+            )
         except SubsyncError as e:
             job.update(state="failed", why=e.why, at=time.monotonic())
-            log.warning("subsync user=%s item=%s sub=%d a=%d failed (%s): %s",
-                        job["user"], args[1], args[3], args[4], e.why, (e.detail or "").strip()[-300:])
-        except Exception as e:               # (a bug must not leave the job "running" forever)
+            log.warning(
+                "subsync user=%s item=%s sub=%d a=%d failed (%s): %s",
+                job["user"],
+                args[1],
+                args[3],
+                args[4],
+                e.why,
+                (e.detail or "").strip()[-300:],
+            )
+        except Exception as e:  # (a bug must not leave the job "running" forever)
             job.update(state="failed", why="error", at=time.monotonic())
             log.exception("subsync item=%s: %s", args[1], e)
 
@@ -316,9 +381,17 @@ async def subsync_post(request):
         return _json({"ok": False, "error": bad[0]}, bad[1])
     item, msid, token = str(data.get("item") or "").lower(), str(data.get("msid") or "").lower(), data.get("token")
     sub, pos, fmt = data.get("sub"), data.get("pos"), data.get("fmt")
-    if not (_ITEM_ID_RE.match(item) and _ITEM_ID_RE.match(msid) and fmt in FMTS and
-            isinstance(sub, int) and not isinstance(sub, bool) and 0 <= sub < 1000 and
-            isinstance(pos, int) and not isinstance(pos, bool) and 0 <= pos < 32):
+    if not (
+        _ITEM_ID_RE.match(item)
+        and _ITEM_ID_RE.match(msid)
+        and fmt in FMTS
+        and isinstance(sub, int)
+        and not isinstance(sub, bool)
+        and 0 <= sub < 1000
+        and isinstance(pos, int)
+        and not isinstance(pos, bool)
+        and 0 <= pos < 32
+    ):
         return _json({"ok": False, "error": "body"}, 400)
     if not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _json({"ok": False, "error": "auth"}, 400)
@@ -373,8 +446,12 @@ _SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
 async def _sub_response(request, src, body):
     """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept)."""
     etag = '"%s"' % hashlib.sha1(body).hexdigest()
-    headers = {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, max-age=86400", "ETag": etag,
-               "Vary": "Accept-Encoding"}
+    headers = {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "private, max-age=86400",
+        "ETag": etag,
+        "Vary": "Accept-Encoding",
+    }
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
     if "gzip" not in request.headers.get("Accept-Encoding", ""):

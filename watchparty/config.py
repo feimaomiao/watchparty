@@ -1,4 +1,5 @@
 """Watch-party server configuration: defaults, validation, JSON persistence."""
+
 import copy
 import json
 import re
@@ -10,10 +11,10 @@ DEFAULTS = {
     "sevenTv": {"enabled": True, "setIds": ["global"]},
     "historySize": 50,
     "emoteRev": 0,
-    "callSfu": False,              # route calls through the LiveKit SFU on the host (mesh fallback)
-    "partyCopies": True,           # viewers may play a party from a copy downloaded ahead (local-copy.js)
-    "roomGraceMin": 240,           # an empty party room (`room:` id) keeps its chat + timeline this long
-    "jellyfinPublicUrl": "",       # Jellyfin as the party room page (a browser) reaches it; "" = no rooms
+    "callSfu": False,  # route calls through the LiveKit SFU on the host (mesh fallback)
+    "partyCopies": True,  # viewers may play a party from a copy downloaded ahead (local-copy.js)
+    "roomGraceMin": 240,  # an empty party room (`room:` id) keeps its chat + timeline this long
+    "jellyfinPublicUrl": "",  # Jellyfin as the party room page (a browser) reaches it; "" = no rooms
 }
 
 _PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
@@ -26,7 +27,7 @@ def _migrate_seventv(src):
         return src
     out = {"enabled": src.get("enabled", DEFAULTS["sevenTv"]["enabled"])}
     if "setIds" in src:
-        out["setIds"] = src["setIds"]          # pass through; validate_config type-checks the value
+        out["setIds"] = src["setIds"]  # pass through; validate_config type-checks the value
     elif "setId" in src:
         sid = src["setId"]
         out["setIds"] = [sid] + (["global"] if src.get("includeGlobal") and sid != "global" else [])
@@ -55,8 +56,11 @@ def validate_config(data):
     if not isinstance(name, str) or not (0 < len(name) <= 64):
         return None, "instanceName must be a string of 1-64 chars"
     rs = cfg["reactionSet"]
-    if (not isinstance(rs, list) or not (1 <= len(rs) <= 24)
-            or not all(isinstance(x, str) and 0 < len(x.strip()) <= 16 for x in rs)):
+    if (
+        not isinstance(rs, list)
+        or not (1 <= len(rs) <= 24)
+        or not all(isinstance(x, str) and 0 < len(x.strip()) <= 16 for x in rs)
+    ):
         return None, "reactionSet must be 1-24 short non-blank strings"
     if len(rs) != len(set(rs)):
         return None, "reactionSet must not contain duplicates"
@@ -73,11 +77,12 @@ def validate_config(data):
     for x in ids:
         if not isinstance(x, str):
             return None, "sevenTv.setIds entries must be strings"
-        s = x.strip()                                       # normalize pasted whitespace
+        s = x.strip()  # normalize pasted whitespace
         if not s or len(s) > 64:
             return None, "sevenTv.setIds entries must be non-blank strings <=64 chars"
         if s not in seen:
-            seen.add(s); clean.append(s)                    # first-wins de-dup preserves order
+            seen.add(s)
+            clean.append(s)  # first-wins de-dup preserves order
     # cap on the raw submitted count (pre-dedup): 21 entries is rejected even if <=20 are unique
     if not (1 <= len(ids) <= 20):
         return None, "sevenTv.setIds must have 1-20 entries"
@@ -101,12 +106,13 @@ def validate_config(data):
 
 def public_subset(cfg):
     """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
-    return {"instanceName": cfg["instanceName"],
-            "sevenTv": {"enabled": cfg["sevenTv"]["enabled"],
-                        "setIds": list(cfg["sevenTv"]["setIds"])},
-            "emoteRev": cfg["emoteRev"],
-            "partyCopies": cfg["partyCopies"],
-            "jellyfinPublicUrl": cfg["jellyfinPublicUrl"]}
+    return {
+        "instanceName": cfg["instanceName"],
+        "sevenTv": {"enabled": cfg["sevenTv"]["enabled"], "setIds": list(cfg["sevenTv"]["setIds"])},
+        "emoteRev": cfg["emoteRev"],
+        "partyCopies": cfg["partyCopies"],
+        "jellyfinPublicUrl": cfg["jellyfinPublicUrl"],
+    }
 
 
 def load_config(path):

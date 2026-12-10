@@ -13,15 +13,19 @@
 (function () {
   'use strict';
 
-  var READY_AHEAD_S = 2;           // buffered ahead of the start position before tl-ready (a stream)
-  var DRIFT_OK_S = 0.05;           // closer than this: playbackRate 1
-  var DRIFT_RATE_MAX = 0.08;       // the most playbackRate is nudged (live audio's 1.25x has room for it)
-  var SEEK_OVER_S = { file: 1.0, hls: 2.5 };   // further off than this: seek instead (an HLS seek costs a segment)
-  var PIECES_SAFE_S = 120;         // call.js's: this much of a movie in pieces on disk and the link is the call's
-  var DUCK_DB = 12, DUCK_DB_MIN = 3, DUCK_DB_MAX = 30;   // how far the movie drops while your partner talks (party.py's)
+  var READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
+  var DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
+  var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged (live audio's 1.25x has room for it)
+  var SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
+  var PIECES_SAFE_S = 120; // call.js's: this much of a movie in pieces on disk and the link is the call's
+  var DUCK_DB = 12,
+    DUCK_DB_MIN = 3,
+    DUCK_DB_MAX = 30; // how far the movie drops while your partner talks (party.py's)
 
   // ---- pure helpers (node-tested in test-room-logic.js) ----
-  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
 
   // The page's own check of its socket. The server pings and the browser pongs beneath the page, so a
   // connection dead in both directions shows here only as silence (2026-11-09: the room waited for a
@@ -33,10 +37,15 @@
   // check and isn't taken for dead -- giving up a live socket would be a drop, pausing the room. The
   // server gives a silent player about 9 s, so a socket given up here (12 s at the least) is one it
   // has closed already.
-  var LIVE_MS = 4000, LIVE_MISSES = 3, LIVE_CONNECT_CHECKS = 5;
+  var LIVE_MS = 4000,
+    LIVE_MISSES = 3,
+    LIVE_CONNECT_CHECKS = 5;
   function liveCheck(live, heard) {
     if (heard) live.asked = 0;
-    if (!live.asked) { live.asked = 1; return 'ask'; }
+    if (!live.asked) {
+      live.asked = 1;
+      return 'ask';
+    }
     if (live.asked >= LIVE_MISSES) return 'dead';
     live.asked++;
     return 'wait';
@@ -48,14 +57,30 @@
   // (liveCheck, or it never opened) instead of the browser reporting a close. how: 'close' | 'dead'
   // (given up, quiet) | 'connect' (it never opened).
   function lostNote(sock, ev, gaveUp, now, online, hidden) {
-    return { at: now, how: !sock.openAt ? 'connect' : gaveUp ? 'dead' : 'close',
-             code: ev && typeof ev.code === 'number' ? ev.code : null, clean: !!(ev && ev.wasClean),
-             openMs: sock.openAt ? now - sock.openAt : null, quietMs: sock.heardAt ? now - sock.heardAt : null,
-             online: online !== false, hidden: !!hidden, tries: 0 };
+    return {
+      at: now,
+      how: !sock.openAt ? 'connect' : gaveUp ? 'dead' : 'close',
+      code: ev && typeof ev.code === 'number' ? ev.code : null,
+      clean: !!(ev && ev.wasClean),
+      openMs: sock.openAt ? now - sock.openAt : null,
+      quietMs: sock.heardAt ? now - sock.heardAt : null,
+      online: online !== false,
+      hidden: !!hidden,
+      tries: 0
+    };
   }
   function backNote(lost, now) {
-    return { how: lost.how, code: lost.code, clean: lost.clean, awayMs: Math.max(0, now - lost.at), openMs: lost.openMs,
-             quietMs: lost.quietMs, tries: lost.tries, online: lost.online, hidden: lost.hidden };
+    return {
+      how: lost.how,
+      code: lost.code,
+      clean: lost.clean,
+      awayMs: Math.max(0, now - lost.at),
+      openMs: lost.openMs,
+      quietMs: lost.quietMs,
+      tries: lost.tries,
+      online: lost.online,
+      hidden: lost.hidden
+    };
   }
   // Where this page's player is, for the hello (2026-11-10): a drop's reconcile (timeline.py back)
   // keeps the room going when it is on the room's clock, else lines everyone up again here. P: R.P;
@@ -64,8 +89,12 @@
   function playNote(P, serverNow) {
     var v = P && P.v;
     if (!v || !P.meta || !P.item || !isFinite(v.currentTime)) return undefined;
-    return { item: P.item, pos: Math.round(v.currentTime * 1000) / 1000, at: Math.round(serverNow),
-             playing: !v.paused && !P.needGesture && v.readyState >= 3 };
+    return {
+      item: P.item,
+      pos: Math.round(v.currentTime * 1000) / 1000,
+      at: Math.round(serverNow),
+      playing: !v.paused && !P.needGesture && v.readyState >= 3
+    };
   }
 
   // Clock samples {c: sent (local ms), s: server ms, r: received (local ms)}: the offset (server -
@@ -73,7 +102,8 @@
   function clockOffset(samples) {
     var best = null;
     for (var i = 0; i < samples.length; i++) {
-      var x = samples[i], rtt = x.r - x.c;
+      var x = samples[i],
+        rtt = x.r - x.c;
       if (rtt < 0) continue;
       if (!best || rtt < best.rtt) best = { offset: x.s - (x.c + x.r) / 2, rtt: rtt };
     }
@@ -87,9 +117,17 @@
   // nothing on); show: the room's show for left.series. Only while the show is still at that episode
   // (a rewatch of an older one leaves the show alone), and not when the next one is of the same show
   // (that load moves the show to itself).
-  var WATCHED_PCT = 0.9;                    // Jellyfin's own "played" line (MaxResumePct, 90 on server)
+  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 on server)
   function leftShow(left, now, show) {
-    if (!left || !left.series || !show || show.next !== left.item || !(left.dur > 0) || !(left.pos >= left.dur * WATCHED_PCT)) return false;
+    if (
+      !left ||
+      !left.series ||
+      !show ||
+      show.next !== left.item ||
+      !(left.dur > 0) ||
+      !(left.pos >= left.dur * WATCHED_PCT)
+    )
+      return false;
     return !now || now.SeriesId !== left.series;
   }
   // A show's next that Jellyfin marked played after the room set it (show.nextAt, party.py next_at;
@@ -99,7 +137,8 @@
   // episodes from its next on (Jellyfin's order, with UserData); onItem: the room's item. -> {id}: the
   // first one not played since; {after}: all of eps were, so the one after the last; null: leave it.
   function playedSince(ep, atMs) {
-    var u = ep && ep.UserData, t = u && u.Played && u.LastPlayedDate ? Date.parse(String(u.LastPlayedDate).replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    var u = ep && ep.UserData,
+      t = u && u.Played && u.LastPlayedDate ? Date.parse(String(u.LastPlayedDate).replace(/(\.\d{3})\d+/, '$1')) : NaN;
     return isFinite(t) && t > (atMs || 0);
   }
   function healNext(eps, show, onItem) {
@@ -113,10 +152,17 @@
   // else this viewer's Jellyfin resume point (each page reports its place: room-player.js report).
   function resumeAt(ep, tl, now) {
     if (!ep) return 0;
-    var s = tl && tl.item === ep.Id ? targetPos(tl, now) : ep.UserData && !ep.UserData.Played ? (ep.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
+    var s =
+      tl && tl.item === ep.Id
+        ? targetPos(tl, now)
+        : ep.UserData && !ep.UserData.Played
+          ? (ep.UserData.PlaybackPositionTicks || 0) / 1e7
+          : 0;
     return s >= 1 ? Math.floor(s) : 0;
   }
-  function resumeText(s) { return s ? ' · at ' + fmtTime(s) : ''; }
+  function resumeText(s) {
+    return s ? ' · at ' + fmtTime(s) : '';
+  }
   // the same, said after an episode's name: the room playing it now says so (its place moves)
   function epWhere(ep, tl, now) {
     if (ep && tl && tl.item === ep.Id && tl.phase === 'playing') return ' · on now';
@@ -166,35 +212,60 @@
   // browser did: a phone's interruption, headphones pulled, its own media controls). s: {paused,
   // ended, nearEnd, needGesture, failed}. Never at the end: play() there starts the item over.
   function resumeDue(tl, now, s) {
-    return !!tl && tl.phase === 'playing' && now >= tl.at && !!s.paused && !s.ended && !s.nearEnd && !s.needGesture && !s.failed;
+    return (
+      !!tl &&
+      tl.phase === 'playing' &&
+      now >= tl.at &&
+      !!s.paused &&
+      !s.ended &&
+      !s.nearEnd &&
+      !s.needGesture &&
+      !s.failed
+    );
   }
   // A seek of ours whose 'seeked' never came, though the player isn't seeking (the assignment threw,
   // or changed nothing): the flag would hold tl-ready and the drift loop for good.
   var SEEK_FLAG_MS = 1000;
-  function seekStuck(flag, elSeeking, ms) { return !!flag && !elSeeking && ms >= SEEK_FLAG_MS; }
+  function seekStuck(flag, elSeeking, ms) {
+    return !!flag && !elSeeking && ms >= SEEK_FLAG_MS;
+  }
   // A load's time, counted only while the page is looked at (a hidden tab that never played loads no
   // media, and the room waits for that viewer by name: no time cap). w: {ms, at}. -> ms so far
-  var LOAD_TIMEOUT_MS = 60000, LOAD_STEP_MAX_MS = 2000;
+  var LOAD_TIMEOUT_MS = 60000,
+    LOAD_STEP_MAX_MS = 2000;
   function visibleMs(w, now, hidden) {
     var dt = w.at ? now - w.at : 0;
     w.at = now;
-    if (!hidden) w.ms += clamp(dt, 0, LOAD_STEP_MAX_MS);       // (a tab that slept doesn't count the sleep)
+    if (!hidden) w.ms += clamp(dt, 0, LOAD_STEP_MAX_MS); // (a tab that slept doesn't count the sleep)
     return w.ms;
   }
   // A load that took too long: once more (a fetch that went quiet usually comes back on a new
   // connection), then this player gives up, so the others aren't held.
-  function lateLoad(tries) { return tries ? 'fail' : 'again'; }
+  function lateLoad(tries) {
+    return tries ? 'fail' : 'again';
+  }
   // hls.js's fatal errors over one load: what to do about this one. st: {net, media, pos} (the
   // recoveries so far, and where the player was at the last error); kind: 'net' | 'media' | other;
   // pos: where the player is now. -> 'net' (start loading again) | 'media' (recover) | 'fail'.
   // A player that got HLS_HEALED_S on from the last error recovered: the counts start over (they
   // never did: over a long movie the sixth blip, however far apart, ended the player).
-  var HLS_NET_MAX = 5, HLS_MEDIA_MAX = 3, HLS_HEALED_S = 30;
+  var HLS_NET_MAX = 5,
+    HLS_MEDIA_MAX = 3,
+    HLS_HEALED_S = 30;
   function hlsRecovery(st, kind, pos) {
-    if (st.pos != null && Math.abs(pos - st.pos) >= HLS_HEALED_S) { st.net = 0; st.media = 0; }
+    if (st.pos != null && Math.abs(pos - st.pos) >= HLS_HEALED_S) {
+      st.net = 0;
+      st.media = 0;
+    }
     st.pos = pos;
-    if (kind === 'net' && st.net < HLS_NET_MAX) { st.net++; return 'net'; }
-    if (kind === 'media' && st.media < HLS_MEDIA_MAX) { st.media++; return 'media'; }
+    if (kind === 'net' && st.net < HLS_NET_MAX) {
+      st.net++;
+      return 'net';
+    }
+    if (kind === 'media' && st.media < HLS_MEDIA_MAX) {
+      st.media++;
+      return 'media';
+    }
     return 'fail';
   }
   // Seconds of a movie in pieces on disk past pos, unbroken (i: the roll's info(), end: the item's end):
@@ -209,7 +280,9 @@
     return !!isFile || ahead >= (left > 0 ? Math.min(READY_AHEAD_S, Math.max(0, left - 0.25)) : READY_AHEAD_S);
   }
   // A position the player can actually reach: never past the item's end (end 0 = unknown).
-  function reachable(pos, end) { return end > 0 ? Math.min(pos, Math.max(0, end - 0.05)) : pos; }
+  function reachable(pos, end) {
+    return end > 0 ? Math.min(pos, Math.max(0, end - 0.05)) : pos;
+  }
   // How a subtitle stream is drawn: 'text' (VTT from Jellyfin), 'ass', 'pgs', 'burn' (Jellyfin draws
   // it into the picture), or null (not a subtitle we know).
   function subtitleKind(codec) {
@@ -217,29 +290,79 @@
     if (c === 'ass' || c === 'ssa') return 'ass';
     if (c === 'pgssub' || c === 'pgs' || c === 'hdmv_pgs_subtitle') return 'pgs';
     if (c === 'dvdsub' || c === 'dvd_subtitle' || c === 'vobsub' || c === 'dvbsub') return 'burn';
-    if (c === 'subrip' || c === 'srt' || c === 'vtt' || c === 'webvtt' || c === 'mov_text' || c === 'text' || c === 'ttml' || c === 'sub') return 'text';
+    if (
+      c === 'subrip' ||
+      c === 'srt' ||
+      c === 'vtt' ||
+      c === 'webvtt' ||
+      c === 'mov_text' ||
+      c === 'text' ||
+      c === 'ttml' ||
+      c === 'sub'
+    )
+      return 'text';
     return null;
   }
   // What this browser can decode, per canPlayType (local-copy.js's, with the <video> passed in).
   function probeCan(v) {
-    var c = function (t) { try { return !!v.canPlayType(t).replace(/no/, ''); } catch (e) { return false; } };
-    return { hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'), vp9: c('video/webm; codecs="vp9"'), av1: c('video/mp4; codecs="av01.0.08M.08"'),
-             mkv: c('video/x-matroska') || c('video/mkv') };
+    var c = function (t) {
+      try {
+        return !!v.canPlayType(t).replace(/no/, '');
+      } catch (e) {
+        return false;
+      }
+    };
+    return {
+      hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'),
+      vp9: c('video/webm; codecs="vp9"'),
+      av1: c('video/mp4; codecs="av01.0.08M.08"'),
+      mkv: c('video/x-matroska') || c('video/mkv')
+    };
   }
   // A device profile from what the browser decodes (the same copy as local-copy.js's; test-room-logic.js
   // checks they agree). Keeps HEVC to the ranges a browser shows right.
   function fallbackProfile(can) {
     var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
-    var a = 'aac,mp3,opus,flac', dp = [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: v, AudioCodec: a }];
+    var a = 'aac,mp3,opus,flac',
+      dp = [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: v, AudioCodec: a }];
     if (can.mkv) dp.push({ Container: 'mkv', Type: 'Video', VideoCodec: v, AudioCodec: a });
     dp.push({ Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
     return {
-      MaxStreamingBitrate: 1e9, MaxStaticBitrate: 1e9, DirectPlayProfiles: dp,
-      TranscodingProfiles: [{ Container: 'mp4', Type: 'Video', Context: 'Streaming', Protocol: 'hls', VideoCodec: v, AudioCodec: 'aac', MaxAudioChannels: '2' }],
-      ContainerProfiles: [], ResponseProfiles: [],
-      CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [{ Condition: 'EqualsAny', Property: 'VideoRangeType', IsRequired: false,
-        Value: 'SDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG|DOVIWithSDR|DOVIWithEL' }] }],
-      SubtitleProfiles: [{ Format: 'vtt', Method: 'External' }, { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' }]
+      MaxStreamingBitrate: 1e9,
+      MaxStaticBitrate: 1e9,
+      DirectPlayProfiles: dp,
+      TranscodingProfiles: [
+        {
+          Container: 'mp4',
+          Type: 'Video',
+          Context: 'Streaming',
+          Protocol: 'hls',
+          VideoCodec: v,
+          AudioCodec: 'aac',
+          MaxAudioChannels: '2'
+        }
+      ],
+      ContainerProfiles: [],
+      ResponseProfiles: [],
+      CodecProfiles: [
+        {
+          Type: 'Video',
+          Codec: 'hevc',
+          Conditions: [
+            {
+              Condition: 'EqualsAny',
+              Property: 'VideoRangeType',
+              IsRequired: false,
+              Value: 'SDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG|DOVIWithSDR|DOVIWithEL'
+            }
+          ]
+        }
+      ],
+      SubtitleProfiles: [
+        { Format: 'vtt', Method: 'External' },
+        { Format: 'ass', Method: 'External' },
+        { Format: 'ssa', Method: 'External' }
+      ]
     };
   }
   // The room's profile: subtitles the way this page draws them (§6.4), and H.264 only in HLS after
@@ -248,11 +371,20 @@
     var p = fallbackProfile(can);
     p.MaxStreamingBitrate = p.MaxStaticBitrate = bps || 1e9;
     if (h264Only) p.TranscodingProfiles[0].VideoCodec = 'h264';
-    p.SubtitleProfiles = [{ Format: 'vtt', Method: 'External' }, { Format: 'ass', Method: 'External' }, { Format: 'ssa', Method: 'External' },
-                          { Format: 'pgssub', Method: 'External' }, { Format: 'dvdsub', Method: 'Encode' }, { Format: 'dvbsub', Method: 'Encode' }];
+    p.SubtitleProfiles = [
+      { Format: 'vtt', Method: 'External' },
+      { Format: 'ass', Method: 'External' },
+      { Format: 'ssa', Method: 'External' },
+      { Format: 'pgssub', Method: 'External' },
+      { Format: 'dvdsub', Method: 'Encode' },
+      { Format: 'dvbsub', Method: 'Encode' }
+    ];
     // a <video> can't switch to a file's other sound tracks: Jellyfin streams any but the first
     // (jellyfin-web's own profile has this), copying the picture (SecondaryAudioNotSupported)
-    p.CodecProfiles.push({ Type: 'VideoAudio', Conditions: [{ Condition: 'Equals', Property: 'IsSecondaryAudio', Value: 'false', IsRequired: false }] });
+    p.CodecProfiles.push({
+      Type: 'VideoAudio',
+      Conditions: [{ Condition: 'Equals', Property: 'IsSecondaryAudio', Value: 'false', IsRequired: false }]
+    });
     return p;
   }
   // Whether Jellyfin's offer will sound here. It has offered direct play of a file whose sound the
@@ -265,14 +397,16 @@
   // shape call.js's boosted voices use; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
   // How far down the call's depth 0..1 takes the movie, linear in dB: a gain, never above 1.
   function duckGain(depth, amountDb) {
-    var d = +depth, a = +amountDb;
-    return d > 0 && a > 0 ? Math.min(1, Math.pow(10, -Math.min(d, 1) * a / 20)) : 1;
+    var d = +depth,
+      a = +amountDb;
+    return d > 0 && a > 0 ? Math.min(1, Math.pow(10, (-Math.min(d, 1) * a) / 20)) : 1;
   }
   function clipCurve(max, n) {
     n = n || 4097;
     var c = new Float32Array(n);
     for (var i = 0; i < n; i++) {
-      var u = (i / (n - 1) * 2 - 1) * max, a = Math.abs(u);
+      var u = ((i / (n - 1)) * 2 - 1) * max,
+        a = Math.abs(u);
       c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
     }
     return c;
@@ -281,7 +415,10 @@
   // one or none: Jellyfin numbers an external subtitle first, so its Index is not ffmpeg's (the same
   // count as local-copy.js's audioTracks; test-room-logic.js checks they agree).
   function audioPos(ms, index) {
-    var pos = 0, a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio'; });
+    var pos = 0,
+      a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+        return s.Type === 'Audio';
+      });
     for (var i = 0; i < a.length; i++) {
       if (a[i].Index === index) return a[i].IsExternal ? -1 : pos;
       if (!a[i].IsExternal) pos++;
@@ -291,36 +428,77 @@
   // ffsubsync moves the subtitle by x s (later when x > 0); the room's offset is added to the video's
   // time before the subtitle is looked up (cuesAt(cues, t + off), and libass / libpgs's timeOffset),
   // so a positive offset shows them EARLIER and the same fix as an offset is -x.
-  function toRoomOffset(x) { return Math.round(-x * 100) / 100 + 0; }
+  function toRoomOffset(x) {
+    return Math.round(-x * 100) / 100 + 0;
+  }
   // What the subtitle timing row says of a sync answer (subsync.py; null: nothing to say):
   // {text, act: 'apply' | 'undo' | null, hint: worth pointing at, short: the bar chip's words (with hint)}. cur: the room's offset now;
   // fileKey: the synced file the room plays for this subtitle, if any; prev: the offset before an
   // Apply here (undo puts it back).
   function syncView(j, cur, fileKey, prev) {
     if (!j) return null;
-    if (j.state === 'queued' || j.state === 'running') return { text: 'Checking the subtitles against the sound…', act: null, hint: false };
-    if (j.state !== 'done') return { text: 'Couldn\'t check the subtitles against the sound' + (j.error ? ' (' + j.error + ')' : '') + '.', act: null, hint: false };
+    if (j.state === 'queued' || j.state === 'running')
+      return { text: 'Checking the subtitles against the sound…', act: null, hint: false };
+    if (j.state !== 'done')
+      return {
+        text: "Couldn't check the subtitles against the sound" + (j.error ? ' (' + j.error + ')' : '') + '.',
+        act: null,
+        hint: false
+      };
     var undo = prev != null ? 'undo' : null;
     if (Math.abs(j.scale - 1) >= 0.0005) {
-      if (fileKey && fileKey === j.key) return { text: 'Synced to this sound (they ran ×' + j.scale.toFixed(3) + ').', act: undo || 'undo', hint: false };
-      return { text: 'The subtitles drift against this sound (×' + j.scale.toFixed(3) + ').', act: 'apply', hint: true, short: 'Subtitles drift from the sound' };
+      if (fileKey && fileKey === j.key)
+        return {
+          text: 'Synced to this sound (they ran ×' + j.scale.toFixed(3) + ').',
+          act: undo || 'undo',
+          hint: false
+        };
+      return {
+        text: 'The subtitles drift against this sound (×' + j.scale.toFixed(3) + ').',
+        act: 'apply',
+        hint: true,
+        short: 'Subtitles drift from the sound'
+      };
     }
     var d = toRoomOffset(j.offset) - cur;
     if (fileKey || Math.abs(d) < 0.1) return { text: 'In step with this sound.', act: undo, hint: false };
     var how = Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early');
-    return { text: 'The subtitles are ' + how + ' for this sound.', act: 'apply', hint: true, short: 'Subtitles ' + how };
+    return {
+      text: 'The subtitles are ' + how + ' for this sound.',
+      act: 'apply',
+      hint: true,
+      short: 'Subtitles ' + how
+    };
   }
   function profileSounds(p) {
     var out = {};
     (p.DirectPlayProfiles || []).forEach(function (d) {
-      String(d.AudioCodec || '').toLowerCase().split(',').forEach(function (c) { if (c) out[c] = true; });
+      String(d.AudioCodec || '')
+        .toLowerCase()
+        .split(',')
+        .forEach(function (c) {
+          if (c) out[c] = true;
+        });
     });
     return out;
   }
   function fileSound(ms, index) {
-    var a = (ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
-    if (index != null) return a.filter(function (s) { return s.Index === index; })[0] || null;
-    return a.filter(function (s) { return s.IsDefault; })[0] || a[0] || null;
+    var a = (ms.MediaStreams || []).filter(function (s) {
+      return s.Type === 'Audio' && !s.IsExternal;
+    });
+    if (index != null)
+      return (
+        a.filter(function (s) {
+          return s.Index === index;
+        })[0] || null
+      );
+    return (
+      a.filter(function (s) {
+        return s.IsDefault;
+      })[0] ||
+      a[0] ||
+      null
+    );
   }
   // The track a direct-played file sounds like, or null when that isn't known. Chrome plays an MKV's
   // FIRST audio track whatever the default flags say, but an MP4's default-flagged one (two-tone
@@ -329,12 +507,18 @@
   // none flagged); a file where they don't is streamed with the track asked for. (A copy of
   // local-copy.js's directSound: test-room-logic.js checks they agree.)
   function directSound(ms) {
-    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
-    var d = a.filter(function (s) { return s.IsDefault; })[0];
+    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+      return s.Type === 'Audio' && !s.IsExternal;
+    });
+    var d = a.filter(function (s) {
+      return s.IsDefault;
+    })[0];
     return a.length && (!d || d === a[0]) ? a[0] : null;
   }
   function directSoundOk(ms, profile) {
-    var a = (ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    var a = (ms.MediaStreams || []).filter(function (s) {
+      return s.Type === 'Audio' && !s.IsExternal;
+    });
     if (!a.length) return true;
     var t = directSound(ms);
     return !!t && !!profileSounds(profile)[String(t.Codec || '').toLowerCase()];
@@ -344,44 +528,70 @@
   // language): an index counts only if it's a sound track here, since a show's episodes number their
   // tracks differently (Show A: S1 English 2 + Japanese 3, S2 Japanese 1 + English 2, S3 Japanese 1).
   function roomSoundPick(ms, saved) {
-    var a = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && !s.IsExternal; });
+    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+      return s.Type === 'Audio' && !s.IsExternal;
+    });
     if (saved == null || saved === '') return null;
-    var t = /^\d+$/.test(String(saved)) ? a.filter(function (s) { return s.Index === +saved; })[0]
-      : a.filter(function (s) { return s.Language === saved; })[0];
+    var t = /^\d+$/.test(String(saved))
+      ? a.filter(function (s) {
+          return s.Index === +saved;
+        })[0]
+      : a.filter(function (s) {
+          return s.Language === saved;
+        })[0];
     return t ? t.Index : null;
   }
   // what a pick of this track saves for the show: its language, else its index
   function roomSoundSave(ms, index) {
-    var t = (ms && ms.MediaStreams || []).filter(function (s) { return s.Type === 'Audio' && s.Index === index; })[0];
+    var t = ((ms && ms.MediaStreams) || []).filter(function (s) {
+      return s.Type === 'Audio' && s.Index === index;
+    })[0];
     return t && t.Language && t.Language !== 'und' ? t.Language : String(index);
   }
   function streamSoundOk(ms, profile) {
     var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
     if (!m) return true;
     var list = decodeURIComponent(m[1]).toLowerCase().split(',').filter(Boolean);
-    var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl), t = fileSound(ms, ai ? +ai[1] : null);
-    var src = t ? String(t.Codec || '').toLowerCase() : '', out = src && list.indexOf(src) >= 0 ? src : list[0];
+    var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl),
+      t = fileSound(ms, ai ? +ai[1] : null);
+    var src = t ? String(t.Codec || '').toLowerCase() : '',
+      out = src && list.indexOf(src) >= 0 ? src : list[0];
     return !t || !out || !!profileSounds(profile)[out];
   }
   function vttTime(s) {
     var m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/.exec(s.trim());
     if (!m) return null;
-    return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (+(m[4] + '00').slice(0, 3)) / 1000;
+    return +(m[1] || 0) * 3600 + +m[2] * 60 + +m[3] + +(m[4] + '00').slice(0, 3) / 1000;
   }
   // WebVTT (what Jellyfin delivers for every text format) -> [{start, end, text}]; tags dropped.
   function parseVtt(text) {
-    var out = [], blocks = String(text || '').replace(/\r/g, '').split(/\n\n+/);
+    var out = [],
+      blocks = String(text || '')
+        .replace(/\r/g, '')
+        .split(/\n\n+/);
     for (var i = 0; i < blocks.length; i++) {
-      var lines = blocks[i].split('\n'), j = 0;
+      var lines = blocks[i].split('\n'),
+        j = 0;
       while (j < lines.length && lines[j].indexOf('-->') === -1) j++;
       if (j >= lines.length) continue;
-      var parts = lines[j].split('-->'), a = vttTime(parts[0]), b = vttTime((parts[1] || '').trim().split(/\s+/)[0] || '');
+      var parts = lines[j].split('-->'),
+        a = vttTime(parts[0]),
+        b = vttTime((parts[1] || '').trim().split(/\s+/)[0] || '');
       if (a === null || b === null || b <= a) continue;
-      var t = lines.slice(j + 1).join('\n').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim();
+      var t = lines
+        .slice(j + 1)
+        .join('\n')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&nbsp;/g, ' ')
+        .trim();
       if (t) out.push({ start: a, end: b, text: t });
     }
-    out.sort(function (x, y) { return x.start - y.start; });
+    out.sort(function (x, y) {
+      return x.start - y.start;
+    });
     return out;
   }
   // The cues showing at subtitle time t (video time + offset), as one string.
@@ -390,7 +600,7 @@
     for (var i = 0; i < cues.length && cues[i].start <= t; i++) if (t < cues[i].end) on.push(cues[i].text);
     return on.join('\n');
   }
-  var ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789';     // no 0/o/1/l: read aloud or typed, it's unambiguous
+  var ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // no 0/o/1/l: read aloud or typed, it's unambiguous
   function newRoomId(rand) {
     var s = '';
     for (var i = 0; i < 10; i++) s += ID_CHARS[Math.floor((rand || Math.random)() * ID_CHARS.length) % ID_CHARS.length];
@@ -402,22 +612,29 @@
   }
   function fmtTime(s) {
     s = Math.max(0, Math.floor(s || 0));
-    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    var h = Math.floor(s / 3600),
+      m = Math.floor((s % 3600) / 60),
+      x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
   // The room's settings as a page reads them: party.py stores only what differs from these defaults.
-  function dropPauseOn(meta) { return !meta || meta.dropPause !== false; }
+  function dropPauseOn(meta) {
+    return !meta || meta.dropPause !== false;
+  }
   function duckSetting(meta) {
-    var d = meta && meta.duck, db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
+    var d = meta && meta.duck,
+      db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
     return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
   }
   // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
   // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
   function settingsEdit(opened, v) {
-    var out = {}, was = duckSetting(opened);
+    var out = {},
+      was = duckSetting(opened);
     if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
     if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
-    if (v.emoteSets && v.emoteSets.join(' ') !== ((opened && opened.emoteSets) || []).join(' ')) out.emoteSets = v.emoteSets;
+    if (v.emoteSets && v.emoteSets.join(' ') !== ((opened && opened.emoteSets) || []).join(' '))
+      out.emoteSets = v.emoteSets;
     return out;
   }
   // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
@@ -437,44 +654,58 @@
   // 7tv.app links, split on spaces and commas, no repeats, at most 5. [] = the server's own sets.
   function parseEmoteSets(text) {
     var out = [];
-    String(text || '').split(/[\s,]+/).forEach(function (w) {
-      var m = /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w), id = m ? m[1] : (/^[0-9A-Za-z]{1,40}$/.test(w) ? w : '');
-      if (id && out.indexOf(id) === -1) out.push(id);
-    });
+    String(text || '')
+      .split(/[\s,]+/)
+      .forEach(function (w) {
+        var m = /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w),
+          id = m ? m[1] : /^[0-9A-Za-z]{1,40}$/.test(w) ? w : '';
+        if (id && out.indexOf(id) === -1) out.push(id);
+      });
     return out.slice(0, 5);
   }
   // The room is held for a viewer whose connection went (timeline.py): play releases it (Keep watching).
-  function dropHeld(tl) { return !!tl && tl.phase === 'waiting' && tl.why === 'dropped'; }
+  function dropHeld(tl) {
+    return !!tl && tl.phase === 'waiting' && tl.why === 'dropped';
+  }
   // Whether the server would take a pause now (timeline.py command): a pure call's pause while the room
   // buffers must land too, or the room resumes behind it.
-  function hostPauses(tl) { return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting'); }
+  function hostPauses(tl) {
+    return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting');
+  }
   // -- skip and up next (spec 2026-11-06) --
   var SEG_LABEL = { Intro: 'Skip Intro', Recap: 'Skip Recap', Outro: 'Skip Credits', Preview: 'Skip Preview' };
-  var SEG_MIN_S = 2;               // a shorter segment isn't worth a button
-  var SEG_JOIN_S = 2;              // a Preview this close after an Outro is one span with it
-  var SKIP_LEFT_S = 2;             // this close to the item's end there's nothing left to skip
-  var TAIL_S = 2;                  // a span ending this close to the item's end reaches it
-  var UPNEXT_S = 15;               // the countdown (timeline.py's next_at is where it ends)
-  var AUTO_LEFT_S = 1;             // a deadline this close to the end: tl-ended moves the room, no auto
+  var SEG_MIN_S = 2; // a shorter segment isn't worth a button
+  var SEG_JOIN_S = 2; // a Preview this close after an Outro is one span with it
+  var SKIP_LEFT_S = 2; // this close to the item's end there's nothing left to skip
+  var TAIL_S = 2; // a span ending this close to the item's end reaches it
+  var UPNEXT_S = 15; // the countdown (timeline.py's next_at is where it ends)
+  var AUTO_LEFT_S = 1; // a deadline this close to the end: tl-ended moves the room, no auto
   // Jellyfin's MediaSegments Items -> [{type, label, start, end}] in seconds, sorted. end: the item's
   // (0 = unknown: nothing to clamp to).
   function parseSegments(items, end) {
-    var out = [], merged = [];
+    var out = [],
+      merged = [];
     (items || []).forEach(function (x) {
       if (!x || typeof SEG_LABEL[x.Type] !== 'string') return;
-      var s = x.StartTicks / 1e7, e = end > 0 ? Math.min(x.EndTicks / 1e7, end) : x.EndTicks / 1e7;
-      if (e - s >= SEG_MIN_S) out.push({ type: x.Type, label: SEG_LABEL[x.Type], start: s, end: e });    // (NaN fails this too)
+      var s = x.StartTicks / 1e7,
+        e = end > 0 ? Math.min(x.EndTicks / 1e7, end) : x.EndTicks / 1e7;
+      if (e - s >= SEG_MIN_S) out.push({ type: x.Type, label: SEG_LABEL[x.Type], start: s, end: e }); // (NaN fails this too)
     });
-    out.sort(function (a, b) { return a.start - b.start; });
+    out.sort(function (a, b) {
+      return a.start - b.start;
+    });
     out.forEach(function (x) {
       var last = merged[merged.length - 1];
-      if (last && last.type === 'Outro' && x.type === 'Preview' && x.start <= last.end + SEG_JOIN_S) last.end = Math.max(last.end, x.end);
+      if (last && last.type === 'Outro' && x.type === 'Preview' && x.start <= last.end + SEG_JOIN_S)
+        last.end = Math.max(last.end, x.end);
       else merged.push(x);
     });
     return merged;
   }
   // Whether nothing worth staying for comes after this span: Intro and Recap never are that.
-  function reachesEnd(seg, end) { return seg.type !== 'Intro' && seg.type !== 'Recap' && seg.end >= end - TAIL_S; }
+  function reachesEnd(seg, end) {
+    return seg.type !== 'Intro' && seg.type !== 'Recap' && seg.end >= end - TAIL_S;
+  }
   // The Skip button at room position pos, half-open spans: {label, act: 'seek' | 'next', to}, or null.
   // queued: a press on the tail moves the room on; else it goes to the end and the last second plays out.
   function skipAction(segs, pos, end, queued) {
@@ -493,14 +724,17 @@
     for (var i = 0; i < segs.length; i++) if (reachesEnd(segs[i], end)) return segs[i].start;
     return Math.max(0, end - UPNEXT_S);
   }
-  function upNextDeadline(start, end) { return Math.min(start + UPNEXT_S, end); }
+  function upNextDeadline(start, end) {
+    return Math.min(start + UPNEXT_S, end);
+  }
   // The position to arm (tl-next arm), or null for not now: only inside the countdown. A seek past
   // its deadline arms nothing, or the room would jump at once; the item plays out and tl-ended moves it.
   function upNextArm(tl, now, segs, end) {
     if (!tl || tl.phase !== 'playing' || tl.nextAt != null || tl.stay || !tl.queue || !tl.queue.length) return null;
     var start = upNextStart(segs, end);
     if (start === null) return null;
-    var dl = upNextDeadline(start, end), pos = targetPos(tl, now);
+    var dl = upNextDeadline(start, end),
+      pos = targetPos(tl, now);
     return pos >= start && pos < dl ? dl : null;
   }
   // The up-next panel at server time now: {text, title, go, cancel, auto}, or null for none. The count is
@@ -508,17 +742,32 @@
   // item's details, if they're in. auto: say tl-next auto now (never past a viewer who dropped: refused).
   function upNextView(tl, now, end, next) {
     if (!tl || !tl.item || !tl.queue || !tl.queue.length) return null;
-    var title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : (next.Name || '');
-    if (tl.phase === 'paused' && tl.why === 'ended') return { text: 'Up next', title: title, go: 'Play next', cancel: false, auto: false };
+    var title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : next.Name || '';
+    if (tl.phase === 'paused' && tl.why === 'ended')
+      return { text: 'Up next', title: title, go: 'Play next', cancel: false, auto: false };
     if (tl.nextAt === null || tl.nextAt === undefined) return null;
-    var left = tl.nextAt - targetPos(tl, now), n = Math.max(0, Math.ceil(left));
-    return { text: n ? 'Up next in ' + n : 'Up next', title: title, go: 'Play now', cancel: true,
-             auto: left <= 0 && (tl.phase === 'playing' || tl.phase === 'waiting') && !dropHeld(tl) && end - tl.nextAt >= AUTO_LEFT_S };
+    var left = tl.nextAt - targetPos(tl, now),
+      n = Math.max(0, Math.ceil(left));
+    return {
+      text: n ? 'Up next in ' + n : 'Up next',
+      title: title,
+      go: 'Play now',
+      cancel: true,
+      auto:
+        left <= 0 &&
+        (tl.phase === 'playing' || tl.phase === 'waiting') &&
+        !dropHeld(tl) &&
+        end - tl.nextAt >= AUTO_LEFT_S
+    };
   }
   // Who a start waits for (the server's waitingFor, [{user, name}]), as words: "you and Bob", or ''.
   function waitingWords(list, me) {
-    var you = false, names = [];
-    (list || []).forEach(function (w) { if (w && w.user === me) you = true; else if (w) names.push(w.name || w.user); });
+    var you = false,
+      names = [];
+    (list || []).forEach(function (w) {
+      if (w && w.user === me) you = true;
+      else if (w) names.push(w.name || w.user);
+    });
     if (you) names.unshift('you');
     if (names.length < 2) return names[0] || '';
     return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
@@ -526,13 +775,17 @@
   // The status line for a timeline frame. me = this viewer's user name.
   function statusLine(tl, me) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
-    var who = tl.by === me ? 'You' : (tl.byNick || tl.by || 'Someone');
-    var held = waitingWords(tl.waitingFor, me), many = held.indexOf(' and ') >= 0;
+    var who = tl.by === me ? 'You' : tl.byNick || tl.by || 'Someone';
+    var held = waitingWords(tl.waitingFor, me),
+      many = held.indexOf(' and ') >= 0;
     switch (tl.phase) {
-      case 'loading': return held ? 'Loading… waiting for ' + held + '.' : 'Loading…';
+      case 'loading':
+        return held ? 'Loading… waiting for ' + held + '.' : 'Loading…';
       case 'starting':
         if (held === 'you') return 'Starting when your player is ready…';
-        return held ? 'Starting when ' + held + (many ? ' are' : ' is') + ' ready…' : 'Starting when everyone is ready…';
+        return held
+          ? 'Starting when ' + held + (many ? ' are' : ' is') + ' ready…'
+          : 'Starting when everyone is ready…';
       case 'waiting':
         if (tl.why === 'dropped') return 'Waiting for ' + (tl.byNick || tl.by || 'someone') + ' to come back…';
         return tl.by === me ? 'Waiting for your player to catch up…' : 'Waiting for ' + who + ' (buffering)…';
@@ -553,25 +806,49 @@
   // around it. needsTitle: a load/next names the item, once its title is known.
   function timelineNote(tl, me, title) {
     if (!tl || !tl.item) return { key: '', text: null };
-    var key = [tl.item, tl.why, tl.by, tl.pos].join('|'), mine = tl.by === me;
-    var who = mine ? 'You' : (tl.byNick || tl.by || 'Someone');
-    var text = null, needsTitle = false;
+    var key = [tl.item, tl.why, tl.by, tl.pos].join('|'),
+      mine = tl.by === me;
+    var who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
+    var text = null,
+      needsTitle = false;
     switch (tl.why) {
-      case 'load': needsTitle = true; text = title ? '🎬 ' + who + ' put on ' + title : null; break;
-      case 'next': needsTitle = true; text = title ? '🎬 Next up: ' + title : null; break;
-      case 'play': text = '▶ ' + who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it'); break;
-      case 'pause': text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos); break;
-      case 'seek': text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos); break;
-      case 'buffering': text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)'; break;
-      case 'dropped': text = '📡 ' + who + ' dropped'; break;
-      case 'recon': text = '📡 ' + who + ' came back behind: lining up at ' + fmtTime(tl.pos); break;
-      case 'ended': text = '■ Finished'; break;
+      case 'load':
+        needsTitle = true;
+        text = title ? '🎬 ' + who + ' put on ' + title : null;
+        break;
+      case 'next':
+        needsTitle = true;
+        text = title ? '🎬 Next up: ' + title : null;
+        break;
+      case 'play':
+        text = '▶ ' + who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it');
+        break;
+      case 'pause':
+        text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos);
+        break;
+      case 'seek':
+        text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos);
+        break;
+      case 'buffering':
+        text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)';
+        break;
+      case 'dropped':
+        text = '📡 ' + who + ' dropped';
+        break;
+      case 'recon':
+        text = '📡 ' + who + ' came back behind: lining up at ' + fmtTime(tl.pos);
+        break;
+      case 'ended':
+        text = '■ Finished';
+        break;
     }
     return { key: key, text: text, needsTitle: needsTitle };
   }
   function itemTitle(it) {
     if (!it) return '';
-    return it.Type === 'Episode' ? (it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name) : it.Name;
+    return it.Type === 'Episode'
+      ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
+      : it.Name;
   }
 
   // -- the room info view's words and pictures (room-info.js), from a Jellyfin item (/Users/{u}/Items/{id}) --
@@ -580,36 +857,55 @@
   function infoArt(it) {
     var none = { backdrop: null, logo: null, thumb: null };
     if (!it) return none;
-    var tags = it.ImageTags || {}, bd = it.BackdropImageTags || [], pbd = it.ParentBackdropImageTags || [];
-    var ref = function (id, type, tag, index) { return id && tag ? { id: id, type: type, tag: tag, index: index == null ? null : index } : null; };
+    var tags = it.ImageTags || {},
+      bd = it.BackdropImageTags || [],
+      pbd = it.ParentBackdropImageTags || [];
+    var ref = function (id, type, tag, index) {
+      return id && tag ? { id: id, type: type, tag: tag, index: index == null ? null : index } : null;
+    };
     var backdrop = ref(it.Id, 'Backdrop', bd[0], 0) || ref(it.ParentBackdropItemId, 'Backdrop', pbd[0], 0);
     var thumb = ref(it.Id, 'Thumb', tags.Thumb) || ref(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag);
-    return { backdrop: backdrop || thumb || (it.Type === 'Episode' ? ref(it.Id, 'Primary', tags.Primary) : null),
-             logo: ref(it.Id, 'Logo', tags.Logo) || ref(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag),
-             thumb: thumb || backdrop };
+    return {
+      backdrop: backdrop || thumb || (it.Type === 'Episode' ? ref(it.Id, 'Primary', tags.Primary) : null),
+      logo: ref(it.Id, 'Logo', tags.Logo) || ref(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag),
+      thumb: thumb || backdrop
+    };
   }
   function imageUrl(base, ref, w) {
     if (!ref) return null;
-    return base + '/Items/' + ref.id + '/Images/' + ref.type + (ref.index != null ? '/' + ref.index : '') +
-      '?tag=' + encodeURIComponent(ref.tag) + '&maxWidth=' + w + '&quality=85';
+    return (
+      base +
+      '/Items/' +
+      ref.id +
+      '/Images/' +
+      ref.type +
+      (ref.index != null ? '/' + ref.index : '') +
+      '?tag=' +
+      encodeURIComponent(ref.tag) +
+      '&maxWidth=' +
+      w +
+      '&quality=85'
+    );
   }
   function runtimeText(ticks) {
     var m = Math.round((ticks || 0) / 6e8);
     if (m <= 0) return '';
-    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '');
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
   }
   // The facts under the title, as [{k, t}]: year (a show's run), content rating, score, runtime (not
   // a show's), up to three genres.
   function infoMeta(it) {
     if (!it) return [];
-    var out = [], y = it.ProductionYear || (it.PremiereDate ? +String(it.PremiereDate).slice(0, 4) : 0);
+    var out = [],
+      y = it.ProductionYear || (it.PremiereDate ? +String(it.PremiereDate).slice(0, 4) : 0);
     if (it.Type === 'Series' && y) {
       var end = it.EndDate ? +String(it.EndDate).slice(0, 4) : 0;
       out.push({ k: 'year', t: it.Status === 'Ended' ? (end && end !== y ? y + '–' + end : String(y)) : y + '–' });
     } else if (y) out.push({ k: 'year', t: String(y) });
     if (it.OfficialRating) out.push({ k: 'rating', t: it.OfficialRating });
     if (it.CommunityRating) out.push({ k: 'score', t: '★ ' + (Math.round(it.CommunityRating * 10) / 10).toFixed(1) });
-    if (it.Type !== 'Series' && runtimeText(it.RunTimeTicks)) out.push({ k: 'runtime', t: runtimeText(it.RunTimeTicks) });
+    if (it.Type !== 'Series' && runtimeText(it.RunTimeTicks))
+      out.push({ k: 'runtime', t: runtimeText(it.RunTimeTicks) });
     if (it.Genres && it.Genres.length) out.push({ k: 'genres', t: it.Genres.slice(0, 3).join(', ') });
     return out;
   }
@@ -621,29 +917,41 @@
   }
   // Who's in the room (the present frame's names), from this viewer's side. mine: this viewer's name there.
   function hereLine(names, mine) {
-    var others = (names || []).slice(), i = others.indexOf(mine);
+    var others = (names || []).slice(),
+      i = others.indexOf(mine);
     if (i !== -1) others.splice(i, 1);
     if (!others.length) return 'Just you here so far';
-    if (others.length > 3) return 'You, ' + others.slice(0, 2).join(', ') + ' and ' + (others.length - 2) + ' others are here';
-    return (others.length === 1 ? 'You and ' : 'You, ' + others.slice(0, -1).join(', ') + ' and ') + others[others.length - 1] + ' are here';
+    if (others.length > 3)
+      return 'You, ' + others.slice(0, 2).join(', ') + ' and ' + (others.length - 2) + ' others are here';
+    return (
+      (others.length === 1 ? 'You and ' : 'You, ' + others.slice(0, -1).join(', ') + ' and ') +
+      others[others.length - 1] +
+      ' are here'
+    );
   }
   // Who's in the call this viewer isn't in (the overlay's view().members), '' for nobody.
   function callLine(names) {
     var n = (names || []).length;
     if (!n) return '';
     if (n > 3) return names.slice(0, 2).join(', ') + ' and ' + (n - 2) + ' others are in a call';
-    return (n === 1 ? names[0] + ' is' : names.slice(0, -1).join(', ') + ' and ' + names[n - 1] + ' are') + ' in a call';
+    return (
+      (n === 1 ? names[0] + ' is' : names.slice(0, -1).join(', ') + ' and ' + names[n - 1] + ' are') + ' in a call'
+    );
   }
 
   // The room's shows -> what this browser downloads: each show's next n episodes (lists, in the room's
   // order, each starting at the show's next episode), one round per position, so every show's next
   // episode comes before any show's second.
   function downloadPlan(lists, n) {
-    var out = [], seen = {};
+    var out = [],
+      seen = {};
     for (var k = 0; k < n; k++) {
       for (var i = 0; i < lists.length; i++) {
         var e = lists[i] && lists[i][k];
-        if (e && e.Id && !seen[e.Id]) { seen[e.Id] = 1; out.push(e); }
+        if (e && e.Id && !seen[e.Id]) {
+          seen[e.Id] = 1;
+          out.push(e);
+        }
       }
     }
     return out;
@@ -652,54 +960,120 @@
   // the rest of a season, so only the first n: true episodes ahead, where a show's own list starts at
   // the one on now), then the shows' episodes. Each item once.
   function copyFeed(movies, queue, plan, n) {
-    var out = [], seen = {};
+    var out = [],
+      seen = {};
     movies.concat(queue.slice(0, n), plan).forEach(function (x) {
-      if (x && x.Id && !seen[x.Id]) { seen[x.Id] = 1; out.push(x); }
+      if (x && x.Id && !seen[x.Id]) {
+        seen[x.Id] = 1;
+        out.push(x);
+      }
     });
     return out;
   }
   // A listed movie's line in the Shows panel. o: {want (all of it), how (local-copy.js movieHow), roll
   // (rollStatus: what's here in pieces), copy (status: a whole copy), streamOnly}
   function movieLine(o) {
-    var sz = function (n) { return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB'; };
-    var c = o.copy || {}, r = o.roll, held = r && r.held;
+    var sz = function (n) {
+      return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB';
+    };
+    var c = o.copy || {},
+      r = o.roll,
+      held = r && r.held;
     if (c.state === 'done') return 'The whole movie is downloaded here';
-    if (c.state === 'downloading' || c.state === 'partial') return 'Whole movie · ' + (c.pct == null ? 'part of it' : c.pct + '%') + ' here' + (c.state === 'downloading' ? ' · downloading' : '');
+    if (c.state === 'downloading' || c.state === 'partial')
+      return (
+        'Whole movie · ' +
+        (c.pct == null ? 'part of it' : c.pct + '%') +
+        ' here' +
+        (c.state === 'downloading' ? ' · downloading' : '')
+      );
     if (o.streamOnly && !held) return 'Not downloaded here yet (Streaming only)';
-    if (o.want && r && r.nofit) return 'Whole movie needs ' + sz(r.need) + ': more than Storage for copies leaves, so it comes in parts · ' + sz(held) + ' here';
-    if (o.want && held) return 'Whole movie · ' + sz(held) + (r.size ? ' of ' + sz(r.size) : '') + ' here' + (r.all ? ' · all of it' : r.fetching ? ' · downloading' : '');
+    if (o.want && r && r.nofit)
+      return (
+        'Whole movie needs ' +
+        sz(r.need) +
+        ': more than Storage for copies leaves, so it comes in parts · ' +
+        sz(held) +
+        ' here'
+      );
+    if (o.want && held)
+      return (
+        'Whole movie · ' +
+        sz(held) +
+        (r.size ? ' of ' + sz(r.size) : '') +
+        ' here' +
+        (r.all ? ' · all of it' : r.fetching ? ' · downloading' : '')
+      );
     if (o.how === 'original') return 'Plays as it is, so it downloads whole · not here yet';
-    if (held) return 'In parts · ' + sz(held) + ' of it here' + (r.open && r.aheadS ? ', ' + fmtTime(r.aheadS) + ' ahead of the room' : '') + (r.fetching ? ' · downloading' : '');
+    if (held)
+      return (
+        'In parts · ' +
+        sz(held) +
+        ' of it here' +
+        (r.open && r.aheadS ? ', ' + fmtTime(r.aheadS) + ' ahead of the room' : '') +
+        (r.fetching ? ' · downloading' : '')
+      );
     return (o.want ? 'Whole movie' : 'In parts') + ' · not downloaded here yet';
   }
   // -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
   // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
-  function copyGate(o, lc) { return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : ''; }
+  function copyGate(o, lc) {
+    return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : '';
+  }
   // whether a movie's pieces play this sound: none asked for, or the track the roll's conversion
   // carries (sound: its index; null: it doesn't say, so only what Jellyfin picks by itself). The
   // room's PlaybackInfo now names the pick, so its DefaultAudioStreamIndex IS the pick: not a test.
-  function piecesSound(want, sound) { return want == null || want < 0 || (sound != null && want === sound); }
+  function piecesSound(want, sound) {
+    return want == null || want < 0 || (sound != null && want === sound);
+  }
   function srcKindOf(p) {
     if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
     return { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' }[p.method] || '';
   }
   // p: the player; action: ok | timeout | stopped | failed; o: {ts, now (ms), user, deviceId, ahead, pct, call}
   function playRow(p, action, o) {
-    return { type: 'play', ts: o.ts, user: o.user, deviceId: o.deviceId, item: p.info ? itemTitle(p.info) : '', itemId: p.item, pos: Math.round(p.startAt * 100) / 100,
-             srcKind: srcKindOf(p), reason: p.why || undefined, ahead: o.ahead == null ? undefined : Math.round(o.ahead), pct: o.pct == null ? undefined : o.pct,
-             trigger: p.trigger, durationMs: Math.max(0, o.now - p.t0), action: action, call: !!o.call,
-             hidden: !!o.hidden, startHidden: !!p.hidden0,
-             // the sound asked for and the one heard (Jellyfin indexes; 2026-11-10's English label over
-             // Japanese sound), and the subtitle on (-1 none)
-             audioPick: num(p.audioPick), sound: num(p.sound), soundLang: langOf(p.ms, p.sound), sub: num(p.subNow),
-             detail: p.failWhy || undefined };          // (what stopped a stream: room-player.js hlsWhy)
+    return {
+      type: 'play',
+      ts: o.ts,
+      user: o.user,
+      deviceId: o.deviceId,
+      item: p.info ? itemTitle(p.info) : '',
+      itemId: p.item,
+      pos: Math.round(p.startAt * 100) / 100,
+      srcKind: srcKindOf(p),
+      reason: p.why || undefined,
+      ahead: o.ahead == null ? undefined : Math.round(o.ahead),
+      pct: o.pct == null ? undefined : o.pct,
+      trigger: p.trigger,
+      durationMs: Math.max(0, o.now - p.t0),
+      action: action,
+      call: !!o.call,
+      hidden: !!o.hidden,
+      startHidden: !!p.hidden0,
+      // the sound asked for and the one heard (Jellyfin indexes; 2026-11-10's English label over
+      // Japanese sound), and the subtitle on (-1 none)
+      audioPick: num(p.audioPick),
+      sound: num(p.sound),
+      soundLang: langOf(p.ms, p.sound),
+      sub: num(p.subNow),
+      detail: p.failWhy || undefined
+    }; // (what stopped a stream: room-player.js hlsWhy)
   }
-  function num(v) { return typeof v === 'number' && isFinite(v) ? v : undefined; }
+  function num(v) {
+    return typeof v === 'number' && isFinite(v) ? v : undefined;
+  }
   function langOf(ms, index) {
-    var s = ms && index != null && (ms.MediaStreams || []).filter(function (x) { return x.Type === 'Audio' && x.Index === index; })[0];
+    var s =
+      ms &&
+      index != null &&
+      (ms.MediaStreams || []).filter(function (x) {
+        return x.Type === 'Audio' && x.Index === index;
+      })[0];
     return s && s.Language ? String(s.Language).slice(0, 8) : undefined;
   }
-  function epLabel(e) { return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : ''; }
+  function epLabel(e) {
+    return e ? 'S' + (e.ParentIndexNumber || 0) + 'E' + (e.IndexNumber || 0) + (e.Name ? ' ' + e.Name : '') : '';
+  }
   // a copy's state (local-copy.js status) as a badge
   function copyBadge(st) {
     if (!st) return '';
@@ -712,7 +1086,13 @@
 
   // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream(), abr-lite's
   // __wpAbr in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
-  function median(a) { if (!a || !a.length) return null; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor(b.length / 2)]; }
+  function median(a) {
+    if (!a || !a.length) return null;
+    var b = a.slice().sort(function (x, y) {
+      return x - y;
+    });
+    return b[Math.floor(b.length / 2)];
+  }
   // Per-fragment throughput samples {t, bps, shared} since t0, as bps. shared: loaded while a party
   // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
   // the connection, so its rate says nothing about the pipe; left out of every decision.
@@ -724,13 +1104,15 @@
   // the download under way (local-copy.js job()) as the bar shows it
   function dlText(j) {
     if (!j) return '';
-    var ep = /S\d+E\d+/.exec(j.name || ''), who = ep ? ep[0] : (j.name || 'a copy');
+    var ep = /S\d+E\d+/.exec(j.name || ''),
+      who = ep ? ep[0] : j.name || 'a copy';
     return '↓ ' + who + (j.pct != null ? ' ' + j.pct + '%' : '') + (j.share ? ' (alongside)' : '');
   }
 
   // A room from what someone pasted: a room link (…/room/<id>) or the id alone; else null
   function roomIdFromLink(text) {
-    var t = String(text || '').trim(), m = /\/room\/([a-z0-9]{6,32})(?:[\/?#]|$)/.exec(t);
+    var t = String(text || '').trim(),
+      m = /\/room\/([a-z0-9]{6,32})(?:[\/?#]|$)/.exec(t);
     if (m) return m[1];
     return /^[a-z0-9]{6,32}$/.test(t) ? t : null;
   }
@@ -744,42 +1126,130 @@
   // the homepage card's second line: who's in it and what's on, or how long it's been
   function cardLine(card, items, nowS) {
     var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
-    if (card.people.length) return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
+    if (card.people.length)
+      return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
     return 'Empty · used ' + ago(nowS - card.active) + (on ? ' · was on ' + on : '');
   }
 
   // Edit room's Save: what this dialog changed from `opened`, applied to the room's list as it is now
   // (it was moved on or added to while the dialog stood open, and Save writes the whole list).
   function mergeShows(opened, mine, now) {
-    function key(x) { return x.series || x.movie; }
-    function byKey(l) { var o = Object.create(null); l.forEach(function (x) { o[key(x)] = x; }); return o; }
-    var was = byKey(opened), cur = byKey(now), have = byKey(mine), out = [];
+    function key(x) {
+      return x.series || x.movie;
+    }
+    function byKey(l) {
+      var o = Object.create(null);
+      l.forEach(function (x) {
+        o[key(x)] = x;
+      });
+      return o;
+    }
+    var was = byKey(opened),
+      cur = byKey(now),
+      have = byKey(mine),
+      out = [];
     mine.forEach(function (x) {
-      var b = was[key(x)], c = cur[key(x)];
-      if (b && !c) return;                                  // someone took it off
-      out.push(x.series && b && c && (x.next || null) === (b.next || null) ? { series: x.series, next: c.next || null } : x);
+      var b = was[key(x)],
+        c = cur[key(x)];
+      if (b && !c) return; // someone took it off
+      out.push(
+        x.series && b && c && (x.next || null) === (b.next || null) ? { series: x.series, next: c.next || null } : x
+      );
     });
     now.forEach(function (x) {
-      if (!was[key(x)] && !have[key(x)]) out.push(x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null });
+      if (!was[key(x)] && !have[key(x)])
+        out.push(x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null });
     });
     return out;
   }
-  var helpers = { mergeShows: mergeShows, clockOffset: clockOffset, timelineNote: timelineNote, itemTitle: itemTitle, median: median, cleanBps: cleanBps, dlText: dlText,
-                  piecesHere: piecesHere, PIECES_SAFE_S: PIECES_SAFE_S,
-                  roomIdFromLink: roomIdFromLink, ago: ago, cardLine: cardLine,
-                  copyFeed: copyFeed, movieLine: movieLine, copyGate: copyGate, piecesSound: piecesSound, srcKindOf: srcKindOf, playRow: playRow,
-                  downloadPlan: downloadPlan, epLabel: epLabel, copyBadge: copyBadge, targetPos: targetPos, driftAction: driftAction, bufferAhead: bufferAhead,
-                  readyEnough: readyEnough, reachable: reachable, subtitleKind: subtitleKind, probeCan: probeCan, fallbackProfile: fallbackProfile,
-                  roomProfile: roomProfile, audioPos: audioPos, toRoomOffset: toRoomOffset, syncView: syncView, clipCurve: clipCurve, duckGain: duckGain, directSoundOk: directSoundOk, streamSoundOk: streamSoundOk, parseVtt: parseVtt, cuesAt: cuesAt, newRoomId: newRoomId, roomIdFrom: roomIdFrom,
-                  fmtTime: fmtTime, statusLine: statusLine, waitingWords: waitingWords, SEEK_OVER_S: SEEK_OVER_S,
-                  dropPauseOn: dropPauseOn, duckSetting: duckSetting, settingsEdit: settingsEdit, parseEmoteSets: parseEmoteSets, wheelSteps: wheelSteps, dropHeld: dropHeld, hostPauses: hostPauses,
-                  infoArt: infoArt, imageUrl: imageUrl, runtimeText: runtimeText, infoMeta: infoMeta, episodePlace: episodePlace, hereLine: hereLine, callLine: callLine,
-                  liveCheck: liveCheck, LIVE_MISSES: LIVE_MISSES, lostNote: lostNote, backNote: backNote, playNote: playNote,
-                  startAhead: startAhead, resumeDue: resumeDue, seekStuck: seekStuck, visibleMs: visibleMs, lateLoad: lateLoad,
-                  hlsRecovery: hlsRecovery, LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS };
-  helpers.leftShow = leftShow; helpers.playedSince = playedSince; helpers.healNext = healNext; helpers.resumeAt = resumeAt; helpers.resumeText = resumeText; helpers.epWhere = epWhere; helpers.parseSegments = parseSegments; helpers.skipAction = skipAction; helpers.upNextStart = upNextStart;
-  helpers.upNextDeadline = upNextDeadline; helpers.upNextArm = upNextArm; helpers.upNextView = upNextView;
-  helpers.directSound = directSound; helpers.roomSoundPick = roomSoundPick; helpers.roomSoundSave = roomSoundSave;
+  var helpers = {
+    mergeShows: mergeShows,
+    clockOffset: clockOffset,
+    timelineNote: timelineNote,
+    itemTitle: itemTitle,
+    median: median,
+    cleanBps: cleanBps,
+    dlText: dlText,
+    piecesHere: piecesHere,
+    PIECES_SAFE_S: PIECES_SAFE_S,
+    roomIdFromLink: roomIdFromLink,
+    ago: ago,
+    cardLine: cardLine,
+    copyFeed: copyFeed,
+    movieLine: movieLine,
+    copyGate: copyGate,
+    piecesSound: piecesSound,
+    srcKindOf: srcKindOf,
+    playRow: playRow,
+    downloadPlan: downloadPlan,
+    epLabel: epLabel,
+    copyBadge: copyBadge,
+    targetPos: targetPos,
+    driftAction: driftAction,
+    bufferAhead: bufferAhead,
+    readyEnough: readyEnough,
+    reachable: reachable,
+    subtitleKind: subtitleKind,
+    probeCan: probeCan,
+    fallbackProfile: fallbackProfile,
+    roomProfile: roomProfile,
+    audioPos: audioPos,
+    toRoomOffset: toRoomOffset,
+    syncView: syncView,
+    clipCurve: clipCurve,
+    duckGain: duckGain,
+    directSoundOk: directSoundOk,
+    streamSoundOk: streamSoundOk,
+    parseVtt: parseVtt,
+    cuesAt: cuesAt,
+    newRoomId: newRoomId,
+    roomIdFrom: roomIdFrom,
+    fmtTime: fmtTime,
+    statusLine: statusLine,
+    waitingWords: waitingWords,
+    SEEK_OVER_S: SEEK_OVER_S,
+    dropPauseOn: dropPauseOn,
+    duckSetting: duckSetting,
+    settingsEdit: settingsEdit,
+    parseEmoteSets: parseEmoteSets,
+    wheelSteps: wheelSteps,
+    dropHeld: dropHeld,
+    hostPauses: hostPauses,
+    infoArt: infoArt,
+    imageUrl: imageUrl,
+    runtimeText: runtimeText,
+    infoMeta: infoMeta,
+    episodePlace: episodePlace,
+    hereLine: hereLine,
+    callLine: callLine,
+    liveCheck: liveCheck,
+    LIVE_MISSES: LIVE_MISSES,
+    lostNote: lostNote,
+    backNote: backNote,
+    playNote: playNote,
+    startAhead: startAhead,
+    resumeDue: resumeDue,
+    seekStuck: seekStuck,
+    visibleMs: visibleMs,
+    lateLoad: lateLoad,
+    hlsRecovery: hlsRecovery,
+    LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS
+  };
+  helpers.leftShow = leftShow;
+  helpers.playedSince = playedSince;
+  helpers.healNext = healNext;
+  helpers.resumeAt = resumeAt;
+  helpers.resumeText = resumeText;
+  helpers.epWhere = epWhere;
+  helpers.parseSegments = parseSegments;
+  helpers.skipAction = skipAction;
+  helpers.upNextStart = upNextStart;
+  helpers.upNextDeadline = upNextDeadline;
+  helpers.upNextArm = upNextArm;
+  helpers.upNextView = upNextView;
+  helpers.directSound = directSound;
+  helpers.roomSoundPick = roomSoundPick;
+  helpers.roomSoundSave = roomSoundSave;
   // A Jellyfin path or URL with the viewer's key on it. The key goes to Jellyfin only: a subtitle's
   // DeliveryUrl can be absolute and on another host (an external-URL subtitle), and the token there is
   // the viewer's whole Jellyfin account.
@@ -796,24 +1266,36 @@
   // (wp_lc_budget_gb: one disk), where they're saved and when watched ones go (wp_lc_store, wp_lc_clean,
   // wp_lc_movie_days), and the tests' own knobs.
   // Streaming only is the server's, per user per room (copy-pref).
-  var SET_KEY = 'wp_room_set:', SET_ROOMS_MAX = 60;
-  var ROOM_SETTING = /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
-  function roomSetting(k) { return ROOM_SETTING.test(k); }
+  var SET_KEY = 'wp_room_set:',
+    SET_ROOMS_MAX = 60;
+  var ROOM_SETTING =
+    /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+  function roomSetting(k) {
+    return ROOM_SETTING.test(k);
+  }
   function roomSettings(ls, id) {
-    try { var j = JSON.parse(ls.getItem(SET_KEY + id) || 'null'); if (j && j.v && typeof j.v === 'object') return j; } catch (e) {}
+    try {
+      var j = JSON.parse(ls.getItem(SET_KEY + id) || 'null');
+      if (j && j.v && typeof j.v === 'object') return j;
+    } catch (e) {}
     return null;
   }
   function roomSettingGet(ls, id, k, d) {
-    var s = id ? roomSettings(ls, id) : null, v = s ? s.v[k] : undefined;
+    var s = id ? roomSettings(ls, id) : null,
+      v = s ? s.v[k] : undefined;
     return typeof v === 'string' ? v : d;
   }
   function roomSettingPut(ls, id, k, v, now) {
     if (!id) return;
-    var s = roomSettings(ls, id), fresh = !s;
+    var s = roomSettings(ls, id),
+      fresh = !s;
     s = s || { v: {} };
-    if (v === null) delete s.v[k]; else s.v[k] = String(v);
+    if (v === null) delete s.v[k];
+    else s.v[k] = String(v);
     s.at = now;
-    try { ls.setItem(SET_KEY + id, JSON.stringify(s)); } catch (e) {}
+    try {
+      ls.setItem(SET_KEY + id, JSON.stringify(s));
+    } catch (e) {}
     if (fresh) pruneRoomSettings(ls);
   }
   // the rooms set longest ago go past SET_ROOMS_MAX (a deleted room's own go when this page hears of it)
@@ -822,9 +1304,17 @@
     try {
       for (var i = 0; i < ls.length; i++) {
         var k = ls.key(i);
-        if (k && k.indexOf(SET_KEY) === 0) all.push({ k: k, at: (roomSettings(ls, k.slice(SET_KEY.length)) || {}).at || 0 });
+        if (k && k.indexOf(SET_KEY) === 0)
+          all.push({ k: k, at: (roomSettings(ls, k.slice(SET_KEY.length)) || {}).at || 0 });
       }
-      all.sort(function (a, b) { return b.at - a.at; }).slice(SET_ROOMS_MAX).forEach(function (x) { ls.removeItem(x.k); });
+      all
+        .sort(function (a, b) {
+          return b.at - a.at;
+        })
+        .slice(SET_ROOMS_MAX)
+        .forEach(function (x) {
+          ls.removeItem(x.k);
+        });
     } catch (e) {}
   }
   // A room from before its settings were its own starts with what this browser had for every room;
@@ -832,77 +1322,104 @@
   // -> whether anything was taken over
   function seedRoomSettings(ls, id, created, since, now) {
     if (!id || roomSettings(ls, id) || !(since > 0) || (created > 0 && created * 1000 >= since)) return false;
-    var v = {}, n = 0;
+    var v = {},
+      n = 0;
     try {
       for (var i = 0; i < ls.length; i++) {
         var k = ls.key(i);
-        if (k && roomSetting(k)) { v[k] = String(ls.getItem(k)); n++; }
+        if (k && roomSetting(k)) {
+          v[k] = String(ls.getItem(k));
+          n++;
+        }
       }
       ls.setItem(SET_KEY + id, JSON.stringify({ at: now, v: v }));
-    } catch (e) { return false; }
+    } catch (e) {
+      return false;
+    }
     return n > 0;
   }
-  helpers.roomSetting = roomSetting; helpers.roomSettingGet = roomSettingGet; helpers.roomSettingPut = roomSettingPut;
-  helpers.seedRoomSettings = seedRoomSettings; helpers.SET_ROOMS_MAX = SET_ROOMS_MAX;
-  if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; }
-  if (typeof window === 'undefined') return;   // node import stops here
+  helpers.roomSetting = roomSetting;
+  helpers.roomSettingGet = roomSettingGet;
+  helpers.roomSettingPut = roomSettingPut;
+  helpers.seedRoomSettings = seedRoomSettings;
+  helpers.SET_ROOMS_MAX = SET_ROOMS_MAX;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = helpers;
+  }
+  if (typeof window === 'undefined') return; // node import stops here
 
   // ---- browser half ----
   // The page's parts share one namespace (window.__wpRoomApp): room.js is the core; room.html loads it,
   // then room-sync, room-shows, room-home and room-player.js in that order. State any part changes
   // lives on R; each part reads the core's helpers once (they're in place before it loads) and calls
   // the others' through R, at call time.
-  var R = window.__wpRoomApp = {};
+  var R = (window.__wpRoomApp = {});
   var BASE = window.__WATCHPARTY_BASE || '';
-  var $ = function (id) { return document.getElementById(id); };
-  R.JF = '';                     // Jellyfin as this browser reaches it (config.json jellyfinPublicUrl)
-  R.A = null;                    // {server, user, name, token}: this browser's Quick Connect sign-in
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  R.JF = ''; // Jellyfin as this browser reaches it (config.json jellyfinPublicUrl)
+  R.A = null; // {server, user, name, token}: this browser's Quick Connect sign-in
   R.roomId = null;
   var ws = null;
   R.me = '';
   var backoff = 1000;
-  R.TL = null;                   // the last timeline frame
-  R.advanceTo = null;            // the item the room just moved on to (room-player.js: a listed show follows)
-  R.SHOWS = [];                  // the room's shows (the shows frame; joined carries them)
-  R.P = null;                    // the player for the current item
+  R.TL = null; // the last timeline frame
+  R.advanceTo = null; // the item the room just moved on to (room-player.js: a listed show follows)
+  R.SHOWS = []; // the room's shows (the shows frame; joined carries them)
+  R.P = null; // the player for the current item
   var clock = { samples: [], offset: 0, rtt: null };
   R.suboffsets = {};
-  R.subfiles = {};               // item -> {sub, key, fmt}: a subtitle the room plays synced to the sound (subsync.py)
-  R.subsyncOn = false;           // config.json subsync: this server can check subtitles against the sound
+  R.subfiles = {}; // item -> {sub, key, fmt}: a subtitle the room plays synced to the sound (subsync.py)
+  R.subsyncOn = false; // config.json subsync: this server can check subtitles against the sound
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
   R.waitOn = false;
-  R.sentNextRev = -1;            // tl-next arm, once per rev
-  R.rewaitAt = 0;                // when to look again at a player stalled across a reconnect (room-sync.js)
+  R.sentNextRev = -1; // tl-next arm, once per rev
+  R.rewaitAt = 0; // when to look again at a player stalled across a reconnect (room-sync.js)
   R.playTimer = null;
   R.seeking = false;
-  R.bitrate = null;              // measured once per page (or the quality picker's choice)
-  R.noteWaiting = null;          // a load's chat line waiting for its title
-  var showInfo = {};               // series id -> item
-  R.roomMeta = {};                // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets} (named: kept until deleted)
-  R.joined = false;               // the room has answered (joined) at least once
-  R.present = [];                 // who's in the room (present frames), and this viewer's name among them
+  R.bitrate = null; // measured once per page (or the quality picker's choice)
+  R.noteWaiting = null; // a load's chat line waiting for its title
+  var showInfo = {}; // series id -> item
+  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets} (named: kept until deleted)
+  R.joined = false; // the room has answered (joined) at least once
+  R.present = []; // who's in the room (present frames), and this viewer's name among them
   R.myName = '';
 
   // (a room's setting is that room's: roomSetting)
   function pref(k, d) {
     try {
       if (roomSetting(k)) return roomSettingGet(localStorage, R.roomId, k, d);
-      var v = localStorage.getItem(k); return v === null ? d : v;
-    } catch (e) { return d; }
+      var v = localStorage.getItem(k);
+      return v === null ? d : v;
+    } catch (e) {
+      return d;
+    }
   }
   function setPref(k, v) {
     try {
       if (roomSetting(k)) roomSettingPut(localStorage, R.roomId, k, v, Date.now());
-      else if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+      else if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
     } catch (e) {}
   }
-  function setPrefOf(id, k, v) { try { roomSettingPut(localStorage, id, k, v, Date.now()); } catch (e) {} }
+  function setPrefOf(id, k, v) {
+    try {
+      roomSettingPut(localStorage, id, k, v, Date.now());
+    } catch (e) {}
+  }
   // a room made by this browser just now: its settings start empty (nothing to take over, whatever the clocks say)
-  function freshRoom(id) { try { roomSettingPut(localStorage, id, 'wp_lc_ahead', null, Date.now()); } catch (e) {} }
+  function freshRoom(id) {
+    try {
+      roomSettingPut(localStorage, id, 'wp_lc_ahead', null, Date.now());
+    } catch (e) {}
+  }
   // when this browser first ran per-room settings (seedRoomSettings)
   if (!(+pref('wp_room_sets_at', 0) > 0)) setPref('wp_room_sets_at', String(Date.now()));
-  function sNow() { return Date.now() + clock.offset; }
+  function sNow() {
+    return Date.now() + clock.offset;
+  }
   // What the page has to say on the stage, as a small panel; action {label, href | fn} is its button.
   function msg(text, action) {
     var box = $('wp-msg');
@@ -913,45 +1430,84 @@
     p.appendChild(document.createTextNode(text));
     if (action) {
       var a = document.createElement(action.href ? 'a' : 'button');
-      a.className = 'wp-primary'; a.textContent = action.label;
-      if (action.href) a.href = action.href; else { a.type = 'button'; a.addEventListener('click', action.fn); }
+      a.className = 'wp-primary';
+      a.textContent = action.label;
+      if (action.href) a.href = action.href;
+      else {
+        a.type = 'button';
+        a.addEventListener('click', action.fn);
+      }
       p.appendChild(document.createElement('br'));
       p.appendChild(a);
     }
     box.appendChild(p);
   }
-  R.appName = 'Watch Party';      // config.json instanceName (the chat panel's title too)
+  R.appName = 'Watch Party'; // config.json instanceName (the chat panel's title too)
   // This player can't play the item: it stops counting for the room's start gate (tl-player off),
   // so the others aren't held, and offers Retry (which counts it again).
   R.failed = false;
   function playerFailed(text) {
     R.failed = true;
     send({ type: 'tl-player', on: false });
-    msg(text + ' The others carry on without you.', { label: 'Retry', fn: function () {
-      R.failed = false; msg('');
-      send({ type: 'tl-player', on: true });
-      if (R.TL && R.TL.item) R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()), trigger: 'retry' });
-    } });
+    msg(text + ' The others carry on without you.', {
+      label: 'Retry',
+      fn: function () {
+        R.failed = false;
+        msg('');
+        send({ type: 'tl-player', on: true });
+        if (R.TL && R.TL.item)
+          R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()), trigger: 'retry' });
+      }
+    });
   }
-  function status(text) { $('wp-status').textContent = text || ''; }
-  function err(code, text) { var e = new Error(text || code); e.code = code; return e; }
+  function status(text) {
+    $('wp-status').textContent = text || '';
+  }
+  function err(code, text) {
+    var e = new Error(text || code);
+    e.code = code;
+    return e;
+  }
 
   // -- Jellyfin --
   function deviceId() {
     var d = pref('wp_room_device', '');
-    if (!d) { d = 'wproom-' + newRoomId() + newRoomId(); setPref('wp_room_device', d); }
+    if (!d) {
+      d = 'wproom-' + newRoomId() + newRoomId();
+      setPref('wp_room_device', d);
+    }
     return d;
   }
   function deviceName() {
     var ua = navigator.userAgent;
-    return (/Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser') + ' (watch party)';
+    return (
+      (/Edg\//.test(ua)
+        ? 'Edge'
+        : /Chrome\//.test(ua)
+          ? 'Chrome'
+          : /Firefox\//.test(ua)
+            ? 'Firefox'
+            : /Safari\//.test(ua)
+              ? 'Safari'
+              : 'Browser') + ' (watch party)'
+    );
   }
   function authHeader() {
-    return 'MediaBrowser Client="watchparty-room", Device="' + deviceName() + '", DeviceId="' + deviceId() + '", Version="1"' +
-      (R.A && R.A.token ? ', Token="' + R.A.token + '"' : '');
+    return (
+      'MediaBrowser Client="watchparty-room", Device="' +
+      deviceName() +
+      '", DeviceId="' +
+      deviceId() +
+      '", Version="1"' +
+      (R.A && R.A.token ? ', Token="' + R.A.token + '"' : '')
+    );
   }
-  function abs(u) { return /^https?:/.test(u) ? u : R.JF + u; }
-  function withKey(u) { return keyedUrl(u, R.JF, R.A.token); }
+  function abs(u) {
+    return /^https?:/.test(u) ? u : R.JF + u;
+  }
+  function withKey(u) {
+    return keyedUrl(u, R.JF, R.A.token);
+  }
   // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
   // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
   // JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
@@ -960,84 +1516,158 @@
     opt = opt || {};
     var h = { Authorization: authHeader() };
     if (opt.body) h['Content-Type'] = 'application/json';
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null, late = false;
-    var t = setTimeout(function () { late = true; if (ctrl) ctrl.abort(); }, JF_TIMEOUT_MS);
-    return fetch(abs(path), { method: opt.method || 'GET', headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined,
-                              keepalive: !!opt.keepalive, signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
-      if (r.status === 401) throw err('auth');
-      if (!r.ok) throw err('http', path.split('?')[0] + ' ' + r.status);
-      return r.status === 204 ? null : r.text().then(function (t) { return t ? JSON.parse(t) : null; });
-    }).then(function (x) { clearTimeout(t); return x; }, function (e) {
-      clearTimeout(t);
-      throw late ? err('timeout', path.split('?')[0] + ' took too long') : e;
-    });
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null,
+      late = false;
+    var t = setTimeout(function () {
+      late = true;
+      if (ctrl) ctrl.abort();
+    }, JF_TIMEOUT_MS);
+    return fetch(abs(path), {
+      method: opt.method || 'GET',
+      headers: h,
+      body: opt.body ? JSON.stringify(opt.body) : undefined,
+      keepalive: !!opt.keepalive,
+      signal: ctrl ? ctrl.signal : undefined
+    })
+      .then(function (r) {
+        if (r.status === 401) throw err('auth');
+        if (!r.ok) throw err('http', path.split('?')[0] + ' ' + r.status);
+        return r.status === 204
+          ? null
+          : r.text().then(function (t) {
+              return t ? JSON.parse(t) : null;
+            });
+      })
+      .then(
+        function (x) {
+          clearTimeout(t);
+          return x;
+        },
+        function (e) {
+          clearTimeout(t);
+          throw late ? err('timeout', path.split('?')[0] + ' took too long') : e;
+        }
+      );
   }
 
   // -- sign-in: Quick Connect, once per browser --
-  function loadAuth() { try { R.A = JSON.parse(pref('wp_room_auth', 'null')); } catch (e) { R.A = null; } return R.A && R.A.token ? R.A : (R.A = null); }
+  function loadAuth() {
+    try {
+      R.A = JSON.parse(pref('wp_room_auth', 'null'));
+    } catch (e) {
+      R.A = null;
+    }
+    return R.A && R.A.token ? R.A : (R.A = null);
+  }
   function signOut() {
-    var done = function () { setPref('wp_room_auth', null); location.reload(); };
-    jf('/Sessions/Logout', { method: 'POST' }).then(done, done);       // the token dies in Jellyfin too
+    var done = function () {
+      setPref('wp_room_auth', null);
+      location.reload();
+    };
+    jf('/Sessions/Logout', { method: 'POST' }).then(done, done); // the token dies in Jellyfin too
   }
   function signIn() {
     $('wp-signin').hidden = false;
     var note = $('wp-signin-note');
     note.textContent = '';
-    jf('/QuickConnect/Enabled').then(function (on) {
-      if (on === false) throw err('qc-off');
-      return jf('/QuickConnect/Initiate', { method: 'POST' });
-    }).then(function (qc) {
-      $('wp-code').textContent = qc.Code;
-      note.innerHTML = '';
-      note.appendChild(document.createTextNode('This browser gets its own sign-in (Jellyfin → Devices lists it). '));
-      var a = document.createElement('a'); a.href = R.JF + '/web/#/quickconnect'; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = 'Open Quick Connect'; a.style.color = 'inherit'; note.appendChild(a);
-      var t0 = Date.now();
-      (function poll() {
-        jf('/QuickConnect/Connect?secret=' + encodeURIComponent(qc.Secret)).then(function (st) {
-          if (!st || !st.Authenticated) {
-            if (Date.now() - t0 > 9 * 60 * 1000) return signIn();     // codes expire: a fresh one
-            return setTimeout(poll, 1500);
-          }
-          return jf('/Users/AuthenticateWithQuickConnect', { method: 'POST', body: { Secret: qc.Secret } }).then(function (r) {
-            R.A = { server: r.ServerId, user: r.User && r.User.Id, name: r.User && r.User.Name, token: r.AccessToken };
-            setPref('wp_room_auth', JSON.stringify(R.A));
-            $('wp-signin').hidden = true;
-            afterSignIn();
-          });
-        }).catch(function () { setTimeout(signIn, 3000); });
-      })();
-    }).catch(function (e) {
-      note.textContent = e.code === 'qc-off' ? 'Quick Connect is off in this Jellyfin (Dashboard → General). Ask its admin to turn it on.'
-        : 'Can\'t reach Jellyfin at ' + R.JF + '. Retrying…';
-      if (e.code !== 'qc-off') setTimeout(signIn, 5000);
-    });
+    jf('/QuickConnect/Enabled')
+      .then(function (on) {
+        if (on === false) throw err('qc-off');
+        return jf('/QuickConnect/Initiate', { method: 'POST' });
+      })
+      .then(function (qc) {
+        $('wp-code').textContent = qc.Code;
+        note.innerHTML = '';
+        note.appendChild(document.createTextNode('This browser gets its own sign-in (Jellyfin → Devices lists it). '));
+        var a = document.createElement('a');
+        a.href = R.JF + '/web/#/quickconnect';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = 'Open Quick Connect';
+        a.style.color = 'inherit';
+        note.appendChild(a);
+        var t0 = Date.now();
+        (function poll() {
+          jf('/QuickConnect/Connect?secret=' + encodeURIComponent(qc.Secret))
+            .then(function (st) {
+              if (!st || !st.Authenticated) {
+                if (Date.now() - t0 > 9 * 60 * 1000) return signIn(); // codes expire: a fresh one
+                return setTimeout(poll, 1500);
+              }
+              return jf('/Users/AuthenticateWithQuickConnect', { method: 'POST', body: { Secret: qc.Secret } }).then(
+                function (r) {
+                  R.A = {
+                    server: r.ServerId,
+                    user: r.User && r.User.Id,
+                    name: r.User && r.User.Name,
+                    token: r.AccessToken
+                  };
+                  setPref('wp_room_auth', JSON.stringify(R.A));
+                  $('wp-signin').hidden = true;
+                  afterSignIn();
+                }
+              );
+            })
+            .catch(function () {
+              setTimeout(signIn, 3000);
+            });
+        })();
+      })
+      .catch(function (e) {
+        note.textContent =
+          e.code === 'qc-off'
+            ? 'Quick Connect is off in this Jellyfin (Dashboard → General). Ask its admin to turn it on.'
+            : "Can't reach Jellyfin at " + R.JF + '. Retrying…';
+        if (e.code !== 'qc-off') setTimeout(signIn, 5000);
+      });
   }
 
   // -- the watchparty socket --
   // true when the socket took the frame (a latch on what was said must not outlive a frame that wasn't)
   function send(o) {
-    try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch (e) {}
+    try {
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify(o));
+        return true;
+      }
+    } catch (e) {}
     return false;
   }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
   // closes when the room's socket does, and the overlay reconnects the way it always has.
-  var joinedRaw = null, chans = [];
+  var joinedRaw = null,
+    chans = [];
   function openChannel() {
-    var ch = { readyState: 0, onopen: null, onmessage: null, onclose: null, onerror: null,
+    var ch = {
+      readyState: 0,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
       send: function (data) {
         if (ch.readyState !== 1) return;
-        if (/^\{"type":\s*"hello"/.test(data)) {           // the room's hello stands for it
-          setTimeout(function () { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: joinedRaw }); }, 0);
+        if (/^\{"type":\s*"hello"/.test(data)) {
+          // the room's hello stands for it
+          setTimeout(function () {
+            if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: joinedRaw });
+          }, 0);
           return;
         }
-        try { if (ws && ws.readyState === 1) ws.send(data); } catch (e) {}
+        try {
+          if (ws && ws.readyState === 1) ws.send(data);
+        } catch (e) {}
       },
-      close: function () { dropChannel(ch); } };
+      close: function () {
+        dropChannel(ch);
+      }
+    };
     chans.push(ch);
-    if (joinedRaw) setTimeout(function () { openChan(ch); }, 0);
+    if (joinedRaw)
+      setTimeout(function () {
+        openChan(ch);
+      }, 0);
     return ch;
   }
   function openChan(ch) {
@@ -1048,7 +1678,9 @@
   function dropChannel(ch) {
     var was = ch.readyState;
     ch.readyState = 3;
-    chans = chans.filter(function (x) { return x !== ch; });
+    chans = chans.filter(function (x) {
+      return x !== ch;
+    });
     if (was !== 3 && ch.onclose) ch.onclose({});
   }
   // this user's party-copies choice for this room (Streaming only), from the server: undefined until
@@ -1058,47 +1690,77 @@
     var lc = window.__wpLocalCopy;
     if (lc && lc.prefChanged) lc.prefChanged();
   }
-  function clockPing() { send({ type: 'clock', c: Date.now() }); }
+  function clockPing() {
+    send({ type: 'clock', c: Date.now() });
+  }
   function onClock(m) {
-    if (!m.c) return;                                  // (the liveness question's answer: not a sample)
+    if (!m.c) return; // (the liveness question's answer: not a sample)
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
     if (clock.samples.length > 8) clock.samples.shift();
     var best = clockOffset(clock.samples);
-    if (best) { clock.offset = best.offset; clock.rtt = best.rtt; }
+    if (best) {
+      clock.offset = best.offset;
+      clock.rtt = best.rtt;
+    }
   }
   function connect() {
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws';
     ws = new WebSocket(url);
-    live.asked = 0; live.heard = false; live.connecting = 0;
-    var mine = sock = { openAt: 0, heardAt: 0 };
+    live.asked = 0;
+    live.heard = false;
+    live.connecting = 0;
+    var mine = (sock = { openAt: 0, heardAt: 0 });
     if (lost) lost.tries++;
     ws.onopen = function () {
       backoff = 1000;
       mine.openAt = Date.now();
-      send({ type: 'hello', groupId: 'room:' + R.roomId, user: R.A.name || 'guest', token: R.A.token, player: !R.failed,
-             back: lost ? backNote(lost, Date.now()) : undefined, play: playNote(R.P, Date.now() + (clock.offset || 0)) });
+      send({
+        type: 'hello',
+        groupId: 'room:' + R.roomId,
+        user: R.A.name || 'guest',
+        token: R.A.token,
+        player: !R.failed,
+        back: lost ? backNote(lost, Date.now()) : undefined,
+        play: playNote(R.P, Date.now() + (clock.offset || 0))
+      });
     };
     ws.onmessage = function (e) {
-      live.heard = true; mine.heardAt = Date.now();
-      var m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.type === 'joined') { joinedRaw = e.data; lost = null; }
-      else chans.forEach(function (ch) { if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data }); });
+      live.heard = true;
+      mine.heardAt = Date.now();
+      var m;
+      try {
+        m = JSON.parse(e.data);
+      } catch (x) {
+        return;
+      }
+      if (m.type === 'joined') {
+        joinedRaw = e.data;
+        lost = null;
+      } else
+        chans.forEach(function (ch) {
+          if (ch.readyState === 1 && ch.onmessage) ch.onmessage({ data: e.data });
+        });
       if (m.type === 'joined') {
         chans.forEach(openChan);
-        R.me = m.you; R.suboffsets = m.suboffsets || {}; R.subfiles = m.subfiles || {};
-        R.present = m.present || []; R.myName = m.nick || m.you;     // (present lists display names)
+        R.me = m.you;
+        R.suboffsets = m.suboffsets || {};
+        R.subfiles = m.subfiles || {};
+        R.present = m.present || [];
+        R.myName = m.nick || m.you; // (present lists display names)
         R.roomMeta = m.meta || {};
-        var took = false;                  // (the settings first: copies and the player read them from here on)
-        try { took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now()); } catch (x) {}
+        var took = false; // (the settings first: copies and the player read them from here on)
+        try {
+          took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now());
+        } catch (x) {}
         if (took || !R.joined) showSettings();
         copyPref(m.streamOnly === true);
         R.renderRoomName();
-        if (typeof m.now === 'number') clock.offset = m.now - Date.now();     // rough until the pings answer
+        if (typeof m.now === 'number') clock.offset = m.now - Date.now(); // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
         R.rejoined();
-        R.onShows(m.shows);                // before the timeline: an ended one moves a show on
-        R.joined = true;                   // (the info view waits for the timeline: no lobby flashes up first)
+        R.onShows(m.shows); // before the timeline: an ended one moves a show on
+        R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
         R.onTimeline(m.timeline, true);
         var want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
@@ -1106,49 +1768,83 @@
       else if (m.type === 'tl-waiting') R.onWaiting(m);
       else if (m.type === 'shows') R.onShows(m.shows);
       else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
-      else if (m.type === 'copy-states') { R.HOLDERS = m.users || []; R.renderShows(); }
-      else if (m.type === 'present') { R.present = m.users || []; R.renderInfo(); }
-      else if (m.type === 'room-meta') {
+      else if (m.type === 'copy-states') {
+        R.HOLDERS = m.users || [];
+        R.renderShows();
+      } else if (m.type === 'present') {
+        R.present = m.users || [];
+        R.renderInfo();
+      } else if (m.type === 'room-meta') {
         var oldName = R.roomMeta.name || '';
-        R.roomMeta = m.meta || {}; R.renderRoomName();
+        R.roomMeta = m.meta || {};
+        R.renderRoomName();
         var who = m.user === R.me ? 'You' : m.user;
-        if ((R.roomMeta.name || '') !== oldName) R.notice(R.roomMeta.name ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"' : '✏️ ' + who + ' took the room\'s name off (it goes once empty for a while)');
+        if ((R.roomMeta.name || '') !== oldName)
+          R.notice(
+            R.roomMeta.name
+              ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"'
+              : '✏️ ' + who + " took the room's name off (it goes once empty for a while)"
+          );
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
         setPref(SET_KEY + R.roomId, null);
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
-      }
-      else if (m.type === 'clock') onClock(m);
-      else if (m.type === 'suboffset') { R.suboffsets[m.item] = m.s; R.applyOffset(); }
-      else if (m.type === 'subfile') {        // the room plays a subtitle from its synced copy, or Jellyfin's again
-        if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt }; else delete R.subfiles[m.item];
-        R.notice('💬 ' + (m.user === R.me ? 'You' : (m.nick || m.user)) + (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'));
+      } else if (m.type === 'clock') onClock(m);
+      else if (m.type === 'suboffset') {
+        R.suboffsets[m.item] = m.s;
+        R.applyOffset();
+      } else if (m.type === 'subfile') {
+        // the room plays a subtitle from its synced copy, or Jellyfin's again
+        if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
+        else delete R.subfiles[m.item];
+        R.notice(
+          '💬 ' +
+            (m.user === R.me ? 'You' : m.nick || m.user) +
+            (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were')
+        );
         if (R.P && R.P.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
-      }
-      else if (m.type === 'error' && m.reason === 'room-deleted') {       // deleted moments ago: refused (review R5)
+      } else if (m.type === 'error' && m.reason === 'room-deleted') {
+        // deleted moments ago: refused (review R5)
         ws.onclose = null;
         location.href = BASE + '/?deleted=';
-      }
-      else if (m.type === 'error' && m.reason === 'not-invited') {
-        ws.onclose = null; ws.close();
+      } else if (m.type === 'error' && m.reason === 'not-invited') {
+        ws.onclose = null;
+        ws.close();
         R.stopItem();
-        msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), { label: 'All rooms', href: BASE + '/' });
+        msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), {
+          label: 'All rooms',
+          href: BASE + '/'
+        });
         status('');
+      } else if (m.type === 'error' && m.reason === 'rooms-full')
+        R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
+      else if (m.type === 'error' && m.reason === 'auth') {
+        R.stopItem();
+        setPref('wp_room_auth', null);
+        R.A = null;
+        ws.close();
+        signIn();
       }
-      else if (m.type === 'error' && m.reason === 'rooms-full') R.notice('This server keeps as many rooms as it can: the name wasn\'t saved. Delete a room first.');
-      else if (m.type === 'error' && m.reason === 'auth') { R.stopItem(); setPref('wp_room_auth', null); R.A = null; ws.close(); signIn(); }
     };
-    ws.onclose = function (ev) { socketGone(ev, false); };
+    ws.onclose = function (ev) {
+      socketGone(ev, false);
+    };
   }
   // sock: the current socket's times; lost: how the first socket since the last joined went (lostNote)
-  var sock = { openAt: 0, heardAt: 0 }, lost = null;
+  var sock = { openAt: 0, heardAt: 0 },
+    lost = null;
   function socketGone(ev, gaveUp) {
     if (!lost) lost = lostNote(sock, ev, gaveUp, Date.now(), navigator.onLine, document.hidden);
     ws = null;
     joinedRaw = null;
     chans.slice().forEach(dropChannel);
     status(R.A ? 'Reconnecting…' : '');
-    setTimeout(function () { if (R.A && !ws) connect(); }, backoff = Math.min(backoff * 2, 15000));
+    setTimeout(
+      function () {
+        if (R.A && !ws) connect();
+      },
+      (backoff = Math.min(backoff * 2, 15000))
+    );
   }
   // every LIVE_MS (liveCheck). A socket given up is let go without waiting for its close: over a dead
   // connection that handshake never ends. One that can't even open for LIVE_CONNECT_CHECKS goes too.
@@ -1158,7 +1854,8 @@
     var dead = false;
     if (ws.readyState === 0) dead = ++live.connecting >= LIVE_CONNECT_CHECKS;
     else if (ws.readyState === 1) {
-      var heard = live.heard, act;
+      var heard = live.heard,
+        act;
       live.heard = false;
       act = liveCheck(live, heard);
       if (act === 'ask' && !send({ type: 'clock', c: 0 })) live.asked = 0;
@@ -1167,8 +1864,10 @@
     if (!dead) return;
     var old = ws;
     old.onopen = old.onmessage = old.onclose = old.onerror = null;
-    try { old.close(); } catch (e) {}
-    backoff = 250;                                     // (the first try at once; then the usual waits)
+    try {
+      old.close();
+    } catch (e) {}
+    backoff = 250; // (the first try at once; then the usual waits)
     socketGone(null, true);
   }
   // The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
@@ -1176,7 +1875,11 @@
   function reconnectNow() {
     if (!R.A || (ws && ws.readyState === 1)) return;
     backoff = 500;
-    if (ws) { try { ws.close(); } catch (e) {} } else connect();
+    if (ws) {
+      try {
+        ws.close();
+      } catch (e) {}
+    } else connect();
   }
 
   // the room's settings in their controls (at start, and once the room has answered: its own may have
@@ -1184,16 +1887,24 @@
   function showSettings() {
     $('wp-quality').value = pref('wp_room_bitrate', '0');
     var lc = window.__wpLocalCopy;
-    $('wp-ahead').value = String(lc && lc.aheadSet ? lc.aheadSet() : R.aheadN());     // (the setting: ahead() is 0 until the room has answered)
-    $('wp-share').checked = pref('wp_lc_stream_share', 'on') !== 'off';   // (on by default: local-copy.js shareOn)
+    $('wp-ahead').value = String(lc && lc.aheadSet ? lc.aheadSet() : R.aheadN()); // (the setting: ahead() is 0 until the room has answered)
+    $('wp-share').checked = pref('wp_lc_stream_share', 'on') !== 'off'; // (on by default: local-copy.js shareOn)
     showBudget();
   }
   // Storage for copies: the whole browser's, every room's (the dialog or another tab may have changed it)
   function showBudget() {
-    var bud = $('wp-budget'), now = +pref('wp_lc_budget_gb', 10) || 10, all = [2, 5, 10, 20, 40, 80, 160];
+    var bud = $('wp-budget'),
+      now = +pref('wp_lc_budget_gb', 10) || 10,
+      all = [2, 5, 10, 20, 40, 80, 160];
     if (all.indexOf(now) < 0) all.push(now);
     bud.innerHTML = '';
-    all.sort(function (a, b) { return a - b; }).forEach(function (g) { bud.appendChild(new Option(g + ' GB', String(g))); });
+    all
+      .sort(function (a, b) {
+        return a - b;
+      })
+      .forEach(function (g) {
+        bud.appendChild(new Option(g + ' GB', String(g)));
+      });
     bud.value = String(now);
   }
   function wireUi() {
@@ -1204,23 +1915,35 @@
     $('wp-upnext-cancel').addEventListener('click', R.cancelNext);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
-    $('wp-avbtn').addEventListener('click', function (e) { e.stopPropagation(); $('wp-avpop').hidden = !$('wp-avpop').hidden; wake(); });
-    document.addEventListener('click', function (e) {          // a click elsewhere closes the popover
+    $('wp-avbtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      $('wp-avpop').hidden = !$('wp-avpop').hidden;
+      wake();
+    });
+    document.addEventListener('click', function (e) {
+      // a click elsewhere closes the popover
       if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
     });
     // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
-    var IDLE_MS = 3000, idleT = null;
+    var IDLE_MS = 3000,
+      idleT = null;
     function wake() {
       document.body.classList.remove('wp-idle');
       clearTimeout(idleT);
       if (!document.body.classList.contains('wp-fs')) return;
       idleT = setTimeout(function () {
-        var busy = !$('wp-avpop').hidden || !$('wp-shows').hidden || !$('wp-results').hidden ||
+        var busy =
+          !$('wp-avpop').hidden ||
+          !$('wp-shows').hidden ||
+          !$('wp-results').hidden ||
           /INPUT|SELECT|TEXTAREA/.test((document.activeElement && document.activeElement.tagName) || '');
-        if (busy) wake(); else document.body.classList.add('wp-idle');
+        if (busy) wake();
+        else document.body.classList.add('wp-idle');
       }, IDLE_MS);
     }
-    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (k) { document.addEventListener(k, wake, true); });
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (k) {
+      document.addEventListener(k, wake, true);
+    });
     document.addEventListener('fullscreenchange', function () {
       var fs = !!document.fullscreenElement;
       document.body.classList.toggle('wp-fs', fs);
@@ -1230,63 +1953,126 @@
     var seek = $('wp-seek');
     seek.addEventListener('input', function () {
       R.dragging = true;
-      if (R.P && R.P.duration) $('wp-time').textContent = fmtTime(R.P.duration * seek.value / 1000) + ' / ' + fmtTime(R.P.duration);
+      if (R.P && R.P.duration)
+        $('wp-time').textContent = fmtTime((R.P.duration * seek.value) / 1000) + ' / ' + fmtTime(R.P.duration);
     });
-    seek.addEventListener('change', function () { R.dragging = false; if (R.P && R.P.duration) R.seekRoom(R.P.duration * seek.value / 1000); });
+    seek.addEventListener('change', function () {
+      R.dragging = false;
+      if (R.P && R.P.duration) R.seekRoom((R.P.duration * seek.value) / 1000);
+    });
     $('wp-audio').addEventListener('change', function () {
       if (!R.P) return;
-      setPref('wp_room_audio_' + R.P.show, roomSoundSave(R.P.ms, +this.value));    // (by language: episodes number tracks differently)
+      setPref('wp_room_audio_' + R.P.show, roomSoundSave(R.P.ms, +this.value)); // (by language: episodes number tracks differently)
       var lc = window.__wpLocalCopy;
-      if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value);     // (the show's next copies carry it)
-      R.loadItem(R.P.item, { audio: +this.value, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, trigger: 'track' });
+      if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value); // (the show's next copies carry it)
+      R.loadItem(R.P.item, {
+        audio: +this.value,
+        sub: R.P.subPick,
+        start: R.curPos(),
+        h264: R.P.h264,
+        trigger: 'track'
+      });
     });
-    $('wp-vol').addEventListener('input', function () { R.setVolume(this.value / 100); });
-    var volWheel = 0;                    // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
-    $('wp-vol').addEventListener('wheel', function (e) {
-      e.preventDefault();
-      var w = wheelSteps(volWheel, e.deltaY || e.deltaX, e.deltaMode);
-      volWheel = w.acc;
-      if (w.steps) R.setVolume(Math.round(+this.value + w.steps * (e.shiftKey ? 1 : 5)) / 100);
-    }, { passive: false });
-    $('wp-syncbtn').addEventListener('click', function () { R.applySync(); });
+    $('wp-vol').addEventListener('input', function () {
+      R.setVolume(this.value / 100);
+    });
+    var volWheel = 0; // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
+    $('wp-vol').addEventListener(
+      'wheel',
+      function (e) {
+        e.preventDefault();
+        var w = wheelSteps(volWheel, e.deltaY || e.deltaX, e.deltaMode);
+        volWheel = w.acc;
+        if (w.steps) R.setVolume(Math.round(+this.value + w.steps * (e.shiftKey ? 1 : 5)) / 100);
+      },
+      { passive: false }
+    );
+    $('wp-syncbtn').addEventListener('click', function () {
+      R.applySync();
+    });
     R.applyVolume();
     // a subtitle picked (the Subtitles list, or the bar's CC button)
     R.pickSub = function (index) {
       if (!R.P) return;
       R.P.subPick = index;
-      setPref('wp_room_sub_' + R.P.show, String(index));     // the next episode of the show starts with it
+      setPref('wp_room_sub_' + R.P.show, String(index)); // the next episode of the show starts with it
       R.setSub(index);
     };
-    $('wp-sub').addEventListener('change', function () { R.pickSub(+this.value); });
-    $('wp-cc').addEventListener('click', function () { R.toggleCc(); });
-    $('wp-mute').addEventListener('click', function () { R.toggleMute(); });
-    $('wp-syncchip-go').addEventListener('click', function () { R.applySync(); });
-    $('wp-syncchip-x').addEventListener('click', function () { R.hideSyncChip(); });
+    $('wp-sub').addEventListener('change', function () {
+      R.pickSub(+this.value);
+    });
+    $('wp-cc').addEventListener('click', function () {
+      R.toggleCc();
+    });
+    $('wp-mute').addEventListener('click', function () {
+      R.toggleMute();
+    });
+    $('wp-syncchip-go').addEventListener('click', function () {
+      R.applySync();
+    });
+    $('wp-syncchip-x').addEventListener('click', function () {
+      R.hideSyncChip();
+    });
     Array.prototype.forEach.call($('wp-off').querySelectorAll('button'), function (b) {
       b.addEventListener('click', function () {
         if (!R.P) return;
-        send({ type: 'suboffset', item: R.P.item, s: Math.round((R.subOffset() + +b.getAttribute('data-d')) * 100) / 100 });
+        send({
+          type: 'suboffset',
+          item: R.P.item,
+          s: Math.round((R.subOffset() + +b.getAttribute('data-d')) * 100) / 100
+        });
       });
     });
     var q = $('wp-quality');
-    [['0', 'Auto'], ['40000000', '40 Mbps'], ['20000000', '20 Mbps'], ['10000000', '10 Mbps'], ['8000000', '8 Mbps'],
-     ['6000000', '6 Mbps'], ['4000000', '4 Mbps'], ['3000000', '3 Mbps'], ['2000000', '2 Mbps']].forEach(function (o) {
+    [
+      ['0', 'Auto'],
+      ['40000000', '40 Mbps'],
+      ['20000000', '20 Mbps'],
+      ['10000000', '10 Mbps'],
+      ['8000000', '8 Mbps'],
+      ['6000000', '6 Mbps'],
+      ['4000000', '4 Mbps'],
+      ['3000000', '3 Mbps'],
+      ['2000000', '2 Mbps']
+    ].forEach(function (o) {
       q.appendChild(new Option(o[1], o[0]));
     });
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
       R.bitrate = null;
-      if (R.P) R.loadItem(R.P.item, { audio: R.P.audioPick, sub: R.P.subPick, start: R.curPos(), h264: R.P.h264, burn: R.P.burn, trigger: 'track' });
+      if (R.P)
+        R.loadItem(R.P.item, {
+          audio: R.P.audioPick,
+          sub: R.P.subPick,
+          start: R.curPos(),
+          h264: R.P.h264,
+          burn: R.P.burn,
+          trigger: 'track'
+        });
     });
     $('wp-copy').addEventListener('click', function () {
-      var link = location.origin + BASE + '/room/' + R.roomId, b = this;
-      (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () {
-        b.firstChild.textContent = 'check'; b.classList.add('wp-done'); b.title = 'Copied';
-        setTimeout(function () { b.firstChild.textContent = 'link'; b.classList.remove('wp-done'); b.title = 'Copy this room\'s link'; }, 1500);
-      }, function () { window.prompt('Room link:', link); });
+      var link = location.origin + BASE + '/room/' + R.roomId,
+        b = this;
+      (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(
+        function () {
+          b.firstChild.textContent = 'check';
+          b.classList.add('wp-done');
+          b.title = 'Copied';
+          setTimeout(function () {
+            b.firstChild.textContent = 'link';
+            b.classList.remove('wp-done');
+            b.title = "Copy this room's link";
+          }, 1500);
+        },
+        function () {
+          window.prompt('Room link:', link);
+        }
+      );
     });
     $('wp-signout').addEventListener('click', signOut);
-    $('wp-showsbtn').addEventListener('click', function () { R.toggleShows(); });
+    $('wp-showsbtn').addEventListener('click', function () {
+      R.toggleShows();
+    });
     $('wp-editbtn').addEventListener('click', R.openEdit);
     // ← Room while an item is on: the room's home first (room-info.js goHome), the picture in a small window;
     // from there, or with nothing on, ← Home page: the homepage (a middle or modified click opens that as usual)
@@ -1295,24 +2081,35 @@
       if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       if (R.goHome()) e.preventDefault();
     });
-    $('wp-mini').addEventListener('click', function () { R.leaveHome(); });
+    $('wp-mini').addEventListener('click', function () {
+      R.leaveHome();
+    });
     var ah = $('wp-ahead');
-    [0, 1, 2, 3, 4, 5].forEach(function (n) { ah.appendChild(new Option(n ? String(n) : 'Off', String(n))); });
-    ah.addEventListener('change', function () { setPref('wp_lc_ahead', ah.value); R.refreshShows(); });
-    $('wp-copies').addEventListener('click', function () { if (window.__wpLocalCopy) window.__wpLocalCopy.open(); });
+    [0, 1, 2, 3, 4, 5].forEach(function (n) {
+      ah.appendChild(new Option(n ? String(n) : 'Off', String(n)));
+    });
+    ah.addEventListener('change', function () {
+      setPref('wp_lc_ahead', ah.value);
+      R.refreshShows();
+    });
+    $('wp-copies').addEventListener('click', function () {
+      if (window.__wpLocalCopy) window.__wpLocalCopy.open();
+    });
     var bud = $('wp-budget');
     bud.addEventListener('change', function () {
       var lc = window.__wpLocalCopy;
-      if (lc && lc.setBudget) lc.setBudget(bud.value); else setPref('wp_lc_budget_gb', bud.value);
+      if (lc && lc.setBudget) lc.setBudget(bud.value);
+      else setPref('wp_lc_budget_gb', bud.value);
       R.renderShows();
     });
-    setInterval(R.sendCopyState, 15000);           // how much of what's on this browser holds (the room's Shows panel)
+    setInterval(R.sendCopyState, 15000); // how much of what's on this browser holds (the room's Shows panel)
     // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so
     // on the button, and a second within DLNOW_CONFIRM_MS goes ahead
     var DLNOW_CONFIRM_MS = 4000;
     R.dlConfirmUntil = 0;
     $('wp-dlnow').addEventListener('click', function () {
-      var lc = window.__wpLocalCopy, ns = lc && lc.nowState ? lc.nowState() : null;
+      var lc = window.__wpLocalCopy,
+        ns = lc && lc.nowState ? lc.nowState() : null;
       if (ns && ns.why === 'streamonly' && Date.now() >= R.dlConfirmUntil) {
         R.dlConfirmUntil = Date.now() + DLNOW_CONFIRM_MS;
         setTimeout(R.renderShows, DLNOW_CONFIRM_MS + 100);
@@ -1323,83 +2120,138 @@
       if (lc && lc.downloadNow) lc.downloadNow().then(R.renderShows, R.renderShows);
       R.renderShows();
     });
-    setInterval(function () { if (!$('wp-shows').hidden) R.renderShows(); }, 2000);     // the badges move
+    setInterval(function () {
+      if (!$('wp-shows').hidden) R.renderShows();
+    }, 2000); // the badges move
     var share = $('wp-share');
-    share.addEventListener('change', function () { setPref('wp_lc_stream_share', share.checked ? 'on' : 'off'); });
+    share.addEventListener('change', function () {
+      setPref('wp_lc_stream_share', share.checked ? 'on' : 'off');
+    });
     showSettings();
     var dl = $('wp-dl');
-    dl.addEventListener('click', function () { R.toggleShows(true); });
-    setInterval(function () {        // this browser's download under way, in the bar
-      var lc = window.__wpLocalCopy, j = lc && lc.job ? lc.job() : null, t = dlText(j);
+    dl.addEventListener('click', function () {
+      R.toggleShows(true);
+    });
+    setInterval(function () {
+      // this browser's download under way, in the bar
+      var lc = window.__wpLocalCopy,
+        j = lc && lc.job ? lc.job() : null,
+        t = dlText(j);
       dl.hidden = !t;
       if (dl.textContent !== t) dl.textContent = t;
-      if (j) dl.title = (j.name || 'A party copy') + (j.share ? ' — downloading alongside the stream (' + (j.mode === 'tail' ? 'it holds the rest of the episode' : 'paced') + ')' : ' — downloading') + ': ' + j.text;
+      if (j)
+        dl.title =
+          (j.name || 'A party copy') +
+          (j.share
+            ? ' — downloading alongside the stream (' +
+              (j.mode === 'tail' ? 'it holds the rest of the episode' : 'paced') +
+              ')'
+            : ' — downloading') +
+          ': ' +
+          j.text;
     }, 1000);
-    var search = $('wp-search'), results = $('wp-results'), timer = null;
+    var search = $('wp-search'),
+      results = $('wp-results'),
+      timer = null;
     search.addEventListener('input', function () {
       clearTimeout(timer);
       var term = search.value.trim();
-      if (term.length < 2) { results.hidden = true; return; }
+      if (term.length < 2) {
+        results.hidden = true;
+        return;
+      }
       timer = setTimeout(function () {
-        jf('/Items?userId=' + R.A.user + '&searchTerm=' + encodeURIComponent(term) + '&IncludeItemTypes=Series,Movie,Episode&Recursive=true&Limit=12' +
-           '&Fields=ProductionYear').then(function (r) {
-          results.innerHTML = '';
-          (r.Items || []).forEach(function (it) {
-            var row = document.createElement('div'), b = document.createElement('button');
-            row.className = 'wp-res';
-            b.type = 'button';
-            b.textContent = it.Type === 'Episode' ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
-              : it.Name + (it.Type === 'Series' ? ' (show)' : '');
-            var small = document.createElement('small');
-            small.textContent = it.ProductionYear ? '  ' + it.ProductionYear : '';
-            b.appendChild(small);
-            b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
-            b.addEventListener('click', function () { results.hidden = true; search.value = ''; R.startItem(it.Id, it.Type === 'Series'); });
-            row.appendChild(b);
-            // a movie goes on the room's list too: everyone downloads its start ahead, in pieces (or all of it)
-            if (it.Type === 'Movie') {
-              var addm = document.createElement('button');
-              addm.type = 'button'; addm.className = 'wp-add'; addm.textContent = '+ Movie';
-              addm.title = 'Add to the room\'s list: every browser downloads the start of it ahead, as much as its storage allows';
-              addm.addEventListener('click', function () { results.hidden = true; search.value = ''; R.addMovie(it.Id); });
-              row.appendChild(addm);
-            }
-            // a show (or an episode: the show, starting there) goes on the room's list
-            if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
-              var add = document.createElement('button');
-              add.type = 'button'; add.className = 'wp-add'; add.textContent = '+ Show';
-              add.title = it.Type === 'Series' ? 'Add to the room\'s shows (from your Next Up); everyone downloads the next episodes'
-                : 'Add this show to the room\'s shows, starting at this episode';
-              add.addEventListener('click', function () {
-                results.hidden = true; search.value = '';
-                R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+        jf(
+          '/Items?userId=' +
+            R.A.user +
+            '&searchTerm=' +
+            encodeURIComponent(term) +
+            '&IncludeItemTypes=Series,Movie,Episode&Recursive=true&Limit=12' +
+            '&Fields=ProductionYear'
+        )
+          .then(function (r) {
+            results.innerHTML = '';
+            (r.Items || []).forEach(function (it) {
+              var row = document.createElement('div'),
+                b = document.createElement('button');
+              row.className = 'wp-res';
+              b.type = 'button';
+              b.textContent =
+                it.Type === 'Episode'
+                  ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
+                  : it.Name + (it.Type === 'Series' ? ' (show)' : '');
+              var small = document.createElement('small');
+              small.textContent = it.ProductionYear ? '  ' + it.ProductionYear : '';
+              b.appendChild(small);
+              b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
+              b.addEventListener('click', function () {
+                results.hidden = true;
+                search.value = '';
+                R.startItem(it.Id, it.Type === 'Series');
               });
-              row.appendChild(add);
-            }
-            results.appendChild(row);
-          });
-          results.hidden = !(r.Items || []).length;
-        }).catch(function () {});
+              row.appendChild(b);
+              // a movie goes on the room's list too: everyone downloads its start ahead, in pieces (or all of it)
+              if (it.Type === 'Movie') {
+                var addm = document.createElement('button');
+                addm.type = 'button';
+                addm.className = 'wp-add';
+                addm.textContent = '+ Movie';
+                addm.title =
+                  "Add to the room's list: every browser downloads the start of it ahead, as much as its storage allows";
+                addm.addEventListener('click', function () {
+                  results.hidden = true;
+                  search.value = '';
+                  R.addMovie(it.Id);
+                });
+                row.appendChild(addm);
+              }
+              // a show (or an episode: the show, starting there) goes on the room's list
+              if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
+                var add = document.createElement('button');
+                add.type = 'button';
+                add.className = 'wp-add';
+                add.textContent = '+ Show';
+                add.title =
+                  it.Type === 'Series'
+                    ? "Add to the room's shows (from your Next Up); everyone downloads the next episodes"
+                    : "Add this show to the room's shows, starting at this episode";
+                add.addEventListener('click', function () {
+                  results.hidden = true;
+                  search.value = '';
+                  R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+                });
+                row.appendChild(add);
+              }
+              results.appendChild(row);
+            });
+            results.hidden = !(r.Items || []).length;
+          })
+          .catch(function () {});
       }, 250);
     });
     document.addEventListener('keydown', function (e) {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
-      if (e.key === ' ' || e.key === 'k') { e.preventDefault(); R.togglePlay(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
+      if (e.key === ' ' || e.key === 'k') {
+        e.preventDefault();
+        R.togglePlay();
+      } else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
       else if (e.key === 'Escape' && !document.fullscreenElement) R.leaveHome();
       else if (e.key === 'm' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) R.toggleMute();
-      else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.key === 's') R.skipKey(); else R.cancelNext(); }
-      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      else if ((e.key === 's' || e.key === 'c') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 's') R.skipKey();
+        else R.cancelNext();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        var by = e.shiftKey ? 1 : 5;               // Shift: the fine step
+        var by = e.shiftKey ? 1 : 5; // Shift: the fine step
         R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? by : -by)) / 100);
       }
     });
     // the browser's own pagehide only (not a synthetic one): Jellyfin hears Stopped, the transcode ends
     window.addEventListener('pagehide', function (e) {
-      if (e.target !== document && typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)) return;
+      if (e.target !== document && typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))
+        return;
       if (R.P && R.P.reported) R.report('Stopped');
     });
   }
@@ -1408,63 +2260,148 @@
   // each op means). Kept until that script is in: it loads beside the socket, and an item can start
   // loading first; t is when it happened.
   var telKept = [];
-  function telFire(d) { try { window.dispatchEvent(new CustomEvent('wp-tel', { detail: d })); } catch (e) {} }
+  function telFire(d) {
+    try {
+      window.dispatchEvent(new CustomEvent('wp-tel', { detail: d }));
+    } catch (e) {}
+  }
   function tel(op, trigger) {
     var d = { op: op, trigger: trigger, t: performance.now() };
-    if (telKept) telKept.push(d); else telFire(d);
+    if (telKept) telKept.push(d);
+    else telFire(d);
   }
-  function telReady() { var kept = telKept; telKept = null; (kept || []).forEach(telFire); }
+  function telReady() {
+    var kept = telKept;
+    telKept = null;
+    (kept || []).forEach(telFire);
+  }
 
   var loaded = {};
   function loadScriptOnce(file) {
-    if (!loaded[file]) loaded[file] = new Promise(function (resolve, reject) {
-      var s = document.createElement('script');
-      s.src = BASE + '/' + file; s.onload = resolve; s.onerror = function () { delete loaded[file]; reject(err('load', file)); };
-      document.head.appendChild(s);
-    });
+    if (!loaded[file])
+      loaded[file] = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = BASE + '/' + file;
+        s.onload = resolve;
+        s.onerror = function () {
+          delete loaded[file];
+          reject(err('load', file));
+        };
+        document.head.appendChild(s);
+      });
     return loaded[file];
   }
 
   // signed in: the room in the URL (or a new one for ?item=, Watch together's), else the homepage
   function afterSignIn() {
-    if (R.roomId || new URLSearchParams(location.search).get('item')) start(); else R.startHome();
+    if (R.roomId || new URLSearchParams(location.search).get('item')) start();
+    else R.startHome();
   }
   var started = false;
   function start() {
-    if (started) { if (!ws) connect(); return; }      // signed in again: the page is up, only the socket went
+    if (started) {
+      if (!ws) connect();
+      return;
+    } // signed in again: the page is up, only the socket went
     started = true;
     if (!R.roomId) {
       R.roomId = newRoomId();
       freshRoom(R.roomId);
       history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
     }
-    window.__wpRoom = { _debug: { tl: function () { return R.TL; }, shows: function () { return R.SHOWS; }, clock: function () { return clock; },
-      player: function () { return R.P ? { item: R.P.item, kind: R.P.kind, method: R.P.method, h264: R.P.h264, meta: R.P.meta, sub: R.P.subNow,
-                                          ass: !!R.P.octo, pgs: !!R.P.pgs, cues: R.P.cues ? R.P.cues.length : null,
-                                          t: R.P.v && R.P.v.currentTime, rs: R.P.v && R.P.v.readyState, end: R.itemEnd(),
-                                          roll: R.P.roll ? R.P.roll.info() : null } : null; },
-      sent: function () { return { ready: R.sentReadyRev, ended: R.sentEndedRev, next: R.sentNextRev, waitOn: R.waitOn, failed: R.failed }; },
-      fail: function (why) { playerFailed(why || 'Test failure.'); } } };
+    window.__wpRoom = {
+      _debug: {
+        tl: function () {
+          return R.TL;
+        },
+        shows: function () {
+          return R.SHOWS;
+        },
+        clock: function () {
+          return clock;
+        },
+        player: function () {
+          return R.P
+            ? {
+                item: R.P.item,
+                kind: R.P.kind,
+                method: R.P.method,
+                h264: R.P.h264,
+                meta: R.P.meta,
+                sub: R.P.subNow,
+                ass: !!R.P.octo,
+                pgs: !!R.P.pgs,
+                cues: R.P.cues ? R.P.cues.length : null,
+                t: R.P.v && R.P.v.currentTime,
+                rs: R.P.v && R.P.v.readyState,
+                end: R.itemEnd(),
+                roll: R.P.roll ? R.P.roll.info() : null
+              }
+            : null;
+        },
+        sent: function () {
+          return {
+            ready: R.sentReadyRev,
+            ended: R.sentEndedRev,
+            next: R.sentNextRev,
+            waitOn: R.waitOn,
+            failed: R.failed
+          };
+        },
+        fail: function (why) {
+          playerFailed(why || 'Test failure.');
+        }
+      }
+    };
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
     // part is), set before either loads.
     var lastPipe = null;
-    var apiClient = {              // the few ApiClient calls local-copy.js makes (jellyfin-web's in the overlay's home)
-      accessToken: function () { return R.A && R.A.token; },
-      getUrl: function (path) { return R.JF + '/' + String(path).replace(/^\//, ''); },
-      getCurrentUserId: function () { return R.A && R.A.user; },
+    var apiClient = {
+      // the few ApiClient calls local-copy.js makes (jellyfin-web's in the overlay's home)
+      accessToken: function () {
+        return R.A && R.A.token;
+      },
+      getUrl: function (path) {
+        return R.JF + '/' + String(path).replace(/^\//, '');
+      },
+      getCurrentUserId: function () {
+        return R.A && R.A.user;
+      },
       deviceId: deviceId,
-      getItem: function (uid, id) { return jf('/Users/' + uid + '/Items/' + id); },
-      get _currentUser() { return { Name: R.A && R.A.name }; }      // (at call time: signed in after this is made)
+      getItem: function (uid, id) {
+        return jf('/Users/' + uid + '/Items/' + id);
+      },
+      get _currentUser() {
+        return { Name: R.A && R.A.name };
+      } // (at call time: signed in after this is made)
     };
     window.__wpHost = {
       kind: 'room',
-      group: function () { return 'room:' + R.roomId; },
-      user: function () { return R.A && R.A.name; },
-      token: function () { return R.A && R.A.token; },
-      pause: function () { if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' }); },
-      apiClient: function () { return apiClient; },
+      group: function () {
+        return 'room:' + R.roomId;
+      },
+      user: function () {
+        return R.A && R.A.name;
+      },
+      token: function () {
+        return R.A && R.A.token;
+      },
+      pause: function () {
+        if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
+      },
+      apiClient: function () {
+        return apiClient;
+      },
       nowItem: function () {
-        return R.P && R.P.info ? { Id: R.P.item, Name: R.P.info.Name, SeriesName: R.P.info.SeriesName, ParentIndexNumber: R.P.info.ParentIndexNumber, IndexNumber: R.P.info.IndexNumber } : null;
+        return R.P && R.P.info
+          ? {
+              Id: R.P.item,
+              Name: R.P.info.Name,
+              SeriesName: R.P.info.SeriesName,
+              ParentIndexNumber: R.P.info.ParentIndexNumber,
+              IndexNumber: R.P.info.IndexNumber
+            }
+          : null;
       },
       // stall-telemetry.js: a movie in pieces ({kind, hereS: seconds on disk past the playhead, end:
       // the item's}); null for anything its src tells (a whole copy, a stream)
@@ -1475,92 +2412,224 @@
       },
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
       // none come in) and its content rate, bps, for local-copy.js's downloads alongside it
-      stream: function () { return stream; },
+      stream: function () {
+        return stream;
+      },
       // a setting this browser keeps for this room alone (local-copy.js's pref asks for each key)
-      roomSetting: roomSetting, pref: pref, setPref: setPref,
+      roomSetting: roomSetting,
+      pref: pref,
+      setPref: setPref,
       // Streaming only, this user's choice for this room (the server keeps it per user per room)
-      streamOnly: function () { return R.streamOnly; },
-      setStreamOnly: function (on) { copyPref(!!on); send({ type: 'copy-pref', streamOnly: !!on }); },
+      streamOnly: function () {
+        return R.streamOnly;
+      },
+      setStreamOnly: function (on) {
+        copyPref(!!on);
+        send({ type: 'copy-pref', streamOnly: !!on });
+      },
       // where the call's cameras go while the room info view is up (its right half), else null; the
       // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
-      callSlot: function () { return R.infoSlot(); },
+      callSlot: function () {
+        return R.infoSlot();
+      },
       // the info view is up ('wp-infoview' on window when that changes): no movie, so the overlay's dock
       // stays; and where stickers land while there's no <video> (the stage)
-      infoUp: function () { return R.infoShown(); },
-      picture: function () { return R.infoShown() ? $('wp-stage') : null; },
+      infoUp: function () {
+        return R.infoShown();
+      },
+      picture: function () {
+        return R.infoShown() ? $('wp-stage') : null;
+      },
       // the call lowers the movie while someone talks (call.js, reading these at call time; neither
       // is on Jellyfin's page, so nothing is measured there): is that on in this room, and this far
       // down now, 0..1 (how much that is stays here)
-      duckOn: function () { return R.duckSetting(R.roomMeta).on; },
-      duck: function (depth) { R.duckTo(depth); },
-      socket: openChannel                 // the overlay's socket: a channel on the room's own
+      duckOn: function () {
+        return R.duckSetting(R.roomMeta).on;
+      },
+      duck: function (depth) {
+        R.duckTo(depth);
+      },
+      socket: openChannel // the overlay's socket: a channel on the room's own
     };
     var stream = {
-      pipeBps: function () { var a = R.P && R.P.abr; var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null; if (m) lastPipe = m; return lastPipe; },
+      pipeBps: function () {
+        var a = R.P && R.P.abr;
+        var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null;
+        if (m) lastPipe = m;
+        return lastPipe;
+      },
       contentBps: function () {
-        var fr = R.P && R.P.abr ? R.P.abr.frags.slice(-10) : [], by = 0, du = 0;
-        for (var i = 0; i < fr.length; i++) { by += fr[i].bytes; du += fr[i].dur; }
-        return du > 0 ? by * 8 / du : null;
+        var fr = R.P && R.P.abr ? R.P.abr.frags.slice(-10) : [],
+          by = 0,
+          du = 0;
+        for (var i = 0; i < fr.length; i++) {
+          by += fr[i].bytes;
+          du += fr[i].dur;
+        }
+        return du > 0 ? (by * 8) / du : null;
       }
     };
-    loadScriptOnce('stall-telemetry.js').then(telReady, telReady);   // (nothing is kept if it can't load)
+    loadScriptOnce('stall-telemetry.js').then(telReady, telReady); // (nothing is kept if it can't load)
     connect();
     window.addEventListener('online', reconnectNow);
-    loadScriptOnce('chat-overlay.js').catch(function () {});   // chat, call and stickers, in room mode
+    loadScriptOnce('chat-overlay.js').catch(function () {}); // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
-    loadScriptOnce('local-copy.js').then(function () {
-      if (window.__wpLocalCopy && window.__wpLocalCopy.onChange) window.__wpLocalCopy.onChange(function () { R.renderShows(); R.copyCheck(); });
-      R.feedCopies();
-    }, function () {});
+    loadScriptOnce('local-copy.js').then(
+      function () {
+        if (window.__wpLocalCopy && window.__wpLocalCopy.onChange)
+          window.__wpLocalCopy.onChange(function () {
+            R.renderShows();
+            R.copyCheck();
+          });
+        R.feedCopies();
+      },
+      function () {}
+    );
     setInterval(R.tick, 250);
-    setInterval(function () { if (ws && ws.readyState === 1) clockPing(); }, 30000);
+    setInterval(function () {
+      if (ws && ws.readyState === 1) clockPing();
+    }, 30000);
     setInterval(liveTick, LIVE_MS);
   }
   function boot() {
     R.roomId = roomIdFrom(location.pathname);
     wireUi();
-    fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (cfg) {
-      R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
-      R.subsyncOn = !!cfg.subsync;
-      if (cfg.instanceName) { R.appName = cfg.instanceName; $('wp-home-title').textContent = R.appName; document.title = R.appName; }
-      if (!R.JF) { msg('Party rooms aren\'t set up on this server yet: its admin sets the Jellyfin address in /admin.'); return; }
-      if (!loadAuth()) { signIn(); return; }
-      jf('/Users/Me').then(function (u) {
-        R.A.name = u.Name; R.A.user = u.Id;
-        afterSignIn();
-      }).catch(function (e) {
-        if (e.code === 'auth') { setPref('wp_room_auth', null); R.A = null; signIn(); }
-        else msg('Can\'t reach Jellyfin at ' + R.JF + '. Reload to try again.');
+    fetch(BASE + '/config.json', { cache: 'no-store' })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (cfg) {
+        R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
+        R.subsyncOn = !!cfg.subsync;
+        if (cfg.instanceName) {
+          R.appName = cfg.instanceName;
+          $('wp-home-title').textContent = R.appName;
+          document.title = R.appName;
+        }
+        if (!R.JF) {
+          msg("Party rooms aren't set up on this server yet: its admin sets the Jellyfin address in /admin.");
+          return;
+        }
+        if (!loadAuth()) {
+          signIn();
+          return;
+        }
+        jf('/Users/Me')
+          .then(function (u) {
+            R.A.name = u.Name;
+            R.A.user = u.Id;
+            afterSignIn();
+          })
+          .catch(function (e) {
+            if (e.code === 'auth') {
+              setPref('wp_room_auth', null);
+              R.A = null;
+              signIn();
+            } else msg("Can't reach Jellyfin at " + R.JF + '. Reload to try again.');
+          });
+      })
+      .catch(function () {
+        msg("Can't reach the watch party server. Reload to try again.");
       });
-    }).catch(function () { msg('Can\'t reach the watch party server. Reload to try again.'); });
   }
 
   // what the parts use of the core
-  R.copyFeed = copyFeed; R.movieLine = movieLine; R.copyGate = copyGate; R.piecesSound = piecesSound; R.playRow = playRow;
-  R.leftShow = leftShow; R.healNext = healNext; R.resumeAt = resumeAt; R.resumeText = resumeText; R.epWhere = epWhere;
-  R.$ = $; R.BASE = BASE; R.abs = abs; R.authHeader = authHeader; R.bufferAhead = bufferAhead;
-    R.cardLine = cardLine; R.clamp = clamp; R.copyBadge = copyBadge; R.cuesAt = cuesAt; R.deviceId = deviceId;
-    R.audioPos = audioPos; R.clipCurve = clipCurve; R.duckGain = duckGain; R.directSoundOk = directSoundOk; R.streamSoundOk = streamSoundOk;
-    R.directSound = directSound; R.roomSoundPick = roomSoundPick;
-    R.syncView = syncView; R.toRoomOffset = toRoomOffset;
-    R.downloadPlan = downloadPlan; R.driftAction = driftAction; R.epLabel = epLabel; R.err = err;
-    R.fmtTime = fmtTime; R.itemTitle = itemTitle; R.jf = jf; R.loadScriptOnce = loadScriptOnce; R.msg = msg;
-    R.parseVtt = parseVtt; R.playerFailed = playerFailed; R.pref = pref; R.probeCan = probeCan;
-    R.reachable = reachable; R.readyEnough = readyEnough; R.roomIdFromLink = roomIdFromLink;
-    R.roomProfile = roomProfile; R.sNow = sNow; R.send = send; R.setPref = setPref; R.setPrefOf = setPrefOf; R.freshRoom = freshRoom; R.showBudget = showBudget; R.showInfo = showInfo;
-    R.mergeShows = mergeShows; R.signOut = signOut; R.status = status; R.statusLine = statusLine; R.subtitleKind = subtitleKind;
-    R.targetPos = targetPos; R.timelineNote = timelineNote; R.withKey = withKey;
-    R.tel = tel;
-    R.parseSegments = parseSegments; R.skipAction = skipAction; R.upNextArm = upNextArm; R.upNextView = upNextView;
-    R.dropHeld = dropHeld; R.dropPauseOn = dropPauseOn; R.duckSetting = duckSetting; R.settingsEdit = settingsEdit; R.parseEmoteSets = parseEmoteSets;
-    R.infoArt = infoArt; R.imageUrl = imageUrl; R.infoMeta = infoMeta; R.episodePlace = episodePlace; R.hereLine = hereLine; R.callLine = callLine;
-    R.startAhead = startAhead; R.resumeDue = resumeDue; R.seekStuck = seekStuck; R.visibleMs = visibleMs; R.lateLoad = lateLoad;
-    R.hlsRecovery = hlsRecovery; R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
+  R.copyFeed = copyFeed;
+  R.movieLine = movieLine;
+  R.copyGate = copyGate;
+  R.piecesSound = piecesSound;
+  R.playRow = playRow;
+  R.leftShow = leftShow;
+  R.healNext = healNext;
+  R.resumeAt = resumeAt;
+  R.resumeText = resumeText;
+  R.epWhere = epWhere;
+  R.$ = $;
+  R.BASE = BASE;
+  R.abs = abs;
+  R.authHeader = authHeader;
+  R.bufferAhead = bufferAhead;
+  R.cardLine = cardLine;
+  R.clamp = clamp;
+  R.copyBadge = copyBadge;
+  R.cuesAt = cuesAt;
+  R.deviceId = deviceId;
+  R.audioPos = audioPos;
+  R.clipCurve = clipCurve;
+  R.duckGain = duckGain;
+  R.directSoundOk = directSoundOk;
+  R.streamSoundOk = streamSoundOk;
+  R.directSound = directSound;
+  R.roomSoundPick = roomSoundPick;
+  R.syncView = syncView;
+  R.toRoomOffset = toRoomOffset;
+  R.downloadPlan = downloadPlan;
+  R.driftAction = driftAction;
+  R.epLabel = epLabel;
+  R.err = err;
+  R.fmtTime = fmtTime;
+  R.itemTitle = itemTitle;
+  R.jf = jf;
+  R.loadScriptOnce = loadScriptOnce;
+  R.msg = msg;
+  R.parseVtt = parseVtt;
+  R.playerFailed = playerFailed;
+  R.pref = pref;
+  R.probeCan = probeCan;
+  R.reachable = reachable;
+  R.readyEnough = readyEnough;
+  R.roomIdFromLink = roomIdFromLink;
+  R.roomProfile = roomProfile;
+  R.sNow = sNow;
+  R.send = send;
+  R.setPref = setPref;
+  R.setPrefOf = setPrefOf;
+  R.freshRoom = freshRoom;
+  R.showBudget = showBudget;
+  R.showInfo = showInfo;
+  R.mergeShows = mergeShows;
+  R.signOut = signOut;
+  R.status = status;
+  R.statusLine = statusLine;
+  R.subtitleKind = subtitleKind;
+  R.targetPos = targetPos;
+  R.timelineNote = timelineNote;
+  R.withKey = withKey;
+  R.tel = tel;
+  R.parseSegments = parseSegments;
+  R.skipAction = skipAction;
+  R.upNextArm = upNextArm;
+  R.upNextView = upNextView;
+  R.dropHeld = dropHeld;
+  R.dropPauseOn = dropPauseOn;
+  R.duckSetting = duckSetting;
+  R.settingsEdit = settingsEdit;
+  R.parseEmoteSets = parseEmoteSets;
+  R.infoArt = infoArt;
+  R.imageUrl = imageUrl;
+  R.infoMeta = infoMeta;
+  R.episodePlace = episodePlace;
+  R.hereLine = hereLine;
+  R.callLine = callLine;
+  R.startAhead = startAhead;
+  R.resumeDue = resumeDue;
+  R.seekStuck = seekStuck;
+  R.visibleMs = visibleMs;
+  R.lateLoad = lateLoad;
+  R.hlsRecovery = hlsRecovery;
+  R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'player', 'info'], have = {};
+  var PARTS = ['sync', 'shows', 'home', 'player', 'info'],
+    have = {};
   R.ready = function (part) {
     have[part] = true;
-    if (!PARTS.every(function (p) { return have[p]; })) return;
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+    if (
+      !PARTS.every(function (p) {
+        return have[p];
+      })
+    )
+      return;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
   };
 })();

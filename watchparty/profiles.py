@@ -4,13 +4,14 @@ The store is keyed on the user a chat socket is: its Jellyfin account, verified 
 with WATCHPARTY_JELLYFIN_AUTH=off, the name the client asserts -- see README Security). A
 profile is display state, never a permission.
 """
+
 import json
 import os
 import re
 import time
 from watchparty.jsonfile import write_json
 
-LIMIT = 500                              # entries kept on disk; least-recently-seen evicted
+LIMIT = 500  # entries kept on disk; least-recently-seen evicted
 NICK_MAX = 64
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
 _EMPTY = {"nick": "", "color": ""}
@@ -53,9 +54,9 @@ class ProfileStore:
     def __init__(self, path):
         self.path = path
         self.profiles = {}
-        self.dropped = 0        # malformed entries discarded at load; the caller logs the count
-        self.recovered = ""     # path of the quarantined file, when one was moved aside
-        self.last_error = ""    # last save failure, so the server can log it once
+        self.dropped = 0  # malformed entries discarded at load; the caller logs the count
+        self.recovered = ""  # path of the quarantined file, when one was moved aside
+        self.last_error = ""  # last save failure, so the server can log it once
         self._dirty = False
 
     # ---- load ----
@@ -173,8 +174,14 @@ class ProfileStore:
         self._evict()
         try:
             # backslashreplace: a lone surrogate used to raise, on every later save
-            write_json(self.path, {"version": 1, "profiles": self.profiles}, mkdir=True,
-                       errors="backslashreplace", indent=2, ensure_ascii=False)
+            write_json(
+                self.path,
+                {"version": 1, "profiles": self.profiles},
+                mkdir=True,
+                errors="backslashreplace",
+                indent=2,
+                ensure_ascii=False,
+            )
         except (OSError, ValueError) as e:
             self.last_error = str(e)
             return False

@@ -9,24 +9,30 @@ from helpers import default_cfg, emote_entry, http, scratch_path, start as _star
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
 
+
 def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
     cfg = cfg if cfg is not None else default_cfg()
     app = create_app(cfg, cfgpath or scratch_path(), admin_pw, emote_fetcher=emote_fetcher)
     return app, web.AppRunner(app)
+
 
 def _auth(pw):
     if pw is None:
         return {}
     return {"Authorization": "Basic " + base64.b64encode(("admin:" + pw).encode()).decode()}
 
+
 def _get(url, pw=None):
     status, _, body = http(url, headers=_auth(pw))
     return status, body
 
+
 def _post(url, payload, pw=None, content_type="application/json"):
-    status, _, body = http(url, data=json.dumps(payload).encode(), method="POST",
-                           headers={"Content-Type": content_type, **_auth(pw)})
+    status, _, body = http(
+        url, data=json.dumps(payload).encode(), method="POST", headers={"Content-Type": content_type, **_auth(pw)}
+    )
     return status, body
+
 
 def test_admin_disabled_without_password():
     async def scenario():
@@ -36,7 +42,9 @@ def test_admin_disabled_without_password():
         code = (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0]
         assert code == 503
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_admin_requires_correct_password():
     async def scenario():
@@ -48,7 +56,9 @@ def test_admin_requires_correct_password():
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "s3cret"))
         assert code == 200 and "<form" in body.lower()
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_admin_post_validates_and_persists():
     async def scenario():
@@ -59,15 +69,19 @@ def test_admin_post_validates_and_persists():
             loop = asyncio.get_running_loop()
             bad = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"historySize": 0}, "pw"))
             assert bad[0] == 400
-            good = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"instanceName": "Friday", "historySize": 25}, "pw"))
+            good = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin", {"instanceName": "Friday", "historySize": 25}, "pw")
+            )
             assert good[0] == 200
             with open(p) as _f:
                 assert json.load(_f)["instanceName"] == "Friday"
-            assert app["config"]["historySize"] == 25     # live applied
+            assert app["config"]["historySize"] == 25  # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
             await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_admin_post_rejects_non_json_content_type():
     async def scenario():
@@ -77,11 +91,14 @@ def test_admin_post_rejects_non_json_content_type():
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             code, _ = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin", {"instanceName": "Friday"}, "pw", content_type="text/plain"))
+                None, lambda: _post(base + "/admin", {"instanceName": "Friday"}, "pw", content_type="text/plain")
+            )
             assert code == 415
-            assert not os.path.exists(p)   # config untouched
+            assert not os.path.exists(p)  # config untouched
             await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_refresh_emotes_bumps_rev_and_persists():
     # NOTE: rewritten for the real (Task 4) refresh-emotes -- it used to be a blind counter
@@ -95,8 +112,7 @@ def test_refresh_emotes_bumps_rev_and_persists():
 
             async def fetch(set_id):
                 calls["n"] += 1
-                return [{"name": "E%d" % calls["n"], "id": "e%d" % calls["n"],
-                        "flags": 0, "data": {"flags": 0}}]
+                return [{"name": "E%d" % calls["n"], "id": "e%d" % calls["n"], "flags": 0, "data": {"flags": 0}}]
 
             app, runner = _serve(admin_pw="pw", cfgpath=p, emote_fetcher=fetch)
             base = await _start(runner)
@@ -110,7 +126,9 @@ def test_refresh_emotes_bumps_rev_and_persists():
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["emoteRev"] == 2
             await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_refresh_emotes_gated():
     async def disabled():
@@ -119,7 +137,9 @@ def test_refresh_emotes_gated():
         loop = asyncio.get_running_loop()
         assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 503
         await runner.cleanup()
+
     asyncio.run(disabled())
+
 
 def test_admin_form_has_setids_and_refresh():
     async def scenario():
@@ -129,9 +149,11 @@ def test_admin_form_has_setids_and_refresh():
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
         assert code == 200
         assert 'id="sevenSetIds"' in body and 'id="refreshEmotes"' in body
-        assert 'id="sevenIncludeGlobal"' not in body   # legacy control removed
+        assert 'id="sevenIncludeGlobal"' not in body  # legacy control removed
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_config_save_preserves_emoterev_and_applies_setids():
     # NOTE: rewritten for the real (Task 4) refresh-emotes. Saving new setIds now triggers an
@@ -149,15 +171,23 @@ def test_config_save_preserves_emoterev_and_applies_setids():
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
-            await loop.run_in_executor(None, lambda: _post(base + "/admin",
-                {"instanceName": "X", "sevenTv": {"enabled": True, "setIds": ["setA", "global"]}}, "pw"))
-            assert app["config"]["emoteRev"] == 1                          # preserved, not reset
+            await loop.run_in_executor(
+                None,
+                lambda: _post(
+                    base + "/admin",
+                    {"instanceName": "X", "sevenTv": {"enabled": True, "setIds": ["setA", "global"]}},
+                    "pw",
+                ),
+            )
+            assert app["config"]["emoteRev"] == 1  # preserved, not reset
             assert app["config"]["sevenTv"]["setIds"] == ["setA", "global"]  # form applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["sevenTv"]["setIds"] == ["setA", "global"]
             assert json.load(open(p))["sevenTv"]["setIds"] == ["setA", "global"]
             await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_admin_form_renders_current_setids():
     async def scenario():
@@ -166,8 +196,9 @@ def test_admin_form_renders_current_setids():
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         _, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
-        assert "aaa\nbbb" in body   # newline-joined inside the textarea
+        assert "aaa\nbbb" in body  # newline-joined inside the textarea
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -186,23 +217,21 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             base = await _start(runner)
             loop = asyncio.get_running_loop()
 
-            status, body = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             first = json.loads(body)
             assert status == 200 and first["changed"] is True
             assert first["count"] == 1 and first["emoteRev"] == 1
 
-            status, body = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             again = json.loads(body)
             assert again["changed"] is False and again["emoteRev"] == 1
 
             fetched["global"] = [emote_entry("KEKW", "k"), emote_entry("PogU", "p")]
-            status, body = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
+            status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -210,7 +239,7 @@ def test_refresh_emotes_requires_auth():
     async def scenario():
         cfg = default_cfg()
 
-        async def fetch(set_id):        # must be async even though auth rejects first
+        async def fetch(set_id):  # must be async even though auth rejects first
             raise AssertionError("must not fetch on an unauthorized request")
 
         app = create_app(cfg, scratch_path(), "pw", emote_fetcher=fetch)
@@ -220,6 +249,7 @@ def test_refresh_emotes_requires_auth():
         status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}))
         assert status == 401
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -238,12 +268,23 @@ def test_saving_changed_set_ids_triggers_a_refresh():
             runner = web.AppRunner(app)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
-                "instanceName": "WP", "reactionSet": ["👍"], "historySize": 50,
-                "sevenTv": {"enabled": True, "setIds": ["newset"]}}, pw="pw"))
+            status, _ = await loop.run_in_executor(
+                None,
+                lambda: _post(
+                    base + "/admin",
+                    {
+                        "instanceName": "WP",
+                        "reactionSet": ["👍"],
+                        "historySize": 50,
+                        "sevenTv": {"enabled": True, "setIds": ["newset"]},
+                    },
+                    pw="pw",
+                ),
+            )
             assert status == 200
             assert "newset" in calls
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -262,11 +303,22 @@ def test_saving_unrelated_field_does_not_refetch():
             runner = web.AppRunner(app)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, lambda: _post(base + "/admin", {
-                "instanceName": "Renamed", "reactionSet": ["👍"], "historySize": 50,
-                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+            await loop.run_in_executor(
+                None,
+                lambda: _post(
+                    base + "/admin",
+                    {
+                        "instanceName": "Renamed",
+                        "reactionSet": ["👍"],
+                        "historySize": 50,
+                        "sevenTv": {"enabled": True, "setIds": ["global"]},
+                    },
+                    pw="pw",
+                ),
+            )
             assert calls == []
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -281,10 +333,9 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             p = os.path.join(d, "config.json")
 
             async def fetch(set_id):
-                return [emote_entry(set_id.upper(), set_id)]   # each set adds its own emote
+                return [emote_entry(set_id.upper(), set_id)]  # each set adds its own emote
 
-            app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch,
-                             config_on_disk_ok=False)
+            app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch, config_on_disk_ok=False)
             runner = web.AppRunner(app)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
@@ -293,9 +344,19 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             # A changed set list makes admin_post run refresh_emotes itself. That refresh
             # persists emoteRev ONLY if the flag was cleared before it ran, so the file's
             # emoteRev catching up proves the clear-then-refresh order.
-            status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
-                "instanceName": "WP", "reactionSet": ["👍"], "historySize": 50,
-                "sevenTv": {"enabled": True, "setIds": ["global", "extra"]}}, pw="pw"))
+            status, _ = await loop.run_in_executor(
+                None,
+                lambda: _post(
+                    base + "/admin",
+                    {
+                        "instanceName": "WP",
+                        "reactionSet": ["👍"],
+                        "historySize": 50,
+                        "sevenTv": {"enabled": True, "setIds": ["global", "extra"]},
+                    },
+                    pw="pw",
+                ),
+            )
             assert status == 200
             assert app["config_state"]["on_disk_ok"] is True
             assert app["emotes"].rev > rev0
@@ -304,6 +365,7 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             await refresh_emotes(app)
             assert json.load(open(p))["emoteRev"] == app["emotes"].rev
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -311,17 +373,28 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             blocker = os.path.join(d, "not-a-dir")
-            open(blocker, "w").close()                  # config's parent is a FILE -> OSError
+            open(blocker, "w").close()  # config's parent is a FILE -> OSError
             app, runner = _serve("pw", cfgpath=os.path.join(blocker, "config.json"))
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin", {
-                "instanceName": "Renamed", "reactionSet": ["👍"], "historySize": 50,
-                "sevenTv": {"enabled": True, "setIds": ["global"]}}, pw="pw"))
+            status, body = await loop.run_in_executor(
+                None,
+                lambda: _post(
+                    base + "/admin",
+                    {
+                        "instanceName": "Renamed",
+                        "reactionSet": ["👍"],
+                        "historySize": 50,
+                        "sevenTv": {"enabled": True, "setIds": ["global"]},
+                    },
+                    pw="pw",
+                ),
+            )
             assert status == 500
             assert json.loads(body)["error"].startswith("could not save config")
             assert app["config"]["instanceName"] != "Renamed"
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -342,10 +415,12 @@ def test_admin_page_shows_emote_status():
             status, html = await loop.run_in_executor(None, lambda: _get(base + "/admin", pw="pw"))
             assert status == 200 and "1 emotes loaded" in html
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- no call participant limit (callMaxMembers, removed 2026-10-31) ----
+
 
 def test_admin_has_no_call_limit_and_an_old_form_still_saves():
     async def scenario():
@@ -357,14 +432,18 @@ def test_admin_has_no_call_limit_and_an_old_form_still_saves():
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert "callMaxMembers" not in page
             # an admin tab left open across the deploy still sends the key: ignored, not an error
-            code, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"callMaxMembers": 4, "instanceName": "Friday"}, "pw"))
+            code, _ = await loop.run_in_executor(
+                None, lambda: _post(base + "/admin", {"callMaxMembers": 4, "instanceName": "Friday"}, "pw")
+            )
             assert code == 200 and app["config"]["instanceName"] == "Friday"
             assert "callMaxMembers" not in app["config"] and "callMaxMembers" not in json.load(open(p))
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- party copies switch (partyCopies) ----
+
 
 def test_admin_party_copies_checkbox_set_keep_clear():
     async def scenario():
@@ -376,9 +455,11 @@ def test_admin_party_copies_checkbox_set_keep_clear():
             post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
             pub = lambda: loop.run_in_executor(None, lambda: _get(base + "/config.json"))
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'id="partyCopies"' in page and "checked" in page.split('id="partyCopies"')[1].split(">", 1)[0]   # on by default
-            assert "partyCopies:" in page                                 # the Save handler submits it
-            assert json.loads((await pub())[1])["partyCopies"] is True     # what local-copy.js reads
+            assert (
+                'id="partyCopies"' in page and "checked" in page.split('id="partyCopies"')[1].split(">", 1)[0]
+            )  # on by default
+            assert "partyCopies:" in page  # the Save handler submits it
+            assert json.loads((await pub())[1])["partyCopies"] is True  # what local-copy.js reads
             assert (await post({"partyCopies": False}))[0] == 200
             assert app["config"]["partyCopies"] is False and json.load(open(p))["partyCopies"] is False
             assert json.loads((await pub())[1])["partyCopies"] is False
@@ -388,6 +469,7 @@ def test_admin_party_copies_checkbox_set_keep_clear():
             assert (await post({"partyCopies": True}))[0] == 200
             assert json.loads((await pub())[1])["partyCopies"] is True
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -401,6 +483,7 @@ def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wröng")))[0] == 401
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wrong")))[0] == 401
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -411,24 +494,29 @@ def test_refresh_emotes_needs_the_json_content_type_like_save():
         _, runner = _serve(admin_pw="pw", emote_fetcher=None)
         base = await _start(runner)
         loop = asyncio.get_running_loop()
-        st, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw",
-                                                               content_type="application/x-www-form-urlencoded"))
+        st, _ = await loop.run_in_executor(
+            None,
+            lambda: _post(base + "/admin/refresh-emotes", {}, "pw", content_type="application/x-www-form-urlencoded"),
+        )
         assert st == 415
         st, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
         assert st == 200
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_the_admin_page_sends_json_on_refresh():
     from watchparty import admin
     from watchparty.chat import emotes
+
     page = admin.render_admin(default_cfg(), emotes.EmoteCache())
     i = page.index("/refresh-emotes'")
-    assert "application/json" in page[i:i + 200]
+    assert "application/json" in page[i : i + 200]
 
 
 # ---- party room grace (roomGraceMin) ----
+
 
 def test_admin_room_grace_set_and_kept_by_an_older_form():
     async def scenario():
@@ -440,13 +528,14 @@ def test_admin_room_grace_set_and_kept_by_an_older_form():
             post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'id="roomGraceMin"' in page and 'value="240"' in page.split('id="roomGraceMin"')[1].split(">", 1)[0]
-            assert "roomGraceMin:" in page                                # the Save handler submits it
+            assert "roomGraceMin:" in page  # the Save handler submits it
             assert (await post({"roomGraceMin": 720}))[0] == 200
             assert app["config"]["roomGraceMin"] == 720 and json.load(open(p))["roomGraceMin"] == 720
-            assert (await post({"instanceName": "Friday"}))[0] == 200     # a form from before the field
+            assert (await post({"instanceName": "Friday"}))[0] == 200  # a form from before the field
             assert app["config"]["roomGraceMin"] == 720
             assert (await post({"roomGraceMin": 1}))[0] == 400
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -462,39 +551,48 @@ def test_admin_jellyfin_public_url_set_and_kept_by_an_older_form():
             assert 'id="jellyfinPublicUrl"' in page and "jellyfinPublicUrl:" in page
             assert (await post({"jellyfinPublicUrl": "https://jf.example.ts.net/"}))[0] == 200
             assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
-            assert json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])["jellyfinPublicUrl"] == "https://jf.example.ts.net"
-            assert (await post({"instanceName": "Friday"}))[0] == 200     # a form from before the field
+            assert (
+                json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])[
+                    "jellyfinPublicUrl"
+                ]
+                == "https://jf.example.ts.net"
+            )
+            assert (await post({"instanceName": "Friday"}))[0] == 200  # a form from before the field
             assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
             assert (await post({"jellyfinPublicUrl": "not a url"}))[0] == 400
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'value="https://jf.example.ts.net"' in page
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
     from watchparty import admin
+
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
     async def scenario():
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         get = lambda pw: loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth(pw)))
-        assert (await get(None))[0] == 401                     # the browser's first ask carries no password: not counted
+        assert (await get(None))[0] == 401  # the browser's first ask carries no password: not counted
         for _ in range(admin.ADMIN_FREE_TRIES):
             assert (await get("guess"))[0] == 401
-        assert (await get("pw"))[0] == 200                     # still in: the free tries reset on the right one
+        assert (await get("pw"))[0] == 200  # still in: the free tries reset on the right one
         for _ in range(admin.ADMIN_FREE_TRIES + 1):
-            assert (await get("guess"))[0] == 401              # the last of these locks it for 1 s
+            assert (await get("guess"))[0] == 401  # the last of these locks it for 1 s
         st, h, _ = await get("pw")
-        assert st == 429 and h["Retry-After"] == "1"           # even the right one, until the lock ends
+        assert st == 429 and h["Retry-After"] == "1"  # even the right one, until the lock ends
         clock[0] += 1.01
-        assert (await get("guess"))[0] == 401                  # the next wrong one: 2 s
+        assert (await get("guess"))[0] == 401  # the next wrong one: 2 s
         st, h, _ = await get("guess")
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
         assert app["admin_fails"]["n"] == 0
         await runner.cleanup()
+
     asyncio.run(scenario())

@@ -4,24 +4,48 @@
 (function () {
   'use strict';
   var R = window.__wpRoomApp;
-  var $ = R.$, driftAction = R.driftAction, dropHeld = R.dropHeld, err = R.err, itemTitle = R.itemTitle, jf = R.jf,
-    msg = R.msg, reachable = R.reachable, readyEnough = R.readyEnough, sNow = R.sNow, send = R.send,
-    status = R.status, statusLine = R.statusLine, targetPos = R.targetPos, timelineNote = R.timelineNote;
-  var parseSegments = R.parseSegments, skipAction = R.skipAction, upNextArm = R.upNextArm, upNextView = R.upNextView;
-  var resumeDue = R.resumeDue, seekStuck = R.seekStuck, startAhead = R.startAhead;
+  var $ = R.$,
+    driftAction = R.driftAction,
+    dropHeld = R.dropHeld,
+    err = R.err,
+    itemTitle = R.itemTitle,
+    jf = R.jf,
+    msg = R.msg,
+    reachable = R.reachable,
+    readyEnough = R.readyEnough,
+    sNow = R.sNow,
+    send = R.send,
+    status = R.status,
+    statusLine = R.statusLine,
+    targetPos = R.targetPos,
+    timelineNote = R.timelineNote;
+  var parseSegments = R.parseSegments,
+    skipAction = R.skipAction,
+    upNextArm = R.upNextArm,
+    upNextView = R.upNextView;
+  var resumeDue = R.resumeDue,
+    seekStuck = R.seekStuck,
+    startAhead = R.startAhead;
 
   // -- what the room says --
-  var noteKey = null;              // the last chat line's key
+  var noteKey = null; // the last chat line's key
   // (a pop-up, chat-overlay.js's notice: what happened in the room isn't a chat line)
-  function notice(text) { try { if (text && window.__wpNotice) window.__wpNotice.show(text); } catch (e) {} }
+  function notice(text) {
+    try {
+      if (text && window.__wpNotice) window.__wpNotice.show(text);
+    } catch (e) {}
+  }
   function narrate(tl, quiet) {
     var title = R.P && tl && R.P.item === tl.item && R.P.info ? itemTitle(R.P.info) : '';
     var n = timelineNote(tl, R.me, title);
     if (n.key === noteKey) return;
     noteKey = n.key;
     R.noteWaiting = null;
-    if (quiet) return;                                  // what the room was doing when we came in
-    if (n.needsTitle && !n.text) { R.noteWaiting = tl; return; }
+    if (quiet) return; // what the room was doing when we came in
+    if (n.needsTitle && !n.text) {
+      R.noteWaiting = tl;
+      return;
+    }
     notice(n.text);
   }
   function onTimeline(tl, quiet) {
@@ -30,19 +54,32 @@
     if (tl) delete R.TL.type;
     narrate(tl, quiet);
     renderStatus();
-    R.renderInfo();                                     // (before loadItem: a title card stands for "Loading…")
-    R.feedCopies();                                     // (what's queued downloads ahead, listed or not)
+    R.renderInfo(); // (before loadItem: a title card stands for "Loading…")
+    R.feedCopies(); // (what's queued downloads ahead, listed or not)
     renderSkip();
     if (tl && tl.why === 'ended' && R.P && R.P.info && R.P.info.SeriesId) R.advanceShow(R.P.info.SeriesId, R.P.item, 1);
     noteLeft(prev, tl, quiet);
-    if (!tl || !tl.item) { R.stopItem(); msg(''); return; }        // nothing on: the stage shows the lobby (room-info.js)
+    if (!tl || !tl.item) {
+      R.stopItem();
+      msg('');
+      return;
+    } // nothing on: the stage shows the lobby (room-info.js)
     askSegments(tl.item);
-    R.askItem(tl.queue && tl.queue[0]);                 // the up-next panel's title
+    R.askItem(tl.queue && tl.queue[0]); // the up-next panel's title
     if (!R.P || R.P.item !== tl.item) {
-      if (R.P && tl.why === 'next' && !quiet && !R.failed) R.P.done = true;    // the room moved on: for Jellyfin it's watched (report)
-      if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); }
+      if (R.P && tl.why === 'next' && !quiet && !R.failed) R.P.done = true; // the room moved on: for Jellyfin it's watched (report)
+      if (R.failed) {
+        R.failed = false;
+        msg('');
+        send({ type: 'tl-player', on: true });
+      }
       R.advanceTo = quiet ? null : tl.item;
-      R.loadItem(tl.item, { audio: tl.audio, sub: tl.sub, start: targetPos(tl, sNow()), trigger: quiet ? 'join' : 'item' });
+      R.loadItem(tl.item, {
+        audio: tl.audio,
+        sub: tl.sub,
+        start: targetPos(tl, sNow()),
+        trigger: quiet ? 'join' : 'item'
+      });
       return;
     }
     apply();
@@ -54,7 +91,12 @@
     if (quiet || !prev || !prev.item || (tl && tl.item === prev.item)) return;
     var info = R.P && R.P.item === prev.item ? R.P.info : null;
     if (!info || info.Type !== 'Episode' || !info.SeriesId) return;
-    R.leftItem = { item: prev.item, series: info.SeriesId, pos: targetPos(prev, sNow()), dur: R.P.duration || (info.RunTimeTicks || 0) / 1e7 };
+    R.leftItem = {
+      item: prev.item,
+      series: info.SeriesId,
+      pos: targetPos(prev, sNow()),
+      dur: R.P.duration || (info.RunTimeTicks || 0) / 1e7
+    };
     if (!tl || !tl.item) R.settleLeft(null);
   }
   R.settleLeft = function (now) {
@@ -69,34 +111,48 @@
     renderStatus();
     R.renderInfo();
   }
-  function renderStatus() { status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : ''); renderDrop(); R.renderBar(); }      // (nothing on: the stage says so; room.css hides it under the info view)
+  function renderStatus() {
+    status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : '');
+    renderDrop();
+    R.renderBar();
+  } // (nothing on: the stage says so; room.css hides it under the info view)
   // who dropped, and Keep watching: gone as soon as the room moves on (a page that gave up can't steer)
   function renderDrop() {
-    var on = dropHeld(R.TL) && !R.failed, box = $('wp-drop');
+    var on = dropHeld(R.TL) && !R.failed,
+      box = $('wp-drop');
     box.hidden = !on;
     if (on) $('wp-drop-who').textContent = (R.TL.byNick || R.TL.by || 'Someone') + ' dropped';
   }
   function seekTo(t) {
     if (!R.P || !R.P.v) return;
-    R.seeking = true; R.seekAt = Date.now();        // (tick lets a flag go whose 'seeked' never came)
-    try { R.P.v.currentTime = Math.max(0, t); } catch (e) {}
+    R.seeking = true;
+    R.seekAt = Date.now(); // (tick lets a flag go whose 'seeked' never came)
+    try {
+      R.P.v.currentTime = Math.max(0, t);
+    } catch (e) {}
   }
   // A tab nobody has clicked in may not play sound: then the next click anywhere starts this
   // player only (never a room command: ▶ would pause everyone).
   function playSafe() {
     if (!R.P || !R.P.v || !R.P.v.paused) return;
     var r = R.P.v.play();
-    if (r && r.catch) r.catch(function (e) {
-      if (!e || e.name !== 'NotAllowedError' || !R.P) return;
-      R.P.needGesture = true;
-      msg('Click anywhere to join with sound.');
-      document.addEventListener('click', function unlock(ev) {
-        if (!R.P) return;
-        R.P.needGesture = false; msg('');
-        if (ev) ev.stopPropagation();
-        apply();
-      }, { once: true, capture: true });
-    });
+    if (r && r.catch)
+      r.catch(function (e) {
+        if (!e || e.name !== 'NotAllowedError' || !R.P) return;
+        R.P.needGesture = true;
+        msg('Click anywhere to join with sound.');
+        document.addEventListener(
+          'click',
+          function unlock(ev) {
+            if (!R.P) return;
+            R.P.needGesture = false;
+            msg('');
+            if (ev) ev.stopPropagation();
+            apply();
+          },
+          { once: true, capture: true }
+        );
+      });
   }
   function apply() {
     var v = R.P && R.P.v;
@@ -107,7 +163,9 @@
       if (now < R.TL.at) {
         if (Math.abs(v.currentTime - R.TL.pos) > 0.3) seekTo(R.TL.pos);
         v.pause();
-        R.playTimer = setTimeout(function () { playSafe(); }, R.TL.at - now);
+        R.playTimer = setTimeout(function () {
+          playSafe();
+        }, R.TL.at - now);
       } else {
         var d = v.currentTime - targetPos(R.TL, now);
         if (driftAction(d, R.P.kind).seek) seekTo(targetPos(R.TL, now) + (R.P.kind === 'file' ? 0.05 : 0.3));
@@ -132,13 +190,25 @@
   // once, with a silent sound of its own: the movie's player isn't touched. No answer, or anything
   // but a refusal, counts as yes (playSafe still catches a start that is refused after all).
   var SOUND_ASK_MS = 3000;
-  var sound = { state: '', asked: false, since: 0, held: false };      // state: '' not known yet | 'ok' | 'need' (a click first)
+  var sound = { state: '', asked: false, since: 0, held: false }; // state: '' not known yet | 'ok' | 'need' (a click first)
   function silentWav() {
-    var n = 400, b = new DataView(new ArrayBuffer(44 + n * 2));
-    var str = function (o, s) { for (var i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); };
-    str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true);
-    b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true);
-    b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
+    var n = 400,
+      b = new DataView(new ArrayBuffer(44 + n * 2));
+    var str = function (o, s) {
+      for (var i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i));
+    };
+    str(0, 'RIFF');
+    b.setUint32(4, 36 + n * 2, true);
+    str(8, 'WAVEfmt ');
+    b.setUint32(16, 16, true);
+    b.setUint16(20, 1, true);
+    b.setUint16(22, 1, true);
+    b.setUint32(24, 8000, true);
+    b.setUint32(28, 16000, true);
+    b.setUint16(32, 2, true);
+    b.setUint16(34, 16, true);
+    str(36, 'data');
+    b.setUint32(40, n * 2, true);
     return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
   }
   function soundAnswer(s) {
@@ -163,22 +233,51 @@
   }
   function askSound() {
     if (sound.asked) return;
-    sound.asked = true; sound.since = Date.now();
-    if (typeof document === 'undefined' || typeof navigator === 'undefined') { sound.state = 'ok'; return; }
+    sound.asked = true;
+    sound.since = Date.now();
+    if (typeof document === 'undefined' || typeof navigator === 'undefined') {
+      sound.state = 'ok';
+      return;
+    }
     var ua = navigator.userActivation;
-    if (ua && ua.hasBeenActive) { sound.state = 'ok'; return; }
+    if (ua && ua.hasBeenActive) {
+      sound.state = 'ok';
+      return;
+    }
     document.addEventListener('click', onGesture, true);
     document.addEventListener('keydown', onGesture, true);
     // (a hidden tab that never played loads no media: its answer comes once it is looked at)
-    document.addEventListener('visibilitychange', function () { sound.since = Date.now(); });
+    document.addEventListener('visibilitychange', function () {
+      sound.since = Date.now();
+    });
     try {
-      var a = new Audio(), url = silentWav();
-      var over = function (s) { try { a.pause(); URL.revokeObjectURL(url); } catch (e) {} soundAnswer(s); checkReady(); };
+      var a = new Audio(),
+        url = silentWav();
+      var over = function (s) {
+        try {
+          a.pause();
+          URL.revokeObjectURL(url);
+        } catch (e) {}
+        soundAnswer(s);
+        checkReady();
+      };
       a.src = url;
       var p = a.play();
-      if (!p || !p.then) { over('ok'); return; }
-      p.then(function () { over('ok'); }, function (e) { over(e && e.name === 'NotAllowedError' ? 'need' : 'ok'); });
-    } catch (e) { soundAnswer('ok'); }
+      if (!p || !p.then) {
+        over('ok');
+        return;
+      }
+      p.then(
+        function () {
+          over('ok');
+        },
+        function (e) {
+          over(e && e.name === 'NotAllowedError' ? 'need' : 'ok');
+        }
+      );
+    } catch (e) {
+      soundAnswer('ok');
+    }
   }
   // for a start: true once this page may play with sound; else it says what it needs and the room waits
   function soundReady() {
@@ -186,7 +285,8 @@
     if (!sound.state && !document.hidden && Date.now() - sound.since > SOUND_ASK_MS) soundAnswer('ok');
     if (sound.state === 'ok') return true;
     if (sound.state === 'need' && !sound.held && R.P) {
-      sound.held = true; R.P.needGesture = true;
+      sound.held = true;
+      R.P.needGesture = true;
       msg('Click anywhere to join. The room is waiting for you.');
       R.tel('needclick');
     }
@@ -195,9 +295,17 @@
   // tl-ready once per rev, when this player can play from the start position
   function checkReady() {
     var v = R.P && R.P.v;
-    if (sound.held && (!R.TL || R.TL.phase !== 'starting' || !R.P || !R.P.needGesture)) soundRelease();   // called off, or another item's player
-    if (!v || !R.P.meta || !R.TL || (R.TL.phase !== 'loading' && R.TL.phase !== 'starting') || R.sentReadyRev === R.TL.rev) return;
-    var end = itemEnd(), at = reachable(R.TL.pos, end);
+    if (sound.held && (!R.TL || R.TL.phase !== 'starting' || !R.P || !R.P.needGesture)) soundRelease(); // called off, or another item's player
+    if (
+      !v ||
+      !R.P.meta ||
+      !R.TL ||
+      (R.TL.phase !== 'loading' && R.TL.phase !== 'starting') ||
+      R.sentReadyRev === R.TL.rev
+    )
+      return;
+    var end = itemEnd(),
+      at = reachable(R.TL.pos, end);
     if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
     if (!readyEnough(startAhead(v.buffered, v.currentTime, true), R.P.kind === 'file', end ? end - at : 0)) return;
     if (R.TL.phase === 'starting' && !soundReady()) return;
@@ -211,7 +319,10 @@
     var d = R.P && R.P.v ? R.P.v.duration : NaN;
     return isFinite(d) && d > 0 ? Math.min(d, R.P.duration || d) : (R.P && R.P.duration) || 0;
   }
-  function nearEnd() { var e = itemEnd(); return !!(R.P && R.P.v && e && R.P.v.currentTime >= e - 1); }
+  function nearEnd() {
+    var e = itemEnd();
+    return !!(R.P && R.P.v && e && R.P.v.currentTime >= e - 1);
+  }
   // (latched only if the socket took it: the tick and the player's 'ended' say it again)
   function sendEnded() {
     if (!R.TL || (R.TL.phase !== 'playing' && R.TL.phase !== 'waiting') || R.sentEndedRev === R.TL.rev) return;
@@ -219,38 +330,57 @@
   }
   // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
   function sayStalled(v) {
-    if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
-    if (nearEnd()) { sendEnded(); return; }             // stuck at the very end: that's the end, not buffering
+    if (!R.P || R.P.v !== v || !R.TL || R.TL.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn)
+      return;
+    if (nearEnd()) {
+      sendEnded();
+      return;
+    } // stuck at the very end: that's the end, not buffering
     R.waitOn = send({ type: 'tl-wait', rev: R.TL.rev, on: true });
   }
   // A new socket (joined): the server forgot what the old one said, so all of it may be said again. The
   // 'waiting' event that started a stall won't fire twice: a player stalled across the reconnect (the
   // frame lost, or the old socket's waiter gone with it) is looked at again a moment on.
   function rejoined() {
-    R.sentReadyRev = -1; R.sentEndedRev = -1; R.waitOn = false;
+    R.sentReadyRev = -1;
+    R.sentEndedRev = -1;
+    R.waitOn = false;
     R.sentNextRev = -1;
     R.rewaitAt = R.P && R.P.v ? Date.now() + 1000 : 0;
   }
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
     R.duckLease();
-    askSound();                                         // (early: the answer is in before the first start)
+    askSound(); // (early: the answer is in before the first start)
     var v = R.P && R.P.v;
-    renderSkip();                                       // (first: with no player it has to go)
+    renderSkip(); // (first: with no player it has to go)
     if (!v || !R.P.meta || !R.TL) return;
     if (seekStuck(R.seeking, v.seeking, Date.now() - (R.seekAt || 0))) R.seeking = false;
     checkReady();
     upNextTick();
-    if (R.rewaitAt && Date.now() >= R.rewaitAt) { R.rewaitAt = 0; sayStalled(v); }
+    if (R.rewaitAt && Date.now() >= R.rewaitAt) {
+      R.rewaitAt = 0;
+      sayStalled(v);
+    }
     if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || startAhead(v.buffered, v.currentTime, true) >= 1)) {
       R.waitOn = false;
       send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     }
     if (R.TL.phase === 'playing' && nearEnd() && targetPos(R.TL, sNow()) >= itemEnd() + 2) sendEnded();
     // the browser paused it, not the room (apply() plays only on a timeline frame): on again, in step below
-    if (resumeDue(R.TL, sNow(), { paused: v.paused, ended: v.ended, nearEnd: nearEnd(), needGesture: R.P.needGesture, failed: R.failed })) playSafe();
+    if (
+      resumeDue(R.TL, sNow(), {
+        paused: v.paused,
+        ended: v.ended,
+        nearEnd: nearEnd(),
+        needGesture: R.P.needGesture,
+        failed: R.failed
+      })
+    )
+      playSafe();
     if (R.TL.phase === 'playing' && sNow() >= R.TL.at && !v.paused && !R.seeking && v.readyState >= 3 && !nearEnd()) {
-      var target = targetPos(R.TL, sNow()), act = driftAction(v.currentTime - target, R.P.kind);
+      var target = targetPos(R.TL, sNow()),
+        act = driftAction(v.currentTime - target, R.P.kind);
       if (act.seek) seekTo(target + (R.P.kind === 'file' ? 0.05 : 0.3));
       else if (v.playbackRate !== act.rate) v.playbackRate = act.rate;
     }
@@ -258,36 +388,58 @@
   }
 
   // -- skip and up next: what the room's position says (spec 2026-11-06) --
-  var segItems = {};               // item -> its MediaSegments Items, for the page's life (a failure isn't kept)
-  var segFor = null, segKnown = null;   // the item asked for; the item whose answer (or failure) is in
+  var segItems = {}; // item -> its MediaSegments Items, for the page's life (a failure isn't kept)
+  var segFor = null,
+    segKnown = null; // the item asked for; the item whose answer (or failure) is in
   var segMemo = null;
-  var skipNow = null, upNow = null;     // what the box shows now (skipAction, upNextView)
-  var autoAt = 0;                  // tl-next auto again no sooner than this
+  var skipNow = null,
+    upNow = null; // what the box shows now (skipAction, upNextView)
+  var autoAt = 0; // tl-next auto again no sooner than this
   // once per item change. Any failure is no segments: never a sign-out (jf only throws), and the next time
   // the room comes to this item asks again
   function askSegments(item) {
     if (item === segFor) return;
-    segFor = item; segKnown = null;
-    var done = function () { if (segFor === item) { segKnown = item; renderSkip(); } };
-    if (segItems[item]) { done(); return; }
-    jf('/MediaSegments/' + item).then(function (r) { segItems[item] = (r && r.Items) || []; done(); }, done);
+    segFor = item;
+    segKnown = null;
+    var done = function () {
+      if (segFor === item) {
+        segKnown = item;
+        renderSkip();
+      }
+    };
+    if (segItems[item]) {
+      done();
+      return;
+    }
+    jf('/MediaSegments/' + item).then(function (r) {
+      segItems[item] = (r && r.Items) || [];
+      done();
+    }, done);
   }
   // parsed at use: the item's end isn't known when the answer comes, and moves when the <video> says
   function segments(item, end) {
     var raw = segItems[item];
-    if (!segMemo || segMemo.item !== item || segMemo.end !== end || segMemo.raw !== raw) segMemo = { item: item, end: end, raw: raw, segs: parseSegments(raw, end) };
+    if (!segMemo || segMemo.item !== item || segMemo.end !== end || segMemo.raw !== raw)
+      segMemo = { item: item, end: end, raw: raw, segs: parseSegments(raw, end) };
     return segMemo.segs;
   }
-  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
-  function setShown(el, on) { if (el.hidden === on) el.hidden = !on; }
+  function setText(el, t) {
+    if (el.textContent !== t) el.textContent = t;
+  }
+  function setShown(el, on) {
+    if (el.hidden === on) el.hidden = !on;
+  }
   // Not under a title card, without a player, or on a failed page (hub.py ignores its tl-* frames).
   // Someone cancelled: a press on the tail plays it out rather than moving the room on after all.
   function renderSkip() {
-    var tl = R.TL, on = !!(tl && tl.item && R.P && R.P.meta) && !R.failed && !R.infoShown(), now = sNow();
-    var end = on ? itemEnd() : 0, q = on && tl.queue && tl.queue.length > 0;
+    var tl = R.TL,
+      on = !!(tl && tl.item && R.P && R.P.meta) && !R.failed && !R.infoShown(),
+      now = sNow();
+    var end = on ? itemEnd() : 0,
+      q = on && tl.queue && tl.queue.length > 0;
     skipNow = on ? skipAction(segments(tl.item, end), targetPos(tl, now), end, q && !tl.stay) : null;
     upNow = on ? upNextView(tl, now, end, q ? R.itemInfo(tl.queue[0]) : null) : null;
-    if (upNow && skipNow && skipNow.act === 'next') skipNow = null;      // Play now is that press
+    if (upNow && skipNow && skipNow.act === 'next') skipNow = null; // Play now is that press
     setShown($('wp-skip'), !!skipNow);
     if (skipNow) setText($('wp-skip'), skipNow.label);
     setShown($('wp-upnext'), !!upNow);
@@ -297,37 +449,60 @@
     setText($('wp-upnext-go'), upNow.go);
     setShown($('wp-upnext-cancel'), upNow.cancel);
   }
-  function sayNext(op, pos) { return send({ type: 'tl-next', op: op, item: R.TL.item, rev: R.TL.rev, pos: pos }); }
+  function sayNext(op, pos) {
+    return send({ type: 'tl-next', op: op, item: R.TL.item, rev: R.TL.rev, pos: pos });
+  }
   // every tick: the first player to reach the countdown arms it (latched only if the socket took it);
   // at zero, auto, again a second on if the room hasn't moved (the other clock may be behind)
   function upNextTick() {
-    var tl = R.TL, end = itemEnd(), now = sNow();
+    var tl = R.TL,
+      end = itemEnd(),
+      now = sNow();
     if (R.failed) return;
     var dl = segKnown === tl.item && R.sentNextRev !== tl.rev ? upNextArm(tl, now, segments(tl.item, end), end) : null;
     if (dl !== null && sayNext('arm', dl)) R.sentNextRev = tl.rev;
     var up = upNextView(tl, now, end, null);
     if (up && up.auto && Date.now() >= autoAt && sayNext('auto')) autoAt = Date.now() + 1000;
   }
-  function playNext() { if (R.TL && R.TL.item) sayNext('go'); }
-  function cancelNext() { renderSkip(); if (upNow && upNow.cancel) sayNext('stay'); }
+  function playNext() {
+    if (R.TL && R.TL.item) sayNext('go');
+  }
+  function cancelNext() {
+    renderSkip();
+    if (upNow && upNow.cancel) sayNext('stay');
+  }
   function pressSkip() {
     renderSkip();
     if (!skipNow) return;
-    if (skipNow.act === 'next') playNext(); else seekRoom(skipNow.to);
+    if (skipNow.act === 'next') playNext();
+    else seekRoom(skipNow.to);
   }
-  function skipKey() { renderSkip(); if (upNow) playNext(); else pressSkip(); }
+  function skipKey() {
+    renderSkip();
+    if (upNow) playNext();
+    else pressSkip();
+  }
 
   // -- what the viewer does --
   function togglePlay() {
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
-    if (dropHeld(R.TL)) { send({ type: 'tl-cmd', op: 'play' }); return; }     // Keep watching
-    if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') { send({ type: 'tl-cmd', op: 'pause' }); return; }
+    if (dropHeld(R.TL)) {
+      send({ type: 'tl-cmd', op: 'play' });
+      return;
+    } // Keep watching
+    if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') {
+      send({ type: 'tl-cmd', op: 'pause' });
+      return;
+    }
     var end = itemEnd();
     // finished (seeks stop a second short of the end, so only the end itself is this close): the next
     // one when something is queued (11-26: a ▶ on a finished episode restarted it, and the room sat on
     // it till the next night), else from the top
     if (R.TL.why === 'ended' || (end && R.TL.pos >= end - 0.5)) {
-      if (R.TL.queue && R.TL.queue.length) { playNext(); return; }
+      if (R.TL.queue && R.TL.queue.length) {
+        playNext();
+        return;
+      }
       send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
     }
     send({ type: 'tl-cmd', op: 'play' });
@@ -344,47 +519,105 @@
     var end = itemEnd();
     send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, end ? Math.min(pos, end - 1) : pos), rev: R.TL.rev });
   }
-  function curPos() { return R.TL ? targetPos(R.TL, sNow()) : 0; }
+  function curPos() {
+    return R.TL ? targetPos(R.TL, sNow()) : 0;
+  }
   // Start an item for the room: paused at Jellyfin's resume position the first time (a room link
   // with ?item=), from the start when picked from the search; episodes queue the rest of the season.
   // A series or a season (Watch together on its page) stands for an episode: the series' Next Up
   // (else its first episode), the season's first unwatched (else its first).
   function playableItem(it) {
     if (it.Type === 'Series') {
-      return jf('/Shows/NextUp?userId=' + R.A.user + '&seriesId=' + it.Id + '&limit=1').then(function (r) {
-        return (r.Items || [])[0] || jf('/Shows/' + it.Id + '/Episodes?userId=' + R.A.user + '&limit=1').then(function (e) { return (e.Items || [])[0]; });
-      }).then(function (ep) { if (!ep) throw err('empty', 'this series has no episodes'); return jf('/Users/' + R.A.user + '/Items/' + ep.Id); });
+      return jf('/Shows/NextUp?userId=' + R.A.user + '&seriesId=' + it.Id + '&limit=1')
+        .then(function (r) {
+          return (
+            (r.Items || [])[0] ||
+            jf('/Shows/' + it.Id + '/Episodes?userId=' + R.A.user + '&limit=1').then(function (e) {
+              return (e.Items || [])[0];
+            })
+          );
+        })
+        .then(function (ep) {
+          if (!ep) throw err('empty', 'this series has no episodes');
+          return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
+        });
     }
     if (it.Type === 'Season') {
-      return jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&seasonId=' + it.Id + '&fields=').then(function (r) {
-        var eps = r.Items || [], ep = eps.filter(function (e) { return !(e.UserData && e.UserData.Played); })[0] || eps[0];
-        if (!ep) throw err('empty', 'this season has no episodes');
-        return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
-      });
+      return jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&seasonId=' + it.Id + '&fields=').then(
+        function (r) {
+          var eps = r.Items || [],
+            ep =
+              eps.filter(function (e) {
+                return !(e.UserData && e.UserData.Played);
+              })[0] || eps[0];
+          if (!ep) throw err('empty', 'this season has no episodes');
+          return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
+        }
+      );
     }
     return Promise.resolve(it);
   }
   function startItem(id0, resume) {
     var id = id0;
-    jf('/Users/' + R.A.user + '/Items/' + id0).then(playableItem).then(function (it) {
-      id = it.Id;
-      var pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
-      var q = it.Type === 'Episode' && it.SeriesId
-        ? jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&startItemId=' + id + '&limit=30&fields=').then(function (r) {
-          return (r.Items || []).map(function (e) { return e.Id; }).filter(function (x) { return x !== id; });
-        }, function () { return []; })
-        : Promise.resolve([]);
-      return q.then(function (queue) {
-        // a failed player picking something is its Retry: it steers again, and what it picked loads
-        if (R.failed) { R.failed = false; msg(''); send({ type: 'tl-player', on: true }); R.stopItem(); }
-        send({ type: 'tl-load', item: id, pos: Math.round(pos * 1000) / 1000, queue: queue, play: false });
+    jf('/Users/' + R.A.user + '/Items/' + id0)
+      .then(playableItem)
+      .then(function (it) {
+        id = it.Id;
+        var pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
+        var q =
+          it.Type === 'Episode' && it.SeriesId
+            ? jf(
+                '/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&startItemId=' + id + '&limit=30&fields='
+              ).then(
+                function (r) {
+                  return (r.Items || [])
+                    .map(function (e) {
+                      return e.Id;
+                    })
+                    .filter(function (x) {
+                      return x !== id;
+                    });
+                },
+                function () {
+                  return [];
+                }
+              )
+            : Promise.resolve([]);
+        return q.then(function (queue) {
+          // a failed player picking something is its Retry: it steers again, and what it picked loads
+          if (R.failed) {
+            R.failed = false;
+            msg('');
+            send({ type: 'tl-player', on: true });
+            R.stopItem();
+          }
+          send({ type: 'tl-load', item: id, pos: Math.round(pos * 1000) / 1000, queue: queue, play: false });
+        });
+      })
+      .catch(function (e) {
+        msg("Couldn't open that item (" + (e.message || e) + ').');
       });
-    }).catch(function (e) { msg('Couldn\'t open that item (' + (e.message || e) + ').'); });
   }
 
-  R.apply = apply; R.checkReady = checkReady; R.curPos = curPos; R.itemEnd = itemEnd; R.notice = notice;
-    R.nearEnd = nearEnd; R.onTimeline = onTimeline; R.onWaiting = onWaiting; R.seekRoom = seekRoom; R.sendEnded = sendEnded;
-    R.cancelNext = cancelNext; R.playNext = playNext; R.playAgain = playAgain; R.pressSkip = pressSkip; R.skipKey = skipKey;
-    R.rejoined = rejoined; R.sayStalled = sayStalled; R.startItem = startItem; R.tick = tick; R.togglePlay = togglePlay;
+  R.apply = apply;
+  R.checkReady = checkReady;
+  R.curPos = curPos;
+  R.itemEnd = itemEnd;
+  R.notice = notice;
+  R.nearEnd = nearEnd;
+  R.onTimeline = onTimeline;
+  R.onWaiting = onWaiting;
+  R.seekRoom = seekRoom;
+  R.sendEnded = sendEnded;
+  R.cancelNext = cancelNext;
+  R.playNext = playNext;
+  R.playAgain = playAgain;
+  R.pressSkip = pressSkip;
+  R.skipKey = skipKey;
+  R.rejoined = rejoined;
+  R.sayStalled = sayStalled;
+  R.startItem = startItem;
+  R.tick = tick;
+  R.togglePlay = togglePlay;
   R.ready('sync');
 })();

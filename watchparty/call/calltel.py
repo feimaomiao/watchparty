@@ -13,6 +13,7 @@ Everything is kept in memory for the page and appended to telemetry.jsonl as "ca
 startup so a deploy doesn't blank the page. None of these types are accepted by the HTTP
 /telemetry endpoint (its sanitizer only knows the player types), so they can't be forged.
 """
+
 import json
 import logging
 import os
@@ -20,14 +21,14 @@ import re
 import time
 from collections import deque
 
-SESSION_KEEP = 30          # finished calls kept for the page
-STATS_KEEP = 300           # recent stats rows kept (the page shows the latest per pair)
+SESSION_KEEP = 30  # finished calls kept for the page
+STATS_KEEP = 300  # recent stats rows kept (the page shows the latest per pair)
 EVENTS_KEEP = 200
-STATS_MIN_S = 10           # per socket and peer: at most one stats row this often
-EVENTS_PER_MIN = 20        # per socket
-STATS_FRESH_S = 90         # a pair's latest stats count as "live" this long
-TAIL_BYTES = 2_000_000     # how much of telemetry.jsonl startup reads back
-RESTART_WINDOW_S = 120     # a session that starts this soon after startup may be a restart split
+STATS_MIN_S = 10  # per socket and peer: at most one stats row this often
+EVENTS_PER_MIN = 20  # per socket
+STATS_FRESH_S = 90  # a pair's latest stats count as "live" this long
+TAIL_BYTES = 2_000_000  # how much of telemetry.jsonl startup reads back
+RESTART_WINDOW_S = 120  # a session that starts this soon after startup may be a restart split
 
 log = logging.getLogger("watchparty")
 
@@ -35,31 +36,75 @@ _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
 # Field contracts for what clients may send. Anything else is dropped; strings are
 # ctrl-stripped and cut, numbers clamped, enums checked.
-_STATS_NUM = {"rttMs": 60000, "inKbps": 1e6, "outKbps": 1e6, "lossPct": 100, "jitterMs": 60000,
-              "inH": 10000, "inFps": 240, "outH": 10000, "outFps": 240, "pressure": 3,
-              "inAudioKbps": 1e5, "outAudioKbps": 1e5, "camMax": 20,
-              # which limit holds the link's video tier (0..3, see call.js maybeReport) and how
-              # many remote camera tiles are actually on this viewer's screen
-              "tierV": 4, "adaptV": 4, "peerDownV": 4, "peerP": 3, "dispV": 4, "tiles": 50,
-              # this viewer's own quality settings, send and receive (tier 0..4, 2026-11-23)
-              "capUpV": 4, "capDownV": 4,
-              # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
-              "capH": 10000,
-              # the party room: share of the call's time the movie was lowered for a voice (call.js)
-              "duckPct": 100}
+_STATS_NUM = {
+    "rttMs": 60000,
+    "inKbps": 1e6,
+    "outKbps": 1e6,
+    "lossPct": 100,
+    "jitterMs": 60000,
+    "inH": 10000,
+    "inFps": 240,
+    "outH": 10000,
+    "outFps": 240,
+    "pressure": 3,
+    "inAudioKbps": 1e5,
+    "outAudioKbps": 1e5,
+    "camMax": 20,
+    # which limit holds the link's video tier (0..3, see call.js maybeReport) and how
+    # many remote camera tiles are actually on this viewer's screen
+    "tierV": 4,
+    "adaptV": 4,
+    "peerDownV": 4,
+    "peerP": 3,
+    "dispV": 4,
+    "tiles": 50,
+    # this viewer's own quality settings, send and receive (tier 0..4, 2026-11-23)
+    "capUpV": 4,
+    "capDownV": 4,
+    # pure call (spec 2026-10-10): the camera's capture height (720 / 1080)
+    "capH": 10000,
+    # the party room: share of the call's time the movie was lowered for a voice (call.js)
+    "duckPct": 100,
+}
 # signed, |value| <= cap: lip sync (2026-10-12), how far the peer's voice plays ahead (+) or
 # behind (-) their picture here, latest sample with a moving picture
 _STATS_SIGNED = {"avSkewMs": 60000}
-_STATS_ENUM = {"cand": {"host", "srflx", "prflx", "relay"}, "candRemote": {"host", "srflx", "prflx", "relay"},
-               "chat": {"sidebar", "float", "off"}, "video": {"sidebar", "float", "pure"},
-               "voiceIso": {"off", "on", "failed"}, "mode": {"mesh", "sfu"}, "view": {"speaker", "everyone"},
-               "prio": {"movie", "cams"},
-               # the camera's codec as sent (call.js preferCodec, 2026-10-31)
-               "codec": {"vp8", "vp9", "av1", "h264", "h265"}}
+_STATS_ENUM = {
+    "cand": {"host", "srflx", "prflx", "relay"},
+    "candRemote": {"host", "srflx", "prflx", "relay"},
+    "chat": {"sidebar", "float", "off"},
+    "video": {"sidebar", "float", "pure"},
+    "voiceIso": {"off", "on", "failed"},
+    "mode": {"mesh", "sfu"},
+    "view": {"speaker", "everyone"},
+    "prio": {"movie", "cams"},
+    # the camera's codec as sent (call.js preferCodec, 2026-10-31)
+    "codec": {"vp8", "vp9", "av1", "h264", "h265"},
+}
 _STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure", "free")
-_EVENT_KINDS = {"join-ok", "join-fallback", "join-fail", "cam-fail", "error", "voiceiso-fail", "voiceiso-on",
-                "device-switch", "device-lost", "sfu-ok", "sfu-fail", "sfu-fallback", "leave", "rejoin",
-                "tile-heal", "photo", "pure", "av-heal", "sound-fallback", "pure-link", "caps"}
+_EVENT_KINDS = {
+    "join-ok",
+    "join-fallback",
+    "join-fail",
+    "cam-fail",
+    "error",
+    "voiceiso-fail",
+    "voiceiso-on",
+    "device-switch",
+    "device-lost",
+    "sfu-ok",
+    "sfu-fail",
+    "sfu-fallback",
+    "leave",
+    "rejoin",
+    "tile-heal",
+    "photo",
+    "pure",
+    "av-heal",
+    "sound-fallback",
+    "pure-link",
+    "caps",
+}
 # these also get a line in the server's own log, beside the rest of the night
 _EVENT_LOGGED = {"pure-link", "caps"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
@@ -84,7 +129,7 @@ def sanitize_stats(data):
             continue
         try:
             n = float(v)
-        except (TypeError, ValueError, OverflowError):   # Overflow: a 400-digit JSON integer
+        except (TypeError, ValueError, OverflowError):  # Overflow: a 400-digit JSON integer
             continue
         if n != n or n < (-cap if k in _STATS_SIGNED else 0) or n > cap:
             continue
@@ -115,13 +160,13 @@ class CallLog:
         self.path = path
         self.now = now
         self.started = started if started is not None else now()
-        self.live = {}                            # group -> open session
-        self.done = deque(maxlen=SESSION_KEEP)    # finished sessions, oldest first
+        self.live = {}  # group -> open session
+        self.done = deque(maxlen=SESSION_KEEP)  # finished sessions, oldest first
         self.stats = deque(maxlen=STATS_KEEP)
-        self.latest = {}                          # (group, user, peer) -> latest stats row
+        self.latest = {}  # (group, user, peer) -> latest stats row
         self.events = deque(maxlen=EVENTS_KEEP)
-        self._rate = {}                           # (id(ws), peer) -> last stats ts
-        self._evrate = {}                         # id(ws) -> deque of event ts
+        self._rate = {}  # (id(ws), peer) -> last stats ts
+        self._evrate = {}  # id(ws) -> deque of event ts
         self.warned = False
 
     # ---- persistence ----
@@ -157,7 +202,7 @@ class CallLog:
                 continue
             lines = chunk.split("\n")
             if size > TAIL_BYTES:
-                lines = lines[1:]                 # first line is probably cut
+                lines = lines[1:]  # first line is probably cut
             for ln in lines:
                 if '"type":"call' not in ln:
                     continue
@@ -189,7 +234,7 @@ class CallLog:
                 s["end"] = ts
                 self.done.append(open_.pop(g))
         for s in open_.values():
-            s.update(end=s["last"], cut=True)       # cut by a restart (or still running then)
+            s.update(end=s["last"], cut=True)  # cut by a restart (or still running then)
             self.done.append(s)
 
     # ---- server-side membership (called by Hub) ----
@@ -201,7 +246,7 @@ class CallLog:
     def joined(self, group, user, cam, mic, count):
         """A new member (count = members now). count == 1 opens a session."""
         if group not in self.live or count == 1:
-            if group in self.live:                # stale open session: close it first
+            if group in self.live:  # stale open session: close it first
                 self._close(group)
             s = self.live[group] = _new_session(group, self.now())
             s["afterRestart"] = self.now() - self.started < RESTART_WINDOW_S
@@ -221,8 +266,14 @@ class CallLog:
     def pure(self, group, user, on, paused=False, why="switched"):
         """Pure call went on or off for the whole call (the server's own state, as it changed).
         why: switched | resume (a rejoin after a server restart brought it back)."""
-        log.info("call pure %s group=%s user=%s why=%s%s", "on" if on else "off", group, user, why,
-                 " paused" if paused else "")
+        log.info(
+            "call pure %s group=%s user=%s why=%s%s",
+            "on" if on else "off",
+            group,
+            user,
+            why,
+            " paused" if paused else "",
+        )
         if group in self.live:
             self._row(group, "pure", user=user, on=bool(on), paused=bool(paused), why=why)
 
@@ -253,7 +304,7 @@ class CallLog:
         if now - self._rate.get(rk, -1e9) < STATS_MIN_S:
             return None
         self._rate[rk] = now
-        if len(self._rate) > 2000:                # forget sockets long gone
+        if len(self._rate) > 2000:  # forget sockets long gone
             self._rate = {k: v for k, v in self._rate.items() if now - v < 600}
         row: dict = dict(clean, type="callstats", group=group, user=user, t=round(now, 1))
         if chat_rtt:
@@ -308,14 +359,31 @@ class CallLog:
         for lay in layouts.values():
             key = "chat %s · video %s" % (lay.get("chat", "?"), lay.get("video", "?"))
             usage[key] = usage.get(key, 0) + 1
-        return {"now": round(now, 1), "live": live, "recent": done,
-                "events": list(reversed(self.events))[:50],
-                "layouts": layouts, "layoutUsage": usage, "writeFailing": self.warned}
+        return {
+            "now": round(now, 1),
+            "live": live,
+            "recent": done,
+            "events": list(reversed(self.events))[:50],
+            "layouts": layouts,
+            "layoutUsage": usage,
+            "writeFailing": self.warned,
+        }
 
 
 def _new_session(group, ts):
-    return {"group": group, "start": round(ts, 1), "end": None, "last": round(ts, 1), "peak": 0,
-            "people": {}, "joins": 0, "reconnects": 0, "drops": 0, "afterRestart": False, "cut": False}
+    return {
+        "group": group,
+        "start": round(ts, 1),
+        "end": None,
+        "last": round(ts, 1),
+        "peak": 0,
+        "people": {},
+        "joins": 0,
+        "reconnects": 0,
+        "drops": 0,
+        "afterRestart": False,
+        "cut": False,
+    }
 
 
 def _apply(s, ev, rec):
@@ -341,8 +409,16 @@ def _apply(s, ev, rec):
 
 def _session_out(s, now):
     end = s["end"]
-    return {"group": s["group"], "start": s["start"], "end": end,
-            "durationS": round((end if end is not None else now) - s["start"]),
-            "peak": s["peak"], "people": s["people"], "joins": s["joins"],
-            "reconnects": s["reconnects"], "drops": s["drops"],
-            "afterRestart": s.get("afterRestart", False), "cut": s.get("cut", False)}
+    return {
+        "group": s["group"],
+        "start": s["start"],
+        "end": end,
+        "durationS": round((end if end is not None else now) - s["start"]),
+        "peak": s["peak"],
+        "people": s["people"],
+        "joins": s["joins"],
+        "reconnects": s["reconnects"],
+        "drops": s["drops"],
+        "afterRestart": s.get("afterRestart", False),
+        "cut": s.get("cut", False),
+    }

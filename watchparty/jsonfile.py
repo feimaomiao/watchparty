@@ -1,5 +1,6 @@
 """JSON state files (config, profiles, chat history, the subtitle-sync index), written so that a crash or
 a full disk never leaves one half-written."""
+
 import json
 import os
 

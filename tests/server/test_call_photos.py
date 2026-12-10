@@ -2,6 +2,7 @@
 request reaches its subject only when EVERYONE in the call has it on, and the subject's still is
 relayed (never stored) to the requester alone: in order, size-capped, only for a request the
 server forwarded, only from that request's subject."""
+
 import asyncio
 import base64
 import json
@@ -60,6 +61,7 @@ def test_roster_carries_photos_and_call_media_changes_it():
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -82,6 +84,7 @@ def test_request_needs_everyone_in_the_call():
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -92,7 +95,7 @@ def test_photo_parts_relayed_in_order_to_the_requester_only():
         await a.send(_req(B, "ph-r1"))
         await _recv_type(b, "call-photo-req")
         jpeg = base64.b64encode(b"\xff\xd8" + bytes(range(256)) * 40 + b"\xff\xd9").decode()
-        parts = [jpeg[i:i + 4096] for i in range(0, len(jpeg), 4096)]
+        parts = [jpeg[i : i + 4096] for i in range(0, len(jpeg), 4096)]
         for i, d in enumerate(parts):
             await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-r1", "seq": i, "data": d}))
         await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-r1", "w": 1920, "h": 1080}))
@@ -112,6 +115,7 @@ def test_photo_parts_relayed_in_order_to_the_requester_only():
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -138,6 +142,7 @@ def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -148,7 +153,12 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         await a.send(_req(B, "ph-d1"))
         await _recv_type(b, "call-photo-req")
         await b.send(json.dumps({"type": "call-photo-no", "rid": "ph-d1", "reason": "camera-off\n"}))
-        assert await _recv_type(a, "call-photo-no") == {"type": "call-photo-no", "from": B, "rid": "ph-d1", "reason": "camera-off"}
+        assert await _recv_type(a, "call-photo-no") == {
+            "type": "call-photo-no",
+            "from": B,
+            "rid": "ph-d1",
+            "reason": "camera-off",
+        }
         # a second request straight away is refused without bothering Bob
         await a.send(_req(B, "ph-d2"))
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "slow-down"
@@ -160,11 +170,13 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_size_cap_and_expiry(monkeypatch):
     monkeypatch.setattr(calls, "PHOTO_TOTAL_MAX", 8000)
+
     async def scenario():
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
@@ -185,6 +197,7 @@ def test_size_cap_and_expiry(monkeypatch):
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -193,10 +206,10 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
     async def scenario():
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, False), ("Bob", B, False))
-        watcher = await websockets.connect(url)                      # in the room, not in the call
+        watcher = await websockets.connect(url)  # in the room, not in the call
         await _join(watcher, "G", "Dan")
         await a.send(json.dumps({"type": "call-pure", "on": True, "paused": True}))
-        for ws in (b, watcher):                                       # everyone hears it, call or not
+        for ws in (b, watcher):  # everyone hears it, call or not
             st = await _state_where(ws, lambda s: s["pure"])
             assert (st["pure"], st["pureBy"], st["purePaused"]) == (True, "Alice", True)
         # someone outside the call can't switch it
@@ -207,7 +220,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
         assert (await _join(late, "G", "Eve"))["call"]["pure"] is True
         # anyone in the call turns it off for everyone (paused is only ever said for "on")
         await b.send(json.dumps({"type": "call-pure", "on": False, "paused": True}))
-        st = await _state_where(a, lambda s: not s["pure"] and s["pureBy"])   # (older states may be queued)
+        st = await _state_where(a, lambda s: not s["pure"] and s["pureBy"])  # (older states may be queued)
         assert (st["pureBy"], st["purePaused"]) == ("Bob", False)
         # on again, then everyone leaves: the next call starts without it
         await b.send(json.dumps({"type": "call-pure", "on": True}))
@@ -219,6 +232,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
         for ws in (a, b, watcher, late):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -226,7 +240,8 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
             # a fresh join never turns it on, whatever it claims
             await _call_join(a, A, pure=True)
             st = await _state_where(b, lambda s: len(s["members"]) == 1)
@@ -238,6 +253,7 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
             st = await _state_where(b, lambda s: len(s["members"]) == 1)
             assert (st["pure"], st["pureBy"]) == (True, "")
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -262,4 +278,5 @@ def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
+
     asyncio.run(scenario())

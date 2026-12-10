@@ -1,4 +1,5 @@
 """7TV emote sets, refreshed on a timer: the server resolves them, viewers get the merged map."""
+
 import asyncio
 import logging
 import os
@@ -8,8 +9,8 @@ from watchparty.chat import emotes as emotesmod
 
 log = logging.getLogger("watchparty")
 
-EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))   # 20 min
-EMOTE_RETRY_SEC = 60   # retry interval after a failed/partial refresh cycle -- a transient
+EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))  # 20 min
+EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a transient
 
 
 async def refresh_emotes(app):
@@ -41,8 +42,10 @@ async def refresh_emotes(app):
             except OSError as e:
                 log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
         elif not state["warned_unpersisted"]:
-            log.warning("not persisting emoteRev: config.json on disk is invalid and was left "
-                        "untouched for the operator to fix; serving the new map from memory only")
+            log.warning(
+                "not persisting emoteRev: config.json on disk is invalid and was left "
+                "untouched for the operator to fix; serving the new map from memory only"
+            )
             state["warned_unpersisted"] = True
     rooms_changed = await cache.refresh_rooms(fetcher, room_sets(hub), enabled)
     if changed:
@@ -52,15 +55,18 @@ async def refresh_emotes(app):
                 await hub._broadcast(room, {"type": "emotes", "rev": cache.rev})
         log.info("emotes updated rev=%d count=%d", cache.rev, len(cache.merged))
     for g in rooms_changed:
-        if not (changed and g not in cache.rooms):        # (back on the default: told just above)
+        if not (changed and g not in cache.rooms):  # (back on the default: told just above)
             await tell_room(hub, cache, g)
     return changed
 
 
 def room_sets(hub):
     """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
-    return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items())
-            if r.party is not None and r.party.meta.get("emoteSets")}
+    return {
+        g: list(r.party.meta["emoteSets"])
+        for g, r in list(hub.rooms.items())
+        if r.party is not None and r.party.meta.get("emoteSets")
+    }
 
 
 async def tell_room(hub, cache, group):
@@ -144,10 +150,11 @@ async def _emote_ctx(app):
     task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
     pending = set()
 
-    def sets_changed(group):          # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
+    def sets_changed(group):  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
         t = asyncio.create_task(_room_refresh_logged(app, group))
         pending.add(t)
         t.add_done_callback(pending.discard)
+
     app["hub"].emote_sets_changed = sets_changed
     yield
     for t in list(pending):

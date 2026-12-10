@@ -3,6 +3,7 @@
 The ONLY module that knows about the 7TV API. The overlay client is a dumb consumer of
 the merged map this produces — keep it that way; the logic used to live in both places.
 """
+
 import asyncio
 import hashlib
 import json
@@ -17,10 +18,10 @@ CDN_BASE = "https://cdn.7tv.app/emote/{}/"
 # 7TV ids are 24-hex ObjectIDs or 26-char ULIDs. The id goes into a URL and a srcset as it is, so
 # anything else (a space, a comma, a slash) could add a candidate image on another host.
 _EMOTE_ID_RE = re.compile(r"[0-9A-Za-z]{1,40}")
-FETCH_TIMEOUT = 10          # seconds, per set
+FETCH_TIMEOUT = 10  # seconds, per set
 
 log = logging.getLogger("watchparty.emotes")
-ROOM_SET_IDS_MAX = 40      # 7TV sets fetched for party rooms' own lists, all rooms together
+ROOM_SET_IDS_MAX = 40  # 7TV sets fetched for party rooms' own lists, all rooms together
 
 
 def _int_flag(value):
@@ -47,9 +48,7 @@ def build_emote_map(emotes):
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         zw = bool((_int_flag(e.get("flags")) & 1) or (_int_flag(data.get("flags")) & 256))
         base = CDN_BASE.format(eid)
-        out[name] = {"url": base + "1x.webp",
-                     "srcset": base + "1x.webp 1x, " + base + "2x.webp 2x",
-                     "zw": zw}
+        out[name] = {"url": base + "1x.webp", "srcset": base + "1x.webp 1x, " + base + "2x.webp 2x", "zw": zw}
     return out
 
 
@@ -84,15 +83,15 @@ class EmoteCache:
         self.merged = {}
         self.hash = map_hash({})
         self.rev = int(rev)
-        self.per_set = {}          # set_id -> last successfully resolved map
-        self.last_ok = None        # epoch seconds of last fully-successful refresh
+        self.per_set = {}  # set_id -> last successfully resolved map
+        self.last_ok = None  # epoch seconds of last fully-successful refresh
         self.last_error = None
-        self.fail_streak = 0       # consecutive cycles with any failure; drives poll backoff
-        self._lock = None          # asyncio.Lock, created lazily (see refresh)
+        self.fail_streak = 0  # consecutive cycles with any failure; drives poll backoff
+        self._lock = None  # asyncio.Lock, created lazily (see refresh)
         # Party rooms with their own sets (Edit room): group -> {"merged", "hash", "rev"}. A room
         # with none, or not resolved yet, gets the default map above.
         self.rooms = {}
-        self.room_per_set = {}     # set_id -> last-known-good, for ids only rooms use
+        self.room_per_set = {}  # set_id -> last-known-good, for ids only rooms use
 
     def view(self, group=None):
         """(merged, hash, rev) that `group`'s viewers get: its own sets' map, else the default."""
@@ -127,7 +126,7 @@ class EmoteCache:
                 for sid, res in zip(ids, results, strict=True):
                     if isinstance(res, BaseException):
                         errors.append("%s: %s" % (sid, res))
-                        maps.append(self.per_set.get(sid, {}))     # last-known-good
+                        maps.append(self.per_set.get(sid, {}))  # last-known-good
                     else:
                         built = build_emote_map(res)
                         self.per_set[sid] = built
@@ -139,8 +138,7 @@ class EmoteCache:
                     # this cycle wasn't clean, and a permanently bad id must not hold the
                     # poll loop at its retry interval forever (see _next_poll_delay).
                     self.fail_streak += 1
-                    log.warning("emote refresh partial failure (streak %d): %s",
-                                self.fail_streak, self.last_error)
+                    log.warning("emote refresh partial failure (streak %d): %s", self.fail_streak, self.last_error)
                 else:
                     self.last_error = None
                     self.fail_streak = 0
@@ -157,9 +155,8 @@ class EmoteCache:
             if h == self.hash:
                 return False
             self.merged, self.hash = merged, h
-            self.rev = min(self.rev + 1, 1_000_000_000)   # matches config.py's emoteRev range
+            self.rev = min(self.rev + 1, 1_000_000_000)  # matches config.py's emoteRev range
             return True
-
 
     async def refresh_rooms(self, fetcher, room_sets, enabled=True, only=None):
         """Resolve each party room's own sets (`room_sets`: group -> [set ids]); returns the groups
@@ -190,7 +187,7 @@ class EmoteCache:
             results = await asyncio.gather(*[fetcher(i) for i in fetch], return_exceptions=True)
             for sid, res in zip(fetch, results, strict=True):
                 if isinstance(res, BaseException):
-                    log.warning("room emote set %s: %s", sid, res)      # keeps its last-known-good
+                    log.warning("room emote set %s: %s", sid, res)  # keeps its last-known-good
                 else:
                     self.room_per_set[sid] = build_emote_map(res)
             self.room_per_set = {k: v for k, v in self.room_per_set.items() if k in wanted}
@@ -198,7 +195,7 @@ class EmoteCache:
             for g, ids in room_sets.items():
                 have = [i for i in ids if i in self.per_set or i in self.room_per_set]
                 if not have:
-                    continue                    # nothing resolved yet: the default map until it is
+                    continue  # nothing resolved yet: the default map until it is
                 merged = merge_emote_sets([self.per_set.get(i) or self.room_per_set.get(i) or {} for i in have])
                 h = map_hash(merged)
                 rooms[g] = {"merged": merged, "hash": h, "rev": int(h[:7], 16) + 1}
@@ -208,6 +205,7 @@ class EmoteCache:
 
 def http_fetcher(session):
     """Bind a real 7TV fetcher to an aiohttp ClientSession (see EmoteCache.refresh)."""
+
     async def fetch(set_id):
         url = SEVENTV_SET_URL.format(set_id)
         timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT)
@@ -218,4 +216,5 @@ def http_fetcher(session):
         if not isinstance(emotes_list, list):
             raise ValueError("7TV set %s: no emotes list in response" % set_id)
         return emotes_list
+
     return fetch

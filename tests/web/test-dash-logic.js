@@ -7,8 +7,10 @@ const ov = require('../../web/chat-overlay.js');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) { failures++; console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); }
-  else console.log(`ok  ${name}`);
+  if (!ok) {
+    failures++;
+    console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  } else console.log(`ok  ${name}`);
 }
 
 // formatting
@@ -34,20 +36,52 @@ eq('path: offline', d.pathLabel({ direct: false, active: false, online: false })
 
 // play method mirrors jellyfin-web
 const item = { Name: 'Red Listed', RunTimeTicks: 25860000000 };
-eq('method: transcode', d.methodLabel({ NowPlayingItem: item, PlayState: { PlayMethod: 'Transcode' },
-  TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: false, IsAudioDirect: false } }), 'Transcode');
-eq('method: remux', d.methodLabel({ NowPlayingItem: item, PlayState: { PlayMethod: 'DirectStream' },
-  TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: true, IsAudioDirect: true } }), 'Remux');
-eq('method: direct stream', d.methodLabel({ NowPlayingItem: item, PlayState: { PlayMethod: 'Transcode' },
-  TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: true, IsAudioDirect: false } }), 'DirectStream');
-eq('method: direct play', d.methodLabel({ NowPlayingItem: item, PlayState: { PlayMethod: 'DirectPlay' } }), 'DirectPlay');
+eq(
+  'method: transcode',
+  d.methodLabel({
+    NowPlayingItem: item,
+    PlayState: { PlayMethod: 'Transcode' },
+    TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: false, IsAudioDirect: false }
+  }),
+  'Transcode'
+);
+eq(
+  'method: remux',
+  d.methodLabel({
+    NowPlayingItem: item,
+    PlayState: { PlayMethod: 'DirectStream' },
+    TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: true, IsAudioDirect: true }
+  }),
+  'Remux'
+);
+eq(
+  'method: direct stream',
+  d.methodLabel({
+    NowPlayingItem: item,
+    PlayState: { PlayMethod: 'Transcode' },
+    TranscodingInfo: { VideoCodec: 'h264', IsVideoDirect: true, IsAudioDirect: false }
+  }),
+  'DirectStream'
+);
+eq(
+  'method: direct play',
+  d.methodLabel({ NowPlayingItem: item, PlayState: { PlayMethod: 'DirectPlay' } }),
+  'DirectPlay'
+);
 eq('method: idle', d.methodLabel({ PlayState: { PlayMethod: 'DirectPlay' } }), '');
 
 // bitrate precedence
-eq('bitrate: transcode wins', d.streamBitrate({ TranscodingInfo: { Bitrate: 3288730 },
-  NowPlayingItem: { MediaSources: [{ Bitrate: 9e6 }] } }), 3288730);
+eq(
+  'bitrate: transcode wins',
+  d.streamBitrate({ TranscodingInfo: { Bitrate: 3288730 }, NowPlayingItem: { MediaSources: [{ Bitrate: 9e6 }] } }),
+  3288730
+);
 eq('bitrate: media source', d.streamBitrate({ NowPlayingItem: { MediaSources: [{ Bitrate: 9e6 }] } }), 9e6);
-eq('bitrate: stream sum', d.streamBitrate({ NowPlayingItem: { MediaStreams: [{ BitRate: 2e6 }, { BitRate: 192000 }, {}] } }), 2192000);
+eq(
+  'bitrate: stream sum',
+  d.streamBitrate({ NowPlayingItem: { MediaStreams: [{ BitRate: 2e6 }, { BitRate: 192000 }, {}] } }),
+  2192000
+);
 eq('bitrate: unknown', d.streamBitrate({ NowPlayingItem: {} }), null);
 
 // item label (shared with stall-telemetry.js)
@@ -58,56 +92,147 @@ eq('item: movie', d.itemLabel({ Name: 'Red Listed' }), 'Red Listed');
 eq('item: null', d.itemLabel(null), '');
 
 // route (shared with chat-overlay.js)
-for (const [hash, want] of [['#/dashboard', true], ['#/dashboard/', true], ['#/dashboard?x=1', true],
-  ['#/dashboard/devices', false], ['#/home', false], ['', false], ['#/dashboardx', false]]) {
+for (const [hash, want] of [
+  ['#/dashboard', true],
+  ['#/dashboard/', true],
+  ['#/dashboard?x=1', true],
+  ['#/dashboard/devices', false],
+  ['#/home', false],
+  ['', false],
+  ['#/dashboardx', false]
+]) {
   eq(`route ${JSON.stringify(hash)}`, d.isDashboardRoute(hash), want);
   eq(`overlay route ${JSON.stringify(hash)}`, ov.isDashboardRoute(hash), want);
 }
 
 // join: deviceId exact, user+ip fallback, unique-user fallback only when unambiguous
-const sessA = { Id: 'a', DeviceId: 'dev-a', UserName: 'alice', RemoteEndPoint: '100.64.0.9',
-  DeviceName: 'Chrome', Client: 'Jellyfin Web', NowPlayingItem: item,
+const sessA = {
+  Id: 'a',
+  DeviceId: 'dev-a',
+  UserName: 'alice',
+  RemoteEndPoint: '100.64.0.9',
+  DeviceName: 'Chrome',
+  Client: 'Jellyfin Web',
+  NowPlayingItem: item,
   PlayState: { PlayMethod: 'Transcode', PositionTicks: 17828000000 },
-  TranscodingInfo: { Bitrate: 3288730, VideoCodec: 'h264', IsVideoDirect: false, IsAudioDirect: false } };
-const sessB = { Id: 'b', DeviceId: 'dev-b', UserName: 'alice', RemoteEndPoint: 'fd7a::2',
-  DeviceName: 'Chrome', Client: 'Jellyfin Web', NowPlayingItem: item, PlayState: { PlayMethod: 'DirectPlay' } };
+  TranscodingInfo: { Bitrate: 3288730, VideoCodec: 'h264', IsVideoDirect: false, IsAudioDirect: false }
+};
+const sessB = {
+  Id: 'b',
+  DeviceId: 'dev-b',
+  UserName: 'alice',
+  RemoteEndPoint: 'fd7a::2',
+  DeviceName: 'Chrome',
+  Client: 'Jellyfin Web',
+  NowPlayingItem: item,
+  PlayState: { PlayMethod: 'DirectPlay' }
+};
 const sessIdle = { Id: 'c', DeviceId: 'dev-c', UserName: 'guest', RemoteEndPoint: '10.0.0.5', DeviceName: 'TV' };
-const rowA = { key: 'd:dev-a', deviceId: 'dev-a', user: 'alice', ip: '100.64.0.9', ahead: 308.21,
-  rate: 21.87, pos: 1782.8, paused: false, srcKind: 'mse-hls', probeMs: 98, stalls: 0,
-  droppedFrames: 24, totalFrames: 8449, ageS: 4.2 };
-const rowOld = { key: 'u:alice|fd7a::2', deviceId: '', user: 'alice', ip: 'fd7a::2', ahead: 2.1,
-  rate: 0.6, paused: false, srcKind: 'progressive', stalls: 4, ageS: 12,
-  lastStall: { hint: 'network-starved', ageS: 30 } };
-const live = { clients: [rowA, rowOld], peers: {
-  '100.64.0.9': { host: 'laptop', txBps: 650000, rxBps: 3500, direct: true, curAddr: '192.0.2.10:41641', relay: 'sfo', online: true, active: true, ageS: 8 },
-  'fd7a::2': { host: 'peer-a', txBps: 40000, rxBps: 100, direct: false, curAddr: '', relay: 'sfo', online: true, active: true, ageS: 8 } } };
+const rowA = {
+  key: 'd:dev-a',
+  deviceId: 'dev-a',
+  user: 'alice',
+  ip: '100.64.0.9',
+  ahead: 308.21,
+  rate: 21.87,
+  pos: 1782.8,
+  paused: false,
+  srcKind: 'mse-hls',
+  probeMs: 98,
+  stalls: 0,
+  droppedFrames: 24,
+  totalFrames: 8449,
+  ageS: 4.2
+};
+const rowOld = {
+  key: 'u:alice|fd7a::2',
+  deviceId: '',
+  user: 'alice',
+  ip: 'fd7a::2',
+  ahead: 2.1,
+  rate: 0.6,
+  paused: false,
+  srcKind: 'progressive',
+  stalls: 4,
+  ageS: 12,
+  lastStall: { hint: 'network-starved', ageS: 30 }
+};
+const live = {
+  clients: [rowA, rowOld],
+  peers: {
+    '100.64.0.9': {
+      host: 'laptop',
+      txBps: 650000,
+      rxBps: 3500,
+      direct: true,
+      curAddr: '192.0.2.10:41641',
+      relay: 'sfo',
+      online: true,
+      active: true,
+      ageS: 8
+    },
+    'fd7a::2': {
+      host: 'peer-a',
+      txBps: 40000,
+      rxBps: 100,
+      direct: false,
+      curAddr: '',
+      relay: 'sfo',
+      online: true,
+      active: true,
+      ageS: 8
+    }
+  }
+};
 
 const rows = d.joinRows([sessA, sessB, sessIdle], live);
-eq('join: three rows in session order', rows.map(r => r.session.Id), ['a', 'b', 'c']);
+eq(
+  'join: three rows in session order',
+  rows.map(r => r.session.Id),
+  ['a', 'b', 'c']
+);
 eq('join: deviceId match', rows[0].client && rows[0].client.key, 'd:dev-a');
 eq('join: user+ip fallback for pre-deviceId client', rows[1].client && rows[1].client.key, 'u:alice|fd7a::2');
 eq('join: idle session has no client', rows[2].client, null);
 eq('join: peer by RemoteEndPoint', rows[0].peer && rows[0].peer.host, 'laptop');
 eq('join: ingest bits/s = rate × bitrate', Math.round(rows[0].ingestBps), Math.round(21.87 * 3288730));
-eq('status: ok / bad / idle', rows.map(r => r.status), ['ok', 'bad', 'idle']);
+eq(
+  'status: ok / bad / idle',
+  rows.map(r => r.status),
+  ['ok', 'bad', 'idle']
+);
 
 // ambiguity guard: two playing sessions for one user, one telemetry row without ids -> no guess
-const amb = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-x' }), sessB],
-  { clients: [Object.assign({}, rowOld, { ip: '9.9.9.9', key: 'u:alice|9.9.9.9' })], peers: {} });
-eq('join: ambiguous user never guesses', amb.map(r => r.client), [null, null]);
-const uniq = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-x' })],
-  { clients: [Object.assign({}, rowOld, { ip: '9.9.9.9', key: 'u:alice|9.9.9.9' })], peers: {} });
+const amb = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-x' }), sessB], {
+  clients: [Object.assign({}, rowOld, { ip: '9.9.9.9', key: 'u:alice|9.9.9.9' })],
+  peers: {}
+});
+eq(
+  'join: ambiguous user never guesses',
+  amb.map(r => r.client),
+  [null, null]
+);
+const uniq = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-x' })], {
+  clients: [Object.assign({}, rowOld, { ip: '9.9.9.9', key: 'u:alice|9.9.9.9' })],
+  peers: {}
+});
 eq('join: single playing session + single row does join', uniq[0].client && uniq[0].client.key, 'u:alice|9.9.9.9');
 // a row that names its device belongs to THAT device: the TV app (no telemetry) playing while the
 // same user's web tab has a row must not borrow the tab's numbers (review 2026-10-10)
-const tv = d.joinRows([Object.assign({}, sessA, { DeviceId: 'dev-tv', DeviceName: 'TV', Client: 'Jellyfin Android TV' })],
-  { clients: [Object.assign({}, rowA, { deviceId: 'dev-web', key: 'd:dev-web' })], peers: {} });
+const tv = d.joinRows(
+  [Object.assign({}, sessA, { DeviceId: 'dev-tv', DeviceName: 'TV', Client: 'Jellyfin Android TV' })],
+  { clients: [Object.assign({}, rowA, { deviceId: 'dev-web', key: 'd:dev-web' })], peers: {} }
+);
 eq('join: a device-named row never pairs with another device', tv[0].client, null);
 
 // status ladder
 eq('status: stale', d.rowStatus(sessA, Object.assign({}, rowA, { ageS: 120 })), 'stale');
 eq('status: paused', d.rowStatus(sessA, Object.assign({}, rowA, { paused: true })), 'paused');
-eq('status: warn on thin draining buffer', d.rowStatus(sessA, Object.assign({}, rowA, { ahead: 30, rate: 0.8 })), 'warn');
+eq(
+  'status: warn on thin draining buffer',
+  d.rowStatus(sessA, Object.assign({}, rowA, { ahead: 30, rate: 0.8 })),
+  'warn'
+);
 eq('status: warn on a stall', d.rowStatus(sessA, Object.assign({}, rowA, { stalls: 1 })), 'warn');
 eq('status: none without telemetry', d.rowStatus(sessA, null), 'none');
 
@@ -128,40 +253,89 @@ eq('cell: browser-managed buffer flagged', cells[1].buffer, '2 s (browser-manage
 eq('cell: relay path', cells[1].path, 'relay sfo · fd7a::2');
 eq('cell: stalls with last', cells[1].stalls, '4 · last network-starved 30 s ago');
 eq('cell: no probe -> dash', cells[1].rtt, '–');
-eq('cell: idle row', [cells[2].playing, cells[2].buffer, cells[2].ingest, cells[2].wire, cells[2].path],
-  ['idle', '–', '–', '–', 'not a tailnet peer · 10.0.0.5']);
-eq('cell: playing without telemetry says so', d.rowCells(d.joinRows([sessA], { clients: [], peers: {} })[0]).buffer, 'no telemetry');
-
+eq(
+  'cell: idle row',
+  [cells[2].playing, cells[2].buffer, cells[2].ingest, cells[2].wire, cells[2].path],
+  ['idle', '–', '–', '–', 'not a tailnet peer · 10.0.0.5']
+);
+eq(
+  'cell: playing without telemetry says so',
+  d.rowCells(d.joinRows([sessA], { clients: [], peers: {} })[0]).buffer,
+  'no telemetry'
+);
 
 // chat-socket round trip + sampler-off layout
 const chatA = { user: 'alice', ip: '100.64.0.9', rttMs: 41.2, jitterMs: 3.6, lastMs: 40, n: 6 };
 const chatOther = { user: 'alice', ip: '9.9.9.9', rttMs: 90, jitterMs: null, n: 1 };
 eq('chat: user + endpoint match', d.findChat({ chat: [chatOther, chatA] }, sessA), chatA);
-eq('chat: two sockets, no endpoint match -> no guess', d.findChat({ chat: [chatOther, Object.assign({}, chatA, { ip: '8.8.8.8' })] }, sessA), null);
+eq(
+  'chat: two sockets, no endpoint match -> no guess',
+  d.findChat({ chat: [chatOther, Object.assign({}, chatA, { ip: '8.8.8.8' })] }, sessA),
+  null
+);
 eq('chat: only socket for the user joins', d.findChat({ chat: [chatOther] }, sessA), chatOther);
 eq('chat: other user never joins', d.findChat({ chat: [Object.assign({}, chatA, { user: 'guest' })] }, sessA), null);
 eq('rtt: probe + chat', d.rttLabel(rowA, chatA), '98 ms · chat 41 ms ±4');
 eq('rtt: chat only, no jitter yet', d.rttLabel(null, chatOther), 'chat 90 ms');
 eq('rtt: nothing', d.rttLabel(null, null), '–');
-eq('wireOff: only an explicit false', [d.wireOff({ wireSampler: false }), d.wireOff({ wireSampler: true }), d.wireOff({}), d.wireOff(null)],
-  [true, false, false, false]);
-eq('cols: sampler on keeps wire + path', d.visibleCols({ wireSampler: true }).map(c => c[1]).filter(h => /Wire|Path|Endpoint/.test(h)),
-  ['Wire, server to viewer', 'Path']);
-eq('cols: sampler off drops wire, path becomes endpoint', d.visibleCols({ wireSampler: false }).map(c => c[1]).filter(h => /Wire|Path|Endpoint/.test(h)),
-  ['Endpoint']);
+eq(
+  'wireOff: only an explicit false',
+  [d.wireOff({ wireSampler: false }), d.wireOff({ wireSampler: true }), d.wireOff({}), d.wireOff(null)],
+  [true, false, false, false]
+);
+eq(
+  'cols: sampler on keeps wire + path',
+  d
+    .visibleCols({ wireSampler: true })
+    .map(c => c[1])
+    .filter(h => /Wire|Path|Endpoint/.test(h)),
+  ['Wire, server to viewer', 'Path']
+);
+eq(
+  'cols: sampler off drops wire, path becomes endpoint',
+  d
+    .visibleCols({ wireSampler: false })
+    .map(c => c[1])
+    .filter(h => /Wire|Path|Endpoint/.test(h)),
+  ['Endpoint']
+);
 const offLive = Object.assign({}, live, { wireSampler: false, peers: {}, chat: [chatA] });
 const offCells = d.joinRows([sessA, sessIdle], offLive).map(d.rowCells);
-eq('cells off: endpoint only, never "not a tailnet peer"', [offCells[0].path, offCells[1].path], ['100.64.0.9', '10.0.0.5']);
+eq(
+  'cells off: endpoint only, never "not a tailnet peer"',
+  [offCells[0].path, offCells[1].path],
+  ['100.64.0.9', '10.0.0.5']
+);
 eq('cells off: rtt carries the chat ping', offCells[0].rtt, '98 ms · chat 41 ms ±4');
 
 // abrLabel — the Quality (auto) cell
-eq('abr: step-down', d.abrLabel({ action: 'down', toKbps: 1500, reason: 'thin', pipeKbps: 1980, ageS: 180 }),
-  '↓ 1.5 Mbps · thin · pipe 2.0 Mbps · 3m00s ago');
-eq('abr: recommendation pending', d.abrLabel({ action: 'recommend', toKbps: 120000, ageS: 5 }), '→ 120.0 Mbps recommended · 5 s ago');
-eq('abr: upgrade applied', d.abrLabel({ action: 'up', toKbps: 3000, reason: 'up-paused', ageS: 60 }), '↑ 3.0 Mbps · up-paused · 1m00s ago');
+eq(
+  'abr: step-down',
+  d.abrLabel({ action: 'down', toKbps: 1500, reason: 'thin', pipeKbps: 1980, ageS: 180 }),
+  '↓ 1.5 Mbps · thin · pipe 2.0 Mbps · 3m00s ago'
+);
+eq(
+  'abr: recommendation pending',
+  d.abrLabel({ action: 'recommend', toKbps: 120000, ageS: 5 }),
+  '→ 120.0 Mbps recommended · 5 s ago'
+);
+eq(
+  'abr: upgrade applied',
+  d.abrLabel({ action: 'up', toKbps: 3000, reason: 'up-paused', ageS: 60 }),
+  '↑ 3.0 Mbps · up-paused · 1m00s ago'
+);
 eq('abr: none', d.abrLabel(null), '–');
-eq('cells: quality from client abr', d.rowCells({ session: { DeviceName: 'x' }, client: { abr: { action: 'down', toKbps: 720, reason: 'tte' } } }).quality.indexOf('↓ 720 kbps · tte'), 0);
+eq(
+  'cells: quality from client abr',
+  d
+    .rowCells({ session: { DeviceName: 'x' }, client: { abr: { action: 'down', toKbps: 720, reason: 'tte' } } })
+    .quality.indexOf('↓ 720 kbps · tte'),
+  0
+);
 eq('cells: quality dash without abr', d.rowCells({ session: { DeviceName: 'x' }, client: {} }).quality, '–');
 
-if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
+if (failures) {
+  console.error(`${failures} failure(s)`);
+  process.exit(1);
+}
 console.log('all dash-live helper tests passed');

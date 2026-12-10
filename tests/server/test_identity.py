@@ -4,6 +4,7 @@ With identity checking on (production: make_app), the hello must carry the page'
 the server asks Jellyfin who it is and pins that account name, whatever `user` the hello asserts.
 No token, a token Jellyfin rejects, or Jellyfin unreachable: the hello is refused. create_app
 without identity_check trusts the hello (every other test relies on that)."""
+
 import asyncio
 import json
 import logging
@@ -18,8 +19,9 @@ def _checker(calls, down=False):
     async def check(token):
         calls.append(token)
         if down:
-            return None                     # Jellyfin unreachable
-        return TOKENS.get(token, "")        # "" = Jellyfin says the token is no user's
+            return None  # Jellyfin unreachable
+        return TOKENS.get(token, "")  # "" = Jellyfin says the token is no user's
+
     return check
 
 
@@ -49,6 +51,7 @@ def test_the_verified_account_name_wins_over_the_asserted_user():
             got = await _recv_type(b, "msg")
             assert got["user"] == "Alice"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -64,6 +67,7 @@ def test_a_hello_without_a_valid_token_is_refused():
         assert calls == ["tok-unknown-99"]
         assert not app["hub"].rooms.get("G1") or not app["hub"].rooms["G1"].clients
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -75,8 +79,9 @@ def test_jellyfin_down_refuses_and_is_not_cached():
             async with websockets.connect(url) as a:
                 r = await _hello(a, "Alice", "tok-alice-0001")
                 assert r == {"type": "error", "reason": "auth-unavailable"}
-        assert calls == ["tok-alice-0001", "tok-alice-0001"]     # asked again: no verdict was cached
+        assert calls == ["tok-alice-0001", "tok-alice-0001"]  # asked again: no verdict was cached
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -93,6 +98,7 @@ def test_a_verdict_is_cached_per_token():
             assert (await _hello(a, "Alice", "tok-unknown-99"))["reason"] == "auth"
         assert calls == ["tok-alice-0001", "tok-unknown-99"]
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -102,11 +108,10 @@ def test_another_account_cannot_take_over_a_call_slot():
     async def scenario():
         calls = []
         runner, url, app = await _start(_checker(calls))
-        async with websockets.connect(url) as alice, websockets.connect(url) as bob, \
-                websockets.connect(url) as mallory:
+        async with websockets.connect(url) as alice, websockets.connect(url) as bob, websockets.connect(url) as mallory:
             await _hello(alice, "Alice", "tok-alice-0001")
             await _hello(bob, "Bob", "tok-bob-00002")
-            await _hello(mallory, "Alice", "tok-mallory-3")          # claims to be Alice
+            await _hello(mallory, "Alice", "tok-mallory-3")  # claims to be Alice
             await alice.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
             await _recv_type(alice, "call-ok")
             await mallory.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
@@ -119,6 +124,7 @@ def test_another_account_cannot_take_over_a_call_slot():
             got = await _recv_type(alice, "rtc")
             assert got["from"] == "call-bob-0002"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -133,10 +139,11 @@ def test_the_token_never_reaches_the_log(caplog):
                 await _hello(a, "Alice", "tok-unknown-99")
             await asyncio.sleep(0.1)
         await runner.cleanup()
+
     asyncio.run(scenario())
     # the server's loggers (the test's own websockets client logs its frames at DEBUG)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith(("watchparty", "aiohttp")))
-    assert "join group=G1 user=Alice" in text        # the records were captured at all
+    assert "join group=G1 user=Alice" in text  # the records were captured at all
     assert "tok-alice-0001" not in text and "tok-unknown-99" not in text
 
 
@@ -147,4 +154,5 @@ def test_without_identity_check_the_hello_is_trusted():
         async with websockets.connect(chat_ws(base)) as a:
             assert (await _hello(a, "Alice"))["you"] == "Alice"
         await runner.cleanup()
+
     asyncio.run(scenario())

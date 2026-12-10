@@ -1,4 +1,5 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
+
 import json
 import logging
 import logging.handlers
@@ -12,7 +13,25 @@ from watchparty.call import calltel
 from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
 from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes
-from watchparty.media.copies import COPY_CACHE_GB, CopyCache, CopySlot, NTFY_URL, _copy_cache_ctx, _copy_cache_shutdown, _copy_slot_ctx, copies_file, copies_index, copies_prefs_post, copies_rooms_post, copies_slot_get, copies_slot_options, copies_slot_post, jellyfin_can_see, jellyfin_stop_encoding, ntfy_publish
+from watchparty.media.copies import (
+    COPY_CACHE_GB,
+    CopyCache,
+    CopySlot,
+    NTFY_URL,
+    _copy_cache_ctx,
+    _copy_cache_shutdown,
+    _copy_slot_ctx,
+    copies_file,
+    copies_index,
+    copies_prefs_post,
+    copies_rooms_post,
+    copies_slot_get,
+    copies_slot_options,
+    copies_slot_post,
+    jellyfin_can_see,
+    jellyfin_stop_encoding,
+    ntfy_publish,
+)
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
 from watchparty.identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami
@@ -44,7 +63,7 @@ class _RedactSecrets(logging.Filter):
             red = _SECRET_QS.sub(r"\1[redacted]", msg)
             if red != msg:
                 record.msg, record.args = red, None
-        line = getattr(record, "first_request_line", None)   # the access log's structured copy
+        line = getattr(record, "first_request_line", None)  # the access log's structured copy
         if isinstance(line, str):
             record.first_request_line = _SECRET_QS.sub(r"\1[redacted]", line)
         return True
@@ -60,8 +79,8 @@ async def config_json(request):
     # <script>/<img>/WebSocket, fetch() requires Access-Control-Allow-Origin. The endpoint is
     # public + cookie-less, so "*" is safe.
     pub = cfgmod.public_subset(request.app["config"])
-    pub["liveAudio"] = bool(request.app["audio_cmd"])     # this server can play another track beside a copy
-    pub["subsync"] = request.app["subsync"]["run"] is not None   # the party room can line subtitles up with the sound
+    pub["liveAudio"] = bool(request.app["audio_cmd"])  # this server can play another track beside a copy
+    pub["subsync"] = request.app["subsync"]["run"] is not None  # the party room can line subtitles up with the sound
     pub["build"] = request.app["hub"].build
     return web.json_response(pub, headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
 
@@ -114,18 +133,35 @@ async def _profiles_ctx(app):
     app["hub"].flush_profiles()
 
 
-def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
-               config_on_disk_ok=True, profiles_path=None, telemetry_path=None,
-               admin_check=None, sfu=None, history_path=None, identity_check=None, copy_cleanup=None,
-               copy_notify=None, audio_cmd=False, copy_cache_dir=None, copy_cache_bytes=None, copy_access=None,
-               subsync_run=None, subsync_dir=None):
+def create_app(
+    cfg,
+    config_path,
+    admin_pw,
+    emote_fetcher=None,
+    emote_poll=False,
+    config_on_disk_ok=True,
+    profiles_path=None,
+    telemetry_path=None,
+    admin_check=None,
+    sfu=None,
+    history_path=None,
+    identity_check=None,
+    copy_cleanup=None,
+    copy_notify=None,
+    audio_cmd=False,
+    copy_cache_dir=None,
+    copy_cache_bytes=None,
+    copy_access=None,
+    subsync_run=None,
+    subsync_dir=None,
+):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin)."""
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
-    app["admin_fails"] = {"n": 0, "last": 0.0, "until": 0.0}     # admin.py: wrong passwords in a row (a dict: frozen app)
+    app["admin_fails"] = {"n": 0, "last": 0.0, "until": 0.0}  # admin.py: wrong passwords in a row (a dict: frozen app)
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
@@ -139,7 +175,7 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app["copy_slot"] = CopySlot()
     app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
     app["copy_notify"] = copy_notify or (ntfy_publish if NTFY_URL else None)
-    app["copy_ended"] = {}                  # (user, item) -> when that copy's last booking ended
+    app["copy_ended"] = {}  # (user, item) -> when that copy's last booking ended
     app["copy_tasks"] = set()
     # the copy cache (copy_cache_dir None or 0 bytes: off, each tab fetches its own from Jellyfin)
     cap = COPY_CACHE_GB * 1e9 if copy_cache_bytes is None else copy_cache_bytes
@@ -147,12 +183,12 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     if copy_cache_dir and cap > 0:
         try:
             app["copy_cache"] = CopyCache(copy_cache_dir, cap).load()
-        except OSError as e:                # (an unwritable data dir must not take the chat down)
+        except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("copy cache off: can't use %s (%s)", copy_cache_dir, e)
     app["copy_access"] = copy_access or jellyfin_can_see
     # live audio beside a copy: the ffmpeg command prefix (False = find ffmpeg; None = none: off)
     app["audio_cmd"] = find_ffmpeg() if audio_cmd is False else audio_cmd
-    app["audio_burst"] = None                # does it take -readrate_initial_burst (asked at start)
+    app["audio_burst"] = None  # does it take -readrate_initial_burst (asked at start)
     app["audio_tickets"] = {}
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir)
@@ -163,11 +199,17 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
         log.warning("dropped %d malformed profile entries", store.dropped)
     app["profiles"] = store
     calllog = calltel.CallLog(app["telemetry_path"])
-    calllog.load_tail()                     # a deploy must not blank the admin Calls section
+    calllog.load_tail()  # a deploy must not blank the admin Calls section
     app["sfu"] = sfu if sfu is not None else Sfu()
-    app["sfu_socks"] = set()                # open /sfu signaling proxies (closed on shutdown)
-    app["hub"] = Hub(cfg, profiles=store, calllog=calllog, sfu=app["sfu"], history=HistoryStore(history_path),
-                     identify=identity_check)
+    app["sfu_socks"] = set()  # open /sfu signaling proxies (closed on shutdown)
+    app["hub"] = Hub(
+        cfg,
+        profiles=store,
+        calllog=calllog,
+        sfu=app["sfu"],
+        history=HistoryStore(history_path),
+        identify=identity_check,
+    )
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
     # error later). Mutating this dict's
@@ -195,44 +237,47 @@ def create_app(cfg, config_path, admin_pw, emote_fetcher=None, emote_poll=False,
     app.on_shutdown.append(_audio_shutdown)
     app.on_shutdown.append(subsync.subsync_shutdown)
     app.on_shutdown.append(_copy_cache_shutdown)
-    app.add_routes([
-        web.get("/healthz", healthz),
-        web.get("/", room_page),
-        web.get("/rooms.json", rooms_json),
-        web.post("/rooms", rooms_create),
-        web.delete("/rooms/{rid}", rooms_delete),
-        web.get("/room", room_page),
-        web.get("/room/{rid}", room_page),
-        web.get("/config.json", config_json),
-        web.get("/emotes.json", emotes_json),
-        web.get("/ws", ws_handler),
-        web.get("/admin", admin_get),
-        web.post("/admin", admin_post),
-        web.post("/admin/refresh-emotes", admin_refresh_emotes),
-        web.get("/admin/calls.json", admin_calls_json),
-        web.post("/telemetry", telemetry_post),
-        web.options("/telemetry", telemetry_options),
-        web.get("/live.json", live_json),
-        web.options("/live.json", live_options),
-        web.get("/copies/slot", copies_slot_get),
-        web.post("/copies/slot", copies_slot_post),
-        web.options("/copies/slot", copies_slot_options),
-        web.post("/copies/prefs", copies_prefs_post),
-        web.options("/copies/prefs", copies_slot_options),
-        web.post("/copies/rooms", copies_rooms_post),
-        web.options("/copies/rooms", copies_slot_options),
-        web.post("/copies/audio/ticket", copies_audio_ticket),
-        web.options("/copies/audio/ticket", copies_slot_options),
-        web.get("/copies/audio", copies_audio),
-        web.get("/copies/file", copies_file),
-        web.get("/copies/index", copies_index),
-        web.post("/subsync", subsync.subsync_post),
-        web.get("/subsync/file/{name}", subsync.subsync_file),
-        web.get("/subs/{item}/{msid}/{sub}.{fmt}", subsync.subs_file),
-        web.get(SFU_PATH, sfu_root),
-        web.get(SFU_PATH + "/{tail:.*}", sfu_proxy),
-        web.options(SFU_PATH + "/{tail:.*}", sfu_options),
-    ] + [web.get("/" + name, web_asset(name)) for name in WEB_ASSETS])
+    app.add_routes(
+        [
+            web.get("/healthz", healthz),
+            web.get("/", room_page),
+            web.get("/rooms.json", rooms_json),
+            web.post("/rooms", rooms_create),
+            web.delete("/rooms/{rid}", rooms_delete),
+            web.get("/room", room_page),
+            web.get("/room/{rid}", room_page),
+            web.get("/config.json", config_json),
+            web.get("/emotes.json", emotes_json),
+            web.get("/ws", ws_handler),
+            web.get("/admin", admin_get),
+            web.post("/admin", admin_post),
+            web.post("/admin/refresh-emotes", admin_refresh_emotes),
+            web.get("/admin/calls.json", admin_calls_json),
+            web.post("/telemetry", telemetry_post),
+            web.options("/telemetry", telemetry_options),
+            web.get("/live.json", live_json),
+            web.options("/live.json", live_options),
+            web.get("/copies/slot", copies_slot_get),
+            web.post("/copies/slot", copies_slot_post),
+            web.options("/copies/slot", copies_slot_options),
+            web.post("/copies/prefs", copies_prefs_post),
+            web.options("/copies/prefs", copies_slot_options),
+            web.post("/copies/rooms", copies_rooms_post),
+            web.options("/copies/rooms", copies_slot_options),
+            web.post("/copies/audio/ticket", copies_audio_ticket),
+            web.options("/copies/audio/ticket", copies_slot_options),
+            web.get("/copies/audio", copies_audio),
+            web.get("/copies/file", copies_file),
+            web.get("/copies/index", copies_index),
+            web.post("/subsync", subsync.subsync_post),
+            web.get("/subsync/file/{name}", subsync.subsync_file),
+            web.get("/subs/{item}/{msid}/{sub}.{fmt}", subsync.subs_file),
+            web.get(SFU_PATH, sfu_root),
+            web.get(SFU_PATH + "/{tail:.*}", sfu_proxy),
+            web.options(SFU_PATH + "/{tail:.*}", sfu_options),
+        ]
+        + [web.get("/" + name, web_asset(name)) for name in WEB_ASSETS]
+    )
     return app
 
 
@@ -243,8 +288,12 @@ def make_app():
         try:
             cfgmod.save_config(settings.CONFIG_PATH, cfg)
         except OSError as e:
-            log.warning("cannot write %s (%s); running with in-memory defaults. "
-                        "If you bind-mount a host dir, make it writable by uid 1000.", settings.CONFIG_PATH, e)
+            log.warning(
+                "cannot write %s (%s); running with in-memory defaults. "
+                "If you bind-mount a host dir, make it writable by uid 1000.",
+                settings.CONFIG_PATH,
+                e,
+            )
     else:
         try:
             with open(settings.CONFIG_PATH, encoding="utf-8") as f:
@@ -255,12 +304,19 @@ def make_app():
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
-    return create_app(cfg, settings.CONFIG_PATH, settings.ADMIN_PW, emote_poll=True,
-                      config_on_disk_ok=config_on_disk_ok, profiles_path=settings.PROFILES_PATH,
-                      history_path=settings.HISTORY_PATH, telemetry_path=settings.TELEMETRY_PATH,
-                      identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
-                      copy_cache_dir=settings.beside_config("copies"),
-                      subsync_dir=settings.beside_config("subsync"))
+    return create_app(
+        cfg,
+        settings.CONFIG_PATH,
+        settings.ADMIN_PW,
+        emote_poll=True,
+        config_on_disk_ok=config_on_disk_ok,
+        profiles_path=settings.PROFILES_PATH,
+        history_path=settings.HISTORY_PATH,
+        telemetry_path=settings.TELEMETRY_PATH,
+        identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
+        copy_cache_dir=settings.beside_config("copies"),
+        subsync_dir=settings.beside_config("subsync"),
+    )
 
 
 def _log_to_file(path):
@@ -268,8 +324,9 @@ def _log_to_file(path):
     if not path:
         return
     try:
-        h = logging.handlers.RotatingFileHandler(path, maxBytes=settings.LOG_MAX_BYTES, backupCount=settings.LOG_KEEP,
-                                                 encoding="utf-8")
+        h = logging.handlers.RotatingFileHandler(
+            path, maxBytes=settings.LOG_MAX_BYTES, backupCount=settings.LOG_KEEP, encoding="utf-8"
+        )
     except OSError as e:
         log.warning("can't log to %s (%s); docker logs only", path, e)
         return
@@ -279,8 +336,13 @@ def _log_to_file(path):
 
 def main():
     _log_to_file(settings.LOG_PATH)
-    log.info("watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
-             settings.HOST, settings.PORT, settings.CONFIG_PATH, settings.PROFILES_PATH, "on" if settings.ADMIN_PW else "DISABLED",
-             JELLYFIN_URL if JELLYFIN_AUTH else "OFF")
+    log.info(
+        "watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
+        settings.HOST,
+        settings.PORT,
+        settings.CONFIG_PATH,
+        settings.PROFILES_PATH,
+        "on" if settings.ADMIN_PW else "DISABLED",
+        JELLYFIN_URL if JELLYFIN_AUTH else "OFF",
+    )
     web.run_app(make_app(), host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)
-
