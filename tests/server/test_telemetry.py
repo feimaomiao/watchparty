@@ -674,6 +674,31 @@ def test_play_row_is_capped_and_cleaned():
     assert rec["pct"] == 33.33 and rec["reason"] == "ab"
 
 
+def test_play_row_keeps_the_stream_shift_and_logs_it(caplog):
+    # how late hls.js put a Jellyfin stream's picture (room.js farSeek), and the reloads it leads to
+    rec, err = sanitize_telemetry(dict(PLAY, ptsShift=3.63, action="far-seek", trigger="not-ready"))
+    assert err is None and rec["ptsShift"] == 3.63 and rec["action"] == "far-seek" and rec["trigger"] == "not-ready"
+    rec, _ = sanitize_telemetry(dict(PLAY, ptsShift=-1.4))
+    assert rec["ptsShift"] == -1.4
+    rec, _ = sanitize_telemetry(dict(PLAY, ptsShift="late"))
+    assert "ptsShift" not in rec
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            app = create_app(default_cfg(), os.path.join(d, "config.json"), "", telemetry_path=os.path.join(d, "t"))
+            runner, base = await serve(app)
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    for shift in (3.63, 0):
+                        r = await s.post(base + "/telemetry", data=json.dumps(dict(PLAY, ptsShift=shift)))
+                        assert r.status == 204
+            lines = [r.getMessage() for r in caplog.records if "telemetry play" in r.getMessage()]
+            assert [" shift=3.63s" in x for x in lines] == [True, False] and " shift=0s" in lines[1]
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_every_play_reason_fits_the_cap():
     reasons = (
         "not-ready burned-subs other-audio off streaming-only play-off not-listed queued deleted-here gave-up "

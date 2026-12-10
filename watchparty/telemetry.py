@@ -161,8 +161,9 @@ _TEL_NUM = {
     # copyshare: the pace (0: unpaced) and what the spell brought down
     "rateKbps",
     "mb",
-    # play: how much of a copy was here
+    # play: how much of a copy was here, and how late hls.js put a Jellyfin stream's picture, s
     "pct",
+    "ptsShift",
     # copy: MB it started from (a resume) and expected, drops it resumed after, stalls among them
     "fromMb",
     "expectMb",
@@ -692,7 +693,7 @@ async def telemetry_post(request):
         )
     if rec["type"] == "play":
         log.info(
-            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s",
+            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("srcKind"),
@@ -702,6 +703,7 @@ async def telemetry_post(request):
             rec.get("durationMs"),
             " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "",
             _sound_note(rec),
+            " shift=%gs" % rec["ptsShift"] if rec.get("ptsShift") is not None else "",
             " why=%r" % rec["detail"] if rec.get("detail") else "",
         )
     if rec["type"] == "copy":

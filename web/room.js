@@ -244,6 +244,48 @@
   function lateLoad(tries) {
     return tries ? 'fail' : 'again';
   }
+  // A jump on a Jellyfin stream that would land in a hole, so it loads the stream again there instead
+  // (2026-12-09). hls.js times the whole stream by the first piece it loads, set at that piece's
+  // place in the playlist; Jellyfin starts a mid-movie encode on the keyframe before it
+  // (-noaccurate_seek), so the picture sits `shift` s late (4:24 started 3.6 s late). A jump out of
+  // what's loaded makes Jellyfin start a new encode, timed the same wrong way: from 4:24 back to 0:00
+  // the picture began at 0:03, and the paused player sat at 0:00 in the hole for good (hls.js steps
+  // over a hole only while playing, and the room plays once everyone is ready). A fresh load times
+  // it again. buffered: the <video>'s ranges; cur: where it is; t: the jump; shift: s (null: no
+  // piece timed yet). Jumps of a few seconds (the drift loop's) and an empty buffer (a load just
+  // begun: its first jump to the room's place) stay ordinary seeks.
+  var FAR_SEEK_S = 10,
+    SHIFT_MIN_S = 0.5,
+    SEEK_SLACK_S = 1;
+  function farSeek(buffered, cur, t, shift) {
+    if (shift == null || !(Math.abs(shift) >= SHIFT_MIN_S) || !(Math.abs(t - cur) >= FAR_SEEK_S)) return false;
+    try {
+      if (!buffered || !buffered.length) return false;
+      for (var i = 0; i < buffered.length; i++)
+        if (t >= buffered.start(i) - SEEK_SLACK_S && t <= buffered.end(i) + SEEK_SLACK_S) return false;
+    } catch (e) {
+      return false;
+    }
+    return true;
+  }
+  // A Jellyfin stream that has its picture but never gets ready to start, while the room waits for
+  // it with no time cap (2026-12-09: 201 s in that hole, until a reload): after READY_STUCK_MS of
+  // looked-at time stuck short of the start position, it loads again there (a second time, it gives
+  // up: lateLoad). Not a page waiting for a click, and not a copy or a movie in pieces (those wait on
+  // their download, which a reload doesn't hurry). s: {phase, sent (tl-ready for this rev), stuck
+  // (seeking, or not playable at the start position), stream, needGesture, failed, ms}
+  var READY_STUCK_MS = 25000;
+  function readyStuck(s) {
+    return (
+      (s.phase === 'loading' || s.phase === 'starting') &&
+      !s.sent &&
+      !!s.stuck &&
+      !!s.stream &&
+      !s.needGesture &&
+      !s.failed &&
+      s.ms >= READY_STUCK_MS
+    );
+  }
   // hls.js's fatal errors over one load: what to do about this one. st: {net, media, pos} (the
   // recoveries so far, and where the player was at the last error); kind: 'net' | 'media' | other;
   // pos: where the player is now. -> 'net' (start loading again) | 'media' (recover) | 'fail'.
@@ -1056,6 +1098,8 @@
       sound: num(p.sound),
       soundLang: langOf(p.ms, p.sound),
       sub: num(p.subNow),
+      // a Jellyfin stream: how late hls.js put the picture, s (farSeek)
+      ptsShift: num(p.ptsShift),
       detail: p.failWhy || undefined
     }; // (what stopped a stream: room-player.js hlsWhy)
   }
@@ -1232,6 +1276,9 @@
     seekStuck: seekStuck,
     visibleMs: visibleMs,
     lateLoad: lateLoad,
+    farSeek: farSeek,
+    readyStuck: readyStuck,
+    READY_STUCK_MS: READY_STUCK_MS,
     hlsRecovery: hlsRecovery,
     LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS
   };
@@ -2626,6 +2673,8 @@
   R.seekStuck = seekStuck;
   R.visibleMs = visibleMs;
   R.lateLoad = lateLoad;
+  R.farSeek = farSeek;
+  R.readyStuck = readyStuck;
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
