@@ -12,7 +12,8 @@ auto-memory (`MEMORY.md`); `README.md` is the user-facing doc (env vars, feature
 ## Setup and tests
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-    npm install                      # dev-only: Playwright for the real-time harnesses / e2e
+    npm install                      # dev-only: Playwright for the real-time harnesses / e2e, prettier
+    git config core.hooksPath .githooks && git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 `./run-tests.sh` runs every automated check (`--no-browser` skips the Chrome harnesses). Its
 layers, run one at a time:
@@ -48,6 +49,26 @@ Run the server locally with `.venv/bin/python watchparty_server.py` (the launche
 `watchparty/` package). Config comes from env vars
 (README → Environment). `WATCHPARTY_JELLYFIN_AUTH=off` makes the server trust the `user` name in
 each hello, so it runs without a Jellyfin.
+
+## Before every commit: lint, format, test
+
+Every commit goes through `.githooks/pre-commit`, which checks the staged content (a copy of the
+index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, `ruff check` +
+`ruff format --check` on staged `.py` (`ruff.toml`, line length 120), `prettier --check` on staged
+`.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (skipped for docs-only commits).
+In a worktree it uses the main checkout's `.venv` / `node_modules`.
+
+- Never commit with `--no-verify`, and never weaken `ruff.toml` / `.prettierrc.json` /
+  `.prettierignore` or add a `# noqa` to get a commit through: fix the code. A rule that is
+  genuinely wrong for this code gets changed in its own commit that says why.
+- Format before staging: `.venv/bin/ruff format <files>` and `npx prettier --write <files>`;
+  `.venv/bin/ruff check --fix` for the safe lint fixes.
+- The hook runs only the fast layers. Run the full `./run-tests.sh` (browser harnesses) for any
+  change under `web/`, and the manual e2e checks listed below where they apply, before merging.
+- Never reformat a vendored library (`.prettierignore`): `web/rnnoise-NOTICE.txt` pins
+  `rnnoise-worklet.js`'s sha256, and the others are kept as upstream ships them.
+- If the hook is missing in a clone (`git config core.hooksPath` is empty), set it up (above)
+  before the first commit.
 
 ## Architecture
 

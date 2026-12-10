@@ -728,7 +728,16 @@ There is deliberately no moderation surface — no message deletion, muting, or 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
+npm install                               # Playwright + prettier (dev-only)
+git config core.hooksPath .githooks       # the pre-commit hook
+git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
+
+The pre-commit hook (`.githooks/pre-commit`) checks exactly what is staged: whitespace errors and
+conflict markers, `ruff check` + `ruff format --check` on Python (`ruff.toml`), `prettier --check` on
+JS (`.prettierrc.json`; `.prettierignore` keeps the vendored libraries byte-for-byte), then the fast
+tests (`./run-tests.sh --no-browser`, about 45 s; skipped when only docs change). To fix formatting:
+`.venv/bin/ruff format .` and `npx prettier --write <files>`.
 
 Run everything (pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
@@ -891,7 +900,10 @@ tests/
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see Development)
 requirements.txt, requirements-dev.txt   # aiohttp; + pytest, websockets, ruff
-pytest.ini, package.json        # pytest config; dev-only Playwright for the harnesses
+pytest.ini, package.json        # pytest config; dev-only Playwright for the harnesses, prettier
+ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
+.githooks/pre-commit            # whitespace, lint, format and the fast tests on what is staged
+.git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
 docs/                           # design notes and plans
 scripts/spikes/                 # one-off measurements kept for reference

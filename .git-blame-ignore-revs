@@ -1,0 +1,4 @@
+# Mechanical reformats, hidden from git blame (git config blame.ignoreRevsFile .git-blame-ignore-revs;
+# GitHub's blame view reads this file on its own).
+# ruff format + prettier over every Python and JS file
+c7d1ae03a567cd2a7b853bd811d270310eae0843
