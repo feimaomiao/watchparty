@@ -413,6 +413,44 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('lateLoad: once more, then it gives up', [r.lateLoad(0), r.lateLoad(1), r.lateLoad(2)], ['again', 'fail', 'fail']);
 }
 
+// ---- a far jump on a Jellyfin stream timed late: a fresh load, not a seek into the hole (2026-12-09) ----
+{
+  const b = ranges([[260.6, 370]]);
+  eq('farSeek: that night (4:24 back to 0:00, the picture 3.6 s late)', r.farSeek(b, 264.3, 0, 3.63), true);
+  eq('farSeek: far ahead, past what is loaded', r.farSeek(b, 264.3, 900, 3.63), true);
+  eq('farSeek: inside what is loaded stays a seek', r.farSeek(b, 264.3, 330, 3.63), false);
+  eq('farSeek: just past its end stays a seek', r.farSeek(b, 300, 370.8, 3.63), false);
+  eq('farSeek: a drift-loop jump stays a seek', r.farSeek(ranges([[100, 104]]), 100, 106, 3.63), false);
+  eq('farSeek: a stream timed right (began at 0:00) stays a seek', r.farSeek(b, 264.3, 0, 0), false);
+  eq('farSeek: nor when not timed yet', r.farSeek(b, 264.3, 0, null), false);
+  eq('farSeek: a load just begun (nothing loaded) stays a seek', r.farSeek(ranges([]), 0, 264.3, 3.63), false);
+  eq('farSeek: timed early counts too', r.farSeek(b, 264.3, 0, -1.4), true);
+}
+
+// ---- a Jellyfin stream that never gets ready: loaded again, once (2026-12-09) ----
+{
+  const s = o =>
+    r.readyStuck(
+      Object.assign(
+        { phase: 'starting', sent: false, stuck: true, stream: true, needGesture: false, failed: false, ms: 25000 },
+        o
+      )
+    );
+  eq('readyStuck: stuck 25 s of looked-at time while the room waits', [s({}), s({ phase: 'loading' })], [true, true]);
+  eq('readyStuck: not before', s({ ms: 24999 }), false);
+  eq('readyStuck: not once ready was sent', s({ sent: true }), false);
+  eq('readyStuck: not when it is playable at the start (only short of buffer)', s({ stuck: false }), false);
+  eq('readyStuck: a copy or a movie in pieces waits for its download', s({ stream: false }), false);
+  eq('readyStuck: a page waiting for a click waits for it', s({ needGesture: true }), false);
+  eq('readyStuck: nor a player that failed', s({ failed: true }), false);
+  eq(
+    'readyStuck: nor while the room plays or is paused',
+    [s({ phase: 'playing' }), s({ phase: 'paused' }), s({ phase: 'waiting' })],
+    [false, false, false]
+  );
+  eq('readyStuck: 25 s', r.READY_STUCK_MS, 25000);
+}
+
 // ---- hls.js fatal errors: a recovery that held is forgotten ----
 {
   const run = errs => {
@@ -1314,6 +1352,67 @@ eq(
     });
     busy.R.tick();
     eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
+  }
+  // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream timed 3.6 s late loads it
+  // again at 0:00; a short jump, or a copy, stays a seek
+  {
+    const mk = (P, target) => {
+      const reloads = [];
+      const v = {
+        currentTime: 264.3,
+        duration: 6000,
+        readyState: 4,
+        paused: true,
+        seeking: false,
+        buffered: ranges([[260.6, 600]]),
+        pause() {}
+      };
+      const { R } = load({
+        TL: { item: 'i', phase: 'paused', pos: target, at: 0, rev: 9 },
+        P: Object.assign({ v, meta: true, duration: 6000 }, P),
+        farSeek: r.farSeek,
+        reloadAt: (t, why) => reloads.push([t, why])
+      });
+      R.apply();
+      return [reloads, v.currentTime, !!R.seeking];
+    };
+    eq(
+      'far jump on a late-timed Jellyfin stream: loaded again there, no seek',
+      mk({ kind: 'hls', jf: true, ptsShift: 3.63 }, 0),
+      [[[0, 'far-seek']], 264.3, false]
+    );
+    eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 3.63 }, 400), [[], 400, true]);
+    eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 3.63 }, 0), [[], 0, true]);
+  }
+  // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
+  // the room is; a copy never
+  {
+    const mk = (P, ms) => {
+      const reloads = [];
+      const v = {
+        currentTime: 0,
+        duration: 6000,
+        readyState: 1,
+        paused: true,
+        seeking: false,
+        buffered: ranges([[3, 111]])
+      };
+      global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+      const { R } = load({
+        TL: { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 5 },
+        P: Object.assign({ v, meta: true, duration: 6000 }, P),
+        readyStuck: r.readyStuck,
+        visibleMs: () => ms,
+        curPos: () => 0,
+        reloadAt: (t, why) => reloads.push([t, why])
+      });
+      R.tick();
+      delete global.document;
+      return reloads;
+    };
+    eq('stuck 25 s: loaded again at the start', mk({ kind: 'hls', jf: true }, 25000), [[0, 'not-ready']]);
+    eq('stuck 10 s: not yet', mk({ kind: 'hls', jf: true }, 10000), []);
+    eq('a movie in pieces: never', mk({ kind: 'hls' }, 99000), []);
   }
   // #26: a frame the socket never carried latches nothing
   {

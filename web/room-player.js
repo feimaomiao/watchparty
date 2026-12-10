@@ -565,6 +565,7 @@
         pi = { PlaySessionId: R.P.psid },
         startAt = o.start || 0;
       R.P.stage = 'media';
+      R.P.jf = true; // Jellyfin's own stream (not a copy): room-sync.js may load it again (reloadAt)
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         R.P.kind = 'file';
         R.P.method = 'DirectPlay';
@@ -603,6 +604,13 @@
             backBufferLength: 90
           }));
           var abr = (R.P.abr = { tp: [], frags: [] });
+          // how late hls.js put the picture (room.js farSeek): it times the stream by the first piece,
+          // set at its playlist place, so -initPTS is that piece's place less its real time
+          hls.on(window.Hls.Events.INIT_PTS_FOUND, function (_, d) {
+            if (R.P !== me0 || me0.ptsShift != null || !d || typeof d.initPTS !== 'number' || !(d.timescale > 0))
+              return;
+            me0.ptsShift = Math.round((-d.initPTS / d.timescale) * 1000) / 1000;
+          });
           hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
             try {
               var stt = d.frag.stats,
@@ -680,6 +688,33 @@
       (f ? ' ' + (f.sn === 'initSegment' ? 'init' : 'sn' + f.sn) : '')
     );
   }
+  // This item loaded again at t, now (room-sync.js: a far jump on a Jellyfin stream, room.js farSeek;
+  // a player stuck short of ready, readyStuck). action: what ended this load, for its play row and
+  // the next one's trigger. Stuck a second time, it gives up like a late load (lateLoad): Retry, and
+  // the others aren't held.
+  function reloadAt(t, action) {
+    var p = R.P;
+    if (!p || p.loading || R.failed) return;
+    var stuck = action === 'not-ready';
+    playDone(action, p);
+    if (stuck && lateLoad(p.tries) === 'fail') {
+      failed("This didn't get ready to play.");
+      return;
+    }
+    loadItem(p.item, {
+      audio: p.audioPick,
+      sub: p.subPick,
+      start: Math.max(0, t),
+      h264: p.h264,
+      burn: p.burn,
+      noDirect: p.noDirect,
+      noCopy: p.noCopy,
+      why: p.why,
+      trigger: action,
+      tries: p.tries + (stuck ? 1 : 0)
+    });
+  }
+  R.reloadAt = reloadAt;
   var RELOAD_WAIT_MS = 5000; // a stream given up on loads again from scratch after this
   // ms before hls.js loads again after its nth fatal network error: 1, 2, 4, 8 s
   function netWait(n) {

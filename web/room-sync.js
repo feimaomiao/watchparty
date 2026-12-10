@@ -125,6 +125,12 @@
   }
   function seekTo(t) {
     if (!R.P || !R.P.v) return;
+    var v = R.P.v;
+    // a far jump on a Jellyfin stream would land in a hole: a fresh load there (room.js farSeek)
+    if (R.P.jf && R.P.kind === 'hls' && R.farSeek(v.buffered, v.currentTime, t, R.P.ptsShift)) {
+      R.reloadAt(t, 'far-seek');
+      return;
+    }
     R.seeking = true;
     R.seekAt = Date.now(); // (tick lets a flag go whose 'seeked' never came)
     try {
@@ -313,6 +319,36 @@
     send({ type: 'tl-ready', rev: R.TL.rev });
     R.tel('ready');
   }
+  // The backstop for a player that never gets ready (room.js readyStuck): its looked-at time stuck
+  // short of the start position this rev, then a fresh load there.
+  function stuckCheck(v) {
+    if (!R.P.jf) return; // (a copy or a movie in pieces waits on its download)
+    var tl = R.TL,
+      p = R.P,
+      sent = R.sentReadyRev === tl.rev,
+      waiting = (tl.phase === 'loading' || tl.phase === 'starting') && !sent,
+      stuck =
+        waiting && (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - reachable(tl.pos, itemEnd())) > 0.5);
+    if (!stuck) {
+      p.stuckFor = null;
+      return;
+    }
+    if (!p.stuckFor || p.stuckFor.rev !== tl.rev) p.stuckFor = { ms: 0, at: 0, rev: tl.rev };
+    var ms = R.visibleMs(p.stuckFor, Date.now(), document.hidden);
+    if (
+      R.readyStuck({
+        phase: tl.phase,
+        sent: sent,
+        stuck: stuck,
+        stream: !!p.jf,
+        needGesture: !!p.needGesture,
+        failed: !!R.failed,
+        ms: ms
+      })
+    ) {
+      R.reloadAt(R.curPos(), 'not-ready');
+    }
+  }
   function itemEnd() {
     // a movie in pieces still converting: its player knows only as far as the server has converted
     if (R.P && R.P.roll && !R.P.roll.done() && R.P.duration) return R.P.duration;
@@ -357,6 +393,7 @@
     if (!v || !R.P.meta || !R.TL) return;
     if (seekStuck(R.seeking, v.seeking, Date.now() - (R.seekAt || 0))) R.seeking = false;
     checkReady();
+    stuckCheck(v);
     upNextTick();
     if (R.rewaitAt && Date.now() >= R.rewaitAt) {
       R.rewaitAt = 0;
