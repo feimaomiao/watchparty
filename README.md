@@ -744,7 +744,11 @@ ticket), `/subs`, `/subsync`, `/live.json` (a Jellyfin admin), and TURN credenti
 in the call join, never when `WATCHPARTY_JELLYFIN_AUTH=off`). Open to anyone: the overlay's files,
 the room page's HTML, `/config.json`, `/emotes.json`, `/healthz`, and `/telemetry` (write-only,
 bounded at 5 MB plus one old file, 120 rows a minute across all clients). `/admin` is the
-password, and its lockout after wrong passwords is server-wide, so a stranger can keep it locked.
+password. Wrong passwords lock out only the address they come from (5 free, then 1 s, 2 s, 4 s
+… up to 5 min), taken from `WATCHPARTY_CLIENT_IP_HEADER`; past 50 wrong ones in 10 min from all
+addresses together, every address that hasn't signed in since the server started is locked out for
+10 min. Behind a public proxy, set that header to one the proxy sets itself, or anyone who can
+reach the server's port directly picks their own address.
 
 **Cloudflare Tunnel specifics:**
 - Put Cloudflare Access (or any login) on the `/admin` path only. On the whole hostname it breaks

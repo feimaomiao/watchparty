@@ -12,7 +12,7 @@ from watchparty import config as cfgmod
 from watchparty.call import calls as callsmod, calltel
 from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
-from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes
+from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes, new_admin_fails
 from watchparty.media.copies import (
     COPY_CACHE_GB,
     CopyCache,
@@ -162,7 +162,7 @@ def create_app(
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
-    app["admin_fails"] = {"n": 0, "last": 0.0, "until": 0.0}  # admin.py: wrong passwords in a row (a dict: frozen app)
+    app["admin_fails"] = new_admin_fails()  # admin.py: wrong passwords, per address (a dict: frozen app)
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
