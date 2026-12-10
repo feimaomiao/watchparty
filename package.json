@@ -3,7 +3,8 @@
   "private": true,
   "description": "Dev-only: Playwright drives the real-time browser harnesses (tests/harness/realtime-*.html). Not needed to run the server.",
   "devDependencies": {
+    "livekit-client": "^2.24.0",
     "playwright": "^1.55.0",
-    "livekit-client": "^2.24.0"
+    "prettier": "3.9.8"
   }
 }

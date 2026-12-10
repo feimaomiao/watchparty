@@ -1,5 +1,14 @@
 """Calls routed through LiveKit: join tokens, health, and the signaling proxy at SFU_PATH."""
-import asyncio, base64, hashlib, hmac, json, logging, os, re, time
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import time
 import aiohttp
 from aiohttp import web, WSMsgType
 
@@ -16,7 +25,7 @@ SFU_PATH = "/sfu"
 # SFU mode the token is the only gate -- someone who left keeps theirs until it expires.
 SFU_TOKEN_TTL_S = int(os.environ.get("WATCHPARTY_SFU_TOKEN_TTL", "600"))
 SFU_HEALTH_TIMEOUT_S = 1.0
-SFU_HANDSHAKE_TIMEOUT_S = 10   # LiveKit's signaling handshake, before the browser is upgraded
+SFU_HANDSHAKE_TIMEOUT_S = 10  # LiveKit's signaling handshake, before the browser is upgraded
 
 
 def _b64u(b):
@@ -28,18 +37,29 @@ def livekit_token(key, secret, identity, name, room, ttl=None, now=None):
     ttl = SFU_TOKEN_TTL_S if ttl is None else ttl
     now = int(time.time() if now is None else now)
     head = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
-    body = _b64u(json.dumps({"iss": key, "sub": identity, "name": name, "nbf": now - 10, "exp": now + ttl,
-                             "video": {"room": room, "roomJoin": True, "canPublish": True,
-                                       "canSubscribe": True}}, separators=(",", ":")).encode())
+    body = _b64u(
+        json.dumps(
+            {
+                "iss": key,
+                "sub": identity,
+                "name": name,
+                "nbf": now - 10,
+                "exp": now + ttl,
+                "video": {"room": room, "roomJoin": True, "canPublish": True, "canSubscribe": True},
+            },
+            separators=(",", ":"),
+        ).encode()
+    )
     signing = head + "." + body
     return signing + "." + _b64u(hmac.new(secret.encode(), signing.encode(), hashlib.sha256).digest())
 
 
 class Sfu:
     """The LiveKit server on the host: is it usable, and join tokens for it."""
+
     def __init__(self, url=LIVEKIT_URL, key=LIVEKIT_KEY, secret=LIVEKIT_SECRET, health=None):
         self.url, self.key, self.secret = url.rstrip("/"), key, secret
-        self._health = health            # tests inject an async () -> bool
+        self._health = health  # tests inject an async () -> bool
 
     @property
     def configured(self):
@@ -62,9 +82,12 @@ class Sfu:
         return livekit_token(self.key, self.secret, identity, name, room)
 
 
-_SFU_CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization",
-             "Access-Control-Allow-Methods": "GET, OPTIONS"}
-_SFU_TAIL_RE = re.compile(r"^rtc(/[A-Za-z0-9/_.-]{0,120})?$")   # livekit-client only uses rtc, rtc/v1, .../validate
+_SFU_CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+}
+_SFU_TAIL_RE = re.compile(r"^rtc(/[A-Za-z0-9/_.-]{0,120})?$")  # livekit-client only uses rtc, rtc/v1, .../validate
 
 
 async def sfu_options(request):
@@ -95,8 +118,11 @@ async def sfu_proxy(request):
                 hdrs = {k: v for k, v in request.headers.items() if k.lower() == "authorization"}
                 async with s.get(target, headers=hdrs) as r:
                     body = await r.read()
-                    return web.Response(status=r.status, body=body, headers=dict(_SFU_CORS, **{
-                        "Content-Type": r.headers.get("Content-Type", "text/plain")}))
+                    return web.Response(
+                        status=r.status,
+                        body=body,
+                        headers=dict(_SFU_CORS, **{"Content-Type": r.headers.get("Content-Type", "text/plain")}),
+                    )
         except Exception:
             return web.Response(status=502, text="sfu unreachable", headers=_SFU_CORS)
     # LiveKit first, the browser's upgrade second: LiveKit refuses a join with an HTTP error (401
@@ -104,8 +130,9 @@ async def sfu_proxy(request):
     # upgraded-then-closed socket turned every one of those into a clean close 1000.
     session = aiohttp.ClientSession()
     try:
-        up = await asyncio.wait_for(session.ws_connect("ws" + target[4:], max_msg_size=4 * 1024 * 1024,
-                                                       autoping=True), SFU_HANDSHAKE_TIMEOUT_S)
+        up = await asyncio.wait_for(
+            session.ws_connect("ws" + target[4:], max_msg_size=4 * 1024 * 1024, autoping=True), SFU_HANDSHAKE_TIMEOUT_S
+        )
     except Exception as e:
         await session.close()
         if isinstance(e, aiohttp.WSServerHandshakeError) and 400 <= (e.status or 0) < 600:
@@ -114,7 +141,7 @@ async def sfu_proxy(request):
             status, why = 504, "LiveKit did not answer in %s s" % SFU_HANDSHAKE_TIMEOUT_S
         else:
             status, why = 502, "cannot reach LiveKit (%s)" % type(e).__name__
-        log.info("sfu proxy: %s", why)          # never the URL: it carries the join token
+        log.info("sfu proxy: %s", why)  # never the URL: it carries the join token
         return web.Response(status=status, text=why, headers=_SFU_CORS)
     down = web.WebSocketResponse(max_msg_size=4 * 1024 * 1024, autoping=True, heartbeat=None)
     try:
@@ -126,6 +153,7 @@ async def sfu_proxy(request):
     socks = request.app["sfu_socks"]
     socks.add(down)
     try:
+
         async def pump(src, dst):
             async for msg in src:
                 if msg.type == WSMsgType.BINARY:
@@ -134,6 +162,7 @@ async def sfu_proxy(request):
                     await dst.send_str(msg.data)
                 else:
                     break
+
         tasks = [asyncio.ensure_future(pump(down, up)), asyncio.ensure_future(pump(up, down))]
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in tasks:

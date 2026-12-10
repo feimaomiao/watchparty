@@ -1,18 +1,20 @@
 """Stickers over the movie: the board's rules (pure helpers)."""
+
 # Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
 # (1x = 10% of its height), so cost = scale^2 is the area in "normal stickers".
 STICKER_TTL_S = 15.0
-STICKER_BUDGET = 5.0         # per room, in area units
-STICKER_FLOOR = 1.0          # each person's newest stickers up to this much can't be evicted by others
+STICKER_BUDGET = 5.0  # per room, in area units
+STICKER_FLOOR = 1.0  # each person's newest stickers up to this much can't be evicted by others
 STICKER_S_MIN, STICKER_S_MAX, STICKER_S_STEP = 0.5, 2.0, 0.25
-STICKER_RATE_N = 3           # drops allowed in any STICKER_RATE_WIN_S ...
+STICKER_RATE_N = 3  # drops allowed in any STICKER_RATE_WIN_S ...
 STICKER_RATE_WIN_S = 10.0
-STICKER_COOLDOWN_S = 10.0    # ... and the next one starts this long a cooldown (per user)
+STICKER_COOLDOWN_S = 10.0  # ... and the next one starts this long a cooldown (per user)
 # The emoticon glyphs the picker can send. Copied from EMOTICONS in web/chat-overlay.js:
 # EDIT BOTH. The client sends the glyph, never the ASCII emoticon.
-EMOTICON_GLYPHS = frozenset(["🙂", "🙁", "😄", "😆", "😉", "😛", "😜", "😮", "😕", "😐",
-                             "😢", "😧", "😠", "😎", "😳", "❤️", "💔"])
+EMOTICON_GLYPHS = frozenset(
+    ["🙂", "🙁", "😄", "😆", "😉", "😛", "😜", "😮", "😕", "😐", "😢", "😧", "😠", "😎", "😳", "❤️", "💔"]
+)
 
 
 def sticker_ok(e, emote_names=(), reaction_set=()):
@@ -65,15 +67,16 @@ def plan_sticker(board, user, cost, budget=STICKER_BUDGET, floor=STICKER_FLOOR):
     if need <= eps:
         return True, []
     protected, kept = set(), {}
-    for st in reversed(board):                       # newest first
+    for st in reversed(board):  # newest first
         u = st["user"]
         if u == user:
             continue
         if kept.get(u, 0.0) + st["cost"] <= floor + eps:
             kept[u] = kept.get(u, 0.0) + st["cost"]
             protected.add(st["id"])
-    order = [st for st in board if st["user"] == user] + \
-            [st for st in board if st["user"] != user and st["id"] not in protected]
+    order = [st for st in board if st["user"] == user] + [
+        st for st in board if st["user"] != user and st["id"] not in protected
+    ]
     evict = []
     for st in order:
         if need <= eps:
@@ -104,6 +107,14 @@ def sticker_note(rate, now):
 
 
 def sticker_wire(st, now, ttl=STICKER_TTL_S):
-    return {"id": st["id"], "e": st["e"], "x": st["x"], "y": st["y"], "s": st["s"],
-            "user": st["user"], "nick": st["nick"], "color": st["color"],
-            "ttl_ms": max(0, int((ttl - (now - st["t"])) * 1000))}
+    return {
+        "id": st["id"],
+        "e": st["e"],
+        "x": st["x"],
+        "y": st["y"],
+        "s": st["s"],
+        "user": st["user"],
+        "nick": st["nick"],
+        "color": st["color"],
+        "ttl_ms": max(0, int((ttl - (now - st["t"])) * 1000)),
+    }

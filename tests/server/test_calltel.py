@@ -1,7 +1,10 @@
 """Call telemetry (calltel.py + its Hub hooks): sessions from the server's own membership view,
 client stats/events over the chat socket (stamped, gated, rate-limited, never relayed), the
 admin calls.json, and rebuilding recent sessions from telemetry.jsonl after a restart."""
-import asyncio, base64, json
+
+import asyncio
+import base64
+import json
 import websockets
 from watchparty.call import calltel
 from helpers import default_cfg, scratch_path, serve, http, join as _join, chat_ws
@@ -19,6 +22,7 @@ class Clock:
 
 
 # ---- CallLog on its own ----
+
 
 def test_session_opens_on_first_join_and_closes_when_empty():
     c = Clock()
@@ -58,11 +62,22 @@ def test_session_right_after_startup_is_labelled():
 
 
 def test_sanitize_stats_whitelists_clamps_and_checks_enums():
-    got = calltel.sanitize_stats({"peer": "Bob\x00", "rttMs": 42.123, "lossPct": 300, "inKbps": -5,
-                                  "cand": "relay", "candRemote": "evil", "chat": "float",
-                                  "self": 1, "ip": "10.0.0.1", "rnd": "x" * 999})
+    got = calltel.sanitize_stats(
+        {
+            "peer": "Bob\x00",
+            "rttMs": 42.123,
+            "lossPct": 300,
+            "inKbps": -5,
+            "cand": "relay",
+            "candRemote": "evil",
+            "chat": "float",
+            "self": 1,
+            "ip": "10.0.0.1",
+            "rnd": "x" * 999,
+        }
+    )
     assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
-    assert calltel.sanitize_stats({"rttMs": 3}) is None          # needs a peer
+    assert calltel.sanitize_stats({"rttMs": 3}) is None  # needs a peer
     assert calltel.sanitize_event({"ev": "nope"}) is None
     ev = calltel.sanitize_event({"ev": "join-fail", "err": "NotAllowedError" * 10, "method": "video", "x": 1})
     assert ev["ev"] == "join-fail" and len(ev["err"]) == 64 and "x" not in ev
@@ -73,10 +88,19 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
 
 def test_sanitize_stats_tier_breakdown_priority_and_tile_heal():
     # which limit holds a link's video tier, the viewer's priority, and the camera watchdog
-    got = calltel.sanitize_stats({"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0,
-                                  "dispV": 2, "tiles": 1, "prio": "cams"})
-    assert got == {"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0, "dispV": 2,
-                   "tiles": 1, "prio": "cams"}
+    got = calltel.sanitize_stats(
+        {"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0, "dispV": 2, "tiles": 1, "prio": "cams"}
+    )
+    assert got == {
+        "peer": "Bob",
+        "tierV": 1,
+        "adaptV": 3,
+        "peerDownV": 1,
+        "peerP": 0,
+        "dispV": 2,
+        "tiles": 1,
+        "prio": "cams",
+    }
     bad = calltel.sanitize_stats({"peer": "Bob", "tierV": 9, "peerP": -1, "prio": "popcorn"})
     assert bad == {"peer": "Bob"}
     ev = calltel.sanitize_event({"ev": "tile-heal", "detail": "offscreen,stuck view=everyone/float"})
@@ -88,7 +112,7 @@ def test_stats_rate_limited_per_socket_and_peer():
     log = calltel.CallLog(None, now=c)
     assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 20})
     assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 21}) is None
-    assert log.client_stats(1, "G", "Alice", {"peer": "Cara", "rttMs": 21})    # another pair
+    assert log.client_stats(1, "G", "Alice", {"peer": "Cara", "rttMs": 21})  # another pair
     c.t += calltel.STATS_MIN_S
     assert log.client_stats(1, "G", "Alice", {"peer": "Bob", "rttMs": 22})
 
@@ -105,7 +129,9 @@ def test_pure_switches_and_quality_settings_are_rows_and_log_lines(caplog):
     log = calltel.CallLog(path, now=Clock(100.0))
     log.joined("G", "Alice", True, True, 1)
     log.pure("G", "Alice", True, paused=True)
-    log.client_event(1, "G", "Alice", {"ev": "pure-link", "detail": "with Bob: send=med/my-setting ask=full/none cam=720 in=540"})
+    log.client_event(
+        1, "G", "Alice", {"ev": "pure-link", "detail": "with Bob: send=med/my-setting ask=full/none cam=720 in=540"}
+    )
     log.client_event(1, "G", "Alice", {"ev": "caps", "detail": "up=med/64k down=med/64k was up=full/64k down=full/64k"})
     log.client_event(1, "G", "Alice", {"ev": "join-ok"})
     row = log.client_stats(1, "G", "Alice", {"peer": "Bob", "capUpV": 2, "capDownV": 4})
@@ -116,10 +142,12 @@ def test_pure_switches_and_quality_settings_are_rows_and_log_lines(caplog):
     assert [(r["user"], r["on"], r["paused"], r["why"]) for r in pure] == [("Alice", True, True, "switched")]
     assert [r["ev"] for r in rows if r["type"] == "callevent"] == ["pure-link", "caps", "join-ok"]
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("call ")]
-    assert lines == ["call pure on group=G user=Alice why=switched paused",
-                     "call pure-link group=G user=Alice with Bob: send=med/my-setting ask=full/none cam=720 in=540",
-                     "call caps group=G user=Alice up=med/64k down=med/64k was up=full/64k down=full/64k"]
-    b = calltel.CallLog(path, now=Clock(500.0))            # a pure row doesn't disturb the rebuilt session
+    assert lines == [
+        "call pure on group=G user=Alice why=switched paused",
+        "call pure-link group=G user=Alice with Bob: send=med/my-setting ask=full/none cam=720 in=540",
+        "call caps group=G user=Alice up=med/64k down=med/64k was up=full/64k down=full/64k",
+    ]
+    b = calltel.CallLog(path, now=Clock(500.0))  # a pure row doesn't disturb the rebuilt session
     b.load_tail()
     assert b.view()["recent"][0]["people"].keys() == {"Alice"}
 
@@ -128,10 +156,12 @@ def test_load_tail_rebuilds_sessions_and_marks_a_cut_one():
     path = scratch_path("telemetry.jsonl")
     c = Clock(100.0)
     a = calltel.CallLog(path, now=c, started=0)
-    a.joined("G", "Alice", False, True, 1); c.t += 30
-    a.left("G", "Alice", count=0)                      # a finished call
+    a.joined("G", "Alice", False, True, 1)
+    c.t += 30
+    a.left("G", "Alice", count=0)  # a finished call
     c.t += 100
-    a.joined("H", "Bob", True, True, 1); c.t += 20     # still running when the "restart" hits
+    a.joined("H", "Bob", True, True, 1)
+    c.t += 20  # still running when the "restart" hits
     a.client_event(1, "H", "Bob", {"ev": "cam-fail", "err": "NotReadableError"})
     b = calltel.CallLog(path, now=Clock(500.0))
     b.load_tail()
@@ -143,6 +173,7 @@ def test_load_tail_rebuilds_sessions_and_marks_a_cut_one():
 
 
 # ---- through the real server ----
+
 
 async def _start(pw="pw"):
     app = create_app(default_cfg(), scratch_path(), pw, telemetry_path=scratch_path("telemetry.jsonl"))
@@ -170,13 +201,23 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
         runner, base, url, app = await _start()
         log = app["hub"].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
             # an event before any call (a failed join) is accepted
-            await a.send(json.dumps({"type": "call-event", "data": {"ev": "join-fail", "err": "NotAllowedError", "method": "video"}}))
+            await a.send(
+                json.dumps(
+                    {"type": "call-event", "data": {"ev": "join-fail", "err": "NotAllowedError", "method": "video"}}
+                )
+            )
             # stats need call membership: dropped while Alice isn't in the call
             await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 30}}))
-            await _call_join(a, "call-aaaa1111"); await _call_join(b, "call-bbbb2222")
-            await a.send(json.dumps({"type": "call-stats", "data": {"peer": "Bob", "rttMs": 31, "user": "Mallory", "inKbps": 800}}))
+            await _call_join(a, "call-aaaa1111")
+            await _call_join(b, "call-bbbb2222")
+            await a.send(
+                json.dumps(
+                    {"type": "call-stats", "data": {"peer": "Bob", "rttMs": 31, "user": "Mallory", "inKbps": 800}}
+                )
+            )
             # a peer who isn't in this call (made up, or Alice herself) is no pair: dropped
             for fake in ("Zed", "Alice", ""):
                 await a.send(json.dumps({"type": "call-stats", "data": {"peer": fake, "rttMs": 5}}))
@@ -192,6 +233,7 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
             assert set(log.latest) == {("G", "Alice", "Bob")}
             assert list(log.events)[0]["ev"] == "join-fail" and list(log.events)[0]["user"] == "Alice"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -200,8 +242,10 @@ def test_server_sessions_through_real_calls():
         runner, base, url, app = await _start()
         log = app["hub"].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
-            await _call_join(a, "call-aaaa1111"); await _call_join(b, "call-bbbb2222")
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
+            await _call_join(a, "call-aaaa1111")
+            await _call_join(b, "call-bbbb2222")
             await asyncio.sleep(0.05)
             live = log.view()["live"]
             assert len(live) == 1 and live[0]["joins"] == 2
@@ -211,6 +255,7 @@ def test_server_sessions_through_real_calls():
             v = log.view()
             assert not v["live"] and len(v["recent"]) == 1 and v["recent"][0]["peak"] == 2
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -232,8 +277,9 @@ def test_admin_calls_json_needs_auth_and_carries_rosters():
             assert st == 200 and "no-store" in hdrs.get("Cache-Control", "")
             j = json.loads(body)
             assert j["live"][0]["roster"][0]["user"] == "Alice"
-            assert j["live"][0]["roster"][0]["nick"] == "<script>alert(1)</script>"   # data; the page uses textContent
+            assert j["live"][0]["roster"][0]["nick"] == "<script>alert(1)</script>"  # data; the page uses textContent
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -242,17 +288,24 @@ def test_http_telemetry_refuses_call_types():
         runner, base, url, app = await _start()
         loop = asyncio.get_running_loop()
         for t in ("call", "callstats", "callevent"):
-            st, _, _ = await loop.run_in_executor(None, lambda: http(
-                base + "/telemetry", data=json.dumps({"type": t, "user": "x"}).encode(),
-                headers={"Content-Type": "application/json"}))
+            st, _, _ = await loop.run_in_executor(
+                None,
+                lambda t=t: http(
+                    base + "/telemetry",
+                    data=json.dumps({"type": t, "user": "x"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                ),
+            )
             assert st == 400, t
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     from watchparty import app as w
     from watchparty import config as c
+
     html = admin.render_admin(c.validate_config({})[0], w.emotesmod.EmoteCache())
     section = html.split("<h2>Calls</h2>")[1].split("<h2>Loader snippet</h2>")[0]
     assert "/calls.json" in section and "textContent" in section
@@ -261,37 +314,47 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
 
 def test_voice_isolation_files_are_served_like_the_overlay():
     import os
+
     async def scenario():
         runner, base, url, app = await _start()
         loop = asyncio.get_running_loop()
         import urllib.request
+
         for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
-            r = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/" + name))
+            r = await loop.run_in_executor(None, lambda name=name: urllib.request.urlopen(base + "/" + name))
             assert r.status == 200, name
-            assert r.headers.get("Access-Control-Allow-Origin") == "*", name   # addModule/fetch are cross-origin
+            assert r.headers.get("Access-Control-Allow-Origin") == "*", name  # addModule/fetch are cross-origin
         body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
         here = os.path.join(os.path.dirname(__file__), "..", "..", "web", "rnnoise_simd.wasm")
         assert body == open(here, "rb").read() and body[:4] == b"\0asm"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkeypatch):
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
-    import gzip, os, shutil, urllib.request
+    import gzip
+    import os
+    import shutil
+    import urllib.request
+
     src = os.path.join(os.path.dirname(__file__), "..", "..", "web", "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()
     (tmp_path / "call.js.gz").write_bytes(gzip.compress(raw, 9))
     monkeypatch.setattr(settings, "WEB_DIR", str(tmp_path))
+
     async def scenario():
         runner, base, url, app = await _start()
         loop = asyncio.get_running_loop()
+
         def get(enc):
             req = urllib.request.Request(base + "/call.js", headers={"Accept-Encoding": enc} if enc else {})
             r = urllib.request.urlopen(req)
             return r.headers, r.read()
+
         h, body = await loop.run_in_executor(None, lambda: get("gzip, deflate"))
         assert h.get("Content-Encoding") == "gzip" and len(body) < len(raw) / 2
         assert gzip.decompress(body) == raw
@@ -299,19 +362,30 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
         h2, body2 = await loop.run_in_executor(None, lambda: get(None))
         assert h2.get("Content-Encoding") in (None, "identity") and body2 == raw
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_pure_call_and_photo_fields_pass_the_sanitizer():
     # spec 2026-10-10: 1080p is tier 4, the pure-call stage reports video "pure", the capture height
     # and a photo event (never any image data) go through
-    s = calltel.sanitize_stats({"peer": "bob", "tierV": 4, "adaptV": 4, "peerDownV": 4, "dispV": 4,
-                                "video": "pure", "pure": True, "capH": 1080})
+    s = calltel.sanitize_stats(
+        {
+            "peer": "bob",
+            "tierV": 4,
+            "adaptV": 4,
+            "peerDownV": 4,
+            "dispV": 4,
+            "video": "pure",
+            "pure": True,
+            "capH": 1080,
+        }
+    )
     assert (s["tierV"], s["adaptV"], s["peerDownV"], s["dispV"]) == (4, 4, 4, 4)
     assert (s["video"], s["pure"], s["capH"]) == ("pure", True, 1080)
-    assert calltel.sanitize_stats({"peer": "bob", "free": True})["free"] is True   # 1080p on a free link (10-31)
+    assert calltel.sanitize_stats({"peer": "bob", "free": True})["free"] is True  # 1080p on a free link (10-31)
     assert calltel.sanitize_stats({"peer": "bob", "codec": "vp9"})["codec"] == "vp9"
-    assert calltel.sanitize_stats({"peer": "bob", "duckPct": 37})["duckPct"] == 37     # the room's duck (11-06)
+    assert calltel.sanitize_stats({"peer": "bob", "duckPct": 37})["duckPct"] == 37  # the room's duck (11-06)
     assert "duckPct" not in calltel.sanitize_stats({"peer": "bob", "duckPct": 101})
     assert "codec" not in calltel.sanitize_stats({"peer": "bob", "codec": "<script>"})
     assert "tierV" not in calltel.sanitize_stats({"peer": "bob", "tierV": 5})
@@ -324,13 +398,16 @@ def test_lip_sync_skew_is_signed_and_its_heal_is_an_event():
     s = calltel.sanitize_stats({"peer": "bob", "avSkewMs": -412})
     assert s["avSkewMs"] == -412
     assert calltel.sanitize_stats({"peer": "bob", "avSkewMs": 87.6})["avSkewMs"] == 87.6
-    for bad in (60001, -60001, True, "x", float("nan"), 10 ** 400):
+    for bad in (60001, -60001, True, "x", float("nan"), 10**400):
         assert "avSkewMs" not in calltel.sanitize_stats({"peer": "bob", "avSkewMs": bad})
     # every other number stays non-negative
     assert "rttMs" not in calltel.sanitize_stats({"peer": "bob", "rttMs": -5})
-    assert calltel.sanitize_event({"ev": "av-heal", "detail": "skew -912 ms"}) == {"ev": "av-heal", "detail": "skew -912 ms"}
+    assert calltel.sanitize_event({"ev": "av-heal", "detail": "skew -912 ms"}) == {
+        "ev": "av-heal",
+        "detail": "skew -912 ms",
+    }
 
 
 def test_absurd_numbers_in_stats_are_dropped_not_raised():
-    clean = calltel.sanitize_stats({"peer": "Bob", "rttMs": 10 ** 400, "inKbps": 300})
+    clean = calltel.sanitize_stats({"peer": "Bob", "rttMs": 10**400, "inKbps": 300})
     assert clean == {"peer": "Bob", "inKbps": 300}

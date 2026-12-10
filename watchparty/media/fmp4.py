@@ -9,9 +9,10 @@ That is this: FragIndex reads the file's top-level boxes as the bytes go by (the
 it while it fetches) and records each complete fragment as (byte offset, length, start s, length s),
 the start from the video track's tfdt, the length from its trun. Pure; no I/O but scan_file.
 """
+
 import struct
 
-BOX_MAX = 64 << 20          # a moov or moof bigger than this is not one of Jellyfin's
+BOX_MAX = 64 << 20  # a moov or moof bigger than this is not one of Jellyfin's
 
 
 def _boxes(b, off, end):
@@ -60,7 +61,7 @@ def parse_moov(b):
             tid = struct.unpack_from(">I", b, tkhd[0] + (20 if v == 1 else 12))[0]
             v = b[mdhd[0]]
             scale = struct.unpack_from(">I", b, mdhd[0] + (20 if v == 1 else 12))[0]
-            kind = bytes(b[hdlr[0] + 8:hdlr[0] + 12]).decode("latin1")
+            kind = bytes(b[hdlr[0] + 8 : hdlr[0] + 12]).decode("latin1")
             if scale:
                 tracks[tid] = {"timescale": scale, "kind": kind}
         elif typ == b"mvex":
@@ -84,7 +85,7 @@ def parse_moof(b, defaults=None):
         tid, base, dur, dflt = None, None, 0, None
         for t2, xs, xe in _boxes(b, ts, te):
             if t2 == b"tfhd":
-                flags = int.from_bytes(b[xs + 1:xs + 4], "big")
+                flags = int.from_bytes(b[xs + 1 : xs + 4], "big")
                 tid = struct.unpack_from(">I", b, xs + 4)[0]
                 p = xs + 8
                 if flags & 0x01:
@@ -96,7 +97,7 @@ def parse_moof(b, defaults=None):
             elif t2 == b"tfdt":
                 base = struct.unpack_from(">Q" if b[xs] == 1 else ">I", b, xs + 4)[0]
             elif t2 == b"trun":
-                flags = int.from_bytes(b[xs + 1:xs + 4], "big")
+                flags = int.from_bytes(b[xs + 1 : xs + 4], "big")
                 n = struct.unpack_from(">I", b, xs + 4)[0]
                 p = xs + 8 + (4 if flags & 0x01 else 0) + (4 if flags & 0x04 else 0)
                 per = 4 * sum(1 for f in (0x100, 0x200, 0x400, 0x800) if flags & f)
@@ -119,22 +120,22 @@ class FragIndex:
     each complete fragment [offset, length, start s, length s] (rounded to ms)."""
 
     def __init__(self):
-        self.pos = 0                 # bytes fed so far
-        self.need = 0                # where the next top-level box starts
-        self.head = bytearray()      # a box header (or a whole moov/moof) being gathered
-        self.want = 0                # bytes of self.head wanted (8 for a header, else the box)
-        self.box = None              # (type, start, size) of the box being gathered whole
+        self.pos = 0  # bytes fed so far
+        self.need = 0  # where the next top-level box starts
+        self.head = bytearray()  # a box header (or a whole moov/moof) being gathered
+        self.want = 0  # bytes of self.head wanted (8 for a header, else the box)
+        self.box = None  # (type, start, size) of the box being gathered whole
         self.init_end = None
         self.tracks = {}
         self.defaults = {}
-        self.video = None            # the track id times come from
+        self.video = None  # the track id times come from
         self.frags = []
-        self.moof = None             # (start, {track: (base, dur)}) waiting for its mdat
-        self.end = 0                 # where the last complete fragment ends
-        self.bad = None              # why reading stopped (not a fragmented mp4 as expected)
-        self.done_n = 0              # frags[:done_n] have all their bytes
+        self.moof = None  # (start, {track: (base, dur)}) waiting for its mdat
+        self.end = 0  # where the last complete fragment ends
+        self.bad = None  # why reading stopped (not a fragmented mp4 as expected)
+        self.done_n = 0  # frags[:done_n] have all their bytes
         self.pos_at = 0
-        self.mfra_end = None         # where the mfra box ends: ffmpeg writes it last, on a conversion it finished
+        self.mfra_end = None  # where the mfra box ends: ffmpeg writes it last, on a conversion it finished
 
     def feed(self, data):
         """Never raises: the index is a passenger on the copy cache's fetch (copies.py), and a box it
@@ -154,17 +155,17 @@ class FragIndex:
         while i < len(mv) and self.bad is None:
             at = self.pos + i
             if self.box is None and not self.head and at < self.need:
-                i += min(len(mv) - i, self.need - at)           # inside a box we skip (an mdat)
+                i += min(len(mv) - i, self.need - at)  # inside a box we skip (an mdat)
                 continue
             if self.box is None:
                 take = min(8 - len(self.head), len(mv) - i)
-                self.head += mv[i:i + take]
+                self.head += mv[i : i + take]
                 i += take
                 if len(self.head) < 8:
                     continue
                 size, typ = struct.unpack(">I4s", bytes(self.head))
                 start = self.pos + i - 8
-                if size == 1:                                    # a 64-bit size: Jellyfin's never has one before mdat
+                if size == 1:  # a 64-bit size: Jellyfin's never has one before mdat
                     if typ != b"mdat":
                         self.bad = "large box"
                         break
@@ -177,7 +178,7 @@ class FragIndex:
                 self._header(typ, start, size)
                 continue
             take = min(self.want - len(self.head), len(mv) - i)
-            self.head += mv[i:i + take]
+            self.head += mv[i : i + take]
             i += take
             if len(self.head) >= self.want:
                 typ, start, size = self.box
@@ -194,14 +195,14 @@ class FragIndex:
     def _header(self, typ, start, size):
         if typ == b"mfra":
             self.mfra_end = start + (size or 8)
-        if size == 0:                                            # to the end of the file
+        if size == 0:  # to the end of the file
             size = 1 << 62
         self.need = start + size
         if typ in (b"moov", b"moof"):
             if size > BOX_MAX:
                 self.bad = "box too big"
                 return
-            self.box, self.want = (typ, start, size), size       # (head keeps the 8 bytes read)
+            self.box, self.want = (typ, start, size), size  # (head keeps the 8 bytes read)
             return
         self.head = bytearray()
         if typ == b"mdat" and self.moof is not None:
@@ -240,7 +241,7 @@ class FragIndex:
 
     def complete(self):
         """The fragments whose bytes have all been fed."""
-        return self.frags[:self.done_n]
+        return self.frags[: self.done_n]
 
     def whole(self):
         """Whether the file's closing mfra has all been fed: without it, ffmpeg's output was cut off."""
@@ -257,9 +258,17 @@ class FragIndex:
         conversion wasn't cut off). With done they are what a tab's own check of its copy looks for
         (web/local-copy.js cacheVerdict), for a tab that can't look itself."""
         frags = self.complete()
-        return {"init": self.init_end, "frags": frags[since:], "from": since, "n": len(frags),
-                "end": self.end, "done": bool(done), "bad": self.bad,
-                "secs": round(self.end_s(), 3), "whole": self.whole()}
+        return {
+            "init": self.init_end,
+            "frags": frags[since:],
+            "from": since,
+            "n": len(frags),
+            "end": self.end,
+            "done": bool(done),
+            "bad": self.bad,
+            "secs": round(self.end_s(), 3),
+            "whole": self.whole(),
+        }
 
 
 def scan_file(path):
@@ -269,7 +278,7 @@ def scan_file(path):
         size = f.seek(0, 2)
         while ix.pos < size and ix.bad is None:
             if ix.box is None and not ix.head and ix.pos < ix.need:
-                ix.pos = min(size, ix.need)                      # an mdat: passed, not read
+                ix.pos = min(size, ix.need)  # an mdat: passed, not read
                 ix._complete()
                 continue
             f.seek(ix.pos)

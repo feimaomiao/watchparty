@@ -1,10 +1,24 @@
-import asyncio, json, logging, os, tempfile
+import asyncio
+import json
+import logging
+import os
+import tempfile
 from watchparty import assets
 import pytest
 import websockets
 from watchparty import config as cfgmod
 from watchparty.chat import hub
-from helpers import default_cfg, emote_entry, http as _http, scratch_path, serve, stub_fetcher, join as _join, recv_type as _recv_type, chat_ws
+from helpers import (
+    default_cfg,
+    emote_entry,
+    http as _http,
+    scratch_path,
+    serve,
+    stub_fetcher,
+    join as _join,
+    recv_type as _recv_type,
+    chat_ws,
+)
 from watchparty.wire import _coerce_pos, _normalize_color, toggle_reaction
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
@@ -24,6 +38,7 @@ async def _start(cfg=None, profiles=None):
     runner, _, ws_url = await _start_app(app)
     return runner, ws_url
 
+
 def test_broadcast_within_room():
     async def scenario():
         runner, url = await _start()
@@ -34,7 +49,9 @@ def test_broadcast_within_room():
             got = await _recv_type(b, "msg")
             assert got["user"] == "Alice" and got["text"] == "hi" and isinstance(got["ts"], int)
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_rooms_are_isolated():
     async def scenario():
@@ -46,7 +63,9 @@ def test_rooms_are_isolated():
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(c.recv(), timeout=0.5)
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_history_replayed_to_late_joiner():
     async def scenario():
@@ -55,13 +74,16 @@ def test_history_replayed_to_late_joiner():
             await _join(a, "G1", "Alice")
             await a.send(json.dumps({"type": "msg", "text": "one"}))
             await a.send(json.dumps({"type": "msg", "text": "two"}))
-            await _recv_type(a, "msg"); await _recv_type(a, "msg")
+            await _recv_type(a, "msg")
+            await _recv_type(a, "msg")
             async with websockets.connect(url) as b:
                 joined = await _join(b, "G1", "Bob")
                 texts = [m["text"] for m in joined["history"]]
                 assert texts[-2:] == ["one", "two"]
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_presence_updates_on_join_and_leave():
     async def scenario():
@@ -76,10 +98,12 @@ def test_presence_updates_on_join_and_leave():
             p2 = await _recv_type(a, "present")
             assert p2["users"] == ["Alice"]
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 REACTIONS = default_cfg()["reactionSet"]
+
 
 def test_toggle_reaction_add_remove_cleanup():
     r = {}
@@ -92,9 +116,11 @@ def test_toggle_reaction_add_remove_cleanup():
     toggle_reaction(r, "👍", "Bob")
     assert "👍" not in r  # empty set is cleaned up
 
+
 async def _msg_id(ws):
     m = await _recv_type(ws, "msg")
     return m["id"], m
+
 
 def test_message_has_id_and_empty_reactions():
     async def scenario():
@@ -105,7 +131,9 @@ def test_message_has_id_and_empty_reactions():
             mid, m = await _msg_id(a)
             assert mid and m["reactions"] == {}
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_joined_advertises_reaction_set():
     async def scenario():
@@ -114,7 +142,9 @@ def test_joined_advertises_reaction_set():
             joined = await _join(a, "G1", "Alice")
             assert joined["reactionSet"] == REACTIONS
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_reaction_broadcasts_and_toggles():
     async def scenario():
@@ -123,7 +153,8 @@ def test_reaction_broadcasts_and_toggles():
             await _join(a, "G1", "Alice")
             await _join(b, "G1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            mid, _ = await _msg_id(a); await _recv_type(b, "msg")
+            mid, _ = await _msg_id(a)
+            await _recv_type(b, "msg")
             await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
             r = await _recv_type(a, "react")
             assert r["id"] == mid and r["emoji"] == "👍" and r["users"] == ["Bob"]
@@ -131,7 +162,9 @@ def test_reaction_broadcasts_and_toggles():
             r2 = await _recv_type(a, "react")
             assert r2["users"] == []  # toggled off
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_unknown_emoji_ignored():
     async def scenario():
@@ -144,7 +177,9 @@ def test_unknown_emoji_ignored():
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(_recv_type(a, "react"), timeout=0.5)
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_reactions_replayed_to_late_joiner():
     async def scenario():
@@ -160,13 +195,16 @@ def test_reactions_replayed_to_late_joiner():
                 entry = [e for e in joined["history"] if e["id"] == mid][0]
                 assert entry["reactions"] == {"🔥": ["Alice"]}
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_config_json_public_subset():
     async def scenario():
         cfg = cfgmod.validate_config({"instanceName": "Movie Night"})[0]
         runner, wsurl = await _start(cfg)
         import urllib.request
+
         base = wsurl.replace("ws://", "http://").rsplit("/ws", 1)[0]
         loop = asyncio.get_running_loop()
         resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/config.json"))
@@ -179,13 +217,14 @@ def test_config_json_public_subset():
         assert "reactionSet" not in body
         assert body["build"] == assets.web_build() and len(body["build"]) == 12
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_web_build_follows_the_served_bytes(tmp_path):
     (tmp_path / "a.js").write_text("one")
     b1 = assets.web_build(("a.js", "missing.js"), str(tmp_path))
-    assert b1 == assets.web_build(("missing.js", "a.js"), str(tmp_path))     # order doesn't matter
+    assert b1 == assets.web_build(("missing.js", "a.js"), str(tmp_path))  # order doesn't matter
     (tmp_path / "a.js").write_text("two")
     assert assets.web_build(("a.js", "missing.js"), str(tmp_path)) != b1
 
@@ -194,6 +233,7 @@ def test_overlay_css_is_cors_readable():
     async def scenario():
         runner, wsurl = await _start(cfgmod.validate_config({})[0])
         import urllib.request
+
         base = wsurl.replace("ws://", "http://").rsplit("/ws", 1)[0]
         loop = asyncio.get_running_loop()
         resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/chat-overlay.css"))
@@ -202,23 +242,26 @@ def test_overlay_css_is_cors_readable():
         assert resp.headers.get("Access-Control-Allow-Origin") == "*"
         assert resp.headers.get("Cache-Control") == "no-cache"
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_nick_is_display_only_and_user_pinned():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
-                                     "nick": "Ally"}))
+            await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice", "nick": "Ally"}))
             await _recv_type(a, "joined")
             await _join(b, "G1", "Bob")
             # client tries to forge user="Eve" and a louder display nick on the message itself
             await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Admin", "user": "Eve"}))
             got = await _recv_type(b, "msg")
-            assert got["user"] == "Alice"   # identity pinned, not spoofable
-            assert got["nick"] == "Ally"    # display nick comes from the profile, not the payload
+            assert got["user"] == "Alice"  # identity pinned, not spoofable
+            assert got["nick"] == "Ally"  # display nick comes from the profile, not the payload
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_pos_and_item_roundtrip():
     async def scenario():
@@ -230,7 +273,9 @@ def test_pos_and_item_roundtrip():
             got = await _recv_type(b, "msg")
             assert got["pos"] == 755 and got["item"] == "S01E02"
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_fields_default_when_absent():
     async def scenario():
@@ -242,7 +287,9 @@ def test_fields_default_when_absent():
             assert got["nick"] == "" and got["pos"] is None and got["item"] == ""
             assert got["color"] == ""
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_pos_out_of_range_dropped():
     async def scenario():
@@ -254,6 +301,7 @@ def test_pos_out_of_range_dropped():
             await a.send(json.dumps({"type": "msg", "text": "y", "pos": 999999}))
             assert (await _recv_type(a, "msg"))["pos"] is None
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -268,6 +316,7 @@ def test_coerce_pos():
     assert _coerce_pos(360001) is None
     assert _coerce_pos("abc") is None
 
+
 def test_present_uses_display_names():
     async def scenario():
         runner, url = await _start()
@@ -276,10 +325,12 @@ def test_present_uses_display_names():
             await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Ally"}))
             await _recv_type(a, "joined")
             async with websockets.connect(url) as b:
-                joined = await _join(b, "G1", "Bob")   # Bob has no nick
+                joined = await _join(b, "G1", "Bob")  # Bob has no nick
                 assert set(joined["present"]) == {"Ally", "Bob"}  # nick shown, username fallback
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_nick_control_updates_present_live():
     async def scenario():
@@ -287,12 +338,14 @@ def test_nick_control_updates_present_live():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G1", "alice")
             await _join(b, "G1", "Bob")
-            await _recv_type(a, "present")   # drain the present caused by Bob joining
+            await _recv_type(a, "present")  # drain the present caused by Bob joining
             await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
             p = await _recv_type(b, "present")
             assert "Ally" in p["users"] and "alice" not in p["users"]
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_nick_control_cannot_change_other_users():
     async def scenario():
@@ -306,17 +359,19 @@ def test_nick_control_cannot_change_other_users():
             p = await _recv_type(b, "present")
             assert set(p["users"]) == {"Ally", "Bob"}  # Bob unchanged, alice -> Ally
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_normalize_color():
-    assert _normalize_color("#ff4d4d") == "#ff4d4d"   # bright -> unchanged
-    assert _normalize_color("#222222") == "#737373"   # dark gray -> lifted to floor
-    assert _normalize_color("#000000") == "#737373"   # black -> lifted to floor
-    assert _normalize_color("red") == ""              # names are client-side only
-    assert _normalize_color("#abc") == ""             # only #rrggbb accepted
+    assert _normalize_color("#ff4d4d") == "#ff4d4d"  # bright -> unchanged
+    assert _normalize_color("#222222") == "#737373"  # dark gray -> lifted to floor
+    assert _normalize_color("#000000") == "#737373"  # black -> lifted to floor
+    assert _normalize_color("red") == ""  # names are client-side only
+    assert _normalize_color("#abc") == ""  # only #rrggbb accepted
     assert _normalize_color("") == ""
     assert _normalize_color(None) == ""
+
 
 def test_color_roundtrip_and_floor():
     # Color now arrives on its own control frame instead of riding every message.
@@ -332,18 +387,20 @@ def test_color_roundtrip_and_floor():
             await a.send(json.dumps({"type": "color", "color": "#222222"}))
             await _recv_type(a, "profile")
             await a.send(json.dumps({"type": "msg", "text": "y"}))
-            assert (await _recv_type(b, "msg"))["color"] == "#737373"   # lifted to the floor
+            assert (await _recv_type(b, "msg"))["color"] == "#737373"  # lifted to the floor
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_color_absent_or_invalid_is_blank():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "G1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "x"}))              # never set
+            await a.send(json.dumps({"type": "msg", "text": "x"}))  # never set
             assert (await _recv_type(a, "msg"))["color"] == ""
-            await a.send(json.dumps({"type": "color", "color": "potato"}))      # invalid -> cleared
+            await a.send(json.dumps({"type": "color", "color": "potato"}))  # invalid -> cleared
             await _recv_type(a, "profile")
             await a.send(json.dumps({"type": "msg", "text": "y"}))
             assert (await _recv_type(a, "msg"))["color"] == ""
@@ -351,7 +408,9 @@ def test_color_absent_or_invalid_is_blank():
             await a.send(json.dumps({"type": "msg", "text": "z", "color": "#ff4d4d"}))
             assert (await _recv_type(a, "msg"))["color"] == ""
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_typing_names_the_sender():
     async def scenario():
@@ -365,7 +424,9 @@ def test_typing_names_the_sender():
             await a.send(json.dumps({"type": "typing", "state": False}))
             assert (await _recv_type(b, "typing"))["users"] == []
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_typing_name_not_client_claimed():
     async def scenario():
@@ -378,7 +439,9 @@ def test_typing_name_not_client_claimed():
             t = await _recv_type(b, "typing")
             assert t["users"] == [{"user": "Alice", "name": "Alice"}]
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_typing_cleared_on_disconnect():
     async def scenario():
@@ -387,14 +450,16 @@ def test_typing_cleared_on_disconnect():
             await _join(b, "G1", "Bob")
             a = await websockets.connect(url)
             await _join(a, "G1", "Alice")
-            await _recv_type(b, "present")   # Alice joined
+            await _recv_type(b, "present")  # Alice joined
             await a.send(json.dumps({"type": "typing", "state": True}))
             assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.close()
             # disconnect re-broadcasts presence AND clears typing
             assert (await _recv_type(b, "typing"))["users"] == []
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_nick_remembered_across_rejoin_by_identity():
     async def scenario():
@@ -410,7 +475,9 @@ def test_nick_remembered_across_rejoin_by_identity():
             assert j2["nick"] == "Bob"
             assert "Bob" in j2["present"]
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_nick_reset_clears_remembered():
     async def scenario():
@@ -418,21 +485,22 @@ def test_nick_reset_clears_remembered():
         async with websockets.connect(url) as a:
             await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Bob"}))
             await _recv_type(a, "joined")
-            await a.send(json.dumps({"type": "nick", "nick": ""}))   # explicit reset
+            await a.send(json.dumps({"type": "nick", "nick": ""}))  # explicit reset
             await _recv_type(a, "present")
         async with websockets.connect(url) as a2:
             await a2.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": ""}))
             j = await _recv_type(a2, "joined")
             assert j["nick"] == ""
-            assert "alice" in j["present"]   # falls back to username
+            assert "alice" in j["present"]  # falls back to username
         await runner.cleanup()
+
     asyncio.run(scenario())
+
 
 def test_emotes_json_serves_map_and_rev():
     async def scenario():
         cfg = default_cfg()
-        app = create_app(cfg, scratch_path(), "",
-                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
+        app = create_app(cfg, scratch_path(), "", emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, http, _ = await _start_app(app)
         await refresh_emotes(app)
         loop = asyncio.get_running_loop()
@@ -445,11 +513,8 @@ def test_emotes_json_serves_map_and_rev():
         assert headers["Access-Control-Allow-Origin"] == "*"
         assert headers["ETag"]
         await runner.cleanup()
+
     asyncio.run(scenario())
-
-
-
-
 
 
 def test_emote_change_broadcasts_frame_to_connected_clients():
@@ -470,14 +535,14 @@ def test_emote_change_broadcasts_frame_to_connected_clients():
             frame = await _recv_type(a, "emotes")
             assert frame["rev"] == 2
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_unchanged_refresh_broadcasts_nothing():
     async def scenario():
         cfg = default_cfg()
-        app = create_app(cfg, scratch_path(), "",
-                         emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
+        app = create_app(cfg, scratch_path(), "", emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
         runner, _, ws_url = await _start_app(app)
         await refresh_emotes(app)
         async with websockets.connect(ws_url) as a:
@@ -486,6 +551,7 @@ def test_unchanged_refresh_broadcasts_nothing():
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(a.recv(), timeout=0.3)
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -495,8 +561,12 @@ def test_joined_rev_matches_emotes_json_rev_within_same_app():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             cfg = default_cfg()
-            app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
+            app = create_app(
+                cfg,
+                os.path.join(d, "config.json"),
+                "",
+                emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
+            )
             runner, http, ws_url = await _start_app(app)
             await refresh_emotes(app)
             loop = asyncio.get_running_loop()
@@ -506,6 +576,7 @@ def test_joined_rev_matches_emotes_json_rev_within_same_app():
                 joined = await _join(a, "G1", "Alice")
             assert joined["emoteRev"] == emotes_rev == 1
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -516,8 +587,12 @@ def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             cfg = cfgmod.validate_config({"emoteRev": 7})[0]
-            app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
+            app = create_app(
+                cfg,
+                os.path.join(d, "config.json"),
+                "",
+                emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
+            )
             runner, http, ws_url = await _start_app(app)
             loop = asyncio.get_running_loop()
             status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
@@ -527,6 +602,7 @@ def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map():
                 joined = await _join(a, "G1", "Alice")
                 assert joined["emoteRev"] == 7
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -539,24 +615,25 @@ def test_invalid_disk_config_not_overwritten_by_refresh():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            invalid_raw = '{"historySize": 9999}'   # what make_app would have rejected
+            invalid_raw = '{"historySize": 9999}'  # what make_app would have rejected
             with open(p, "w") as f:
                 f.write(invalid_raw)
-            cfg = default_cfg()   # server is running with in-memory defaults
-            app = create_app(cfg, p, "",
-                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
-                             config_on_disk_ok=False)
+            cfg = default_cfg()  # server is running with in-memory defaults
+            app = create_app(
+                cfg, p, "", emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}), config_on_disk_ok=False
+            )
             runner, http, _ = await _start_app(app)
             changed = await refresh_emotes(app)
             assert changed is True
-            assert app["config"]["emoteRev"] == app["emotes"].rev == 1   # in-memory rev advances
+            assert app["config"]["emoteRev"] == app["emotes"].rev == 1  # in-memory rev advances
             with open(p) as f:
-                assert f.read() == invalid_raw   # NOT overwritten
+                assert f.read() == invalid_raw  # NOT overwritten
             loop = asyncio.get_running_loop()
             status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
             payload = json.loads(body)
             assert status == 200 and payload["rev"] == 1 and "KEKW" in payload["emotes"]  # still served
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -566,10 +643,11 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
     # app (without starting a runner) never runs cleanup_ctx, so this can't open a real
     # aiohttp.ClientSession or start the poll loop against the network.
     from watchparty import app as wp
+
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "config.json")
         with open(p, "w") as f:
-            f.write('{"historySize": 9999}')   # fails validate_config
+            f.write('{"historySize": 9999}')  # fails validate_config
         orig_path = settings.CONFIG_PATH
         settings.CONFIG_PATH = p
         try:
@@ -579,20 +657,24 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
             settings.CONFIG_PATH = orig_path
 
 
-
-
 def test_successful_refresh_computes_long_poll_delay():
     async def scenario():
         from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_POLL_SEC
+
         with tempfile.TemporaryDirectory() as d:
             cfg = default_cfg()
-            app = create_app(cfg, os.path.join(d, "config.json"), "",
-                             emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}))
+            app = create_app(
+                cfg,
+                os.path.join(d, "config.json"),
+                "",
+                emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
+            )
             runner, _, _ = await _start_app(app)
             await refresh_emotes(app)
             assert app["emotes"].last_error is None
             assert _next_poll_delay(app) == EMOTE_POLL_SEC
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -611,10 +693,11 @@ def test_disabled_seven_tv_computes_long_poll_delay_not_short():
             app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
             runner, _, _ = await _start_app(app)
             await refresh_emotes(app)
-            assert app["emotes"].last_ok is None      # never set while disabled
-            assert app["emotes"].last_error is None    # cleared by the disabled branch
+            assert app["emotes"].last_ok is None  # never set while disabled
+            assert app["emotes"].last_error is None  # cleared by the disabled branch
             assert _next_poll_delay(app) == EMOTE_POLL_SEC
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -635,18 +718,19 @@ def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
             runner, _, _ = await _start_app(app)
             cache = app["emotes"]
 
-            await refresh_emotes(app)                       # streak 1
+            await refresh_emotes(app)  # streak 1
             assert cache.last_error is not None
             assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC
-            await refresh_emotes(app)                       # streak 2
+            await refresh_emotes(app)  # streak 2
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 2
-            await refresh_emotes(app)                       # streak 3
+            await refresh_emotes(app)  # streak 3
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 4
 
-            cache.fail_streak = 500                         # a set broken for a long time
+            cache.fail_streak = 500  # a set broken for a long time
             assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -654,6 +738,7 @@ def test_recovered_refresh_returns_to_the_long_poll_delay():
     # Backoff must not be sticky: once a cycle is clean again the loop returns to EMOTE_POLL_SEC.
     async def scenario():
         from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_POLL_SEC
+
         broken = {"on": True}
 
         async def flaky(set_id):
@@ -673,6 +758,7 @@ def test_recovered_refresh_returns_to_the_long_poll_delay():
             assert app["emotes"].fail_streak == 0
             assert _next_poll_delay(app) == EMOTE_POLL_SEC
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -680,32 +766,36 @@ def test_stored_profile_beats_the_hello_seed():
     # localStorage is only a seed. Once the server knows a user, the server wins.
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
             store.set_nick("Alice", "Server")
             runner, url = await _start(profiles=store)
             async with websockets.connect(url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
-                                         "nick": "Browser"}))
+                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice", "nick": "Browser"}))
                 j = await _recv_type(a, "joined")
                 assert j["nick"] == "Server"
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_empty_store_adopts_the_hello_seed():
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
             runner, url = await _start(profiles=store)
             async with websockets.connect(url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
-                                         "nick": "Ali", "color": "#7fd1c0"}))
+                await a.send(
+                    json.dumps({"type": "hello", "groupId": "G1", "user": "Alice", "nick": "Ali", "color": "#7fd1c0"})
+                )
                 j = await _recv_type(a, "joined")
                 assert j["nick"] == "Ali" and j["color"] == "#7fd1c0"
             assert store.get("Alice") == {"nick": "Ali", "color": "#7fd1c0"}
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -716,22 +806,22 @@ def test_nick_reset_survives_a_stale_seed_from_another_tab():
     # apart -- it re-adopts the stale seed and the reset silently undoes itself.
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
             runner, url = await _start(profiles=store)
             async with websockets.connect(url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice",
-                                         "nick": "Ali"}))
+                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Ali"}))
                 await _recv_type(a, "joined")
-                await a.send(json.dumps({"type": "nick", "nick": ""}))   # explicit reset
+                await a.send(json.dumps({"type": "nick", "nick": ""}))  # explicit reset
                 await _recv_type(a, "present")
             # a second device/tab reconnects, still carrying the pre-reset nick as a seed
             async with websockets.connect(url) as b:
-                await b.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice",
-                                         "nick": "Ali"}))
+                await b.send(json.dumps({"type": "hello", "groupId": "G1", "user": "alice", "nick": "Ali"}))
                 j = await _recv_type(b, "joined")
                 assert j["nick"] == ""
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -742,17 +832,18 @@ def test_migration_still_adopts_a_seed_for_a_field_never_set():
     # color) must still accept a later color seed -- a record-level gate would discard it.
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
-            store.set_nick("Alice", "Ali")             # a record exists; color was never set
+            store.set_nick("Alice", "Ali")  # a record exists; color was never set
             runner, url = await _start(profiles=store)
             async with websockets.connect(url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice",
-                                         "color": "#7fd1c0"}))
+                await a.send(json.dumps({"type": "hello", "groupId": "G1", "user": "Alice", "color": "#7fd1c0"}))
                 j = await _recv_type(a, "joined")
                 assert j["nick"] == "Ali" and j["color"] == "#7fd1c0"
             assert store.get("Alice") == {"nick": "Ali", "color": "#7fd1c0"}
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -761,6 +852,7 @@ def test_color_frame_is_normalized_stored_and_echoed():
     # must learn the lightened value, not the one it typed.
     async def scenario():
         from watchparty import profiles as profmod
+
         store = profmod.ProfileStore(None).load()
         runner, url = await _start(profiles=store)
         async with websockets.connect(url) as a:
@@ -770,23 +862,25 @@ def test_color_frame_is_normalized_stored_and_echoed():
             assert prof["color"] != "#000010" and prof["color"].startswith("#")
             assert store.get("Alice")["color"] == prof["color"]
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_profile_frame_reaches_every_tab_of_the_same_user():
     async def scenario():
         from watchparty import profiles as profmod
+
         runner, url = await _start(profiles=profmod.ProfileStore(None).load())
-        async with websockets.connect(url) as a, websockets.connect(url) as b, \
-                   websockets.connect(url) as c:
+        async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             await _join(a, "G1", "Alice")
-            await _join(b, "G1", "Alice")        # Alice's second tab
+            await _join(b, "G1", "Alice")  # Alice's second tab
             await _join(c, "G1", "Bob")
             await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
             assert (await _recv_type(b, "profile"))["nick"] == "Ali"
-            with pytest.raises(asyncio.TimeoutError):    # Bob gets `present`, not `profile`
+            with pytest.raises(asyncio.TimeoutError):  # Bob gets `present`, not `profile`
                 await asyncio.wait_for(_recv_type(c, "profile"), timeout=0.5)
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -795,6 +889,7 @@ def test_message_nick_and_color_come_from_the_server_not_the_payload():
     # else's name or color.
     async def scenario():
         from watchparty import profiles as profmod
+
         store = profmod.ProfileStore(None).load()
         store.set_nick("Alice", "Ali")
         store.set_color("Alice", "#7fd1c0")
@@ -802,17 +897,18 @@ def test_message_nick_and_color_come_from_the_server_not_the_payload():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G1", "Alice")
             await _join(b, "G1", "Bob")
-            await a.send(json.dumps({"type": "msg", "text": "hi",
-                                     "nick": "Admin", "color": "#ff0000"}))
+            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Admin", "color": "#ff0000"}))
             got = await _recv_type(b, "msg")
             assert got["nick"] == "Ali" and got["color"] == "#7fd1c0"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_profiles_survive_a_restart():
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "profiles.json")
             runner, url = await _start(profiles=profmod.ProfileStore(path).load())
@@ -826,11 +922,13 @@ def test_profiles_survive_a_restart():
             async with websockets.connect(url2) as a:
                 assert (await _join(a, "G1", "Alice"))["nick"] == "Ali"
             await runner2.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole():
     from watchparty.wire import reply_excerpt, REPLY_EXCERPT_MAX
+
     assert reply_excerpt("  hello\n\nworld  ") == "hello world"
     assert reply_excerpt("a\x01b") == "a b"
     long = reply_excerpt("a" * 200)
@@ -849,6 +947,7 @@ def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole():
 def test_reply_denormalizes_the_parent_quote():
     async def scenario():
         from watchparty import profiles as profmod
+
         store = profmod.ProfileStore(None).load()
         store.set_nick("Alice", "Ali")
         store.set_color("Alice", "#7fd1c0")
@@ -857,13 +956,19 @@ def test_reply_denormalizes_the_parent_quote():
             await _join(a, "G1", "Alice")
             await _join(b, "G1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "the twist is coming"}))
-            await _recv_type(a, "msg")   # drain Alice's own echo: msg broadcasts include the sender
+            await _recv_type(a, "msg")  # drain Alice's own echo: msg broadcasts include the sender
             parent = await _recv_type(b, "msg")
             await b.send(json.dumps({"type": "msg", "text": "called it", "replyTo": parent["id"]}))
             child = await _recv_type(a, "msg")
-            assert child["replyTo"] == {"id": parent["id"], "user": "Alice", "nick": "Ali",
-                                        "color": "#7fd1c0", "text": "the twist is coming"}
+            assert child["replyTo"] == {
+                "id": parent["id"],
+                "user": "Alice",
+                "nick": "Ali",
+                "color": "#7fd1c0",
+                "text": "the twist is coming",
+            }
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -871,6 +976,7 @@ def test_unknown_reply_id_still_delivers_the_message():
     # Matches how `react` no-ops against a missing entry: never drop a person's words.
     async def scenario():
         from watchparty import profiles as profmod
+
         runner, url = await _start(profiles=profmod.ProfileStore(None).load())
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "G1", "Alice")
@@ -880,6 +986,7 @@ def test_unknown_reply_id_still_delivers_the_message():
                 got = await _recv_type(b, "msg")
                 assert got["text"] == "still here" and got["replyTo"] is None
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -888,6 +995,7 @@ def test_quote_survives_eviction_of_its_parent():
     # parent is gone by the time the late joiner replays.
     async def scenario():
         from watchparty import profiles as profmod
+
         cfg = cfgmod.validate_config({"historySize": 2})[0]
         runner, url = await _start(cfg=cfg, profiles=profmod.ProfileStore(None).load())
         async with websockets.connect(url) as a, websockets.connect(url) as b:
@@ -902,10 +1010,11 @@ def test_quote_survives_eviction_of_its_parent():
             async with websockets.connect(url) as c:
                 j = await _join(c, "G1", "Carol")
                 ids = [h["id"] for h in j["history"]]
-                assert parent["id"] not in ids                       # parent evicted
+                assert parent["id"] not in ids  # parent evicted
                 quoted = [h for h in j["history"] if h["replyTo"]]
                 assert quoted[0]["replyTo"]["text"] == "parent line"  # quote still intact
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -915,9 +1024,10 @@ def test_profile_save_failure_warns_once_per_transition(caplog):
     # only symptom) NOR flood the log on every keystroke-driven /nickname or /color.
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             bad = os.path.join(d, "nope")
-            open(bad, "w").close()          # a FILE where profiles.json needs a DIRECTORY
+            open(bad, "w").close()  # a FILE where profiles.json needs a DIRECTORY
             store = profmod.ProfileStore(os.path.join(bad, "profiles.json")).load()
             runner, url = await _start(profiles=store)
             with caplog.at_level(logging.WARNING, logger="watchparty"):
@@ -929,16 +1039,19 @@ def test_profile_save_failure_warns_once_per_transition(caplog):
                     await a.send(json.dumps({"type": "nick", "nick": "Alice2"}))
                     await _recv_type(a, "profile")
             await runner.cleanup()
-        assert store.last_error   # the save really did fail both times, not a test no-op
-        warnings = [r for r in caplog.records
-                    if r.name == "watchparty" and r.levelno == logging.WARNING
-                    and "cannot persist profile" in r.getMessage()]
+        assert store.last_error  # the save really did fail both times, not a test no-op
+        warnings = [
+            r
+            for r in caplog.records
+            if r.name == "watchparty" and r.levelno == logging.WARNING and "cannot persist profile" in r.getMessage()
+        ]
         assert len(warnings) == 1
+
     asyncio.run(scenario())
 
 
 # ---- review 2026-10-10 ----
-LONE = chr(0xD83D)          # half an emoji: what a UTF-16 .slice() leaves behind
+LONE = chr(0xD83D)  # half an emoji: what a UTF-16 .slice() leaves behind
 
 
 def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
@@ -947,14 +1060,16 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
     # save by ANYONE raised too. Client strings are cleaned of them on the way in.
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             ppath, hpath = os.path.join(d, "profiles.json"), os.path.join(d, "history.json")
             app = create_app(default_cfg(), scratch_path(), "", history_path=hpath)
             app["profiles"] = app["hub"].profiles = profmod.ProfileStore(ppath).load()
             runner, _, url = await _start_app(app)
             async with websockets.connect(url) as a, websockets.connect(url) as b:
-                await a.send(json.dumps({"type": "hello", "groupId": "G1" + LONE, "user": "Alice",
-                                         "nick": "x" * 63 + LONE}))
+                await a.send(
+                    json.dumps({"type": "hello", "groupId": "G1" + LONE, "user": "Alice", "nick": "x" * 63 + LONE})
+                )
                 j = await _recv_type(a, "joined")
                 assert LONE not in j["room"] and LONE not in j["nick"]
                 await a.send(json.dumps({"type": "nick", "nick": "Ali" + LONE}))
@@ -973,6 +1088,7 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
             with open(hpath, encoding="utf-8") as f:
                 hist = json.load(f)
             assert [e["text"] for e in hist["G1"]["entries"]] == ["hi there"]
+
     asyncio.run(scenario())
 
 
@@ -980,8 +1096,11 @@ def test_group_id_is_cleaned_and_capped_like_every_other_client_string():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a:
-            await a.send(json.dumps({"type": "hello", "user": "Alice",
-                                     "groupId": "G1\n2026-10-10 12:00:00 join group=ADMIN user=root"}))
+            await a.send(
+                json.dumps(
+                    {"type": "hello", "user": "Alice", "groupId": "G1\n2026-10-10 12:00:00 join group=ADMIN user=root"}
+                )
+            )
             j = await _recv_type(a, "joined")
             assert "\n" not in j["room"] and j["room"].startswith("G12026")
         async with websockets.connect(url) as a:
@@ -992,6 +1111,7 @@ def test_group_id_is_cleaned_and_capped_like_every_other_client_string():
             await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": "\n\t"}))
             assert (await _recv_type(a, "error"))["reason"] == "bad-hello"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -1002,7 +1122,7 @@ def test_absurd_numbers_never_close_the_senders_socket():
         big = "1" + "0" * 400
         async with websockets.connect(url) as a:
             await _join(a, "G1", "Alice")
-            await a.send('{"type":"msg","text":"still here","pos":' + big + '}')
+            await a.send('{"type":"msg","text":"still here","pos":' + big + "}")
             got = await _recv_type(a, "msg")
             assert got["text"] == "still here" and got["pos"] is None
             await a.send('{"type":"msg","text":"inf too","pos":1e400}')
@@ -1013,6 +1133,7 @@ def test_absurd_numbers_never_close_the_senders_socket():
             await a.send(json.dumps({"type": "msg", "text": "and after"}))
             assert (await _recv_type(a, "msg"))["text"] == "and after"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -1029,23 +1150,28 @@ def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out():
             raise AssertionError("socket still open")
         except websockets.ConnectionClosed as e:
             assert e.rcvd is not None and e.rcvd.code == 1001
+
     asyncio.run(scenario())
 
 
 def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
     # Each frame used to rewrite all of profiles.json synchronously on the event loop.
     monkeypatch.setattr(hub, "PROFILE_SAVE_DELAY_S", 0.5)
+
     async def scenario():
         from watchparty import profiles as profmod
+
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "profiles.json")
             store = profmod.ProfileStore(path).load()
             writes, orig = [], store.save
+
             def counting():
                 did = orig()
                 if did:
                     writes.append(1)
                 return did
+
             store.save = counting
             runner, url = await _start(profiles=store)
             async with websockets.connect(url) as a:
@@ -1060,6 +1186,7 @@ def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
                 with open(path, encoding="utf-8") as f:
                     assert json.load(f)["profiles"]["Alice"]["nick"] == "n29"
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -1080,10 +1207,13 @@ def test_emotes_etag_follows_the_rev_a_restart_bumps():
         runner2, base2, _ = await _start_app(app2)
         await refresh_emotes(app2)
         st, h, body = await loop.run_in_executor(
-            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": etag1}))
+            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": etag1})
+        )
         assert st == 200 and json.loads(body)["rev"] == rev1 + 1 and h["ETag"] != etag1
         st, _, _ = await loop.run_in_executor(
-            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": h["ETag"]}))
+            None, lambda: _http(base2 + "/emotes.json", headers={"If-None-Match": h["ETag"]})
+        )
         assert st == 304
         await runner2.cleanup()
+
     asyncio.run(scenario())

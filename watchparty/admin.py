@@ -1,5 +1,10 @@
 """The /admin page (password-gated, server-rendered HTML) and its JSON."""
-import base64, hmac, json, logging, time
+
+import base64
+import hmac
+import json
+import logging
+import time
 from aiohttp import web
 from watchparty import config as cfgmod
 
@@ -18,7 +23,7 @@ ADMIN_FAIL_FORGET_S = 900
 
 
 def _now():
-    return time.monotonic()      # (tests move it; asyncio's own clock is time.monotonic too)
+    return time.monotonic()  # (tests move it; asyncio's own clock is time.monotonic too)
 
 
 def _admin_state(request):
@@ -57,7 +62,9 @@ def _admin_guard(request):
         return web.Response(status=503, text="Admin disabled: set WATCHPARTY_ADMIN_PASSWORD to enable it.")
     if state == "locked":
         wait = max(1, int(request.app["admin_fails"]["until"] - _now() + 0.999))
-        return web.Response(status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait)
+        return web.Response(
+            status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait
+        )
     if state != "ok":
         return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="watchparty"'}, text="Unauthorized")
     return None
@@ -71,9 +78,15 @@ async def admin_get(request):
     if not sfu.configured:
         st = "LiveKit is not set up on this server (WATCHPARTY_LIVEKIT_KEY / _SECRET) — calls stay direct."
     else:
-        st = "LiveKit at %s: %s." % (sfu.url, "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct")
-    return web.Response(text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
-                        content_type="text/html", headers=PAGE_HEADERS)
+        st = "LiveKit at %s: %s." % (
+            sfu.url,
+            "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct",
+        )
+    return web.Response(
+        text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
+        content_type="text/html",
+        headers=PAGE_HEADERS,
+    )
 
 
 async def admin_post(request):
@@ -93,18 +106,18 @@ async def admin_post(request):
         return web.json_response({"error": "invalid JSON"}, status=400)
     # A form that predates a field (an admin tab left open across a deploy) omits its key; keep the
     # current value rather than let the defaults merge reset it.
-    if isinstance(data, dict) and "callSfu" not in data:          # the routing switch
+    if isinstance(data, dict) and "callSfu" not in data:  # the routing switch
         data["callSfu"] = request.app["config"].get("callSfu", False)
-    if isinstance(data, dict) and "partyCopies" not in data:      # and for party copies
+    if isinstance(data, dict) and "partyCopies" not in data:  # and for party copies
         data["partyCopies"] = request.app["config"].get("partyCopies", True)
-    if isinstance(data, dict) and "roomGraceMin" not in data:     # and for party rooms
+    if isinstance(data, dict) and "roomGraceMin" not in data:  # and for party rooms
         data["roomGraceMin"] = request.app["config"].get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
     if isinstance(data, dict) and "jellyfinPublicUrl" not in data:
         data["jellyfinPublicUrl"] = request.app["config"].get("jellyfinPublicUrl", "")
     cfg, err = cfgmod.validate_config(data)
     if err:
         return web.json_response({"error": err}, status=400)
-    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)   # form doesn't submit it; keep current
+    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)  # form doesn't submit it; keep current
     before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
     try:
         cfgmod.save_config(request.app["config_path"], cfg)
@@ -121,7 +134,7 @@ async def admin_post(request):
     state["on_disk_ok"] = True
     state["warned_unpersisted"] = False
     request.app["config"].clear()
-    request.app["config"].update(cfg)   # live apply (Hub holds the same dict)
+    request.app["config"].update(cfg)  # live apply (Hub holds the same dict)
     # Editing set IDs should take effect now, not at the next poll.
     if json.dumps(cfg["sevenTv"], sort_keys=True) != before:
         await refresh_emotes(request.app)
@@ -134,8 +147,7 @@ async def admin_calls_json(request):
     if guard is not None:
         return guard
     hub = request.app["hub"]
-    return web.json_response(hub.calllog.view(hub.calls.rosters()),
-                             headers={"Cache-Control": "no-store"})
+    return web.json_response(hub.calllog.view(hub.calls.rosters()), headers={"Cache-Control": "no-store"})
 
 
 async def admin_refresh_emotes(request):
@@ -145,17 +157,17 @@ async def admin_refresh_emotes(request):
     guard = _admin_guard(request)
     if guard is not None:
         return guard
-    if request.content_type != "application/json":      # the same CSRF barrier as admin_post
+    if request.content_type != "application/json":  # the same CSRF barrier as admin_post
         return web.json_response({"error": "Content-Type must be application/json"}, status=415)
     changed = await refresh_emotes(request.app)
     cache = request.app["emotes"]
-    return web.json_response({"ok": True, "emoteRev": cache.rev, "changed": changed,
-                              "count": len(cache.merged), "error": cache.last_error})
+    return web.json_response(
+        {"ok": True, "emoteRev": cache.rev, "changed": changed, "count": len(cache.merged), "error": cache.last_error}
+    )
 
 
 def _esc(s):
-    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            .replace('"', "&quot;"))
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 def _ago(seconds):
@@ -172,10 +184,11 @@ def _emote_status(cache):
     deploy that the server can actually reach 7tv.io."""
     parts = ["%d emotes loaded (rev %d)" % (len(cache.merged), cache.rev)]
     if cache.rooms:
-        parts.append("%d room%s with %s own sets" % (len(cache.rooms), "" if len(cache.rooms) == 1 else "s",
-                                                     "its" if len(cache.rooms) == 1 else "their"))
-    parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok)
-                 if cache.last_ok else "never refreshed")
+        parts.append(
+            "%d room%s with %s own sets"
+            % (len(cache.rooms), "" if len(cache.rooms) == 1 else "s", "its" if len(cache.rooms) == 1 else "their")
+        )
+    parts.append("last refreshed %s ago" % _ago(time.time() - cache.last_ok) if cache.last_ok else "never refreshed")
     if cache.last_error:
         parts.append("last error: " + cache.last_error)
     return " · ".join(parts)
@@ -327,12 +340,16 @@ def render_admin(cfg, cache, sfu_status=""):
    }}).catch(function(){{ $('refreshMsg').textContent='Refresh failed'; $('refreshMsg').style.color='#f87171'; }});
  }});
 </script></body></html>""".format(
-        name=_esc(cfg["instanceName"]), reactions=_esc(" ".join(cfg["reactionSet"])),
+        name=_esc(cfg["instanceName"]),
+        reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
-        history=int(cfg["historySize"]), status=_esc(_emote_status(cache)),
-        sfu_checked=("checked" if cfg.get("callSfu") else ""), sfu_status=_esc(sfu_status),
+        history=int(cfg["historySize"]),
+        status=_esc(_emote_status(cache)),
+        sfu_checked=("checked" if cfg.get("callSfu") else ""),
+        sfu_status=_esc(sfu_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),
-        calls=_ADMIN_CALLS)
+        calls=_ADMIN_CALLS,
+    )

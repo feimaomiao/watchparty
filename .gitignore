@@ -15,3 +15,9 @@ node_modules/
 tests/fixtures/themes/
 .playwright-mcp/
 .serena/
+.agents/
+skills-lock.json
+.claude/worktrees/
+.claude/settings.local.json
+.ruff_cache/
+.pytest_cache/

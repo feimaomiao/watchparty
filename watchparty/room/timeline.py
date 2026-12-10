@@ -46,20 +46,22 @@ Play again on a finished item with something queued (`again`, 2026-11-26: a play
 episode restarted it, everyone left seconds later, and the next night opened on it from the top): the
 last player out before AGAIN_S moves the room on to the queue's next item instead, paused at 0.
 """
-import math, re
+
+import math
+import re
 
 ROOM_PREFIX = "room:"
 START_LEAD_MS = 250
 QUEUE_MAX = 100
-POS_MAX = 1e6                 # seconds; no item is eleven days long
+POS_MAX = 1e6  # seconds; no item is eleven days long
 _ITEM_RE = re.compile(r"^[0-9a-f]{32}$")
 PHASES = ("idle", "loading", "starting", "playing", "paused", "waiting")
-DROP_KEY = "drop:"            # + user name: a waiter who dropped (the other waiters are socket keys)
-NEXT_SLACK_S = 1.0            # a client's `auto` may be this early: the two clocks agree only so far
-DROP_GRACE_S = 30.0           # a drop with no goodbye lets the room play on this long (hub.py reads it here)
-RECON_SLACK_S = 3.0           # a returner this close behind carries on (the page's own drift seek closes it)
-PLAY_AGE_MAX_MS = 10000       # a hello's `play` this old (or from the future) isn't projected further
-AGAIN_S = 120.0               # a finished item restarted and left before this: the room moves on anyway
+DROP_KEY = "drop:"  # + user name: a waiter who dropped (the other waiters are socket keys)
+NEXT_SLACK_S = 1.0  # a client's `auto` may be this early: the two clocks agree only so far
+DROP_GRACE_S = 30.0  # a drop with no goodbye lets the room play on this long (hub.py reads it here)
+RECON_SLACK_S = 3.0  # a returner this close behind carries on (the page's own drift seek closes it)
+PLAY_AGE_MAX_MS = 10000  # a hello's `play` this old (or from the future) isn't projected further
+AGAIN_S = 120.0  # a finished item restarted and left before this: the room moves on anyway
 
 
 def is_room(group):
@@ -102,24 +104,24 @@ class Timeline:
     def __init__(self):
         self.item = None
         self.pos = 0.0
-        self.at = 0                # wall ms the position `pos` is true at, while playing
+        self.at = 0  # wall ms the position `pos` is true at, while playing
         self.phase = "idle"
-        self.rev = 0               # bumped on every change but next_at/stay; ready/wait/ended name the rev they
-                                   # saw, get no reply when dropped, and arming mustn't invalidate them
-        self.pos_rev = 0           # rev of the last load or seek: a seek made before it is stale
+        self.rev = 0  # bumped on every change but next_at/stay; ready/wait/ended name the rev they
+        # saw, get no reply when dropped, and arming mustn't invalidate them
+        self.pos_rev = 0  # rev of the last load or seek: a seek made before it is stale
         self.by, self.by_nick, self.why = "", "", ""
         self.audio = None
         self.sub = None
         self.queue = []
-        self.ready = set()         # player keys ready for this rev (loading/starting)
-        self.waiters = set()       # player keys buffering (waiting)
-        self.good = set()          # player keys that got ready since this item loaded (whose stalls count)
-        self.next_at = None        # the item position the room moves on at (armed), else None
-        self.stay = ""             # who cancelled moving on (display name): stop after this one
-        self.again = False         # restarted from the top after it ended, with something queued
-        self.drops = {}            # user -> {lo, item, pos_rev, nick, until}: who dropped, for back()'s reconcile;
-                                   # until (wall ms) while the room still plays on for them (grace), else None
-        self.note = ""             # what the last back/grace_over did, for hub.py's log line
+        self.ready = set()  # player keys ready for this rev (loading/starting)
+        self.waiters = set()  # player keys buffering (waiting)
+        self.good = set()  # player keys that got ready since this item loaded (whose stalls count)
+        self.next_at = None  # the item position the room moves on at (armed), else None
+        self.stay = ""  # who cancelled moving on (display name): stop after this one
+        self.again = False  # restarted from the top after it ended, with something queued
+        self.drops = {}  # user -> {lo, item, pos_rev, nick, until}: who dropped, for back()'s reconcile;
+        # until (wall ms) while the room still plays on for them (grace), else None
+        self.note = ""  # what the last back/grace_over did, for hub.py's log line
 
     def position(self, now):
         if self.phase == "playing":
@@ -209,10 +211,10 @@ class Timeline:
                 return False
             moving = self.phase in ("playing", "starting", "waiting")
             if pos < self.position(now) - 1:
-                self.stay = ""                     # (a cancel was for that ending: back before it, it ends again)
+                self.stay = ""  # (a cancel was for that ending: back before it, it ends again)
             self.again = self.why == "ended" and pos < AGAIN_S and bool(self.queue)
             self.pos, self.next_at = pos, None
-            if self._drop_held():                  # the place moves; only play goes on without them
+            if self._drop_held():  # the place moves; only play goes on without them
                 self._set("waiting", (self.by, self.by_nick), "dropped")
                 self.pos_rev = self.rev
                 return True
@@ -241,7 +243,7 @@ class Timeline:
                 self.waiters = {key}
                 return True
             if self.phase == "waiting" and key not in self.waiters:
-                self.waiters.add(key)          # no new rev: nothing anyone shows changes
+                self.waiters.add(key)  # no new rev: nothing anyone shows changes
             return False
         if key not in self.waiters:
             return False
@@ -301,7 +303,7 @@ class Timeline:
 
     def dropped_users(self):
         """Who a drop holds the room for, or will once their grace is over (rooms.py lets them go)."""
-        held = {k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY)}
+        held = {k[len(DROP_KEY) :] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY)}
         return sorted(held | {u for u, d in self.drops.items() if d["until"] is not None})
 
     def in_grace(self, user):
@@ -324,10 +326,15 @@ class Timeline:
         if dropped is not None and self.phase in ("playing", "starting", "waiting"):
             lo = self.position(min(now, heard_at) if isinstance(heard_at, (int, float)) else now)
             soft = grace and self.phase == "playing"
-            self.drops[dropped[0]] = {"lo": lo, "item": self.item, "pos_rev": self.pos_rev, "nick": dropped[1],
-                                      "until": now + int(DROP_GRACE_S * 1000) if soft else None}
+            self.drops[dropped[0]] = {
+                "lo": lo,
+                "item": self.item,
+                "pos_rev": self.pos_rev,
+                "nick": dropped[1],
+                "until": now + int(DROP_GRACE_S * 1000) if soft else None,
+            }
             if soft:
-                return False                    # nothing anyone shows changes yet
+                return False  # nothing anyone shows changes yet
             self.pos = self.position(now)
             self._set("waiting", dropped, "dropped")
             self.waiters.add(DROP_KEY + dropped[0])
@@ -379,7 +386,7 @@ class Timeline:
         self.note = ""
         if not held:
             if d is None or d["until"] is None:
-                return False                    # not dropped, or let go (Keep watching)
+                return False  # not dropped, or let go (Keep watching)
             if self.phase != "playing":
                 self.note = "back in grace: room %s" % self.phase
                 return False
@@ -398,13 +405,13 @@ class Timeline:
         if to is not None and to < self.pos:
             self.note = "back: behind, lined up at %.1f (held %.1f)" % (to, self.pos)
             self.pos = to
-            self._set(self.phase, (self.by, self.by_nick), self.why)     # (a seek made before this is stale)
+            self._set(self.phase, (self.by, self.by_nick), self.why)  # (a seek made before this is stale)
             self.pos_rev = self.rev
         else:
             self.note = "back: held at %.1f" % self.pos
         if self._resume_if_clear(now, players):
             return True
-        rest = sorted(k[len(DROP_KEY):] for k in self.waiters if isinstance(k, str))
+        rest = sorted(k[len(DROP_KEY) :] for k in self.waiters if isinstance(k, str))
         self._set("waiting", (rest[0] if rest else "", ""), "dropped" if rest else "buffering")
         return True
 
@@ -415,7 +422,9 @@ class Timeline:
             self.again = False
             return False
         was = self.item
-        if not self.load(now, {}, (self.by, self.by_nick), self.queue[0], 0, self.audio, self.sub, self.queue[1:], False):
+        if not self.load(
+            now, {}, (self.by, self.by_nick), self.queue[0], 0, self.audio, self.sub, self.queue[1:], False
+        ):
             return False
         self.why = "next"
         self.note = "restarted after the end, nobody left: moved on from %s" % was[:8]
@@ -424,7 +433,7 @@ class Timeline:
     def _hold(self, now):
         """Nobody left to play it: the room stays where it had reached, as over a restart (to_json),
         not running on by the time everyone was away."""
-        self.drops = {}                         # whoever comes back lines up there: nobody's place to keep
+        self.drops = {}  # whoever comes back lines up there: nobody's place to keep
         if self.phase not in ("playing", "waiting"):
             return False
         self.pos = self.position(now)
@@ -440,11 +449,23 @@ class Timeline:
 
     # ---- out ----
     def wire(self):
-        return {"item": self.item, "pos": self.pos, "at": self.at, "phase": self.phase,
-                "paused": self.phase != "playing", "rev": self.rev, "posRev": self.pos_rev,
-                "by": self.by, "byNick": self.by_nick, "why": self.why,
-                "audio": self.audio, "sub": self.sub, "queue": list(self.queue),
-                "nextAt": self.next_at, "stay": self.stay}
+        return {
+            "item": self.item,
+            "pos": self.pos,
+            "at": self.at,
+            "phase": self.phase,
+            "paused": self.phase != "playing",
+            "rev": self.rev,
+            "posRev": self.pos_rev,
+            "by": self.by,
+            "byNick": self.by_nick,
+            "why": self.why,
+            "audio": self.audio,
+            "sub": self.sub,
+            "queue": list(self.queue),
+            "nextAt": self.next_at,
+            "stay": self.stay,
+        }
 
     def to_json(self, now=None):
         """What's saved (history.json). Playing is saved as starting at the position it had reached
@@ -474,7 +495,11 @@ class Timeline:
         ok_a, audio = clean_track(d.get("audio"))
         ok_s, sub = clean_track(d.get("sub"))
         rev, at = d.get("rev"), d.get("at")
-        if pos is None or not (ok_a and ok_s) or not all(isinstance(x, int) and not isinstance(x, bool) for x in (rev, at)):
+        if (
+            pos is None
+            or not (ok_a and ok_s)
+            or not all(isinstance(x, int) and not isinstance(x, bool) for x in (rev, at))
+        ):
             return t
         t.item, t.pos, t.at, t.audio, t.sub = d["item"], pos, at, audio, sub
         t.phase = "starting" if d["phase"] in ("waiting", "playing") else d["phase"]

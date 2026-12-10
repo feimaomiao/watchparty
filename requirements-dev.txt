@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest
 websockets
-pyflakes
+ruff==0.14.13

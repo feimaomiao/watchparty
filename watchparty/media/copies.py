@@ -1,6 +1,16 @@
 """Party copies: the server's one conversion slot, ntfy notices, and the copy cache."""
+
 import urllib.parse
-import asyncio, hashlib, hmac, json, logging, os, re, secrets, shutil, time
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import time
 import aiohttp
 from aiohttp import web
 
@@ -20,14 +30,14 @@ log = logging.getLogger("watchparty")
 # after COPY_SLOT_TTL_S, and the server then stops that encoding itself -- with the holder's own
 # Jellyfin token, kept in memory only while the booking lives -- which deletes Jellyfin's file.
 # Originals (/Items/{id}/Download) never touch the cache and need no slot.
-COPY_SLOT_TTL_S = 90          # the overlay renews every 30 s
+COPY_SLOT_TTL_S = 90  # the overlay renews every 30 s
 # A booking that goes quiet while the server is still fetching its conversion (a network drop, a
 # background tab whose renewals wait a minute) keeps it this much longer before it lapses: stopping
 # that fetch throws the conversion away, and the tab, back a minute later, would start over (a new
 # fetch is never byte for byte the same file). The tab's next renewal or a new booking picks it up.
 COPY_SLOT_QUIET_S = 600
 COPY_SLOT_SWEEP_S = 15
-COPY_SLOT_BODY_MAX = 12288    # (a conversion URL rides along: ~1-2 KB)
+COPY_SLOT_BODY_MAX = 12288  # (a conversion URL rides along: ~1-2 KB)
 _LEASE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _TICKET_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _DL_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,160}$")
@@ -48,8 +58,13 @@ class CopySlot:
         lease = self.lease
         if lease is None:
             return {"busy": False}
-        return {"busy": True, "user": lease["user"], "name": lease["name"], "item": lease["item"],
-                "secs": max(0, int(now - lease["since"]))}
+        return {
+            "busy": True,
+            "user": lease["user"],
+            "name": lease["name"],
+            "item": lease["item"],
+            "secs": max(0, int(now - lease["since"])),
+        }
 
     def take(self, user, token, item, name, size, dl, now):
         """-> (True, lease, replaced) or (False, view, None). The same account booking the same item
@@ -57,14 +72,27 @@ class CopySlot:
         old = self.lease
         if old is not None and not (old["user"] == user and old["item"] == item):
             return False, self.view(now), None
-        self.lease = {"id": secrets.token_urlsafe(18), "user": user, "token": token, "item": item,
-                      "name": name, "size": size, "dl": dl, "since": now, "expires": now + self.ttl}
+        self.lease = {
+            "id": secrets.token_urlsafe(18),
+            "user": user,
+            "token": token,
+            "item": item,
+            "name": name,
+            "size": size,
+            "dl": dl,
+            "since": now,
+            "expires": now + self.ttl,
+        }
         return True, self.lease, old
 
     def _mine(self, lease_id):
         lease = self.lease
-        return lease is not None and isinstance(lease_id, str) and bool(_LEASE_RE.match(lease_id)) \
+        return (
+            lease is not None
+            and isinstance(lease_id, str)
+            and bool(_LEASE_RE.match(lease_id))
             and hmac.compare_digest(lease["id"], lease_id)
+        )
 
     def _find(self, lease_id):
         if self._mine(lease_id):
@@ -121,9 +149,11 @@ async def jellyfin_stop_encoding(token, device, session):
     timeout = aiohttp.ClientTimeout(total=10)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.delete(identity.JELLYFIN_URL + "/Videos/ActiveEncodings",
-                                params={"deviceId": device, "playSessionId": session},
-                                headers={"X-Emby-Token": token}) as r:
+            async with s.delete(
+                identity.JELLYFIN_URL + "/Videos/ActiveEncodings",
+                params={"deviceId": device, "playSessionId": session},
+                headers={"X-Emby-Token": token},
+            ) as r:
                 return r.status
     except Exception:
         return None
@@ -137,8 +167,8 @@ async def jellyfin_stop_encoding(token, device, session):
 NTFY_URL = os.environ.get("WATCHPARTY_NTFY_URL", "").rstrip("/")
 NTFY_TOKEN = os.environ.get("WATCHPARTY_NTFY_TOKEN", "")
 NTFY_TOPIC = os.environ.get("WATCHPARTY_NTFY_TOPIC", "watchparty")
-COPY_AGAIN_S = 900            # a booking this soon after the same copy's last one ended is a restart
-COPY_OUTCOMES = ("done", "stopped", "failed")   # what a current overlay says when it frees the slot
+COPY_AGAIN_S = 900  # a booking this soon after the same copy's last one ended is a restart
+COPY_OUTCOMES = ("done", "stopped", "failed")  # what a current overlay says when it frees the slot
 
 
 async def ntfy_publish(title, message, priority, tags):
@@ -180,18 +210,25 @@ def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=N
             return who + " is downloading the next episode", name + about, 2, ["arrow_down"]
         return who + " started a party copy", name + about, 2, ["arrow_down"]
     if event == "lapsed":
-        return (who + "'s party copy stopped checking in",
-                "%s: no word from the tab for %d s, after %s (closed, reloaded or asleep)." % (name, COPY_SLOT_TTL_S, took),
-                3, ["warning"])
+        return (
+            who + "'s party copy stopped checking in",
+            "%s: no word from the tab for %d s, after %s (closed, reloaded or asleep)." % (name, COPY_SLOT_TTL_S, took),
+            3,
+            ["warning"],
+        )
     if event != "freed":
-        return None                           # replaced: the booking that replaces it says so
+        return None  # replaced: the booking that replaces it says so
     if outcome == "done":
         return who + "'s party copy is ready", "%s (%s in %s)" % (name, size or "?", took), 3, ["white_check_mark"]
     if outcome == "stopped":
         return who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"]
     if outcome == "failed":
-        return (who + "'s party copy failed", "%s%s, after %s" % (name, ": " + detail if detail else "", took),
-                3, ["x"])
+        return (
+            who + "'s party copy failed",
+            "%s%s, after %s" % (name, ": " + detail if detail else "", took),
+            3,
+            ["x"],
+        )
     return who + " finished or stopped a party copy", "%s, after %s" % (name, took), 3, ["arrow_down"]
 
 
@@ -213,11 +250,18 @@ def _copy_size(v):
 def _slot_cleanup(app, lease, why, outcome=None, detail="", size=None):
     now = time.monotonic()
     cache = app["copy_cache"]
-    if cache is not None and lease.get("fill"):   # its conversion, if the server is still fetching it
+    if cache is not None and lease.get("fill"):  # its conversion, if the server is still fetching it
         cache.lease_ended(lease)
-    log.info("copy slot %s user=%s item=%s name=%s after=%ds%s%s", why, lease["user"], lease["item"],
-             lease["name"], int(now - lease["since"]), " outcome=" + outcome if outcome else "",
-             " why=%r" % detail if detail else "")
+    log.info(
+        "copy slot %s user=%s item=%s name=%s after=%ds%s%s",
+        why,
+        lease["user"],
+        lease["item"],
+        lease["name"],
+        int(now - lease["since"]),
+        " outcome=" + outcome if outcome else "",
+        " why=%r" % detail if detail else "",
+    )
     _copy_notify(app, why, lease, now, outcome=outcome, detail=detail, size=size)
     ended = app["copy_ended"]
     for k in [k for k, t in ended.items() if now - t > COPY_AGAIN_S]:
@@ -244,8 +288,14 @@ def _slot_lapse(app, now):
     if slot.lease is not None and slot.lease["expires"] <= now and _filling(app, slot.lease):
         lease = slot.quiet(now, COPY_SLOT_QUIET_S)
         if lease is not None:
-            log.info("copy slot quiet user=%s item=%s name=%s after=%ds: no word from the tab for %ds, its fetch goes on",
-                     lease["user"], lease["item"], lease["name"], int(now - lease["since"]), COPY_SLOT_TTL_S)
+            log.info(
+                "copy slot quiet user=%s item=%s name=%s after=%ds: no word from the tab for %ds, its fetch goes on",
+                lease["user"],
+                lease["item"],
+                lease["name"],
+                int(now - lease["since"]),
+                COPY_SLOT_TTL_S,
+            )
     lapsed = slot.expire(now)
     if lapsed is not None:
         _slot_cleanup(app, lapsed, "lapsed")
@@ -253,10 +303,12 @@ def _slot_lapse(app, now):
         _slot_cleanup(app, lease, "lapsed")
 
 
-_SLOT_CORS = {"Access-Control-Allow-Origin": "*",
-              "Access-Control-Allow-Methods": "GET, POST",
-              "Access-Control-Allow-Headers": "Content-Type",
-              "Cache-Control": "no-store"}
+_SLOT_CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Cache-Control": "no-store",
+}
 
 
 def _slot_json(data, status=200):
@@ -294,8 +346,13 @@ async def copies_rooms_post(request):
     user, why = await hub.ident.user(token, data.get("user"), "someone")
     if why:
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
-    items = sorted({r.party.timeline.item for r in hub.rooms.values()
-                    if r.party is not None and r.party.timeline.item and r.party.lets_in(user)})
+    items = sorted(
+        {
+            r.party.timeline.item
+            for r in hub.rooms.values()
+            if r.party is not None and r.party.timeline.item and r.party.lets_in(user)
+        }
+    )
     return _slot_json({"ok": True, "items": items})
 
 
@@ -342,8 +399,14 @@ async def copies_slot_post(request):
         lease = slot.free(data.get("lease"))
         if lease is not None:
             outcome = data.get("outcome")
-            _slot_cleanup(app, lease, "freed", outcome=outcome if outcome in COPY_OUTCOMES else None,
-                          detail=_clean_field(data.get("why"), 160), size=_copy_size(data.get("bytes")))
+            _slot_cleanup(
+                app,
+                lease,
+                "freed",
+                outcome=outcome if outcome in COPY_OUTCOMES else None,
+                detail=_clean_field(data.get("why"), 160),
+                size=_copy_size(data.get("bytes")),
+            )
         return _slot_json({"ok": lease is not None})
     if op != "take":
         return _slot_json({"ok": False, "error": "op"}, 400)
@@ -351,7 +414,10 @@ async def copies_slot_post(request):
     if not _ITEM_ID_RE.match(item):
         return _slot_json({"ok": False, "error": "item"}, 400)
     dl = data.get("dl")
-    if not (isinstance(dl, dict) and all(isinstance(dl.get(k), str) and _DL_ID_RE.match(dl[k]) for k in ("device", "session"))):
+    if not (
+        isinstance(dl, dict)
+        and all(isinstance(dl.get(k), str) and _DL_ID_RE.match(dl[k]) for k in ("device", "session"))
+    ):
         dl = None
     else:
         dl = {"device": dl["device"], "session": dl["session"]}
@@ -359,7 +425,7 @@ async def copies_slot_post(request):
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
     hub = app["hub"]
-    user, why = await hub.ident.user(token, data.get("user"), "someone")   # who books is who the token is
+    user, why = await hub.ident.user(token, data.get("user"), "someone")  # who books is who the token is
     if why:
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
     name = _clean_field(data.get("name"), 120) or item
@@ -377,9 +443,22 @@ async def copies_slot_post(request):
                 return _slot_json({"ok": False, "error": "auth"}, 403)
         fill = ent.fill
         if fill is None or fill.owner != user:
-            log.info("copy %s user=%s item=%s name=%s", "from the cache" if fill is None else "joins a fetch", user, item, name)
-            return _slot_json({"ok": True, "file": cache.ticket(ent.key, user, now), "ver": ent.ver,
-                               "source": "cache" if fill is None else "shared", "size": ent.size if fill is None else None})
+            log.info(
+                "copy %s user=%s item=%s name=%s",
+                "from the cache" if fill is None else "joins a fetch",
+                user,
+                item,
+                name,
+            )
+            return _slot_json(
+                {
+                    "ok": True,
+                    "file": cache.ticket(ent.key, user, now),
+                    "ver": ent.ver,
+                    "source": "cache" if fill is None else "shared",
+                    "size": ent.size if fill is None else None,
+                }
+            )
         # the same account again while its fetch runs (a reload): its new booking takes the fetch over
         ok, got, replaced = slot.take(user, token, item, name, size, dl, now)
         if ok:
@@ -389,19 +468,34 @@ async def copies_slot_post(request):
             got["fill"], fill.lease_id = ent.key, got["id"]
             got["auto"] = data.get("auto") is True
             log.info("copy slot taken over user=%s item=%s name=%s", user, item, name)
-            return _slot_json({"ok": True, "lease": got["id"], "ttl": slot.ttl,
-                               "file": cache.ticket(ent.key, user, now), "ver": ent.ver, "source": "shared"})
+            return _slot_json(
+                {
+                    "ok": True,
+                    "lease": got["id"],
+                    "ttl": slot.ttl,
+                    "file": cache.ticket(ent.key, user, now),
+                    "ver": ent.ver,
+                    "source": "shared",
+                }
+            )
     ok, got, replaced = slot.take(user, token, item, name, size, dl, now)
     if replaced is not None:
         _slot_cleanup(app, replaced, "replaced")
     if not ok:
         return _slot_json({"ok": False, "busy": got}, 409)
-    got["auto"] = data.get("auto") is True     # the overlay's next-episode download, not a click
-    log.info("copy slot taken user=%s item=%s name=%s size=%s%s", user, item, got["name"], size,
-             " auto" if got["auto"] else "")
+    got["auto"] = data.get("auto") is True  # the overlay's next-episode download, not a click
+    log.info(
+        "copy slot taken user=%s item=%s name=%s size=%s%s",
+        user,
+        item,
+        got["name"],
+        size,
+        " auto" if got["auto"] else "",
+    )
     ended = app["copy_ended"].get((user, item))
-    _copy_notify(app, "taken", got, now,
-                 again=replaced is not None or (ended is not None and now - ended <= COPY_AGAIN_S))
+    _copy_notify(
+        app, "taken", got, now, again=replaced is not None or (ended is not None and now - ended <= COPY_AGAIN_S)
+    )
     out = {"ok": True, "lease": got["id"], "ttl": slot.ttl}
     if src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
@@ -410,25 +504,45 @@ async def copies_slot_post(request):
             # (the runtime the tab has for this item: a tab that lies only refuses its own fill or skips
             # the check on it, and an overlay cached from before sends none: the mfra rule still holds)
             ticks = _copy_size(data.get("runTicks"))
-            fill = cache.start(src[0], src[1], item, name, user, token, got["id"], dl, need,
-                               lambda f, done: _copy_fill_done(app, f, done), run_s=ticks / 1e7 if ticks else None)
+            fill = cache.start(
+                src[0],
+                src[1],
+                item,
+                name,
+                user,
+                token,
+                got["id"],
+                dl,
+                need,
+                lambda f, done: _copy_fill_done(app, f, done),
+                run_s=ticks / 1e7 if ticks else None,
+            )
             got["fill"] = fill.key
             out.update(file=cache.ticket(fill.key, user, now), ver=cache.entries[fill.key].ver, source="jellyfin")
         elif refused:
-            log.info("copy cache: not fetching %s again yet (its last fetch came back short) -- the tab fetches it from Jellyfin itself", name)
+            log.info(
+                "copy cache: not fetching %s again yet (its last fetch came back short) -- the tab fetches it from Jellyfin itself",
+                name,
+            )
         elif not token:
             log.info("copy cache: no Jellyfin token for %s -- the tab fetches it from Jellyfin itself", name)
         else:
-            log.info("copy cache: no room for %s (%s) -- the tab fetches it from Jellyfin itself", name, _fmt_size(need) or "size unknown")
+            log.info(
+                "copy cache: no room for %s (%s) -- the tab fetches it from Jellyfin itself",
+                name,
+                _fmt_size(need) or "size unknown",
+            )
     return _slot_json(out)
 
 
 async def _copy_slot_ctx(app):
     """Lapses a booking whose holder stopped renewing (a closed tab) even when nobody asks."""
+
     async def sweep():
         while True:
             await asyncio.sleep(COPY_SLOT_SWEEP_S)
             _slot_lapse(app, time.monotonic())
+
     task = asyncio.create_task(sweep())
     yield
     task.cancel()
@@ -453,25 +567,27 @@ async def _copy_slot_ctx(app):
 # own Jellyfin token. Originals (/Items/{id}/Download) are never cached: they come down as they are.
 COPY_CACHE_GB = float(os.environ.get("WATCHPARTY_COPY_CACHE_GB", "40") or 0)
 COPY_CACHE_DAYS = float(os.environ.get("WATCHPARTY_COPY_CACHE_DAYS", "30") or 0)
-COPY_CACHE_RESERVE = 20e9        # bytes the disk keeps free after Jellyfin's file AND ours
+COPY_CACHE_RESERVE = 20e9  # bytes the disk keeps free after Jellyfin's file AND ours
 COPY_TICKET_TTL_S = 6 * 3600
 COPY_TICKETS_MAX = 512
-COPY_TICKETS_PER_USER = 32     # past it, the user's own oldest goes: one account can't push everyone's out
+COPY_TICKETS_PER_USER = 32  # past it, the user's own oldest goes: one account can't push everyone's out
 COPY_READ_CHUNK = 1 << 20
 COPY_WRITE_BATCH = 4 << 20
-COPY_FILL_READ_S = 300           # Jellyfin silent this long mid-conversion: the fetch has failed
-COPY_REFUSED_HOLD_S = 6 * 3600   # a whole conversion short of the runtime isn't fetched again for this long: a
-                                 # wrong runtime would fail every time, and a room left open would keep asking
-COPY_CUT_HOLD_S = 600            # one cut off may be a passing failure: a shorter wait (a movie in pieces
-                                 # has no other way to get it, and streams meanwhile)
+COPY_FILL_READ_S = 300  # Jellyfin silent this long mid-conversion: the fetch has failed
+COPY_REFUSED_HOLD_S = 6 * 3600  # a whole conversion short of the runtime isn't fetched again for this long: a
+# wrong runtime would fail every time, and a room left open would keep asking
+COPY_CUT_HOLD_S = 600  # one cut off may be a passing failure: a shorter wait (a movie in pieces
+# has no other way to get it, and streams meanwhile)
 # a conversion read this recently is a movie someone is watching in pieces (web/local-copy-roll.js):
 # its tab fetches the next part as the movie plays, so evicting it would cut the movie off
 COPY_PIN_S = 3 * 3600
 # (Jellyfin writes the item id in the URL as a dashed GUID: /videos/85bf5a79-3047-af6a-.../stream.mp4)
-_COPY_SRC_RE = re.compile(r"^/videos/([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/stream(\.[a-z0-9]{1,8})?$", re.I)
+_COPY_SRC_RE = re.compile(
+    r"^/videos/([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/stream(\.[a-z0-9]{1,8})?$", re.I
+)
 _COPY_VER_RE = re.compile(r"^[0-9a-z]{1,32}$")
-_COPY_SRC_IDS = {"deviceid", "playsessionid"}        # the viewer's own: not part of what it is
-_COPY_SRC_AUTH = {"api_key", "apikey"}               # the token: sent as a header instead
+_COPY_SRC_IDS = {"deviceid", "playsessionid"}  # the viewer's own: not part of what it is
+_COPY_SRC_AUTH = {"api_key", "apikey"}  # the token: sent as a header instead
 
 
 def copy_src(src, item=None):
@@ -497,7 +613,7 @@ class CopyFill:
 
     def __init__(self, key, src, owner, token, lease_id, dl, run_s=None):
         self.key, self.src, self.owner, self.token, self.lease_id, self.dl = key, src, owner, token, lease_id, dl
-        self.run_s = run_s     # the item's runtime as the booking gave it (None: unknown)
+        self.run_s = run_s  # the item's runtime as the booking gave it (None: unknown)
         self.size, self.done, self.error, self.task = 0, False, None, None
         self.changed = asyncio.Event()
 
@@ -514,14 +630,14 @@ class CopyEntry:
         self.key, self.path, self.item, self.name = key, path, item, name
         self.size, self.used, self.fill, self.need, self.readers = size, used, fill, need, 0
         self.ver = ver or secrets.token_hex(6)
-        self.index = None      # fmp4.FragIndex: fed as it's fetched; for one on disk, read on first ask
-        self.rolled = 0.0      # when it was last read in pieces (/copies/index, a ranged read): pinned a while
+        self.index = None  # fmp4.FragIndex: fed as it's fetched; for one on disk, read on first ask
+        self.rolled = 0.0  # when it was last read in pieces (/copies/index, a ranged read): pinned a while
 
 
 def _write_all(f, b):
     mv = memoryview(b)
     while mv:
-        mv = mv[f.write(mv):]
+        mv = mv[f.write(mv) :]
 
 
 def fill_short(ix, run_s):
@@ -546,13 +662,13 @@ class CopyCache:
         self.dir, self.cap, self.reserve = path, cap_bytes, reserve
         self.max_age = COPY_CACHE_DAYS * 86400 if max_age_s is None else max_age_s
         self.entries, self.tickets, self.closing = {}, {}, False
-        self.refused = {}                # key -> monotonic time its refusal stands until
+        self.refused = {}  # key -> monotonic time its refusal stands until
 
     def load(self):
         os.makedirs(self.dir, exist_ok=True)
         for name in os.listdir(self.dir):
             full = os.path.join(self.dir, name)
-            if name.endswith(".part"):                    # cut off by a restart: can't be finished
+            if name.endswith(".part"):  # cut off by a restart: can't be finished
                 _unlink(full)
                 continue
             if not name.endswith(".mp4"):
@@ -565,11 +681,15 @@ class CopyCache:
             except (OSError, ValueError):
                 pass
             st = os.stat(full)
-            ver = meta.get("ver") if isinstance(meta.get("ver"), str) and _COPY_VER_RE.match(meta["ver"]) else \
-                "i%x" % st.st_ino                         # (cached before vers: the file itself, while it lasts)
-            self.entries[key] = CopyEntry(key, full, meta.get("item", ""), meta.get("name", ""), st.st_size, st.st_mtime,
-                                          ver=ver)
-        for name in os.listdir(self.dir):                 # meta without its file
+            ver = (
+                meta.get("ver")
+                if isinstance(meta.get("ver"), str) and _COPY_VER_RE.match(meta["ver"])
+                else "i%x" % st.st_ino
+            )  # (cached before vers: the file itself, while it lasts)
+            self.entries[key] = CopyEntry(
+                key, full, meta.get("item", ""), meta.get("name", ""), st.st_size, st.st_mtime, ver=ver
+            )
+        for name in os.listdir(self.dir):  # meta without its file
             if name.endswith(".json") and name[:-5] not in self.entries:
                 _unlink(os.path.join(self.dir, name))
         self.evict(0)
@@ -588,8 +708,10 @@ class CopyCache:
         """Room for `need` more bytes, least recently read first; never one being read or fetched, nor
         one read in pieces in the last COPY_PIN_S (a movie being watched: its next part is asked for later)."""
         now = time.time()
-        idle = sorted((e for e in self.entries.values() if e.fill is None and e.readers == 0 and now - e.rolled > COPY_PIN_S),
-                      key=lambda e: e.used)
+        idle = sorted(
+            (e for e in self.entries.values() if e.fill is None and e.readers == 0 and now - e.rolled > COPY_PIN_S),
+            key=lambda e: e.used,
+        )
         for e in idle:
             if self.max_age and now - e.used > self.max_age:
                 self._drop(e)
@@ -610,7 +732,7 @@ class CopyCache:
         except OSError:
             return False
         reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
-        return free >= 2 * need + reserve                # (Jellyfin writes its own file beside ours)
+        return free >= 2 * need + reserve  # (Jellyfin writes its own file beside ours)
 
     def refused_now(self, key):
         """Was this conversion refused as short lately? The tab then fetches it itself (and checks it)."""
@@ -632,8 +754,9 @@ class CopyCache:
 
     def start(self, src, key, item, name, owner, token, lease_id, dl, need, on_end, run_s=None):
         fill = CopyFill(key, src, owner, token, lease_id, dl, run_s)
-        ent = self.entries[key] = CopyEntry(key, os.path.join(self.dir, key + ".mp4"), item, name,
-                                            used=time.time(), fill=fill, need=need)
+        ent = self.entries[key] = CopyEntry(
+            key, os.path.join(self.dir, key + ".mp4"), item, name, used=time.time(), fill=fill, need=need
+        )
         ent.index = fmp4.FragIndex()
         fill.task = asyncio.ensure_future(self._run(ent, fill, on_end))
         log.info("copy cache: fetching %s from Jellyfin for %s (%s)", name, owner, _fmt_size(need) or "size unknown")
@@ -672,7 +795,9 @@ class CopyCache:
             await loop.run_in_executor(None, f.close)
             f = None
             meta = json.dumps({"item": ent.item, "name": ent.name, "size": fill.size, "ver": ent.ver})
-            await loop.run_in_executor(None, _finish_copy, tmp, ent.path, os.path.join(self.dir, ent.key + ".json"), meta)
+            await loop.run_in_executor(
+                None, _finish_copy, tmp, ent.path, os.path.join(self.dir, ent.key + ".json"), meta
+            )
             ent.size, ent.fill, ent.used = fill.size, None, time.time()
             fill.done = True
             log.info("copy cache: have %s (%s in %s)", ent.name, _fmt_size(fill.size), _fmt_took(time.monotonic() - t0))
@@ -743,8 +868,11 @@ async def jellyfin_can_see(token, item):
     timeout = aiohttp.ClientTimeout(total=10)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.get(identity.JELLYFIN_URL + "/Items", params={"ids": item, "Limit": "1", "EnableImages": "false"},
-                             headers={"X-Emby-Token": token}) as r:
+            async with s.get(
+                identity.JELLYFIN_URL + "/Items",
+                params={"ids": item, "Limit": "1", "EnableImages": "false"},
+                headers={"X-Emby-Token": token},
+            ) as r:
                 if r.status in (401, 403):
                     return False
                 if r.status != 200:
@@ -805,9 +933,11 @@ async def copies_file(request):
         return web.Response(status=404, headers=_SLOT_CORS)
     ent.readers += 1
     ent.used = time.time()
-    resp = web.StreamResponse(status=206 if pos or stop is not None else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"}))
+    resp = web.StreamResponse(
+        status=206 if pos or stop is not None else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"})
+    )
     if stop is not None:
-        resp.content_length = stop - pos                   # (cut off, not ended, if the fetch stops short)
+        resp.content_length = stop - pos  # (cut off, not ended, if the fetch stops short)
         resp.headers["Content-Range"] = "bytes %d-%d/%s" % (pos, stop - 1, ent.size if fill is None else "*")
     elif fill is None:
         resp.content_length = ent.size - pos
@@ -826,7 +956,7 @@ async def copies_file(request):
                     break
                 have = min(have, stop)
                 if fill is not None and fill.done and pos >= have and have < stop:
-                    broken = "short"                       # (the conversion ended before `to`)
+                    broken = "short"  # (the conversion ended before `to`)
                     break
             if pos < have:
                 data = await loop.run_in_executor(None, f.read, min(COPY_READ_CHUNK, have - pos))
@@ -858,14 +988,19 @@ async def copies_file(request):
         await loop.run_in_executor(None, f.close)
         if fill is None and pos >= ent.size:
             try:
-                os.utime(ent.path)                         # (least recently READ goes first, across restarts)
+                os.utime(ent.path)  # (least recently READ goes first, across restarts)
             except OSError:
                 pass
     # (logged even when the tab is already gone: the access log's size reads 0 for any response
     # that never ended cleanly, whatever was sent -- 2026-10-26 a 22 min download looked empty)
     if broken is not None:
-        log.info("copy file to %s cut off at %s%s: %s", t["user"], _fmt_size(pos) or "0",
-                 " (from %s)" % _fmt_size(start) if start else "", broken)
+        log.info(
+            "copy file to %s cut off at %s%s: %s",
+            t["user"],
+            _fmt_size(pos) or "0",
+            " (from %s)" % _fmt_size(start) if start else "",
+            broken,
+        )
         if request.transport is not None:
             request.transport.abort()
     return resp

@@ -1,9 +1,10 @@
 """Where things are: the port, the web files, and the runtime state beside config.json (environment)."""
+
 import os
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the repo; /app in the image
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo; /app in the image
 PORT = int(os.environ.get("WATCHPARTY_PORT", "8770"))
-HOST = os.environ.get("WATCHPARTY_HOST", "127.0.0.1")   # Docker sets 0.0.0.0
+HOST = os.environ.get("WATCHPARTY_HOST", "127.0.0.1")  # Docker sets 0.0.0.0
 WEB_DIR = os.path.join(ROOT, "web")
 CONFIG_PATH = os.environ.get("WATCHPARTY_CONFIG", os.path.join(ROOT, "config.json"))
 

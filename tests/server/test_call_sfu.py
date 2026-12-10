@@ -1,10 +1,23 @@
 """Calls routed through LiveKit (spec 2026-09-28 §3-4): the room's mode (sfu | mesh) picked by the
 first join, the fallbacks to the mesh, the join tokens, the /sfu/* proxy and the admin switch."""
-import asyncio, base64, hashlib, hmac, json
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import aiohttp
 import websockets
 from aiohttp import web, WSMsgType
-from helpers import default_cfg, scratch_path, serve, call_join as _call_join, join as _join, state_where as _state_where, chat_ws
+from helpers import (
+    default_cfg,
+    scratch_path,
+    serve,
+    call_join as _call_join,
+    join as _join,
+    state_where as _state_where,
+    chat_ws,
+)
 from watchparty.app import create_app
 from watchparty.call.sfu import Sfu, livekit_token
 from watchparty.call import sfu
@@ -16,21 +29,31 @@ KEY, SECRET = "APItest", "s3cret-s3cret-s3cret-s3cret-s3cret"
 def _sfu(healthy=True, url="http://127.0.0.1:9"):
     async def h():
         return healthy() if callable(healthy) else healthy
+
     return Sfu(url=url, key=KEY, secret=SECRET, health=h)
 
 
 async def _start(sfu_on=True, sfu=None):
     cfg = default_cfg()
     cfg["callSfu"] = sfu_on
-    app = create_app(cfg, scratch_path(), "pw", sfu=sfu if sfu is not None else _sfu(),
-                     telemetry_path=scratch_path("telemetry.jsonl"))
+    app = create_app(
+        cfg,
+        scratch_path(),
+        "pw",
+        sfu=sfu if sfu is not None else _sfu(),
+        telemetry_path=scratch_path("telemetry.jsonl"),
+    )
     runner, base = await serve(app)
     return runner, base, chat_ws(base), app
 
 
 def _claims(tok):
     head, body, sig = tok.split(".")
-    want = base64.urlsafe_b64encode(hmac.new(SECRET.encode(), (head + "." + body).encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
+    want = (
+        base64.urlsafe_b64encode(hmac.new(SECRET.encode(), (head + "." + body).encode(), hashlib.sha256).digest())
+        .rstrip(b"=")
+        .decode()
+    )
     assert sig == want, "bad signature"
     pad = lambda s: s + "=" * (-len(s) % 4)
     assert json.loads(base64.urlsafe_b64decode(pad(head))) == {"alg": "HS256", "typ": "JWT"}
@@ -48,7 +71,8 @@ def test_sfu_room_when_switched_on_healthy_and_capable():
     async def scenario():
         runner, _, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
             ok = await _call_join(a, A, sfu=True)
             assert ok["mode"] == "sfu" and ok["sfu"]["path"] == "/sfu"
             c = _claims(ok["sfu"]["token"])
@@ -58,21 +82,25 @@ def test_sfu_room_when_switched_on_healthy_and_capable():
             st = await _state_where(b, lambda s: len(s["members"]) == 2)
             assert st["mode"] == "sfu"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_mesh_when_switch_off_unhealthy_unconfigured_or_client_cannot():
     async def scenario():
-        for kw, extra in [({"sfu_on": False}, {"sfu": True}),
-                          ({"sfu": _sfu(healthy=False)}, {"sfu": True}),
-                          ({"sfu": Sfu(url="http://127.0.0.1:9", key="", secret="")}, {"sfu": True}),
-                          ({}, {})]:                                      # an old client: no sfu flag
+        for kw, extra in [
+            ({"sfu_on": False}, {"sfu": True}),
+            ({"sfu": _sfu(healthy=False)}, {"sfu": True}),
+            ({"sfu": Sfu(url="http://127.0.0.1:9", key="", secret="")}, {"sfu": True}),
+            ({}, {}),
+        ]:  # an old client: no sfu flag
             runner, _, url, _ = await _start(**kw)
             async with websockets.connect(url) as a:
                 await _join(a, "G", "Alice")
                 ok = await _call_join(a, A, **extra)
                 assert ok["mode"] == "mesh" and "sfu" not in ok, (kw, ok)
             await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -80,15 +108,17 @@ def test_old_client_joining_an_sfu_room_moves_it_to_the_mesh():
     async def scenario():
         runner, _, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
             assert (await _call_join(a, A, sfu=True))["mode"] == "sfu"
-            ok = await _call_join(b, B)                                     # mesh-only client
+            ok = await _call_join(b, B)  # mesh-only client
             assert ok["mode"] == "mesh"
             st = await _state_where(a, lambda s: len(s["members"]) == 2)
             assert st["mode"] == "mesh"
             ev = [e for e in app["hub"].calllog.events if e["ev"] == "sfu-fallback"]
             assert ev and ev[-1]["user"] == "Bob"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -98,8 +128,9 @@ def test_one_member_reporting_sfu_trouble_moves_the_room_to_the_mesh():
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             for ws, u in ((a, "Alice"), (b, "Bob"), (c, "Carl")):
                 await _join(ws, "G", u)
-            await _call_join(a, A, sfu=True); await _call_join(b, B, sfu=True)
-            await c.send(json.dumps({"type": "call-sfu-fail", "reason": "not a member"}))   # not in the call: ignored
+            await _call_join(a, A, sfu=True)
+            await _call_join(b, B, sfu=True)
+            await c.send(json.dumps({"type": "call-sfu-fail", "reason": "not a member"}))  # not in the call: ignored
             await b.send(json.dumps({"type": "call-sfu-fail", "reason": "media timeout"}))
             st = await _state_where(a, lambda s: s["mode"] == "mesh")
             assert len(st["members"]) == 2
@@ -108,6 +139,7 @@ def test_one_member_reporting_sfu_trouble_moves_the_room_to_the_mesh():
             # a later join into the fallen-back room is mesh, even from a capable client
             assert (await _call_join(c, C, sfu=True))["mode"] == "mesh"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -121,8 +153,9 @@ def test_mode_resets_when_the_call_empties():
             await _state_where(a, lambda s: s["mode"] == "mesh")
             await a.send(json.dumps({"type": "call-leave"}))
             await _state_where(a, lambda s: not s["members"])
-            assert (await _call_join(a, A, sfu=True))["mode"] == "sfu"      # a new call starts over
+            assert (await _call_join(a, A, sfu=True))["mode"] == "sfu"  # a new call starts over
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -131,11 +164,13 @@ def test_after_a_server_restart_the_rejoining_clients_mode_is_kept():
         # the room is empty (fresh server); the client resumes saying which mode it was in
         runner, _, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "H", "Bob")
+            await _join(a, "G", "Alice")
+            await _join(b, "H", "Bob")
             assert (await _call_join(a, A, sfu=True, mode="mesh"))["mode"] == "mesh"
             ok = await _call_join(b, B, sfu=True, mode="sfu")
             assert ok["mode"] == "sfu" and _claims(ok["sfu"]["token"])["video"]["room"] == "wp-H"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -143,20 +178,24 @@ def test_takeover_by_the_same_client_does_not_flip_or_redecide():
     async def scenario():
         runner, _, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
-            await _call_join(a, A, sfu=True); await _call_join(b, B, sfu=True)
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
+            await _call_join(a, A, sfu=True)
+            await _call_join(b, B, sfu=True)
         # both sockets closed: grace; Alice's tab reconnects with the same id
         async with websockets.connect(url) as a2:
             await _join(a2, "G", "Alice")
             ok = await _call_join(a2, A, sfu=True, mode="sfu")
             assert ok["mode"] == "sfu"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- /sfu/* proxy ----
 async def _fake_livekit():
     """A stand-in LiveKit: GET /rtc/v1/validate echoes the query; /rtc/v1 is a WebSocket echo."""
+
     async def validate(request):
         return web.Response(text="ok " + request.query.get("access_token", ""))
 
@@ -169,8 +208,15 @@ async def _fake_livekit():
             elif msg.type == WSMsgType.TEXT:
                 await ws.send_str("echo:" + msg.data)
         return ws
+
     app = web.Application()
-    app.add_routes([web.get("/rtc/v1/validate", validate), web.get("/rtc/v1", rtc), web.get("/", lambda r: web.Response(text="OK"))])
+    app.add_routes(
+        [
+            web.get("/rtc/v1/validate", validate),
+            web.get("/rtc/v1", rtc),
+            web.get("/", lambda r: web.Response(text="OK")),
+        ]
+    )
     return await serve(app)
 
 
@@ -189,7 +235,9 @@ def test_proxy_passes_http_and_websocket_through_with_the_query():
                 assert (await ws.receive(timeout=2)).data == "echo:hi"
             async with s.get(base + "/sfu/a%2F..%2F..%2Fadmin") as r:
                 assert r.status == 404
-        await runner.cleanup(); await lk_runner.cleanup()
+        await runner.cleanup()
+        await lk_runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -203,13 +251,16 @@ def test_proxy_is_404_without_livekit_keys_and_healthy_really_asks():
         async with aiohttp.ClientSession() as s:
             async with s.get(base + "/sfu/rtc/v1/validate") as r:
                 assert r.status == 404
-        await runner.cleanup(); await lk_runner.cleanup()
+        await runner.cleanup()
+        await lk_runner.cleanup()
+
     asyncio.run(scenario())
 
 
 # ---- admin switch ----
 def test_call_sfu_config_default_validation_and_admin_keep():
     from watchparty import config as cfgmod
+
     assert cfgmod.validate_config({})[0]["callSfu"] is False
     assert cfgmod.validate_config({"callSfu": True})[0]["callSfu"] is True
     assert cfgmod.validate_config({"callSfu": "yes"})[1]
@@ -223,17 +274,31 @@ def test_call_sfu_config_default_validation_and_admin_keep():
                 assert 'id="callSfu"' in page and "checked" in page.split('id="callSfu"')[1][:40]
                 assert "LiveKit at" in page
             # a form from before the switch existed omits the key: keep the current value
-            async with s.post(base + "/admin", json={"instanceName": "WP", "reactionSet": ["👍"],
-                                                    "sevenTv": {"enabled": False, "setIds": ["global"]},
-                                                    "historySize": 50}) as r:
+            async with s.post(
+                base + "/admin",
+                json={
+                    "instanceName": "WP",
+                    "reactionSet": ["👍"],
+                    "sevenTv": {"enabled": False, "setIds": ["global"]},
+                    "historySize": 50,
+                },
+            ) as r:
                 assert r.status == 200
             assert app["config"]["callSfu"] is True
-            async with s.post(base + "/admin", json={"instanceName": "WP", "reactionSet": ["👍"],
-                                                    "sevenTv": {"enabled": False, "setIds": ["global"]},
-                                                    "historySize": 50, "callSfu": False}) as r:
+            async with s.post(
+                base + "/admin",
+                json={
+                    "instanceName": "WP",
+                    "reactionSet": ["👍"],
+                    "sevenTv": {"enabled": False, "setIds": ["global"]},
+                    "historySize": 50,
+                    "callSfu": False,
+                },
+            ) as r:
                 assert r.status == 200
             assert app["config"]["callSfu"] is False
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -242,8 +307,10 @@ def test_a_routed_member_asking_again_while_livekit_is_down_moves_the_room_to_th
         up = {"ok": True}
         runner, _, url, app = await _start(sfu=_sfu(healthy=lambda: up["ok"]))
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice"); await _join(b, "G", "Bob")
-            await _call_join(a, A, sfu=True); await _call_join(b, B, sfu=True)
+            await _join(a, "G", "Alice")
+            await _join(b, "G", "Bob")
+            await _call_join(a, A, sfu=True)
+            await _call_join(b, B, sfu=True)
             # healthy: asking again just returns a fresh token
             ok = await _call_join(a, A, sfu=True, mode="sfu")
             assert ok["mode"] == "sfu" and ok["sfu"]["token"]
@@ -255,6 +322,7 @@ def test_a_routed_member_asking_again_while_livekit_is_down_moves_the_room_to_th
             ev = [e for e in app["hub"].calllog.events if e["ev"] == "sfu-fallback"]
             assert ev and ev[-1]["detail"] == "LiveKit unreachable"
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -262,8 +330,10 @@ def test_a_routed_member_asking_again_while_livekit_is_down_moves_the_room_to_th
 async def _refusing_livekit(status):
     """A LiveKit that refuses the signaling WebSocket the way the real one does (an HTTP error,
     never an upgrade): 401 for a bad token, 404 for an unknown path."""
+
     async def rtc(request):
         return web.Response(status=status, text="no")
+
     app = web.Application()
     app.add_routes([web.get("/rtc/v1", rtc), web.get("/", lambda r: web.Response(text="OK"))])
     return await serve(app)
@@ -282,7 +352,9 @@ def test_proxy_answers_an_upstream_refusal_with_its_status_not_a_clean_close():
                         raise AssertionError("the browser side was upgraded")
                 except aiohttp.WSServerHandshakeError as e:
                     assert e.status == status
-            await runner.cleanup(); await lk_runner.cleanup()
+            await runner.cleanup()
+            await lk_runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -292,6 +364,7 @@ def test_proxy_gives_up_on_a_livekit_that_never_answers(monkeypatch):
     async def scenario():
         async def hang(reader, writer):
             await asyncio.sleep(30)
+
         srv = await asyncio.start_server(hang, "127.0.0.1", 0)
         port = srv.sockets[0].getsockname()[1]
         runner, base, _, _ = await _start(sfu=Sfu(url="http://127.0.0.1:%d" % port, key=KEY, secret=SECRET))
@@ -299,14 +372,17 @@ def test_proxy_gives_up_on_a_livekit_that_never_answers(monkeypatch):
         t0 = loop.time()
         async with aiohttp.ClientSession() as s:
             try:
-                async with s.ws_connect(base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=T0K",
-                                        timeout=aiohttp.ClientWSTimeout(ws_receive=10)):
+                async with s.ws_connect(
+                    base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=T0K",
+                    timeout=aiohttp.ClientWSTimeout(ws_receive=10),
+                ):
                     raise AssertionError("the browser side was upgraded")
             except aiohttp.WSServerHandshakeError as e:
                 assert e.status == 504
         assert loop.time() - t0 < 5
         srv.close()
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
@@ -324,11 +400,13 @@ def test_head_on_the_sfu_root_answers_the_sdks_online_probe():
             async with s.head(base + "/sfu") as r:
                 assert r.status == 404
         await runner.cleanup()
+
     asyncio.run(scenario())
 
 
 def test_livekit_tokens_never_reach_the_log(caplog):
     import logging
+
     async def scenario():
         lk_runner, lk_base = await _refusing_livekit(401)
         runner, base, _, _ = await _start(sfu=Sfu(url=lk_base, key=KEY, secret=SECRET))
@@ -337,14 +415,17 @@ def test_livekit_tokens_never_reach_the_log(caplog):
                 async with s.get(base + "/sfu/rtc/v1/validate?access_token=SECRETJWT.abc.def") as r:
                     await r.read()
                 try:
-                    async with s.ws_connect(base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=SECRETJWT.abc.def"):
+                    async with s.ws_connect(
+                        base.replace("http", "ws", 1) + "/sfu/rtc/v1?access_token=SECRETJWT.abc.def"
+                    ):
                         pass
                 except aiohttp.WSServerHandshakeError:
                     pass
             await asyncio.sleep(0.1)
-        await runner.cleanup(); await lk_runner.cleanup()
+        await runner.cleanup()
+        await lk_runner.cleanup()
+
     asyncio.run(scenario())
     text = "\n".join(r.getMessage() for r in caplog.records)
-    assert "/sfu/rtc/v1" in text                  # the access log lines were captured at all
+    assert "/sfu/rtc/v1" in text  # the access log lines were captured at all
     assert "SECRETJWT" not in text
-

@@ -1,0 +1,10 @@
+# Vendored libraries: kept byte-for-byte as their upstream ships them.
+web/hls.min.js
+web/livekit-client.umd.js
+web/subtitles-octopus.js
+web/subtitles-octopus-worker.js
+web/libpgs.js
+web/libpgs.worker.js
+# vendored and modified; rnnoise-NOTICE.txt pins its sha256
+web/rnnoise-worklet.js
+node_modules/
