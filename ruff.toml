@@ -1,0 +1,11 @@
+# Lint + format for every Python file (the .githooks/pre-commit hook checks staged ones).
+line-length = 120
+target-version = "py313"   # the Dockerfile's python:3.13-slim
+
+[lint]
+# ruff's defaults (pyflakes + the pycodestyle errors), plus the bugbear checks.
+extend-select = ["B"]
+
+[lint.per-file-ignores]
+# tests stub with lambdas and import beside the section that uses them
+"tests/**" = ["E731", "E402"]

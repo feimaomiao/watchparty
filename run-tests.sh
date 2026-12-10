@@ -5,7 +5,10 @@ set -u
 cd "$(dirname "$0")"
 fail=0
 skipped=
-PY=.venv/bin/python; [ -x "$PY" ] || PY=python3
+# a worktree has no .venv of its own: use the main checkout's
+PY=${PY:-.venv/bin/python}
+[ -x "$PY" ] || PY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../.venv/bin/python"
+[ -x "$PY" ] || PY=python3
 "$PY" -m pytest -q || fail=1
 for t in tests/web/test-*.js; do
   node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }

@@ -890,7 +890,7 @@ tests/
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see Development)
-requirements.txt, requirements-dev.txt   # aiohttp; + pytest, websockets, pyflakes
+requirements.txt, requirements-dev.txt   # aiohttp; + pytest, websockets, ruff
 pytest.ini, package.json        # pytest config; dev-only Playwright for the harnesses
 Dockerfile, docker-compose.yml
 docs/                           # design notes and plans

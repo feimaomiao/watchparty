@@ -1,0 +1,65 @@
+#!/bin/bash
+# Pre-commit: whitespace, lint, format and the fast tests, run on exactly what is staged.
+# Enable once per clone: git config core.hooksPath .githooks
+#
+# The staged tree is copied to a temp dir and checked there, so unstaged edits (yours or a
+# peer's in the same checkout) are neither tested nor touched. Browser harnesses are not run
+# here: ./run-tests.sh runs them.
+set -u
+root=$(git rev-parse --show-toplevel)
+common=$(git rev-parse --path-format=absolute --git-common-dir)/..   # the main checkout
+fail=0
+
+# A worktree has no .venv / node_modules of its own: fall back to the main checkout's, then PATH.
+pick() { for c in "$@"; do [ -x "$c" ] && { echo "$c"; return; }; done; command -v "$(basename "$1")"; }
+PY=$(pick "$root/.venv/bin/python" "$common/.venv/bin/python" python3)
+RUFF=$(pick "$root/.venv/bin/ruff" "$common/.venv/bin/ruff" ruff)
+PRETTIER=$(pick "$root/node_modules/.bin/prettier" "$common/node_modules/.bin/prettier" prettier)
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -n "$staged" ] || exit 0
+
+# 1. whitespace errors and leftover conflict markers in the staged lines
+git diff --cached --check || fail=1
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/wp-precommit.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+git checkout-index -a --prefix="$tmp/"
+cd "$tmp" || exit 1
+
+py=$(printf '%s\n' "$staged" | grep -E '\.py$')
+js=$(printf '%s\n' "$staged" | grep -E '\.(js|mjs|cjs)$')
+
+# 2. Python: ruff lint + format check (ruff.toml)
+if [ -n "$py" ]; then
+  if [ -z "$RUFF" ]; then echo "pre-commit: ruff not found (.venv/bin/pip install -r requirements-dev.txt)"; fail=1
+  else
+    # shellcheck disable=SC2086
+    "$RUFF" check --no-cache --quiet $py || fail=1
+    "$RUFF" format --no-cache --check --quiet $py || { echo "pre-commit: run: ruff format $(echo $py)"; fail=1; }
+  fi
+fi
+
+# 3. JavaScript: prettier check (.prettierrc.json; .prettierignore skips the vendored libraries)
+if [ -n "$js" ]; then
+  if [ -z "$PRETTIER" ]; then echo "pre-commit: prettier not found (npm install)"; fail=1
+  else
+    # shellcheck disable=SC2086
+    "$PRETTIER" --check --log-level warn $js || { echo "pre-commit: run: npx prettier --write $(echo $js)"; fail=1; }
+  fi
+fi
+
+# 4. fast tests (pytest + the Node unit tests), unless only docs changed
+if printf '%s\n' "$staged" | grep -qvE '\.md$|^docs/|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$'; then
+  if [ $fail = 0 ]; then
+    echo "pre-commit: running the fast tests (./run-tests.sh --no-browser)…"
+    out=$(env -u GIT_INDEX_FILE -u GIT_DIR -u GIT_WORK_TREE PY="$PY" PYTHONDONTWRITEBYTECODE=1 \
+          ./run-tests.sh --no-browser 2>&1) \
+      || { printf '%s\n' "$out" | tail -40; fail=1; }
+  else
+    echo "pre-commit: tests not run (fix the above first)"
+  fi
+fi
+
+[ $fail = 0 ] || echo "pre-commit: FAILED. Fix and commit again."
+exit $fail
