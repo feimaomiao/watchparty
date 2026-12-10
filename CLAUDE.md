@@ -52,7 +52,8 @@ each hello, so it runs without a Jellyfin.
 
 ## Before every commit: lint, format, test
 
-Every commit goes through `.githooks/pre-commit`, which checks the staged content (a copy of the
+Every commit and every merge (`.githooks/pre-merge-commit` runs the same script) goes through
+`.githooks/pre-commit`, which checks the staged content (a copy of the
 index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, `ruff check` +
 `ruff format --check` on staged `.py` (`ruff.toml`, line length 120), `prettier --check` on staged
 `.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (skipped for docs-only commits).
