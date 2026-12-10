@@ -3,6 +3,11 @@
 // fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
 // mid-call. Manual, not in run-tests.sh (needs ports 8797/8810 free and ~40 s).
 // Usage (repo root): node tests/e2e_call/e2e_call.js [screenshot-dir]
+//   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
+//   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
+//   address: Chrome's host sockets can't reach one on 127.0.0.1), every page drops the remote
+//   candidates that aren't relayed, so each pair can only connect through it, and checks it did.
+const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
 const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
@@ -52,6 +57,25 @@ async function open(browser, user, i) {
       localStorage.setItem('wp_dock_hide', '0');
     } catch (e) {}
   });
+  if (RELAY_ONLY)
+    // On one machine a host pair connects in milliseconds and Chrome stops gathering before it
+    // asks TURN: take the other side's relayed candidates only, so the pair has to go through it.
+    await ctx.addInitScript(() => {
+      const P = RTCPeerConnection.prototype;
+      const relayed = line => !/^(a=)?candidate:/.test(line) || / typ relay /.test(line);
+      const add = P.addIceCandidate;
+      P.addIceCandidate = function (c) {
+        const line = c && typeof c.candidate === 'string' ? c.candidate : '';
+        if (line && !relayed(line)) return Promise.resolve();
+        return add.apply(this, arguments);
+      };
+      const srd = P.setRemoteDescription;
+      P.setRemoteDescription = function (d) {
+        if (d && typeof d.sdp === 'string')
+          arguments[0] = { type: d.type, sdp: d.sdp.split('\r\n').filter(relayed).join('\r\n') };
+        return srd.apply(this, arguments);
+      };
+    });
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));
@@ -158,6 +182,47 @@ const portTaken = port =>
     (await Promise.all(all.map(peers))).every(x => x && x.length === want && x.every(s => s === 'connected+v')),
     await Promise.all(all.map(peers))
   );
+  if (process.env.WP_E2E_TURN === '1') {
+    // the server's STUN/TURN reached each mesh pair, with this caller's own credentials
+    const turnUrl = (process.env.WP_E2E_TURN_URLS || 'turn:127.0.0.1:3479').split(',').find(u => u.startsWith('turn'));
+    const conf = await A.evaluate(() =>
+      Object.values(__wpCall._debug.peers()).map(pr => pr.pc.getConfiguration().iceServers)
+    );
+    ck(
+      "turn: each of Alice's pairs has the server TURN, as Alice",
+      conf.length === want &&
+        conf.every(ice => ice.some(s => s.urls.indexOf(turnUrl) >= 0 && /:Alice$/.test(s.username || ''))),
+      conf
+    );
+    ck(
+      'turn: no credentials in the snapshot',
+      !JSON.stringify(await A.evaluate(() => __wpCall.snapshot())).includes(':Alice')
+    );
+    if (RELAY_ONLY) {
+      // the path each of Alice's pairs took: the selected pair's candidate types
+      const paths = await A.evaluate(async () => {
+        const out = [];
+        for (const pr of Object.values(__wpCall._debug.peers())) {
+          const st = await pr.pc.getStats();
+          let path = null;
+          st.forEach(s => {
+            if (s.type !== 'transport' || !s.selectedCandidatePairId) return;
+            const pair = st.get(s.selectedCandidatePairId);
+            const l = pair && st.get(pair.localCandidateId),
+              r = pair && st.get(pair.remoteCandidateId);
+            path = (l && l.candidateType) + '/' + (r && r.candidateType);
+          });
+          out.push(path);
+        }
+        return out;
+      });
+      ck(
+        "turn: each of Alice's pairs goes through the TURN server",
+        paths.length === want && paths.every(x => x && x.includes('relay')),
+        paths
+      );
+    }
+  }
   const selfTop = await A.evaluate(() => {
     const s = document.querySelector('[data-wp="callself"]');
     const r = s.getBoundingClientRect();

@@ -13,6 +13,7 @@ import aiohttp
 from aiohttp import web
 
 from watchparty.identity import _TOKEN_RE, check_admin_token
+from watchparty import wire
 from watchparty.wire import _CTRL_CHARS, read_json_body
 
 log = logging.getLogger("watchparty")
@@ -654,9 +655,8 @@ async def telemetry_post(request):
     rec.pop("ua", None)  # (the server's to say, below)
     if rec["type"] == "page":
         rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
-    # Behind tailscale serve every peer is 127.0.0.1; the proxy forwards the client's
-    # tailnet IP in X-Forwarded-For (same trust as Jellyfin's KnownProxies setup).
-    rec["ip"] = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For") or request.remote or ""))[:64]
+    # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header
+    rec["ip"] = wire.client_ip(request)
     live_note(request.app["live"], rec, now)  # before the file write: the view must not
     # depend on the sink being writable
     try:

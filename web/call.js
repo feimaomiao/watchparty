@@ -609,6 +609,15 @@
     };
   }
 
+  // ---- ICE servers for a direct (mesh) pair ----
+  // The test hook first (tests/e2e_call/relay_bench.js forces a relayed pair), then what the server
+  // handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
+  // tailnet each browser's own addresses are enough (spike 1), and nothing contacts a STUN server.
+  function rtcConfig(hook, serverIce) {
+    if (hook) return hook;
+    return { iceServers: Array.isArray(serverIce) ? serverIce : [] };
+  }
+
   // ---- the boost check: a voice past 100% plays through Web Audio, with its element muted ----
   // alice 2026-11-10 (Windows Chrome 157, USB headphones, bob at 200%): after the video tab,
   // back, then pure call, bob went silent until a reload, while their voice still arrived.
@@ -684,7 +693,8 @@
     dbOf: dbOf,
     duckStep: duckStep,
     BOOST: BOOST,
-    boostVerdict: boostVerdict
+    boostVerdict: boostVerdict,
+    rtcConfig: rtcConfig
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = helpers;
@@ -798,6 +808,9 @@
     } catch (e) {}
   }
 
+  // the server's STUN/TURN for mesh pairs (call-ok ice). Kept off S: snapshot() and callstats must
+  // never carry TURN credentials.
+  var serverIce = null;
   var S = {
     send: null,
     id: null,
@@ -1189,9 +1202,7 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    // tailnet-only: host candidates (spike 1). window.__wpCallIce is a TEST hook (the direct vs
-    // relayed benchmark, tests/e2e_call/relay_bench.js): {iceServers, iceTransportPolicy}.
-    var pc = new RTCPeerConnection(window.__wpCallIce || { iceServers: [] });
+    var pc = new RTCPeerConnection(rtcConfig(window.__wpCallIce, serverIce));
     var peer = {
       id: id,
       pc: pc,
@@ -2429,6 +2440,17 @@
     // if that report is lost (chat socket down too), the resume call-join on reconnect gets a
     // call-ok: routed -> a fresh attempt; the room fell back meanwhile -> mesh
   }
+  // New credentials (a later call-ok: a rejoin, a reconnect): the pairs already up take them for
+  // their next ICE restart. A browser that refuses the change keeps the ones it has.
+  function noteIce(ice) {
+    serverIce = ice;
+    for (var k in S.peers) {
+      if (!own(S.peers, k) || !S.peers[k].pc || S.peers[k].sfu) continue;
+      try {
+        S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce));
+      } catch (e) {}
+    }
+  }
   function sfuToMesh(why) {
     if (S.mode !== 'sfu') return;
     log('to mesh', why);
@@ -2500,6 +2522,7 @@
       notePure(f, true);
       onRoster(f.members);
     } else if (f.type === 'call-ok') {
+      if (Array.isArray(f.ice)) noteIce(f.ice);
       if (S.joining) {
         var j = S.joining;
         S.joining = null;

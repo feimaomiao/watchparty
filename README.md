@@ -1,6 +1,6 @@
 # watchparty
 
-A self-hostable, Twitch-style live text-chat overlay for Jellyfin SyncPlay. One small Python (aiohttp) server handles WebSocket connections, serves the overlay JS/CSS, exposes a `/config.json` endpoint, and provides a password-gated `/admin` page — all on one port. Chat rooms are per-SyncPlay-group, ephemeral (held in memory, last N messages), and have no database dependency. Includes 7TV emote rendering and a picker, emoji reactions on messages, and unread-count cues on the chat button.
+A self-hostable, Twitch-style live text-chat overlay for Jellyfin SyncPlay. One small Python (aiohttp) server handles WebSocket connections, serves the overlay JS/CSS, exposes a `/config.json` endpoint, and provides a password-gated `/admin` page — all on one port. Chat rooms are per SyncPlay group (or per party room), keep the last N messages, and are saved to `history.json` beside the config (no database). Includes 7TV emote rendering and a picker, emoji reactions on messages, and unread-count cues on the chat button.
 
 ## How it works
 
@@ -23,7 +23,7 @@ The overlay is injected into the Jellyfin web client via the JavaScript-Injector
 WATCHPARTY_ADMIN_PASSWORD=yourpassword docker compose up -d
 ```
 
-The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tailnet — do not expose it directly to the internet. Config persists in the `watchparty-config` Docker named volume — no manual `chown` needed.
+The container binds port 8770. Expose it behind your reverse-proxy, VPN, or tailnet, not directly on a public port; see [Exposing it](#exposing-it-tailnet-reverse-proxy-cloudflare-tunnel) for what works where. Config persists in the `watchparty-config` Docker named volume — no manual `chown` needed.
 
 Admin is disabled (the `/admin` route returns 503) unless `WATCHPARTY_ADMIN_PASSWORD` is set.
 
@@ -72,6 +72,15 @@ and `WATCHPARTY_NET_SAMPLER=on` in `.env`. ⚠️ That directory is another app'
 | `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for party copies' live audio (the Docker image includes it); not found (or `none`) = no live audio. |
 | `WATCHPARTY_COPY_CACHE_GB` | `40` | Disk for the copy cache (converted party copies, kept in `copies/` beside the config, least recently read first). `0` = off: each viewer's tab fetches its own conversion from Jellyfin. |
 | `WATCHPARTY_COPY_CACHE_DAYS` | `30` | A cached conversion nobody read for this long is deleted (`0` = only the size limit). |
+| `WATCHPARTY_HISTORY` | `history.json` beside `WATCHPARTY_CONFIG` | Chat history and each party room's state, kept across restarts. |
+| `WATCHPARTY_LIVEKIT_URL` | `http://127.0.0.1:7880` (compose: `http://host.docker.internal:7880`) | The LiveKit server calls can be routed through (`/admin` → Route calls through this server). Its signaling is proxied at `/sfu`. |
+| `WATCHPARTY_LIVEKIT_KEY`, `WATCHPARTY_LIVEKIT_SECRET` | empty | LiveKit API key and secret; either empty = no routing, calls stay direct. |
+| `WATCHPARTY_SFU_TOKEN_TTL` | `600` | Seconds a LiveKit join token lasts (join and reconnect only; LiveKit refreshes a connected client's token). |
+| `WATCHPARTY_TURN_KEY_ID`, `WATCHPARTY_TURN_KEY_TOKEN` | empty | A Cloudflare Realtime TURN key and its API token: STUN/TURN for direct calls (see [Calls over the internet](#calls-over-the-internet)). Wins over the next two. |
+| `WATCHPARTY_ICE_URLS` | empty | `stun:` / `turn:` / `turns:` URLs, comma-separated, for direct calls. Alone: STUN only. |
+| `WATCHPARTY_TURN_SECRET` | empty | The shared secret of your own TURN server (coturn `static-auth-secret`), for the `turn:` URLs above. |
+| `WATCHPARTY_TURN_TTL` | `86400` | Seconds a TURN credential lasts (at least 600). |
+| `WATCHPARTY_CLIENT_IP_HEADER` | `X-Forwarded-For` | The header with the viewer's address (its last entry), for logs and `/live.json`. `CF-Connecting-IP` behind Cloudflare. |
 
 ## Wire it into Jellyfin
 
@@ -242,8 +251,15 @@ An opt-in call among the people in a SyncPlay group, inside the chat panel.
     socket.
   - Once a pair is connected, later renegotiation uses the pair's own data channel, so a server
     restart doesn't drop a call in progress.
-  - There's no STUN or TURN: peers must reach each other directly. A tailnet (Tailscale) works
-    out of the box.
+  - By default there's no STUN or TURN: peers must reach each other directly. A tailnet
+    (Tailscale) works out of the box. Across the open internet, set up STUN/TURN
+    (`WATCHPARTY_TURN_*` / `WATCHPARTY_ICE_URLS`): the server then hands each signed-in caller
+    its servers and short-lived TURN credentials when they join (see
+    [Calls over the internet](#calls-over-the-internet)).
+  - **Routed through LiveKit** (`/admin` → Route calls through this server, with
+    `WATCHPARTY_LIVEKIT_*` set): each person uploads once to a LiveKit server on the host instead
+    of once per peer. Its signaling goes through this server (`/sfu`); its media goes straight to
+    LiveKit's own ports, so those must be reachable too. Any trouble falls back to direct calls.
   - Joining requires mic permission because without it the browser hides its own addresses,
     and two such browsers can't connect.
   - Recovery is automatic: a lost pair is rebuilt, a stalled setup retried, and a chat-socket
@@ -701,6 +717,99 @@ the Delivery widget shows the latest one per viewer in its *Quality (auto)* colu
 measured first in ops's `scripts/rescued/jellyfin-hls-harness` (LOG 2026-09-05), and the
 shipped module was re-validated there against a playbackManager shim.
 
+## Exposing it (tailnet, reverse proxy, Cloudflare Tunnel)
+
+Viewers' browsers need HTTPS to this server, and, for party rooms, to Jellyfin. On a tailnet
+(Tailscale Serve, as the author runs it) everything works. Through a public reverse proxy or a
+tunnel (Cloudflare Tunnel, ngrok and the like) everything but calls works as is, and calls need
+the setup in [Calls over the internet](#calls-over-the-internet):
+
+| Part | Over a public tunnel |
+| --- | --- |
+| Chat, stickers, emotes, the overlay's files | Works. One WebSocket (`/ws`, pinged every 20 s) plus plain HTTPS. |
+| Party rooms, homepage, Quick Connect | Works, if Jellyfin is public too: the room's browser talks to Jellyfin directly (the address in `/admin`). |
+| Party copies, live audio, subtitles | Work (HTTPS; the server sends headers at once and streams). Check your tunnel's terms on video, below. |
+| Calls through LiveKit | Work once LiveKit's media ports are open to the internet (below). Signaling goes through the tunnel (`/sfu` is a WebSocket); media can't, a tunnel only carries HTTP. |
+| Calls (direct) | Need STUN/TURN set up (below); without it most pairs off a tailnet don't connect. They are also what a routed call falls back to. |
+| Wire numbers on the dashboard | Tailscale only; leave `WATCHPARTY_NET_SAMPLER` off. |
+
+**Give it its own hostname** (e.g. `watchparty.example.com`). The overlay finds its base from the URL
+it was loaded from, but the server's routes are at `/`: a proxy that serves it under a sub-path must
+strip that prefix (Tailscale Serve's `--set-path` does; Cloudflare Tunnel's path rules don't).
+
+**What a stranger on the internet can reach.** With `WATCHPARTY_JELLYFIN_AUTH=on` (the default,
+and the only safe setting in public) every route that acts or reads something private needs a
+Jellyfin sign-in: the chat socket, `/rooms*`, `/copies/*` (a Jellyfin token, then a short-lived
+ticket), `/subs`, `/subsync`, `/live.json` (a Jellyfin admin), and TURN credentials (handed out
+in the call join, never when `WATCHPARTY_JELLYFIN_AUTH=off`). Open to anyone: the overlay's files,
+the room page's HTML, `/config.json`, `/emotes.json`, `/healthz`, and `/telemetry` (write-only,
+bounded at 5 MB plus one old file, 120 rows a minute across all clients). `/admin` is the
+password. Wrong passwords lock out only the address they come from (5 free, then 1 s, 2 s, 4 s
+… up to 5 min), taken from `WATCHPARTY_CLIENT_IP_HEADER`; past 50 wrong ones in 10 min from all
+addresses together, every address that hasn't signed in since the server started is locked out for
+10 min. Behind a public proxy, set that header to one the proxy sets itself, or anyone who can
+reach the server's port directly picks their own address.
+
+**Cloudflare Tunnel specifics:**
+- Put Cloudflare Access (or any login) on the `/admin` path only. On the whole hostname it breaks
+  the overlay: the Jellyfin page fetches `/config.json`, `/emotes.json`, `/telemetry` and
+  `/copies/*` cross-origin without cookies, and gets Access's login page instead.
+- Set `WATCHPARTY_CLIENT_IP_HEADER=CF-Connecting-IP`, the header Cloudflare sets itself, for the
+  viewers' addresses in logs and `/live.json` (the default, `X-Forwarded-For`, takes its last
+  entry). They are display only, never a permission.
+- Turn Rocket Loader off for the hostname, and check `cf-cache-status` on the overlay's `.js`: it
+  must not be `HIT` (they're served `no-cache` so a deploy reaches viewers).
+- Cloudflare's Service-Specific Terms limit serving video through its CDN on the Free, Pro and
+  Business plans, and that covers public Tunnel hostnames. Party copies are multi-GB `video/mp4`,
+  and so is Jellyfin itself. Turn off **Party copies** in `/admin`, or read the terms first.
+
+### Calls over the internet
+
+A tunnel carries HTTP and WebSockets, not call media, so calls take their own path. Two pieces,
+best used together:
+
+**1. Through LiveKit on this server** (each person uploads once, whoever is in the call). LiveKit
+runs beside watchparty (not in this repo: `brew install livekit`, its Docker image, or a binary);
+watchparty proxies its signaling at `/sfu`, so the signaling port stays private, and only its media
+ports face the internet. A minimal `livekit.yaml`:
+
+```yaml
+port: 7880 # signaling: watchparty's /sfu reaches it; keep it private
+rtc:
+  tcp_port: 7881 # media over TCP (networks that block UDP)
+  udp_port: 7882 # media over UDP, one port for everyone
+  use_external_ip: true # advertise the public address (found with STUN)
+keys:
+  APIyourkey: your-secret-at-least-32-characters-long
+```
+
+- On the router, forward **TCP 7881** and **UDP 7882** to the host. Behind CGNAT (no public IPv4
+  of your own) this can't work: rely on the second piece.
+- LiveKit checks the address STUN found by reaching itself on it, which fails on a router without
+  NAT loopback: then set `rtc.node_ip` to your public address with `use_external_ip: false` (and
+  keep it current if your ISP changes it), or see `skip_external_ip_validation` in LiveKit's
+  sample config.
+- Set `WATCHPARTY_LIVEKIT_URL` (default `http://127.0.0.1:7880`; Docker: `host.docker.internal`),
+  `WATCHPARTY_LIVEKIT_KEY` and `_SECRET` to those keys, then tick **Route calls through this
+  server** in `/admin`. Its status line says whether LiveKit answers.
+- A viewer on a network that blocks both ports (some offices) needs LiveKit's own TURN over TLS
+  (`turn:` in `livekit.yaml`): that wants a domain and certificate of its own on port 443, which a
+  tunnel can't give it either. Otherwise their join fails and the room falls back to direct calls.
+
+**2. STUN/TURN for direct calls.** A direct call is also the fallback whenever routing fails. Set
+one of these, and the server hands each signed-in caller its ICE servers in the call join:
+
+| Setup | Set | What callers get |
+| --- | --- | --- |
+| Cloudflare Realtime TURN | `WATCHPARTY_TURN_KEY_ID`, `WATCHPARTY_TURN_KEY_TOKEN` (a TURN key, created in the Cloudflare dashboard or its API) | STUN + TURN; the server asks Cloudflare for credentials per caller (cached while more than half their `WATCHPARTY_TURN_TTL` is left). Free for the first 1,000 GB relayed a month. |
+| Your own TURN server (e.g. coturn with `use-auth-secret`) | `WATCHPARTY_ICE_URLS` (e.g. `stun:turn.example.com:3478,turn:turn.example.com:3478,turns:turn.example.com:5349`), `WATCHPARTY_TURN_SECRET` (its `static-auth-secret`) | STUN + TURN with REST credentials made here (`<expiry>:<user>`, HMAC-SHA1). |
+| STUN only | `WATCHPARTY_ICE_URLS=stun:stun.cloudflare.com:3478` | Pairs connect through most home routers; two strict NATs still don't. |
+
+A failed request to Cloudflare never fails the join: that call goes without TURN, and the server
+asks again a minute later (`/admin` shows the last error). `callstats` rows record which kind of
+path each pair took (`cand=relay` when through TURN). TURN relays rather than routes: in a direct
+call each person still uploads once per other person.
+
 ## Security
 
 **Who a chat socket is comes from Jellyfin.** The overlay's hello carries the page's own
@@ -719,7 +828,7 @@ their nickname and color, overwrite them, and take over their call slot.
 Nicknames and colors are stored per user in `profiles.json`; they are display state, never a
 permission.
 
-**Run the server behind a private network, VPN, or authenticated reverse-proxy.** The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
+**Prefer a private network or VPN.** On a public hostname, see [Exposing it](#exposing-it-tailnet-reverse-proxy-cloudflare-tunnel). The `/admin` page requires the password set in `WATCHPARTY_ADMIN_PASSWORD` (admin config writes also require `Content-Type: application/json`, as a CSRF barrier).
 
 There is deliberately no moderation surface — no message deletion, muting, or room clearing. The trust model is a private group of people behind a private network, not an open or adversarial one.
 

@@ -5,25 +5,42 @@ import hmac
 import json
 import logging
 import time
+from collections import deque
 from aiohttp import web
 from watchparty import config as cfgmod
+from watchparty import wire
 
 from watchparty.chat.emotepoll import refresh_emotes
 from watchparty.room.rooms import PAGE_HEADERS
 
 log = logging.getLogger("watchparty")
 
-# Wrong passwords: the first ADMIN_FREE_TRIES are free, then each one locks the check for twice as long
-# (1 s, 2 s, 4 s ... ADMIN_LOCK_MAX_S), so guessing from any host on the tailnet goes nowhere. A lock
-# turns away the right password too until it ends (it can't be told apart: that's the point); a right
-# one afterwards starts the count again, and so do ADMIN_FAIL_FORGET_S without a wrong one.
+# Wrong passwords, per address (wire.client_ip: behind a public tunnel a stranger's guesses must not
+# lock the owner out): the first ADMIN_FREE_TRIES are free, then each one locks that address for
+# twice as long (1 s, 2 s, 4 s ... ADMIN_LOCK_MAX_S). A lock turns away the right password too until
+# it ends (it can't be told apart: that's the point); a right one afterwards starts the count again,
+# and so do ADMIN_FAIL_FORGET_S without a wrong one.
+# The backstop, for guesses spread over many addresses: past ADMIN_ALL_FAILS wrong passwords in
+# ADMIN_ALL_WINDOW_S from everyone together, the check locks for ADMIN_ALL_LOCK_S for every address
+# that hasn't signed in since the server started. One address alone can't reach it (its own lock
+# holds it to ~15 tries in the window), and the owner's own address is never held by it.
 ADMIN_FREE_TRIES = 5
 ADMIN_LOCK_MAX_S = 300
 ADMIN_FAIL_FORGET_S = 900
+ADMIN_ALL_FAILS = 50
+ADMIN_ALL_WINDOW_S = 600
+ADMIN_ALL_LOCK_S = 600
+ADMIN_ADDRS_MAX = 4096  # addresses remembered (a bound against a flood of them)
 
 
 def _now():
     return time.monotonic()  # (tests move it; asyncio's own clock is time.monotonic too)
+
+
+def new_admin_fails():
+    """app["admin_fails"]: {by: {address: {n, last, until}}, all: [when of each recent wrong one],
+    until: the backstop's lock, good: addresses that signed in}."""
+    return {"by": {}, "all": deque(), "until": 0.0, "good": set()}
 
 
 def _admin_state(request):
@@ -32,11 +49,12 @@ def _admin_state(request):
         return "disabled"
     hdr = request.headers.get("Authorization", "")
     if hdr.startswith("Basic "):
-        fails, now = request.app["admin_fails"], _now()
-        if now < fails["until"]:
+        state, now, ip = request.app["admin_fails"], _now(), wire.client_ip(request)
+        fails = state["by"].get(ip)
+        if fails is not None and now < fails["until"]:
             return "locked"
-        if now - fails["last"] > ADMIN_FAIL_FORGET_S:
-            fails["n"] = 0
+        if now < state["until"] and ip not in state["good"]:
+            return "locked"
         try:
             supplied = base64.b64decode(hdr[6:]).decode("utf-8", "replace")
             supplied = supplied.split(":", 1)[1] if ":" in supplied else supplied
@@ -44,15 +62,53 @@ def _admin_state(request):
             supplied = ""
         # bytes: compare_digest raises TypeError on a str with non-ASCII characters
         if hmac.compare_digest(supplied.encode("utf-8"), pw.encode("utf-8")):
-            fails["n"] = 0
+            state["by"].pop(ip, None)
+            if len(state["good"]) < ADMIN_ADDRS_MAX:
+                state["good"].add(ip)
             return "ok"
+        if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
+            fails = {"n": 0, "last": now, "until": 0.0}
+        if ip not in state["by"] and len(state["by"]) >= ADMIN_ADDRS_MAX:
+            _forget_addrs(state["by"], now)
+        state["by"][ip] = fails
         fails["n"] += 1
         fails["last"] = now
         if fails["n"] > ADMIN_FREE_TRIES:
             lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
             fails["until"] = now + lock
-            log.warning("admin: %d wrong passwords in a row; locked for %d s", fails["n"], lock)
+            log.warning("admin: %d wrong passwords in a row from %s; locked for %d s", fails["n"], ip, lock)
+        recent = state["all"]
+        recent.append(now)
+        while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
+            recent.popleft()
+        if len(recent) > ADMIN_ALL_FAILS and now >= state["until"]:
+            state["until"] = now + ADMIN_ALL_LOCK_S
+            recent.clear()
+            log.warning(
+                "admin: more than %d wrong passwords in %d s from %d addresses; locked for %d s "
+                "(except addresses that signed in)",
+                ADMIN_ALL_FAILS,
+                ADMIN_ALL_WINDOW_S,
+                len(state["by"]),
+                ADMIN_ALL_LOCK_S,
+            )
     return "unauth"
+
+
+def _forget_addrs(by, now):
+    """Make room: drop addresses that are neither locked nor recent, else the oldest half."""
+    stale = [a for a, f in by.items() if f["until"] <= now and now - f["last"] > ADMIN_FAIL_FORGET_S]
+    for a in stale:
+        del by[a]
+    if len(by) >= ADMIN_ADDRS_MAX:
+        for a in sorted(by, key=lambda a: by[a]["last"])[: len(by) // 2]:
+            del by[a]
+
+
+def _lock_left(request):
+    state, now = request.app["admin_fails"], _now()
+    f = state["by"].get(wire.client_ip(request))
+    return max(f["until"] if f is not None else 0.0, state["until"]) - now
 
 
 def _admin_guard(request):
@@ -61,13 +117,20 @@ def _admin_guard(request):
     if state == "disabled":
         return web.Response(status=503, text="Admin disabled: set WATCHPARTY_ADMIN_PASSWORD to enable it.")
     if state == "locked":
-        wait = max(1, int(request.app["admin_fails"]["until"] - _now() + 0.999))
+        wait = max(1, int(_lock_left(request) + 0.999))
         return web.Response(
             status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait
         )
     if state != "ok":
         return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="watchparty"'}, text="Unauthorized")
     return None
+
+
+def _turn_status(app):
+    turn = app.get("turn")
+    if turn is None:
+        return "no STUN or TURN set up, so they connect on a tailnet or LAN only (README: Exposing it)."
+    return turn.status()
 
 
 async def admin_get(request):
@@ -83,7 +146,9 @@ async def admin_get(request):
             "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct",
         )
     return web.Response(
-        text=render_admin(request.app["config"], request.app["emotes"], sfu_status=st),
+        text=render_admin(
+            request.app["config"], request.app["emotes"], sfu_status=st, turn_status=_turn_status(request.app)
+        ),
         content_type="text/html",
         headers=PAGE_HEADERS,
     )
@@ -264,7 +329,7 @@ _ADMIN_CALLS = r"""
 """
 
 
-def render_admin(cfg, cache, sfu_status=""):
+def render_admin(cfg, cache, sfu_status="", turn_status=""):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -293,6 +358,7 @@ def render_admin(cfg, cache, sfu_status=""):
 <label>Call routing</label>
 <div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Direct calls: {turn_status}</div>
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>In party rooms, let viewers download a movie ahead and play their copy instead of streaming it; Jellyfin's own pages always stream (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
@@ -348,6 +414,7 @@ def render_admin(cfg, cache, sfu_status=""):
         status=_esc(_emote_status(cache)),
         sfu_checked=("checked" if cfg.get("callSfu") else ""),
         sfu_status=_esc(sfu_status),
+        turn_status=_esc(turn_status),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),

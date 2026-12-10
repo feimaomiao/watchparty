@@ -592,7 +592,99 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
-        assert app["admin_fails"]["n"] == 0
+        assert app["admin_fails"]["by"] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_a_lock_on_one_address_never_holds_another(monkeypatch):
+    """Behind a public tunnel a stranger's guesses lock only the stranger (README: Exposing it)."""
+    from watchparty import admin
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        app, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+
+        def get(pw, ip):
+            h = dict(_auth(pw), **{"X-Forwarded-For": ip})
+            return loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
+
+        for _ in range(admin.ADMIN_FREE_TRIES + 3):
+            await get("guess", "203.0.113.66")
+        st, h, _ = await get("pw", "203.0.113.66")
+        assert st == 429 and h["Retry-After"] == "1"  # the stranger is locked (the later tries bounced)
+        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner is not
+        # the client's own X-Forwarded-For entries don't pick the address: the proxy's last one does
+        st, _, _ = await get("pw", "198.51.100.7, 203.0.113.66")
+        assert st == 429
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_guesses_from_many_addresses_lock_all_but_those_that_signed_in(monkeypatch):
+    from watchparty import admin
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        app, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+
+        def get(pw, ip):
+            h = dict(_auth(pw), **{"X-Forwarded-For": ip})
+            return loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
+
+        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner signed in earlier
+        for i in range(admin.ADMIN_ALL_FAILS + 1):  # one wrong guess each from many addresses
+            clock[0] += 1
+            assert (await get("guess", "203.0.113.%d" % (i % 250)))[0] == 401
+        st, h, _ = await get("pw", "192.0.2.1")  # a new address, even with the right password
+        assert st == 429 and int(h["Retry-After"]) == admin.ADMIN_ALL_LOCK_S
+        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner's address still gets in
+        clock[0] += admin.ADMIN_ALL_LOCK_S + 1
+        assert (await get("pw", "192.0.2.1"))[0] == 200  # and the lock ends
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_one_address_alone_cannot_trip_the_backstop(monkeypatch):
+    from watchparty import admin
+
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        app, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        loop = asyncio.get_running_loop()
+        h = dict(_auth("guess"), **{"X-Forwarded-For": "203.0.113.66"})
+        # guessing as fast as its own lock lets it, for the whole window
+        end = clock[0] + admin.ADMIN_ALL_WINDOW_S
+        while clock[0] < end:
+            await loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
+            clock[0] += 0.5
+        assert app["admin_fails"]["until"] == 0.0
+        assert (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth("pw"))))[0] == 200
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_the_remembered_addresses_stay_bounded(monkeypatch):
+    from watchparty import admin
+
+    monkeypatch.setattr(admin, "ADMIN_ADDRS_MAX", 8)
+    by = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
+    admin._forget_addrs(by, now=5.0)  # none stale yet: the oldest half goes
+    assert sorted(by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
+    admin._forget_addrs(by, now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)  # all stale
+    assert by == {}

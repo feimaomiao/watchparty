@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from aiohttp import web
 from watchparty import config as c
 from watchparty.app import create_app
+from watchparty.call import calls
 from watchparty.identity import jellyfin_whoami
 from watchparty.media import copies
 
@@ -61,6 +62,17 @@ async def main():
     # WP_E2E_SFU=1: calls routed through LiveKit (WATCHPARTY_LIVEKIT_* in the environment; e2e_sfu.js)
     # WP_E2E_COPIES=1: party copies allowed (tests/e2e_syncplay/localcopy.js)
     # WP_E2E_COPY_CACHE=1: the copy cache on (in this run's temp dir; no disk reserve: a laptop)
+    # WP_E2E_TURN=1: direct calls get STUN/TURN from the server (calls.Turn, shared secret). Default
+    # URL = a closed local port: the call must still connect over its own addresses. Point
+    # WP_E2E_TURN_URLS / WP_E2E_TURN_SECRET at a real coturn (use-auth-secret) to see it relay.
+    turn = None
+    if os.environ.get("WP_E2E_TURN") == "1":
+        turn = calls.Turn(
+            key_id="",
+            key_token="",
+            urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479"),
+            secret=os.environ.get("WP_E2E_TURN_SECRET", "e2e-secret"),
+        )
     cache = os.environ.get("WP_E2E_COPY_CACHE") == "1"
     if cache:
         copies.COPY_CACHE_RESERVE = 0
@@ -73,6 +85,7 @@ async def main():
             os.environ.get("WP_E2E_ADMIN", "e2e"),
             telemetry_path=tel,
             identity_check=whoami,
+            turn=turn,
             copy_cache_dir=os.path.join(d, "copies") if cache else None,
             copy_cache_bytes=5e9 if cache else None,
         )

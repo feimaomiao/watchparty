@@ -30,6 +30,15 @@ services:
       WATCHPARTY_LIVEKIT_URL: "${WATCHPARTY_LIVEKIT_URL:-http://host.docker.internal:7880}"
       WATCHPARTY_LIVEKIT_KEY: "${WATCHPARTY_LIVEKIT_KEY:-}"
       WATCHPARTY_LIVEKIT_SECRET: "${WATCHPARTY_LIVEKIT_SECRET:-}"
+      # STUN/TURN for direct calls off a tailnet (README "Exposing it"): Cloudflare Realtime TURN
+      # (key id + token), or your own TURN server (URLs + shared secret), or STUN URLs alone.
+      WATCHPARTY_TURN_KEY_ID: "${WATCHPARTY_TURN_KEY_ID:-}"
+      WATCHPARTY_TURN_KEY_TOKEN: "${WATCHPARTY_TURN_KEY_TOKEN:-}"
+      WATCHPARTY_ICE_URLS: "${WATCHPARTY_ICE_URLS:-}"
+      WATCHPARTY_TURN_SECRET: "${WATCHPARTY_TURN_SECRET:-}"
+      WATCHPARTY_TURN_TTL: "${WATCHPARTY_TURN_TTL:-86400}"
+      # The header with the viewer's address: X-Forwarded-For, or CF-Connecting-IP behind Cloudflare.
+      WATCHPARTY_CLIENT_IP_HEADER: "${WATCHPARTY_CLIENT_IP_HEADER:-X-Forwarded-For}"
       # Party-copy notices to an ntfy server (e.g. http://host.docker.internal:2586); empty = off.
       WATCHPARTY_NTFY_URL: "${WATCHPARTY_NTFY_URL:-}"
       WATCHPARTY_NTFY_TOKEN: "${WATCHPARTY_NTFY_TOKEN:-}"

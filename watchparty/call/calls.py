@@ -1,10 +1,17 @@
 """Voice/video calls: the server only introduces peers and relays signaling (mesh), or routes to the SFU."""
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import logging
+import os
 import re
 import time
+
+import aiohttp
+
 from watchparty.call.sfu import SFU_PATH
 from watchparty.wire import _clean_field, _display_name
 
@@ -29,6 +36,162 @@ PHOTO_TTL_S = 30  # an open request with no progress for this long is dropped
 PHOTO_EVERY_S = 2  # one request per photographer this often
 PHOTO_OPEN_MAX = 2  # open requests per photographer
 PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-photo-no")
+
+# ---- STUN/TURN for direct (mesh) calls off a tailnet (README "Exposing it") ----
+# On a tailnet two browsers reach each other's own addresses, so a mesh call needs no ICE servers.
+# Across the internet most pairs sit behind NATs: STUN finds each one's public address, TURN relays
+# the pairs that still can't meet. Each signed-in caller gets them in call-ok. Nothing set = none,
+# as before (a tailnet install never contacts a STUN server). LiveKit is left alone: livekit-client
+# drops the servers LiveKit sends whenever the page gives its own (rtcConfig.iceServers).
+TURN_KEY_ID = os.environ.get("WATCHPARTY_TURN_KEY_ID", "")  # Cloudflare Realtime TURN key id
+TURN_KEY_TOKEN = os.environ.get("WATCHPARTY_TURN_KEY_TOKEN", "")  # ... and that key's API token
+ICE_URLS = os.environ.get("WATCHPARTY_ICE_URLS", "")  # stun:/turn:/turns: URLs, comma-separated
+TURN_SECRET = os.environ.get("WATCHPARTY_TURN_SECRET", "")  # coturn's static-auth-secret (TURN REST)
+TURN_TTL_S = int(os.environ.get("WATCHPARTY_TURN_TTL", "86400"))  # what a credential lasts
+CF_TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/%s/credentials/generate-ice-servers"
+TURN_MINT_TIMEOUT_S = 3  # a call-join waits on it (one join at a time per room)
+TURN_RETRY_S = 60  # after a failed mint, joins go without TURN this long before asking again
+_ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
+
+
+def clean_ice_servers(v):
+    """A list of RTCIceServer dicts fit to hand a browser ({urls, username?, credential?}), or None.
+    TURN without credentials is dropped (it can't allocate)."""
+    if not isinstance(v, list):
+        return None
+    out = []
+    for s in v[:8]:
+        if not isinstance(s, dict):
+            continue
+        urls = s.get("urls")
+        urls = [urls] if isinstance(urls, str) else urls
+        if not isinstance(urls, list):
+            continue
+        urls = [u for u in urls[:12] if isinstance(u, str) and _ICE_URL_RE.match(u)]
+        if not urls:
+            continue
+        e = {"urls": urls}
+        for k in ("username", "credential"):
+            if isinstance(s.get(k), str) and 0 < len(s[k]) <= 512:
+                e[k] = s[k]
+        if len(e) != 3:
+            e = {"urls": [u for u in urls if u.startswith("stun:")]}
+            if not e["urls"]:
+                continue
+        out.append(e)
+    return out or None
+
+
+def shared_secret_ice(urls, secret, user, ttl, now):
+    """TURN REST credentials (coturn use-auth-secret): username '<expiry>:<name>', password
+    base64(HMAC-SHA1(secret, username)). The name is cleaned: coturn splits the username on ':'."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(user or ""))[:32] or "viewer"
+    username = "%d:%s" % (int(now) + int(ttl), name)
+    cred = base64.b64encode(hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest())
+    stun = [u for u in urls if u.startswith("stun:")]
+    turn = [u for u in urls if not u.startswith("stun:")]
+    out = [{"urls": stun}] if stun else []
+    if turn:
+        out.append({"urls": turn, "username": username, "credential": cred.decode("ascii")})
+    return out
+
+
+async def cloudflare_mint(key_id, key_token, ttl):
+    """Cloudflare Realtime TURN: one set of credentials -> its JSON ({iceServers: [...]})."""
+    timeout = aiohttp.ClientTimeout(total=TURN_MINT_TIMEOUT_S)
+    async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with s.post(
+            CF_TURN_API % key_id, json={"ttl": int(ttl)}, headers={"Authorization": "Bearer " + key_token}
+        ) as r:
+            if r.status not in (200, 201):
+                raise RuntimeError("Cloudflare answered %s" % r.status)
+            return await r.json(content_type=None)
+
+
+class Turn:
+    """Who gets which ICE servers: Cloudflare Realtime TURN (key id + token: minted per caller by
+    Cloudflare's API), a TURN server of your own (URLs + shared secret: minted here), or STUN only
+    (URLs alone). Credentials are cached per user while more than half their life is left. A failed
+    mint never fails the join: the call goes without TURN. Never logged, never in telemetry."""
+
+    def __init__(
+        self, key_id=TURN_KEY_ID, key_token=TURN_KEY_TOKEN, urls=ICE_URLS, secret=TURN_SECRET, ttl=TURN_TTL_S, mint=None
+    ):
+        if isinstance(urls, str):
+            urls = urls.split(",")
+        self.urls = [u.strip() for u in urls if u.strip() and _ICE_URL_RE.match(u.strip())]
+        self.key_id, self.key_token, self.secret = key_id, key_token, secret
+        self.ttl = max(600, int(ttl))
+        self._mint = mint or cloudflare_mint  # tests inject an async (key_id, token, ttl) -> json
+        if key_id and key_token:
+            self.kind = "cloudflare"
+        elif secret and any(not u.startswith("stun:") for u in self.urls):
+            self.kind = "secret"
+        elif any(u.startswith("stun:") for u in self.urls):
+            self.kind = "stun"
+        else:
+            self.kind = None
+        self.withheld = False  # TURN set up but not handed out (make_app: Jellyfin auth off)
+        self._cache = {}  # user -> (ice servers, wall-clock expiry)
+        self._fail_until = 0.0
+        self.last_error = ""
+        self.last_ok = 0.0
+
+    @property
+    def configured(self):
+        return self.kind is not None
+
+    async def ice(self, user, now=None):
+        """The ICE servers for this caller, or None (none configured, or minting failed)."""
+        if self.kind is None:
+            return None
+        now = time.time() if now is None else now
+        if self.kind == "stun":
+            return [{"urls": [u for u in self.urls if u.startswith("stun:")]}]
+        hit = self._cache.get(user)
+        if hit is not None and hit[1] - now > self.ttl / 2:
+            return hit[0]
+        if self.kind == "secret":
+            servers = shared_secret_ice(self.urls, self.secret, user, self.ttl, now)
+        else:
+            if now < self._fail_until:
+                return None
+            try:
+                data = await self._mint(self.key_id, self.key_token, self.ttl)
+                servers = clean_ice_servers(data.get("iceServers") if isinstance(data, dict) else None)
+                if not servers:
+                    raise RuntimeError("no usable iceServers in Cloudflare's answer")
+            except Exception as e:
+                why = str(e) or type(e).__name__
+                if why != self.last_error or now >= self._fail_until:
+                    log.warning("TURN: no credentials from Cloudflare (%s); calls go without TURN", why[:200])
+                self.last_error, self._fail_until = why[:200], now + TURN_RETRY_S
+                return None
+        if len(self._cache) > 256:  # (a bound: real use is a handful of accounts)
+            self._cache = {u: v for u, v in self._cache.items() if v[1] > now}
+        self._cache[user] = (servers, now + self.ttl)
+        self.last_ok, self.last_error = now, ""
+        return servers
+
+    def status(self, now=None):
+        """One line for /admin."""
+        now = time.time() if now is None else now
+        if self.withheld:
+            return (
+                "TURN is set up but NOT handed out: WATCHPARTY_JELLYFIN_AUTH is off, so anyone could ask for it%s."
+                % ("; STUN only" if self.kind == "stun" else "")
+            )
+        if self.kind is None:
+            return "No STUN/TURN set up (WATCHPARTY_TURN_KEY_ID / WATCHPARTY_ICE_URLS): direct calls work on a tailnet or LAN only."
+        if self.kind == "stun":
+            return "STUN only (%s): most direct calls across the internet connect, some won't." % ", ".join(self.urls)
+        if self.kind == "secret":
+            return "TURN with a shared secret: %s." % ", ".join(u for u in self.urls if not u.startswith("stun:"))
+        if self.last_error and now < self._fail_until:
+            return "Cloudflare TURN: last request FAILED (%s); calls go without TURN until it works." % self.last_error
+        if self.last_ok:
+            return "Cloudflare TURN: credentials last issued %d min ago." % ((now - self.last_ok) // 60)
+        return "Cloudflare TURN: set up, no call has asked yet."
 
 
 class CallRelay:
@@ -146,7 +309,7 @@ class CallRelay:
             # gone, move the room to the mesh now instead of letting everyone time out.
             if room.call_mode == "sfu" and m.get("mode") == "sfu" and not await self.hub.sfu.healthy():
                 await self.fallback(room, rec["user"], "LiveKit unreachable")
-            await self.hub._send(ws, json.dumps(self.ok(room, cid, rec)))
+            await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
             return
         existing = room.call.get(cid)
         if existing is not None and existing["user"] != rec["user"]:
@@ -185,7 +348,7 @@ class CallRelay:
                 self.hub.calllog.joined(room.group, rec["user"], cam, mic, len(room.call))
         if resumed_pure:
             self.hub.calllog.pure(room.group, rec["user"], True, why="resume")  # (after the session's start row)
-        await self.hub._send(ws, json.dumps(self.ok(room, cid, rec)))
+        await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
         await self.send_state(room)
         if fell_back:
             self.hub.calllog.client_event(
@@ -293,8 +456,13 @@ class CallRelay:
             }
         await self.hub._send(req["ws"], json.dumps(out))
 
-    def ok(self, room, cid, rec):
+    async def ok(self, room, cid, rec):
         ok = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid), "mode": room.call_mode or "mesh"}
+        # every call-ok, whatever the mode: a routed room can fall back to the mesh at any time
+        turn = self.hub.turn
+        ice = await turn.ice(rec["user"]) if turn is not None else None
+        if ice:
+            ok["ice"] = ice
         if room.call_mode == "sfu":
             ok["sfu"] = {
                 "path": SFU_PATH,

@@ -31,7 +31,6 @@ from watchparty.chat.stickers import (
 from watchparty.telemetry import rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
 from watchparty import wire
 from watchparty.wire import (
-    _CTRL_CHARS,
     _ITEM_ID_RE,
     _clean_field,
     _clean_text,
@@ -302,7 +301,7 @@ def shows_note(was, now):
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
 
-    def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None):
+    def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None, turn=None):
         self.config = config
         self.rooms = {}
         self.history = history if history is not None else HistoryStore(None)
@@ -314,6 +313,7 @@ class Hub:
         self.ident = Identity(identify)  # who a Jellyfin token is, for the hello and the HTTP routes
         self._refused_logged = {}  # (ip, reason) -> when a refused hello was last logged
         self.sfu = sfu  # Sfu, or None: calls are always the mesh
+        self.turn = turn  # calls.Turn, or None: direct calls get no STUN/TURN (tailnet/LAN only)
         # Call sessions/stats/events for the admin page (calltel.py); a throwaway in tests.
         self.calllog = calllog if calllog is not None else calltel.CallLog(None)
         # Nickname + color, persisted. Replaces the old process-lifetime `nicks` dict: a
@@ -1185,8 +1185,7 @@ async def ws_handler(request):
     # autoping off so Hub.handle sees the pongs it times; it answers pings itself.
     ws = web.WebSocketResponse(heartbeat=20, autoping=False)
     await ws.prepare(request)
-    # Same client-IP rule as /telemetry: tailscale serve puts the tailnet IP in XFF.
-    ip = _CTRL_CHARS.sub("", str(request.headers.get("X-Forwarded-For") or request.remote or ""))[:64]
+    ip = wire.client_ip(request)  # (same rule as /telemetry)
 
     def abort():
         t = request.transport

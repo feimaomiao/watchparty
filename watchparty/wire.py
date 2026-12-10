@@ -1,6 +1,7 @@
 """Cleaning what clients send, and the chat entry's wire form (pure helpers)."""
 
 import json
+import os
 import re
 import time
 from aiohttp.http_exceptions import HttpProcessingError
@@ -10,6 +11,19 @@ _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 # Half of a surrogate pair: JSON can carry "\ud83d" on its own (a JS .slice() through an emoji
 # makes one), and it can't be written as UTF-8 -- profiles.json and history.json saves raised on it.
 _LONE_SURROGATES = re.compile("[%s-%s]" % (chr(0xD800), chr(0xDFFF)))
+
+
+# Where the client's own address is, behind the proxy in front of this server: tailscale serve and
+# most reverse proxies put it in X-Forwarded-For; behind a Cloudflare Tunnel, CF-Connecting-IP is the
+# one Cloudflare sets itself. Display only (logs, /live.json), never a permission.
+CLIENT_IP_HEADER = os.environ.get("WATCHPARTY_CLIENT_IP_HEADER", "X-Forwarded-For")
+
+
+def client_ip(request):
+    """The client's address: the configured header's LAST entry (the one the proxy nearest this
+    server added; earlier ones are whatever the client sent), else the socket's peer."""
+    v = str(request.headers.get(CLIENT_IP_HEADER) or "").split(",")[-1].strip()
+    return _CTRL_CHARS.sub("", v or str(request.remote or ""))[:64]
 
 
 def _clean_text(value):
