@@ -77,7 +77,9 @@
   }
   function names(root) { return $$('.wp-tile:not(.wp-tile--self) .wp-tile-name', root).map(function (e) { return e.textContent; }); }
   function tileOf(name) { return $$('.wp-tile').filter(function (t) { return $('.wp-tile-name', t).textContent === name; })[0]; }
-  function chipTexts() { return $$('[data-wp="callchips"] .wp-more').map(function (b) { return b.textContent; }); }
+  // each chip as "its text [the icon after it]"
+  function chipText(b) { return b.textContent + ' [' + (b.getAttribute('data-wp-icon-after') || '') + ']'; }
+  function chipTexts() { return $$('[data-wp="callchips"] .wp-more').map(chipText); }
   // talk for `ms` (call.js re-emits ~1/s while anyone talks), then continue
   function talk(who, ms, then) {
     var lv = {}; lv[who] = 0.5;
@@ -94,13 +96,13 @@
       inCall({});
       // ---- 1 defaults: Everyone, 4 cameras shown ----
       ck('1 four people + you in the column', names(grid).join() === 'Bob,Cara,Dan,Eve' && $$('.wp-tile--self', grid).length === 1, names(grid).join());
-      ck('1 +1 chip for the fifth camera', chipTexts().join() === '+1 📹', chipTexts().join());
+      ck('1 +1 chip for the fifth camera', chipTexts().join() === '+1 [videocam]', chipTexts().join());
       ck('1 display report: Fay not sent (0/missing), the rest > 0', lastHeights && !lastHeights.p4 && lastHeights.p0 > 1 && lastHeights.p3 > 1, JSON.stringify(lastHeights));
       // ---- 2 the +N chip opens one-click pins ----
       $('[data-wp="camsmore"]').click();
-      ck('2 +1 opens a pin chip for Fay', chipTexts().join('|') === '+1 📹|📌 Fay', chipTexts().join('|'));
+      ck('2 +1 opens a pin chip for Fay', chipTexts().join('|') === '+1 [videocam]|Fay [push_pin]', chipTexts().join('|'));
       $('[data-wp="campick"]').click();
-      ck('2 Fay pinned: takes a slot first (Eve rotates out), the list closes', names(grid).join() === 'Bob,Cara,Dan,Fay' && chipTexts().join() === '+1 📹', names(grid).join() + ' / ' + chipTexts().join());
+      ck('2 Fay pinned: takes a slot first (Eve rotates out), the list closes', names(grid).join() === 'Bob,Cara,Dan,Fay' && chipTexts().join() === '+1 [videocam]', names(grid).join() + ' / ' + chipTexts().join());
       ck('2 pin stored by name + shown on her tile', JSON.parse(pref('wp_cam_pick')).Fay === 'pin' && $('[data-wp="pin"]', tileOf('Fay')).getAttribute('aria-pressed') === 'true');
       // ---- 3 Cameras shown = 2: Fay (pinned) + one ----
       settings(true);
@@ -116,7 +118,7 @@
       ck('3 pins can exceed the cap', names(grid).join() === 'Bob,Fay', names(grid).join());
       delete pk.Bob; localStorage.setItem('wp_cam_pick', JSON.stringify(pk));
       settings(true); cm.value = '2'; cm.dispatchEvent(new Event('change', { bubbles: true })); settings(false);
-      ck('3 +3 chip', chipTexts().join() === '+3 📹', chipTexts().join());
+      ck('3 +3 chip', chipTexts().join() === '+3 [videocam]', chipTexts().join());
       // ---- 4 Hide from the People settings: never shown, voice unaffected ----
       settings(true);
       var row = $('.wp-person[data-user="Fay"]'), sel = row && $('.wp-person-pick', row);
@@ -125,8 +127,8 @@
       settings(false);
       ck('4 Fay hidden', names(grid).indexOf('Fay') === -1 && !(lastHeights.p4 > 0), names(grid).join());
       $('[data-wp="camsmore"]').click();
-      ck('4 hidden person offered as "show again"', chipTexts().indexOf('👁 Fay') !== -1, chipTexts().join('|'));
-      $$('[data-wp="campick"]').filter(function (b) { return b.textContent === '👁 Fay'; })[0].click();
+      ck('4 hidden person offered as "show again"', chipTexts().indexOf('Fay [visibility]') !== -1, chipTexts().join('|'));
+      $$('[data-wp="campick"]').filter(function (b) { return chipText(b) === 'Fay [visibility]'; })[0].click();
       ck('4 show again = Auto', !JSON.parse(pref('wp_cam_pick')).Fay);
       settings(true); cm.value = '0'; cm.dispatchEvent(new Event('change', { bubbles: true })); settings(false);
       ck('4 All: five shown', names(grid).length === 5, names(grid).join());

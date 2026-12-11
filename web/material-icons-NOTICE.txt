@@ -1,5 +1,5 @@
 Material Icons (web/material-icons.woff2), from the material-icons npm package 1.13.12 — https://github.com/marella/material-icons (the font is Google's, https://github.com/google/material-design-icons)
-Vendored unmodified (iconfont/material-icons.woff2) for the party room page: jellyfin-web loads this font for the overlay's icons; the room page has to bring its own. License: Apache-2.0 (below).
+Vendored unmodified (iconfont/material-icons.woff2). The party room page loads it (room.css), and so does the chat overlay for its own icons on every page it runs in, Jellyfin's too (chat-overlay.css, as "WP Icons"). License: Apache-2.0 (below).
 
 
                                  Apache License

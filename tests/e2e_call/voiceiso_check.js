@@ -207,6 +207,7 @@ async function run(wav, label) {
     };
   });
   await A.click('.wp-dock [data-wp="settings"]');
+  await A.click('.wp-setpanel [data-tab="devices"]');
   await sleep(200);
   await A.click('[data-wp="setvoiceiso"]'); // back on through the real checkbox (a user click)
   await A.waitForFunction(() => __wpCall._debug.S.vi.state !== 'starting', null, { timeout: 5000 }).catch(() => {});

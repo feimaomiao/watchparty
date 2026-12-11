@@ -52,26 +52,27 @@
   function G(m) { m.grace = true; return m; }
   var EVE = { stream: null, state: 'connected', name: 'eve', user: 'eve', hasVideo: false, remoteCam: false, remoteMic: true, level: 0, shooting: false };
   function roster(live, members) { seq++; emit({ members: members, roster: { seq: seq, live: live } }); }
-  function said() { return ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(function (n) { return n.text; }).filter(function (t) { return /📞/.test(t); }); }
+  // the call's pop-ups, each as "[its icon] its text" (a join: the phone; a leave: the phone hung up)
+  function said() { return ((window.__WATCHPARTY_TEST__ || {}).notices || []).filter(function (n) { return /^call/.test(n.icon || ''); }).map(function (n) { return '[' + n.icon + '] ' + n.text; }); }
   var n0 = 0;
   function fresh() { var s = said().slice(n0); n0 = said().length; return s.join(' | '); }
   // steps a few virtual seconds apart (a pop-up lasts ~5 s; one of the same person within it would fold into it)
   var steps = [
     function () { roster(false, [M('c1', 'bob', 'Bob')]); },                                   // the page loads into a call
     function () { ck('1 the roster found on load says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c1', 'bob', 'Bob'), M('c2', 'cara', 'Cara')]); },
-    function () { ck('2 Cara joined', fresh() === '📞 Cara joined the call', said().join(' | ')); roster(true, [M('c2', 'cara', 'Cara')]); },
+    function () { ck('2 Cara joined', fresh() === '[call] Cara joined the call', said().join(' | ')); roster(true, [M('c2', 'cara', 'Cara')]); },
     function () { ck('3 a leave waits', fresh() === '', said().join(' | ')); },
-    function () { ck('3 Bob left (after the wait)', fresh() === '📞 Bob left the call', said().join(' | ')); roster(true, []); },
+    function () { ck('3 Bob left (after the wait)', fresh() === '[call_end] Bob left the call', said().join(' | ')); roster(true, []); },
     function () { roster(true, [M('c3', 'cara', 'Cara')]); },                                  // Cara drops and is back in 6 s
     function () { ck('4 back in time: nothing said', fresh() === '', said().join(' | ')); roster(false, []); },  // our own reconnect, the server restarted
     function () { roster(true, [M('c4', 'cara', 'Cara')]); },                                  // she resumes
     function () { ck('5 a restarted server rebuilding the call: nothing said', fresh() === '', said().join(' | ')); roster(true, []); },
     function () { },
-    function () { ck('6 Cara left', fresh() === '📞 Cara left the call', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan')]); },
-    function () { ck('7 the first into an empty call started it', fresh() === '📞 Dan started a call', said().join(' | '));
+    function () { ck('6 Cara left', fresh() === '[call_end] Cara left the call', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan')]); },
+    function () { ck('7 the first into an empty call started it', fresh() === '[call] Dan started a call', said().join(' | '));
                   emit({ inCall: true, id: 'me' }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },
     function () { ck('8 my own join says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), M('c6', 'eve', '')]); },
-    function () { ck('9 someone joining my call (no nick: the user name)', fresh() === '📞 eve joined the call', said().join(' | '));
+    function () { ck('9 someone joining my call (no nick: the user name)', fresh() === '[call] eve joined the call', said().join(' | '));
                   roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c6', 'eve', ''))]); },     // eve's socket drops: the server holds her
     function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },                     // ...15 s, then lets go
     function () { ck('10 a dropped socket back 30 s later: nothing said', fresh() === '', said().join(' | '));
@@ -80,7 +81,7 @@
                   emit({ peers: { c7: EVE } }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c7', 'eve', ''))]); },
     function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },                     // gone from the roster, our link to her still up
     function () { ck('11 off the roster but still connected to me: nothing said', fresh() === '', said().join(' | ')); emit({ peers: {} }); },
-    function () { ck('11 the link closes: eve left', fresh() === '📞 eve left the call', said().join(' | ')); }
+    function () { ck('11 the link closes: eve left', fresh() === '[call_end] eve left the call', said().join(' | ')); }
   ];
   // waits before each step, in ms (3 -> 3b is the 10 s leave wait; 10: the server's 15 s hold, then 30 s
   // away, inside the 45 s a dropped one gets; 11: 50 s past the hold, still linked)

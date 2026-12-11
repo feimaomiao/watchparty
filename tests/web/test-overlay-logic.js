@@ -14,8 +14,8 @@ assert.strictEqual(pickGroupId(groups, 'Zoe'), null);
 assert.strictEqual(pickGroupId([], 'Alice'), null);
 assert.strictEqual(pickGroupId(null, 'Alice'), null);
 const { newMsgLabel } = require('../../web/chat-overlay.js');
-assert.strictEqual(newMsgLabel(1), '1 new message ↓');
-assert.strictEqual(newMsgLabel(3), '3 new messages ↓');
+assert.strictEqual(newMsgLabel(1), '1 new message'); // (its arrow is an icon after the text)
+assert.strictEqual(newMsgLabel(3), '3 new messages');
 const { reactionView } = require('../../web/chat-overlay.js');
 assert.deepStrictEqual(reactionView(['Alice', 'Bob'], 'Alice'), { count: 2, mine: true });
 assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false });
@@ -1119,7 +1119,7 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   // the settings line: what the room still needs, by name
   assert.strictEqual(
     photoStatus({ mine: true, allOn: true, off: [] }, true, true),
-    'On for everyone — hover a camera and press 📸.'
+    'On for everyone: hover a camera and press its photo button.'
   );
   assert.strictEqual(
     photoStatus({ mine: true, allOn: false, off: ['Bob', 'Cara'] }, true, true),

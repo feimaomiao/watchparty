@@ -88,6 +88,7 @@
   function seg(name, mode) { $('[data-wp="' + name + '"] [data-mode="' + mode + '"]').click(); }
   function settingsOpen() { return vis($('[data-wp="laymenu"]')); }
   function openSettings(on) { if (settingsOpen() !== on) $('[data-wp="settings"]').click(); }
+  function tab(name) { $('[data-wp="laymenu"] [data-tab="' + name + '"]').click(); }    // General / Call / Devices
 
   setTimeout(function () {
     try {
@@ -102,15 +103,20 @@
 
       // ---- 1-4 dock join states ----
       var menu = $('[data-wp="callmenu"]');
-      ck('1 idle: pill reads Chat | Call | Settings', btn.dataset.state === 'idle' && btn.textContent === '📞 Call' && vis(btn) &&
+      ck('1 idle: pill reads Chat | Call | Settings', btn.dataset.state === 'idle' && btn.textContent === 'Call' && btn.getAttribute('data-wp-icon') === 'call' && vis(btn) &&
          (function () { var b = [].slice.call(dock.querySelectorAll(':scope > button, :scope > span > button')).filter(vis);
            return b[0] === T.state.btn && b[1] === btn && b[b.length - 1] === $('[data-wp="settings"]'); })());
       ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu) && !vis(vbtn));
+      // Material icons only: a button's face is an icon named in data-wp-icon, never an emoji or a symbol character
+      var GLYPH = /[\u2190-\u21FF\u22EE\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF]|[\uD83C-\uD83E][\uDC00-\uDFFF]/;
+      ck('1 no emoji or symbol characters in the dock: its faces are named icons', !GLYPH.test(dock.textContent) &&
+         ['settings', 'stickbtn', 'callmic', 'callcam', 'callpure', 'callpop', 'callbtnvoice', 'callbtncam'].every(function (k) { return !!dock.querySelector('[data-wp="' + k + '"]').getAttribute('data-wp-icon'); }),
+         dock.textContent);
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
       emit({ members: mem(2) });
-      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === '📞 Join · 2', btn.textContent);
+      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === 'Join · 2', btn.textContent);
       emit({ members: mem(12) });
-      ck('3 no participant limit: a big call stays joinable', btn.dataset.state === 'live' && btn.disabled === false && btn.textContent === '📞 Join · 12', btn.textContent);
+      ck('3 no participant limit: a big call stays joinable', btn.dataset.state === 'live' && btn.disabled === false && btn.textContent === 'Join · 12', btn.textContent);
       emit({ members: mem(2) });
       btn.click();
       ck('4 Join opens the voice/video menu (no join yet)', vis(menu) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&
@@ -245,7 +251,15 @@
       // ---- 13 call quality lives in settings ----
       openSettings(true);
       var qp = $('[data-wp="callqpanel"]');
+      ck('13 settings open on the Call tab the first time in a call', $('[data-tab="call"]').getAttribute('aria-selected') === 'true' &&
+         !vis($('[data-wp="setnick"]')) && !vis($('[data-wp="devmic"]')));
       ck('13 settings show call quality while in a call', vis(qp));
+      // the Call tab is longer than its frame in a call: it scrolls, and no row is squeezed away
+      var cp = $('[data-pane="call"]'), segH = $('[data-wp="setvideo"]').getBoundingClientRect().height;
+      ck('13 a tab longer than the frame scrolls with every row at its own height', cp.scrollHeight > cp.clientHeight && segH > 20,
+         'scroll ' + cp.scrollHeight + '/' + cp.clientHeight + ' seg ' + segH);
+      ck('13 nobody else in the call: no People heading over nothing',
+         !!$('[data-wp="people"]').children.length === vis($('[data-wp="peoplesec"]')));
       var sr = $('.wp-setpanel').getBoundingClientRect(), gb = $('[data-wp="settings"]').getBoundingClientRect();
       var over = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2);
       ck('13 the open settings never cover the dock\'s ⚙ (it closes them)', over === $('[data-wp="settings"]'), over ? over.className : 'null');
@@ -266,9 +280,12 @@
       ec.checked = false; ec.dispatchEvent(new Event('change', { bubbles: true }));
       ck('13 echo cancellation off -> setMicProcessing({ec:false})', JSON.stringify(calls.proc[calls.proc.length - 1]) === '{"ec":false}', JSON.stringify(calls.proc));
       ck('13 noise suppression + auto volume toggles present', !!$('[data-wp="procns"]') && !!$('[data-wp="procagc"]'));
+      tab('devices');
+      ck('13 the Devices tab: the microphone, not the call quality', vis($('[data-wp="devmic"]')) && !vis(qp));
       ck('13 no mic test button while in the call (the meter is live)', !vis($('[data-wp="mictest"]')));
       openSettings(false);
       openSettings(true);                                   // devices listed on open
+      ck('13 settings reopen on the tab they were left on', $('[data-tab="devices"]').getAttribute('aria-selected') === 'true' && vis($('[data-wp="devmic"]')));
     } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
     setTimeout(function () { try {
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'),
@@ -313,12 +330,21 @@
       });
 
       // ---- 15 leave ----
+      openSettings(true); tab('devices'); openSettings(false);   // (opened in this call, left on Devices)
       $('[data-wp="callleave"]').click();
       ck('15 leave -> leave()', calls.leave === 1);
       emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
       ck('15 after leave: sections gone, controls hidden', !vis(area) && $$('.wp-tile').length === 0 && !vis($('[data-wp="dkcall"]')));
+      // the next call, with Settings not opened in between: they open on Call again ("the first time" is per call)
+      var gone = { inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } };
+      emit({ inCall: true, id: 'me', members: mem(1), peers: { p0: peer('Bob', { hasVideo: false, remoteCam: false }) } });
       openSettings(true);
-      ck('15 no call: settings open, quality hidden', settingsOpen() && !vis($('[data-wp="callqpanel"]')));
+      ck('15 the next call: settings open on the Call tab again, not where the last call left them',
+         $('[data-tab="call"]').getAttribute('aria-selected') === 'true', $('[data-tab][aria-selected="true"]').getAttribute('data-tab'));
+      openSettings(false);
+      emit(gone);
+      openSettings(true); tab('call');
+      ck('15 no call: settings open, quality hidden', settingsOpen() && !vis($('[data-wp="callqpanel"]')) && vis($('[data-wp="setvideo"]')));
       openSettings(false);
 
       // ---- 16 join with the camera on ----

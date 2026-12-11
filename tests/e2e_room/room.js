@@ -603,11 +603,11 @@ async function signIn(page, token, url) {
     if (!(await state(A)).paused) await A.click('#wp-pp');
     const noticeText = p =>
       p.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(n => n.text).join('\n'));
-    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await noticeText(B)), 8000);
-    ck('6e B gets the notice "⏸ wp-alice paused at …"', !!line, (await noticeText(B)).slice(-300));
+    const line = await until(async () => /wp-alice paused at \d/.test(await noticeText(B)), 8000);
+    ck('6e B gets the notice "wp-alice paused at …"', !!line, (await noticeText(B)).slice(-300));
     ck(
-      '6e A\'s own notice says "⏸ You paused at …"',
-      /⏸ You paused at \d/.test(await noticeText(A)),
+      '6e A\'s own notice says "You paused at …"',
+      /You paused at \d/.test(await noticeText(A)),
       (await noticeText(A)).slice(-300)
     );
     await A.click('#wp-pp');
@@ -897,6 +897,30 @@ async function signIn(page, token, url) {
       8000
     );
     ck("9 B's Shows panel lists it with its next episode", !!panel, panel);
+    // A click elsewhere closes the panel; what opens it from OUTSIDE it (the bar's download chip, a
+    // show added from the search that the list already has) must leave it open, not open-then-shut.
+    const outside9 = await B.evaluate(() => {
+      const shows = document.getElementById('wp-shows'),
+        out = {};
+      document.body.click();
+      out.closed = shows.hidden;
+      document.getElementById('wp-dl').click();
+      out.chip = !shows.hidden;
+      document.body.click();
+      out.closedAgain = shows.hidden;
+      return out;
+    });
+    ck('9 a click elsewhere closes the Shows panel', outside9.closed && outside9.closedAgain, outside9);
+    ck("9 the bar's download chip opens the Shows panel (and it stays open)", outside9.chip, outside9);
+    await B.fill('#wp-search', 'WP Show');
+    await B.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
+    const addAgain9 = await B.evaluate(() => {
+      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
+      const b = r && r.querySelector('.wp-add');
+      if (b) b.click();
+      return !!b && !document.getElementById('wp-shows').hidden;
+    });
+    ck('9 + Show on a show the list already has: the Shows panel opens on it', addAgain9);
     const dl9 = await until(
       async () => {
         const s2 = await Promise.all(

@@ -77,6 +77,7 @@
     ptr(el, 'pointerup', to[0], to[1]);
   }
   function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  function tab(name) { $('.wp-setpanel [data-tab="' + name + '"]').click(); }    // General / Call / Devices
   function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
   function checked(which, m) { return $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').getAttribute('aria-checked') === 'true'; }
   function bgA(p) { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; }
@@ -139,7 +140,7 @@
          JSON.stringify([c2.width, c2.height, c1.width, c1.height, capW]));
       window.dispatchEvent(new Event('resize'));
       ck('3 same place after a resize event', Math.abs(R(p).left - c2.left) <= 1 && Math.abs(R(p).top - c2.top) <= 1);
-      settings(true);
+      settings(true); tab('general');                // (opened in a call: it comes up on the Call tab)
       var al = $('[data-wp="layalpha"]');
       ck('3 slider shown with floating chat', vis($('[data-wp="layalpharow"]')));
       al.value = '20'; al.dispatchEvent(new Event('input', { bubbles: true }));
@@ -189,7 +190,8 @@
           // ---- 8 drag the pill (by its grip) to the left half: the sidebar docks on the left ----
           mode('chat', 'sidebar');
           var grip = $('.wp-dk-grip', dock), wasOpen = T.state.open, br = R(grip);
-          drag(dock, [br.left + 3, br.top + 5], [30, br.top + 5], grip);
+          // (to the screen's edge: in this small window the pill may already sit near the left of the movie)
+          drag(dock, [br.left + 3, br.top + 5], [0, br.top + 5], grip);
           ck('8 dragging the pill is not a click (chat not toggled)', T.state.open === wasOpen);
           ck('8 side stored as left', pref('wp_side') === 'left' && has('wp-side-left'));
           pr = R(p);
@@ -220,6 +222,7 @@
           ck('9 settings open beside the default floating chat, not over it',
              sr.right <= cq.left + 1 || sr.left >= cq.right - 1 || sr.bottom <= cq.top + 1 || sr.top >= cq.bottom - 1, JSON.stringify([sr, cq]));
           // a device list that lands while its dropdown is open must not rebuild the options under it
+          tab('devices');
           var dm = $('[data-wp="devmic"]'), T0 = T.state.call.devices;
           T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
           emit({});
@@ -234,8 +237,9 @@
           settings(false);
           mode('chat', 'sidebar');
           ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));
-          settings(true);
+          settings(true); tab('call');
           ck('9 no call: settings open, call quality hidden', vis($('.wp-setpanel')) && !vis($('[data-wp="callqpanel"]')));
+          tab('general');
           // settings drag from a heading (not from a control), reopen where left, until the dock moves
           var sp = $('.wp-setpanel'), hd = $('.wp-set-sec', sp), s0 = R(sp), hr = R(hd), sdy = s0.top > innerHeight / 2 ? -40 : 40;
           drag(sp, [hr.left + 5, hr.top + 3], [hr.left - 115, hr.top + 3 + sdy], hd);

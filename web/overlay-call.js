@@ -43,6 +43,7 @@
     savePos = O.savePos,
     savedPos = O.savedPos,
     setCamPick = O.setCamPick,
+    setIcon = O.setIcon,
     speakerCols = O.speakerCols,
     stageRects = O.stageRects,
     state = O.state,
@@ -74,7 +75,7 @@
     s.setAttribute('data-wp', 'stage');
     s.innerHTML =
       '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
-      '<div class="wp-stage-note" data-wp="stagemovie" hidden>▶ The movie is still playing behind the call</div>';
+      '<div class="wp-stage-note" data-wp="stagemovie" data-wp-icon="play_arrow" hidden>The movie is still playing behind the call</div>';
     contain(s);
     document.body.appendChild(s);
     state.call.stage = s;
@@ -198,7 +199,9 @@
       }
       var nm = pr.name || pr.user || 'guest';
       card.querySelector('.wp-stage-initial').textContent = nm.charAt(0).toUpperCase();
-      card.querySelector('.wp-stage-name').textContent = nm + (pr.remoteMic ? '' : ' 🔇');
+      var nmEl = card.querySelector('.wp-stage-name');
+      if (nmEl.textContent !== nm) nmEl.textContent = nm;
+      setIcon(nmEl, pr.remoteMic ? '' : 'mic_off', true); // muted: the crossed mic after the name
       card.classList.toggle('wp-speaking', pr.level > 0.05);
     }
     box.hidden = !show;
@@ -288,7 +291,7 @@
       w = window.open('', 'wp-call-video');
     } catch (e) {}
     if (!w) {
-      callNotify('The browser blocked the new tab: allow pop-ups for this site, then press ↗ again.');
+      callNotify('The browser blocked the new tab: allow pop-ups for this site, then press Video in a new tab again.');
       return;
     }
     var d = w.document,
@@ -564,7 +567,7 @@
       pin.type = 'button';
       pin.className = 'wp-tile-pip wp-tile-pin';
       pin.setAttribute('data-wp', 'pin');
-      pin.textContent = '📌';
+      pin.setAttribute('data-wp-icon', 'push_pin');
       pin.setAttribute('aria-label', 'Pin');
       pin.addEventListener('click', function () {
         var who = t.user || key;
@@ -591,7 +594,7 @@
       shot.className = 'wp-tile-pip wp-tile-shot';
       shot.setAttribute('data-wp', 'shot');
       shot.hidden = true;
-      shot.textContent = '📸';
+      shot.setAttribute('data-wp-icon', 'photo_camera');
       shot.title = 'Take a photo';
       shot.setAttribute('aria-label', 'Take a photo');
       shot.addEventListener('click', function () {
@@ -605,7 +608,7 @@
       pip.setAttribute('data-wp', 'pip');
       pip.title = 'Picture-in-picture';
       pip.setAttribute('aria-label', 'Picture-in-picture');
-      pip.textContent = '⧉';
+      pip.setAttribute('data-wp-icon', 'picture_in_picture_alt');
       pip.addEventListener('click', function () {
         if (v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
       });
@@ -773,8 +776,8 @@
       down: { v: callEl(p, 'cap-down-v').value, a: Number(callEl(p, 'cap-down-a').value) }
     };
   }
-  function callNotify(text) {
-    notice(text);
+  function callNotify(text, icon) {
+    notice(text, null, icon);
   } // a pop-up (chat-overlay.js notice), not a chat line
 
   function wireDock() {
@@ -1025,8 +1028,8 @@
     if (!open) return;
     toggleSettings(false);
     var live = btn.dataset.state === 'live';
-    d.querySelector('[data-wp="callbtnvoice"]').textContent = live ? '🎙 Join with voice only' : '🎙 Voice only';
-    d.querySelector('[data-wp="callbtncam"]').textContent = live ? '📹 Join with video' : '📹 Video';
+    d.querySelector('[data-wp="callbtnvoice"]').textContent = live ? 'Join with voice only' : 'Voice only';
+    d.querySelector('[data-wp="callbtncam"]').textContent = live ? 'Join with video' : 'Video';
     var r = d.getBoundingClientRect();
     m.classList.toggle('wp-callmenu--up', r.top > window.innerHeight / 2);
     // under the Call button, shifted left if it would run off the screen's right edge
@@ -1124,8 +1127,10 @@
     if (was === undefined || was === rp.on || !rp.live || !rp.by) return;
     notice(
       rp.on
-        ? '📺 ' + rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
-        : '📺 ' + rp.by + ' ended pure call'
+        ? rp.by + ' switched the call to pure call' + (rp.paused ? ' and paused the movie' : '')
+        : rp.by + ' ended pure call',
+      null,
+      'crop_free'
     );
   }
   // Who joins and leaves the call: a pop-up for everyone in the room, in the call or not (user,
@@ -1181,7 +1186,7 @@
       }
       // the first one into an empty call (as this viewer, outside it, sees it) started it
       var started = i === 0 && !snap.inCall && others === step.joined.length;
-      notice('📞 ' + now[u] + (started ? ' started a call' : ' joined the call'), 'callwho:' + u);
+      notice(now[u] + (started ? ' started a call' : ' joined the call'), 'callwho:' + u, 'call');
     });
     step.left.forEach(function (u) {
       var name = R.seen[u],
@@ -1193,7 +1198,7 @@
           return;
         }
         delete R.gone[u];
-        notice('📞 ' + name + ' left the call', 'callwho:' + u);
+        notice(name + ' left the call', 'callwho:' + u, 'call_end');
       }
       clearTimeout(R.gone[u]);
       R.gone[u] = setTimeout(sure, wait);
@@ -1218,9 +1223,10 @@
     state.call.soundFallback = key;
     if (fresh)
       notice(
-        '🔊 ' +
-          names.join(', ') +
-          ' stopped playing above 100%, so they play at 100% for now. Click anywhere to try the boost again.'
+        names.join(', ') +
+          ' stopped playing above 100%, so they play at 100% for now. Click anywhere to try the boost again.',
+        null,
+        'volume_up'
       );
   }
   function noteMicGone(snap) {
@@ -1228,7 +1234,11 @@
     if (gone === !!state.call.micGone) return;
     state.call.micGone = gone;
     if (gone || snap.inCall)
-      notice(gone ? '🎤 Your mic stopped: nobody can hear you. Trying to get it back…' : '🎤 Your mic is back');
+      notice(
+        gone ? 'Your mic stopped: nobody can hear you. Trying to get it back…' : 'Your mic is back',
+        null,
+        gone ? 'mic_off' : 'mic'
+      );
   }
   function pauseForPure() {
     var v = movieVideo();
@@ -1297,15 +1307,16 @@
         var name = shot.name || who,
           url = savePhoto(shot.blob, photoFileName(name, new Date()));
         photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
-        callNotify('📸 Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')');
+        callNotify('Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')', 'photo_camera');
       },
       function (e) {
         callNotify(
-          "📸 Couldn't take a photo of " +
+          "Couldn't take a photo of " +
             who +
             ' — ' +
             (PHOTO_REASONS[e && e.reason] || (e && e.reason) || 'it failed') +
-            '.'
+            '.',
+          'photo_camera'
         );
       }
     );
@@ -1313,8 +1324,8 @@
   // Someone took a photo of me: I see what they got (the subject always knows).
   function onPhotoEvent(ev) {
     if (!ev || ev.kind !== 'of-me' || !ev.blob) return;
-    photoCard(keepUrl(URL.createObjectURL(ev.blob)), '📸 ' + ev.by + ' took a photo of you', ev.w + '×' + ev.h);
-    callNotify('📸 ' + ev.by + ' took a photo of you');
+    photoCard(keepUrl(URL.createObjectURL(ev.blob)), ev.by + ' took a photo of you', ev.w + '×' + ev.h);
+    callNotify(ev.by + ' took a photo of you', 'photo_camera');
   }
   // blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
   function keepUrl(url) {
@@ -1361,7 +1372,7 @@
     var x = document.createElement('button');
     x.type = 'button';
     x.className = 'wp-shot-x';
-    x.textContent = '×';
+    x.setAttribute('data-wp-icon', 'close');
     x.setAttribute('aria-label', 'Dismiss');
     x.addEventListener('click', function () {
       card.remove();
@@ -1544,7 +1555,6 @@
     var box = s.querySelector('[data-wp="people"]'),
       snap = state.callSnap,
       seen = dict();
-    s.querySelector('[data-wp="peoplesec"]').style.display = inCall ? '' : 'none';
     if (inCall && snap) {
       for (var id in snap.peers) {
         if (!own(snap.peers, id)) continue;
@@ -1604,7 +1614,7 @@
           pv = camPicks()[user] || '';
         if (document.activeElement !== pks && pks.value !== pv) pks.value = pv;
         var mute = row.querySelector('.wp-person-mute');
-        mute.textContent = pr.localMute ? '🔇' : '🔈';
+        setIcon(mute, pr.localMute ? 'volume_off' : 'volume_up');
         mute.title = pr.localMute ? 'Unmute (only for you)' : 'Mute (only for you)';
         mute.setAttribute('aria-pressed', pr.localMute ? 'true' : 'false');
       }
@@ -1612,6 +1622,8 @@
     [].slice.call(box.children).forEach(function (r) {
       if (!seen[r.getAttribute('data-user')]) r.remove();
     });
+    // alone in the call there is nobody to list: no heading over nothing
+    s.querySelector('[data-wp="peoplesec"]').style.display = box.children.length ? '' : 'none';
   }
   function startMicTest() {
     var C = window.__wpCall;
@@ -1665,10 +1677,11 @@
     if (!d) return;
     var view = callButtonView(snap),
       inCall = !!(snap && snap.inCall);
+    if (!inCall) state.setTabInCall = false; // the call ended: Settings open on Call again in the next one
     var btn = callEl(p, 'callbtn');
     btn.hidden = view.state === 'hidden' || inCall;
     btn.dataset.state = view.state;
-    btn.textContent = '📞 ' + view.text;
+    if (btn.textContent !== view.text) btn.textContent = view.text; // (its phone icon: data-wp-icon)
     btn.title =
       view.state === 'idle'
         ? 'Start a call — voice or video'
@@ -1685,8 +1698,8 @@
     if (inCall || view.disabled) toggleCallMenu(false);
     var menu = callEl(p, 'callmenu');
     if (!menu.hidden) {
-      callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? '🎙 Join with voice only' : '🎙 Voice only';
-      callEl(p, 'callbtncam').textContent = view.state === 'live' ? '📹 Join with video' : '📹 Video';
+      callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? 'Join with voice only' : 'Voice only';
+      callEl(p, 'callbtncam').textContent = view.state === 'live' ? 'Join with video' : 'Video';
     }
     var chips = callEl(p, 'callchips'),
       firstMore = chips.querySelector('.wp-more');
@@ -1706,15 +1719,17 @@
           'wp-call-chip' +
           (vp.level > 0.05 ? ' wp-speaking' : '') +
           (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
-        chip.textContent = (vp.name || vp.user || 'guest') + (vp.remoteMic ? '' : ' 🔇');
+        chip.textContent = vp.name || vp.user || 'guest';
+        setIcon(chip, vp.remoteMic ? '' : 'mic_off', true);
         chips.insertBefore(chip, firstMore);
       }
       var mic = callEl(p, 'callmic'),
         cam = callEl(p, 'callcam');
-      mic.textContent = snap.local.mic ? '🎙' : '🔇';
+      setIcon(mic, snap.local.mic ? 'mic' : 'mic_off');
       mic.setAttribute('aria-pressed', snap.local.mic ? 'false' : 'true');
       mic.title = snap.local.mic ? 'Mute' : 'Unmute';
       cam.classList.toggle('wp-cb--on', !!snap.local.cam);
+      setIcon(cam, snap.local.cam ? 'videocam' : 'videocam_off');
       cam.title = snap.local.cam ? 'Turn camera off' : 'Turn camera on';
       var pureOn = !!eff.pure,
         pb = callEl(p, 'callpure');
@@ -1981,7 +1996,7 @@
       setTitle(t.pin, pinned ? 'Unpin' : 'Pin (always show this camera)');
       t.spot.hidden = !speaker;
       var spotOn = !!state.camSpot && state.camSpot === who;
-      setText(t.spot, spotOn ? '⤡' : '⤢');
+      setIcon(t.spot, spotOn ? 'close_fullscreen' : 'open_in_full');
       setTitle(t.spot, spotOn ? 'Back to whoever is talking' : 'Keep this camera large');
       t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
       t.el.classList.toggle('wp-tile--quiet', !showing);
@@ -2134,7 +2149,8 @@
     if (extra.length)
       want.push({
         key: '+',
-        text: '+' + extra.length + ' 📹',
+        text: '+' + extra.length,
+        icon: 'videocam',
         title: extra.length + ' more camera' + (extra.length === 1 ? '' : 's') + ' — pick who you see'
       });
     if (state.call.camMoreOpen)
@@ -2148,7 +2164,8 @@
           who: who,
           hidden: hidden,
           speaking: pr.level > 0.05,
-          text: (hidden ? '👁 ' : '📌 ') + (pr.name || who),
+          text: pr.name || who,
+          icon: hidden ? 'visibility' : 'push_pin',
           title: hidden ? 'Show this camera again' : 'Pin — always show this camera'
         });
       });
@@ -2177,6 +2194,7 @@
       b._hidden = w.hidden;
       b.className = 'wp-call-chip wp-more' + (w.key === '+' ? ' wp-more-n' : '') + (w.speaking ? ' wp-speaking' : '');
       if (b.textContent !== w.text) b.textContent = w.text;
+      setIcon(b, w.icon, true); // after the text: a chip's own ::before is its talking dot
       b.title = w.title;
       if (w.key === '+') b.setAttribute('aria-expanded', state.call.camMoreOpen ? 'true' : 'false');
       if (b.parentNode !== chips) chips.appendChild(b);

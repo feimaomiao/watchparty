@@ -30,9 +30,9 @@
   // -- what the room says --
   var noteKey = null; // the last chat line's key
   // (a pop-up, chat-overlay.js's notice: what happened in the room isn't a chat line)
-  function notice(text) {
+  function notice(text, icon) {
     try {
-      if (text && window.__wpNotice) window.__wpNotice.show(text);
+      if (text && window.__wpNotice) window.__wpNotice.show(text, null, icon);
     } catch (e) {}
   }
   function narrate(tl, quiet) {
@@ -46,7 +46,7 @@
       R.noteWaiting = tl;
       return;
     }
-    notice(n.text);
+    notice(n.text, n.icon);
   }
   function onTimeline(tl, quiet) {
     var prev = R.TL;

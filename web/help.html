@@ -27,6 +27,8 @@
   .wp-help table { border-collapse: collapse; margin: 6px 0; }
   .wp-help td { padding: 3px 14px 3px 0; vertical-align: top; }
   .wp-help .wp-dim { font-size: 13px; }
+  /* a button named by its icon, in a line of text */
+  .wp-help .wp-mi { font-size: 16px; vertical-align: -3px; }
 </style>
 </head><body>
 <div class="wp-help">
@@ -43,10 +45,11 @@
   <h2 id="start">Getting in</h2>
   <ul>
     <li><b>Sign in once per browser</b> with Jellyfin's Quick Connect: the page shows a code; in Jellyfin open your
-      profile → <b>Quick Connect</b> and enter it. <b>Sign out</b> forgets this browser's sign-in.</li>
+      profile → <b>Quick Connect</b> and enter it. <b>Sign out</b> (in the home page's side panel, and at the
+      bottom of a room's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings) forgets this browser's sign-in.</li>
     <li><b>The home page</b> lists the rooms you can join, with who's in each and what's on. A room's link
       opens it directly.</li>
-    <li><b>The menu</b> (<span class="material-icons" style="font-size:16px">menu</span> at the top left of the
+    <li><b>The menu</b> (<span class="material-icons wp-mi" aria-hidden="true">menu</span> at the top left of the
       home page) opens a side panel: <b>Rooms</b>, <b>Settings</b> and <b>Sign out</b>.</li>
     <li><b>Your name and color</b> in the chat: <b>Settings</b> in that panel. They follow your account to any
       device, and a change shows at once in a room you have open.</li>
@@ -60,11 +63,12 @@
     <li><b>New room</b> at the top of the home page: give it a name, add shows (each starts where you choose, by default your
       Next Up) and movies. A <b>named room stays</b> until someone deletes it; an unnamed one goes after it's
       been empty a while.</li>
-    <li><b>Who can join:</b> anyone signed in, or only the people you tick. An invite-only room (🔒) is hidden from
+    <li><b>Who can join:</b> anyone signed in, or only the people you tick. An invite-only room (<span class="material-icons wp-mi" aria-hidden="true">lock</span>) is hidden from
       everyone else. Only its creator changes that list, removes the name or deletes the room.</li>
     <li><b>Edit room</b> (in the room's header) renames it, changes its shows and where each starts, and holds the
-      room's settings: <i>Pause when someone drops</i> and <i>Lower the movie while your partner talks</i>.</li>
-    <li><b>The room's home</b> (<b>← Room</b> while something plays) shows its shows; <b>Switch the room to this</b>
+      settings that are the same for everyone in it: <i>Pause when someone drops</i>, <i>Lower the movie while
+      your partner talks</i>, its emote sets and who can join.</li>
+    <li><b>The room's home</b> (<b><span class="material-icons wp-mi" aria-hidden="true">arrow_back</span> Room</b> while something plays) shows its shows; <b>Switch the room to this</b>
       plays another while the picture keeps going in a small window (Esc goes back).</li>
     <li>The room remembers where it was, its chat and its shows, even when everyone leaves for a while.</li>
   </ul>
@@ -73,7 +77,7 @@
   <ul>
     <li><b>Everyone controls</b> play, pause and seek. A start waits until every player is ready, and everyone
       starts at the same instant. If someone buffers, the room waits for them.</li>
-    <li><b>Start something:</b> ▶ on one of the room's shows (<b>Shows</b> in the header), or search with
+    <li><b>Start something:</b> <span class="material-icons wp-mi" aria-hidden="true">play_arrow</span> on one of the room's shows (<b>Shows</b> in the header), or search with
       <i>Play something…</i>. Episodes move on to the next by themselves.</li>
     <li><b>Skip Intro / Recap / Credits</b> appear when Jellyfin knows where they are (<kbd>s</kbd>), for the whole
       room. When the credits start, a countdown plays what's next; <b>Cancel</b> (<kbd>c</kbd>) stops after this one.</li>
@@ -88,7 +92,7 @@
   <h2 id="sound">Sound and subtitles</h2>
   <ul>
     <li><b>Your own:</b> volume (0–150%, <kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>m</kbd> mutes), sound track, subtitle track
-      and quality. The tune button (<span class="material-icons" style="font-size:16px">tune</span>) holds tracks,
+      and quality. The tune button (<span class="material-icons wp-mi" aria-hidden="true">tune</span>) holds tracks,
       timing and quality; <b>CC</b> turns subtitles off and back on. Tracks are remembered per show.</li>
     <li><b>The room's:</b> subtitle timing (− / +, in 0.1 and 0.5 s steps; + shows them earlier) is the same for
       everyone.</li>
@@ -101,18 +105,22 @@
 
   <h2 id="downloads">Downloads (party copies)</h2>
   <p>So a slow connection doesn't stall the party, each browser downloads what the room will watch next and plays
-    its own copy, still in sync. It's automatic; the <b>Shows</b> panel shows how far along it is.</p>
+    its own copy, still in sync. It's automatic; the <b>Shows</b> panel (in the room's header) shows how far along
+    each show is and how much storage is used.</p>
   <ul>
-    <li><b>Episodes ahead</b> (default 2): the next episodes of each of the room's shows download whenever you
-      aren't streaming. <b>Also while streaming</b> (on by default) downloads alongside a stream when it can spare
-      the connection.</li>
-    <li><b>Download now</b> starts the next missing episode at once, at full speed.</li>
+    <li><b>Download now</b> (in Shows) starts the next missing episode at once, at full speed.</li>
+    <li><b>Download settings</b>, at the bottom of Shows, opens the three you change most. <b>Episodes ahead</b>
+      (default 2): the next episodes of each of the room's shows download whenever you aren't streaming.
+      <b>Also while streaming</b> (on by default) downloads alongside a stream when it can spare the connection.
+      <b>Storage for copies</b> (10 GB by default) is this browser's limit for all rooms together.</li>
     <li><b>Movies</b> come <b>in parts</b> by default: as much as fits ahead of the room, played parts deleted.
-      Choose <b>Whole movie</b> (per movie) to keep all of it.</li>
-    <li><b>Storage for copies</b> (10 GB by default) is this browser's limit for all rooms together.</li>
-    <li><b>Copies…</b> lists what this browser holds; watched episodes delete themselves 10 minutes after.
-      Quality defaults to <i>Smaller</i> (about 5 Mbps).</li>
-    <li><b>Streaming only</b> turns downloads off for you in this room.</li>
+      Choose <b>Whole movie</b> (per movie, in Shows) to keep all of it.</li>
+    <li><b>Copies…</b> (in Shows, or <b>Manage…</b> in <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings) opens <b>Party copies</b>. Its <b>Copies</b>
+      tab lists what this browser holds, each with a delete button; watched episodes delete themselves 10
+      minutes after. Its <b>Settings</b> tab has everything else, in two groups. <i>In this room</i>:
+      <b>Streaming only</b> (no downloads for you here), quality (<i>Smaller</i>, about 5 Mbps, by default),
+      whether your copy plays, and episodes ahead. <i>In this browser, for every room</i>: the storage limit,
+      where copies are saved, and what happens to a copy once you've watched it.</li>
     <li>In a call, downloads ahead are slowed so they don't squeeze the call.</li>
   </ul>
   <p class="wp-dim">Your settings for a room are kept by this browser for that room only. The sign-in, volume and
@@ -120,13 +128,16 @@
 
   <h2 id="chat">Chat</h2>
   <ul>
-    <li><b>Your name and color:</b> ⚙ <b>Settings → You</b> in the chat, <b>Settings</b> on the home page, or the
+    <li><b>Your name and color:</b> <span class="material-icons wp-mi" aria-hidden="true">settings</span> <b>Settings</b> in the chat (its <b>General</b> tab), <b>Settings</b> on the home page, or the
       commands <code>/nickname &lt;name&gt;</code> and <code>/color &lt;name or #hex&gt;</code> (no argument resets).
       All three are the same setting, and it follows your account to any device.</li>
-    <li><b>This guide</b> is the <span class="material-icons" style="font-size:16px">help_outline</span> at the
-      top of the home page and of every room, <b>How it works</b> at the bottom of the chat's ⚙ Settings, and
+    <li><b>This guide</b> is the <span class="material-icons wp-mi" aria-hidden="true">help_outline</span> at the
+      top of the home page and of every room, <b>How it works</b> at the bottom of the chat's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings, and
       <code>/help</code> in the chat.</li>
-    <li><b>React</b> by hovering a message; <b>↩</b> replies to it (click the quote to jump to the original).</li>
+    <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings</b> has three tabs. <b>General</b>: your name and color, the chat's layout, what shows
+      over the video, and when the buttons hide. <b>Call</b> and <b>Devices</b> are under
+      <a href="#call">Calls</a>. It opens on the tab you left it on.</li>
+    <li><b>React</b> by hovering a message (<span class="material-icons wp-mi" aria-hidden="true">add_reaction</span>); <span class="material-icons wp-mi" aria-hidden="true">reply</span> replies to it (click the quote to jump to the original).</li>
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
       (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can pick its own 7TV sets in Edit
       room.</li>
@@ -141,12 +152,15 @@
       It needs microphone permission; the camera is a separate button.</li>
     <li><b>Use headphones.</b> Echo cancellation removes other voices but not the movie's sound, so on speakers
       the movie leaks into your mic. With headphones, turning <i>Echo cancellation</i> off gives cleaner sound.</li>
-    <li><b>⚙ in the call</b>: video and audio quality (what you send, the most you receive), microphone
-      settings (voice isolation, noise suppression, echo cancellation), and per-person volume (0–200%) and mute.</li>
-    <li><b>Pure call</b> (⛶): the call takes the main screen at up to 1080p, for everyone in the call, and pauses
+    <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings → Call</b>: how the call's video sits (sidebar or floating, speaker or everyone) and call
+      photos; during a call also each person's volume (0–200%) and mute, and video and audio quality (what you
+      send, the most you receive). Settings open here the first time you open them in a call.</li>
+    <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings → Devices</b>: which microphone, camera and speaker, and the microphone's processing (voice
+      isolation, noise suppression, echo cancellation). <b>Test mic</b> shows your level before you join.</li>
+    <li><b>Pure call</b> (<span class="material-icons wp-mi" aria-hidden="true">crop_free</span>): the call takes the main screen at up to 1080p, for everyone in the call, and pauses
       the movie.</li>
-    <li><b>Pop out</b> (↗) puts the call's video in its own tab; every tile has picture-in-picture.</li>
-    <li><b>Call photos</b> (off by default): when everyone in the call turns it on, 📸 on a camera takes a
+    <li><b>Pop out</b> (<span class="material-icons wp-mi" aria-hidden="true">open_in_new</span>) puts the call's video in its own tab; every tile has picture-in-picture.</li>
+    <li><b>Call photos</b> (off by default): when everyone in the call turns it on, <span class="material-icons wp-mi" aria-hidden="true">photo_camera</span> on a camera takes a
       full-resolution photo from that person's camera, saved to your Downloads. They see a pop-up with it.</li>
     <li><b>How a call connects:</b> sound and picture go straight between the callers' browsers, encrypted end
       to end, not through the server. So the people you call can learn your public IP address, as in any
@@ -177,17 +191,20 @@
     <tr><td><kbd>f</kbd></td><td>Full screen</td></tr>
     <tr><td><kbd>s</kbd></td><td>Skip intro / credits, or play next</td></tr>
     <tr><td><kbd>c</kbd></td><td>Cancel the countdown to the next one</td></tr>
-    <tr><td><kbd>Esc</kbd></td><td>Back to the picture from the room's home</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Close the open menu or dialog; back to the picture from the room's home</td></tr>
   </table>
 
   <h2 id="host">For whoever hosts it</h2>
   <ul>
     <li><b>Server settings</b> are for Jellyfin administrators: the link is in the home page's side panel and
-      at the bottom of the chat's ⚙ Settings (only administrators see it). Sign in there with your Jellyfin
+      at the bottom of the chat's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings (only administrators see it). Sign in there with your Jellyfin
       name and password.</li>
-    <li>They hold the instance's name, reactions and emote sets, Jellyfin's address for party rooms, party
-      copies, and how calls connect (the STUN server; a relay for strict networks is set up beside the server).
-      Setting the server up is in its README.</li>
+    <li>They are laid out like Jellyfin's own dashboard, a page per subject. <b>Dashboard</b>: what is set up,
+      and the calls so far. <b>General</b>: the server's name, and the snippet that puts the chat into
+      Jellyfin's player. <b>Party rooms</b>: Jellyfin's address, how long an empty room is kept, party copies.
+      <b>Chat</b>: reactions, history, 7TV emote sets. <b>Calls</b>: the STUN server (a relay for strict
+      networks is set up beside the server). <b>Save</b> saves every page at once; a dot in the menu marks a
+      page with unsaved changes. Setting the server up is in its README.</li>
   </ul>
 </div>
 </body></html>

@@ -62,6 +62,9 @@ const ck = (n, c, info) => {
   const miss = await A.evaluate(() => __wpCall.snapshot().local.devMiss.mic);
   ck('saved mic missing: joined anyway on the default, flagged', miss === true);
   await A.click('.wp-dock [data-wp="settings"]');
+  // Settings' tabs: the devices are on one, the people in the call on another
+  const tab = name => A.click('.wp-setpanel [data-tab="' + name + '"]');
+  await tab('devices');
   await sleep(600);
   ck(
     '...and the settings say so',
@@ -192,6 +195,7 @@ const ck = (n, c, info) => {
     await A.evaluate(id => [...document.querySelectorAll('[data-wp-call-audio]')].every(a => a.sinkId === id), spk[0]),
     spk[1]
   );
+  await tab('call');
   await A.evaluate(() => {
     const s = document.querySelector('.wp-person input');
     s.value = '40';
@@ -306,6 +310,7 @@ const ck = (n, c, info) => {
   );
 
   // ---- 5 camera switch (2 fake cameras) ----
+  await tab('devices');
   const cams = await A.evaluate(() =>
     [].map.call(document.querySelector('[data-wp="devcam"]').options, o => o.value).filter(Boolean)
   );

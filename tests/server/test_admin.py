@@ -558,8 +558,8 @@ def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide():
     from watchparty.chat import emotes
 
     page = admin.render_admin(default_cfg(), emotes.EmoteCache())
-    assert '<a href="./">Home page</a>' in page
-    assert '<a href="help.html" target="_blank" rel="noopener">' in page
+    assert '<a class="nav" href="./">' in page and "Home page</a>" in page  # (in the drawer)
+    assert '<a class="nav" href="help.html" target="_blank" rel="noopener"' in page
     assert "help.html" in assets.WEB_ASSETS
 
 

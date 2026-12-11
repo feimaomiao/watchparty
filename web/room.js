@@ -897,44 +897,54 @@
   // key: the same person's same action at the same spot is one line, whatever the start gate does
   // around it. needsTitle: a load/next names the item, once its title is known.
   function timelineNote(tl, me, title) {
-    if (!tl || !tl.item) return { key: '', text: null };
+    if (!tl || !tl.item) return { key: '', text: null, icon: '' };
     var key = [tl.item, tl.why, tl.by, tl.pos].join('|'),
       mine = tl.by === me;
     var who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
     var text = null,
+      icon = '', // the pop-up's Material icon (chat-overlay.js notice)
       needsTitle = false;
     switch (tl.why) {
       case 'load':
         needsTitle = true;
-        text = title ? '🎬 ' + who + ' put on ' + title : null;
+        icon = 'movie';
+        text = title ? who + ' put on ' + title : null;
         break;
       case 'next':
         needsTitle = true;
-        text = title ? '🎬 Next up: ' + title : null;
+        icon = 'movie';
+        text = title ? 'Next up: ' + title : null;
         break;
       case 'play':
-        text = '▶ ' + who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it');
+        icon = 'play_arrow';
+        text = who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it');
         break;
       case 'pause':
-        text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos);
+        icon = 'pause';
+        text = who + ' paused at ' + fmtTime(tl.pos);
         break;
       case 'seek':
-        text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos);
+        icon = 'fast_forward';
+        text = who + ' jumped to ' + fmtTime(tl.pos);
         break;
       case 'buffering':
-        text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)';
+        icon = 'hourglass_empty';
+        text = 'Waiting for ' + (mine ? 'you' : who) + ' (buffering)';
         break;
       case 'dropped':
-        text = '📡 ' + who + ' dropped';
+        icon = 'wifi_off';
+        text = who + ' dropped';
         break;
       case 'recon':
-        text = '📡 ' + who + ' came back behind: lining up at ' + fmtTime(tl.pos);
+        icon = 'wifi';
+        text = who + ' came back behind: lining up at ' + fmtTime(tl.pos);
         break;
       case 'ended':
-        text = '■ Finished';
+        icon = 'stop';
+        text = 'Finished';
         break;
     }
-    return { key: key, text: text, needsTitle: needsTitle };
+    return { key: key, text: text, icon: icon, needsTitle: needsTitle };
   }
   function itemTitle(it) {
     if (!it) return '';
@@ -1902,8 +1912,9 @@
         if ((R.roomMeta.name || '') !== oldName)
           R.notice(
             R.roomMeta.name
-              ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"'
-              : '✏️ ' + who + " took the room's name off (it goes once empty for a while)"
+              ? who + ' named the room "' + R.roomMeta.name + '"'
+              : who + " took the room's name off (it goes once empty for a while)",
+            'edit'
           );
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
@@ -1918,9 +1929,9 @@
         if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
         else delete R.subfiles[m.item];
         R.notice(
-          '💬 ' +
-            (m.user === R.me ? 'You' : m.nick || m.user) +
-            (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were')
+          (m.user === R.me ? 'You' : m.nick || m.user) +
+            (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'),
+          'subtitles'
         );
         if (R.P && R.P.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
       } else if (m.type === 'error' && m.reason === 'room-deleted') {
@@ -2045,15 +2056,34 @@
     $('wp-upnext-cancel').addEventListener('click', R.cancelNext);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
+    // with nothing on there are no sound or subtitle tracks to pick: a line says so (Quality, a setting
+    // of this browser's, stays)
+    // (a picker with nothing in it is left out by itself: a movie with no sound track keeps its subtitles)
+    function avEmpty() {
+      var noAudio = !R.P || !$('wp-audio').options.length,
+        noSub = !R.P || !$('wp-sub').options.length;
+      $('wp-avnone').hidden = !(noAudio && noSub);
+      $('wp-audio').parentNode.hidden = noAudio;
+      $('wp-sub').parentNode.hidden = noSub;
+    }
+    R.avEmpty = avEmpty;
     $('wp-avbtn').addEventListener('click', function (e) {
       e.stopPropagation();
       $('wp-avpop').hidden = !$('wp-avpop').hidden;
+      avEmpty();
       wake();
     });
-    document.addEventListener('click', function (e) {
-      // a click elsewhere closes the popover
-      if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
-    });
+    // A click elsewhere closes the popover, and the Shows panel. On the way DOWN (capture), before the
+    // clicked thing's own handler runs: one that opens the panel from outside it (the download chip
+    // in the bar, + Movie in the search results) then opens it after this, instead of being undone.
+    document.addEventListener(
+      'click',
+      function (e) {
+        if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
+        if (!$('wp-shows').hidden && !$('wp-upwrap').contains(e.target)) R.toggleShows(false);
+      },
+      true
+    );
     // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
     var IDLE_MS = 3000,
       idleT = null;
@@ -2199,7 +2229,6 @@
         }
       );
     });
-    $('wp-signout').addEventListener('click', signOut);
     $('wp-showsbtn').addEventListener('click', function () {
       R.toggleShows();
     });
@@ -2223,6 +2252,7 @@
       R.refreshShows();
     });
     $('wp-copies').addEventListener('click', function () {
+      R.toggleShows(false); // (the dialog takes over: the panel would lie over it)
       if (window.__wpLocalCopy) window.__wpLocalCopy.open();
     });
     var bud = $('wp-budget');
@@ -2360,6 +2390,17 @@
       }, 250);
     });
     document.addEventListener('keydown', function (e) {
+      if (!$('wp-edit').hidden) return; // (Edit room is up: its keys are its own)
+      if (e.key === 'Escape' && !e.isComposing && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
+        // Escape closes an open panel first, from a field inside it too, and focus that was in the
+        // panel goes back to the button that opens it (not lost to the page)
+        var at = document.activeElement,
+          back = $('wp-shows').contains(at) ? $('wp-showsbtn') : $('wp-avpop').contains(at) ? $('wp-avbtn') : null;
+        R.toggleShows(false);
+        $('wp-avpop').hidden = true;
+        if (back) back.focus();
+        return;
+      }
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
       if (e.key === ' ' || e.key === 'k') {
         e.preventDefault();
@@ -2521,6 +2562,8 @@
       admin: function () {
         return R.isAdmin();
       },
+      // forget this browser's Jellyfin sign-in (the overlay's Settings: Sign out, as the homepage's side panel)
+      signOut: signOut,
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },
