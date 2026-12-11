@@ -91,9 +91,11 @@ def trim_srt(body):
     return ("\n\n".join(kept) + "\n").encode("utf-8")
 
 
-def find_tools():
-    """-> {ffmpeg, ffsubsync} paths when both are installed, else None (the room offers no sync)."""
-    ff, fs = shutil.which(os.environ.get("WATCHPARTY_FFMPEG", "ffmpeg")), shutil.which("ffsubsync")
+def find_tools(ffmpeg="ffmpeg"):
+    """-> {ffmpeg, ffsubsync} paths when both are installed, else None (the room offers no sync).
+    `ffmpeg`: config ffmpeg ("" or "none": none)."""
+    ff = shutil.which(ffmpeg) if ffmpeg and ffmpeg != "none" else None
+    fs = shutil.which("ffsubsync")
     return {"ffmpeg": ff, "ffsubsync": fs} if ff and fs else None
 
 
@@ -304,10 +306,10 @@ class SubsyncStore:
         return self.recs[src]
 
 
-def setup(app, run=None, path=None):
+def setup(app, run=None, path=None, ffmpeg="ffmpeg"):
     """create_app's part: run None finds ffmpeg + ffsubsync (none: no sync); path None keeps it in memory."""
     if run is None:
-        tools = find_tools()
+        tools = find_tools(ffmpeg)
         run = real_runner(tools) if tools else None
     store = None
     if run is not None:

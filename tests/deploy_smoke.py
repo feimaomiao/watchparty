@@ -7,7 +7,7 @@ and reports what came back, in a throwaway party room (room:deploycheck<random>,
 so the homepage doesn't keep it). Exits non-zero (assert) if the join handshake, the color lift,
 or the reply quote is wrong.
 
-With Jellyfin sign-in checks on (WATCHPARTY_JELLYFIN_AUTH, the default) a hello needs a real
+With Jellyfin sign-in checks on (config jellyfinAuth, the default) a hello needs a real
 Jellyfin user's access token. Without WP_SMOKE_TOKEN the script checks that a hello WITHOUT
 one is refused, and stops there. With it, the full check runs as that user: no nickname seed,
 and their color is put back afterwards.

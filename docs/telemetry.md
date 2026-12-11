@@ -108,7 +108,7 @@ pages.)
 Changes apply live; no server restart needed. Reaction-set changes reach clients the next time
 they join a room. Emote sets are resolved **on the server**: it fetches each configured 7TV set, merges them
 in order (first set wins on a name conflict), and serves the result at `/emotes.json`. A
-background poll refreshes every 20 minutes (`WATCHPARTY_EMOTE_POLL_SEC`), and when the
+background poll refreshes every 20 minutes (`/admin` → Chat, **Check 7TV every**), and when the
 resolved map actually changes the server bumps `emoteRev` and pushes a small
 `{"type":"emotes","rev":N}` frame to every connected client, which re-fetches the map.
 A party room with its own sets gets its own map at `/emotes.json?room=<id>` (falling back to the
@@ -165,7 +165,7 @@ What each viewer sees is in the help page; this is what the server does.
   party server: no wait*, and no slot is needed. Once the whole file is in, the server stops
   Jellyfin's encoding (deleting Jellyfin's file) and frees the slot for the next conversion, however
   slowly the tab reads on. Who may download a cached copy is asked of Jellyfin with each viewer's own
-  sign-in. The cache is capped by `WATCHPARTY_COPY_CACHE_GB` (default 40 GB; least recently read
+  sign-in. The cache is capped by **Copy cache** in `/admin` → Party rooms (default 40 GB; least recently read
   first, never one being read) and keeps 20 GB of the disk free beyond Jellyfin's file and its own,
   else that conversion comes from Jellyfin directly as before. A restart drops a conversion that's
   only part fetched. Originals are never cached. A tab in the background that hasn't played anything
@@ -175,7 +175,7 @@ What each viewer sees is in the help page; this is what the server does.
 - **During a call,** episodes downloaded ahead are paced (half this tab's best speed, at most
   16 Mbit/s): a bulk download fills the connection and the call backs off for it. A download you
   picked yourself stays at full speed.
-- **Notices (optional):** with `WATCHPARTY_NTFY_URL` set, the server pushes one ntfy message per
+- **Notices (optional):** with an ntfy server set (`/admin` → Notifications), the server pushes one ntfy message per
   conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
   (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab
   closed, reloaded or slept). Originals don't book the slot, so they send nothing.

@@ -1,0 +1,282 @@
+"""Settings that used to be environment variables (2026-12-11): every one is a key in config.json, edited
+in /admin. Secrets never come back out; a save keeps what it leaves out; nothing a save does may lock
+everyone out of /admin; the server finds its own way to the Jellyfin the browsers use."""
+
+import asyncio
+import base64
+import json
+import os
+import tempfile
+
+from aiohttp import web
+from helpers import default_cfg, http, scratch_path, start
+
+from watchparty import admin, identity, settings
+from watchparty import config as cfgmod
+from watchparty.app import create_app
+
+JF_ID = "0123456789abcdef0123456789abcdef"
+OTHER_ID = "f" * 32
+
+
+def _basic(pw):
+    return {"Authorization": "Basic " + base64.b64encode(("admin:" + pw).encode()).decode()}
+
+
+async def _app(cfg=None, path=None, jellyfin_info=None, pw="pw"):
+    app = create_app(cfg or default_cfg(), path or scratch_path(), pw, jellyfin_info=jellyfin_info)
+    runner = web.AppRunner(app)
+    return app, runner, await start(runner)
+
+
+def _post(base, body, pw="pw"):
+    st, _, out = http(
+        base + "/admin",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json", **_basic(pw)},
+    )
+    return st, json.loads(out) if out.startswith("{") else out
+
+
+# ---- config ----
+
+
+def test_the_new_settings_default_to_what_the_environment_did():
+    cfg = default_cfg()
+    assert cfg["jellyfinAuth"] is True and cfg["adminPassword"] == ""
+    assert (cfg["copyCacheGb"], cfg["copyCacheDays"], cfg["ffmpeg"]) == (40, 30, "ffmpeg")
+    assert (cfg["ntfyUrl"], cfg["ntfyTopic"]) == ("", "watchparty")
+    assert (cfg["turnUrls"], cfg["turnTtlS"], cfg["clientIpHeader"], cfg["emotePollMin"]) == (
+        [],
+        86400,
+        "X-Forwarded-For",
+        20,
+    )
+
+
+def test_the_new_settings_are_checked():
+    bad = [
+        {"jellyfinServerUrl": "host.docker.internal:8096"},
+        {"jellyfinId": "not-an-id"},
+        {"jellyfinAuth": "no"},
+        {"ntfyUrl": "ftp://x"},
+        {"ntfyTopic": "a topic"},
+        {"ntfyToken": "two words"},
+        {"turnUrls": ["http://x"]},
+        {"turnTtlS": 60},
+        {"copyCacheGb": -1},
+        {"copyCacheDays": True},
+        {"clientIpHeader": "X Forwarded"},
+        {"emotePollMin": 0},
+        {"ffmpeg": "ff\nmpeg"},
+    ]
+    for b in bad:
+        cfg, err = cfgmod.validate_config(b)
+        assert cfg is None and list(b)[0] in err, b
+    cfg, err = cfgmod.validate_config(
+        {
+            "jellyfinId": "01234567-89AB-CDEF-0123-456789ABCDEF",
+            "turnUrls": "turn:a:3478, stun:b:3478",
+            "copyCacheGb": 2.5,
+        }
+    )
+    assert err is None and cfg["jellyfinId"] == JF_ID
+    assert cfg["turnUrls"] == ["turn:a:3478", "stun:b:3478"] and cfg["copyCacheGb"] == 2.5
+
+
+def test_secrets_never_reach_the_public_config():
+    cfg = cfgmod.validate_config(
+        {"ntfyToken": "tk_s3cret", "turnKeyToken": "cf_s3cret", "turnSecret": "coturn_s3cret"}
+    )[0]
+    pub = json.dumps(cfgmod.public_subset(cfg))
+    assert "s3cret" not in pub
+
+
+def test_a_save_overlays_what_it_sends():
+    cur = cfgmod.validate_config({"ntfyToken": "keep", "instanceName": "A"})[0]
+    out = cfgmod.overlay(cur, {"instanceName": "B", "unknown": 1})
+    assert out["instanceName"] == "B" and out["ntfyToken"] == "keep" and "unknown" not in out
+    assert cur["instanceName"] == "A"  # (a copy)
+
+
+# ---- the command line ----
+
+
+def test_the_command_line_says_where_the_state_is_and_where_to_listen():
+    keep = (settings.CONFIG_PATH, settings.HOST, settings.PORT)
+    try:
+        settings.parse_args(["--config", "/data/x/config.json", "--host", "0.0.0.0", "--port", "9000"])
+        assert (settings.HOST, settings.PORT) == ("0.0.0.0", 9000)
+        assert settings.PROFILES_PATH == "/data/x/profiles.json"
+        assert settings.HISTORY_PATH == "/data/x/history.json" and settings.LOG_PATH == "/data/x/watchparty.log"
+    finally:
+        settings.parse_args(["--config", keep[0], "--host", keep[1], "--port", str(keep[2])])
+
+
+def test_no_module_reads_the_environment():
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "watchparty")
+    for dirpath, _, files in os.walk(root):
+        for f in files:
+            if f.endswith(".py"):
+                text = open(os.path.join(dirpath, f), encoding="utf-8").read()
+                for word in ("os.environ", "getenv("):
+                    # (the wire sampler's Tailscale settings move once its rework lands: telemetry.py)
+                    if word in text and f != "telemetry.py":
+                        raise AssertionError("%s reads the environment (%s)" % (f, word))
+
+
+# ---- /admin: secrets, saves, the lockout guards ----
+
+
+def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            app, runner, base = await _app(path=path)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base, body))
+            st, out = await post({"ntfyUrl": "http://ntfy.example", "ntfyToken": "tk_s3cret", "turnSecret": "c_s3cret"})
+            assert st == 200 and out["secrets"] == {
+                "adminPassword": False,
+                "ntfyToken": True,
+                "turnKeyToken": False,
+                "turnSecret": True,
+            }
+            page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
+            assert "s3cret" not in page and 'id="ntfyToken"' in page and 'data-kept="1"' in page
+            assert "s3cret" not in (await loop.run_in_executor(None, lambda: http(base + "/config.json")))[2]
+            # a later save without them keeps them; "" clears one
+            assert (await post({"instanceName": "Friday"}))[0] == 200
+            assert app["config"]["ntfyToken"] == "tk_s3cret" and app["config"]["turnSecret"] == "c_s3cret"
+            assert (await post({"turnSecret": ""}))[0] == 200
+            assert app["config"]["turnSecret"] == "" and app["config"]["ntfyToken"] == "tk_s3cret"
+            assert json.load(open(path))["ntfyToken"] == "tk_s3cret"
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_sign_in_off_needs_a_password_and_the_password_is_kept_hashed():
+    async def scenario():
+        app, runner, base = await _app()
+        loop = asyncio.get_running_loop()
+        post = lambda body, pw="pw": loop.run_in_executor(None, lambda: _post(base, body, pw))
+        st, out = await post({"jellyfinAuth": False})
+        assert st == 400 and out["error"].startswith("adminPassword") and app["config"]["jellyfinAuth"] is True
+        assert (await post({"jellyfinAuth": False, "adminPassword": "new pass word"}))[0] == 200
+        stored = app["config"]["adminPassword"]
+        assert stored.startswith("scrypt$") and "new pass word" not in stored
+        assert admin.password_ok(stored, "new pass word") and not admin.password_ok(stored, "pw")
+        # live: the new password is the way in now, the old one isn't
+        assert (await post({"instanceName": "X"}))[0] == 401
+        assert (await post({"instanceName": "X"}, "new pass word"))[0] == 200
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_hand_typed_password_counts_as_typed():
+    assert admin.password_ok("plain", "plain") and not admin.password_ok("plain", "other")
+    assert not admin.password_ok("", "") and not admin.password_ok("scrypt$bad", "x")
+
+
+def test_a_save_turning_sign_in_on_or_moving_jellyfin_must_find_it():
+    async def scenario():
+        seen = {}
+
+        async def info(url):
+            seen.setdefault(url, 0)
+            seen[url] += 1
+            return {"id": JF_ID, "name": "home", "version": "10.11"} if url == "http://127.0.0.1:8096" else None
+
+        app, runner, base = await _app(jellyfin_info=info)
+        loop = asyncio.get_running_loop()
+        post = lambda body: loop.run_in_executor(None, lambda: _post(base, body))
+        # the browsers' address can't be reached from here, but the same Jellyfin is on this machine
+        st, _ = await post({"jellyfinPublicUrl": "https://jf.example.ts.net", "jellyfinId": JF_ID})
+        assert st == 200 and app["config"]["jellyfinId"] == JF_ID
+        # a server address that doesn't answer is refused: with it nobody could sign in
+        st, out = await post({"jellyfinServerUrl": "http://10.9.9.9:8096"})
+        assert st == 400 and out["error"].startswith("jellyfinServerUrl") and app["config"]["jellyfinServerUrl"] == ""
+        # another Jellyfin than the browsers' is no Jellyfin
+        st, out = await post({"jellyfinId": OTHER_ID})
+        assert st == 400 and "another Jellyfin" in out["error"]
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_save_changes_the_relay_and_the_copy_cache_at_once():
+    async def scenario():
+        app, runner, base = await _app()
+        loop = asyncio.get_running_loop()
+        post = lambda body: loop.run_in_executor(None, lambda: _post(base, body))
+        assert app["hub"].turn is None
+        assert (await post({"turnUrls": ["turn:t.example:3478"], "turnSecret": "s3cret"}))[0] == 200
+        assert app["hub"].turn.kind == "secret"
+        page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
+        assert "your TURN server (turn:t.example:3478)" in page and "s3cret" not in page
+        assert (await post({"emotePollMin": 5}))[0] == 200
+        from watchparty.chat.emotepoll import _next_poll_delay
+
+        assert _next_poll_delay(app) == 300
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+# ---- where the server reaches Jellyfin ----
+
+
+def _fake(answers):
+    async def info(url):
+        a = answers.get(url)
+        return None if a is None else {"id": a, "name": "jf", "version": "10.11"}
+
+    return info
+
+
+def test_finding_jellyfin():
+    async def scenario():
+        pub = "https://jf.example.ts.net"
+        cfg = dict(default_cfg(), jellyfinPublicUrl=pub, jellyfinId=JF_ID)
+        # the browsers' address answers here too: that one
+        got = await identity.find_jellyfin(cfg, _fake({pub: JF_ID, "http://127.0.0.1:8096": JF_ID}))
+        assert (got["url"], got["how"]) == (pub, "same")
+        # it doesn't (a tailnet name in Docker): the same Jellyfin where it usually is
+        got = await identity.find_jellyfin(cfg, _fake({"http://host.docker.internal:8096": JF_ID}))
+        assert (got["url"], got["how"]) == ("http://host.docker.internal:8096", "found")
+        # another Jellyfin there is not it
+        got = await identity.find_jellyfin(cfg, _fake({"http://host.docker.internal:8096": OTHER_ID}))
+        assert got["url"] is None and "another Jellyfin" in got["error"]
+        # nothing set at all (a first start): the usual places, any Jellyfin
+        got = await identity.find_jellyfin(default_cfg(), _fake({"http://127.0.0.1:8096": OTHER_ID}))
+        assert got["url"] == "http://127.0.0.1:8096"
+        # an address set for the server is the only one tried
+        own = dict(cfg, jellyfinServerUrl="http://10.0.0.5:8096")
+        assert identity.jellyfin_candidates(own) == ["http://10.0.0.5:8096"]
+        got = await identity.find_jellyfin(own, _fake({"http://10.0.0.5:8096": JF_ID, pub: JF_ID}))
+        assert (got["url"], got["how"]) == ("http://10.0.0.5:8096", "set")
+
+    asyncio.run(scenario())
+
+
+def test_the_finder_follows_jellyfin_and_admin_says_where():
+    async def scenario():
+        keep = identity.JELLYFIN_URL
+        try:
+            answers = {"http://127.0.0.1:8096": JF_ID}
+            cfg = dict(default_cfg(), jellyfinPublicUrl="https://jf.example.ts.net")
+            finder = identity.JellyfinFinder(cfg, _fake(answers))
+            await finder.look()
+            assert identity.JELLYFIN_URL == "http://127.0.0.1:8096" and finder.state["how"] == "found"
+            app = create_app(cfg, scratch_path(), "pw", jellyfin_finder=finder, admin_login=lambda n, w: None)
+            assert "can't reach that address itself" in admin.jellyfin_status(app)
+            answers.clear()
+            await finder.look()
+            assert finder.state["url"] is None and "can't find Jellyfin" in admin.jellyfin_status(app)
+        finally:
+            identity.JELLYFIN_URL = keep
+
+    asyncio.run(scenario())

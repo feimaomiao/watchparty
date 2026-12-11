@@ -172,18 +172,20 @@ const shot = async (p, n) => {
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-dl-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
-  const srv = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.assign({}, process.env, {
-      WATCHPARTY_PORT: '8799',
-      WATCHPARTY_CONFIG: path.join(dir, 'config.json'),
-      WATCHPARTY_JELLYFIN_URL: JF,
-      WATCHPARTY_NET_SAMPLER: 'off',
-      WATCHPARTY_FFMPEG: 'none',
-      WATCHPARTY_EMOTE_POLL_SEC: '999999'
-    })
-  });
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
+  );
+  const srv = spawn(
+    PY,
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
+    {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: Object.assign({}, process.env, {
+        WATCHPARTY_NET_SAMPLER: 'off'
+      })
+    }
+  );
   const srvLog = [],
     stop = [];
   const telRows = () => {
@@ -724,18 +726,20 @@ const shot = async (p, n) => {
     const WP2 = 'http://127.0.0.1:8797',
       log9 = [],
       dir9 = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-dl9-'));
-    fs.writeFileSync(path.join(dir9, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
-    const srv9 = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, {
-        WATCHPARTY_PORT: '8797',
-        WATCHPARTY_CONFIG: path.join(dir9, 'config.json'),
-        WATCHPARTY_JELLYFIN_URL: slow.url,
-        WATCHPARTY_NET_SAMPLER: 'off',
-        WATCHPARTY_FFMPEG: 'none',
-        WATCHPARTY_EMOTE_POLL_SEC: '999999'
-      })
-    });
+    fs.writeFileSync(
+      path.join(dir9, 'config.json'),
+      JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: slow.url, ffmpeg: '', emotePollMin: 1440 })
+    );
+    const srv9 = spawn(
+      PY,
+      [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir9, 'config.json'), '--port', '8797'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: Object.assign({}, process.env, {
+          WATCHPARTY_NET_SAMPLER: 'off'
+        })
+      }
+    );
     srv9.stderr.on('data', d => log9.push(String(d)));
     stop.push(() => {
       srv9.kill();

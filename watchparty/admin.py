@@ -2,7 +2,8 @@
 nobody else (Jellyfin is asked, so it follows Jellyfin's own permissions). A browser gets in with
 the Jellyfin sign-in it already has on this site, or a name and password typed into the sign-in
 page; either opens a session (a cookie). A script sends the name and password as HTTP Basic.
-WATCHPARTY_ADMIN_PASSWORD counts only where there is no Jellyfin to ask (WATCHPARTY_JELLYFIN_AUTH=off)."""
+The admin password (config adminPassword, kept hashed) counts only where there is no Jellyfin to ask
+(config jellyfinAuth off)."""
 
 import asyncio
 import base64
@@ -150,7 +151,7 @@ async def _jellyfin_login(app, name, word):
         del logins["ok"][key]
     task = logins["pending"].get(key)
     if task is None:  # (a page load is several requests at once: one question to Jellyfin)
-        task = logins["pending"][key] = asyncio.ensure_future(app["admin_login"](name, word))
+        task = logins["pending"][key] = asyncio.ensure_future(app["auth"]["login"](name, word))
         task.add_done_callback(lambda _t: logins["pending"].pop(key, None))
     try:
         verdict = await asyncio.shield(task)
@@ -166,10 +167,44 @@ async def _jellyfin_login(app, name, word):
 
 def _ways(app):
     """(the shared password, the Jellyfin sign-in check). The password counts only where there is no
-    Jellyfin sign-in to ask (admin_login None: WATCHPARTY_JELLYFIN_AUTH=off). With one, who gets in is
-    who Jellyfin calls an administrator, and nobody else."""
-    login = app["admin_login"]
-    return (app["admin_pw"] if login is None else ""), login
+    Jellyfin sign-in to ask (login None: config jellyfinAuth off). With one, who gets in is who
+    Jellyfin calls an administrator, and nobody else."""
+    login = app["auth"]["login"]
+    return (app["auth"]["pw"] if login is None else ""), login
+
+
+# The admin password is kept as scrypt's hash (config adminPassword "scrypt$<salt>$<hash>"); one typed
+# into config.json by hand is plain until the next start hashes it (app.make_app), and counts as it is
+# meanwhile. A browser sends HTTP Basic with every request, so a hash worked out is remembered.
+_SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
+_pw_seen = {}
+
+
+def hash_password(word):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(word.encode("utf-8"), salt=salt, **_SCRYPT)
+    return "scrypt$%s$%s" % (base64.b64encode(salt).decode("ascii"), base64.b64encode(dk).decode("ascii"))
+
+
+def password_ok(stored, word):
+    """Is `word` the password `stored` (a hash, or a plain one typed into config.json)?"""
+    if not stored or not word:
+        return False
+    if not stored.startswith("scrypt$"):
+        return hmac.compare_digest(word.encode("utf-8"), stored.encode("utf-8"))
+    key = hashlib.sha256((stored + "\0" + word).encode("utf-8")).hexdigest()
+    if key in _pw_seen:
+        return _pw_seen[key]
+    try:
+        _, salt, want = stored.split("$")
+        got = hashlib.scrypt(word.encode("utf-8"), salt=base64.b64decode(salt), **_SCRYPT)
+        ok = hmac.compare_digest(got, base64.b64decode(want))
+    except (ValueError, TypeError):
+        ok = False
+    if len(_pw_seen) >= 64:
+        _pw_seen.clear()
+    _pw_seen[key] = ok
+    return ok
 
 
 async def _admin_state(request):
@@ -203,7 +238,7 @@ async def _password_state(app, ip, name, word):
     if now < state["until"] and ip not in state["good"]:
         return "locked"
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
-    ok = bool(pw) and hmac.compare_digest(word.encode("utf-8"), pw.encode("utf-8"))
+    ok = bool(pw) and password_ok(pw, word)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
     # The shared password, where Jellyfin is asked: no way in any more, yet a browser that used it
     # before keeps sending it (HTTP Basic is replayed with every request until the browser closes,
@@ -211,8 +246,8 @@ async def _password_state(app, ip, name, word):
     # is asked about it once per name (it may be that account's own password as well); refused, it is
     # neither asked nor counted again while it keeps coming: each asking would be a failed sign-in on
     # that Jellyfin account, and each count a longer lock on the address.
-    old = app["admin_pw"]
-    stale = login is not None and bool(old) and hmac.compare_digest(word.encode("utf-8"), old.encode("utf-8"))
+    old = app["auth"]["pw"]
+    stale = login is not None and bool(old) and password_ok(old, word)
     if stale:
         sent = logins["stale"].get(key) if key else now
         if sent is not None and now - sent <= ADMIN_LOGIN_IDLE_S:
@@ -300,10 +335,13 @@ def _lock_left(request):
 
 def _who(app):
     """Who may sign in, for the refusals."""
-    return "the admin password" if app["admin_login"] is None else "a Jellyfin administrator's name and password"
+    return "the admin password" if app["auth"]["login"] is None else "a Jellyfin administrator's name and password"
 
 
-_DISABLED = "Admin disabled: with WATCHPARTY_JELLYFIN_AUTH off, set WATCHPARTY_ADMIN_PASSWORD to enable it."
+_DISABLED = (
+    "Admin disabled: Jellyfin sign-in is off (config jellyfinAuth) and no admin password is set: "
+    'set "adminPassword" in config.json and restart.'
+)
 _NO_JELLYFIN = "Jellyfin can't be reached to check this sign-in. Try again in a moment."
 
 
@@ -456,21 +494,72 @@ async def admin_get(request):
     guard = await _admin_guard(request, page=True)
     if guard is not None:
         return guard
+    app = request.app
     return web.Response(
         text=render_admin(
-            request.app["config"],
-            request.app["emotes"],
-            ice_status=callsmod.ice_status(request.app["config"], request.app["turn"]),
+            app["config"],
+            app["emotes"],
+            ice_status=callsmod.ice_status(app["config"], app["hub"].turn),
+            jellyfin_status=jellyfin_status(app),
         ),
         content_type="text/html",
         headers=dict(PAGE_HEADERS, **NO_STORE),
     )
 
 
+def jellyfin_status(app):
+    """One line for /admin: where this server reaches Jellyfin (identity.JellyfinFinder's last look)."""
+    off = "" if app["auth"]["login"] is not None else "Jellyfin sign-in is off. "
+    finder = app["jellyfin_finder"]
+    if finder is None:
+        return off + "This server asks Jellyfin at %s." % identity.JELLYFIN_URL
+    st = finder.state
+    if not st.get("url"):
+        return off + "This server can't find Jellyfin: %s. Nothing that asks it works until it can." % st.get(
+            "error", ""
+        )
+    who = "Jellyfin “%s”%s" % (st["name"] or st["id"], " (%s)" % st["version"] if st.get("version") else "")
+    if st["how"] == "same":
+        return off + "This server reaches %s at the same address." % who
+    if st["how"] == "set":
+        return off + "This server reaches %s at %s, the address set for it below." % (who, st["url"])
+    return off + "This server can't reach that address itself, so it reaches %s at %s instead." % (who, st["url"])
+
+
+# Keys whose change changes who may sign in here, or how this server reaches Jellyfin.
+_JELLYFIN_KEYS = ("jellyfinPublicUrl", "jellyfinServerUrl", "jellyfinId", "jellyfinAuth")
+_TURN_KEYS = ("turnKeyId", "turnKeyToken", "turnUrls", "turnSecret", "turnTtlS", "jellyfinAuth")
+
+
+def apply_settings(app, before):
+    """What a save changes at once, beyond the config dict everyone reads at call time: who signs in
+    (and how /admin is entered), the calls' relay, the copy cache's limits, where Jellyfin is."""
+    cfg, hub = app["config"], app["hub"]
+    changed = {k for k in cfgmod.DEFAULTS if cfg.get(k) != before.get(k)}
+    if changed & {"jellyfinAuth", "adminPassword"}:
+        whoami, login = app["auth"]["jellyfin"]
+        on = cfg["jellyfinAuth"]
+        app["auth"]["login"] = login if on else None
+        app["auth"]["pw"] = cfg["adminPassword"]
+        hub.ident.check = whoami if on else None
+        hub.ident._cache.clear()
+        app["admin_cache"].clear()
+        app["admin_logins"]["ok"].clear()
+        if "jellyfinAuth" in changed:
+            log.warning("admin: Jellyfin sign-in turned %s", "on" if on else "OFF (names are trusted)")
+    if changed & set(_TURN_KEYS):
+        hub.turn = callsmod.turn_from_config(cfg)
+    cache = app["copy_cache"]
+    if cache is not None and changed & {"copyCacheGb", "copyCacheDays"}:
+        cache.cap, cache.max_age = cfg["copyCacheGb"] * 1e9, cfg["copyCacheDays"] * 86400
+        cache.evict(0)
+
+
 async def admin_post(request):
     guard = await _admin_guard(request)
     if guard is not None:
         return guard
+    app = request.app
     # CSRF posture: aiohttp's request.json() ignores Content-Type, so without this check a
     # cross-site HTML form (which can only send text/plain, application/x-www-form-urlencoded,
     # or multipart/form-data without triggering a CORS preflight) could reach this handler.
@@ -482,25 +571,41 @@ async def admin_post(request):
         data = await request.json()
     except Exception:
         return web.json_response({"error": "invalid JSON"}, status=400)
-    # A form that predates a field (an admin tab left open across a deploy) omits its key; keep the
-    # current value rather than let the defaults merge reset it.
-    if isinstance(data, dict) and "callStun" not in data:  # the calls' STUN servers
-        data["callStun"] = request.app["config"].get("callStun", cfgmod.DEFAULTS["callStun"])
-    if isinstance(data, dict) and "relayProbe" not in data:  # and the relay probe
-        data["relayProbe"] = request.app["config"].get("relayProbe", False)
-    if isinstance(data, dict) and "partyCopies" not in data:  # and for party copies
-        data["partyCopies"] = request.app["config"].get("partyCopies", True)
-    if isinstance(data, dict) and "roomGraceMin" not in data:  # and for party rooms
-        data["roomGraceMin"] = request.app["config"].get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
-    if isinstance(data, dict) and "jellyfinPublicUrl" not in data:
-        data["jellyfinPublicUrl"] = request.app["config"].get("jellyfinPublicUrl", "")
-    cfg, err = cfgmod.validate_config(data)
+    if not isinstance(data, dict):
+        return web.json_response({"error": "the settings must be a JSON object"}, status=400)
+    # The keys sent go over the current ones; one left out keeps its value (a page that predates a
+    # setting, an admin tab left open across a deploy, a secret nobody typed again).
+    data.pop("emoteRev", None)  # (the server's own count)
+    word = data.get("adminPassword")
+    if isinstance(word, str) and word:
+        if len(word) > 1024:
+            return web.json_response({"error": "adminPassword must be up to 1024 chars"}, status=400)
+        data["adminPassword"] = hash_password(word)
+    before = app["config"]
+    cfg, err = cfgmod.validate_config(cfgmod.overlay(before, data))
     if err:
         return web.json_response({"error": err}, status=400)
-    cfg["emoteRev"] = request.app["config"].get("emoteRev", 0)  # form doesn't submit it; keep current
-    before = json.dumps(request.app["config"].get("sevenTv"), sort_keys=True)
+    # Nothing that would lock everyone out of this page: sign-in off needs a password to come in by,
+    # and on, this server must find the Jellyfin it asks.
+    if not cfg["jellyfinAuth"] and not cfg["adminPassword"]:
+        return web.json_response(
+            {"error": "adminPassword is needed with Jellyfin sign-in off: it is then the only way into this page"},
+            status=400,
+        )
+    probe = app["jellyfin_info"]
+    if cfg["jellyfinAuth"] and probe is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
+        found = await identity.find_jellyfin(cfg, probe)
+        if not found.get("url"):
+            key = "jellyfinServerUrl" if cfg["jellyfinServerUrl"] else "jellyfinPublicUrl"
+            return web.json_response(
+                {
+                    "error": "%s can't be reached from this server (%s). Nothing was saved: with it, nobody could "
+                    "sign in. Check the address, or set the one this server uses." % (key, found["error"])
+                },
+                status=400,
+            )
     try:
-        cfgmod.save_config(request.app["config_path"], cfg)
+        cfgmod.save_config(app["config_path"], cfg)
     except OSError as e:
         # Same posture as refresh_emotes' save, but nothing is applied: a live config the
         # file doesn't hold would silently revert at the next restart.
@@ -510,15 +615,20 @@ async def admin_post(request):
     # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
     # the possible refresh_emotes() call below, or that refresh would still see the stale
     # flag and skip its own (now-safe) save.
-    state = request.app["config_state"]
+    state = app["config_state"]
     state["on_disk_ok"] = True
     state["warned_unpersisted"] = False
-    request.app["config"].clear()
-    request.app["config"].update(cfg)  # live apply (Hub holds the same dict)
+    before = dict(before)
+    app["config"].clear()
+    app["config"].update(cfg)  # live apply (Hub holds the same dict)
+    apply_settings(app, before)
+    finder = app["jellyfin_finder"]
+    if finder is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
+        await finder.look()
     # Editing set IDs should take effect now, not at the next poll.
-    if json.dumps(cfg["sevenTv"], sort_keys=True) != before:
-        await refresh_emotes(request.app)
-    return web.json_response({"ok": True})
+    if json.dumps(cfg["sevenTv"], sort_keys=True) != json.dumps(before.get("sevenTv"), sort_keys=True):
+        await refresh_emotes(app)
+    return web.json_response({"ok": True, "secrets": {k: bool(cfg[k]) for k in cfgmod.SECRET_KEYS}})
 
 
 async def admin_calls_json(request):
@@ -544,6 +654,11 @@ async def admin_refresh_emotes(request):
     return web.json_response(
         {"ok": True, "emoteRev": cache.rev, "changed": changed, "count": len(cache.merged), "error": cache.last_error}
     )
+
+
+def _num(v):
+    """A number for a form field: 40, not 40.0."""
+    return str(int(v)) if float(v).is_integer() else str(v)
 
 
 def _esc(s):
@@ -631,7 +746,7 @@ h3{font-size:16px;font-weight:500;margin:1.4em 0 .5em;color:var(--text)}
 /* a field: its label over it, what it does under it (Jellyfin's inputContainer / fieldDescription) */
 .field{margin-bottom:1.8em}
 .field>label{display:block;color:var(--dim);margin-bottom:.25em}
-input[type=text],input[type=url],input[type=number],textarea{display:block;width:100%;font:inherit;font-size:110%;
+input[type=text],input[type=url],input[type=number],input[type=password],textarea{display:block;width:100%;font:inherit;font-size:110%;
  color:var(--body);background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
 textarea{resize:vertical;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:100%}
 input:focus,textarea:focus{border-color:var(--accent)}
@@ -658,7 +773,16 @@ input:focus,textarea:focus{border-color:var(--accent)}
 .btn.plain{background:rgba(255,255,255,.12);color:#fff;font-weight:500;min-height:36px;padding:6px 16px}
 .btn .mi{font-size:20px}
 .note{margin-top:.6em;min-height:1.35em}
+/* a secret (a token, a password): never shown back; "Saved" while one is kept, Clear to remove it */
+.secret{display:flex;gap:8px;align-items:stretch}
+.secret input{flex:1}
+.secret .btn.plain{min-height:0}
+.kept{color:var(--ok);font-size:13px;margin-left:.5em}
+/* the rarely needed, folded away */
+details.adv{margin:0 0 1.8em}
+details.adv>summary{cursor:pointer;color:var(--dim);margin-bottom:1em}
 .note.ok{color:var(--ok)} .note.bad{color:var(--bad)}
+#jfCheck:empty{display:none}
 /* what something is doing now: Jellyfin's info alert */
 .alert{display:flex;gap:12px;align-items:flex-start;padding:10px 16px;border-radius:4px;margin:0 0 1.8em;
  background:rgba(var(--accent-rgb),.12);color:#b8e7fb}
@@ -767,8 +891,11 @@ _ADMIN_CALLS = r"""
 _ADMIN_JS = r"""
 (function(){
  var $=function(id){return document.getElementById(id)};
- var PAGES=['dashboard','general','rooms','chat','calls'], TITLES={dashboard:'Dashboard',general:'General',rooms:'Party rooms',chat:'Chat',calls:'Calls'};
+ var PAGES=['dashboard','general','jellyfin','rooms','chat','calls','notify','advanced'],
+   TITLES={dashboard:'Dashboard',general:'General',jellyfin:'Jellyfin',rooms:'Party rooms',chat:'Chat',calls:'Calls',notify:'Notifications',advanced:'Advanced'};
  var lines=function(id){return $(id).value.split('\n').map(function(s){return s.trim();}).filter(Boolean);};
+ var num=function(id){var v=$(id).value.trim();return v===''?null:Number(v);};
+ var text=function(id){return function(){return $(id).value.trim();};};
  // each setting: the key the server knows it by, the page it is on, the field an error about it goes under
  var FIELDS={
    instanceName:{page:'general',el:'instanceName',label:'Server name',get:function(){return $('instanceName').value;}},
@@ -779,18 +906,41 @@ _ADMIN_JS = r"""
    relayProbe:{page:'calls',el:'relayProbe',label:'The relay probe',get:function(){return $('relayProbe').checked;}},
    partyCopies:{page:'rooms',el:'partyCopies',label:'Party copies',get:function(){return $('partyCopies').checked;}},
    roomGraceMin:{page:'rooms',el:'roomGraceMin',label:'Keep an empty room for',get:function(){return parseInt($('roomGraceMin').value,10);}},
-   jellyfinPublicUrl:{page:'rooms',el:'jellyfinPublicUrl',label:'Jellyfin address',get:function(){return $('jellyfinPublicUrl').value.trim();}}
+   copyCacheGb:{page:'rooms',el:'copyCacheGb',label:'Copy cache',get:function(){return num('copyCacheGb');}},
+   copyCacheDays:{page:'rooms',el:'copyCacheDays',label:'Delete a cached copy unread for',get:function(){return num('copyCacheDays');}},
+   jellyfinPublicUrl:{page:'jellyfin',el:'jellyfinPublicUrl',label:'Jellyfin address',get:text('jellyfinPublicUrl')},
+   jellyfinServerUrl:{page:'jellyfin',el:'jellyfinServerUrl',label:'Address this server uses',get:text('jellyfinServerUrl')},
+   jellyfinAuth:{page:'jellyfin',el:'jellyfinAuth',label:'Sign in with Jellyfin',get:function(){return $('jellyfinAuth').checked;}},
+   adminPassword:{page:'jellyfin',el:'adminPassword',label:'Admin password',secret:true},
+   emotePollMin:{page:'chat',el:'emotePollMin',label:'Check 7TV every',get:function(){return parseInt($('emotePollMin').value,10);}},
+   turnKeyId:{page:'calls',el:'turnKeyId',label:'Cloudflare TURN key ID',get:text('turnKeyId')},
+   turnKeyToken:{page:'calls',el:'turnKeyToken',label:'Cloudflare TURN API token',secret:true},
+   turnUrls:{page:'calls',el:'turnUrls',label:'Your own TURN server',get:function(){return lines('turnUrls');}},
+   turnSecret:{page:'calls',el:'turnSecret',label:'Its shared secret',secret:true},
+   turnTtlS:{page:'calls',el:'turnTtlS',label:'A credential lasts',get:function(){return parseInt($('turnTtlS').value,10);}},
+   ntfyUrl:{page:'notify',el:'ntfyUrl',label:'ntfy server',get:text('ntfyUrl')},
+   ntfyTopic:{page:'notify',el:'ntfyTopic',label:'Topic',get:text('ntfyTopic')},
+   ntfyToken:{page:'notify',el:'ntfyToken',label:'Access token',secret:true},
+   clientIpHeader:{page:'advanced',el:'clientIpHeader',label:'Viewer address header',get:text('clientIpHeader')},
+   ffmpeg:{page:'advanced',el:'ffmpeg',label:'ffmpeg',get:text('ffmpeg')}
  };
+ // A secret is never shown back: its field is empty, "Saved" beside it while one is kept. It is sent
+ // only when typed (a new one) or cleared (""); left alone, the server keeps what it has.
+ var cleared={};
+ function secretVal(k){var v=$(FIELDS[k].el).value;return v?v:cleared[k]?'':undefined;}
+ function drawSecrets(){
+   Object.keys(FIELDS).forEach(function(k){if(!FIELDS[k].secret)return;
+     var f=$(FIELDS[k].el),kept=f.getAttribute('data-kept')==='1'&&!cleared[k];
+     f.placeholder=kept?'Saved. Type a new one to replace it':cleared[k]?'Cleared when you save':'Not set';
+     var b=document.querySelector('.clr[data-for="'+k+'"]'); if(b)b.hidden=!kept;});
+ }
+ [].forEach.call(document.querySelectorAll('.clr'),function(b){b.addEventListener('click',function(){
+   var k=b.getAttribute('data-for');cleared[k]=true;$(FIELDS[k].el).value='';drawSecrets();mark();});});
+ drawSecrets();
  function payload(){
-   return {instanceName:FIELDS.instanceName.get(),
-     reactionSet:FIELDS.reactionSet.get(),
-     sevenTv:FIELDS.sevenTv.get(),
-     historySize:FIELDS.historySize.get(),
-     callStun:FIELDS.callStun.get(),
-     relayProbe:FIELDS.relayProbe.get(),
-     partyCopies:FIELDS.partyCopies.get(),
-     roomGraceMin:FIELDS.roomGraceMin.get(),
-     jellyfinPublicUrl:FIELDS.jellyfinPublicUrl.get()};
+   var out={};
+   Object.keys(FIELDS).forEach(function(k){out[k]=FIELDS[k].secret?secretVal(k):FIELDS[k].get();});
+   return out;
  }
  // ---- pages ----
  // the drawer over a narrow page: shut with focus inside it (a link was picked), focus goes to its button
@@ -840,7 +990,7 @@ _ADMIN_JS = r"""
    var r=$('sumRooms'); r.textContent='';
    if(saved.jellyfinPublicUrl)r.textContent='On, with Jellyfin at '+saved.jellyfinPublicUrl;
    else{r.appendChild(document.createTextNode('Off: no Jellyfin address is set. '));
-     var a=document.createElement('a');a.href='#rooms';a.textContent='Set it under Party rooms';r.appendChild(a);}
+     var a=document.createElement('a');a.href='#jellyfin';a.textContent='Set it under Jellyfin';r.appendChild(a);}
    $('sumCopies').textContent=saved.partyCopies?'Allowed in party rooms':'Not allowed: everything streams';
    $('roomsOff').hidden=!!saved.jellyfinPublicUrl;
    document.body.setAttribute('data-name',saved.instanceName);
@@ -851,7 +1001,7 @@ _ADMIN_JS = r"""
  function refreshStatus(){
    return __wpAdminFetch(location.pathname,{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(html){
      if(!html)return; var doc=new DOMParser().parseFromString(html,'text/html');
-     ['emoteStatus','iceStatus','sumEmotes','sumCalls'].forEach(function(id){var n=doc.getElementById(id);if(n)$(id).textContent=n.textContent;});
+     ['emoteStatus','iceStatus','sumEmotes','sumCalls','jfStatus','sumJellyfin'].forEach(function(id){var n=doc.getElementById(id);if(n)$(id).textContent=n.textContent;});
    }).catch(function(){});
  }
  // ---- save ----
@@ -882,16 +1032,41 @@ _ADMIN_JS = r"""
      n.appendChild(a); n.appendChild(document.createTextNode(' (a new tab), then press Save here.'));
    });
  }
+ // The Jellyfin address, asked from this browser as viewers' browsers will ask it: its server Id goes
+ // with the save, so the server can tell the same Jellyfin when it has to find its own way to it.
+ function jellyfinFromHere(url){
+   var c=$('jfCheck'); c.className='note'; c.textContent='';
+   if(!url)return Promise.resolve('');
+   c.textContent='Asking Jellyfin at '+url+' from this browser…';
+   var ctrl=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ctrl)ctrl.abort();},8000);
+   return fetch(url.replace(/\/+$/,'')+'/System/Info/Public',{cache:'no-store',signal:ctrl?ctrl.signal:undefined})
+     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+     .then(function(j){clearTimeout(t);
+       if(!j||typeof j.Id!=='string')throw new Error('not a Jellyfin');
+       c.className='note ok'; c.textContent='This browser reaches Jellyfin “'+(j.ServerName||j.Id)+'” there.';
+       return j.Id.toLowerCase().replace(/-/g,'');},
+       function(e){clearTimeout(t);
+       c.className='note bad'; c.textContent="This browser can't reach Jellyfin there ("+(e&&e.name==='AbortError'?'no answer':(e&&e.message)||'blocked')+"): viewers' browsers need to.";
+       return '';});
+ }
  function save(){
    var btns=document.querySelectorAll('.save'),body=payload();
    clearErrors();
    [].forEach.call(btns,function(b){b.disabled=true;});
-   __wpAdminFetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+   var ask=body.jellyfinPublicUrl!==saved.jellyfinPublicUrl?jellyfinFromHere(body.jellyfinPublicUrl):Promise.resolve(null);
+   ask.then(function(id){
+     if(id!==null)body.jellyfinId=id;  // (null: the address didn't change, its Id stays)
+     return __wpAdminFetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   })
      .then(function(r){if(r.status===401)return {out:true};
        return r.json().then(function(j){return {ok:r.ok,j:j}},function(){return {ok:false,j:{error:'the server answered '+r.status}}})})
      .then(function(res){
        if(res.out){signedOut();return;}
        if(!res.ok){showError(res.j.error||'failed');return;}
+       var kept=res.j.secrets||{};
+       Object.keys(FIELDS).forEach(function(k){if(!FIELDS[k].secret)return;
+         $(FIELDS[k].el).value=''; $(FIELDS[k].el).setAttribute('data-kept',kept[k]?'1':''); delete body[k];});
+       cleared={}; drawSecrets(); delete body.jellyfinId;
        saved=body; mark(); summary(); toast('Settings saved.'); refreshStatus();
      },function(){showError('the server could not be reached');})
      .then(function(){[].forEach.call(btns,function(b){b.disabled=false;});});
@@ -1062,7 +1237,7 @@ _SIGNIN_HTML = (
 
 def render_signin(app):
     """The sign-in page. Nothing of the settings is on it (the server's name is public: /config.json)."""
-    jellyfin = app["admin_login"] is not None
+    jellyfin = app["auth"]["login"] is not None
     return _SIGNIN_HTML.format(
         css=_ADMIN_CSS,
         signin_css=_SIGNIN_CSS,
@@ -1088,9 +1263,12 @@ _ADMIN_HTML = (
  <div class="sub">Server</div>
  <a class="nav" id="nav-dashboard" href="#dashboard"><span class="mi" aria-hidden="true">dashboard</span>Dashboard</a>
  <a class="nav" id="nav-general" href="#general"><span class="mi" aria-hidden="true">settings</span>General<span class="dot" title="Unsaved changes"></span></a>
+ <a class="nav" id="nav-jellyfin" href="#jellyfin"><span class="mi" aria-hidden="true">live_tv</span>Jellyfin<span class="dot" title="Unsaved changes"></span></a>
  <a class="nav" id="nav-rooms" href="#rooms"><span class="mi" aria-hidden="true">weekend</span>Party rooms<span class="dot" title="Unsaved changes"></span></a>
  <a class="nav" id="nav-chat" href="#chat"><span class="mi" aria-hidden="true">chat</span>Chat<span class="dot" title="Unsaved changes"></span></a>
  <a class="nav" id="nav-calls" href="#calls"><span class="mi" aria-hidden="true">call</span>Calls<span class="dot" title="Unsaved changes"></span></a>
+ <a class="nav" id="nav-notify" href="#notify"><span class="mi" aria-hidden="true">notifications</span>Notifications<span class="dot" title="Unsaved changes"></span></a>
+ <a class="nav" id="nav-advanced" href="#advanced"><span class="mi" aria-hidden="true">tune</span>Advanced<span class="dot" title="Unsaved changes"></span></a>
  <div class="sub">Watch Party</div>
  <a class="nav" href="./"><span class="mi" aria-hidden="true">home</span>Home page</a>
  <a class="nav" href="help.html" target="_blank" rel="noopener" title="What the people watching see: rooms, downloads, chat, calls (a new tab)"><span class="mi" aria-hidden="true">help_outline</span>Viewers' guide<span class="mi ext" aria-hidden="true">open_in_new</span></a>
@@ -1105,9 +1283,10 @@ _ADMIN_HTML = (
 <main>
 <section class="page wide" id="page-dashboard">
  <h1>Dashboard</h1>
- <div class="alert warn" id="roomsOff" hidden><span class="mi" aria-hidden="true">warning</span><span>Party rooms are off: this server has no Jellyfin address for viewers' browsers yet. <a href="#rooms">Set it under Party rooms.</a></span></div>
+ <div class="alert warn" id="roomsOff" hidden><span class="mi" aria-hidden="true">warning</span><span>Party rooms are off: this server has no Jellyfin address yet. <a href="#jellyfin">Set it under Jellyfin.</a></span></div>
  <dl class="paper kv" style="max-width:54em">
   <dt>Server name</dt><dd id="sumName">{name}</dd>
+  <dt>Jellyfin</dt><dd id="sumJellyfin">{jellyfin_status}</dd>
   <dt>Party rooms</dt><dd id="sumRooms"></dd>
   <dt>Party copies</dt><dd id="sumCopies"></dd>
   <dt>Emotes</dt><dd id="sumEmotes">{status}</dd>
@@ -1122,16 +1301,35 @@ _ADMIN_HTML = (
   <div class="desc" id="instanceNameDesc">The title of the home page and of the chat.</div><div class="err" id="instanceNameErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
+<section class="page" id="page-jellyfin" hidden>
+ <h1>Jellyfin</h1>
+ <div class="alert"><span class="mi" aria-hidden="true">info</span><span id="jfStatus">{jellyfin_status}</span></div>
+ <div class="field"><label for="jellyfinPublicUrl">Jellyfin address</label><input id="jellyfinPublicUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://jellyfin.example.ts.net" value="{jf_public}" aria-describedby="jellyfinPublicUrlDesc jellyfinPublicUrlErr">
+  <div class="desc" id="jellyfinPublicUrlDesc">Jellyfin as viewers' browsers reach it: a room's page plays from it directly. This server uses it too; where it can't reach it itself (in Docker, a tailnet name often can't be), it finds the same Jellyfin on the Docker host or on this machine. Party rooms and the home page are off while this is empty.</div><div class="err" id="jellyfinPublicUrlErr" role="alert"></div><div class="note" id="jfCheck" role="status"></div></div>
+ <details class="adv"{jf_server_open}><summary>Address this server uses</summary>
+ <div class="field"><label for="jellyfinServerUrl">Address this server uses</label><input id="jellyfinServerUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Found by itself" value="{jf_server}" aria-describedby="jellyfinServerUrlDesc jellyfinServerUrlErr">
+  <div class="desc" id="jellyfinServerUrlDesc">Only when it can't find Jellyfin by itself: Jellyfin on another machine, or on another port. Empty: the address above, else Jellyfin on the Docker host (host.docker.internal:8096) or on this machine (127.0.0.1:8096).</div><div class="err" id="jellyfinServerUrlErr" role="alert"></div></div>
+ </details>
+ <h2>Sign-in</h2>
+ <div class="check"><label><input id="jellyfinAuth" type="checkbox" {auth_checked} aria-describedby="jellyfinAuthDesc">Sign in with Jellyfin</label>
+  <div class="desc" id="jellyfinAuthDesc">Everyone is who their Jellyfin sign-in says, and this page is for Jellyfin's administrators. Off: anyone who reaches this server says who they are, and this page takes the admin password below instead. Only for a server that can't ask Jellyfin.</div></div>
+ <div class="field"><label for="adminPassword">Admin password</label><div class="secret"><input id="adminPassword" type="password" autocomplete="new-password" data-kept="{pw_kept}" aria-describedby="adminPasswordDesc adminPasswordErr"><button class="btn plain clr" type="button" data-for="adminPassword">Clear</button></div>
+  <div class="desc" id="adminPasswordDesc">The way into this page while Jellyfin sign-in is off; not used while it's on.</div><div class="err" id="adminPasswordErr" role="alert"></div></div>
+ <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
+</section>
 <section class="page" id="page-rooms" hidden>
  <h1>Party rooms</h1>
- <div class="field"><label for="jellyfinPublicUrl">Jellyfin address</label><input id="jellyfinPublicUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://jellyfin.example.ts.net" value="{jf_public}" aria-describedby="jellyfinPublicUrlDesc jellyfinPublicUrlErr">
-  <div class="desc" id="jellyfinPublicUrlDesc">The address viewers' browsers reach Jellyfin at: a room's page talks to Jellyfin directly. Party rooms and the home page are off while this is empty.</div><div class="err" id="jellyfinPublicUrlErr" role="alert"></div></div>
+ <p class="lede">Rooms play from the Jellyfin address set under <a href="#jellyfin">Jellyfin</a>.</p>
  <div class="field"><label for="roomGraceMin">Keep an empty room for (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}" aria-describedby="roomGraceMinDesc roomGraceMinErr">
   <div class="desc" id="roomGraceMinDesc">A room's chat and its place in the movie stay this long after the last viewer leaves. A link opened later starts fresh, from Jellyfin's resume position.</div><div class="err" id="roomGraceMinErr" role="alert"></div></div>
  <h2>Downloads</h2>
  <div class="check"><label><input id="partyCopies" type="checkbox" {copies_checked} aria-describedby="partyCopiesDesc">Allow party copies</label>
   <div class="desc" id="partyCopiesDesc">In a party room, a viewer's browser downloads what the room will watch ahead and plays its own copy instead of streaming. Desktop Chrome or Edge over HTTPS; each viewer needs Jellyfin's download permission.</div>
   <div class="desc">Most movies are converted for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (50–80 GB for a 4K movie), so one conversion runs at a time; that copy is deleted when the download ends.</div></div>
+ <div class="field"><label for="copyCacheGb">Copy cache (GB)</label><input id="copyCacheGb" type="number" min="0" max="100000" step="any" value="{cache_gb}" aria-describedby="copyCacheGbDesc copyCacheGbErr">
+  <div class="desc" id="copyCacheGbDesc">Converted copies are kept here (the copies folder beside the settings) so a movie is converted once for everyone; the least recently read goes first. 0: nothing is kept, and each viewer's browser has Jellyfin convert its own.</div><div class="err" id="copyCacheGbErr" role="alert"></div></div>
+ <div class="field"><label for="copyCacheDays">Delete a cached copy unread for (days)</label><input id="copyCacheDays" type="number" min="0" max="3650" step="any" value="{cache_days}" aria-describedby="copyCacheDaysDesc copyCacheDaysErr">
+  <div class="desc" id="copyCacheDaysDesc">0: only the size above limits it.</div><div class="err" id="copyCacheDaysErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
 <section class="page" id="page-chat" hidden>
@@ -1146,6 +1344,8 @@ _ADMIN_HTML = (
   <div class="desc" id="sevenEnabledDesc">Off: no 7TV emotes anywhere, rooms' own sets included.</div></div>
  <div class="field"><label for="sevenSetIds">Default emote sets</label><textarea id="sevenSetIds" rows="4" placeholder="global" spellcheck="false" aria-describedby="sevenSetIdsDesc sevenSetIdsErr">{seven_setids}</textarea>
   <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Edit room uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
+ <div class="field"><label for="emotePollMin">Check 7TV every (minutes)</label><input id="emotePollMin" type="number" min="1" max="1440" value="{poll_min}" aria-describedby="emotePollMinDesc emotePollMinErr">
+  <div class="desc" id="emotePollMinDesc">How often the sets are asked again for emotes added or removed (Refresh emotes below asks now).</div><div class="err" id="emotePollMinErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
  <h2>Emotes loaded now</h2>
  <p class="desc" id="emoteStatus" style="margin:0 0 .8em">{status}</p>
@@ -1158,6 +1358,34 @@ _ADMIN_HTML = (
   <div class="desc" id="callStunDesc">One per line, up to 4. Calls go browser to browser; this server only introduces the callers. A STUN server tells each caller's browser its public address, so two people behind home routers can connect; it carries no sound or picture. With none, calls connect on a tailnet or a LAN only, and nothing outside is contacted.</div><div class="err" id="callStunErr" role="alert"></div></div>
  <div class="check"><label><input id="relayProbe" type="checkbox" {probe_checked} aria-describedby="relayProbeDesc">Measure a relay through this server during calls</label>
   <div class="desc" id="relayProbeDesc">Each caller's page also sends voice-sized test packets through this server (about 64 kbps each way) and reports how late they come back, beside the call's own numbers: the Relay probe column on the Dashboard, <code>relay*</code> in telemetry. It carries no call.</div></div>
+ <h2>Relay (TURN)</h2>
+ <p class="lede" style="margin-top:0">Optional, and most setups need none: for the networks where two browsers can't reach each other even with STUN (some office, campus and phone networks), a TURN server carries the call between them. Handed to signed-in callers only. Either a Cloudflare Realtime TURN key, or a TURN server of your own (coturn).</p>
+ <div class="field"><label for="turnKeyId">Cloudflare TURN key ID</label><input id="turnKeyId" type="text" autocomplete="off" spellcheck="false" value="{turn_key_id}" aria-describedby="turnKeyIdDesc turnKeyIdErr">
+  <div class="desc" id="turnKeyIdDesc">From Cloudflare's dashboard: Realtime → TURN Server. With its API token below, it wins over a server of your own.</div><div class="err" id="turnKeyIdErr" role="alert"></div></div>
+ <div class="field"><label for="turnKeyToken">Cloudflare TURN API token</label><div class="secret"><input id="turnKeyToken" type="password" autocomplete="off" data-kept="{turn_token_kept}" aria-describedby="turnKeyTokenErr"><button class="btn plain clr" type="button" data-for="turnKeyToken">Clear</button></div><div class="err" id="turnKeyTokenErr" role="alert"></div></div>
+ <div class="field"><label for="turnUrls">Your own TURN server</label><textarea id="turnUrls" rows="2" placeholder="turn:turn.example.com:3478" spellcheck="false" aria-describedby="turnUrlsDesc turnUrlsErr">{turn_urls}</textarea>
+  <div class="desc" id="turnUrlsDesc">Its turn: and turns: addresses, one per line (stun: ones too, if it has them).</div><div class="err" id="turnUrlsErr" role="alert"></div></div>
+ <div class="field"><label for="turnSecret">Its shared secret</label><div class="secret"><input id="turnSecret" type="password" autocomplete="off" data-kept="{turn_secret_kept}" aria-describedby="turnSecretDesc turnSecretErr"><button class="btn plain clr" type="button" data-for="turnSecret">Clear</button></div>
+  <div class="desc" id="turnSecretDesc">coturn's <code>static-auth-secret</code>: each caller gets credentials made from it.</div><div class="err" id="turnSecretErr" role="alert"></div></div>
+ <div class="field"><label for="turnTtlS">A credential lasts (seconds)</label><input id="turnTtlS" type="number" min="600" max="604800" value="{turn_ttl}" aria-describedby="turnTtlSErr"><div class="err" id="turnTtlSErr" role="alert"></div></div>
+ <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
+</section>
+<section class="page" id="page-notify" hidden>
+ <h1>Notifications</h1>
+ <p class="lede">A message to an <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> server for each party copy this server converts (started, ready, stopped, failed, or its tab went quiet), so whoever runs it sees them without reading logs.</p>
+ <div class="field"><label for="ntfyUrl">ntfy server</label><input id="ntfyUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://ntfy.sh" value="{ntfy_url}" aria-describedby="ntfyUrlDesc ntfyUrlErr">
+  <div class="desc" id="ntfyUrlDesc">Its base address, as this server reaches it (e.g. http://host.docker.internal:2586 for one on the Docker host). Empty: no notifications.</div><div class="err" id="ntfyUrlErr" role="alert"></div></div>
+ <div class="field"><label for="ntfyTopic">Topic</label><input id="ntfyTopic" type="text" autocomplete="off" spellcheck="false" value="{ntfy_topic}" aria-describedby="ntfyTopicErr"><div class="err" id="ntfyTopicErr" role="alert"></div></div>
+ <div class="field"><label for="ntfyToken">Access token</label><div class="secret"><input id="ntfyToken" type="password" autocomplete="off" data-kept="{ntfy_token_kept}" aria-describedby="ntfyTokenDesc ntfyTokenErr"><button class="btn plain clr" type="button" data-for="ntfyToken">Clear</button></div>
+  <div class="desc" id="ntfyTokenDesc">One allowed to publish to that topic, if the server asks for one.</div><div class="err" id="ntfyTokenErr" role="alert"></div></div>
+ <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
+</section>
+<section class="page" id="page-advanced" hidden>
+ <h1>Advanced</h1>
+ <div class="field"><label for="clientIpHeader">Viewer address header</label><input id="clientIpHeader" type="text" autocomplete="off" spellcheck="false" value="{ip_header}" aria-describedby="clientIpHeaderDesc clientIpHeaderErr">
+  <div class="desc" id="clientIpHeaderDesc">The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel.</div><div class="err" id="clientIpHeaderErr" role="alert"></div></div>
+ <div class="field"><label for="ffmpeg">ffmpeg</label><input id="ffmpeg" type="text" autocomplete="off" spellcheck="false" value="{ffmpeg}" aria-describedby="ffmpegDesc ffmpegErr">
+  <div class="desc" id="ffmpegDesc">For another sound track beside a party copy, and the subtitle timing check (the Docker image has it). A command name or a path; empty: neither is offered. Used from the server's next start.</div><div class="err" id="ffmpegErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
 </form>
@@ -1167,7 +1395,7 @@ _ADMIN_HTML = (
 )
 
 
-def render_admin(cfg, cache, ice_status=""):
+def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
     return _ADMIN_HTML.format(
         css=_ADMIN_CSS,
         js=_ADMIN_JS,
@@ -1184,5 +1412,23 @@ def render_admin(cfg, cache, ice_status=""):
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),
+        jf_server=_esc(cfg.get("jellyfinServerUrl", "")),
+        jf_server_open=" open" if cfg.get("jellyfinServerUrl") else "",
+        jellyfin_status=_esc(jellyfin_status),
+        auth_checked="checked" if cfg.get("jellyfinAuth", True) else "",
+        pw_kept="1" if cfg.get("adminPassword") else "",
+        cache_gb=_esc(_num(cfg.get("copyCacheGb", 40))),
+        cache_days=_esc(_num(cfg.get("copyCacheDays", 30))),
+        poll_min=int(cfg.get("emotePollMin", 20)),
+        turn_key_id=_esc(cfg.get("turnKeyId", "")),
+        turn_token_kept="1" if cfg.get("turnKeyToken") else "",
+        turn_urls=_esc("\n".join(cfg.get("turnUrls", []))),
+        turn_secret_kept="1" if cfg.get("turnSecret") else "",
+        turn_ttl=int(cfg.get("turnTtlS", 86400)),
+        ntfy_url=_esc(cfg.get("ntfyUrl", "")),
+        ntfy_topic=_esc(cfg.get("ntfyTopic", "watchparty")),
+        ntfy_token_kept="1" if cfg.get("ntfyToken") else "",
+        ip_header=_esc(cfg.get("clientIpHeader", "X-Forwarded-For")),
+        ffmpeg=_esc(cfg.get("ffmpeg", "ffmpeg")),
         calls=_ADMIN_CALLS,
     )

@@ -20,15 +20,14 @@ from watchparty.admin import (
     admin_session_delete,
     admin_session_get,
     admin_session_post,
+    hash_password,
     new_admin_fails,
     new_admin_logins,
     new_admin_sessions,
 )
 from watchparty.media.copies import (
-    COPY_CACHE_GB,
     CopyCache,
     CopySlot,
-    NTFY_URL,
     _copy_cache_ctx,
     _copy_cache_shutdown,
     _copy_slot_ctx,
@@ -44,8 +43,8 @@ from watchparty.media.copies import (
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
 from watchparty.identity import (
-    JELLYFIN_AUTH,
-    JELLYFIN_URL,
+    JellyfinFinder,
+    _jellyfin_ctx,
     jellyfin_admin_login,
     jellyfin_is_admin,
     jellyfin_whoami,
@@ -160,18 +159,29 @@ def create_app(
     copy_access=None,
     subsync_run=None,
     subsync_dir=None,
+    jellyfin_finder=None,
+    jellyfin_info=None,
 ):
     """The whole server. Every *_path left None keeps that state in memory only (tests);
-    identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin)."""
+    identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
+    as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
     app = web.Application()
     app["config"] = cfg
     app["config_path"] = config_path
-    app["admin_pw"] = admin_pw
     app["admin_fails"] = new_admin_fails()  # admin.py: wrong sign-ins, per address (a dict: frozen app)
-    # /admin is for Jellyfin's administrators: admin_login(name, password) -> True / False / None
-    # (Jellyfin can't be asked). None here (no Jellyfin to ask): the password above is the way in,
-    # and it counts only then (admin.py _ways).
-    app["admin_login"] = admin_login
+    # /admin is for Jellyfin's administrators: login(name, password) -> True / False / None (Jellyfin
+    # can't be asked). login None (no Jellyfin to ask): the password (config adminPassword, hashed) is
+    # the way in, and it counts only then (admin.py _ways). A dict: /admin's save changes them live
+    # (apply_settings), with `jellyfin` the checks to turn back on.
+    app["auth"] = {
+        "login": admin_login,
+        "pw": admin_pw,
+        "jellyfin": (identity_check or jellyfin_whoami, admin_login or jellyfin_admin_login),
+    }
+    # where this server reaches Jellyfin (identity.JellyfinFinder), and how /admin's save checks an
+    # address it is given (the finder's own way when there is one)
+    app["jellyfin_finder"] = jellyfin_finder
+    app["jellyfin_info"] = jellyfin_info or (jellyfin_finder.info if jellyfin_finder is not None else None)
     app["admin_logins"] = new_admin_logins()
     app["admin_sessions"] = new_admin_sessions()  # the browsers signed in (admin.py: a cookie each)
     app["admin_signed_out"] = {}  # hash of a token signed out on the pages -> when (admin_session_delete)
@@ -186,20 +196,23 @@ def create_app(
     # its notices go (both injectable for tests; defaults: the real Jellyfin, ntfy when configured)
     app["copy_slot"] = CopySlot()
     app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
-    app["copy_notify"] = copy_notify or (ntfy_publish if NTFY_URL else None)
+    # ntfy_publish: to the server /admin names (config ntfyUrl), at each notice; none set, no notice
+    app["copy_notify"] = copy_notify or ntfy_publish
     app["copy_ended"] = {}  # (user, item) -> when that copy's last booking ended
     app["copy_tasks"] = set()
-    # the copy cache (copy_cache_dir None or 0 bytes: off, each tab fetches its own from Jellyfin)
-    cap = COPY_CACHE_GB * 1e9 if copy_cache_bytes is None else copy_cache_bytes
+    # the copy cache (copy_cache_dir None: off, each tab fetches its own from Jellyfin). Its size and
+    # age are config copyCacheGb / copyCacheDays, changed live by /admin (0 GB: it keeps nothing)
+    cap = cfg.get("copyCacheGb", 40) * 1e9 if copy_cache_bytes is None else copy_cache_bytes
     app["copy_cache"] = None
-    if copy_cache_dir and cap > 0:
+    if copy_cache_dir:
         try:
-            app["copy_cache"] = CopyCache(copy_cache_dir, cap).load()
+            age = cfg.get("copyCacheDays", 30) * 86400
+            app["copy_cache"] = CopyCache(copy_cache_dir, cap, max_age_s=age).load()
         except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("copy cache off: can't use %s (%s)", copy_cache_dir, e)
     app["copy_access"] = copy_access or jellyfin_can_see
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
-    subsync.setup(app, subsync_run, subsync_dir)
+    subsync.setup(app, subsync_run, subsync_dir, ffmpeg=cfg.get("ffmpeg", "ffmpeg"))
     store = profilesmod.ProfileStore(profiles_path).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
@@ -208,7 +221,6 @@ def create_app(
     app["profiles"] = store
     calllog = calltel.CallLog(app["telemetry_path"])
     calllog.load_tail()  # a deploy must not blank the admin Calls section
-    app["turn"] = turn  # calls.Turn: TURN (and more STUN) from the environment, or None
     app["probe"] = relayprobe.RelayProbe()  # the relay probe's tickets (handed out in call-ok)
     app["probe_socks"] = set()  # its open sockets (closed on shutdown)
     app["hub"] = Hub(
@@ -236,6 +248,7 @@ def create_app(
     app["hub"].build = web_build()
     app["emote_fetch"] = emote_fetcher
     app["emote_poll"] = emote_poll
+    app.cleanup_ctx.append(_jellyfin_ctx)
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
     app.cleanup_ctx.append(_history_ctx)
@@ -305,27 +318,30 @@ def make_app():
         except Exception:
             log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
             config_on_disk_ok = False
-    turn = callsmod.Turn()
-    if turn.configured and turn.kind != "stun" and not JELLYFIN_AUTH:
-        # Cloudflare's own advice: credentials only for a signed-in user. With auth off anyone who
-        # can reach the socket says who they are, so TURN would be a free relay for the internet.
-        log.warning("TURN is set up but WATCHPARTY_JELLYFIN_AUTH is off: TURN credentials are NOT handed out")
-        turn = callsmod.Turn(key_id="", key_token="", urls=[u for u in turn.urls if u.startswith("stun:")])
-        turn.withheld = True
+    if cfg["adminPassword"] and not cfg["adminPassword"].startswith("scrypt$"):
+        # a password typed into config.json by hand: kept hashed from now on
+        cfg["adminPassword"] = hash_password(cfg["adminPassword"])
+        if config_on_disk_ok:
+            try:
+                cfgmod.save_config(settings.CONFIG_PATH, cfg)
+            except OSError as e:
+                log.warning("cannot write %s (%s): the admin password stays as typed there", settings.CONFIG_PATH, e)
+    auth = cfg["jellyfinAuth"]
     return create_app(
         cfg,
         settings.CONFIG_PATH,
-        settings.ADMIN_PW,
+        cfg["adminPassword"],
         emote_poll=True,
         config_on_disk_ok=config_on_disk_ok,
         profiles_path=settings.PROFILES_PATH,
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
-        identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
-        admin_login=jellyfin_admin_login if JELLYFIN_AUTH else None,
-        turn=turn if turn.configured or turn.withheld else None,
+        identity_check=jellyfin_whoami if auth else None,
+        admin_login=jellyfin_admin_login if auth else None,
+        turn=callsmod.turn_from_config(cfg),
         copy_cache_dir=settings.beside_config("copies"),
         subsync_dir=settings.beside_config("subsync"),
+        jellyfin_finder=JellyfinFinder(cfg),
     )
 
 
@@ -344,21 +360,20 @@ def _log_to_file(path):
     logging.getLogger().addHandler(h)
 
 
-def main():
+def main(argv=None):
+    settings.parse_args(argv)
     _log_to_file(settings.LOG_PATH)
-    admin_for = "Jellyfin administrators" if JELLYFIN_AUTH else "password" if settings.ADMIN_PW else "DISABLED"
-    if JELLYFIN_AUTH and settings.ADMIN_PW:
-        log.warning(
-            "WATCHPARTY_ADMIN_PASSWORD is set but not used: /admin is for Jellyfin's administrators "
-            "(the password counts only with WATCHPARTY_JELLYFIN_AUTH=off)"
-        )
+    app = make_app()
+    cfg = app["config"]
+    auth = cfg["jellyfinAuth"]
+    if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
+        log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
     log.info(
-        "watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
+        "watchparty server on %s:%d (config=%s, admin=%s, jellyfin=%s)",
         settings.HOST,
         settings.PORT,
         settings.CONFIG_PATH,
-        settings.PROFILES_PATH,
-        admin_for,
-        JELLYFIN_URL if JELLYFIN_AUTH else "OFF",
+        "Jellyfin administrators" if auth else "password" if cfg["adminPassword"] else "DISABLED",
+        cfg["jellyfinPublicUrl"] or "(no address set: found where it usually is)" if auth else "OFF",
     )
-    web.run_app(make_app(), host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)
+    web.run_app(app, host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)

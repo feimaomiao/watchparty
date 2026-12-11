@@ -19,11 +19,63 @@ DEFAULTS = {
     "relayProbe": False,
     "partyCopies": True,  # viewers may play a party from a copy downloaded ahead (local-copy.js)
     "roomGraceMin": 240,  # an empty party room (`room:` id) keeps its chat + timeline this long
-    "jellyfinPublicUrl": "",  # Jellyfin as the party room page (a browser) reaches it; "" = no rooms
+    # ---- Jellyfin (identity.py JellyfinFinder) ----
+    # The address viewers' browsers reach Jellyfin at ("" = no rooms). The server uses it too when it
+    # can reach it, else it finds its own way to the same Jellyfin (by jellyfinId, which /admin learns
+    # from the browser): Jellyfin on the Docker host, or on this machine.
+    "jellyfinPublicUrl": "",
+    "jellyfinServerUrl": "",  # optional: where this server reaches Jellyfin, when it can't find it
+    "jellyfinId": "",  # Jellyfin's server Id, as the admin's browser saw it at jellyfinPublicUrl
+    # Off: each chat socket's own user name is trusted and /admin takes adminPassword instead (README
+    # Security). adminPassword is kept hashed (admin.hash_password); a plain one typed into this file
+    # is hashed at the next start.
+    "jellyfinAuth": True,
+    "adminPassword": "",
+    # ---- party copies ----
+    "copyCacheGb": 40,  # disk for converted copies (copies/ beside this file); 0 = no cache
+    "copyCacheDays": 30,  # a cached copy nobody read for this long is deleted; 0 = the size limit only
+    "ffmpeg": "ffmpeg",  # for live audio and the subtitle check; "" = none
+    # an ntfy server to tell about each party copy (copies.py ntfy_publish); "" = no notices
+    "ntfyUrl": "",
+    "ntfyToken": "",
+    "ntfyTopic": "watchparty",
+    # ---- calls: a TURN relay (calls.Turn), for the networks where browsers can't meet directly ----
+    "turnKeyId": "",  # Cloudflare Realtime TURN: the key's id ...
+    "turnKeyToken": "",  # ... and its API token (wins over the next two)
+    "turnUrls": [],  # turn:/turns: (and more stun:) URLs of a TURN server of your own
+    "turnSecret": "",  # ... and its shared secret (coturn static-auth-secret)
+    "turnTtlS": 86400,  # what a TURN credential lasts
+    # ---- the server ----
+    "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
+    "emotePollMin": 20,  # minutes between 7TV refreshes
 }
+
+# Never shown back by /admin, never in /config.json: a form that leaves one out keeps it.
+SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret")
 
 _PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
 _STUN_URL_RE = re.compile(r"^stun:[^\s,]{1,200}$")
+_ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
+_JELLYFIN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API token or a secret
+_HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+_TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _url_or_empty(v, max_len=200):
+    """A clean http(s) address with no trailing slash, "" kept; None when it is neither."""
+    if not isinstance(v, str) or len(v) > max_len:
+        return None
+    v = v.strip()
+    if not v:
+        return ""
+    return v.rstrip("/") if _PUBLIC_URL_RE.match(v) else None
+
+
+def _num(v, lo, hi, integer=True):
+    if isinstance(v, bool) or not isinstance(v, (int, float) if not integer else int):
+        return None
+    return v if lo <= v <= hi else None
 
 
 def _migrate_seventv(src):
@@ -104,14 +156,68 @@ def validate_config(data):
         return None, "relayProbe must be true or false"
     if not isinstance(cfg["partyCopies"], bool):
         return None, "partyCopies must be true or false"
-    ju = cfg["jellyfinPublicUrl"]
-    if not isinstance(ju, str) or len(ju) > 200 or (ju and not _PUBLIC_URL_RE.match(ju.strip())):
-        return None, "jellyfinPublicUrl must be empty or an http(s) address (no query), up to 200 chars"
-    cfg["jellyfinPublicUrl"] = ju.strip().rstrip("/")
+    for k in ("jellyfinPublicUrl", "jellyfinServerUrl", "ntfyUrl"):
+        u = _url_or_empty(cfg[k])
+        if u is None:
+            return None, k + " must be empty or an http(s) address (no query), up to 200 chars"
+        cfg[k] = u
+    ji = cfg["jellyfinId"]
+    ji = ji.strip().lower().replace("-", "") if isinstance(ji, str) else None
+    if ji is None or (ji and not _JELLYFIN_ID_RE.match(ji)):
+        return None, "jellyfinId must be empty or Jellyfin's server Id (32 hex digits)"
+    cfg["jellyfinId"] = ji
+    if not isinstance(cfg["jellyfinAuth"], bool):
+        return None, "jellyfinAuth must be true or false"
+    for k in ("ntfyToken", "turnKeyToken", "turnSecret"):
+        v = cfg[k]
+        if not isinstance(v, str) or (v and not _TOKENISH_RE.match(v)):
+            return None, k + " must be empty or one word of printable characters, up to 512"
+    pw = cfg["adminPassword"]
+    if not isinstance(pw, str) or len(pw) > 1024 or re.search(r"[\x00-\x1f\x7f]", pw):
+        return None, "adminPassword must be text, up to 1024 chars"
     rg = cfg["roomGraceMin"]
     if isinstance(rg, bool) or not isinstance(rg, int) or not (2 <= rg <= 10080):
         return None, "roomGraceMin must be an integer 2-10080 (minutes)"
+    if _num(cfg["copyCacheGb"], 0, 100000, integer=False) is None:
+        return None, "copyCacheGb must be a number 0-100000 (GB; 0 = no cache)"
+    if _num(cfg["copyCacheDays"], 0, 3650, integer=False) is None:
+        return None, "copyCacheDays must be a number 0-3650 (days; 0 = the size limit only)"
+    ff = cfg["ffmpeg"]
+    if not isinstance(ff, str) or len(ff) > 256 or any(c in ff for c in "\r\n\t\0"):
+        return None, "ffmpeg must be a command name or path, up to 256 chars (empty: none)"
+    cfg["ffmpeg"] = ff.strip()
+    if not isinstance(cfg["ntfyTopic"], str) or not _TOPIC_RE.match(cfg["ntfyTopic"].strip()):
+        return None, "ntfyTopic must be 1-64 letters, digits, - or _"
+    cfg["ntfyTopic"] = cfg["ntfyTopic"].strip()
+    kid = cfg["turnKeyId"]
+    if not isinstance(kid, str) or (kid.strip() and not _TOKENISH_RE.match(kid.strip())):
+        return None, "turnKeyId must be empty or one word, up to 512 chars"
+    cfg["turnKeyId"] = kid.strip()
+    tu = cfg["turnUrls"]
+    if isinstance(tu, str):  # (a hand-written config may give them comma-separated)
+        tu = [u.strip() for u in tu.split(",") if u.strip()]
+    if not isinstance(tu, list) or len(tu) > 8 or not all(isinstance(u, str) and _ICE_URL_RE.match(u) for u in tu):
+        return None, "turnUrls must be up to 8 turn:, turns: or stun: addresses"
+    cfg["turnUrls"] = list(dict.fromkeys(tu))
+    if _num(cfg["turnTtlS"], 600, 604800) is None:
+        return None, "turnTtlS must be an integer 600-604800 (seconds)"
+    if not isinstance(cfg["clientIpHeader"], str) or not _HEADER_RE.match(cfg["clientIpHeader"].strip()):
+        return None, "clientIpHeader must be a header name (letters, digits and -)"
+    cfg["clientIpHeader"] = cfg["clientIpHeader"].strip()
+    if _num(cfg["emotePollMin"], 1, 1440) is None:
+        return None, "emotePollMin must be an integer 1-1440 (minutes)"
     return cfg, None
+
+
+def overlay(current, changes):
+    """What /admin's save makes of the config: the keys it sent over the current ones. A key it left
+    out keeps its value (a page that predates a setting, a secret nobody retyped)."""
+    out = copy.deepcopy(current)
+    if isinstance(changes, dict):
+        for k, v in changes.items():
+            if k in DEFAULTS:
+                out[k] = v
+    return out
 
 
 def public_subset(cfg):

@@ -117,19 +117,26 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-homeprofile-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
-  const srv = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    env: Object.assign({}, process.env, {
-      WATCHPARTY_PORT: '8798',
-      WATCHPARTY_CONFIG: path.join(dir, 'config.json'),
-      WATCHPARTY_JELLYFIN_URL: JF,
-      WATCHPARTY_ADMIN_PASSWORD: 'wp-shared-pw', // (set, and to open nothing: /admin is for Jellyfin's administrators)
-      WATCHPARTY_NET_SAMPLER: 'off',
-      WATCHPARTY_FFMPEG: 'none',
-      WATCHPARTY_EMOTE_POLL_SEC: '999999'
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify({
+      jellyfinPublicUrl: JF,
+      jellyfinServerUrl: JF,
+      ffmpeg: '',
+      emotePollMin: 1440,
+      adminPassword: 'wp-shared-pw'
     })
-  });
+  );
+  const srv = spawn(
+    PY,
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
+    {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: Object.assign({}, process.env, {
+        WATCHPARTY_NET_SAMPLER: 'off'
+      })
+    }
+  );
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED });
