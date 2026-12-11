@@ -45,14 +45,17 @@ async def jellyfin_whoami(token):
 
 
 async def jellyfin_is_admin(token):
-    """Ask Jellyfin who `token` is. True/False, or None when Jellyfin was unreachable
-    (the caller answers 503 rather than caching a verdict it does not have)."""
+    """Ask Jellyfin who `token` is. True/False, or None when Jellyfin could not say: unreachable, or
+    answering 5xx as it does while it starts (the caller answers 503 rather than caching a verdict
+    it does not have; "no" here would tell a real administrator they aren't one)."""
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
             async with s.get(JELLYFIN_URL + "/Users/Me", headers={"X-Emby-Token": token}) as r:
-                if r.status != 200:  # 401 bad token, 400 API key (no user) -> not admin
+                if r.status in (400, 401, 403):  # 401 bad token, 400 API key (no user) -> not admin
                     return False
+                if r.status != 200:
+                    return None
                 data = await r.json(content_type=None)
     except Exception:
         return None

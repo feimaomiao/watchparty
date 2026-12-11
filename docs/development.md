@@ -67,7 +67,9 @@ More manual checks, for what no harness can fake:
 - `.venv/bin/python tests/e2e_syncplay/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
-  sign-in, and the check leaves no session or device behind in Jellyfin.
+  sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
+  (`/admin/session`): a real administrator's token and a typed sign-in each open a session, a
+  viewer's open none.
 - `node tests/e2e_room/home_profile.js`: the homepage's name and color, and the Server settings link,
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
@@ -119,7 +121,7 @@ watchparty/                     # the server (aiohttp)
   profiles.py                   # per-user nickname/color store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
-  admin.py                      # /admin (a Jellyfin administrator's sign-in, or the admin password)
+  admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
   telemetry.py                  # telemetry sink, live view (/live.json), RTT, the tailscale sampler
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
