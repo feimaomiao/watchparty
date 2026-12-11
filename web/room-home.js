@@ -780,20 +780,26 @@
       return null;
     }
     drawnSig = null;
-    var f = heroFrame(null);
+    lobby = null;
+    var f = lobbyFrame();
     f.body.appendChild(el('p', 'wp-hero-lede', "Can't load the rooms right now. Trying again…"));
     $('wp-roomlist').innerHTML = '';
     $('wp-roomlist').appendChild(f.el);
     return null;
   }
-  // The room list: the first room (people in it first, else the latest used: rooms.py's order) over its
-  // show's picture, the rest as tiles. Drawn again only when something shown changed (the poll is every
-  // 15 s: the picture would flicker, the opening fade replay and keyboard focus drop); "used 3 min ago"
-  // is brought up to date where it stands (ticking). The fade is the first drawing's only.
+  // The rooms view is one screen, never scrolled: the featured room over its show's picture (rooms.py's
+  // first, people in it first, else the latest used; or the card pointed at), and under it every room
+  // as a card in one row, a page of them at a time (‹ ›, the arrow keys, a swipe). A card is a link
+  // into its room: one click. Drawn again only when something shown changed (the poll is every 15 s: the
+  // picture would flicker, the opening fade replay and keyboard focus drop); "used 3 min ago" is brought
+  // up to date where it stands (ticking). The fade is the first drawing's only. The page, the featured
+  // room and the focused card outlive a redraw (lobby: what is drawn now).
   var drawnSig = null,
     drawnOnce = false,
     itemsGen = 0, // (goes up as Jellyfin's items come in: their names and pictures are shown)
-    ticking = [];
+    ticking = [],
+    lobby = null,
+    keep = { page: 0, featured: null };
   function homeArt(c) {
     var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
     return R.infoArt(homeItems[k]);
@@ -802,12 +808,18 @@
     var u = R.imageUrl(R.JF, ref, w);
     if (u) el.style.backgroundImage = 'url("' + u + '")';
     else el.classList.add('wp-noart');
+    return u || '';
   }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text) e.textContent = text;
     return e;
+  }
+  function icon(name) {
+    var i = el('span', 'material-icons', name);
+    i.setAttribute('aria-hidden', 'true');
+    return i;
   }
   function roomHref(c) {
     return BASE + '/room/' + c.id;
@@ -826,42 +838,54 @@
       // (the invitation is drawn once its picks are in; what was here may be a room just deleted)
       if (drawnSig !== null) box.innerHTML = '<div class="wp-hero wp-hero-wait"></div>';
       drawnSig = null;
+      lobby = null;
       return askSuggestions();
     }
     if (sig === drawnSig) {
       ticking.forEach(function (f) {
         f(now);
       });
+      if (heroTick) heroTick(now);
       return;
     }
+    // what had the keyboard: a card (by its room), Join, a page button
+    var a = document.activeElement,
+      had = a && box.contains(a) ? a.getAttribute('data-k') : null;
     drawnSig = sig;
     ticking = [];
+    lobby = rooms.length ? roomsLobby(rooms, now) : inviteLobby();
     box.innerHTML = '';
-    if (!rooms.length) box.appendChild(inviteHero());
-    else {
-      box.appendChild(roomHero(rooms[0], now));
-      if (rooms.length > 1) {
-        box.appendChild(el('h2', 'wp-tiles-h', 'Other rooms'));
-        var tiles = el('div', 'wp-tiles');
-        rooms.slice(1).forEach(function (c) {
-          tiles.appendChild(roomTile(c, now));
-        });
-        box.appendChild(tiles);
-      }
-    }
-    if (!drawnOnce) box.firstChild.classList.add('wp-enter');
+    box.appendChild(lobby.el);
+    if (!drawnOnce) lobby.el.classList.add('wp-enter');
     drawnOnce = true;
+    layoutRail();
+    var back = had && box.querySelector('[data-k="' + had + '"]');
+    if (back && !back.closest('[inert]')) back.focus({ preventScroll: true });
   }
-  function heroFrame(ref) {
+  // the picture (two layers, so a new one fades in over the old), its scrim, the words, and the row
+  function lobbyFrame() {
     var h = el('div', 'wp-hero'),
-      a = el('div', 'wp-hero-art');
-    art(a, ref, 1920);
-    if (a.classList.contains('wp-noart')) h.classList.add('wp-hero-plain');
+      a = el('div', 'wp-hero-art wp-noart');
     h.appendChild(a);
     h.appendChild(el('div', 'wp-hero-scrim'));
     var body = el('div', 'wp-hero-body');
     h.appendChild(body);
-    return { el: h, body: body };
+    return { el: h, body: body, art: a, artUrl: '', rail: null };
+  }
+  function setArt(L, ref) {
+    var u = R.imageUrl(R.JF, ref, 1920) || '';
+    if (u === L.artUrl) return;
+    L.artUrl = u;
+    var old = L.art,
+      a = el('div', 'wp-hero-art');
+    art(a, ref, 1920);
+    if (L.el.classList.contains('wp-enter') || !old.parentNode) a.classList.add('wp-art-first');
+    L.el.insertBefore(a, old.nextSibling);
+    L.art = a;
+    // (the old one goes once the new one is in: room.css wp-hero-art-in)
+    setTimeout(function () {
+      if (old.parentNode) old.parentNode.removeChild(old);
+    }, 600);
   }
   function roomTitle(c, cls) {
     var t = el(cls === 'wp-hero-title' ? 'h2' : 'b', cls);
@@ -871,7 +895,7 @@
       t.appendChild(lock);
       t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
     }
-    t.appendChild(document.createTextNode(c.name || 'Unnamed room'));
+    t.appendChild(el('span', 'wp-name-t', c.name || 'Unnamed room')); // (a card's ends in … when long)
     return t;
   }
   function showNames(c) {
@@ -882,66 +906,272 @@
       })
       .filter(Boolean);
   }
-  function roomHero(c, now) {
-    var f = heroFrame(homeArt(c).backdrop),
-      ln = R.heroLines(c, homeItems, now),
-      names = showNames(c);
-    if (ln.live) f.el.classList.add('wp-hero-live');
-    f.body.appendChild(roomTitle(c, 'wp-hero-title'));
+  function roomsLobby(rooms, now) {
+    var L = lobbyFrame(),
+      byId = {};
+    L.cards = [];
+    rooms.forEach(function (c) {
+      byId[c.id] = c;
+    });
+    L.feature = function (id) {
+      var c = byId[id] || rooms[0];
+      if (L.featured === c.id) return;
+      L.featured = keep.featured = c.id;
+      featureRoom(L, c, Date.now() / 1000);
+      L.cards.forEach(function (k) {
+        var on = k.getAttribute('data-id') === c.id;
+        k.classList.toggle('wp-card-on', on);
+        if (on) k.setAttribute('aria-current', 'true');
+        else k.removeAttribute('aria-current');
+      });
+    };
+    if (rooms.length > 1) {
+      L.cards = rooms.map(function (c) {
+        return roomCard(c, now, L);
+      });
+      L.rail = rail(L, 'Rooms', rooms.length + '', L.cards);
+    }
+    L.feature(byId[keep.featured] ? keep.featured : rooms[0].id);
+    if (L.rail) L.el.appendChild(L.rail.el);
+    return L;
+  }
+  var heroTick = null; // (the featured room's "Last used …": it follows the room featured)
+  function featureRoom(L, c, now) {
+    var ln = R.heroLines(c, homeItems, now),
+      names = showNames(c),
+      b = L.body;
+    setArt(L, homeArt(c).backdrop);
+    b.innerHTML = '';
+    L.el.classList.toggle('wp-hero-live', ln.live);
+    b.appendChild(roomTitle(c, 'wp-hero-title'));
     var who = el('p', 'wp-hero-who', ln.who);
     if (ln.live) who.insertBefore(el('span', 'wp-hero-dot'), who.firstChild);
-    else
-      ticking.push(function (t) {
-        who.textContent = R.heroLines(c, homeItems, t).who;
-      });
-    f.body.appendChild(who);
-    if (ln.on) f.body.appendChild(el('p', 'wp-hero-on', ln.on));
+    b.appendChild(who);
+    heroTick = ln.live
+      ? null
+      : function (t) {
+          if (who.parentNode) who.textContent = R.heroLines(c, homeItems, t).who;
+        };
+    if (ln.on) b.appendChild(el('p', 'wp-hero-on', ln.on));
     if (names.length > (c.item ? 1 : 0))
-      f.body.appendChild(el('p', 'wp-hero-shows', (names.length > 1 ? 'Shows: ' : 'Show: ') + names.join(', ')));
-    var go = el('a', 'wp-primary wp-hero-go', 'Join');
+      b.appendChild(el('p', 'wp-hero-shows', (names.length > 1 ? 'Shows: ' : 'Show: ') + names.join(', ')));
+    var go = el('a', 'wp-primary wp-hero-go');
+    go.appendChild(icon('login'));
+    go.appendChild(document.createTextNode('Join'));
     go.href = roomHref(c);
     go.title = 'Go into ' + (c.name || 'this room');
-    f.body.appendChild(go);
-    return f.el;
+    go.setAttribute('data-k', 'join');
+    b.appendChild(go);
   }
-  function roomTile(c, now) {
-    var a = el('a', 'wp-tile'),
-      pic = el('span', 'wp-tile-pic'),
+  // a room as a card: its show's picture (who's in it on the picture, in the live green), its name, and
+  // a line saying who's in it and what's on, or when it was last used
+  function roomCard(c, now, L) {
+    var a = el('a', 'wp-card'),
+      pic = el('span', 'wp-card-pic'),
       ref = homeArt(c);
     a.href = roomHref(c);
+    a.title = 'Go into ' + (c.name || 'this room');
+    a.setAttribute('data-id', c.id);
+    a.setAttribute('data-k', 'room-' + c.id);
     art(pic, ref.thumb || ref.backdrop, 640);
+    if (c.people.length) {
+      var live = el('span', 'wp-card-live');
+      live.appendChild(el('span', 'wp-hero-dot'));
+      c.people.slice(0, 3).forEach(function (p) {
+        var f = el('span', 'wp-card-face', String(p).charAt(0).toUpperCase());
+        f.style.background = R.colorForUser(p);
+        f.setAttribute('aria-hidden', 'true');
+        live.appendChild(f);
+      });
+      live.appendChild(el('span', 'wp-card-n', c.people.length > 3 ? '+' + (c.people.length - 3) : ''));
+      pic.appendChild(live);
+    }
     a.appendChild(pic);
-    a.appendChild(roomTitle(c, 'wp-tile-name'));
-    var l1 = el('span', 'wp-tile-line', cardLine(c, homeItems, now));
+    a.appendChild(roomTitle(c, 'wp-card-name'));
+    var l1 = el('span', 'wp-card-line', cardLine(c, homeItems, now));
     ticking.push(function (t) {
       l1.textContent = cardLine(c, homeItems, t);
     });
     if (c.people.length) l1.classList.add('wp-live');
     a.appendChild(l1);
+    pointAt(a, L, function () {
+      L.feature(c.id);
+    });
     return a;
   }
+  // pointing at a card (a moment's hover, or the keyboard) features it above
+  function pointAt(a, L, fn) {
+    var t = 0;
+    a.addEventListener('mouseenter', function () {
+      clearTimeout(t);
+      t = setTimeout(fn, 160);
+    });
+    a.addEventListener('mouseleave', function () {
+      clearTimeout(t);
+    });
+    a.addEventListener('focus', fn);
+  }
 
-  // No rooms yet (a first visit, mostly): what a room is, and a first one from this viewer's Jellyfin
-  // Next Up (else what's new there), one click each: a room link with ?item=, as Watch together makes.
+  // The row: a heading, ‹ n / m ›, and the cards, a page at a time: as many side by side as fit
+  // (room.css --wp-card-min), in one row, or two on a tall narrow screen (--wp-rows). The pages off view
+  // are inert (out of the tab order and of a screen reader's reach) but still drawn, slid aside under
+  // the row's clip.
+  function rail(L, heading, count, cards) {
+    var r = el('section', 'wp-rail'),
+      head = el('div', 'wp-rail-head'),
+      h = el('h2', 'wp-rail-h', heading),
+      view = el('div', 'wp-rail-view'),
+      track = el('div', 'wp-rail-track');
+    r.setAttribute('aria-label', heading);
+    if (count) h.appendChild(el('span', 'wp-rail-n', count));
+    head.appendChild(h);
+    var pager = el('div', 'wp-pager'),
+      prev = pageBtn('chevron_left', 'Previous page', -1),
+      pos = el('span', 'wp-pager-pos'),
+      next = pageBtn('chevron_right', 'Next page', 1);
+    pos.setAttribute('aria-live', 'polite');
+    [prev, pos, next].forEach(function (x) {
+      pager.appendChild(x);
+    });
+    head.appendChild(pager);
+    view.appendChild(track);
+    r.appendChild(head);
+    r.appendChild(view);
+    var R0 = {
+      el: r,
+      view: view,
+      track: track,
+      cards: cards,
+      pages: [],
+      pager: pager,
+      prev: prev,
+      next: next,
+      pos: pos,
+      cols: 0,
+      rows: 0,
+      per: 1
+    };
+    function pageBtn(name, label, d) {
+      var b = el('button', 'wp-pager-btn');
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.setAttribute('data-k', d < 0 ? 'prev' : 'next');
+      b.appendChild(icon(name));
+      b.addEventListener('click', function () {
+        turn(R0, keep.page + d);
+      });
+      return b;
+    }
+    // ← → (↑ ↓ on two rows, Home / End) move along the cards, the page turning under them
+    track.addEventListener('keydown', function (e) {
+      var i = cards.indexOf(document.activeElement),
+        up = R0.rows > 1 ? R0.cols : 0,
+        to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: cards.length - 1 }[e.key];
+      if (up && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) to = i + (e.key === 'ArrowUp' ? -up : up);
+      if (i < 0 || to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      to = Math.max(0, Math.min(cards.length - 1, to));
+      if (Math.floor(to / R0.per) !== keep.page) turn(R0, Math.floor(to / R0.per));
+      cards[to].focus({ preventScroll: true });
+    });
+    // a swipe sideways turns the page (touch screens: the row never scrolls)
+    var x0 = null,
+      y0 = 0;
+    view.addEventListener(
+      'touchstart',
+      function (e) {
+        x0 = e.touches.length === 1 ? e.touches[0].clientX : null;
+        y0 = x0 === null ? 0 : e.touches[0].clientY;
+      },
+      { passive: true }
+    );
+    view.addEventListener('touchend', function (e) {
+      if (x0 === null || !e.changedTouches.length) return;
+      var dx = e.changedTouches[0].clientX - x0,
+        dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) turn(R0, keep.page + (dx < 0 ? 1 : -1));
+    });
+    // (the clip is never scrolled: a focused card is always on the page, but a browser may still try)
+    view.addEventListener('scroll', function () {
+      view.scrollLeft = 0;
+    });
+    return R0;
+  }
+  function turn(R0, page) {
+    var pages = Math.max(1, Math.ceil(R0.cards.length / R0.per));
+    page = Math.max(0, Math.min(pages - 1, page));
+    keep.page = page;
+    var cs = getComputedStyle(R0.track),
+      gap = parseFloat(cs.columnGap) || 0;
+    R0.track.style.transform = page ? 'translateX(calc(' + -page + ' * (100% + ' + gap + 'px)))' : '';
+    R0.pages.forEach(function (pg, i) {
+      pg.inert = i !== page;
+    });
+    R0.pager.hidden = pages < 2;
+    R0.prev.disabled = page === 0;
+    R0.next.disabled = page === pages - 1;
+    R0.pos.textContent = page + 1 + ' / ' + pages;
+    // (a page button turned off under the keyboard: keep it on the row)
+    if (document.activeElement && document.activeElement.disabled) (page ? R0.prev : R0.next).focus();
+  }
+  // how many cards a page holds, from the row's width (on each drawing and each resize); the pages are
+  // made again when that changes, the page with the focused card (else the first one shown) kept
+  function layoutRail() {
+    var R0 = lobby && lobby.rail;
+    if (!R0) return;
+    var cs = getComputedStyle(R0.track),
+      min = parseFloat(cs.getPropertyValue('--wp-card-min')) || 220,
+      gap = parseFloat(cs.columnGap) || 0,
+      cols = Math.max(1, Math.floor((R0.view.clientWidth + gap) / (min + gap))),
+      rows = Math.max(1, parseInt(cs.getPropertyValue('--wp-rows'), 10) || 1);
+    if (cols !== R0.cols || rows !== R0.rows) {
+      var had = R0.cards.indexOf(document.activeElement),
+        first = keep.page * (R0.rows ? R0.per : cols * rows);
+      R0.cols = cols;
+      R0.rows = rows;
+      R0.per = cols * rows;
+      R0.track.style.setProperty('--wp-per', cols);
+      R0.track.innerHTML = '';
+      R0.pages = [];
+      R0.cards.forEach(function (c, i) {
+        if (i % R0.per === 0) R0.pages.push(R0.track.appendChild(el('div', 'wp-rail-page')));
+        R0.pages[R0.pages.length - 1].appendChild(c);
+      });
+      keep.page = Math.floor((had >= 0 ? had : first) / R0.per);
+      turn(R0, keep.page);
+      if (had >= 0) R0.cards[had].focus({ preventScroll: true });
+    } else turn(R0, keep.page);
+  }
+  var relayout = 0;
+  window.addEventListener('resize', function () {
+    cancelAnimationFrame(relayout);
+    relayout = requestAnimationFrame(layoutRail);
+  });
+
+  // No rooms yet (a first visit, mostly): what a room is, Set up a room, and a first one from this
+  // viewer's Jellyfin Next Up (else what's new there), one click each: a room link with ?item=, as Watch
+  // together makes. Pointing at one puts its picture behind.
   var suggest = { asked: false, items: null, heading: '' };
   function askSuggestions() {
     if (suggest.asked) return;
     suggest.asked = true;
     var u = R.A.user;
-    jf('/Shows/NextUp?userId=' + u + '&Limit=6')
+    jf('/Shows/NextUp?userId=' + u + '&Limit=12')
       .then(function (r) {
         if ((r.Items || []).length) return { items: r.Items, heading: 'Start one from your Next Up' };
         return jf(
           '/Items?userId=' +
             u +
-            '&SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Series,Movie&Recursive=true&Limit=6'
+            '&SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Series,Movie&Recursive=true&Limit=12'
         ).then(function (j) {
           return { items: j.Items || [], heading: 'Start one with something new in Jellyfin' };
         });
       })
       .then(
         function (s) {
-          suggest.items = s.items.slice(0, 6);
+          suggest.items = s.items.slice(0, 12);
           suggest.heading = s.heading;
           loadRooms();
         },
@@ -951,48 +1181,56 @@
         }
       );
   }
-  function inviteHero() {
+  function inviteLobby() {
     var its = suggest.items || [],
-      f = heroFrame(its.length ? R.infoArt(its[0]).backdrop : null);
-    f.el.classList.add('wp-hero-invite');
-    f.body.appendChild(el('h2', 'wp-hero-title', 'Start a room'));
-    f.body.appendChild(
+      L = lobbyFrame();
+    L.el.classList.add('wp-hero-invite');
+    setArt(L, its.length ? R.infoArt(its[0]).backdrop : null);
+    L.body.appendChild(el('h2', 'wp-hero-title', 'Start a room'));
+    L.body.appendChild(
       el(
         'p',
         'wp-hero-lede',
         "Everyone in a room sees the same moment of the same show, with chat and a call beside the picture. Send its link to whoever you're watching with."
       )
     );
-    if (!its.length) {
-      var set = el('button', 'wp-primary wp-hero-go', 'Set up a room');
-      set.type = 'button';
-      set.addEventListener('click', openCreate);
-      f.body.appendChild(set);
-      return f.el;
-    }
-    f.body.appendChild(el('h3', 'wp-tiles-h', suggest.heading));
-    var tiles = el('div', 'wp-tiles wp-tiles-pick');
-    its.forEach(function (it) {
-      var a = el('a', 'wp-tile'),
-        pic = el('span', 'wp-tile-pic'),
+    var set = el('button', 'wp-primary wp-hero-go');
+    set.type = 'button';
+    set.setAttribute('data-k', 'set');
+    set.appendChild(icon('add'));
+    set.appendChild(document.createTextNode('Set up a room'));
+    set.addEventListener('click', openCreate);
+    L.body.appendChild(set);
+    if (!its.length) return L;
+    var cards = its.map(function (it) {
+      var a = el('a', 'wp-card'),
+        pic = el('span', 'wp-card-pic'),
         ref = R.infoArt(it),
         ep = it.Type === 'Episode';
       a.href = BASE + '/room?item=' + encodeURIComponent(it.Id);
       a.title = 'Start a room with ' + (ep ? it.SeriesName + ', ' + it.Name : it.Name);
+      a.setAttribute('data-k', 'pick-' + it.Id);
       art(pic, ref.thumb || ref.backdrop, 640);
       a.appendChild(pic);
-      a.appendChild(el('b', 'wp-tile-name', ep ? it.SeriesName : it.Name));
+      a.appendChild(el('b', 'wp-card-name', ep ? it.SeriesName : it.Name));
       a.appendChild(
         el(
           'span',
-          'wp-tile-line',
-          ep ? 'S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name : it.ProductionYear || ''
+          'wp-card-line',
+          ep
+            ? 'S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
+            : String(it.ProductionYear || '')
         )
       );
-      tiles.appendChild(a);
+      pointAt(a, L, function () {
+        setArt(L, ref.backdrop);
+      });
+      return a;
     });
-    f.body.appendChild(tiles);
-    return f.el;
+    L.cards = cards;
+    L.rail = rail(L, suggest.heading, '', cards);
+    L.el.appendChild(L.rail.el);
+    return L;
   }
 
   // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name and
