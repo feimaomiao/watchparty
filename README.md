@@ -32,9 +32,10 @@ server, no media server, no extra ports). The container binds port 8770. Put it 
 VPN or reverse proxy, not on a public port
 (see [Exposing it](#exposing-it-tailnet-reverse-proxy-cloudflare-tunnel)).
 
-Settings are at `/admin`: sign in with a **Jellyfin administrator's** name and password (the server
-asks Jellyfin, so there is nothing to set up). `WATCHPARTY_ADMIN_PASSWORD` is optional: a second way
-in, and the only one when `WATCHPARTY_JELLYFIN_AUTH=off`.
+Settings are at `/admin`, for **Jellyfin's administrators** and nobody else (the server asks
+Jellyfin, so there is nothing to set up): signed in on the homepage as one, you are in with one
+click; otherwise the page asks you to sign in with Jellyfin. `WATCHPARTY_ADMIN_PASSWORD` is
+only for a server run with `WATCHPARTY_JELLYFIN_AUTH=off`, where there is no Jellyfin to ask.
 
 State lives in the `watchparty-config` named volume. For a host directory instead, put
 `WATCHPARTY_DATA=./data` in `.env` and `mkdir data && chown 1000:1000 data` (the container runs as
@@ -55,7 +56,7 @@ data: macOS will ask (or silently refuse) to let your Docker runtime read it, so
 | `WATCHPARTY_HOST` | `127.0.0.1` | The Docker image sets `0.0.0.0`. |
 | `WATCHPARTY_CONFIG` | `./config.json` next to the server script | The Docker image sets `/config/config.json`. |
 | `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
-| `WATCHPARTY_ADMIN_PASSWORD` | empty | Optional. `/admin` opens for a Jellyfin administrator's own sign-in; this password is a second way in (any user name). With `WATCHPARTY_JELLYFIN_AUTH=off` it is the only way: empty then disables admin (`/admin` returns 503). |
+| `WATCHPARTY_ADMIN_PASSWORD` | empty | Used only with `WATCHPARTY_JELLYFIN_AUTH=off`, where it is the way into `/admin` (empty then disables admin: `/admin` returns 503). Otherwise `/admin` is for Jellyfin's administrators and this is ignored (the server says so in its log at start). |
 | `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
 | `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy / copyevent / copies / storage / page / jserror rows). |
 | `WATCHPARTY_LOG` | `watchparty.log` beside `WATCHPARTY_CONFIG` | The server's log, also kept in this file (20 MB, 5 old ones kept) so a deploy, which recreates the container and `docker logs` with it, keeps it. Empty: `docker logs` only. |
@@ -95,11 +96,13 @@ one hard reload after an update.
 
 ## Configure (`/admin`)
 
-The page is for Jellyfin administrators: the browser asks for a name and password, and a Jellyfin
-administrator's own open it (the server checks them with Jellyfin, signs that session out again and
-keeps neither). An administrator also finds a **Server settings** link to it in the homepage's side
-panel and at the bottom of the chat's Settings. `WATCHPARTY_ADMIN_PASSWORD`, when set, opens it
-too. Changes apply live.
+The page has the permissions of Jellyfin's own dashboard: Jellyfin's administrators get in, and
+nobody else. An administrator finds a **Server settings** link to it in the homepage's side panel
+and at the bottom of the chat's Settings, and is in with that one click: the page uses the Jellyfin
+sign-in the browser already has on this site. A browser without one gets a sign-in page like
+Jellyfin's own: a Jellyfin administrator's name and password (the server checks them with Jellyfin
+and does not keep them), or **Use Quick Connect** once party rooms have their Jellyfin address (on
+a first setup they don't yet, so the first sign-in is by name and password). Changes apply live.
 
 It is laid out like Jellyfin's own dashboard: a menu on the left, a page per subject. **Save** on any
 page saves all of them; a dot in the menu marks a page with changes not saved yet, and a value the
@@ -149,7 +152,8 @@ or installed, for calls either:
 - **`/admin` on a public hostname** is one more place where a Jellyfin password can be tried, as
   Jellyfin's own sign-in page is: each try is passed on to Jellyfin, so a limit on failed sign-ins
   set there counts it too. Wrong sign-ins also lock out the address they come from here (taken from
-  `WATCHPARTY_CLIENT_IP_HEADER`, so set that to a header your proxy sets itself).
+  `WATCHPARTY_CLIENT_IP_HEADER`, so set that to a header your proxy sets itself); someone already
+  signed in is not turned away by such a lock.
 - **Cloudflare Tunnel:** put Access (or any login) on `/admin` only, since on the whole hostname it
   breaks the overlay's cross-origin fetches. Set `WATCHPARTY_CLIENT_IP_HEADER=CF-Connecting-IP`. Turn
   Rocket Loader off and make sure the `.js` files aren't cached (`cf-cache-status` not `HIT`).
@@ -221,12 +225,18 @@ call itself; leave it off when you aren't measuring.
 - `WATCHPARTY_JELLYFIN_AUTH=off` trusts the name each browser asserts instead: anyone can then pose as
   anyone (nickname, color, call slot). Only for a server that can't reach Jellyfin's API, on a private
   network.
-- `/admin` asks the browser for a name and password (HTTP Basic, so only ever over HTTPS): a Jellyfin
-  administrator's own, or `WATCHPARTY_ADMIN_PASSWORD` when one is set. A Jellyfin sign-in is checked
-  with Jellyfin (`/Users/AuthenticateByName`, then that session is signed out). The server stores
-  neither the name nor the password, only a keyed hash of a verified pair in memory, so Jellyfin is
-  asked once per visit rather than once per request (again after 15 minutes unused, or 12 hours): a
-  changed password or a removed administrator role shows by then. Its writes also need
+- `/admin` is for whoever Jellyfin calls an administrator. A browser signs in to it with the Jellyfin
+  token it already holds for this site (the homepage's Quick Connect sign-in, which the sign-in
+  page's **Use Quick Connect** also goes through), or with a name and password typed into `/admin`'s
+  sign-in page (checked with Jellyfin's `/Users/AuthenticateByName`,
+  then that session is signed out), so only ever over HTTPS. Either opens a session: a cookie
+  (`HttpOnly`, `SameSite=Strict`, `Secure` on HTTPS, gone when the browser closes) whose id the
+  server keeps only as a hash, in memory. A token's session lasts 15 minutes and the open page
+  renews it with the token, so an administrator role taken away in Jellyfin ends it within that
+  time; a typed sign-in lasts until it is unused for 15 minutes, 12 hours at most. Signing out on
+  the homepage ends it, and so does a server restart. The server stores no name, password or token.
+  A script can send a Jellyfin administrator's name and password as HTTP Basic instead (no
+  challenge is sent, so send it with the first request: `curl -u`). The page's writes also need
   `Content-Type: application/json` (a CSRF barrier).
 - **Calls and your address.** A call is browser to browser, so the people you call can learn your
   public IP address (as in any peer-to-peer call), and each browser asks the STUN server in `/admin`

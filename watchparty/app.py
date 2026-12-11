@@ -17,8 +17,12 @@ from watchparty.admin import (
     admin_get,
     admin_post,
     admin_refresh_emotes,
+    admin_session_delete,
+    admin_session_get,
+    admin_session_post,
     new_admin_fails,
     new_admin_logins,
+    new_admin_sessions,
 )
 from watchparty.media.copies import (
     COPY_CACHE_GB,
@@ -175,10 +179,12 @@ def create_app(
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
     app["admin_fails"] = new_admin_fails()  # admin.py: wrong sign-ins, per address (a dict: frozen app)
-    # /admin also opens for a Jellyfin administrator: admin_login(name, password) -> True / False /
-    # None (Jellyfin can't be asked). None here: the password above is the only way in.
+    # /admin is for Jellyfin's administrators: admin_login(name, password) -> True / False / None
+    # (Jellyfin can't be asked). None here (no Jellyfin to ask): the password above is the way in,
+    # and it counts only then (admin.py _ways).
     app["admin_login"] = admin_login
     app["admin_logins"] = new_admin_logins()
+    app["admin_sessions"] = new_admin_sessions()  # the browsers signed in (admin.py: a cookie each)
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
@@ -275,6 +281,9 @@ def create_app(
             web.post("/admin", admin_post),
             web.post("/admin/refresh-emotes", admin_refresh_emotes),
             web.get("/admin/calls.json", admin_calls_json),
+            web.get("/admin/session", admin_session_get),
+            web.post("/admin/session", admin_session_post),
+            web.delete("/admin/session", admin_session_delete),
             web.post("/telemetry", telemetry_post),
             web.options("/telemetry", telemetry_options),
             web.get("/live.json", live_json),
@@ -364,14 +373,19 @@ def _log_to_file(path):
 
 def main():
     _log_to_file(settings.LOG_PATH)
-    admin_ways = ["password"] * bool(settings.ADMIN_PW) + ["Jellyfin administrators"] * bool(JELLYFIN_AUTH)
+    admin_for = "Jellyfin administrators" if JELLYFIN_AUTH else "password" if settings.ADMIN_PW else "DISABLED"
+    if JELLYFIN_AUTH and settings.ADMIN_PW:
+        log.warning(
+            "WATCHPARTY_ADMIN_PASSWORD is set but not used: /admin is for Jellyfin's administrators "
+            "(the password counts only with WATCHPARTY_JELLYFIN_AUTH=off)"
+        )
     log.info(
         "watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
         settings.HOST,
         settings.PORT,
         settings.CONFIG_PATH,
         settings.PROFILES_PATH,
-        " + ".join(admin_ways) or "DISABLED",
+        admin_for,
         JELLYFIN_URL if JELLYFIN_AUTH else "OFF",
     )
     web.run_app(make_app(), host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)

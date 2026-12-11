@@ -1687,10 +1687,36 @@
   }
   function signOut() {
     var done = function () {
-      setPref('wp_room_auth', null);
       location.reload();
     };
+    // Forgotten here first: an open /admin page renews its session with this sign-in, and must not
+    // while the rest is under way (the calls below use the copy in memory). Then an administrator's
+    // session at /admin, which was opened with it, ends with it (keepalive: the page is leaving).
+    setPref('wp_room_auth', null);
+    try {
+      var adminAt = new URL((BASE || '') + '/admin', location.href);
+      fetch(adminAt.pathname + '/session', {
+        method: 'DELETE',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: adminAt.pathname })
+      }).catch(function () {});
+    } catch (e) {}
     jf('/Sessions/Logout', { method: 'POST' }).then(done, done); // the token dies in Jellyfin too
+  }
+  // /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin.py)
+  // and leaves a mark in the tab; signed in, the tab goes back there, where that sign-in opens the
+  // page. The mark is a time and the page of /admin that was asked for, and is good for a while only.
+  var ADMIN_QC_MS = 15 * 60 * 1000;
+  function backToAdmin() {
+    var m = null;
+    try {
+      m = JSON.parse(sessionStorage.getItem('wp_admin_qc') || 'null');
+      sessionStorage.removeItem('wp_admin_qc');
+    } catch (e) {}
+    if (!m || !(Date.now() - m.t < ADMIN_QC_MS)) return false;
+    location.replace(BASE + '/admin' + (/^#[a-z]+$/.test(m.at || '') ? m.at : ''));
+    return true;
   }
   function signIn() {
     $('wp-signin').hidden = false;
@@ -1733,6 +1759,7 @@
                     token: r.AccessToken
                   };
                   setPref('wp_room_auth', JSON.stringify(R.A));
+                  if (backToAdmin()) return;
                   $('wp-signin').hidden = true;
                   afterSignIn();
                 }

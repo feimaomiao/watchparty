@@ -10,6 +10,11 @@
 //      one comes back lifted; a reload shows the same (nothing is only this page's), still on Settings
 //   3. a room open in another tab hears it: her next chat line there is under the new name; the
 //      chat's Settings link to /admin for her, not for him
+//   4. /admin, entered as Jellyfin's dashboard is: her Server settings link opens it with the sign-in
+//      this browser has (no prompt, nothing typed), a session that ran out is renewed unseen; his
+//      browser gets the sign-in page, where an administrator's name and password open it; the shared
+//      password opens nothing; signing out on the homepage ends her session there too; a browser
+//      signed in nowhere uses Quick Connect from /admin's sign-in page and lands on the page it asked for
 // Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_syncplay/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/home_profile.js [screenshot-dir]
@@ -119,7 +124,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       WATCHPARTY_PORT: '8798',
       WATCHPARTY_CONFIG: path.join(dir, 'config.json'),
       WATCHPARTY_JELLYFIN_URL: JF,
-      WATCHPARTY_ADMIN_PASSWORD: '', // (/admin by a Jellyfin administrator's sign-in only)
+      WATCHPARTY_ADMIN_PASSWORD: 'wp-shared-pw', // (set, and to open nothing: /admin is for Jellyfin's administrators)
       WATCHPARTY_NET_SAMPLER: 'off',
       WATCHPARTY_FFMPEG: 'none',
       WATCHPARTY_EMOTE_POLL_SEC: '999999'
@@ -310,6 +315,225 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       sa.help,
       sb.help
     ]);
+
+    // 4. /admin with the sign-in the browser already has
+    const seen = []; // every answer about /admin, in both browsers
+    for (const [n, c] of [
+      ['A', ctxA],
+      ['B', ctxB]
+    ])
+      c.on('response', r => {
+        const u = new URL(r.url());
+        if (u.origin === WP && /^\/admin/.test(u.pathname))
+          seen.push({
+            who: n,
+            what: r.request().method() + ' ' + u.pathname,
+            status: r.status(),
+            prompt: r.headers()['www-authenticate'] || ''
+          });
+      });
+    const answers = (who, what) => seen.filter(x => x.who === who && x.what === what).map(x => x.status);
+    await A.bringToFront();
+    await A.goto(WP + '/');
+    await A.click('#wp-navbtn');
+    await A.waitForSelector('#wp-nav-admin:not([hidden])', { timeout: 10000 });
+    const [adminA] = await Promise.all([ctxA.waitForEvent('page'), A.click('#wp-nav-admin')]);
+    adminA.on('pageerror', e => console.log('pageerror admin A', String(e).slice(0, 200)));
+    const inA = await adminA.waitForSelector('#adminForm', { state: 'attached', timeout: 15000 }).then(
+      () => true,
+      () => false
+    );
+    ck('4 her Server settings link opens /admin: one click, nothing typed', inA && adminA.url() === WP + '/admin', {
+      url: adminA.url(),
+      seen: seen.filter(x => x.who === 'A')
+    });
+    ck(
+      '4 ...by the sign-in page handing over her Jellyfin sign-in (401, a session, 200)',
+      JSON.stringify(answers('A', 'GET /admin')) === '[401,200]' &&
+        JSON.stringify(answers('A', 'POST /admin/session')) === '[200]',
+      seen.filter(x => x.who === 'A')
+    );
+    const jarA = (await ctxA.cookies(WP + '/admin')).find(c => c.name === 'wp_admin');
+    ck(
+      '4 the session is a cookie no script reads and no other site sends, gone with the browser',
+      !!jarA && jarA.httpOnly && jarA.sameSite === 'Strict' && jarA.path === '/admin' && jarA.expires === -1,
+      jarA && { httpOnly: jarA.httpOnly, sameSite: jarA.sameSite, path: jarA.path, expires: jarA.expires }
+    );
+    await adminA.reload();
+    const stillA = await adminA.waitForSelector('#adminForm', { state: 'attached', timeout: 10000 }).then(
+      () => true,
+      () => false
+    );
+    ck(
+      '4 a reload stays in on the session (nothing asked again)',
+      stillA && answers('A', 'POST /admin/session').length === 1 && answers('A', 'GET /admin').slice(-1)[0] === 200,
+      seen.filter(x => x.who === 'A')
+    );
+    if (SHOTS) await adminA.screenshot({ path: path.join(SHOTS, 'admin.png') });
+    // the session gone (it ran out, the server restarted): the page's next request opens another, unseen
+    await ctxA.clearCookies({ name: 'wp_admin' });
+    const renewed = await adminA.evaluate(() =>
+      window.__wpAdminFetch(location.pathname + '/calls.json', { cache: 'no-store' }).then(r => r.status)
+    );
+    ck(
+      '4 a session that ran out is renewed by the page with her sign-in, and the request answered',
+      renewed === 200 && JSON.stringify(answers('A', 'GET /admin/calls.json').slice(-2)) === '[401,200]',
+      { renewed, seen: seen.filter(x => x.who === 'A').slice(-4) }
+    );
+
+    // his browser: signed in to the site, and no administrator
+    await B.bringToFront();
+    await B.goto(WP + '/admin');
+    const askB = await until(
+      () =>
+        B.evaluate(() => {
+          const f = document.getElementById('signin');
+          return f && !f.hidden ? document.getElementById('note').textContent : null;
+        }),
+      10000
+    );
+    ck(
+      "4 his browser gets the sign-in page, told his account isn't an administrator",
+      /isn't an administrator/.test(askB || ''),
+      askB
+    );
+    ck(
+      '4 ...his Jellyfin sign-in was refused, and nothing of the settings was sent',
+      JSON.stringify(answers('B', 'POST /admin/session')) === '[403]' &&
+        (await B.evaluate(
+          () => !document.getElementById('adminForm') && !/jellyfinPublicUrl/.test(document.documentElement.innerHTML)
+        )),
+      seen.filter(x => x.who === 'B')
+    );
+    if (SHOTS) await B.screenshot({ path: path.join(SHOTS, 'admin-signin.png') });
+    await B.fill('#name', 'wp-bob');
+    await B.fill('#password', PW);
+    await B.click('#go');
+    const noB = await until(
+      () =>
+        B.evaluate(() =>
+          document.getElementById('note').className === 'note bad' ? document.getElementById('note').textContent : null
+        ),
+      10000
+    );
+    ck(
+      '4 his own name and password open nothing',
+      /isn't a Jellyfin administrator's name and password/.test(noB || ''),
+      noB
+    );
+    await B.fill('#name', 'wp-alice');
+    await B.fill('#password', PW);
+    await B.click('#go');
+    const inB = await B.waitForSelector('#adminForm', { state: 'attached', timeout: 15000 }).then(
+      () => true,
+      () => false
+    );
+    ck("4 an administrator's name and password typed there open it", inB, seen.filter(x => x.who === 'B').slice(-4));
+    // a link on another site (the chat on Jellyfin's pages) arrives without the cookie: the sign-in
+    // page finds the session this browser holds, and goes in on the page the link named
+    await ctxB.route('http://localhost:8797/elsewhere', route =>
+      route.fulfill({ contentType: 'text/html', body: '<a id="l" href="' + WP + '/admin#rooms">Server settings</a>' })
+    );
+    const X = await ctxB.newPage(),
+      mark = seen.length;
+    await X.goto('http://localhost:8797/elsewhere');
+    await X.click('#l');
+    const viaLink = await until(
+      () =>
+        X.evaluate(() => {
+          const p = document.getElementById('page-rooms');
+          return !!document.getElementById('adminForm') && !!p && !p.hidden ? location.pathname + location.hash : null;
+        }),
+      15000
+    );
+    const linkSeen = seen.slice(mark).filter(x => x.who === 'B' && !/calls\.json/.test(x.what));
+    ck(
+      "4 a link from another site: in on the session the browser holds (its cookie didn't come with the link)",
+      viaLink === '/admin#rooms' &&
+        JSON.stringify(linkSeen.map(x => x.what + ' ' + x.status)) ===
+          JSON.stringify(['GET /admin 401', 'GET /admin/session 200', 'GET /admin 200']),
+      { viaLink, linkSeen }
+    );
+    await X.close();
+    ck(
+      "4 no answer ever raised the browser's own password prompt",
+      seen.length > 8 && seen.every(x => !x.prompt),
+      seen.filter(x => x.prompt)
+    );
+    const shared = await basic('admin', 'wp-shared-pw');
+    ck('4 the shared password opens nothing while Jellyfin is asked', shared === 401, shared);
+
+    // signing out on the homepage ends her session at /admin too
+    const live = () =>
+      adminA.evaluate(() => fetch(location.pathname + '/session', { cache: 'no-store' }).then(r => r.status));
+    const before = await live();
+    await A.bringToFront();
+    await A.click('#wp-navbtn'); // (the side panel shut when she picked Server settings)
+    await A.click('#wp-home-signout');
+    const after = await until(async () => ((await live()) === 401 ? 401 : null), 10000, 300);
+    ck('4 signing out on the homepage ends the session at /admin', before === 200 && after === 401, { before, after });
+    await adminA.reload();
+    const outA = await until(
+      () =>
+        adminA.evaluate(() => {
+          const f = document.getElementById('signin');
+          return !!f && !f.hidden && !document.getElementById('adminForm');
+        }),
+      10000
+    );
+    ck('4 ...and /admin asks her to sign in again', !!outA);
+
+    // a browser signed in nowhere, at /admin#calls: Use Quick Connect (the home page's sign-in), and back
+    const ctxC = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
+      C = await ctxC.newPage();
+    C.on('pageerror', e => console.log('pageerror C', String(e).slice(0, 200)));
+    await C.goto(WP + '/admin#calls');
+    const offered = await until(
+      () =>
+        C.evaluate(() => {
+          const f = document.getElementById('signin'),
+            q = document.getElementById('qc');
+          return f && !f.hidden
+            ? { qc: !q.hidden && q.textContent, note: document.getElementById('note').textContent }
+            : null;
+        }),
+      10000
+    );
+    ck(
+      '4 signed in nowhere: the sign-in page, with Use Quick Connect under the form',
+      !!offered && offered.qc === 'Use Quick Connect' && offered.note === '',
+      offered
+    );
+    if (SHOTS) await C.screenshot({ path: path.join(SHOTS, 'admin-signin-fresh.png') });
+    await C.click('#qc');
+    const codeC = await until(
+      () =>
+        C.evaluate(() => {
+          const c = document.getElementById('wp-code');
+          return c && /^\d{6}$/.test(c.textContent) ? c.textContent : null;
+        }),
+      20000
+    );
+    ck("4 it is the home page's Quick Connect sign-in", !!codeC && new URL(C.url()).pathname === '/', C.url());
+    await jf('/QuickConnect/Authorize?code=' + codeC, ta, { method: 'POST' });
+    const backC = await until(
+      () =>
+        C.evaluate(() => {
+          const p = document.getElementById('page-calls');
+          return !!document.getElementById('adminForm') && !!p && !p.hidden ? location.pathname + location.hash : null;
+        }),
+      20000
+    );
+    ck(
+      '4 the code approved: the tab is back at /admin, in, on the page it asked for',
+      backC === '/admin#calls',
+      backC || C.url()
+    );
+    ck(
+      '4 ...and signed in on the site too (the one sign-in)',
+      await C.evaluate(() => !!(JSON.parse(localStorage.getItem('wp_room_auth') || 'null') || {}).token)
+    );
+    await ctxC.close();
   } catch (e) {
     fails.push('crashed: ' + e.message);
     console.log('FAIL crashed', e.stack || e, '\n' + srvLog.join('').split('\n').slice(-15).join('\n'));

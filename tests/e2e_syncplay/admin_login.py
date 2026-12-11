@@ -1,6 +1,7 @@
-"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin (identity.jellyfin_admin_login and
-the /admin route on top of it). The pytest suite injects a fake Jellyfin; this is the check that the
-real one answers as that code expects, and that the sign-in leaves no session behind.
+"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin (identity.jellyfin_admin_login,
+identity.jellyfin_is_admin and the /admin routes on top of them: HTTP Basic, and the browser's session
+from /admin/session). The pytest suite injects a fake Jellyfin; this is the check that the real one
+answers as that code expects, and that the sign-in leaves no session behind.
 Manual, not in run-tests.sh. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
 administrator, and wp-bob) or any Jellyfin with those two accounts.
 Usage (repo root): .venv/bin/python tests/e2e_syncplay/admin_login.py
@@ -47,10 +48,25 @@ def jf(path, token=None, body=None):
         return e.code, None
 
 
-def get(url, name=None, word=None):
+def session(base, token=None, body=None):
+    """POST /admin/session as the pages do -> (status, the cookie it set as a browser sends it back)."""
+    hdr = {"Content-Type": "application/json"}
+    if token:
+        hdr["X-Jellyfin-Token"] = token
+    req = urllib.request.Request(base + "/admin/session", json.dumps(body or {}).encode(), hdr, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, (r.headers.get("Set-Cookie") or "").split(";")[0]
+    except urllib.error.HTTPError as e:
+        return e.code, (e.headers.get("Set-Cookie") or "").split(";")[0]
+
+
+def get(url, name=None, word=None, cookie=None):
     hdr = {}
     if name is not None:
         hdr["Authorization"] = "Basic " + base64.b64encode(("%s:%s" % (name, word)).encode()).decode()
+    if cookie:
+        hdr["Cookie"] = cookie
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=15) as r:
             return r.status
@@ -108,6 +124,34 @@ async def main():
         ck("Jellyfin down: a 503 for a sign-in not seen before", await ask("wp-bob", PW) == 503)
         ck("...while the one in use still opens it", await ask("wp-alice", PW) == 200)
         identity.JELLYFIN_URL = URL
+
+        # the browser's way in: a session for the Jellyfin sign-in it already has, or one typed into the page
+        def ses(**kw):
+            return loop.run_in_executor(None, lambda: session(base, **kw))
+
+        def page(cookie):
+            return loop.run_in_executor(None, lambda: get(base + "/admin", cookie=cookie))
+
+        _, bob = jf("/Users/AuthenticateByName", body={"Username": "wp-bob", "Pw": PW})
+        st, cookie = await ses(token=token)
+        ck("an administrator's own Jellyfin token opens a session", st == 200 and cookie.startswith("wp_admin="), st)
+        ck("...and /admin opens with its cookie", await page(cookie) == 200)
+        st, none = await ses(token=(bob or {}).get("AccessToken"))
+        ck("a viewer's token opens none", st == 403 and not none, st)
+        st, none = await ses(token="0" * 32)
+        ck("a token that is nobody's opens none", st == 403 and not none, st)
+        st, typed = await ses(body={"name": "wp-alice", "password": PW})
+        ck("a name and password typed into the page open one", st == 200 and await page(typed) == 200, st)
+        st, none = await ses(body={"name": "wp-bob", "password": PW})
+        ck("...a viewer's don't", st == 401 and not none, st)
+        identity.JELLYFIN_URL = "http://127.0.0.1:9"
+        app["admin_cache"].clear()  # (a verdict is kept for a minute)
+        st, none = await ses(token=token)
+        ck("Jellyfin down: a 503 for the token, and no session", st == 503 and not none, st)
+        ck("...while the session already open still works", await page(cookie) == 200)
+        identity.JELLYFIN_URL = URL
+        if bob:
+            jf("/Sessions/Logout", bob["AccessToken"], body={})
         await runner.cleanup()
 
     print("%d FAILED" % len(fails) if fails else "admin sign-in against Jellyfin: all ok")

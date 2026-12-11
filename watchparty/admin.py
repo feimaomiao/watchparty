@@ -1,6 +1,8 @@
-"""The /admin page (server-rendered HTML) and its JSON. Who gets in: a Jellyfin administrator, with
-their Jellyfin name and password (asked of Jellyfin, so it follows Jellyfin's own permissions), and
-anyone with WATCHPARTY_ADMIN_PASSWORD when that is set."""
+"""The /admin page (server-rendered HTML) and its JSON. Who gets in: Jellyfin's administrators, and
+nobody else (Jellyfin is asked, so it follows Jellyfin's own permissions). A browser gets in with
+the Jellyfin sign-in it already has on this site, or a name and password typed into the sign-in
+page; either opens a session (a cookie). A script sends the name and password as HTTP Basic.
+WATCHPARTY_ADMIN_PASSWORD counts only where there is no Jellyfin to ask (WATCHPARTY_JELLYFIN_AUTH=off)."""
 
 import asyncio
 import base64
@@ -9,10 +11,13 @@ import hmac
 import json
 import logging
 import os
+import re
+import secrets
 import time
 from collections import deque
 from aiohttp import web
 from watchparty import config as cfgmod
+from watchparty import identity
 from watchparty import wire
 
 from watchparty.call import calls as callsmod
@@ -28,6 +33,26 @@ log = logging.getLogger("watchparty")
 ADMIN_LOGIN_IDLE_S = 900
 ADMIN_LOGIN_MAX_S = 12 * 3600
 ADMIN_LOGINS_MAX = 64
+
+# A browser's way in is a session, named by a cookie. POST /admin/session opens one: for the Jellyfin
+# sign-in the browser already has on this site (X-Jellyfin-Token: the home page's, a party room's),
+# or for a name and password typed into the sign-in page. /admin serves that page, as a 401 with no
+# Basic challenge (the browser's own password prompt never shows), to a browser that has neither.
+# What is kept here is a hash of the session's id.
+# - A token's session lasts ADMIN_SESSION_S from the moment Jellyfin was asked. The open page renews
+#   it with the token (_ADMIN_JS renew), so a role taken away in Jellyfin ends it within that time.
+# - A typed sign-in can't be renewed without typing again: it lasts as a Basic one does (unused for
+#   ADMIN_LOGIN_IDLE_S, or ADMIN_LOGIN_MAX_S old).
+# The cookie: HttpOnly, SameSite=Strict (no other site's request carries it; saving also needs the
+# JSON content type, see admin_post), Secure on https, gone when the browser closes.
+ADMIN_COOKIE = "wp_admin"
+ADMIN_SESSION_S = 900
+ADMIN_SESSIONS_MAX = 64
+ADMIN_SESSION_BODY_MAX = 4096
+# Where the browser sees /admin (the cookie's Path): the page says, since a proxy may serve this
+# server under a sub-path and strip it. Only ever a path that ends in /admin.
+_COOKIE_PATH_RE = re.compile(r"^(?:/[A-Za-z0-9._~-]{1,64}){0,8}/admin$")
+NO_STORE = {"Cache-Control": "no-store"}
 
 # Wrong sign-ins, per address (wire.client_ip: behind a public tunnel a stranger's guesses must not
 # lock the owner out): the first ADMIN_FREE_TRIES are free, then each one locks that address for
@@ -63,6 +88,50 @@ def new_admin_logins():
     return {"key": os.urandom(32), "ok": {}, "pending": {}}
 
 
+def new_admin_sessions():
+    """app["admin_sessions"]: {hash of a session's id: {kind: "token" | "password", born, seen}}."""
+    return {}
+
+
+def _session_key(sid):
+    return hashlib.sha256(sid.encode("utf-8", "replace")).hexdigest()
+
+
+def _session_live(app, sid):
+    """Is this cookie's session still good? Using it counts as use; one that has run out is forgotten."""
+    if not sid or len(sid) > 128:
+        return False
+    sessions, now, key = app["admin_sessions"], _now(), _session_key(sid)
+    ses = sessions.get(key)
+    if ses is None:
+        return False
+    if ses["kind"] == "token":
+        live = now - ses["born"] <= ADMIN_SESSION_S
+    else:
+        live = now - ses["seen"] <= ADMIN_LOGIN_IDLE_S and now - ses["born"] <= ADMIN_LOGIN_MAX_S
+    if not live:
+        del sessions[key]
+        return False
+    ses["seen"] = now
+    return True
+
+
+def _session_open(app, kind, sid=""):
+    """A session for a sign-in that was just verified: its id. A token's renewal keeps the id the
+    browser already has (`sid`, when that is a token's session too) and starts its time again."""
+    sessions, now = app["admin_sessions"], _now()
+    ses = sessions.get(_session_key(sid)) if sid and len(sid) <= 128 else None
+    if ses is not None and kind == "token" and ses["kind"] == "token":
+        ses["born"] = ses["seen"] = now
+        return sid
+    if len(sessions) >= ADMIN_SESSIONS_MAX:  # (only verified sign-ins get here: make room, oldest first)
+        for k in sorted(sessions, key=lambda k: sessions[k]["seen"])[: len(sessions) // 2 + 1]:
+            del sessions[k]
+    sid = secrets.token_urlsafe(32)
+    sessions[_session_key(sid)] = {"kind": kind, "born": now, "seen": now}
+    return sid
+
+
 async def _jellyfin_login(app, name, word):
     """A Jellyfin name + password at /admin: (verdict, fresh). verdict True / False / None (Jellyfin
     can't be asked); fresh = Jellyfin was asked just now (a verified sign-in still in use isn't)."""
@@ -90,64 +159,84 @@ async def _jellyfin_login(app, name, word):
     return (verdict if verdict is None else bool(verdict)), fresh
 
 
+def _ways(app):
+    """(the shared password, the Jellyfin sign-in check). The password counts only where there is no
+    Jellyfin sign-in to ask (admin_login None: WATCHPARTY_JELLYFIN_AUTH=off). With one, who gets in is
+    who Jellyfin calls an administrator, and nobody else."""
+    login = app["admin_login"]
+    return (app["admin_pw"] if login is None else ""), login
+
+
 async def _admin_state(request):
     app = request.app
-    pw, login = app["admin_pw"], app["admin_login"]
+    pw, login = _ways(app)
     if not pw and login is None:
         return "disabled"
+    # a session first: its holder is not guessing, so a lock on the address (someone else's wrong
+    # passwords from behind the same proxy) doesn't turn them away
+    if _session_live(app, request.cookies.get(ADMIN_COOKIE, "")):
+        return "ok"
     hdr = request.headers.get("Authorization", "")
     if hdr.startswith("Basic "):
-        state, now, ip = app["admin_fails"], _now(), wire.client_ip(request)
-        fails = state["by"].get(ip)
-        if fails is not None and now < fails["until"]:
-            return "locked"
-        if now < state["until"] and ip not in state["good"]:
-            return "locked"
         try:
             supplied = base64.b64decode(hdr[6:]).decode("utf-8", "replace")
         except Exception:
             supplied = ""
         name, word = supplied.split(":", 1) if ":" in supplied else ("", supplied)
-        # bytes: compare_digest raises TypeError on a str with non-ASCII characters
-        ok = bool(pw) and hmac.compare_digest(word.encode("utf-8"), pw.encode("utf-8"))
-        if not ok and login is not None and name and word:
-            ok, fresh = await _jellyfin_login(app, name, word)
-            if ok is None:
-                return "unavailable"  # not a wrong sign-in: nothing is counted
-            if ok and fresh:
-                log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
-            fails = state["by"].get(ip)  # (other requests ran meanwhile)
-        if ok:
-            state["by"].pop(ip, None)
-            if len(state["good"]) < ADMIN_ADDRS_MAX:
-                state["good"].add(ip)
-            return "ok"
-        if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
-            fails = {"n": 0, "last": now, "until": 0.0}
-        if ip not in state["by"] and len(state["by"]) >= ADMIN_ADDRS_MAX:
-            _forget_addrs(state["by"], now)
-        state["by"][ip] = fails
-        fails["n"] += 1
-        fails["last"] = now
-        if fails["n"] > ADMIN_FREE_TRIES:
-            lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
-            fails["until"] = now + lock
-            log.warning("admin: %d wrong sign-ins in a row from %s; locked for %d s", fails["n"], ip, lock)
-        recent = state["all"]
-        recent.append(now)
-        while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
-            recent.popleft()
-        if len(recent) > ADMIN_ALL_FAILS and now >= state["until"]:
-            state["until"] = now + ADMIN_ALL_LOCK_S
-            recent.clear()
-            log.warning(
-                "admin: more than %d wrong passwords in %d s from %d addresses; locked for %d s "
-                "(except addresses that signed in)",
-                ADMIN_ALL_FAILS,
-                ADMIN_ALL_WINDOW_S,
-                len(state["by"]),
-                ADMIN_ALL_LOCK_S,
-            )
+        return await _password_state(app, wire.client_ip(request), name, word)
+    return "unauth"
+
+
+async def _password_state(app, ip, name, word):
+    """A name and password (HTTP Basic, or the sign-in page's form): "ok", "unauth", "locked", or
+    "unavailable" (Jellyfin can't be asked: that is not a wrong sign-in, and nothing is counted)."""
+    pw, login = _ways(app)
+    state, now = app["admin_fails"], _now()
+    fails = state["by"].get(ip)
+    if fails is not None and now < fails["until"]:
+        return "locked"
+    if now < state["until"] and ip not in state["good"]:
+        return "locked"
+    # bytes: compare_digest raises TypeError on a str with non-ASCII characters
+    ok = bool(pw) and hmac.compare_digest(word.encode("utf-8"), pw.encode("utf-8"))
+    if not ok and login is not None and name and word:
+        ok, fresh = await _jellyfin_login(app, name, word)
+        if ok is None:
+            return "unavailable"  # not a wrong sign-in: nothing is counted
+        if ok and fresh:
+            log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
+        fails = state["by"].get(ip)  # (other requests ran meanwhile)
+    if ok:
+        state["by"].pop(ip, None)
+        if len(state["good"]) < ADMIN_ADDRS_MAX:
+            state["good"].add(ip)
+        return "ok"
+    if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
+        fails = {"n": 0, "last": now, "until": 0.0}
+    if ip not in state["by"] and len(state["by"]) >= ADMIN_ADDRS_MAX:
+        _forget_addrs(state["by"], now)
+    state["by"][ip] = fails
+    fails["n"] += 1
+    fails["last"] = now
+    if fails["n"] > ADMIN_FREE_TRIES:
+        lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
+        fails["until"] = now + lock
+        log.warning("admin: %d wrong sign-ins in a row from %s; locked for %d s", fails["n"], ip, lock)
+    recent = state["all"]
+    recent.append(now)
+    while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
+        recent.popleft()
+    if len(recent) > ADMIN_ALL_FAILS and now >= state["until"]:
+        state["until"] = now + ADMIN_ALL_LOCK_S
+        recent.clear()
+        log.warning(
+            "admin: more than %d wrong passwords in %d s from %d addresses; locked for %d s "
+            "(except addresses that signed in)",
+            ADMIN_ALL_FAILS,
+            ADMIN_ALL_WINDOW_S,
+            len(state["by"]),
+            ADMIN_ALL_LOCK_S,
+        )
     return "unauth"
 
 
@@ -168,43 +257,135 @@ def _lock_left(request):
 
 
 def _who(app):
-    """Who may sign in, for the browser's prompt and the refusals."""
-    if app["admin_login"] is None:
-        return "the admin password"
-    return "a Jellyfin administrator's name and password" + (", or the admin password" if app["admin_pw"] else "")
+    """Who may sign in, for the refusals."""
+    return "the admin password" if app["admin_login"] is None else "a Jellyfin administrator's name and password"
 
 
-async def _admin_guard(request):
-    """Return an error Response if not authorized, else None."""
-    state = await _admin_state(request)
+_DISABLED = "Admin disabled: with WATCHPARTY_JELLYFIN_AUTH off, set WATCHPARTY_ADMIN_PASSWORD to enable it."
+_NO_JELLYFIN = "Jellyfin can't be reached to check this sign-in. Try again in a moment."
+
+
+def _refusal(request, state):
+    """The answer to a sign-in that isn't "ok" or "unauth", as text."""
     if state == "disabled":
-        return web.Response(
-            status=503,
-            text="Admin disabled: with WATCHPARTY_JELLYFIN_AUTH off, set WATCHPARTY_ADMIN_PASSWORD to enable it.",
-        )
+        return web.Response(status=503, text=_DISABLED)
     if state == "locked":
         wait = max(1, int(_lock_left(request) + 0.999))
         return web.Response(
             status=429, headers={"Retry-After": str(wait)}, text="Too many wrong sign-ins: try again in %d s." % wait
         )
-    if state == "unavailable":
-        return web.Response(
-            status=503,
-            headers={"Retry-After": "5"},
-            text="Jellyfin can't be reached to check this sign-in. Try again in a moment.",
-        )
-    if state != "ok":
-        who = _who(request.app)
+    return web.Response(status=503, headers={"Retry-After": "5"}, text=_NO_JELLYFIN)
+
+
+async def _admin_guard(request, page=False):
+    """Return an error Response if not authorized, else None. Nobody signed in is a 401 with no Basic
+    challenge (a browser never shows its own prompt for it): the sign-in page for /admin itself
+    (`page`), a line of text for the rest."""
+    state = await _admin_state(request)
+    if state == "ok":
+        return None
+    if state != "unauth":
+        return _refusal(request, state)
+    if page:
         return web.Response(
             status=401,
-            headers={"WWW-Authenticate": 'Basic realm="watchparty: %s"' % who},
-            text="Sign in with %s." % who,
+            text=render_signin(request.app),
+            content_type="text/html",
+            headers=dict(PAGE_HEADERS, **NO_STORE),
         )
-    return None
+    return web.Response(status=401, headers=NO_STORE, text="Sign in with %s." % _who(request.app))
+
+
+def _cookie_path(data):
+    """Where the browser sees /admin, as the page said it (a proxy may serve a sub-path)."""
+    path = data.get("path") if isinstance(data, dict) else None
+    return path if isinstance(path, str) and _COOKIE_PATH_RE.match(path) else "/admin"
+
+
+def _https(request):
+    """Did the browser reach this over https? Its own word for the page (Origin) or the proxy's."""
+    proto = request.headers.get("X-Forwarded-Proto", "").split(",")[-1].strip().lower()
+    return request.secure or proto == "https" or request.headers.get("Origin", "").lower().startswith("https://")
+
+
+async def admin_session_get(request):
+    """Does this browser hold a session? The sign-in page asks first: a link on another site (the
+    chat on Jellyfin's pages) arrives without the cookie, though the browser has it."""
+    live = _session_live(request.app, request.cookies.get(ADMIN_COOKIE, ""))
+    return web.json_response({"ok": live}, status=200 if live else 401, headers=NO_STORE)
+
+
+async def admin_session_post(request):
+    """Open a session (or renew a token's): for X-Jellyfin-Token when it is a Jellyfin administrator's,
+    else for the body's name and password, counted and locked as HTTP Basic sign-ins are. A token
+    that opens nothing is a 403 (someone's who is no administrator) or a 401 (nobody's: a sign-in
+    that has ended), and is not counted: a viewer's browser sends theirs just by opening /admin, and
+    a token is not something to guess."""
+    app = request.app
+    pw, login = _ways(app)
+    if not pw and login is None:
+        return web.json_response({"error": _DISABLED}, status=503, headers=NO_STORE)
+    if request.content_type != "application/json":  # the same CSRF barrier as admin_post
+        return web.json_response({"error": "Content-Type must be application/json"}, status=415)
+    data, bad = await wire.read_json_object(request, ADMIN_SESSION_BODY_MAX)
+    if bad:
+        return web.json_response({"error": bad[0]}, status=bad[1], headers=NO_STORE)
+    ip, token = wire.client_ip(request), request.headers.get("X-Jellyfin-Token", "").strip()
+    held = request.cookies.get(ADMIN_COOKIE, "")
+    if token:
+        ok = False
+        if login is not None and identity._TOKEN_RE.match(token):
+            ok = await identity.check_admin_token(app, token)
+        if ok is None:
+            return web.json_response(
+                {"error": _NO_JELLYFIN}, status=503, headers=dict(NO_STORE, **{"Retry-After": "5"})
+            )
+        if not ok:
+            ident = app["hub"].ident
+            ended = login is not None and ident.on and await ident.whoami(token) == ""
+            return web.json_response(
+                {"error": "that Jellyfin sign-in has ended" if ended else "not a Jellyfin administrator's sign-in"},
+                status=401 if ended else 403,
+                headers=NO_STORE,
+            )
+        sid = _session_open(app, "token", held)
+        if sid != held:  # (not a renewal: who, for the log)
+            ident = app["hub"].ident
+            who = (await ident.whoami(token)) if ident.on else ""
+            log.info(
+                "admin: Jellyfin administrator %s signed in from %s (the sign-in their browser has here)",
+                who or "(name not asked)",
+                ip,
+            )
+    else:
+        name = wire._clean_text(data.get("name") or "")[:256]
+        word = wire._clean_text(data.get("password") or "")[:1024]
+        state = await _password_state(app, ip, name, word) if word else "unauth"
+        if state == "unauth":
+            return web.json_response({"error": "wrong sign-in"}, status=401, headers=NO_STORE)
+        if state != "ok":
+            no = _refusal(request, state)
+            hdrs = dict(NO_STORE, **{k: v for k, v in no.headers.items() if k == "Retry-After"})
+            return web.json_response({"error": no.text}, status=no.status, headers=hdrs)
+        sid = _session_open(app, "password")
+    resp = web.json_response({"ok": True}, headers=NO_STORE)
+    resp.set_cookie(
+        ADMIN_COOKIE, sid, httponly=True, samesite="Strict", secure=_https(request), path=_cookie_path(data)
+    )
+    return resp
+
+
+async def admin_session_delete(request):
+    """End this browser's session (signing out on the home page or in a room does)."""
+    request.app["admin_sessions"].pop(_session_key(request.cookies.get(ADMIN_COOKIE, "")), None)
+    data, _bad = await wire.read_json_object(request, ADMIN_SESSION_BODY_MAX)
+    resp = web.json_response({"ok": True}, headers=NO_STORE)
+    resp.del_cookie(ADMIN_COOKIE, path=_cookie_path(data))
+    return resp
 
 
 async def admin_get(request):
-    guard = await _admin_guard(request)
+    guard = await _admin_guard(request, page=True)
     if guard is not None:
         return guard
     return web.Response(
@@ -214,7 +395,7 @@ async def admin_get(request):
             ice_status=callsmod.ice_status(request.app["config"], request.app["turn"]),
         ),
         content_type="text/html",
-        headers=PAGE_HEADERS,
+        headers=dict(PAGE_HEADERS, **NO_STORE),
     )
 
 
@@ -505,8 +686,9 @@ _ADMIN_CALLS = r"""
    box.appendChild(j.events.length?table(['When','Person','Event','How','Error'],j.events.map(function(e){
      return [ago(e.t,j.now),e.user,/fail|error/.test(e.ev)?{t:e.ev,c:'bad'}:e.ev==='join-fallback'?{t:e.ev,c:'warn'}:e.ev,e.method,e.detail||e.err];})):el('p','None.','muted'));
  }
- function load(){fetch(location.pathname.replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
-   .then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(render)
+ function load(){__wpAdminFetch(location.pathname.replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
+   .then(function(r){if(r.status===401)throw new Error('your sign-in here ended: reload the page');
+     if(!r.ok)throw new Error(r.status);return r.json();}).then(render)
    .catch(function(e){box.textContent='';box.appendChild(el('p','Could not load call data ('+e.message+').','bad'));});}
  load(); setInterval(load,10000);
 })();
@@ -601,7 +783,7 @@ _ADMIN_JS = r"""
  summary();
  // the two lines the server writes (the emotes it has, how callers connect), again after a save
  function refreshStatus(){
-   return fetch(location.pathname,{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(html){
+   return __wpAdminFetch(location.pathname,{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(html){
      if(!html)return; var doc=new DOMParser().parseFromString(html,'text/html');
      ['emoteStatus','iceStatus','sumEmotes','sumCalls'].forEach(function(id){var n=doc.getElementById(id);if(n)$(id).textContent=n.textContent;});
    }).catch(function(){});
@@ -625,13 +807,24 @@ _ADMIN_JS = r"""
    [].forEach.call(document.querySelectorAll('.saveNote'),function(n){n.textContent="Not saved: "+text;n.className='note saveNote bad';});
    field.focus();
  }
+ // the sign-in ended and could not be renewed (a typed one, or no administrator any more): what is
+ // typed here stays, and signing in again in another tab makes Save work in this one
+ function signedOut(){
+   [].forEach.call(document.querySelectorAll('.saveNote'),function(n){
+     n.textContent='Not saved: your sign-in here ended. '; n.className='note saveNote bad';
+     var a=document.createElement('a'); a.href=location.pathname; a.target='_blank'; a.rel='noopener'; a.textContent='Sign in again';
+     n.appendChild(a); n.appendChild(document.createTextNode(' (a new tab), then press Save here.'));
+   });
+ }
  function save(){
    var btns=document.querySelectorAll('.save'),body=payload();
    clearErrors();
    [].forEach.call(btns,function(b){b.disabled=true;});
-   fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-     .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}},function(){return {ok:false,j:{error:'the server answered '+r.status}}})})
+   __wpAdminFetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+     .then(function(r){if(r.status===401)return {out:true};
+       return r.json().then(function(j){return {ok:r.ok,j:j}},function(){return {ok:false,j:{error:'the server answered '+r.status}}})})
      .then(function(res){
+       if(res.out){signedOut();return;}
        if(!res.ok){showError(res.j.error||'failed');return;}
        saved=body; mark(); summary(); toast('Settings saved.'); refreshStatus();
      },function(){showError('the server could not be reached');})
@@ -649,7 +842,7 @@ _ADMIN_JS = r"""
  $('reactionSet').addEventListener('input',renderPreview); renderPreview();
  $('refreshEmotes').addEventListener('click',function(){
    var b=this,m=$('refreshMsg'); b.disabled=true; m.textContent='Asking 7TV…'; m.className='note';
-   fetch(location.pathname.replace(/\/$/,'')+'/refresh-emotes',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(j){
+   __wpAdminFetch(location.pathname.replace(/\/$/,'')+'/refresh-emotes',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(j){
      m.textContent=j.ok?(j.changed?('Updated to rev '+j.emoteRev+': '+j.count+' emotes. Viewers already have them.'):(j.count+' emotes, unchanged.')):'Refresh failed.';
      m.className='note '+(j.ok?'ok':'bad'); refreshStatus();
    }).catch(function(){m.textContent='Refresh failed.';m.className='note bad';}).then(function(){b.disabled=false;});
@@ -667,9 +860,171 @@ _ADMIN_JS = r"""
 })();
 """
 
-_ADMIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Server settings · {name}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
+_ICON_LINK = '<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">'
+
+# The admin page's own requests. A session that has run out answers 401: with the Jellyfin sign-in
+# this browser has on this site (the home page's: wp_room_auth) a new one is opened and the request
+# is sent again, unseen. The same sign-in renews the session while the page is open (a token's
+# session is short on purpose: ADMIN_SESSION_S).
+_ADMIN_NET = r"""
+(function(){
+ var path=location.pathname.replace(/\/$/,''),going=null,refused='';
+ // the sign-in page's marks: it got in, and the page (#calls) the address named when it did
+ try{
+   var at=sessionStorage.getItem('wp_admin_at');
+   sessionStorage.removeItem('wp_admin_at'); sessionStorage.removeItem('wp_admin_in');
+   if(at&&/^#[a-z]+$/.test(at)&&!location.hash)history.replaceState(null,'',at);
+ }catch(e){}
+ function token(){try{return (JSON.parse(localStorage.getItem('wp_room_auth')||'null')||{}).token||'';}catch(e){return '';}}
+ function renew(){
+   var t=token(); if(!t||t===refused)return Promise.resolve(false);  // (no administrator's: not asked again)
+   if(!going)going=fetch(path+'/session',{method:'POST',cache:'no-store',
+       headers:{'Content-Type':'application/json','X-Jellyfin-Token':t},body:JSON.stringify({path:path})})
+     .then(function(r){if(r.status===403||r.status===401)refused=t;return r.ok;},function(){return false;})
+     .then(function(ok){going=null;return ok;});
+   return going;
+ }
+ window.__wpAdminFetch=function(url,opts){
+   return fetch(url,opts).then(function(r){
+     if(r.status!==401)return r;
+     return renew().then(function(ok){return ok?fetch(url,opts):r;});
+   });
+ };
+ setInterval(renew,300000);
+})();
+"""
+
+# The sign-in page: what /admin answers a browser that isn't signed in. In order: a session the
+# browser already holds (a link on another site arrives without its cookie); the Jellyfin sign-in it
+# has on this site, so an administrator signed in on the home page is in at once; then the form, laid
+# out as Jellyfin's own sign-in is: User, Password, Sign in, and under it Use Quick Connect. That one
+# is the home page's sign-in (room.js signIn: the code, the wait, the browser's own token), which
+# brings the tab back here once it is done (the wp_admin_qc mark; room.js backToAdmin). It is offered
+# where party rooms have their Jellyfin address, and not to a browser already signed in as someone
+# who is no administrator (the home page would not ask again).
+_SIGNIN_CSS = r"""
+main.signin{max-width:24em;margin:0 auto;padding:9vh 16px 48px}
+.signin .brand{padding:0;margin-bottom:30px}
+.signin h1{margin-bottom:10px}
+.signin .lede{margin:0 0 22px}
+.signin input[type=password]{display:block;width:100%;font:inherit;font-size:110%;color:var(--body);
+ background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
+.signin .note{margin:0 0 1.2em}
+.signin .note:empty{display:none}
+.signin #qc{margin-top:12px}
+.signin .foot{margin-top:30px}
+"""
+
+_SIGNIN_JS = r"""
+(function(){
+ var $=function(id){return document.getElementById(id)};
+ var JELLYFIN=document.body.getAttribute('data-mode')==='jellyfin';
+ var path=location.pathname.replace(/\/$/,''),S=path+'/session',form=$('signin');
+ function say(text,bad){var n=$('note');n.textContent=text||'';n.className='note'+(bad?' bad':'');}
+ var QC=JELLYFIN&&document.body.getAttribute('data-qc')==='1';
+ function ask(text,bad,signedIn){
+   say(text,bad); $('lede').hidden=false; form.hidden=false; $('qc').hidden=!QC||!!signedIn;
+   $(JELLYFIN?'name':'password').focus();
+ }
+ $('qc').addEventListener('click',function(){
+   try{sessionStorage.setItem('wp_admin_qc',JSON.stringify({t:Date.now(),at:location.hash}));}catch(e){}
+   location.href=path.replace(/\/admin$/,'')+'/';
+ });
+ function post(headers,body){
+   headers['Content-Type']='application/json'; body.path=path;
+   return fetch(S,{method:'POST',cache:'no-store',headers:headers,body:JSON.stringify(body)});
+ }
+ // In: this address again, now with the session. A navigation of this page's own, so the cookie goes
+ // with it even when the way here was a link on another site; and without the #page, which is kept
+ // aside for the admin page to put back (to the same address WITH one, a browser only scrolls: it
+ // loads nothing). Back on this page straight after, the browser did not keep the session: say so,
+ // instead of going round.
+ function enter(){
+   try{
+     sessionStorage.setItem('wp_admin_in',String(Date.now()));
+     if(location.hash)sessionStorage.setItem('wp_admin_at',location.hash);
+   }catch(e){}
+   location.replace(location.pathname+location.search);
+ }
+ var last=0; try{last=+sessionStorage.getItem('wp_admin_in')||0;sessionStorage.removeItem('wp_admin_in');}catch(e){}
+ form.addEventListener('submit',function(e){
+   e.preventDefault();
+   var b=$('go'),name=JELLYFIN?$('name').value.trim():'',word=$('password').value;
+   if(JELLYFIN&&!name){say('Enter your Jellyfin user name.',true);$('name').focus();return;}
+   if(!word){say('Enter your password.',true);$('password').focus();return;}
+   b.disabled=true; say('Signing in…');
+   post({},{name:name,password:word}).then(function(r){
+     if(r.ok)return enter();
+     b.disabled=false;
+     if(r.status===429)return say('Too many wrong sign-ins: try again in '+(r.headers.get('Retry-After')||'a few')+' s.',true);
+     if(r.status===503)return say("Jellyfin can't be reached to check this sign-in. Try again in a moment.",true);
+     say(JELLYFIN?"That isn't a Jellyfin administrator's name and password.":'Wrong password.',true);
+     $('password').select();
+   },function(){b.disabled=false;say("The server can't be reached.",true);});
+ });
+ if(Date.now()-last<15000){ask("Signed in, but this browser didn't keep it. Are cookies blocked for this site?",true);return;}
+ var token=''; try{token=(JSON.parse(localStorage.getItem('wp_room_auth')||'null')||{}).token||'';}catch(e){}
+ say('Signing in…');
+ fetch(S,{cache:'no-store'}).then(function(r){return r.ok;},function(){return false;}).then(function(live){
+   if(live)return enter();
+   if(!token||!JELLYFIN)return ask('');
+   return post({'X-Jellyfin-Token':token},{}).then(function(r){
+     if(r.ok)return enter();
+     if(r.status===403)return ask("The Jellyfin account signed in on this site isn't an administrator. Sign in as one:",false,true);
+     if(r.status===503)return ask("Jellyfin can't be reached to check your sign-in. Try again in a moment.",true);
+     ask('');
+   },function(){ask('');});
+ });
+})();
+"""
+
+_SIGNIN_HTML = (
+    """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in · {name} server</title>"""
+    + _ICON_LINK
+    + """
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>{css}</style></head><body data-name="{name}">
+<style>{css}{signin_css}</style></head><body data-mode="{mode}" data-qc="{qc}">
+<main class="signin">
+ <a class="brand" href="./"><span class="mi" aria-hidden="true">theaters</span><span><b>{name}</b><small>Watch Party server</small></span></a>
+ <h1>Server settings</h1>
+ <p class="lede" id="lede" hidden>{lede}</p>
+ <p class="note" id="note" role="status"></p>
+ <form id="signin" novalidate hidden>
+  <div class="field"{name_hidden}><label for="name">User</label><input id="name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+  <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
+  <button class="btn block" id="go" type="submit">Sign in</button>
+ </form>
+ <button class="btn block plain" id="qc" type="button" hidden>Use Quick Connect</button>
+ <noscript><p class="note bad">This page needs JavaScript to sign you in.</p></noscript>
+ <p class="foot"><a href="./">Back to the home page</a></p>
+</main>
+<script>{js}</script></body></html>"""
+)
+
+
+def render_signin(app):
+    """The sign-in page. Nothing of the settings is on it (the server's name is public: /config.json)."""
+    jellyfin = app["admin_login"] is not None
+    return _SIGNIN_HTML.format(
+        css=_ADMIN_CSS,
+        signin_css=_SIGNIN_CSS,
+        js=_SIGNIN_JS,
+        name=_esc(app["config"]["instanceName"]),
+        mode="jellyfin" if jellyfin else "password",
+        qc="1" if jellyfin and app["config"].get("jellyfinPublicUrl") else "",
+        lede="For Jellyfin administrators: sign in with your Jellyfin account."
+        if jellyfin
+        else "Enter this server's admin password.",
+        name_hidden="" if jellyfin else " hidden",
+    )
+
+
+_ADMIN_HTML = (
+    """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Server settings · {name}</title>"""
+    + _ICON_LINK
+    + """
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>{css}</style><script>{net}</script></head><body data-name="{name}">
 <nav class="drawer" id="drawer" aria-label="Server settings">
  <a class="brand" href="#dashboard"><span class="mi" aria-hidden="true">theaters</span><span><b id="brandName">{name}</b><small>Watch Party server</small></span></a>
  <div class="sub">Server</div>
@@ -755,12 +1110,14 @@ _ADMIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><tit
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>{js}</script></body></html>"""
+)
 
 
 def render_admin(cfg, cache, ice_status=""):
     return _ADMIN_HTML.format(
         css=_ADMIN_CSS,
         js=_ADMIN_JS,
+        net=_ADMIN_NET,
         name=_esc(cfg["instanceName"]),
         reactions=_esc(" ".join(cfg["reactionSet"])),
         seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),

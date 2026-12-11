@@ -111,8 +111,10 @@ liveaudio, subsync; shared ones at the package root), imported as
   `emotepoll.py`); `/telemetry` and `/live.json` (`telemetry.py`); `/copies/slot` and
   `/copies/audio`, `/copies/index` (`copies.py`, `liveaudio.py`; `fmp4.py` indexes a conversion's
   fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms`, `/profile` (`rooms.py`; the homepage's name-and-color editor has no chat socket); `/admin`
-  (`admin.py`: HTTP Basic, a Jellyfin administrator's own name + password checked by
-  `identity.jellyfin_admin_login`, or `WATCHPARTY_ADMIN_PASSWORD`). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
+  (`admin.py`: for Jellyfin's administrators only. A browser gets a session cookie from
+  `/admin/session`, for the Jellyfin token it has on this site (`identity.check_admin_token`) or a
+  name + password typed into the sign-in page (`identity.jellyfin_admin_login`); a script sends
+  those as HTTP Basic. `WATCHPARTY_ADMIN_PASSWORD` counts only with `WATCHPARTY_JELLYFIN_AUTH=off`). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
   `stickers.py` holds the sticker rules, `settings.py` the env paths (`beside_config()` for state
   files), `assets.py` the served web files (`WEB_ASSETS`, `web_build()`).
 - `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
