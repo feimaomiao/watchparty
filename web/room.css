@@ -369,9 +369,10 @@ body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 #wp-signin-note a.wp-signin-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
 
 /* ---- the homepage (no room id) and the room editor (New room / Edit room) ----
-   The homepage opens like the room it leads into (the room info view above): the first room, people in
-   it first, over its show's backdrop with its name in the serif and one Join; the other rooms as tiles
-   under it. With no rooms, the same picture invites a first one (from the viewer's Next Up). The header
+   The homepage opens like the room it leads into (the room info view above), on one screen that never
+   scrolls: a room over its show's backdrop with its name in the serif and one Join (the first, people in
+   it first, or the card pointed at), and every room as a card in a row along the foot, a page at a time.
+   With no rooms, the same picture invites a first one (from the viewer's Next Up). The header
    floats on the picture: the menu button (the side panel: you, Rooms, Settings, Sign out) and New room,
    which opens the room editor as a dialog. */
 body.wp-home-mode #wp-room { display: none; }
@@ -445,60 +446,127 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-you .wp-set-btn { flex: none; font-size: 12px; background: var(--raised); border-color: var(--line); }
 #wp-you .wp-set-btn:disabled { opacity: .45; cursor: default; }
 
+/* The rooms view is one screen that never scrolls (room-home.js renderRooms): the picture fills it, the
+   featured room's words sit at its lower left, and the row of cards runs along the foot. Everything in
+   it sizes to the window's height as well as its width, so the row is always in sight. */
+#wp-home[data-view="rooms"] { height: 100vh; height: 100dvh; min-height: 0; padding-bottom: 0; overflow: hidden; }
+#wp-home[data-view="rooms"] .wp-home-main, #wp-home[data-view="rooms"] #wp-roomlist { height: 100%; }
 /* the picture: a room's (or the invitation's) backdrop, darkened toward the lower left and the top */
-.wp-hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: min(74vh, 680px);
-  box-sizing: border-box; padding: 96px var(--wp-gut) clamp(32px, 6vh, 64px); overflow: hidden; isolation: isolate; }
+.wp-hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%;
+  box-sizing: border-box; padding: 76px var(--wp-gut) clamp(16px, 4.5vh, 48px); overflow: hidden; isolation: isolate; }
 .wp-hero-wait { background: radial-gradient(ellipse at 30% 40%, var(--wp-elev) 0%, var(--wp-deep) 72%); }
 .wp-hero-art { position: absolute; inset: 0; z-index: -2; background: center 28% / cover no-repeat; }
 .wp-hero-art.wp-noart { background: radial-gradient(ellipse at 70% 30%, var(--wp-elev-2) 0%, var(--wp-deep) 70%); }
-/* (the fade into the page is the top layer, so the picture's foot meets the page with no seam) */
+/* (the fade into the page is the top layer; the row's own shade rises from the foot) */
 .wp-hero-scrim { position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 55%),
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .82) 26%, rgba(var(--wp-base-rgb), .35) 50%, rgba(var(--wp-base-rgb), 0) 68%),
               linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
               linear-gradient(90deg, rgba(var(--wp-base-rgb), .9) 0%, rgba(var(--wp-base-rgb), .7) 32%, rgba(var(--wp-base-rgb), .12) 66%, rgba(var(--wp-base-rgb), 0) 84%); }
-.wp-hero-plain { min-height: min(56vh, 520px); }
-.wp-hero-body { max-width: 46rem; }
-.wp-hero-invite .wp-hero-body { max-width: none; }
-.wp-hero-invite .wp-hero-body > :not(.wp-tiles) { max-width: 38rem; }
-.wp-hero-title { display: flex; align-items: center; gap: .18em; margin: 0; font: 600 clamp(40px, 6.6vw, 92px)/1 var(--wp-serif);
-  letter-spacing: -.018em; text-wrap: balance; text-shadow: 0 2px 28px rgba(0, 0, 0, .45); overflow-wrap: anywhere; }
-.wp-hero-title .material-icons { font-size: .42em; color: var(--dim); }
-.wp-hero-who { display: flex; align-items: center; gap: 9px; margin: 18px 0 0; font-size: 16px; color: var(--dim); }
+.wp-hero-body { flex: 0 1 auto; min-height: 0; max-width: 46rem; }
+.wp-hero-invite .wp-hero-body { max-width: 38rem; }
+.wp-hero-title { margin: 0; font: 600 clamp(30px, min(6.6vw, 9vh), 92px)/1 var(--wp-serif);
+  letter-spacing: -.018em; text-wrap: balance; text-shadow: 0 2px 28px rgba(0, 0, 0, .45); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.wp-hero-title .material-icons { font-size: .42em; color: var(--dim); vertical-align: .35em; margin-right: .18em; }
+.wp-hero-who { display: flex; align-items: center; gap: 9px; margin: clamp(8px, 2vh, 18px) 0 0; font-size: 16px; color: var(--dim); }
 .wp-hero-live .wp-hero-who { color: var(--wp-live); }
 .wp-hero-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--wp-live); box-shadow: 0 0 0 4px rgba(110, 231, 168, .18); }
-.wp-hero-on { margin: 6px 0 0; font: 400 clamp(18px, 1.6vw, 22px)/1.3 var(--wp-serif); }
-.wp-hero-shows { margin: 6px 0 0; color: var(--dim); }
-.wp-hero-lede { margin: 18px 0 0; font: 400 clamp(17px, 1.5vw, 20px)/1.5 var(--wp-serif); color: rgba(233, 233, 239, .86); }
-a.wp-hero-go, button.wp-hero-go { display: inline-block; margin-top: 24px; padding: 11px 30px; border: 1px solid var(--accent); border-radius: 6px;
+.wp-hero-on { margin: 6px 0 0; font: 400 clamp(17px, min(1.6vw, 2.6vh), 22px)/1.3 var(--wp-serif);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-hero-shows { margin: 6px 0 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-hero-lede { margin: clamp(8px, 2vh, 18px) 0 0; font: 400 clamp(16px, min(1.5vw, 2.4vh), 20px)/1.5 var(--wp-serif); color: rgba(233, 233, 239, .86); }
+a.wp-hero-go, button.wp-hero-go { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box;
+  margin-top: clamp(12px, 3vh, 24px); padding: 10px 28px 10px 22px; border: 1px solid var(--accent); border-radius: 8px;
   font: 600 16px/1.2 var(--wp-sans); text-decoration: none; }
-a.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
+.wp-hero-go .material-icons { font-size: 20px; }
+a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
 
-/* the first drawing only (renderRooms): the picture settles, then the words come up */
+/* the first drawing only (renderRooms): the picture settles, then the words and the row come up; a later
+   picture (another card pointed at) fades in over the one before */
 @media (prefers-reduced-motion: no-preference) {
-  .wp-enter .wp-hero-art { animation: wp-hero-art 2.2s cubic-bezier(.2, .7, .2, 1) both; }
+  .wp-enter .wp-art-first { animation: wp-hero-art 2.2s cubic-bezier(.2, .7, .2, 1) both; }
   .wp-enter .wp-hero-body { animation: wp-hero-body .8s .35s cubic-bezier(.2, .7, .2, 1) both; }
+  .wp-enter .wp-rail { animation: wp-hero-body .8s .5s cubic-bezier(.2, .7, .2, 1) both; }
+  .wp-hero-art:not(.wp-art-first):not(.wp-art-still) { animation: wp-hero-art-in .45s ease both; }
+  .wp-rail-track { transition: transform .38s cubic-bezier(.2, .7, .2, 1); }
 }
 @keyframes wp-hero-art { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes wp-hero-art-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wp-hero-body { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
-/* tiles: the other rooms (a grid under the picture), or the invitation's picks (a row that scrolls) */
-.wp-tiles-h { margin: 8px var(--wp-gut) 14px; font: 600 18px/1.3 var(--wp-serif); }
-.wp-hero .wp-tiles-h { margin: 34px 0 12px; font-size: 16px; }
-.wp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 22px 18px; margin: 0 var(--wp-gut); }
-.wp-tiles-pick { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 196px; gap: 14px;
-  overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
-.wp-tile { display: grid; gap: 3px; min-width: 0; color: inherit; text-decoration: none; }
-.wp-tile-pic { display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; border-radius: 6px; background: var(--wp-raised) center / cover no-repeat;
-  box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s ease, filter .15s ease; }
-.wp-tile-pic.wp-noart { display: grid; place-items: center; }
-.wp-tile-pic.wp-noart::after { content: "movie"; font: 28px/1 "Material Icons"; color: var(--wp-faint); }
-.wp-tile:hover .wp-tile-pic { box-shadow: 0 0 0 2px rgba(var(--wp-accent-rgb), .55); filter: brightness(1.08); }
-.wp-tile:focus-visible { outline: none; }
-.wp-tile:focus-visible .wp-tile-pic { box-shadow: 0 0 0 2px var(--accent); }
-.wp-tile-name { display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/1.3 var(--wp-serif); }
-.wp-tile-name .material-icons { font-size: 15px; color: var(--dim); }
-.wp-tile-line { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wp-tile-line.wp-live { color: var(--wp-live); }
+/* the row: every room (or the invitation's picks) as a card, a page of them at a time. How many fit
+   side by side is room-home.js layoutRail's sum from --wp-card-min; the track slides a page over. */
+.wp-rail { flex: none; margin-top: clamp(14px, 4vh, 40px); }
+.wp-rail-head { display: flex; align-items: center; gap: 12px; margin-bottom: clamp(8px, 1.6vh, 14px); }
+.wp-rail-h { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; font: 600 17px/1.3 var(--wp-serif);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-rail-n { font: 500 13px/1 var(--wp-sans); color: var(--dim); font-variant-numeric: tabular-nums; }
+.wp-pager { display: flex; align-items: center; gap: 6px; }
+.wp-pager[hidden] { display: none; }
+.wp-pager-pos { min-width: 3.2em; text-align: center; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.wp-pager-btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+  background: rgba(var(--wp-base-rgb), .7); border-color: rgba(255, 255, 255, .16); }
+.wp-pager-btn:hover:not(:disabled) { background: rgba(var(--wp-base-rgb), .92); }
+.wp-pager-btn:disabled { opacity: .35; cursor: default; border-color: rgba(255, 255, 255, .1); }
+.wp-pager-btn .material-icons { font-size: 24px; }
+/* (the clip has room for a card's ring; the next page starts a gap beyond it, so none of it peeks in) */
+.wp-rail-view { margin: -4px; padding: 4px; overflow: hidden; overflow: clip; touch-action: pan-y; }
+.wp-rail-track { --wp-card-min: 250px; --wp-rows: 1; --wp-per: 4; --wp-gap: 18px; display: flex; column-gap: var(--wp-gap); }
+.wp-rail-page { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(var(--wp-per), minmax(0, 1fr));
+  gap: clamp(10px, 2vh, 18px) var(--wp-gap); align-content: start; }
+.wp-card { display: grid; align-content: start; gap: 2px; min-width: 0; color: inherit; text-decoration: none; border-radius: 8px; }
+.wp-card-pic { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 7px; border-radius: 8px;
+  background: var(--wp-raised) center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 10px 26px rgba(0, 0, 0, .35);
+  transition: box-shadow .18s ease, filter .18s ease, transform .18s ease; }
+.wp-card-pic.wp-noart { display: grid; place-items: center; }
+.wp-card-pic.wp-noart::after { content: "movie"; font: 30px/1 "Material Icons"; color: var(--wp-faint); }
+.wp-card:hover .wp-card-pic { box-shadow: 0 0 0 2px rgba(var(--wp-accent-rgb), .55), 0 14px 30px rgba(0, 0, 0, .45); filter: brightness(1.08); }
+.wp-card-on .wp-card-pic { box-shadow: 0 0 0 2px var(--accent), 0 14px 30px rgba(0, 0, 0, .45); }
+.wp-card:focus-visible { outline: none; }
+.wp-card:focus-visible .wp-card-pic { box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .45); }
+@media (prefers-reduced-motion: no-preference) {
+  .wp-card:hover .wp-card-pic, .wp-card:focus-visible .wp-card-pic { transform: translateY(-2px); }
+}
+/* who's in it, on the picture: the live dot and their initials, each in the color the chat would give */
+.wp-card-live { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; padding: 3px 8px 3px 9px; border-radius: 999px;
+  background: rgba(var(--wp-base-rgb), .82); box-shadow: 0 0 0 1px rgba(110, 231, 168, .35); }
+.wp-card-live .wp-hero-dot { width: 7px; height: 7px; margin-right: 8px; box-shadow: 0 0 0 3px rgba(110, 231, 168, .18); }
+.wp-card-face { display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(var(--wp-base-rgb)); color: rgb(var(--wp-base-rgb)); font: 700 11px/1 var(--wp-sans); }
+.wp-card-face:nth-child(2) { margin-left: 0; }
+.wp-card-n { margin-left: 4px; color: var(--wp-live); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wp-card-n:empty { display: none; }
+.wp-card-name { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 15.5px/1.3 var(--wp-serif); }
+.wp-card-name .material-icons { flex: none; font-size: 15px; color: var(--dim); }
+.wp-card-name .wp-name-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wp-card-line { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-card-line.wp-live { color: var(--wp-live); }
+
+/* a short window (a laptop's, a phone on its side): smaller words, a slimmer row */
+@media (max-height: 760px) {
+  .wp-rail-track { --wp-card-min: 220px; }
+}
+@media (max-height: 560px) {
+  .wp-hero { padding-top: 64px; }
+  .wp-hero-shows, .wp-hero-lede { display: none; }
+  .wp-rail-track { --wp-card-min: 170px; --wp-gap: 14px; }
+  .wp-card-pic { aspect-ratio: 2.1 / 1; margin-bottom: 5px; }
+  .wp-card-name { font-size: 14px; }
+  .wp-pager-btn { width: 36px; height: 36px; }
+}
+@media (max-height: 420px) {
+  .wp-hero-on { display: none; }
+  .wp-card-pic { aspect-ratio: 2.6 / 1; }
+}
+/* a tall narrow screen (a phone, a tablet upright): two rows a page */
+@media (max-aspect-ratio: 4 / 5) and (min-height: 700px) {
+  .wp-rail-track { --wp-rows: 2; }
+}
+@media (max-width: 640px) {
+  .wp-rail-track { --wp-card-min: 150px; --wp-gap: 12px; }
+  .wp-hero-who { font-size: 15px; }
+}
 
 /* the room editor (room-home.js makeEditor), in its dialog (#wp-edit, at the foot of this file) */
 .wp-ed-more { margin: 14px 0 0; border-top: 1px solid var(--line); }
@@ -509,11 +577,6 @@ a.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); 
 .wp-ed-more[open] > summary::before { transform: none; }
 .wp-ed-more > summary span { grid-column: 2; color: var(--dim); font-size: 13px; }
 .wp-ed-more > summary:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 2px; border-radius: 4px; }
-@media (max-width: 640px) {
-  .wp-hero { min-height: 68vh; }
-  .wp-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 12px; }
-  .wp-tiles-pick { grid-template-columns: none; grid-auto-columns: 160px; }
-}
 .wp-ed-lbl { display: block; margin: 12px 0 4px; color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .wp-ed-lbl:first-child { margin-top: 0; }
 .wp-ed-name { width: 100%; box-sizing: border-box; }
