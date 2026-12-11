@@ -882,6 +882,7 @@
       );
     });
     s.value = String(sc);
+    if (R.avEmpty) R.avEmpty(); // (the popover may be open: its menus have their tracks now)
   }
   function dropSubs(p) {
     p = p || R.P;

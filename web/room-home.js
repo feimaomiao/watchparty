@@ -19,13 +19,24 @@
   // with where each starts (season and episode; the default is the adder's Jellyfin Next Up) --
   function makeEditor(box, init, opt) {
     box.innerHTML = '';
+    // each part under its own heading: the name, what the room watches, then its settings
+    var lbl = function (text, forEl) {
+      var l = document.createElement(forEl ? 'label' : 'div');
+      l.className = 'wp-ed-lbl';
+      l.textContent = text;
+      if (forEl) {
+        forEl.id = 'wp-ed-' + Math.random().toString(36).slice(2, 8);
+        l.htmlFor = forEl.id;
+      }
+      return l;
+    };
     var name = document.createElement('input');
     name.type = 'text';
     name.className = 'wp-ed-name';
     name.maxLength = 60;
     name.value = init.name || '';
-    name.placeholder = 'Room name, e.g. Friday Movie Night';
-    name.setAttribute('aria-label', 'Room name (a named room stays until someone deletes it)');
+    name.placeholder = 'e.g. Friday Movie Night';
+    name.title = 'A named room stays until someone deletes it';
     var list = document.createElement('div'),
       rows = [];
     var find = document.createElement('div');
@@ -34,6 +45,7 @@
     q.type = 'search';
     q.placeholder = 'Add a show or a movie…';
     q.autocomplete = 'off';
+    q.setAttribute('aria-label', 'Add a show or a movie: search Jellyfin');
     var res = document.createElement('div');
     res.className = 'wp-ed-res';
     res.hidden = true;
@@ -43,7 +55,7 @@
     note.className = 'wp-ed-note';
     note.hidden = true;
     note.textContent =
-      'How much of a movie to download is yours, for this room, in this browser: the others pick their own (Shows, in the room). One that plays as it is comes whole either way.';
+      'In parts or whole is what this browser downloads of a movie, in this room: everyone picks their own (Shows, in the room). One that plays as it is comes whole either way.';
     function noted() {
       note.hidden = !rows.some(function (r) {
         return r.movie;
@@ -107,9 +119,11 @@
       });
       extras = [more];
     }
-    [name, list, note, find].concat(extras, [foot]).forEach(function (el) {
-      box.appendChild(el);
-    });
+    [lbl('Room name', name), name, lbl('Shows and movies'), list, note, find]
+      .concat(extras, [foot])
+      .forEach(function (el) {
+        box.appendChild(el);
+      });
     // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
     function addMovieRow(movie, info) {
       if (
@@ -512,8 +526,12 @@
     if (n) document.title = n + ' · ' + R.appName;
     R.renderInfo(); // (an empty room's lobby says its name)
   }
-  // The editor's dialog (#wp-edit): Edit room in a room, New room on the homepage.
-  function showEdit(title, note) {
+  // The editor's dialog (#wp-edit): Edit room in a room, New room on the homepage. Escape is Cancel (a
+  // search field with text in it is emptied first, the browser's own); nothing else on the page hears
+  // that key press.
+  var editClose = null; // what closes the dialog that is up (New room's also frees the page behind it)
+  function showEdit(title, note, close) {
+    editClose = close;
     $('wp-edit-title').textContent = title;
     $('wp-edit-note').textContent = note || '';
     $('wp-edit-note').hidden = !note;
@@ -523,9 +541,20 @@
     $('wp-edit').hidden = true;
     $('wp-editor').innerHTML = '';
   }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || $('wp-edit').hidden) return;
+    if (e.target && e.target.type === 'search' && e.target.value) return;
+    e.stopImmediatePropagation();
+    (editClose || closeEdit)();
+  });
+  // Edit room, closed: the keyboard is back on the button that opened it
+  function closeRoomEdit() {
+    closeEdit();
+    $('wp-editbtn').focus();
+  }
   function openEdit() {
     R.toggleShows(false);
-    showEdit('Edit room');
+    showEdit('Edit room', '', closeRoomEdit);
     var mine = !R.roomMeta.by || R.roomMeta.by === R.me; // its creator (or nobody's: an unnamed room)
     var opened = R.roomShows().slice(),
       openedMeta = R.roomMeta; // what this dialog started from
@@ -540,7 +569,7 @@
       },
       {
         action: 'Save',
-        onCancel: closeEdit,
+        onCancel: closeRoomEdit,
         access: mine,
         onDelete: !mine
           ? null
@@ -574,10 +603,11 @@
           var set = R.settingsEdit(openedMeta, v);
           for (var k in set) meta[k] = set[k];
           send(meta);
-          closeEdit();
+          closeRoomEdit();
         }
       }
     );
+    $('wp-editor').querySelector('.wp-ed-name').focus();
   }
 
   // -- the homepage (watchparty's own address, no room in it): the rooms to join, New room, and a side
@@ -608,13 +638,9 @@
       toggleNav(false);
     });
     $('wp-newroom').addEventListener('click', openCreate);
-    // Escape: out of New room (a search field with text in it is emptied first, the browser's own), else
-    // out of the side panel
+    // Escape: out of the side panel (out of New room first: showEdit's own listener, which keeps the key)
     document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
-      if (!$('wp-edit').hidden) {
-        if (!(e.target && e.target.type === 'search' && e.target.value)) closeCreate();
-      } else toggleNav(false);
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && $('wp-edit').hidden) toggleNav(false);
     });
     window.addEventListener('popstate', function () {
       toggleNav(false);
@@ -679,7 +705,8 @@
     toggleNav(false);
     showEdit(
       'New room',
-      "Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while."
+      "Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.",
+      closeCreate
     );
     makeEditor(
       $('wp-editor'),

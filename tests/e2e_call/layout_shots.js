@@ -87,6 +87,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const mode = async (which, m) => {
     await settings(true);
+    await A.click(`.wp-setpanel [data-tab="${which === 'chat' ? 'general' : 'call'}"]`); // the tab that holds it
     await A.click(`[data-wp="set${which}"] [data-mode="${m}"]`);
     await sleep(150);
     await settings(false);

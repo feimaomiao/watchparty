@@ -2045,14 +2045,24 @@
     $('wp-upnext-cancel').addEventListener('click', R.cancelNext);
     $('wp-fs').addEventListener('click', R.toggleFullscreen);
     $('wp-off').hidden = true;
+    // with nothing on there are no sound or subtitle tracks to pick: a line says so (Quality, a setting
+    // of this browser's, stays)
+    function avEmpty() {
+      var none = !R.P || !$('wp-audio').options.length;
+      $('wp-avnone').hidden = !none;
+      $('wp-audio').parentNode.hidden = $('wp-sub').parentNode.hidden = none;
+    }
+    R.avEmpty = avEmpty;
     $('wp-avbtn').addEventListener('click', function (e) {
       e.stopPropagation();
       $('wp-avpop').hidden = !$('wp-avpop').hidden;
+      avEmpty();
       wake();
     });
     document.addEventListener('click', function (e) {
-      // a click elsewhere closes the popover
+      // a click elsewhere closes the popover, and the Shows panel
       if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
+      if (!$('wp-shows').hidden && !$('wp-upwrap').contains(e.target)) R.toggleShows(false);
     });
     // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
     var IDLE_MS = 3000,
@@ -2199,7 +2209,6 @@
         }
       );
     });
-    $('wp-signout').addEventListener('click', signOut);
     $('wp-showsbtn').addEventListener('click', function () {
       R.toggleShows();
     });
@@ -2223,6 +2232,7 @@
       R.refreshShows();
     });
     $('wp-copies').addEventListener('click', function () {
+      R.toggleShows(false); // (the dialog takes over: the panel would lie over it)
       if (window.__wpLocalCopy) window.__wpLocalCopy.open();
     });
     var bud = $('wp-budget');
@@ -2361,6 +2371,13 @@
     });
     document.addEventListener('keydown', function (e) {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
+      if (!$('wp-edit').hidden) return; // (Edit room is up: its keys are its own)
+      if (e.key === 'Escape' && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
+        // Escape closes an open panel first
+        R.toggleShows(false);
+        $('wp-avpop').hidden = true;
+        return;
+      }
       if (e.key === ' ' || e.key === 'k') {
         e.preventDefault();
         R.togglePlay();
@@ -2521,6 +2538,8 @@
       admin: function () {
         return R.isAdmin();
       },
+      // forget this browser's Jellyfin sign-in (the overlay's Settings: Sign out, as the homepage's side panel)
+      signOut: signOut,
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },

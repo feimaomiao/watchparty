@@ -570,8 +570,10 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-call-leave { color: #fff; background: rgba(255, 77, 109, .22); border-color: rgba(255, 77, 109, .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(255, 77, 109, .38); }
 .wp-call-q { padding: 4px 8px 8px; display: grid; gap: 6px; font-size: 12px; }
-.wp-q-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 84px; gap: 5px; align-items: center; }
-.wp-q-row span { color: var(--wp-dim); }
+/* a label over its two choices (picture, sound), each wide enough to read whole */
+.wp-q-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 6px; align-items: center; }
+.wp-q-row span { grid-column: 1 / -1; color: var(--wp-dim); }
+.wp-q-row.wp-q-prio select { grid-column: 1 / -1; }
 .wp-call-q select {
   min-width: 0; font: inherit; font-size: 12px; padding: 3px 4px; border-radius: 5px;
   color: var(--wp-text); background: var(--wp-elev); border: 1px solid var(--wp-line);
@@ -609,15 +611,42 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
 
-/* settings panel: opened from the dock's ⚙, placed beside it */
+/* settings panel: opened from the dock's ⚙, placed beside it. Three tabs over one frame that keeps
+   its size whichever is shown (a tab's content scrolls inside it), so the tabs stay under the mouse. */
 .wp-setpanel {
-  position: fixed; left: 0; top: 0; z-index: 2147483003; width: 300px; max-height: calc(100vh - 16px);
-  overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
-  padding: 12px 14px 14px; display: grid; gap: 9px; border-radius: 12px;
+  position: fixed; left: 0; top: 0; z-index: 2147483003; width: 300px; height: min(520px, calc(100vh - 16px));
+  overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; border-radius: 12px;
   background: linear-gradient(180deg, var(--wp-bg-2), var(--wp-bg)); border: 1px solid var(--wp-line);
   box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text);
   font-family: var(--wp-sans); font-size: 12px; line-height: 1.45;
 }
+.wp-set-tabs { flex: none; display: flex; padding: 4px 8px 0; border-bottom: 1px solid var(--wp-line); }
+.wp-set-tabs button {
+  flex: 1 1 0; font: inherit; font-size: 12.5px; font-weight: 600; padding: 8px 4px 7px; cursor: pointer;
+  color: var(--wp-dim); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+}
+.wp-set-tabs button:hover { color: var(--wp-text); background: rgba(255, 255, 255, .05); }
+.wp-set-tabs button[aria-selected="true"] { color: var(--wp-text); border-bottom-color: var(--wp-accent); }
+.wp-set-tabs button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: -2px; }
+.wp-set-pane {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+  padding: 12px 14px 14px; display: grid; gap: 9px; align-content: start;
+  /* rows keep their own height when the tab is longer than the frame: without this a row whose
+     item clips its overflow (the segmented buttons) is squeezed to nothing instead of scrolling */
+  grid-auto-rows: max-content;
+}
+.wp-set-pane[hidden] { display: none; }
+/* under every tab: the guide, the server's own settings (administrators), signing out (a party room) */
+.wp-set-foot {
+  flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 14px 9px; border-top: 1px solid var(--wp-line);
+}
+.wp-set-foot a, .wp-set-foot button {
+  font: inherit; font-size: 12px; color: var(--wp-dim); background: none; border: 0; padding: 2px 0; margin: 0;
+  text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.wp-set-foot a:hover, .wp-set-foot button:hover { color: var(--wp-text); text-decoration: underline; }
+.wp-set-foot a:focus-visible, .wp-set-foot button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 2px; }
+.wp-set-foot .wp-set-out { margin-left: auto; }
 .wp-setpanel .wp-call-q { padding: 0; }
 /* dragged from anywhere but its controls (chat-overlay.js NO_DRAG); :where keeps their own cursors */
 .wp-setpanel { cursor: grab; touch-action: pan-y; }
@@ -755,9 +784,6 @@ body.wp-chat-float .upNextContainer {
 .wp-swatch-own input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .wp-set-me { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wp-set-me b { font-weight: 650; }
-/* Settings > Server: the way to this server's /admin, a link that looks like the panel's buttons */
-.wp-set-grow { flex: 1 1 auto; min-width: 0; }
-a.wp-set-btn, a.wp-set-btn:hover { color: var(--wp-text); text-decoration: none; white-space: nowrap; }
 /* the sidebar changing sides jumps, it never slides across the screen */
 body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }
 

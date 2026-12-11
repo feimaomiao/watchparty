@@ -66,10 +66,12 @@
     trackName = LC.trackName,
     watchedPct = LC.watchedPct;
 
-  // -- the manager (one dialog: this item, settings, all copies) --
+  // -- the manager, one dialog under two tabs: Copies (this item, every copy held here) and Settings
+  // (what this room's are; then this browser's, for every room) --
   LC.dlg = null;
   var dlgItem = null;
   var dlgT = null;
+  var dlgTab = 'copies'; // the tab shown: 'copies' or 'settings' (it opens on Copies)
   function openManager(itemId) {
     ensureStyles();
     dlgItem = itemId || dlgItem || st.lastItem;
@@ -88,6 +90,7 @@
       LC.dlg.addEventListener('click', onClick);
       LC.dlg.addEventListener('change', onChange);
       document.body.appendChild(LC.dlg);
+      dlgTab = 'copies';
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
     syncPref(); // (another browser may have changed it)
@@ -112,7 +115,12 @@
     var a = b.getAttribute('data-lc'),
       id = b.getAttribute('data-id');
     if (a === 'close') close();
-    else if (a === 'download') download(id);
+    else if (a === 'tab') {
+      dlgTab = b.getAttribute('data-tab') === 'settings' ? 'settings' : 'copies';
+      renderManager();
+      var box = LC.dlg && LC.dlg.querySelector('.wp-lc-dlg');
+      if (box) box.scrollTop = 0;
+    } else if (a === 'download') download(id);
     else if (a === 'stop') stop();
     else if (a === 'delete') remove(id);
     else if (a === 'delroll') LC.removeRoll(id).then(emit, emit);
@@ -249,64 +257,53 @@
     var x = head.appendChild(el('button', 'wp-lc-x', '×'));
     x.setAttribute('data-lc', 'close');
     x.setAttribute('aria-label', 'Close');
-    box.appendChild(
+    var intro = box.appendChild(
       el(
         'div',
         'wp-lc-note',
-        "Download a movie before the party and play your copy: you stay in sync with everyone, and nothing streams to you. Keep this tab open while it downloads. Party copies are for party rooms: Jellyfin's own pages always stream."
+        'This browser downloads what the room will watch and plays its own copy, in step with everyone. Keep this tab open while it downloads. '
       )
     );
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        "Not the same as Jellyfin's own ⋯ → Download, which saves the original file to your Downloads folder for other players. A party copy stays here and only Jellyfin's player uses it."
-      )
-    );
+    var how = intro.appendChild(el('a', 'wp-lc-link', 'How downloads work'));
+    how.href = LC.BASE + '/help.html#downloads';
+    how.target = '_blank';
+    how.rel = 'noopener';
+    if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
 
-    var so = streamOnly(),
-      di = dlgItem && st.items[dlgItem];
+    var tabs = box.appendChild(el('div', 'wp-lc-tabs'));
+    tabs.setAttribute('role', 'tablist');
+    [
+      ['copies', 'Copies'],
+      ['settings', 'Settings']
+    ].forEach(function (t) {
+      var b = tabs.appendChild(el('button', null, t[1]));
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', dlgTab === t[0] ? 'true' : 'false');
+      b.setAttribute('data-lc', 'tab');
+      b.setAttribute('data-tab', t[0]);
+      b.setAttribute('data-focus', 'tab-' + t[0]);
+    });
+
+    var so = streamOnly();
+    if (dlgTab === 'settings') renderSettingsTab(box, so);
+    else renderCopiesTab(box, so);
+    if (was && looks(was) === looks(box)) return;
+    LC.dlg.innerHTML = '';
+    LC.dlg.appendChild(box);
+    box.scrollTop = top;
+    if (focus) {
+      var f = LC.dlg.querySelector('[data-focus="' + focus + '"]');
+      if (f) f.focus({ preventScroll: true });
+    }
+  }
+  // Copies: the item the dialog was opened on, then everything this browser holds
+  function renderCopiesTab(box, so) {
+    var di = dlgItem && st.items[dlgItem];
     if (so) {
     } // (this item: nothing to download)
     else if (di && (di.Type === 'Series' || di.Type === 'Season')) renderShow(box, di);
     else if (dlgItem) renderItem(box, dlgItem);
-    if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Downloads'));
-    radio(
-      box,
-      'wp-lc-stream-only',
-      'off',
-      !so,
-      'Download party copies',
-      'When you press Download, and the next episodes as set below.'
-    );
-    radio(
-      box,
-      'wp-lc-stream-only',
-      'on',
-      so,
-      'Streaming only',
-      'Nothing downloads, not even episodes ahead, and nothing plays from a copy: everything streams from the server. Copies you already have stay below until you delete them.'
-    );
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        LC.inRoom()
-          ? 'Just for you, in this room: other rooms keep their own choice.'
-          : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'
-      )
-    );
-    if (LC.inRoom() && !so)
-      box.appendChild(
-        el(
-          'div',
-          'wp-lc-note',
-          "Quality, what plays, the sound of each show and episodes ahead are this room's too, in this browser: changing them here changes no other room. Storage, where copies are saved, and when watched ones go, are this browser's, for every room."
-        )
-      );
-    if (!so) renderSettings(box);
 
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
     var list = box.appendChild(el('div', 'wp-lc-card'));
@@ -323,7 +320,7 @@
           st.idx
             ? so
               ? 'None.'
-              : 'None yet. Open a movie or episode and press its Party copy button.'
+              : "None yet. What the room's list holds downloads by itself; Download now (Shows, in the room) starts the next one at once."
             : st.idxErr
               ? "Can't read the copies: " + explain({ code: st.idxErr })
               : 'Loading…'
@@ -373,14 +370,62 @@
       });
     });
     if (copies.length) list.appendChild(el('div', 'wp-lc-note', copiesTotal())).setAttribute('data-lc-total', '');
-    if (was && looks(was) === looks(box)) return;
-    LC.dlg.innerHTML = '';
-    LC.dlg.appendChild(box);
-    box.scrollTop = top;
-    if (focus) {
-      var f = LC.dlg.querySelector('[data-focus="' + focus + '"]');
-      if (f) f.focus({ preventScroll: true });
+    // the movies in pieces here (local-copy-roll.js; not opened for 14 days, they go by themselves)
+    var rolls =
+      st.idx && st.idx.rolls
+        ? Object.keys(st.idx.rolls).map(function (k) {
+            return st.idx.rolls[k];
+          })
+        : [];
+    if (rolls.length) {
+      box.appendChild(el('div', 'wp-lc-sec', 'Movies in parts'));
+      var rl = box.appendChild(el('div', 'wp-lc-card'));
+      rolls.forEach(function (r) {
+        var row = rl.appendChild(el('div', 'wp-lc-row')),
+          held = r.init || 0;
+        Object.keys(r.parts || {}).forEach(function (i) {
+          held += r.parts[i] || 0;
+        });
+        row.appendChild(el('span', null, r.name || 'A movie')).title = r.name || '';
+        row.appendChild(el('small', null, 'in pieces: ' + fmtBytes(held)));
+        var d = row.appendChild(el('button', 'wp-lc-b wp-lc-sm', 'Delete'));
+        d.setAttribute('data-lc', 'delroll');
+        d.setAttribute('data-id', r.itemId);
+      });
     }
+  }
+  // Settings, under whose they are: this room's (in this browser), then this browser's for every room
+  function renderSettingsTab(box, so) {
+    box.appendChild(el('div', 'wp-lc-h', LC.inRoom() ? 'In this room' : 'Downloads'));
+    box.appendChild(
+      el(
+        'div',
+        'wp-lc-note',
+        LC.inRoom()
+          ? 'Yours alone: every room keeps its own, and everyone in it picks their own.'
+          : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'
+      )
+    );
+    radio(
+      box,
+      'wp-lc-stream-only',
+      'off',
+      !so,
+      'Download party copies',
+      "What the room's list holds, ahead of the room; Download now starts the next one at once."
+    );
+    radio(
+      box,
+      'wp-lc-stream-only',
+      'on',
+      so,
+      'Streaming only',
+      'Nothing downloads and nothing plays from a copy: everything streams from the server. Copies you already have stay until you delete them.'
+    );
+    if (so) return;
+    renderRoomSettings(box);
+    box.appendChild(el('div', 'wp-lc-h', 'In this browser, for every room'));
+    renderBrowserSettings(box);
   }
   // what a built dialog shows: its markup, and its controls' state (a property, not in the markup)
   function looks(box) {
@@ -408,8 +453,8 @@
     }
     return free.text;
   }
-  // what's set for downloading and for copies (not shown while streaming only)
-  function renderSettings(box) {
+  // this room's, in this browser: the quality, whether a copy plays, the episodes kept ahead
+  function renderRoomSettings(box) {
     box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
     var small = quality() === 'small';
     radio(
@@ -418,7 +463,7 @@
       'small',
       small,
       'Smaller — 1080p, ' + fmtRate(smallBps()),
-      'A quarter or less of the download for a 4K or Blu-ray movie: the server re-encodes it as it downloads. Grainy films look a little softer; HDR becomes SDR. Files already about this small come down as they are.'
+      "A quarter or less of a 4K or Blu-ray movie's size: the server re-encodes it as it downloads. Grain looks a little softer and HDR becomes SDR. Files already about this small come down as they are."
     );
     radio(
       box,
@@ -427,6 +472,95 @@
       !small,
       'Original quality',
       'The picture exactly as it is on the server (a 4K movie is often 20–80 GB).'
+    );
+
+    box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
+    radio(
+      box,
+      'wp-lc-play',
+      'copy',
+      playCopies(),
+      'Play my copy',
+      'Nothing streams from the server; the group stays in sync.'
+    );
+    radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
+
+    box.appendChild(el('div', 'wp-lc-sec', 'Next episodes'));
+    var nx = box.appendChild(el('label', 'wp-lc-snd'));
+    nx.appendChild(el('span', null, 'Keep'));
+    pick(nx, 'wp-lc-ahead', String(ahead()), [
+      ['0', 'no episodes'],
+      ['1', '1 episode'],
+      ['2', '2 episodes'],
+      ['3', '3 episodes'],
+      ['5', '5 episodes']
+    ]);
+    nx.appendChild(el('span', null, 'ahead downloaded'));
+    box.appendChild(
+      el(
+        'div',
+        'wp-lc-note',
+        "They download in this tab, one at a time, while you watch from a copy. Downloading pauses while you stream (unless ticked below; it picks up where it stopped) and slows down while you're in a call."
+      )
+    );
+    if (!LC.inRoom())
+      check(
+        box,
+        'wp-lc-idle',
+        idleOn(),
+        'Also while Jellyfin is open and idle',
+        'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' +
+          Math.round(LONG_PAUSE_MS / 60000) +
+          ' minutes. One tab at a time.',
+        !ahead()
+      );
+    if (!LC.inRoom())
+      check(
+        box,
+        'wp-lc-follow-streamed',
+        followStreamedOn(),
+        'Also for series I stream in a watch party',
+        'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.',
+        !ahead() || !idleOn()
+      );
+    check(
+      box,
+      'wp-lc-stream-share',
+      shareOn(),
+      'Also while I stream, when the stream can spare it',
+      'At full speed once the stream holds the rest of the episode, and slowly while it has over ' +
+        Math.round(SHARE.startS / 60) +
+        ' minutes buffered. It stops the moment the stream runs low, stalls or jumps.',
+      !ahead()
+    );
+  }
+  // this browser's, whichever room: how much copies may take, where they are kept, when watched ones go
+  function renderBrowserSettings(box) {
+    box.appendChild(el('div', 'wp-lc-sec', 'Storage'));
+    var bg = box.appendChild(el('label', 'wp-lc-snd')),
+      set = String(LC.budgetSet()),
+      opts = ['2', '5', '10', '20', '40', '80', '160'];
+    if (opts.indexOf(set) < 0) opts.push(set);
+    bg.appendChild(el('span', null, 'Party copies may use up to'));
+    pick(
+      bg,
+      'wp-lc-budget',
+      set,
+      opts
+        .sort(function (a, b) {
+          return a - b;
+        })
+        .map(function (g) {
+          return [g, g + ' GB'];
+        })
+    );
+    bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
+    box.appendChild(
+      el(
+        'div',
+        'wp-lc-note',
+        'A movie in parts keeps as much of itself ahead of the room as this leaves, and deletes what the room has watched; a whole movie (Shows, in the room) has to fit. Episodes ahead stop short of it too.'
+      )
     );
 
     box.appendChild(el('div', 'wp-lc-sec', 'Save copies in'));
@@ -462,66 +596,6 @@
     }
     box.appendChild(el('div', 'wp-lc-note', freeText()));
 
-    box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
-    radio(
-      box,
-      'wp-lc-play',
-      'copy',
-      playCopies(),
-      'Play my copy',
-      'Nothing streams from the server; the group stays in sync.'
-    );
-    radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Next episodes'));
-    var nx = box.appendChild(el('label', 'wp-lc-snd'));
-    nx.appendChild(el('span', null, 'Keep'));
-    pick(nx, 'wp-lc-ahead', String(ahead()), [
-      ['0', 'no episodes'],
-      ['1', '1 episode'],
-      ['2', '2 episodes'],
-      ['3', '3 episodes'],
-      ['5', '5 episodes']
-    ]);
-    nx.appendChild(el('span', null, 'ahead downloaded'));
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        "While you watch an episode from your copy, the ones after it download in this tab, one at a time, from about 15 s in. Downloading ahead pauses whenever you stream (it picks up where it stopped; see below), and slows down while you're in a call."
-      )
-    );
-    if (!LC.inRoom())
-      check(
-        box,
-        'wp-lc-idle',
-        idleOn(),
-        'Also while Jellyfin is open and idle',
-        'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' +
-          Math.round(LONG_PAUSE_MS / 60000) +
-          ' minutes. One tab at a time.',
-        !ahead()
-      );
-    if (!LC.inRoom())
-      check(
-        box,
-        'wp-lc-follow-streamed',
-        followStreamedOn(),
-        'Also for series I stream in a watch party',
-        'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.',
-        !ahead() || !idleOn()
-      );
-    check(
-      box,
-      'wp-lc-stream-share',
-      shareOn(),
-      'Also while I stream, when the stream can spare it',
-      "Downloads the episodes after the one you're streaming: at full speed once the stream has the rest of the episode, and slowly while it has over " +
-        Math.round(SHARE.startS / 60) +
-        ' minutes buffered. It stops the moment the stream runs low, stalls or jumps.',
-      !ahead()
-    );
-
     box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
     radio(
       box,
@@ -531,7 +605,7 @@
       "Delete an episode's copy once I've watched it",
       'Played past ' +
         Math.round(watchedPct() * 100) +
-        '% from your copy, or marked watched below: deleted ' +
+        '% from your copy, or marked watched under Copies: deleted ' +
         Math.round(graceMs() / 60000) +
         ' min after it was last on screen.'
     );
@@ -544,55 +618,6 @@
       ['7', 'delete a week later'],
       ['30', 'delete a month later']
     ]);
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Storage'));
-    var bg = box.appendChild(el('label', 'wp-lc-snd')),
-      set = String(LC.budgetSet()),
-      opts = ['2', '5', '10', '20', '40', '80', '160'];
-    if (opts.indexOf(set) < 0) opts.push(set);
-    bg.appendChild(el('span', null, 'Party copies may use up to'));
-    pick(
-      bg,
-      'wp-lc-budget',
-      set,
-      opts
-        .sort(function (a, b) {
-          return a - b;
-        })
-        .map(function (g) {
-          return [g, g + ' GB'];
-        })
-    );
-    bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        "In a party room a movie comes in pieces: as much of it ahead of the room as this leaves, the parts the room has watched deleted as it goes (or all of it, kept, where you pick Whole movie in Shows). Downloading episodes ahead stops short of it too, once you've picked a size here."
-      )
-    );
-    // the movies in pieces here (local-copy-roll.js; not opened for 14 days, they go by themselves)
-    var rolls =
-      st.idx && st.idx.rolls
-        ? Object.keys(st.idx.rolls).map(function (k) {
-            return st.idx.rolls[k];
-          })
-        : [];
-    if (rolls.length) {
-      var rl = box.appendChild(el('div', 'wp-lc-card'));
-      rolls.forEach(function (r) {
-        var row = rl.appendChild(el('div', 'wp-lc-row')),
-          held = r.init || 0;
-        Object.keys(r.parts || {}).forEach(function (i) {
-          held += r.parts[i] || 0;
-        });
-        row.appendChild(el('span', null, r.name || 'A movie')).title = r.name || '';
-        row.appendChild(el('small', null, 'in pieces: ' + fmtBytes(held)));
-        var d = row.appendChild(el('button', 'wp-lc-b wp-lc-sm', 'Delete'));
-        d.setAttribute('data-lc', 'delroll');
-        d.setAttribute('data-id', r.itemId);
-      });
-    }
   }
   function copyRow(list, rec, label, sub) {
     var row = list.appendChild(el('div', 'wp-lc-row' + (sub ? ' wp-lc-sub' : '')));

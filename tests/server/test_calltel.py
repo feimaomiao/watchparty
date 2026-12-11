@@ -325,7 +325,7 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     from watchparty import config as c
 
     html = admin.render_admin(c.validate_config({})[0], w.emotesmod.EmoteCache())
-    section = html.split("<h2>Calls</h2>")[1].split("<h2>Loader snippet</h2>")[0]
+    section = html.split("<h2>Calls</h2>")[1].split("</section>")[0]  # (the rest of the Dashboard page)
     assert "/calls.json" in section and "textContent" in section
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
 

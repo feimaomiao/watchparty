@@ -82,8 +82,8 @@ data: macOS will ask (or silently refuse) to let your Docker runtime read it, so
 
 Needs Jellyfin 10.10+ with the **JavaScript-Injector** and **File Transformation** plugins.
 
-1. Open `https://your-server/admin`, sign in as a Jellyfin administrator, and copy the **loader
-   snippet**.
+1. Open `https://your-server/admin`, sign in as a Jellyfin administrator, and on its **General** page
+   copy the **loader snippet**.
 2. Jellyfin → Dashboard → JavaScript Injector: add an entry, paste it, set
    `RequiresAuthentication = false`, save.
 3. Once, in your browser: DevTools → Application → Service Workers → **Unregister** Jellyfin's, then
@@ -99,21 +99,32 @@ The page is for Jellyfin administrators: the browser asks for a name and passwor
 administrator's own open it (the server checks them with Jellyfin, signs that session out again and
 keeps neither). An administrator also finds a **Server settings** link to it in the homepage's side
 panel and at the bottom of the chat's Settings. `WATCHPARTY_ADMIN_PASSWORD`, when set, opens it
-too. Changes apply live. The page sets:
+too. Changes apply live.
 
-- **Instance name**, **reaction emoji**, **history size** (messages kept per room).
-- **7TV emote sets**: an ordered list of set ids (`global` for 7TV's own), first wins on a name
-  clash; party rooms may pick their own in Edit room. **Refresh emotes** fetches now; the status line
-  says whether the server reaches 7tv.io.
-- **Jellyfin address for party rooms**: Jellyfin as viewers' browsers reach it. Rooms are off until
-  it's set. Jellyfin must have **Quick Connect** on and allow cross-origin requests (its default).
-- **Party room kept after everyone leaves** (default 240 minutes; named rooms stay until deleted).
-- **Party copies** on or off for everyone (downloads ahead in party rooms).
-- **Calls: STUN servers**, one per line: how two callers' browsers find a way to each other. A public
-  one is built in (`stun:stun.cloudflare.com:3478`); empty = none, and calls then connect on a tailnet
-  or a LAN only.
-- **Measure a relay through this server during calls**: off by default; see
-  [Should calls go through the server?](#should-calls-go-through-the-server-the-relay-probe)
+It is laid out like Jellyfin's own dashboard: a menu on the left, a page per subject. **Save** on any
+page saves all of them; a dot in the menu marks a page with changes not saved yet, and a value the
+server refuses is shown under its own field.
+
+- **Dashboard**: what is set up (rooms on or off, party copies, emotes, how calls connect), and the
+  **Calls** tables: who is in a call now and the calls so far.
+- **General**: the **server name**, and the **loader snippet** for Jellyfin's own player
+  ([Wire it into Jellyfin](#wire-it-into-jellyfin)).
+- **Party rooms**:
+  - **Jellyfin address**: Jellyfin as viewers' browsers reach it. Rooms are off until it's set.
+    Jellyfin must have **Quick Connect** on and allow cross-origin requests (its default).
+  - **Keep an empty room for** (default 240 minutes; named rooms stay until deleted).
+  - **Allow party copies**: on or off for everyone (downloads ahead in party rooms).
+- **Chat**:
+  - **Reactions** (the emoji under each message) and **Messages kept per room**.
+  - **7TV emotes**: an ordered list of set ids (`global` for 7TV's own), first wins on a name
+    clash; party rooms may pick their own in Edit room. **Refresh emotes** fetches now; the status
+    line says whether the server reaches 7tv.io.
+- **Calls**:
+  - **STUN servers**, one per line: how two callers' browsers find a way to each other. A public
+    one is built in (`stun:stun.cloudflare.com:3478`); empty = none, and calls then connect on a
+    tailnet or a LAN only.
+  - **Measure a relay through this server during calls**: off by default; see
+    [Should calls go through the server?](#should-calls-go-through-the-server-the-relay-probe)
 
 ## Exposing it (tailnet, reverse proxy, Cloudflare Tunnel)
 
@@ -182,7 +193,7 @@ holds back everything behind it. A direct call rides UDP, which skips the lost p
 on. On a clean link the difference is small; on a bad one it is a blip against a freeze.
 
 Which of those your viewers' links are can be measured before anything is built on it. Tick
-**Measure a relay through this server during calls** in `/admin`. While it is on, each caller's
+**Measure a relay through this server during calls** on `/admin`'s Calls page. While it is on, each caller's
 page also sends voice-sized test packets (160 bytes every 20 ms, about 64 kbps each way) over a
 WebSocket to this server (`/probe/ws`), which sends each straight back. Every 30 s the page sums
 up how they came back, and the numbers ride its `callstats` rows beside the call's own:
@@ -195,7 +206,7 @@ up how they came back, and the numbers ride its `callstats` rows beside the call
 | `relayLost`, `relayReopens` | Packets that never came back, and how often the socket went silent for 2 s and was opened again. |
 | `relayN` | Packets that came back in those 30 s (1500 when none is missing). |
 
-The **Relay probe** column of `/admin`'s Calls table shows it per person (typical / worst 1%, and
+The **Relay probe** column of the Calls table on `/admin`'s Dashboard shows it per person (typical / worst 1%, and
 any long gap) next to the direct call's round trip. A call between two people through the server
 would take about one's `relayP50` plus the other's: compare that sum with the pair's `rttMs`, and
 `relayP99` and `relayGapMs` with how the call felt that night. The probe changes nothing about the

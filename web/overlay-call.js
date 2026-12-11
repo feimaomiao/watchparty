@@ -1544,7 +1544,6 @@
     var box = s.querySelector('[data-wp="people"]'),
       snap = state.callSnap,
       seen = dict();
-    s.querySelector('[data-wp="peoplesec"]').style.display = inCall ? '' : 'none';
     if (inCall && snap) {
       for (var id in snap.peers) {
         if (!own(snap.peers, id)) continue;
@@ -1612,6 +1611,8 @@
     [].slice.call(box.children).forEach(function (r) {
       if (!seen[r.getAttribute('data-user')]) r.remove();
     });
+    // alone in the call there is nobody to list: no heading over nothing
+    s.querySelector('[data-wp="peoplesec"]').style.display = box.children.length ? '' : 'none';
   }
   function startMicTest() {
     var C = window.__wpCall;
