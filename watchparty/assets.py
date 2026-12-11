@@ -7,18 +7,16 @@ from watchparty import settings
 from watchparty.room.rooms import PAGE_HEADERS
 
 # no-cache: the browser keeps a copy but revalidates each load (304 when unchanged), so a deploy
-# reaches a viewer at their next load. ACAO: public files, fetch()able from the Jellyfin origin.
-_OVERLAY_HEADERS = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
+# reaches a viewer at their next load.
+_ASSET_HEADERS = {"Cache-Control": "no-cache"}
 
-# Everything the Jellyfin page loads from us, served from web/ at the same basename.
+# Everything the pages load from us, served from web/ at the same basename.
 WEB_ASSETS = (
     "chat-overlay.js",
     "overlay-call.js",
     "overlay-stickers.js",
     "chat-overlay.css",
     "stall-telemetry.js",
-    "dash-live.js",
-    "abr-lite.js",
     "call.js",
     "call-photos.js",
     "call-relayprobe.js",
@@ -51,16 +49,16 @@ WEB_ASSETS = (
     "libpgs.js",
     "libpgs.worker.js",
     "libpgs-NOTICE.txt",
-    # the icon font: the room page's (room.css) and the overlay's own on every page (chat-overlay.css)
+    # the icon font: the room page's (room.css) and the overlay's (chat-overlay.css)
     "material-icons.woff2",
     "material-icons-NOTICE.txt",
 )
 
 
 def web_build(names=WEB_ASSETS, web_dir=None):
-    """A short hash of every served web file. jellyfin-web is a single-page app, so a tab open
-    across a deploy keeps running the old overlay (and the modules it already loaded); the overlay
-    compares this (config.json, joined) with the one it started on and offers a reload."""
+    """A short hash of every served web file. A room tab open across a deploy keeps running the
+    old scripts; the overlay compares this (config.json, joined) with the one it started on and
+    offers a reload."""
     h = hashlib.sha256()
     for name in sorted(names):
         h.update(name.encode() + b"\0")
@@ -75,7 +73,7 @@ def web_build(names=WEB_ASSETS, web_dir=None):
 def web_asset(name):
     path = os.path.join(settings.WEB_DIR, name)
     # a page (room.html, the same one room_page serves) gets the page headers too: no framing by other sites
-    headers = dict(_OVERLAY_HEADERS, **PAGE_HEADERS) if name.endswith(".html") else _OVERLAY_HEADERS
+    headers = dict(_ASSET_HEADERS, **PAGE_HEADERS) if name.endswith(".html") else _ASSET_HEADERS
 
     async def handler(request):
         return web.FileResponse(path, headers=headers)

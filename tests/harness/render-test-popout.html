@@ -11,18 +11,13 @@
      closes it). A blocked pop-up says so. The "tab" is a same-origin iframe off screen (window.open
      is stubbed to return its window). Title: POPOUT_OK / POPOUT_FAIL: <reasons>. -->
 <video id="movie" muted></video>
+<script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
   var uncaught = [];
   window.addEventListener('error', function (e) { uncaught.push(e.message); });
   var movie = document.getElementById('movie');
   Object.defineProperty(movie, 'paused', { get: function () { return true; } });
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice', 'Bob', 'Cara', 'Dan'] }]); },
-    ajax: function () { return Promise.resolve({}); }
-  };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
   window.WebSocket = function () { this.readyState = 0; return this; };
@@ -124,7 +119,6 @@
       stage = d && $('[data-wp="popstage"]', d);
       ck('1 opened one named tab', openedNames.join() === 'wp-call-video' && !!stage, openedNames.join());
       ck('1 titled', d && d.title === 'Watch party: call video', d && d.title);
-      ck('1 the theme carried over', d && d.documentElement.style.getPropertyValue('--wp-base-rgb') === document.documentElement.style.getPropertyValue('--wp-base-rgb'));
       ck('1 this page shows no picture', $$('.wp-tile', document).length === 0 && has('wp-callpop'));
       var st = remoteTiles(stage);
       ck('1 every camera and you in the tab', st.length === 3 && $$('.wp-tile--self', stage).length === 1, st.length);

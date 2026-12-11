@@ -51,6 +51,7 @@ import math
 import re
 
 ROOM_PREFIX = "room:"
+ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")  # what follows the prefix (rooms.py makes them)
 START_LEAD_MS = 250
 QUEUE_MAX = 100
 POS_MAX = 1e6  # seconds; no item is eleven days long
@@ -65,7 +66,10 @@ AGAIN_S = 120.0  # a finished item restarted and left before this: the room move
 
 
 def is_room(group):
-    return isinstance(group, str) and group.startswith(ROOM_PREFIX)
+    """A well-formed party room's group id: the only chat there is."""
+    return (
+        isinstance(group, str) and group.startswith(ROOM_PREFIX) and bool(ROOM_ID_RE.match(group[len(ROOM_PREFIX) :]))
+    )
 
 
 def clean_pos(v):

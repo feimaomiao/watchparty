@@ -403,7 +403,7 @@ def test_named_rooms_are_capped(monkeypatch):
 
 
 def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
-    # wire.read_json_body: one read can hand back part of a body (liveaudio's ticket once took that as all)
+    # wire.read_json_body: one read can hand back part of a body (a handler once took that as all)
     async def scenario():
         runner, base, app = await _start()
         H = {"X-Watchparty-User": "alice"}
@@ -474,13 +474,10 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
         assert j["streamOnly"] is False  # bob's own, in the same room
         a4, j = await join("room:" + ra, "alice")
         assert j["streamOnly"] is True  # hers, in a new tab too
-        g, j = await join("syncplay-group-1", "alice")
-        assert j["streamOnly"] is None  # a SyncPlay group: per account instead
-        await g.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
         await a1.send(json.dumps({"type": "copy-pref", "streamOnly": False}))
         assert (await _recv_type(a4, "copy-pref"))["streamOnly"] is False
         assert app["hub"].rooms["room:" + ra].party.stream_only == set()
-        for w in (a1, a2, a3, a4, b, b2, g):
+        for w in (a1, a2, a3, a4, b, b2):
             await w.close()
         await runner.cleanup()
 
@@ -554,10 +551,7 @@ def test_each_member_says_how_much_of_the_movie_their_browser_holds():
         assert sorted(u["user"] for u in m["users"]) == ["alice", "bob"]
         bob = [u for u in m["users"] if u["user"] == "bob"][0]
         assert bob["item"] is None and bob["mode"] == "stream" and bob["ahead"] == bob["held"] == bob["budget"] == 0
-        g = await join("syncplay-group-1", "cara")  # a SyncPlay group: nothing
-        await g.send(json.dumps({"type": "copy-state", "item": "a" * 32, "mode": "pieces"}))
-        await g.send(json.dumps({"type": "typing", "state": False}))
-        for w in (a, b, g):
+        for w in (a, b):
             await w.close()
         await runner.cleanup()
 

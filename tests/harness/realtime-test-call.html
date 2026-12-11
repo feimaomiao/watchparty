@@ -222,15 +222,14 @@
     .then(function (ok) {
       ck('10 relay really dropped the first C->A offer', relay.dropped === 1);
       ck('10 full mesh back after rejoin with a lost first offer (C offering)', ok);
-      // 11. A switches SyncPlay group: the call ends for A, and A does not re-join the call
+      // 11. A leaves (B and C stay on for the duck): out of the call, and it does not re-join
       relay.joins = [];
-      deliver('A', { type: 'joined', room: 'G2', call: { members: [] } });
-      return sleep(1500).then(statusAll);
+      return cmd('A', 'leave').then(function () { return sleep(1500); }).then(statusAll);
     })
     .then(function (sts) {
-      ck('11 room change: A out of the call with 0 peers', sts[0].inCall === false && Object.keys(sts[0].peers).length === 0);
-      ck('11 room change: A sent no call-join', !(relay.joins || []).some(function (j) { return j.from === 'A'; }));
-      ck('11 room change: A has no call audio elements left', sts[0].audioEls === 0);
+      ck('11 A left: out of the call with 0 peers', sts[0].inCall === false && Object.keys(sts[0].peers).length === 0);
+      ck('11 A left: sent no call-join', !(relay.joins || []).some(function (j) { return j.from === 'A'; }));
+      ck('11 A left: no call audio elements left', sts[0].audioEls === 0);
     })
     .then(duckSteps);
   }

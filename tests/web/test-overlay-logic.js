@@ -1,18 +1,4 @@
 const assert = require('assert');
-const { pickGroupId } = require('../../web/chat-overlay.js');
-
-// finds the group whose Participants include the current user
-const groups = [
-  { GroupId: 'g1', Participants: ['Bob', 'Carol'] },
-  { GroupId: 'g2', Participants: ['Alice', 'Dave'] }
-];
-assert.strictEqual(pickGroupId(groups, 'Alice'), 'g2');
-assert.strictEqual(pickGroupId(groups, 'Bob'), 'g1');
-// not in any group → null
-assert.strictEqual(pickGroupId(groups, 'Zoe'), null);
-// empty / malformed input → null (never throws)
-assert.strictEqual(pickGroupId([], 'Alice'), null);
-assert.strictEqual(pickGroupId(null, 'Alice'), null);
 const { newMsgLabel } = require('../../web/chat-overlay.js');
 assert.strictEqual(newMsgLabel(1), '1 new message'); // (its arrow is an icon after the text)
 assert.strictEqual(newMsgLabel(3), '3 new messages');
@@ -56,10 +42,6 @@ assert.deepStrictEqual(filterEmotes(_em, 'kek'), [
 ]);
 assert.strictEqual(filterEmotes(_em, '').length, 3);
 assert.deepStrictEqual(filterEmotes(null, 'x'), []);
-const { deriveWsUrl } = require('../../web/chat-overlay.js');
-assert.strictEqual(deriveWsUrl('https://h.example/watchparty'), 'wss://h.example/watchparty/ws');
-assert.strictEqual(deriveWsUrl('http://127.0.0.1:8770'), 'ws://127.0.0.1:8770/ws');
-assert.strictEqual(deriveWsUrl('https://h.example/watchparty/'), 'wss://h.example/watchparty/ws'); // trailing slash
 const { currentWord, emoteSuggestions } = require('../../web/chat-overlay.js');
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 }); // after a space
@@ -90,17 +72,6 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
 assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
 assert.deepStrictEqual(emoteSuggestions(_ac, 'meow', 8)[0], { name: 'meow', url: 'u1', srcset: 'u1 1x' }); // carries srcset through
-const { formatPlaybackPos } = require('../../web/chat-overlay.js');
-assert.strictEqual(formatPlaybackPos(755), '12:35'); // under an hour -> M:SS
-assert.strictEqual(formatPlaybackPos(3755), '1:02:35'); // over an hour -> H:MM:SS
-assert.strictEqual(formatPlaybackPos(5), '0:05');
-assert.strictEqual(formatPlaybackPos(0), '0:00');
-assert.strictEqual(formatPlaybackPos(12.7), '0:12'); // floors fractional seconds
-assert.strictEqual(formatPlaybackPos(null), null);
-assert.strictEqual(formatPlaybackPos(undefined), null);
-assert.strictEqual(formatPlaybackPos(-5), null);
-assert.strictEqual(formatPlaybackPos(NaN), null);
-assert.strictEqual(formatPlaybackPos(Infinity), null);
 const { parseCommand, displayName } = require('../../web/chat-overlay.js');
 assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' });
 assert.deepStrictEqual(parseCommand('/nick Bar Baz'), { cmd: 'nick', arg: 'Bar Baz' }); // arg keeps inner spaces
@@ -148,7 +119,7 @@ assert.strictEqual(validColor('red'), '');
 assert.strictEqual(validColor(''), '');
 assert.strictEqual(validColor(null), '');
 // ---- Settings > You: the swatches, and a name as the server will keep it ----
-const { colorSwatches, cleanNick, isAdminUser } = require('../../web/chat-overlay.js');
+const { colorSwatches, cleanNick } = require('../../web/chat-overlay.js');
 assert.strictEqual(colorSwatches().length, 15); // gray and grey are one color: offered once
 assert.deepStrictEqual(colorSwatches()[0], { name: 'red', hex: '#ff4d4d' });
 assert.ok(colorSwatches().every(c => parseColor(c.name) === c.hex)); // each is a name /color takes
@@ -156,12 +127,6 @@ assert.strictEqual(cleanNick('  Al\nly\t '), 'Ally'); // control characters out,
 assert.strictEqual(cleanNick('x'.repeat(100)), 'x'.repeat(64));
 assert.strictEqual(cleanNick('a'.repeat(63) + '\u{1f600}\u{1f600}'), 'a'.repeat(63) + '\u{1f600}'); // never half an emoji
 assert.strictEqual(cleanNick(null), '');
-// ---- Settings > Server: the way to /admin, for a Jellyfin administrator only ----
-assert.strictEqual(isAdminUser({ Name: 'root', Policy: { IsAdministrator: true } }), true);
-assert.strictEqual(isAdminUser({ Name: 'alice', Policy: { IsAdministrator: false } }), false);
-assert.strictEqual(isAdminUser({ Name: 'alice', Policy: { IsAdministrator: 'true' } }), false); // Jellyfin's own true only
-assert.strictEqual(isAdminUser({ Name: 'alice' }), false); // (no policy in hand: not known to be one)
-assert.strictEqual(isAdminUser(null), false);
 
 // ---- formatEpisode ----
 const { formatEpisode } = require('../../web/chat-overlay.js');
@@ -248,39 +213,6 @@ assert.deepStrictEqual(groupEmoteStacks(null), []); // non-array input -> []
 assert.deepStrictEqual(groupEmoteStacks(undefined), []);
 assert.deepStrictEqual(groupEmoteStacks('x'), []);
 
-// ---- playbackEventLine ----
-const { playbackEventLine } = require('../../web/chat-overlay.js');
-assert.strictEqual(playbackEventLine('pause', 65, 2000, { hookedAt: 0 }), '— paused at 1:05 —');
-assert.strictEqual(playbackEventLine('play', 10, 5000, { hookedAt: 0 }), '— resumed at 0:10 —');
-assert.strictEqual(playbackEventLine('seeked', 65, 2000, { hookedAt: 0 }), '— jumped to 1:05 —');
-// suppressed: within 1500ms of hooking (autoplay/setup churn)
-assert.strictEqual(playbackEventLine('pause', 65, 1000, { hookedAt: 0 }), null);
-assert.strictEqual(playbackEventLine('play', 65, 1499, { hookedAt: 0 }), null);
-assert.strictEqual(playbackEventLine('pause', 65, 1500, { hookedAt: 0 }), '— paused at 1:05 —'); // exactly at boundary is allowed
-// suppressed: a seek landing within 300ms after a pause/play line (sync correction)
-assert.strictEqual(
-  playbackEventLine('seeked', 65, 2000, { hookedAt: 0, lastAnnounceKind: 'pause', lastAnnounceAt: 1900 }),
-  null
-);
-assert.strictEqual(
-  playbackEventLine('seeked', 65, 2199, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }),
-  null
-);
-assert.strictEqual(
-  playbackEventLine('seeked', 65, 2200, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }),
-  '— jumped to 1:05 —'
-);
-// a pause/play line itself is never suppressed by the seek-combo rule
-assert.strictEqual(
-  playbackEventLine('pause', 65, 1950, { hookedAt: 0, lastAnnounceKind: 'play', lastAnnounceAt: 1900 }),
-  '— paused at 1:05 —'
-);
-// missing/invalid position -> no line
-assert.strictEqual(playbackEventLine('pause', null, 5000, { hookedAt: 0 }), null);
-assert.strictEqual(playbackEventLine('pause', NaN, 5000, { hookedAt: 0 }), null);
-// no lastState (defensive) -> treated as never-hooked, still works
-assert.strictEqual(playbackEventLine('play', 5, 5000, null), '— resumed at 0:05 —');
-
 // ---- emoteChangeLines ----
 const { emoteChangeLines } = require('../../web/chat-overlay.js');
 const _m = function (names) {
@@ -313,24 +245,6 @@ assert.deepStrictEqual(emoteChangeLines({}, _m(['toString'])), ['— emotes adde
 // null-safety
 assert.deepStrictEqual(emoteChangeLines(null, null), []);
 assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['— emotes added: A —']);
-
-// ---- planPlaybackLine (clutter coalescing) ----
-const { planPlaybackLine } = require('../../web/chat-overlay.js');
-// nothing printed yet -> append
-assert.deepStrictEqual(planPlaybackLine('seeked', 1000, null), { op: 'append' });
-assert.deepStrictEqual(planPlaybackLine('seeked', 1000, { kind: null, at: null }), { op: 'append' });
-// same kind, inside the window -> fold into the row that's already there
-assert.deepStrictEqual(planPlaybackLine('seeked', 5000, { kind: 'seeked', at: 1000 }), { op: 'replace' });
-// same kind but stale -> a genuinely separate event, new row
-assert.deepStrictEqual(planPlaybackLine('seeked', 14000, { kind: 'seeked', at: 1000 }), { op: 'append' });
-assert.deepStrictEqual(planPlaybackLine('seeked', 13000, { kind: 'seeked', at: 1000 }), { op: 'append' }); // boundary
-assert.deepStrictEqual(planPlaybackLine('seeked', 12999, { kind: 'seeked', at: 1000 }), { op: 'replace' });
-// different kind -> never overwrites
-assert.deepStrictEqual(planPlaybackLine('pause', 1500, { kind: 'seeked', at: 1000 }), { op: 'append' });
-assert.deepStrictEqual(planPlaybackLine('play', 1500, { kind: 'pause', at: 1000 }), { op: 'append' });
-// explicit window
-assert.deepStrictEqual(planPlaybackLine('pause', 3000, { kind: 'pause', at: 1000 }, 1000), { op: 'append' });
-assert.deepStrictEqual(planPlaybackLine('pause', 1500, { kind: 'pause', at: 1000 }, 1000), { op: 'replace' });
 
 // ---- mentionsMe / mentionToken ----
 const { mentionsMe, mentionToken } = require('../../web/chat-overlay.js');
@@ -802,67 +716,6 @@ console.log('overlay logic OK');
   console.log('ok  camera rotation');
 }
 
-// --- host theme adoption ---
-const {
-  parseRgb,
-  firstRgb,
-  pickAccent,
-  pickBase,
-  liftAccent,
-  themeVars,
-  contrast
-} = require('../../web/chat-overlay.js');
-assert.deepStrictEqual(parseRgb('rgb(0, 164, 220)'), [0, 164, 220]);
-assert.deepStrictEqual(parseRgb('rgba(0, 164, 220, 0.95)'), [0, 164, 220]);
-assert.deepStrictEqual(parseRgb('rgb(0 164 220 / 100%)'), [0, 164, 220]);
-assert.strictEqual(parseRgb('rgba(0, 0, 0, 0)'), null); // transparent
-assert.strictEqual(parseRgb('rgba(0, 0, 0, 0.86)'), null); // see-through backdrop tint
-assert.strictEqual(parseRgb('oklch(0.7 0.1 200)'), null);
-assert.strictEqual(parseRgb(undefined), null);
-assert.deepStrictEqual(firstRgb('linear-gradient(130deg, rgb(169, 91, 194), rgb(0, 164, 219))'), [169, 91, 194]);
-assert.strictEqual(firstRgb('none'), null);
-// most-agreed colourful value wins; greys/white/near-black never count
-const blue = [0, 164, 220],
-  purple = [133, 100, 255];
-assert.deepStrictEqual(pickAccent([[255, 255, 255], blue, null, purple, purple, [16, 16, 16]]), purple);
-assert.deepStrictEqual(
-  pickAccent([
-    [200, 200, 200],
-    [255, 255, 255],
-    [10, 10, 12]
-  ]),
-  null
-);
-assert.deepStrictEqual(pickAccent([purple, blue]), blue); // tie → more colourful (chroma 220 > 155)
-// base: first candidate, only when dark
-assert.deepStrictEqual(
-  pickBase([
-    [17, 14, 30],
-    [16, 16, 16]
-  ]),
-  [17, 14, 30]
-);
-assert.strictEqual(pickBase([[242, 242, 242]]), null); // light theme keeps the dark panel
-assert.strictEqual(pickBase([]), undefined); // nothing opaque: keep the current one
-// lift: a too-dark accent is mixed toward white until it reads as text
-const dim = [60, 20, 140],
-  base = [16, 16, 20];
-assert.ok(contrast(dim, base) < 4.5 && contrast(liftAccent(dim, base), base) >= 4.5);
-assert.deepStrictEqual(liftAccent(blue, base), blue);
-// themeVars: nothing sampled → every property falls back to the stylesheet
-assert.deepStrictEqual(themeVars([], [], base), {
-  '--wp-base-rgb': undefined,
-  '--wp-accent-rgb': null,
-  '--wp-on-accent': null
-});
-assert.strictEqual(themeVars([], [[242, 242, 242]], base)['--wp-base-rgb'], null); // light → default
-// see-through page: the base in effect is kept and the on-accent ink is judged against it
-assert.strictEqual(themeVars([purple], [], base, [17, 14, 30])['--wp-on-accent'], 'rgb(17, 14, 30)');
-const tv = themeVars([purple, purple], [[17, 14, 30]], base);
-assert.strictEqual(tv['--wp-accent-rgb'], '133, 100, 255');
-assert.strictEqual(tv['--wp-base-rgb'], '17, 14, 30');
-assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] === '#fff');
-
 // ---- stickers + message pop-ups (spec 2026-09-30) ----
 {
   const {
@@ -912,118 +765,6 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(toastShouldShow(m, 'Bob', false), false); // own
   assert.strictEqual(toastShouldShow(m, 'Alice', true), false); // history replay
   assert.strictEqual(toastShouldShow({ user: 'Bob', text: '  ' }, 'Alice', false), false);
-}
-{
-  const { nativeCueShowing } = require('../../web/chat-overlay.js');
-  const tr = (mode, n) => ({ mode, activeCues: { length: n } });
-  assert.strictEqual(nativeCueShowing({ textTracks: [tr('showing', 1)] }), true);
-  assert.strictEqual(nativeCueShowing({ textTracks: [tr('showing', 0)] }), false); // between lines
-  assert.strictEqual(nativeCueShowing({ textTracks: [tr('hidden', 1)] }), false); // Jellyfin's custom-element mode
-  assert.strictEqual(nativeCueShowing({ textTracks: [] }), false);
-  assert.strictEqual(nativeCueShowing(null), false);
-}
-
-{
-  // a group poll without us: wait it out (a minute in a call, two polls otherwise)
-  const { noGroupPlan } = require('../../web/chat-overlay.js');
-  assert.strictEqual(noGroupPlan(1000, 1000, true), 'wait');
-  assert.strictEqual(noGroupPlan(1000, 40000, true), 'wait'); // 2026-10-05 22:52: 36 s leave/rejoin
-  assert.strictEqual(noGroupPlan(1000, 61000, true), 'leave');
-  assert.strictEqual(noGroupPlan(1000, 5000, false), 'wait');
-  assert.strictEqual(noGroupPlan(1000, 9000, false), 'leave');
-}
-{
-  // this page's group: the account must be listed in it AND this page must have joined it
-  const { pageGroupId } = require('../../web/chat-overlay.js');
-  const gs = [
-    { GroupId: '0f8fad5bd9cb469fa16570867728950e', Participants: ['Bob', 'Carol'] },
-    { GroupId: 'a1b2c3d4e5f60718293a4b5c6d7e8f90', Participants: ['Alice', 'Dave'] }
-  ];
-  // not known (hooked too late / never fed): by account, as before
-  assert.strictEqual(pageGroupId(gs, 'Alice', undefined, false), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
-  // a second device / tab signed in as Alice that never joined: no party
-  assert.strictEqual(pageGroupId(gs, 'Alice', null, false), null);
-  // ...but "in no group" never ends a call: in one, it's by account
-  assert.strictEqual(pageGroupId(gs, 'Alice', null, true), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
-  // the page's own group, matched dash-/case-blind, returned the way the list spells it
-  assert.strictEqual(
-    pageGroupId(gs, 'Alice', 'A1B2C3D4-E5F6-0718-293A-4B5C6D7E8F90', false),
-    'a1b2c3d4e5f60718293a4b5c6d7e8f90'
-  );
-  // Bob's TV is in g1, this page of Bob's joined g2's id where Bob isn't listed: no party (not g1)
-  assert.strictEqual(pageGroupId(gs, 'Bob', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
-  assert.strictEqual(pageGroupId(gs, 'Bob', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', true), null); // noGroupPlan's grace applies
-  // the joined group is gone from the list
-  assert.strictEqual(pageGroupId(gs, 'Alice', 'ffffffffffffffffffffffffffffffff', false), null);
-  assert.strictEqual(pageGroupId(null, 'Alice', 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
-  assert.strictEqual(pageGroupId(gs, null, 'a1b2c3d4e5f60718293a4b5c6d7e8f90', false), null);
-}
-{
-  // what a jellyfin-web socket message says about this page's group
-  const { syncPlayUpdate } = require('../../web/chat-overlay.js');
-  const up = (Type, Data, GroupId) => ({ MessageType: 'SyncPlayGroupUpdate', Data: { GroupId, Type, Data } });
-  assert.strictEqual(syncPlayUpdate(up('GroupJoined', { GroupId: 'g9', Participants: ['Alice'] }, 'g9')), 'g9');
-  assert.strictEqual(syncPlayUpdate(up('GroupJoined', null, 'g9')), 'g9');
-  assert.strictEqual(syncPlayUpdate(up('GroupLeft', 'g9', 'g9')), null);
-  assert.strictEqual(syncPlayUpdate(up('NotInGroup', null, '00000000000000000000000000000000')), null);
-  // a failed join leaves the page where it was
-  assert.strictEqual(syncPlayUpdate(up('GroupDoesNotExist', null, 'g9')), undefined);
-  assert.strictEqual(syncPlayUpdate(up('UserJoined', 'Bob', 'g9')), undefined);
-  assert.strictEqual(syncPlayUpdate(up('StateUpdate', { State: 'Playing' }, 'g9')), undefined);
-  assert.strictEqual(syncPlayUpdate({ MessageType: 'ForceKeepAlive', Data: 60 }), undefined);
-  assert.strictEqual(
-    syncPlayUpdate({ MessageType: 'SyncPlayCommand', Data: { GroupId: 'g9', Command: 'Unpause' } }),
-    undefined
-  );
-  assert.strictEqual(syncPlayUpdate(null), undefined);
-}
-{
-  // back in the group (2026-10-10 23:22): what the queue a rejoining page is sent means for it.
-  // jellyfin-web's QueueCore drops an update that isn't newer than the last it applied.
-  const { rejoinQueuePlan, rejoinReady } = require('../../web/chat-overlay.js');
-  const T1 = '2026-10-11T06:20:00.000Z',
-    t1 = Date.parse(T1);
-  const q = o =>
-    Object.assign(
-      {
-        Reason: 'NewPlaylist',
-        LastUpdate: T1,
-        PlayingItemIndex: 1,
-        StartPositionTicks: 0,
-        Playlist: [
-          { ItemId: 'e16', PlaylistItemId: 'p16' },
-          { ItemId: 'e17', PlaylistItemId: 'p17' }
-        ]
-      },
-      o
-    );
-  // a blip with no queue change: jellyfin-web ignores it -> report Ready for a loaded movie
-  assert.strictEqual(rejoinQueuePlan(q({}), t1, true), 'ready');
-  // ...and with nothing loaded only a fresh page brings the item back
-  assert.strictEqual(rejoinQueuePlan(q({}), t1, false), 'reload');
-  // the group moved on while we were out (NextItem): jellyfin-web restarts the item itself
-  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:23:56.258Z' }), t1, true), 'jf');
-  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:23:56.258Z' }), t1, false), 'jf');
-  // a page that never saw a queue (fresh after a reload): jellyfin-web applies anything
-  assert.strictEqual(rejoinQueuePlan(q({}), 0, false), 'jf');
-  // an older queue than the one held is ignored too
-  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: '2026-10-11T06:00:00Z' }), t1, true), 'ready');
-  // unparseable: jellyfin-web's own compare is false, so it applies it
-  assert.strictEqual(rejoinQueuePlan(q({ LastUpdate: 'garbage' }), t1, true), 'jf');
-  // nothing playing in the group: nobody waits for us
-  assert.strictEqual(rejoinQueuePlan(q({ Playlist: [], PlayingItemIndex: -1 }), t1, true), 'none');
-  assert.strictEqual(rejoinQueuePlan(q({ PlayingItemIndex: -1 }), t1, true), 'none');
-  assert.strictEqual(rejoinQueuePlan(q({ PlayingItemIndex: 5 }), t1, true), 'none');
-  assert.strictEqual(rejoinQueuePlan(null, t1, true), 'none');
-  // the Ready jellyfin-web would send: paused, at the movie's position, for the playing item
-  assert.deepStrictEqual(rejoinReady(q({}), 1268.4, Date.parse('2026-10-11T06:24:30Z')), {
-    When: '2026-10-11T06:24:30.000Z',
-    PositionTicks: 12684000000,
-    IsPlaying: false,
-    PlaylistItemId: 'p17'
-  });
-  assert.strictEqual(rejoinReady(q({}), NaN, 0).PositionTicks, 0);
-  assert.strictEqual(rejoinReady(q({}), -3, 0).PositionTicks, 0);
 }
 {
   // camera tile trouble: [] when it's on screen and painting
@@ -1158,117 +899,7 @@ assert.ok(tv['--wp-on-accent'] === 'rgb(17, 14, 30)' || tv['--wp-on-accent'] ===
   assert.strictEqual(mentionsMe('Иванов', ['Иван']), false);
   assert.strictEqual(mentionToken('Alice:', ['Alice']), true); // ASCII unchanged
 }
-
-// ---- subtitle offset: what the tuner and the room's sync accept ----
-{
-  const { subRound, subItemKey, subOffsetText, subOffsetMap } = require('../../web/chat-overlay.js');
-  assert.strictEqual(subRound(2.345), 2.35);
-  assert.strictEqual(subRound(0.1 + 0.2), 0.3); // a nudge never shows 0.30000000000000004
-  assert.ok(Object.is(subRound(-0.004), 0)); // never -0
-  assert.strictEqual(subRound(900), 300);
-  assert.strictEqual(subRound(-301), -300);
-  assert.strictEqual(subRound('4.5'), 4.5); // a slider's value is a string
-  [null, '', 'x', NaN, Infinity, true, undefined].forEach(v => assert.strictEqual(subRound(v), null, String(v)));
-  assert.strictEqual(subItemKey('85BF5A79-3047-AF6A-D042-58BE4FF9FFB2'), '85bf5a793047af6ad04258be4ff9ffb2');
-  assert.strictEqual(subItemKey('85bf5a793047af6ad04258be4ff9ffb2'), '85bf5a793047af6ad04258be4ff9ffb2');
-  assert.strictEqual(subItemKey('nope'), '');
-  assert.strictEqual(subItemKey(null), '');
-  assert.strictEqual(subOffsetText(2.3), '+2.3 s');
-  assert.strictEqual(subOffsetText(-1.25), '−1.25 s');
-  assert.strictEqual(subOffsetText(0), '0 s');
-  assert.deepStrictEqual(
-    subOffsetMap({ '85bf5a793047af6ad04258be4ff9ffb2': 1.5, bad: 2, '38e9bc40b37a1fc0fd03cb49220692e3': 'x' }),
-    { '85bf5a793047af6ad04258be4ff9ffb2': 1.5 }
-  );
-  assert.deepStrictEqual(subOffsetMap(null), {});
-}
 console.log('review 2026-10-10 overlay helpers ok');
-
-// ---- Watch together (details page) ----
-{
-  const h2 = require('../../web/chat-overlay.js');
-  assert.deepStrictEqual(
-    [
-      h2.detailsIdFrom('#/details?id=38E9BC40B37A1FC0FD03CB49220692E3&serverId=x'),
-      h2.detailsIdFrom('#/details?serverId=x&id=38e9bc40b37a1fc0fd03cb49220692e3'),
-      h2.detailsIdFrom('#/home'),
-      h2.detailsIdFrom('#/details?id=short'),
-      h2.detailsIdFrom('')
-    ],
-    ['38e9bc40b37a1fc0fd03cb49220692e3', '38e9bc40b37a1fc0fd03cb49220692e3', null, null, null]
-  );
-  assert.deepStrictEqual(
-    [
-      { Type: 'Movie', MediaType: 'Video' },
-      { Type: 'Episode', MediaType: 'Video' },
-      { Type: 'Series' },
-      { Type: 'Season' },
-      { Type: 'MusicAlbum' },
-      { Type: 'TvChannel', MediaType: 'Video' },
-      { Type: 'Movie', MediaType: 'Video', LocationType: 'Virtual' },
-      null
-    ].map(h2.watchTogetherFor),
-    [true, true, true, true, false, false, false, false]
-  );
-  console.log('watch together helpers ok');
-}
-
-// ---- movie volume: the soft clipper is the same copy as the party room's ----
-{
-  const ov = require('../../web/chat-overlay.js'),
-    rm = require('../../web/room.js');
-  for (const [max, n] of [
-    [1.5, 4097],
-    [2, 257],
-    [1.5, 9]
-  ]) {
-    assert.deepStrictEqual(
-      Array.from(ov.clipCurve(max, n)),
-      Array.from(rm.clipCurve(max, n)),
-      'clipCurve copies agree at ' + max + 'x'
-    );
-  }
-  console.log('movie volume clipper ok');
-}
-
-// ---- drift resync (a lost SyncPlay/Buffering POST leaves a page behind a group that's Playing) ----
-{
-  const { groupPosAt, driftDue } = require('../../web/chat-overlay.js');
-  // the group's position from its last command
-  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: true }, 31000), 42.5);
-  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: true }, 500), 12.5); // before its start
-  assert.strictEqual(groupPosAt({ pos: 12.5, when: 1000, playing: false }, 99000), 12.5); // paused
-  const O = { windowMs: 10000, minS: 8, wobbleS: 3, graceMs: 20000 };
-  const run = (ds, step = 2000) => ds.map((d, i) => ({ t: i * step, d }));
-  const at = (ds, step = 2000) => (ds.length - 1) * step;
-  // 2b's lost-Buffering mode: 42 s behind, steady, the last state change long ago -> due
-  const lost = run([42, 42.1, 41.9, 42, 42.2, 42]);
-  assert.strictEqual(driftDue(lost, at([1, 2, 3, 4, 5, 6]), 120000, O), 42);
-  // ahead works the same way (negative)
-  assert.strictEqual(driftDue(run([-20, -20, -20, -20, -20, -20]), 10000, 120000, O), -20);
-  // not a full window yet
-  assert.strictEqual(driftDue(run([42, 42, 42]), 4000, 120000, O), null);
-  // small drift: SyncPlay's own business
-  assert.strictEqual(driftDue(run([5, 5, 5, 5, 5, 5]), 10000, 120000, O), null);
-  // shrinking 1 s/s: the server is holding the others while this page catches up (2b recovers)
-  assert.strictEqual(driftDue(run([42, 40, 38, 36, 34, 32]), 10000, 120000, O), null);
-  // steady, but the group changed state too recently for its own catch-up to be over (42 s + 20 s)
-  assert.strictEqual(driftDue(lost, 10000, 50000, O), null);
-  // a sign flip in the window
-  assert.strictEqual(driftDue(run([9, 9, -9, 9, 9, 9]), 10000, 120000, O), null);
-  assert.strictEqual(driftDue([], 10000, 120000, O), null);
-  console.log('drift resync ok');
-}
-{
-  const { rejoinLeftOut } = require('../../web/chat-overlay.js');
-  ['gone', 'denied'].forEach(o => assert.strictEqual(rejoinLeftOut(o, 'check'), true));
-  assert.strictEqual(rejoinLeftOut('gave-up', 'join'), true);
-  ['joined', 'settle'].forEach(s => assert.strictEqual(rejoinLeftOut('gave-up', s), false)); // it got in
-  ['synced', 'still-in', 'halt', 'other', 'left', 'reload', null].forEach(o =>
-    assert.strictEqual(rejoinLeftOut(o, 'join'), false)
-  );
-  console.log('rejoin outcomes ok');
-}
 
 // ---- script errors, as jserror rows (2026-11-11): whose, and nothing secret in them ----
 {
@@ -1279,7 +910,7 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.strictEqual(errSource('', B, 'Script error.'), ''); // hidden by the browser
   assert.strictEqual(errSource('', B, 'ResizeObserver loop completed with undelivered notifications.'), null); // the browser's own
   assert.strictEqual(errSource('', B), null);
-  assert.strictEqual(errSource('https://jellyfin.example.ts.net/web/main.js', B), null); // jellyfin-web's own
+  assert.strictEqual(errSource('https://jellyfin.example.ts.net/web/main.js', B), null); // another origin's
   assert.strictEqual(errSource(B + 'evil.example/x.js', B), null); // only whole path segments
   const t = cleanErrText(
     'GET https://jf/Videos/1/stream?api_key=SECRET&static=true 404 at blob:https://wp/9f2c-11 (copy?t=TICKET)'

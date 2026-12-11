@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css">
 <style>
-  /* Stand-in for the Jellyfin page behind the overlay, so the panel can be judged in
+  /* Stand-in for the room page behind the overlay, so the panel can be judged in
      context (contrast against video, side-by-side shrink) rather than against white. */
   html, body { margin: 0; height: 100%; background: #000; }
   .fake-video {
@@ -14,6 +14,7 @@
 </head>
 <body>
 <div class="fake-video">video</div>
+<script src="room-host-stub.js"></script>
 <script>
   function svg(w, h, fill, label) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(
@@ -29,11 +30,6 @@
     WIDEBANNER:{ url: svg(128, 32, '#c0453f', 'wide'), zw: false },
     peepoSad:  { url: svg(32, 32, '#4a9a60', 's'), zw: false },
     RainTime:  { url: svg(32, 32, '#5577cc', 'r'), zw: true }
-  };
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
   };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {

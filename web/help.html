@@ -38,7 +38,7 @@
   <nav>
     <a href="#start">Getting in</a><a href="#rooms">Rooms</a><a href="#watching">Watching together</a>
     <a href="#sound">Sound and subtitles</a><a href="#downloads">Downloads</a><a href="#chat">Chat</a>
-    <a href="#call">Calls</a><a href="#jellyfin">In Jellyfin's own player</a><a href="#keys">Keys</a>
+    <a href="#call">Calls</a><a href="#keys">Keys</a>
     <a href="#host">For the host</a>
   </nav>
 
@@ -57,8 +57,6 @@
       home page) opens a side panel: <b>Rooms</b>, <b>Settings</b> and <b>Sign out</b>.</li>
     <li><b>Your name and color</b> in the chat: <b>Settings</b> in that panel. They follow your account to any
       device, and a change shows at once in a room you have open.</li>
-    <li><b>From Jellyfin:</b> <b>Watch together</b>, next to Play on a movie, episode, season or series, opens a new
-      room for it (a series starts at your Next Up episode).</li>
     <li>Desktop Chrome or Edge works best. Watch Party needs its HTTPS address.</li>
   </ul>
 
@@ -174,18 +172,6 @@
       works; otherwise whoever hosts the server can add a relay for it.</li>
   </ul>
 
-  <h2 id="jellyfin">In Jellyfin's own player (SyncPlay)</h2>
-  <ul>
-    <li>Join a SyncPlay group in Jellyfin's web player and a chat button appears on the right edge: the same chat,
-      stickers and call as in a room, for that group.</li>
-    <li>It follows this page, not your account: another tab or device joins the group itself to get the chat.</li>
-    <li>If a reload or a network blip drops you from the group, the chat puts you back and the group waits for you.
-      <b>Leave group</b> is never undone.</li>
-    <li>Jellyfin's subtitle offset goes to ±5 minutes here (Jellyfin's own stops at ±30 s).</li>
-    <li>Downloads are for party rooms only; Jellyfin's pages stream.</li>
-    <li>After Watch Party is updated, reload Jellyfin once (the chat offers it).</li>
-  </ul>
-
   <h2 id="keys">Keys in a room</h2>
   <table>
     <tr><td><kbd>Space</kbd> / <kbd>k</kbd></td><td>Play / pause</td></tr>
@@ -205,8 +191,7 @@
       with the sign-in you already have here. A browser that isn't signed in to this site is asked to sign in as a
       Jellyfin administrator: name and password, or Quick Connect.</li>
     <li>They are laid out like Jellyfin's own dashboard, a page per subject. <b>Dashboard</b>: what is set up,
-      and the calls so far. <b>General</b>: the server's name, and the snippet that puts the chat into
-      Jellyfin's player. <b>Party rooms</b>: Jellyfin's address, how long an empty room is kept, party copies.
+      and the calls so far. <b>General</b>: the server's name. <b>Party rooms</b>: Jellyfin's address, how long an empty room is kept, party copies.
       <b>Chat</b>: reactions, history, 7TV emote sets. <b>Calls</b>: the STUN server (a relay for strict
       networks is set up beside the server). <b>Save</b> saves every page at once; a dot in the menu marks a
       page with unsaved changes. Setting the server up is in its README.</li>

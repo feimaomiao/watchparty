@@ -26,7 +26,6 @@ LOG_PATH = os.environ.get("WATCHPARTY_LOG", beside_config("watchparty.log"))
 LOG_MAX_BYTES = 20 * 1024 * 1024
 LOG_KEEP = 5
 # Chat history, so a restart (every deploy recreates the container) keeps the conversation.
-# A room is wiped once it has been empty for ROOM_EMPTY_GRACE_S -- the watch group ended -- not by
-# a lone reload or a restart. A party room (`room:` id) waits config roomGraceMin instead, its
-# timeline included.
+# A party room's chat and timeline are wiped once it has been empty for config roomGraceMin, not by
+# a lone reload or a restart (a room that is kept stays).
 HISTORY_PATH = os.environ.get("WATCHPARTY_HISTORY", beside_config("history.json"))

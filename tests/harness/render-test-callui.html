@@ -1,5 +1,5 @@
 <!doctype html><html><head>
-<meta name="virtual-time-budget" content="90000"><meta charset="utf-8">
+<meta name="virtual-time-budget" content="20000"><meta charset="utf-8">
 <title>CALLUI_PENDING</title>
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
@@ -10,12 +10,8 @@
      on (and its voice fallback), and key containment. window.__wpCall is a scriptable stub (the
      real call.js sees __wpCallStarted and stays inert); streams are canvas captures.
      Title: CALLUI_OK / CALLUI_FAIL: <reasons>. -->
+<script src="room-host-stub.js"></script>
 <script>
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
   window.WebSocket = function () { this.readyState = 0; return this; };
@@ -326,7 +322,7 @@
         document.addEventListener(t, h);
         $('[data-wp="callmic"]').dispatchEvent(new KeyboardEvent(t, { key: ' ', bubbles: true }));
         document.removeEventListener(t, h);
-        ck('14 ' + t + ' on the dock never reaches the page (Jellyfin shortcuts)', !seen);
+        ck('14 ' + t + ' on the dock never reaches the page (its keyboard shortcuts)', !seen);
       });
 
       // ---- 15 leave ----
@@ -364,16 +360,7 @@
         ck('16 busy camera -> retried with voice only', n >= 2 && calls.join[n - 2].cam === true && calls.join[n - 1].cam === false,
            JSON.stringify(calls.join.slice(-2)));
         ck('16 ...and says so (a notice)', /Camera unavailable — joined with voice only/.test((T.notices || []).map(function (x) { return x.text; }).join(' | ')));
-        // leaving the SyncPlay group removes the chat button, the dock and settings
-        // ...after a grace (one empty or failed SyncPlay/List poll is not proof: 2026-10-05)
-        window.ApiClient.getJSON = function () { return Promise.resolve([]); };
-        setTimeout(function () {
-          ck('17 one empty poll: still there (grace)', !!T.state.btn && !!$('.wp-dock'));
-        }, 4500);
-        setTimeout(function () {
-          ck('17 group left: button, dock and settings removed', !T.state.btn && !$('.wp-dock') && !$('.wp-setpanel'));
-          done();
-        }, 66000);
+        done();
       } catch (e) { fails.push('exception (16): ' + e.message); done(); }
     }, 50);
     }, 100);   // devices listed (listDevices resolves) before the 13b checks

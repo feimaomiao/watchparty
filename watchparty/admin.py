@@ -358,8 +358,8 @@ def _https(request):
 
 
 async def admin_session_get(request):
-    """Does this browser hold a session? The sign-in page asks first: a link on another site (the
-    chat on Jellyfin's pages) arrives without the cookie, though the browser has it."""
+    """Does this browser hold a session? The sign-in page asks first: a link from another site
+    arrives without the (SameSite=Strict) cookie, though the browser has it."""
     live = _session_live(request.app, request.cookies.get(ADMIN_COOKIE, ""))
     return web.json_response({"ok": live}, status=200 if live else 401, headers=NO_STORE)
 
@@ -669,8 +669,6 @@ input:focus,textarea:focus{border-color:var(--accent)}
 .paper{background:var(--paper);border-radius:4px;padding:16px}
 .kv{display:grid;grid-template-columns:minmax(7em,11em) minmax(0,1fr);gap:10px 16px;margin:0}
 .kv dt{font-weight:700;color:var(--text)} .kv dd{margin:0;overflow-wrap:anywhere}
-.snip{display:block;background:var(--field);border-radius:.2em;padding:.7em;white-space:pre-wrap;word-break:break-all;
- font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--body);margin-bottom:.6em}
 #preview{font-size:22px;letter-spacing:4px;min-height:1.4em;margin-top:.3em}
 /* the calls' tables */
 #callsNow table{border-collapse:collapse;width:100%;font-size:13px}
@@ -915,16 +913,6 @@ _ADMIN_JS = r"""
      m.className='note '+(j.ok?'ok':'bad'); refreshStatus();
    }).catch(function(){m.textContent='Refresh failed.';m.className='note bad';}).then(function(){b.disabled=false;});
  });
- // ---- general: the loader for Jellyfin's own pages ----
- var base=location.origin+location.pathname.replace(/\/admin\/?$/,'');
- $('snippet').textContent="(function(){if(window.__wpChatLoaded)return;window.__wpChatLoaded=true;"+
-   "window.__WATCHPARTY_BASE="+JSON.stringify(base)+";var s=document.createElement('script');"+
-   "s.src=window.__WATCHPARTY_BASE+'/chat-overlay.js';s.async=true;document.head.appendChild(s);})();";
- $('copySnippet').addEventListener('click',function(){
-   var b=this,done=function(ok){$('copyMsg').textContent=ok?'Copied.':'Select the text above and copy it.';$('copyMsg').className='note '+(ok?'ok':'');};
-   (navigator.clipboard?navigator.clipboard.writeText($('snippet').textContent):Promise.reject()).then(function(){done(true);},function(){
-     var r=document.createRange();r.selectNodeContents($('snippet'));var s=getSelection();s.removeAllRanges();s.addRange(r);done(false);});
- });
 })();
 """
 
@@ -1133,10 +1121,6 @@ _ADMIN_HTML = (
  <div class="field"><label for="instanceName">Server name</label><input id="instanceName" type="text" maxlength="64" value="{name}" aria-describedby="instanceNameDesc instanceNameErr">
   <div class="desc" id="instanceNameDesc">The title of the home page and of the chat.</div><div class="err" id="instanceNameErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
- <h2>Chat and calls in Jellyfin's own player</h2>
- <p class="lede" style="margin-top:0">Party rooms need nothing installed. To also have the chat and the call beside Jellyfin's own player, for its SyncPlay groups, paste this loader into Jellyfin's <b>JavaScript Injector</b> plugin. The plugin runs its entries as JavaScript: this is a loader, not an HTML &lt;script&gt; tag.</p>
- <code class="snip" id="snippet"></code>
- <button class="btn plain" id="copySnippet" type="button"><span class="mi" aria-hidden="true">content_copy</span>Copy</button><div class="note" id="copyMsg" role="status"></div>
 </section>
 <section class="page" id="page-rooms" hidden>
  <h1>Party rooms</h1>
@@ -1146,7 +1130,7 @@ _ADMIN_HTML = (
   <div class="desc" id="roomGraceMinDesc">A room's chat and its place in the movie stay this long after the last viewer leaves. A link opened later starts fresh, from Jellyfin's resume position.</div><div class="err" id="roomGraceMinErr" role="alert"></div></div>
  <h2>Downloads</h2>
  <div class="check"><label><input id="partyCopies" type="checkbox" {copies_checked} aria-describedby="partyCopiesDesc">Allow party copies</label>
-  <div class="desc" id="partyCopiesDesc">In a party room, a viewer's browser downloads what the room will watch ahead and plays its own copy instead of streaming. Desktop Chrome or Edge over HTTPS; each viewer needs Jellyfin's download permission. Jellyfin's own pages always stream.</div>
+  <div class="desc" id="partyCopiesDesc">In a party room, a viewer's browser downloads what the room will watch ahead and plays its own copy instead of streaming. Desktop Chrome or Edge over HTTPS; each viewer needs Jellyfin's download permission.</div>
   <div class="desc">Most movies are converted for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (50–80 GB for a 4K movie), so one conversion runs at a time; that copy is deleted when the download ends.</div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
@@ -1161,7 +1145,7 @@ _ADMIN_HTML = (
  <div class="check"><label><input id="sevenEnabled" type="checkbox" {seven_checked} aria-describedby="sevenEnabledDesc">Enable 7TV emotes</label>
   <div class="desc" id="sevenEnabledDesc">Off: no 7TV emotes anywhere, rooms' own sets included.</div></div>
  <div class="field"><label for="sevenSetIds">Default emote sets</label><textarea id="sevenSetIds" rows="4" placeholder="global" spellcheck="false" aria-describedby="sevenSetIdsDesc sevenSetIdsErr">{seven_setids}</textarea>
-  <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. SyncPlay chats use these, and so does every party room that hasn't picked its own in Edit room.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
+  <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Edit room uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
  <h2>Emotes loaded now</h2>
  <p class="desc" id="emoteStatus" style="margin:0 0 .8em">{status}</p>

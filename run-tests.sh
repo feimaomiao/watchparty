@@ -16,13 +16,9 @@ done
 if [ "${1:-}" != "--no-browser" ]; then
   CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
-  # render-test-playback.html replays ~10 s of <video> events in compressed virtual time.
-  # render-test-theme.html runs against real third-party theme CSS, fetched rather than committed
-  if [ ! -s tests/fixtures/themes/dark.css ] && ! tests/fixtures/fetch-themes.sh >/dev/null 2>&1; then
-    skipped="${skipped:+$skipped, }theme harness (JELLYFIN_URL=… tests/fixtures/fetch-themes.sh)"
-  fi
+  # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading
+  # after 8 s) in compressed virtual time.
   for t in tests/harness/render-*.html; do
-    case "$t" in *render-test-theme.html) [ -s tests/fixtures/themes/dark.css ] || continue ;; esac
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
     title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \

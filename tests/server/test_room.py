@@ -34,18 +34,22 @@ async def _send(ws, **frame):
     await ws.send(json.dumps(frame))
 
 
-def test_a_room_joins_with_its_timeline_and_a_syncplay_group_has_none():
+def test_a_room_joins_with_its_timeline_and_anything_but_a_room_is_refused():
     async def scenario():
-        runner, url, _ = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
+        runner, url, app = await _start()
+        async with websockets.connect(url) as a:
             j = await _join(a, "alice")
             assert j["timeline"]["phase"] == "idle" and j["timeline"]["item"] is None
             assert abs(j["now"] - time.time() * 1000) < 5000
-            assert (await _join(b, "bob", group="0f8fad5b-d9cb-469f-a165-70867728950e"))["timeline"] is None
-            await _send(b, type="tl-load", item=A)  # not a room: ignored
-            await _send(b, type="clock", c=123.5)  # the clock works anywhere
-            got = await _recv_type(b, "clock")
+            await _send(a, type="clock", c=123.5)
+            got = await _recv_type(a, "clock")
             assert got["c"] == 123.5 and abs(got["s"] - time.time() * 1000) < 5000
+        # a Jellyfin SyncPlay group's id (the old jellyfin-web overlay's hello), or a room id of the wrong form
+        for group in ("0f8fad5b-d9cb-469f-a165-70867728950e", "room:", "room:AB", "room:../x", "G"):
+            async with websockets.connect(url) as b:
+                await b.send(json.dumps({"type": "hello", "groupId": group, "user": "bob", "player": True}))
+                assert (await _recv_type(b, "error"))["reason"] == "bad-hello"
+        assert list(app["hub"].rooms) == [ROOM]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -395,23 +399,18 @@ def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grac
     asyncio.run(scenario())
 
 
-def test_liveness_leaves_a_silent_non_player_and_a_syncplay_socket_alone(monkeypatch):
+def test_liveness_leaves_a_silent_non_player_alone(monkeypatch):
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.02)
     monkeypatch.setattr(hub, "WS_RTT_PING_S", 0.02)
-    group = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
     async def scenario():
         runner, url, app = await _start()
         async with aiohttp.ClientSession() as http_s:
             s = await _silent(http_s, url)
             await _hello(s, "cara", player=False)
-            sync = await _silent(http_s, url)
-            await sync.send_json({"type": "hello", "groupId": group, "user": "dan", "nick": "dan", "player": True})
             await asyncio.sleep(1.4)  # many more pings than a player gets
-            rooms = app["hub"].rooms
-            assert len(rooms[ROOM].clients) == 1 and len(rooms[group].clients) == 1
+            assert len(app["hub"].rooms[ROOM].clients) == 1
             await s.close()
-            await sync.close()
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -822,19 +821,16 @@ def test_the_timeline_survives_a_restart():
     asyncio.run(scenario())
 
 
-def test_an_empty_room_waits_room_grace_min_and_a_syncplay_group_the_usual_grace():
+def test_an_empty_room_waits_room_grace_min():
     async def scenario():
         cfg = dict(default_cfg() or {}, roomGraceMin=90)
         runner, url, app = await _start(cfg=cfg)
         h = app["hub"]
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
+        async with websockets.connect(url) as a:
             await _join(a, "alice")
-            await _join(b, "bob", group="0f8fad5b-d9cb-469f-a165-70867728950e")
         await asyncio.sleep(0.2)
         loop = asyncio.get_running_loop()
-        room, group = h.rooms[ROOM], h.rooms["0f8fad5b-d9cb-469f-a165-70867728950e"]
-        assert abs(room.expire.when() - loop.time() - 90 * 60) < 5
-        assert abs(group.expire.when() - loop.time() - hub.ROOM_EMPTY_GRACE_S) < 5
+        assert abs(h.rooms[ROOM].expire.when() - loop.time() - 90 * 60) < 5
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -1119,7 +1115,7 @@ def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch):
             room = app["hub"].rooms["room:passing0001"]
             assert not room.party.kept
             # a room that is kept already can still be renamed at the cap
-            kept = next(r for g, r in app["hub"].rooms.items() if r.party is not None and r.party.kept)
+            kept = next(r for g, r in app["hub"].rooms.items() if r.party.kept)
             assert await parties.edit(kept, "alice", {"name": "renamed"})
         await runner.cleanup()
 
@@ -1190,7 +1186,7 @@ def test_a_room_with_its_own_emote_sets_gets_its_own_map():
         assert list(default["emotes"]) == ["KEKW"]
         async with websockets.connect(url) as a, websockets.connect(url) as s:
             assert (await _join(a, "alice"))["emoteRev"] == default["rev"]
-            sp = await _join(s, "sam", group="0f8fad5b-d9cb-469f-a165-70867728950e")
+            sp = await _join(s, "sam", group="room:otherroom1")  # a room with no sets of its own
             await _send(a, type="room-meta", emoteSets=["abc123", "global", "../evil"])
             assert (await _recv_type(a, "room-meta"))["meta"]["emoteSets"] == ["abc123", "global"]
             rev = (await _recv_type(a, "emotes"))["rev"]  # told at once, not at the next poll
@@ -1201,12 +1197,12 @@ def test_a_room_with_its_own_emote_sets_gets_its_own_map():
             # a sticker of the room's own emote is good here
             await a.send('{"type":"sticker","e":"RoomOnly","s":1,"x":0.5,"y":0.5}')
             assert (await _recv_type(a, "sticker"))["e"] == "RoomOnly"
-            # a rejoin is told the room's rev; a SyncPlay chat keeps the server's
+            # a rejoin is told the room's rev; the other room keeps the server's
             b = await websockets.connect(url)
             assert (await _join(b, "bob"))["emoteRev"] == rev
             await b.close()
             assert sp["emoteRev"] == default["rev"]
-            # a poll that changes the default tells the SyncPlay chat, not the room on its own sets
+            # a poll that changes the default tells the other room, not the room on its own sets
             sets["global"] = [emote_entry("KEKW", "k2")]
             await refresh_emotes(app)
             assert (await _recv_type(s, "emotes"))["rev"] == app["emotes"].rev

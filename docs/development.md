@@ -26,18 +26,19 @@ Without it they're reported as SKIPPED, never as passed:
 The three layers, individually:
 
 - **pytest** (`tests/server/`, config in `pytest.ini`) — server logic, config, profiles, emotes,
-  telemetry, `/live.json`, and the WebSocket wire protocol against a real server on port 0.
+  telemetry, and the WebSocket wire protocol against a real server on port 0.
   `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
-  `module.exports` (colors, emote parsing, reply excerpts, ABR decisions, dashboard cells).
+  `module.exports` (colors, emote parsing, reply excerpts, the room's sync and its downloads).
   Several helpers are deliberately duplicated across modules (each loads standalone into the
   page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
-  driven by timers, the loaders. Each sets `document.title` to `*_OK` or `*_FAIL`; the runner
+  driven by timers, the loaders. Each sets a stub `window.__wpHost` (the room page's contract)
+  before loading the modules, and `document.title` to `*_OK` or `*_FAIL`; the runner
   loads them with headless Chrome (`CHROME=` overrides the binary). `--virtual-time-budget`
-  is required, not cosmetic: `render-test-playback.html` replays a ~10-second sequence of
-  `<video>` events and virtual time compresses it. `render-preview.html` also renders a
+  is required, not cosmetic: harnesses replay seconds of timers and `<video>` events, and virtual
+  time compresses them. `render-preview.html` also renders a
   populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to open the
   emote picker.
 
@@ -74,11 +75,8 @@ More manual checks, for what no harness can fake:
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
-- `node tests/e2e_syncplay/rejoin.js`: the SyncPlay rejoin against the **real** jellyfin-web and
-  a real Jellyfin, a throwaway one from `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its
-  header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
-  the group moving on meanwhile, a 90 s stall (bytes stop, nothing closes: Jellyfin keeps the
-  member and no rejoin is needed), a reload, and a deliberate leave. About 4 minutes.
+- `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
+  checks run against. (The folder's name is from when it also drove jellyfin-web, removed 2026-12-11.)
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
@@ -92,7 +90,6 @@ More manual checks, for what no harness can fake:
 - `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
   or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
   rooms' settings stay apart.
-- `tests/e2e_syncplay/localcopy.js` is retired (2026-12-07: Jellyfin pages have no party copies now).
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
@@ -122,7 +119,7 @@ watchparty/                     # the server (aiohttp)
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
-  telemetry.py                  # telemetry sink, live view (/live.json), RTT, the tailscale sampler
+  telemetry.py                  # telemetry sink, the chat socket's RTT, the tailscale sampler
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
     stickers.py                 # sticker rules (the server owns the board)
@@ -138,20 +135,17 @@ watchparty/                     # the server (aiohttp)
   media/
     copies.py                   # party copies: the conversion slot, the copy cache, /copies/*
     fmp4.py                     # a converted copy's fragment index (time -> bytes), for movies in pieces
-    liveaudio.py                # another audio track beside a copy (ffmpeg)
     subsync.py                  # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
 web/                            # what the browser loads; nothing else lives here
-  chat-overlay.js               # browser overlay (group detection, WS client, chat UI)
+  chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
   chat-overlay.css              # panel + button styles
   stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
-  abr-lite.js                   # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
-  dash-live.js                  # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
   call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
   call-photos.js, call-relayprobe.js   # its parts, loaded when needed: call photos; the relay probe
-  local-copy.js                 # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
+  local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
   local-copy-dialog.js          # its manager dialog, loaded at the first open
-  local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders (party rooms)
+  local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html                     # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-player.js, room-info.js   # room.js's parts, loaded in order
@@ -159,20 +153,21 @@ web/                            # what the browser loads; nothing else lives her
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
   libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
-  material-icons.woff2          # vendored icon font: the room page's, and the overlay's on every page (material-icons-NOTICE.txt)
+  material-icons.woff2          # vendored icon font: the room page's and the overlay's (material-icons-NOTICE.txt)
 tests/
-  server/                       # pytest: test_*.py, helpers.py (shared plumbing), fake_ffmpeg.py
+  server/                       # pytest: test_*.py, helpers.py (shared plumbing)
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
+    room-host-stub.js           #   the stub window.__wpHost (a party room's contract) the pages load first
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     run-realtime.js             #   Playwright runner for realtime-*.html
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
-  fixtures/                     # frag.mp4 (a real fMP4 fragment); fetch-themes.sh + themes/ (fetched, not committed)
+  fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
-  e2e_syncplay/                 # manual SyncPlay rejoin + party copies end-to-end: real jellyfin-web + a throwaway Jellyfin
+  e2e_syncplay/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see above)
@@ -184,5 +179,5 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 Dockerfile, docker-compose.yml
 docs/                           # design notes and plans
 scripts/spikes/                 # one-off measurements kept for reference
-deploy/macos/                   # native macOS: LaunchAgents (server, auto-reinject) + the Jellyfin bundle patcher
+deploy/macos/                   # native macOS: the LaunchAgent that keeps the server running
 ```

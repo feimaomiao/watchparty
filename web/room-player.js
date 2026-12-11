@@ -158,7 +158,7 @@
           clearTimeout(t);
           var s = (performance.now() - t0) / 1000,
             bps = (b.byteLength * 8) / Math.max(0.05, s);
-          return (R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9))); // jellyfin-web's 0.7 headroom
+          return (R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9))); // 0.7: headroom
         },
         function () {
           clearTimeout(t);
@@ -595,8 +595,8 @@
         R.P.sound = ai ? +ai[1] : ms.DefaultAudioStreamIndex != null ? ms.DefaultAudioStreamIndex : null;
         loadScriptOnce('hls.min.js').then(function () {
           if (R.P !== me0) return;
-          // the deep buffer jellyfin-web has with the ops repo's patch (600 s; the byte cap above
-          // Chrome's MSE quota): a stall-proof bank, and what downloads alongside the stream judge by
+          // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
+          // what downloads alongside the stream judge by
           var hls = (R.P.hls = new window.Hls({
             startPosition: startAt,
             maxBufferLength: 600,

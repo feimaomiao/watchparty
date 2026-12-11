@@ -219,8 +219,8 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
         runner, base, url, app = await _start()
         log = app["hub"].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             # an event before any call (a failed join) is accepted
             await a.send(
                 json.dumps(
@@ -247,8 +247,10 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
             await asyncio.sleep(0.1)
             assert len(log.stats) == 1
             row = log.stats[0]
-            assert row["user"] == "Alice" and row["peer"] == "Bob" and row["rttMs"] == 31 and row["group"] == "G"
-            assert set(log.latest) == {("G", "Alice", "Bob")}
+            assert (
+                row["user"] == "Alice" and row["peer"] == "Bob" and row["rttMs"] == 31 and row["group"] == "room:group0"
+            )
+            assert set(log.latest) == {("room:group0", "Alice", "Bob")}
             assert list(log.events)[0]["ev"] == "join-fail" and list(log.events)[0]["user"] == "Alice"
         await runner.cleanup()
 
@@ -260,8 +262,8 @@ def test_server_sessions_through_real_calls():
         runner, base, url, app = await _start()
         log = app["hub"].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             await _call_join(a, "call-aaaa1111")
             await _call_join(b, "call-bbbb2222")
             await asyncio.sleep(0.05)
@@ -284,7 +286,7 @@ def test_admin_calls_json_needs_auth_and_carries_rosters():
         st, _, _ = await loop.run_in_executor(None, http, base + "/admin/calls.json")
         assert st == 401
         async with websockets.connect(url) as a:
-            await a.send(json.dumps({"type": "hello", "groupId": "G", "user": "Alice"}))
+            await a.send(json.dumps({"type": "hello", "groupId": "room:group0", "user": "Alice"}))
             while json.loads(await asyncio.wait_for(a.recv(), 2))["type"] != "joined":
                 pass
             await a.send(json.dumps({"type": "nick", "nick": "<script>alert(1)</script>"}))
@@ -330,7 +332,7 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
 
 
-def test_voice_isolation_files_are_served_like_the_overlay():
+def test_voice_isolation_files_are_served():
     import os
 
     async def scenario():
@@ -341,7 +343,7 @@ def test_voice_isolation_files_are_served_like_the_overlay():
         for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
             r = await loop.run_in_executor(None, lambda name=name: urllib.request.urlopen(base + "/" + name))
             assert r.status == 200, name
-            assert r.headers.get("Access-Control-Allow-Origin") == "*", name  # addModule/fetch are cross-origin
+            assert "no-cache" in r.headers.get("Cache-Control", ""), name
         body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
         here = os.path.join(os.path.dirname(__file__), "..", "..", "web", "rnnoise_simd.wasm")
         assert body == open(here, "rb").read() and body[:4] == b"\0asm"
@@ -376,7 +378,7 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
         h, body = await loop.run_in_executor(None, lambda: get("gzip, deflate"))
         assert h.get("Content-Encoding") == "gzip" and len(body) < len(raw) / 2
         assert gzip.decompress(body) == raw
-        assert h.get("Access-Control-Allow-Origin") == "*" and "javascript" in h.get("Content-Type", "")
+        assert "no-cache" in h.get("Cache-Control", "") and "javascript" in h.get("Content-Type", "")
         h2, body2 = await loop.run_in_executor(None, lambda: get(None))
         assert h2.get("Content-Encoding") in (None, "identity") and body2 == raw
         await runner.cleanup()

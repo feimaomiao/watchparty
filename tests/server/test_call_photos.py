@@ -34,7 +34,7 @@ async def _room(url, *people):
     socks = []
     for user, cid, photos in people:
         ws = await websockets.connect(url)
-        await _join(ws, "G", user)
+        await _join(ws, "room:group0", user)
         await _call_join(ws, cid, photos=photos)
         socks.append(ws)
     want = len(people)
@@ -207,7 +207,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, False), ("Bob", B, False))
         watcher = await websockets.connect(url)  # in the room, not in the call
-        await _join(watcher, "G", "Dan")
+        await _join(watcher, "room:group0", "Dan")
         await a.send(json.dumps({"type": "call-pure", "on": True, "paused": True}))
         for ws in (b, watcher):  # everyone hears it, call or not
             st = await _state_where(ws, lambda s: s["pure"])
@@ -217,7 +217,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
         assert await _no_frame(b, ("call-state",))
         # a newcomer gets it in joined
         late = await websockets.connect(url)
-        assert (await _join(late, "G", "Eve"))["call"]["pure"] is True
+        assert (await _join(late, "room:group0", "Eve"))["call"]["pure"] is True
         # anyone in the call turns it off for everyone (paused is only ever said for "on")
         await b.send(json.dumps({"type": "call-pure", "on": False, "paused": True}))
         st = await _state_where(a, lambda s: not s["pure"] and s["pureBy"])  # (older states may be queued)
@@ -240,8 +240,8 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             # a fresh join never turns it on, whatever it claims
             await _call_join(a, A, pure=True)
             st = await _state_where(b, lambda s: len(s["members"]) == 1)

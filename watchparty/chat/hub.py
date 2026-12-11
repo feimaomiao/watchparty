@@ -45,9 +45,8 @@ from watchparty.wire import (
 )
 
 log = logging.getLogger("watchparty")
-ROOM_EMPTY_GRACE_S = 120
 HISTORY_SAVE_DELAY_S = 1.0  # a burst of messages/reactions is one write
-GROUP_ID_MAX = 128  # a SyncPlay GroupId is a 36-char GUID
+GROUP_ID_MAX = 128  # longer than any room:<id> (the hello checks its form: timeline.is_room)
 # Each chat socket's frames go out through its own queue (Outbox), so a receiver that reads slowly
 # or not at all delays only itself. Sizes are in characters, about bytes: every frame is ASCII
 # JSON. The cap holds every photo a viewer may have open at once, plus everything else.
@@ -90,7 +89,7 @@ class Room:
         self.stickers = []  # live stickers, oldest first (see plan_sticker)
         self.suboffsets = {}  # item id -> subtitle offset (s), one for the room; oldest first
         self.subfiles = {}  # item id -> {sub, key, fmt}: a subtitle the room plays synced (subsync.py)
-        self.party = None  # party.PartyRoom for a party room (`room:` id), else None
+        self.party = PartyRoom()  # the party room's own state (every chat room is one: `room:<id>`)
         self.gate_sent = None  # the waitingFor the room's pages last heard (Hub._watch_gate)
         self.gate = None  # {rev, since, users}: the start being waited on, for the slow-start log
         self.active_at = time.time()  # last join/leave/play/chat: the homepage sorts by it
@@ -140,8 +139,7 @@ class HistoryStore:
             return
         data = {}
         for g, r in rooms.items():
-            party = getattr(r, "party", None)
-            p = party.to_json(wire.now_ms(), getattr(r, "active_at", 0)) if party is not None else None
+            p = r.party.to_json(wire.now_ms(), r.active_at)
             if r.history or p:
                 data[g] = {"seq": r._seq, "entries": [hist_wire(e) for e in r.history]}
                 if p:
@@ -410,8 +408,8 @@ class Hub:
     def restore_history(self):
         """Rooms from history.json, each armed to be wiped if nobody comes back to it."""
         for group, d in self.history.load().items():
-            if not isinstance(d, dict):
-                continue
+            if not isinstance(d, dict) or not tlmod.is_room(group):
+                continue  # (a Jellyfin SyncPlay group's chat, from before 2026-12-11: no longer a room)
             r = self.room(str(group))
             for e in d.get("entries") if isinstance(d.get("entries"), list) else []:
                 ent = _restore_entry(e)
@@ -421,13 +419,12 @@ class Hub:
                 r._seq = max(int(d.get("seq") or 0), r._seq)
             except (TypeError, ValueError):
                 pass
-            if r.party is not None:
-                # its own section (before 10-31 the same keys sat beside the chat): a bad chat costs
-                # the chat only, never the room
-                p = d["party"] if isinstance(d.get("party"), dict) else d
-                r.party = PartyRoom.from_json(p)
-                if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
-                    r.active_at = float(p["active"])
+            # its own section (before 10-31 the same keys sat beside the chat): a bad chat costs
+            # the chat only, never the room
+            p = d["party"] if isinstance(d.get("party"), dict) else d
+            r.party = PartyRoom.from_json(p)
+            if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
+                r.active_at = float(p["active"])
             self._arm_expire(r.group, r)  # (nobody's in a room just restored; a named one isn't armed)
 
     def save_history(self):
@@ -444,7 +441,7 @@ class Hub:
         if room.expire is not None:
             room.expire.cancel()
             room.expire = None
-        if room.party is not None and room.party.kept:
+        if room.party.kept:
             return  # a named party room stays until it's deleted
 
         def expire():
@@ -453,9 +450,7 @@ class Hub:
                 self.rooms.pop(group, None)
                 self.save_history()
 
-        grace = ROOM_EMPTY_GRACE_S
-        if room.party is not None:
-            grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
+        grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
     async def _suboffset_frame(self, c, m, raw):
@@ -480,7 +475,7 @@ class Hub:
         offset; the key names a file /subsync/file serves, so a made-up one just finds nothing."""
         room, ws, user = c.room, c.ws, c.user
         item, sub, key, fmt = m.get("item"), m.get("sub"), m.get("key"), m.get("fmt")
-        if room.party is None or not (isinstance(item, str) and _ITEM_ID_RE.match(item)):
+        if not (isinstance(item, str) and _ITEM_ID_RE.match(item)):
             return
         if key is None:
             room.subfiles.pop(item, None)
@@ -564,8 +559,6 @@ class Hub:
         if r is None:
             r = self.rooms[group] = Room(self.config.get("historySize", 50))
             r.group = group
-            if tlmod.is_room(group):
-                r.party = PartyRoom()
         return r
 
     # ---- party room timeline (timeline.py; spec 2026-10-30 §5) ----
@@ -657,7 +650,7 @@ class Hub:
         task.add_done_callback(self._bg.discard)
 
     async def _grace_over(self, room, user):
-        if room.party is None or self.rooms.get(room.group) is not room:
+        if self.rooms.get(room.group) is not room:
             return  # the room went (or was replaced) meanwhile
         tl = room.party.timeline
         held = tl.grace_over(wire.now_ms(), self._players(room), user)
@@ -675,8 +668,6 @@ class Hub:
         await self._watch_gate(room, frame["waitingFor"])
 
     async def _room_meta_frame(self, c, m, raw):
-        if c.room.party is None:
-            return
         # naming a passing room keeps it for good: past ROOMS_MAX that would be a way around create()'s
         # cap (a hello to any unused room id makes one), so the name stays off and the editor is told
         if not c.room.party.kept and room_name(m.get("name")) and self.parties.full():
@@ -687,7 +678,7 @@ class Hub:
     async def _shows_frame(self, c, m, raw):
         # the room's shows aren't playback: any member edits them, a page whose player failed too
         # (review R2: a non-player's edits were dropped, so Edit room half-saved)
-        if c.room.party is None or c.rec is None:
+        if c.rec is None:
             return
         was = c.room.party.shows_wire()
         if c.room.party.shows_edit(
@@ -704,9 +695,9 @@ class Hub:
 
     async def _copy_pref_frame(self, c, m, raw):
         """A member's own party-copies choice for this party room (Streaming only, or download); every
-        page of theirs in the room hears it. Outside party rooms it's per account: /copies/prefs."""
+        page of theirs in the room hears it."""
         on = m.get("streamOnly")
-        if c.room.party is None or c.rec is None or not isinstance(on, bool):
+        if c.rec is None or not isinstance(on, bool):
             return
         if c.room.party.set_stream_only(c.user, on):
             log.info("stream-only group=%s user=%s %s", c.room.group, c.user, "on" if on else "off")
@@ -720,9 +711,8 @@ class Hub:
         """What a page holds of what the room plays (web/local-copy-roll.js: a movie in pieces, as much
         as that browser's storage budget allows): {item, mode stream|copy|pieces, ahead s here past
         the room, held bytes, budget bytes}. The room hears everyone's (copy-states), so who would be
-        next to stall shows before it happens. Only in party rooms; a page that stops sending drops out
-        with its socket."""
-        if c.room.party is None or c.rec is None:
+        next to stall shows before it happens. A page that stops sending drops out with its socket."""
+        if c.rec is None:
             return
         item = m.get("item")
         mode = m.get("mode")
@@ -768,9 +758,9 @@ class Hub:
 
     async def _timeline_frame(self, c, m, raw):
         room, ws, user, mtype = c.room, c.ws, c.user, m.get("type")
-        tl = room.party.timeline if room.party is not None else None
+        tl = room.party.timeline
         rec = room.clients.get(ws)
-        if tl is None or rec is None:
+        if rec is None:
             return
         if mtype == "tl-player":
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
@@ -849,17 +839,6 @@ class Hub:
             if ws is not exclude:
                 await self._send(ws, data)
 
-    def latency_rows(self):
-        """Per chat connection: {user, ip, rttMs, jitterMs, lastMs, n} (for /live.json)."""
-        rows = []
-        for room in self.rooms.values():
-            for rec in room.clients.values():
-                summ = rtt_summary(rec.get("lat", {}).get("rtts", ()))
-                if summ:
-                    rows.append(dict(summ, user=rec.get("user", ""), ip=rec.get("ip", "")))
-        rows.sort(key=lambda r: (r["user"], r["ip"]))
-        return rows
-
     def _silence_detail(self, ws, lat):
         """What the silent-close line says about why. A browser answers pings from its network
         service, so a page that is busy, hidden, frozen or even navigated away keeps ponging; it goes
@@ -905,7 +884,7 @@ class Hub:
         await asyncio.sleep(1)  # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
             rec = room.clients.get(ws)
-            player = room.party is not None and rec is not None and rec.get("player")
+            player = rec is not None and rec.get("player")
             if player and lat["unanswered"] >= PLAYER_PINGS_UNANSWERED:
                 log.info(
                     "closing a silent player socket user=%s group=%s %s",
@@ -1054,7 +1033,9 @@ class Hub:
             hello = json.loads(first.data)
             if isinstance(hello, dict):
                 group = _clean_field(hello.get("groupId"), GROUP_ID_MAX)
-            if not isinstance(hello, dict) or hello.get("type") != "hello" or not group:
+            # anything but a party room's id (an old jellyfin-web overlay's SyncPlay group, cached
+            # by a browser) is refused before anyone asks Jellyfin who the token is
+            if not isinstance(hello, dict) or hello.get("type") != "hello" or not tlmod.is_room(group):
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
             # The page's own Jellyfin sign-in decides who this is; the hello's `user` is only what
@@ -1090,7 +1071,7 @@ class Hub:
                 self.save_profiles()
             self.profiles.touch(user)
             room = self.room(group)
-            if room.party is not None and not room.party.meta.get("by"):
+            if not room.party.meta.get("by"):
                 # a room made by a hello (a link to an unused id) is its first comer's: a guest's first
                 # Edit room no longer makes them its creator, who decides who may join
                 room.party.meta = room_meta(dict(room.party.meta, by=user, created=int(time.time())))
@@ -1129,13 +1110,11 @@ class Hub:
                             sticker_wire(st, time.monotonic()) for st in prune_stickers(room.stickers, time.monotonic())
                         ],
                         "suboffsets": dict(room.suboffsets),
-                        "subfiles": dict(room.subfiles) if room.party is not None else None,
-                        "timeline": dict(room.party.timeline.wire(), waitingFor=self._waiting_for(room))
-                        if room.party is not None
-                        else None,
-                        "meta": dict(room.party.meta) if room.party is not None else None,
-                        "shows": room.party.shows_wire() if room.party is not None else None,
-                        "streamOnly": user in room.party.stream_only if room.party is not None else None,
+                        "subfiles": dict(room.subfiles),
+                        "timeline": dict(room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
+                        "meta": dict(room.party.meta),
+                        "shows": room.party.shows_wire(),
+                        "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }
                 )
@@ -1147,16 +1126,14 @@ class Hub:
             )
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
             # (play: where its player is, for a drop's reconcile; timeline.py back)
-            tl = room.party.timeline if room.party is not None else None
-            moved = tl is not None and tl.back(
-                wire.now_ms(), self._players(room), user, wire.clean_play(hello.get("play"))
-            )
-            if tl is not None and tl.note:
+            tl = room.party.timeline
+            moved = tl.back(wire.now_ms(), self._players(room), user, wire.clean_play(hello.get("play")))
+            if tl.note:
                 log.info("drop back group=%s user=%s %s", group, user, tl.note)
                 tl.note = ""
             if moved:
                 await self._send_timeline(room)
-            elif room.party is not None:
+            else:
                 await self._watch_gate(room)  # a new player: a start waits for them too
             pinger = asyncio.create_task(self._rtt_ping_loop(ws, lat, room, abort or (lambda: None)))
             conn = Conn(room, ws, user, lat)
@@ -1199,10 +1176,10 @@ class Hub:
             if room is not None:
                 await self.calls.disconnect(room, ws)
             self.calllog.forget_socket(id(ws))
-            if room is not None and room.party is not None:
+            if room is not None:
                 await self._timeline_leave(room, ws, rec, lat)
-            # The last one out: the room (and its chat) goes once it has stayed empty for
-            # ROOM_EMPTY_GRACE_S. A reload, a reconnect or a restart comes back well inside it.
+            # The last one out: the room (and its chat) goes once it has stayed empty for /admin's
+            # roomGraceMin, unless it's named. A reload, a reconnect or a restart comes back well inside it.
             if room is not None and not room.clients and self.rooms.get(group) is room:
                 self._arm_expire(group, room)
 

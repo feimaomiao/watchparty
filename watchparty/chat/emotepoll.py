@@ -62,11 +62,7 @@ async def refresh_emotes(app):
 
 def room_sets(hub):
     """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
-    return {
-        g: list(r.party.meta["emoteSets"])
-        for g, r in list(hub.rooms.items())
-        if r.party is not None and r.party.meta.get("emoteSets")
-    }
+    return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items()) if r.party.meta.get("emoteSets")}
 
 
 async def tell_room(hub, cache, group):

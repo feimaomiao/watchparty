@@ -4,7 +4,6 @@ routes are here too: the signed-in viewer's own profile (GET / POST /profile).""
 
 import logging
 import os
-import re
 import secrets
 import time
 from aiohttp import web
@@ -16,7 +15,7 @@ from watchparty import wire
 from watchparty.room.party import edit_meta, room_meta, room_name
 
 log = logging.getLogger("watchparty")
-_ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
+_ROOM_ID_RE = tlmod.ROOM_ID_RE
 
 
 _ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"  # room.js newRoomId's alphabet
@@ -43,7 +42,7 @@ async def _rooms_user(request):
 
 async def _rooms_admin(request):
     """Is the caller (X-Jellyfin-Token, already known to be someone's) a Jellyfin administrator? The
-    pages then link to /admin. Jellyfin is asked, as for /live.json; no while it can't be, and no with
+    pages then link to /admin. Jellyfin is asked, as /admin does; no while it can't be, and no with
     sign-in checks off, where nobody has shown who they are."""
     if not request.app["hub"].ident.on:
         return False
@@ -59,17 +58,14 @@ class PartyRooms:
         self.deleted = {}  # group -> monotonic time its "deleted" stands until (review R5)
 
     def refuse(self, group, user):
-        """Why the hello for `group` is turned away (an error frame), or None: a malformed party room
-        id (review R4), a room deleted moments ago (a late reconnect would re-make it: R5), or an
+        """Why the hello for a party room (hub checks the id's form first) is turned away (an error
+        frame), or None: a room deleted moments ago (a late reconnect would re-make it: R5), or an
         invite-only room `user` isn't on."""
-        if tlmod.is_room(group):
-            if not _ROOM_ID_RE.match(group[len(tlmod.ROOM_PREFIX) :]):
-                return {"type": "error", "reason": "bad-hello"}
-            gone = self.deleted.get(group)
-            if gone is not None and gone > time.monotonic():
-                return {"type": "error", "reason": "room-deleted"}
+        gone = self.deleted.get(group)
+        if gone is not None and gone > time.monotonic():
+            return {"type": "error", "reason": "room-deleted"}
         room = self.hub.rooms.get(group)
-        if room is not None and room.party is not None and not room.party.lets_in(user):
+        if room is not None and not room.party.lets_in(user):
             return self._not_invited(room.party)
         return None
 
@@ -84,7 +80,7 @@ class PartyRooms:
 
     def full(self):
         """The server keeps ROOMS_MAX named rooms already."""
-        return sum(1 for r in self.hub.rooms.values() if r.party is not None and r.party.kept) >= ROOMS_MAX
+        return sum(1 for r in self.hub.rooms.values() if r.party.kept) >= ROOMS_MAX
 
     def _sets_changed(self, group):
         if self.hub.emote_sets_changed is not None:
@@ -173,7 +169,7 @@ class PartyRooms:
         hub = self.hub
         group = tlmod.ROOM_PREFIX + rid
         room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
-        if room is None or room.party is None:
+        if room is None:
             raise LookupError(rid)
         by = room.party.meta.get("by")
         if by and user != by:
@@ -210,11 +206,7 @@ class PartyRooms:
     def list_for(self, user):
         """The homepage's room list: every party room `user` may join, people-in-it first, then the most
         recently used (user 10-31: all rooms, to anyone signed in)."""
-        cards = [
-            self.card(g[len(tlmod.ROOM_PREFIX) :], r)
-            for g, r in self.hub.rooms.items()
-            if r.party is not None and r.party.lets_in(user)
-        ]
+        cards = [self.card(g[len(tlmod.ROOM_PREFIX) :], r) for g, r in self.hub.rooms.items() if r.party.lets_in(user)]
         cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
         return cards
 

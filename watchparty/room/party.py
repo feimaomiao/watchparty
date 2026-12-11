@@ -1,6 +1,5 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
-join) and its shows. `Room.party` holds one for a `room:` group and is None for a Jellyfin SyncPlay group, so
-"is this a party room" has one answer."""
+join) and its shows. `Room.party` holds one: every chat room is a party room (`room:<id>`)."""
 
 import logging
 import math

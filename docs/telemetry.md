@@ -5,11 +5,10 @@ Operator reference, moved out of the README on 2026-12-10. The viewers' guide is
 
 ## Playback telemetry
 
-The overlay loader also starts `stall-telemetry.js` on **every** playback page (not just
-SyncPlay), and the party room page loads it too. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
+The party room page loads `stall-telemetry.js`. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
-in-page HTTP round-trip probe to this server, the Jellyfin DeviceId). While anyone is
+in-page HTTP round-trip probe to this server, the page's device id). While anyone is
 watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
 wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
 
@@ -17,8 +16,8 @@ Rows from a party room name the viewer and device the room signed in with. Its `
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
 never from a PlaybackInfo request, and a load into a paused room ends `paused` once it could play.
 A movie in pieces reads `srcKind: "pieces"`, with `hereS`: the unbroken seconds on disk past the
-playhead (120 once all that's left is there). The call reads the same health as on a Jellyfin page,
-so room calls give way to a stalling movie, and reach 1080p when the movie plays from a copy, or
+playhead (120 once all that's left is there). The call reads the room player's health, so room
+calls give way to a stalling movie, and reach 1080p when the movie plays from a copy, or
 from pieces with at least 120 s here, and nothing is downloading.
 
 The party room's player posts one `play` row per load: what it played (`srcKind`: copy, pieces,
@@ -30,8 +29,7 @@ ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whet
 (`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
 
 A party copy posts one `copy` row per download run: how it ended (`action`, `reason`, `detail`), the
-MB it started from and reached, its rate, which page ran it (`page`: room or jellyfin), whether it
-was held to a pace (`paced`), and how often it was cut and resumed (`retries`, with the time spent
+MB it started from and reached, its rate, whether it was held to a pace (`paced`), and how often it was cut and resumed (`retries`, with the time spent
 waiting in between as `waitMs`). `cuts` says what ended each attempt, the first 30 of them, as
 `t+ran:kind:MB:flags;…`:
 
@@ -47,8 +45,7 @@ waiting in between as `waitMs`). `cuts` says what ended each attempt, the first 
   connection went), `x` no answer in 5 s (the link was down).
 
 The same check rides the 20 s probe: a `sample` row's `probeConn` is `n` or `r`, so a viewer whose
-browser keeps dropping its connections shows as a run of `n` where others show `r`. (`/healthz`
-sends `Timing-Allow-Origin`, so the Jellyfin page can read it too.)
+browser keeps dropping its connections shows as a run of `n` where others show `r`.
 
 Both ends say how a room socket went, in the server's log. The `leave` line has the close code as
 the server saw it (1000 or 1001: the page said goodbye; 1006: the connection ended with no
@@ -82,15 +79,13 @@ site's, every room and tab of it, from `navigator.storage.estimate()` -- what th
 at start, every 10 minutes once it moved by 50 MB (or an hour went by), and when a download had no room
 (`reason`: start, used, full).
 
-Each page posts one `page` row when it starts (`reason: start`): room or jellyfin, its device id, the
+Each room page posts one `page` row when it starts (`reason: start`): its device id, the
 web build it started on, the copies store, and the User-Agent, which the server takes from the
 request. A tab still open after a deploy sends one more (`reason: stale`) when it first sees the
 server's new build, and the log marks it `STALE(server …)`: a tab that needs a reload. An uncaught
 error in one of this server's scripts posts a `jserror` row (the file, line, message and first stack
 lines, with query strings taken out), the first time and again at its 10th and 100th, at most 12 per
-page. On a Jellyfin page the scripts the overlay loads come with CORS, so their errors say where they
-were. Errors in `chat-overlay.js` itself, which the JavaScript-Injector loads without it, show as
-`(hidden)`. A `play` row also says the sound asked for (`audioPick`), the one heard (`sound`,
+page. A `play` row also says the sound asked for (`audioPick`), the one heard (`sound`,
 `soundLang`) and the subtitle on (`sub`).
 
 The server logs a party room's own changes too: `timeline … op=… item=… pos=… phase=… why=…` for each
@@ -98,46 +93,15 @@ load, play, pause, seek, stall and end (where the room left an item: `from=<item
 an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
 turns Streaming only on or off.
 
-## The admin dashboard widget
+## Round trip
 
-On Jellyfin's **admin dashboard** (`#/dashboard`) the overlay additionally loads
-`dash-live.js`, which mounts a *Delivery* widget under *Devices*: one row per session with
-buffered-ahead, ingest rate (× realtime and Mbps), wire throughput from server to viewer,
-round-trip latency, path (direct / relay / LAN), stalls in the last 10 minutes and dropped
-frames. It reads `GET /live.json`, which is gated by the **caller's own Jellyfin access
-token** (`X-Emby-Token`): the server asks Jellyfin `/Users/Me` (at
-`WATCHPARTY_JELLYFIN_URL`) and requires `IsAdministrator`. No extra secret to configure;
-non-admins get 403. Jellyfin itself never sees any of this — its progress reports carry
-position only.
-
-**Round trip** comes from two independent measurements, neither of which needs Tailscale. The
-first is the page's own probe: the fastest of its last 3 `GET /healthz`, over the same path as
-the media. The second is shown as `chat 41 ms ±4` for viewers in a watch party: the server
-pings each chat WebSocket every 10 s and times the browser's automatic pong. That gives the
-median of the last 6 pings, ± the mean change between consecutive pings (jitter). With the
-wire sampler off (`WATCHPARTY_NET_SAMPLER=off`, the compose default), the widget drops the
-*Wire* column and shows *Path* as a plain *Endpoint* (the viewer's address).
-
-## abr-lite (adaptive bitrate on Jellyfin pages)
-
-The loader also starts `abr-lite.js` on every page: adaptive bitrate for the web player, built on
-the deep-buffer patch. Jellyfin serves a single-variant HLS playlist, so the module measures the
-pipe itself (per-fragment wire throughput from hls.js) against the REAL content rate of the
-fragments received, and steps the quality DOWN through jellyfin-web's own quality-change path
-(`playbackManager.setMaxStreamingBitrate`, the OSD menu's call — persists, restarts at the current
-position) only when a stall is coming anyway: projected time-to-empty < 90 s, a bank still < 30 s
-after 40 s with < 1.3× headroom, or an actual starvation. After a step-down it pauses until the new
-stream has banked two fragments (never in SyncPlay — a pause there pauses the group;
-`window.__wpSyncGroup` from the overlay says so). Upgrades are only *recommended* (bank deep, p25
-pipe ≥ 2× target for 90 s) and *applied* while paused, on a seek outside the bank, or at the start
-of the next item — never mid-play, since every switch flushes the whole bank. The quality the
-viewer had before the first step-down is remembered in localStorage `wp_abr` and is the ceiling for
-upgrades (Auto is restored if that is what they had). Needs `window.__jfPM`, exposed by
-ops's `bin/jellyfin-web-buffer-patch.sh` (v3); without it the module is inert. Every
-decision posts a `type: "abr"` telemetry record (`action` down/up/recommend/hold, kbps fields) and
-the Delivery widget shows the latest one per viewer in its *Quality (auto)* column. Rules were
-measured first in ops's `scripts/rescued/jellyfin-hls-harness` (LOG 2026-09-05), and the
-shipped module was re-validated there against a playbackManager shim.
+Two independent measurements, neither of which needs Tailscale. The first is the page's own probe:
+the fastest of its last 3 `GET /healthz`, over the same path as the media (`probeMs` on `sample`
+rows). The second: the server pings each chat WebSocket every 10 s and times the browser's
+automatic pong, the median of the last 6 pings ± the mean change between consecutive pings
+(jitter); a call's `call-stats` rows carry it (`chatRttMs`, `chatJitterMs`). (Until 2026-12-11 both fed a
+*Delivery* widget on Jellyfin's own admin dashboard, `/live.json`; it went with the jellyfin-web
+pages.)
 
 ## Emote sets on the server
 
@@ -165,7 +129,6 @@ than blanking it.
 
 ## Party copies: the server side
 
-Party copies are party rooms' only since 2026-12-07 (Jellyfin pages delete what they saved before).
 What each viewer sees is in the help page; this is what the server does.
 
 - **What gets downloaded is Jellyfin's own decision for that browser.** A file the browser plays
@@ -186,11 +149,11 @@ What each viewer sees is in the help page; this is what the server does.
   keeps the picture untouched. The dialog shows the size against the original's.
 - **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its
   transcode cache (ffmpeg runs ahead at ~80x) and serves the download from there, so a conversion
-  in progress holds about the movie's size on the server — a 4K movie is 50–80 GB. The overlay
+  in progress holds about the movie's size on the server — a 4K movie is 50–80 GB. The page
   therefore books the watchparty server's single conversion slot (`/copies/slot`, checked against
   the viewer's Jellyfin sign-in) before it starts one; anyone else's dialog says who is converting
   what and holds its Download until that's done. Originals (`/Download`) never touch the cache and
-  need no slot. When a download ends (saved, failed or stopped) the overlay stops the encoding,
+  need no slot. When a download ends (saved, failed or stopped) the page stops the encoding,
   which deletes Jellyfin's file (Jellyfin itself would keep it until its daily *Clean Transcode
   Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
   frees the slot and stops that encoding itself, with the viewer's own token (held in memory only
@@ -212,26 +175,7 @@ What each viewer sees is in the help page; this is what the server does.
 - **During a call,** episodes downloaded ahead are paced (half this tab's best speed, at most
   16 Mbit/s): a bulk download fills the connection and the call backs off for it. A download you
   picked yourself stays at full speed.
-- **Another language over a copy, live** (written for Jellyfin pages, before 2026-12-07): a copy holds one sound track, and Chrome can't switch
-  tracks inside a file anyway. Pick another track in Jellyfin's audio menu while a copy plays and
-  the picture stays your copy. Its own sound goes off, and the picked track plays live from this
-  server, held to the copy's clock: within about ±15 ms, with about half a second of quiet after
-  a seek. That's a little longer where the browser is slow to start its sound (some take ~300 ms,
-  Bluetooth headphones too): the overlay learns how slow from each start and starts that much
-  earlier. The pick becomes the show's sound, so the next episodes play it too: live over a copy
-  saved with another track, the copy's own where it matches. That holds after a reload as well.
-  (A pick made while streaming doesn't count; Jellyfin's own settings decide that.)
-  - **How it works:** ffmpeg reads the original through Jellyfin with the viewer's own sign-in, so
-    *Allow media downloading* applies, and sends the one track as AAC stereo, about 160 kbit/s.
-  - **Disk load:** in an mkv the sound is interleaved with the picture, so a live track reads the
-    whole file from the seek point, held near real time. On a big 4K file that's roughly what
-    streaming it costs the server's disks.
-  - **Limits:** 6 live tracks at once, server-wide. A track that fails or stalls falls back to the
-    copy's own sound, with a toast. Needs ffmpeg (the image builds a small audio-only one: the
-    Dockerfile lists the containers and audio codecs it reads); without it, the audio menu offers
-    only the copy's track.
 - **Notices (optional):** with `WATCHPARTY_NTFY_URL` set, the server pushes one ntfy message per
   conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
   (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab
-  closed, reloaded or slept). An overlay from before this feature frees the slot without saying
-  why, which shows as *finished or stopped*. Originals don't book the slot, so they send nothing.
+  closed, reloaded or slept). Originals don't book the slot, so they send nothing.

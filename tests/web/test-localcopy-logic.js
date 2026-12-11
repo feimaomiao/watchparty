@@ -361,11 +361,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     mkv.estimate,
     Math.round(((1208090 - 384000 - 96000 + 256000) / 8) * 600)
   );
-  eq(
-    'plan text for a sound conversion',
-    h.planText(pl),
-    'The picture as is; the sound converted to AAC stereo so this browser can play it.'
-  );
 }
 {
   const dv = r =>
@@ -384,7 +379,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
   eq('plan: DV profile 7 (with EL) too', dv('DOVIWithEL').reencode, false);
   eq('plan: DV with no fallback (profile 5) is a re-encode', dv('DOVI').reencode, true);
   eq('plan: a re-encode has no size estimate', dv('DOVI').estimate, null);
-  ok('plan text warns about a re-encode', /re-encodes/.test(h.planText(dv('DOVI'))));
   const vc = h.planDownload(
     ID,
     { Id: ID, MediaStreams: streams(), TranscodingUrl: convertUrl('VideoCodecNotSupported,AudioCodecNotSupported') },
@@ -401,7 +395,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     [remux.reencode, remux.audio.codec, remux.audio.channels],
     [false, 'aac', 6]
   );
-  eq('plan text for a repackage', h.planText(remux), 'Repackaged as one MP4 file; picture and sound as is.');
 }
 {
   // what production answered a capped request for a high-bitrate film: the bitrate the only reason,
@@ -423,11 +416,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     Math.round(((4616000 + 256000) / 8) * 600)
   );
   eq('plan: capped HDR / DV is made SDR', sm.hdr, true);
-  eq(
-    'plan text for Smaller',
-    h.planText(sm),
-    'Smaller: the server re-encodes it to 1080p at 5 Mbps, in SDR (the HDR is lost) as it downloads, so it takes longer than a plain copy.'
-  );
   const sdr = h.planDownload(
     ID,
     {
@@ -439,8 +427,8 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
   );
   eq(
     'plan: capped, AAC stereo is copied; an SDR picture says nothing about HDR',
-    [sdr.audio.codec, sdr.audio.channels, sdr.hdr, /HDR/.test(h.planText(sdr))],
-    ['aac', 2, false, false]
+    [sdr.audio.codec, sdr.audio.channels, sdr.hdr],
+    ['aac', 2, false]
   );
   eq(
     'plan: capped, a copied track counts at its own bitrate',
@@ -474,173 +462,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     'refuse'
   );
   eq('plan: no media source → refused', h.planDownload(ID, null, OPT).how, 'refuse');
-}
-
-// ---- rewritePlaybackInfo: what jellyfin-web is told ----
-const REC = {
-  itemId: ID,
-  msId: ID,
-  container: 'mp4',
-  bytes: 73641513,
-  sourceSize: 90606732,
-  audio: { index: 1, codec: 'aac', channels: 2 }
-};
-const piAnswer = () => ({
-  PlaySessionId: 'p1',
-  MediaSources: [
-    {
-      Id: ID,
-      Protocol: 'File',
-      Path: '/media/WP Test C (2003).mkv',
-      Container: 'mkv',
-      Size: 90606732,
-      IsRemote: false,
-      SupportsDirectPlay: false,
-      SupportsDirectStream: false,
-      SupportsTranscoding: true,
-      RequiredHttpHeaders: {},
-      TranscodingUrl: '/videos/x/master.m3u8?x=1',
-      TranscodingSubProtocol: 'hls',
-      TranscodingContainer: 'mp4',
-      DefaultAudioStreamIndex: 2,
-      DefaultSubtitleStreamIndex: -1,
-      MediaStreams: streams()
-    },
-    {
-      Id: 'other0000000000000000000000000000',
-      Protocol: 'File',
-      Size: 5,
-      SupportsDirectPlay: false,
-      SupportsTranscoding: true,
-      MediaStreams: []
-    }
-  ]
-});
-{
-  const out = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:http://jf/1234');
-  const ms = out.json.MediaSources[0];
-  eq('rewrite: used, not stale', [out.used, out.stale], [true, false]);
-  eq(
-    'rewrite: a direct-play http source at the blob URL',
-    [
-      ms.Path,
-      ms.Protocol,
-      ms.IsRemote,
-      ms.SupportsDirectPlay,
-      ms.SupportsDirectStream,
-      ms.SupportsTranscoding,
-      ms.Container,
-      ms.Size
-    ],
-    ['blob:http://jf/1234', 'Http', false, true, false, false, 'mp4', 73641513]
-  );
-  eq(
-    'rewrite: no transcoding left for jellyfin-web to pick',
-    [ms.TranscodingUrl, ms.TranscodingSubProtocol, ms.TranscodingContainer],
-    [undefined, undefined, undefined]
-  );
-  eq(
-    "rewrite: only the copy's audio track is offered, as it is in the copy",
-    ms.MediaStreams.filter(s => s.Type === 'Audio').map(s => [s.Index, s.Codec, s.Channels]),
-    [[1, 'aac', 2]]
-  );
-  // jellyfin-web 10.11 htmlVideoPlayer: options.mediaSource.MediaStreams[DefaultSubtitleStreamIndex]
-  // (array position = stream Index). 2026-10-13 e2e: removing the unused audio track shifted the
-  // subtitles, and a server-chosen English track never showed.
-  eq(
-    'rewrite: every stream stays at its array position (jellyfin-web indexes by position)',
-    ms.MediaStreams.map((s, i) => s.Index === i),
-    [true, true, true, true]
-  );
-  eq(
-    'rewrite: MediaStreams[3] is still the subtitle',
-    [ms.MediaStreams[3].Type, ms.MediaStreams[3].Codec],
-    ['Subtitle', 'subrip']
-  );
-  eq('rewrite: that track is the default', ms.DefaultAudioStreamIndex, 1);
-  eq(
-    'rewrite: subtitles still come from the server',
-    ms.MediaStreams.filter(s => s.Type === 'Subtitle').map(s => s.DeliveryMethod),
-    ['External']
-  );
-  eq('rewrite: another version of the item is left alone', out.json.MediaSources[1].SupportsTranscoding, true);
-  eq("rewrite: the caller's stream objects are not mutated", streams()[1].Codec, 'ac3');
-
-  // jellyfin-web 10.11.0 src/components/playback/playbackmanager.js supportsDirectPlay(), verbatim
-  // apart from the stubs: isHostReachable must never be reached (an out-of-network viewer would
-  // be sent to the server's stream), and appHost.supports(RemoteVideo) is irrelevant (IsRemote false).
-  const isHostReachable = () => {
-    throw new Error('isHostReachable reached');
-  };
-  const appHost = { supports: () => false },
-    AppFeature = { RemoteVideo: 'remotevideo' };
-  function supportsDirectPlay(apiClient, item, mediaSource) {
-    const isFolderRip =
-      mediaSource.VideoType === 'BluRay' || mediaSource.VideoType === 'Dvd' || mediaSource.VideoType === 'HdDvd';
-    if (mediaSource.SupportsDirectPlay || isFolderRip) {
-      if (mediaSource.IsRemote && !appHost.supports(AppFeature.RemoteVideo)) {
-        return Promise.resolve(false);
-      }
-      if (mediaSource.Protocol === 'Http' && !mediaSource.RequiredHttpHeaders.length) {
-        if (!mediaSource.SupportsDirectStream && !mediaSource.SupportsTranscoding) {
-          return Promise.resolve(true);
-        } else {
-          return isHostReachable(mediaSource, apiClient);
-        }
-      }
-    }
-    return Promise.resolve(false);
-  }
-  let verdict = null;
-  try {
-    verdict = supportsDirectPlay(null, {}, ms);
-  } catch (e) {
-    verdict = e.message;
-  }
-  Promise.resolve(verdict).then(v =>
-    eq("jellyfin-web's own supportsDirectPlay says yes without asking the network", v, true)
-  );
-}
-{
-  // live audio on this server: every track stays offered, and the playback says which one it's on
-  const keep = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x', { keepTracks: true }).json.MediaSources[0];
-  eq(
-    'rewrite (live audio): every audio track stays an audio track, in place',
-    keep.MediaStreams.map(s => s.Type),
-    ['Video', 'Audio', 'Audio', 'Subtitle']
-  );
-  eq("rewrite (live audio): the copy's own track is the default without a pick", keep.DefaultAudioStreamIndex, 1);
-  const onLive = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x', { keepTracks: true, audioIndex: 2 }).json
-    .MediaSources[0];
-  eq(
-    "rewrite (live audio): a live pick is the playback's track; the copy's keeps the copy's codec",
-    [onLive.DefaultAudioStreamIndex, onLive.MediaStreams[1].Codec, onLive.MediaStreams[2].Codec],
-    [2, 'aac', 'aac']
-  );
-  const noLive = h.rewritePlaybackInfo(piAnswer(), REC, 'blob:x').json.MediaSources[0];
-  eq(
-    'rewrite (no live audio): the other tracks are retyped, as before',
-    noLive.MediaStreams.map(s => s.Type),
-    ['Video', 'Audio', 'Data', 'Subtitle']
-  );
-  const stale = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { sourceSize: 1 }), 'blob:x');
-  eq(
-    'rewrite: a changed library file makes the copy stale and nothing is rewritten',
-    [stale.used, stale.stale, stale.json.MediaSources[0].Protocol],
-    [false, true, 'File']
-  );
-  const other = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { msId: 'nope' }), 'blob:x');
-  eq(
-    'rewrite: no matching version → untouched',
-    [other.used, other.json.MediaSources[0].Path],
-    [false, '/media/WP Test C (2003).mkv']
-  );
-  const noAudio = h.rewritePlaybackInfo(piAnswer(), Object.assign({}, REC, { audio: null }), 'blob:x');
-  eq(
-    'rewrite: a copy with unknown audio keeps the track list',
-    noAudio.json.MediaSources[0].MediaStreams.filter(s => s.Type === 'Audio').length,
-    2
-  );
 }
 
 // ---- small things ----
@@ -689,42 +510,6 @@ eq('recState', [null, { complete: true }, { complete: false }, { complete: true,
   'stale'
 ]);
 eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
-// the details button never looks like jellyfin-web's own Download (file_download / get_app / download)
-{
-  const states = [['none'], ['downloading', 42], ['downloading', null], ['partial'], ['done'], ['stale']];
-  const looks = states.map(([s, p]) => h.buttonLook(s, p));
-  eq(
-    'buttonLook: icons per state',
-    looks.map(l => l.icon),
-    ['download_for_offline', 'downloading', 'downloading', 'download_for_offline', 'offline_pin', 'sync_problem']
-  );
-  eq(
-    'buttonLook: labels per state',
-    looks.map(l => l.label),
-    ['Party copy', 'Party copy 42%', 'Party copy …', 'Party copy · stopped', 'Party copy ✓', 'Party copy · outdated']
-  );
-  ok(
-    "buttonLook: never Jellyfin's download icons",
-    looks.every(l => ['file_download', 'get_app', 'download', 'download_done'].indexOf(l.icon) === -1)
-  );
-  eq(
-    'buttonLook: the downloading tooltip carries the % (the label may be hidden)',
-    [looks[1].title, looks[2].title],
-    [
-      'Party copy: downloading (42%) — click to see progress or stop it.',
-      'Party copy: downloading — click to see progress or stop it.'
-    ]
-  );
-  eq(
-    'buttonLook: streaming only (the way back to the dialog)',
-    [h.buttonLook('streamonly').icon, h.buttonLook('streamonly').label],
-    ['cloud', 'Streaming only']
-  );
-  ok(
-    'buttonLook: the tooltip says where the copy is NOT',
-    /not in Downloads/.test(h.buttonLook('none').title) && /not in Downloads/.test(h.buttonLook('done').title)
-  );
-}
 eq('parts are 32 MiB (a stop loses at most one)', h.PART, 32 * 1024 * 1024);
 
 // ---- the server's one conversion slot ----
@@ -740,49 +525,6 @@ eq(
 );
 
 // ---- PartSink: a byte stream into committed parts (fake directory) ----
-// ---- nextEpisodeOf: the shape of a real Shows/{id}/Episodes?StartItemId= answer (2026-10-16) ----
-{
-  const E5 = '237586e7ddb62718c7752808f1ec580a',
-    E6 = '93762ed3aaaaaaaaaaaaaaaaaaaaaaaa';
-  const ep = (Id, extra) => Object.assign({ Id, LocationType: 'FileSystem', MediaSources: [{ Id }] }, extra);
-  const items = [ep(E5), ep(E6), ep('47a5575caaaaaaaaaaaaaaaaaaaaaaaa')];
-  eq('nextEpisodeOf: the row after the current one', h.nextEpisodeOf(items, E5).Id, E6);
-  eq("nextEpisodeOf: the current episode needn't be first", h.nextEpisodeOf([ep('x'), ...items], E5).Id, E6);
-  eq(
-    'nextEpisodeOf: skips a missing (virtual) and a file-less episode',
-    h.nextEpisodeOf(
-      [ep(E5), ep('v', { LocationType: 'Virtual', MediaSources: undefined }), ep('n', { MediaSources: [] }), ep(E6)],
-      E5
-    ).Id,
-    E6
-  );
-  eq("nextEpisodeOf: the series' last episode has none", h.nextEpisodeOf([ep(E5)], E5), null);
-  eq('nextEpisodeOf: an answer without the current episode', h.nextEpisodeOf([ep(E6)], E5), null);
-  eq(
-    "nextEpisodeOf: Jellyfin's ids may come in upper case",
-    h.nextEpisodeOf([ep(E5.toUpperCase()), ep(E6)], E5).Id,
-    E6
-  );
-  const E7 = '47a5575caaaaaaaaaaaaaaaaaaaaaaaa',
-    ids = l => l.map(e => e.Id);
-  eq('nextEpisodesOf: the next two', ids(h.nextEpisodesOf(items, E5, 2)), [E6, E7]);
-  eq('nextEpisodesOf: fewer when the series ends', ids(h.nextEpisodesOf(items, E5, 5)), [E6, E7]);
-  eq('nextEpisodesOf: inclusive starts at the episode itself (Next Up)', ids(h.nextEpisodesOf(items, E5, 2, true)), [
-    E5,
-    E6
-  ]);
-  eq(
-    'nextEpisodesOf: skips missing episodes on the way',
-    ids(
-      h.nextEpisodesOf(
-        [ep(E5), ep('v', { LocationType: 'Virtual' }), ep(E6), ep('n', { MediaSources: [] }), ep(E7)],
-        E5,
-        2
-      )
-    ),
-    [E6, E7]
-  );
-}
 
 // ---- copyMeta / groupCopies: what a copy is, and the copies list ----
 {
@@ -930,23 +672,6 @@ eq(
   );
 }
 
-// ---- streamFollows: a series streamed in a party is followed (downloaded ahead while idle) ----
-{
-  const ep = { Type: 'Episode', SeriesId: 's1' };
-  eq('streamFollows: an episode, its series not followed yet', h.streamFollows(ep, undefined), true);
-  eq('streamFollows: already followed: again (its time moves on)', h.streamFollows(ep, { at: 1 }), true);
-  eq(
-    'streamFollows: not a series whose copies were deleted all at once',
-    h.streamFollows(ep, { at: 1, off: true }),
-    false
-  );
-  eq(
-    'streamFollows: a movie, an episode without a series, nothing',
-    [h.streamFollows({ Type: 'Movie' }), h.streamFollows({ Type: 'Episode' }), h.streamFollows(null)],
-    [false, false, false]
-  );
-}
-
 // ---- downloading alongside a stream: shareGate / sharePace / shareBudget ----
 {
   const P = { calmMs: 60000, tailS: 3, startS: 400, stopS: 240, fallS: 45, frac: 0.5, floorBps: 5e5, maxBps: 1e7 };
@@ -971,11 +696,6 @@ eq(
     go: false,
     why: 'low'
   });
-  eq(
-    "shareGate: stopS sits above abr-lite's aheadMax (150 s): it never steps down because of a share",
-    P.stopS > require('../../web/abr-lite.js').P.aheadMax,
-    true
-  );
   eq('shareGate: the bank keeps falling: stops', h.shareGate(s({ fall: 46, sharing: true }), P), {
     go: false,
     why: 'falling'
@@ -1177,71 +897,6 @@ eq(
     [-1, 0]
   );
   eq('pickAudio: never an external track', h.pickAudio(ext, 'eng'), null);
-  // the show's sound over a copy: the original's track in it, unless the copy already has it
-  const own = { index: 2, lang: 'eng' };
-  eq(
-    'showTrack: the show in Japanese over an English copy: the Japanese track, at its place in the file',
-    (t => [t.index, t.pos])(h.showTrack(tr, 'jpn', own)),
-    [3, 1]
-  );
-  eq("showTrack: the copy already has the show's sound", h.showTrack(tr, 'eng', own), null);
-  eq(
-    'showTrack: nothing set, or "undetermined"',
-    [h.showTrack(tr, '', own), h.showTrack(tr, 'und', own)],
-    [null, null]
-  );
-  eq("showTrack: an episode without that language plays its copy's own", h.showTrack(tr, 'fre', own), null);
-  eq(
-    "showTrack: never an external file (it isn't in the original)",
-    h.showTrack(ext, 'eng', { index: 1, lang: 'jpn' }),
-    null
-  );
-}
-// ---- showLangs: the languages a show's episodes have sound in ----
-{
-  const ep = (...langs) => ({
-    MediaStreams: [{ Index: 0, Type: 'Video' }].concat(
-      langs.map((l, i) => ({ Index: i + 1, Type: 'Audio', Language: l }))
-    )
-  });
-  const eps = [
-    ep('jpn', 'eng'),
-    ep('jpn', 'eng'),
-    ep('jpn'),
-    ep('jpn', 'jpn'),
-    ep('und'),
-    ep(),
-    { LocationType: 'Virtual', MediaStreams: [] },
-    { Name: 'not scanned yet' },
-    {
-      MediaStreams: [
-        { Index: 0, Type: 'Audio', Language: 'fre', IsExternal: true },
-        { Index: 1, Type: 'Audio', Language: 'jpn' }
-      ]
-    }
-  ];
-  eq(
-    'showLangs: per language, how many episodes have it (once per episode), most first; und, empty, external, missing and unscanned skipped',
-    h.showLangs(eps),
-    {
-      total: 7,
-      langs: [
-        { lang: 'jpn', n: 5 },
-        { lang: 'eng', n: 2 }
-      ]
-    }
-  );
-  eq(
-    'showLangs: a tie goes by code',
-    h.showLangs([ep('jpn'), ep('eng')]).langs.map(l => l.lang),
-    ['eng', 'jpn']
-  );
-  eq('showLangs: no episodes', h.showLangs(undefined), { total: 0, langs: [] });
-  eq(
-    "showLook: the series page button names the show's sound",
-    [h.showLook('jpn').label, h.showLook('').label, h.showLook('und').label],
-    ['Party copies · Japanese', 'Party copies', 'Party copies']
-  );
 }
 
 // ---- watchedEnough: Jellyfin's "played" line ----
@@ -1282,98 +937,6 @@ function fakeDir() {
   };
 }
 
-// ---- the details-page button: icon only when its label overflows a fixed-width row ----
-{
-  // fake elements: [left, width] boxes; widths measured as Finimalism renders them (273 px row)
-  const box = (left, width) => ({
-    getBoundingClientRect: () => ({ left, width, right: left + width }),
-    offsetWidth: width
-  });
-  const row = (kids, w) =>
-    Object.assign(box(63, w || 273), { clientWidth: w || 273, children: kids.map(k => box(k[0], k[1])) });
-  ok(
-    "rowOverflows: the theme's own buttons fit",
-    !h.rowOverflows(
-      row([
-        [63, 93],
-        [191, 25],
-        [251, 25],
-        [311, 25]
-      ])
-    )
-  );
-  ok(
-    'rowOverflows: a hidden button (0 wide) never counts',
-    !h.rowOverflows(
-      row([
-        [63, 93],
-        [0, 0],
-        [900, 0],
-        [311, 25]
-      ])
-    )
-  );
-  ok(
-    'rowOverflows: the series label pushes ⋯ past the edge',
-    h.rowOverflows(
-      row([
-        [63, 93],
-        [156, 25],
-        [182, 178],
-        [360, 25],
-        [385, 25],
-        [411, 25]
-      ])
-    )
-  );
-  ok(
-    'rowOverflows: subpixel rounding is not overflow',
-    !h.rowOverflows(
-      row([
-        [63, 93],
-        [311.5, 25.4]
-      ])
-    )
-  );
-
-  // fitButton: the label drives the row's layout, so this fake row overflows only while it shows
-  const lbl = { textContent: 'Party copies · Japanese' };
-  const cls = new Set(),
-    attrs = {};
-  let measured = 0;
-  const b = {
-    querySelector: () => lbl,
-    classList: { add: c => cls.add(c), remove: c => cls.delete(c) },
-    getAttribute: k => (k in attrs ? attrs[k] : null),
-    setAttribute: (k, v) => {
-      attrs[k] = v;
-    },
-    offsetWidth: 178
-  };
-  const r = {
-    clientWidth: 273,
-    children: [b],
-    getBoundingClientRect: () => {
-      measured++;
-      return { right: 336 };
-    }
-  };
-  b.getBoundingClientRect = () => {
-    const w = cls.has('wp-lc-compact') ? 25 : lbl.textContent.length * 8;
-    return { left: 182, width: w, right: 182 + w };
-  };
-  h.fitButton(r, b);
-  ok('fitButton: a label that overflows → icon only', cls.has('wp-lc-compact'));
-  h.fitButton(r, b);
-  eq('fitButton: unchanged label and row → not measured again', measured, 1);
-  lbl.textContent = 'Party copy';
-  h.fitButton(r, b);
-  ok('fitButton: a label that fits shows again', !cls.has('wp-lc-compact'));
-  r.clientWidth = 200;
-  lbl.textContent = 'Party copies · Japanese';
-  h.fitButton(r, b);
-  ok('fitButton: re-measured after the row changes', cls.has('wp-lc-compact') && measured === 3);
-}
 (async () => {
   const dir = fakeDir(),
     rec = { parts: [], bytes: 0 },
@@ -1464,17 +1027,6 @@ function fakeDir() {
     eq('reloadFree: a record that never booked', h.reloadFree({ itemId: 'y' }), null);
     eq('reloadFree: junk booking', h.reloadFree({ lease: 7 }), null);
     eq('reloadFree: no record', h.reloadFree(undefined), null);
-  }
-  // ---- liveLeadFor: the next live start asks for sound as far ahead as the last answer took ----
-  {
-    eq('liveLeadFor: a quick answer keeps the 0.5 s floor', h.liveLeadFor(0.1), 0.5);
-    eq('liveLeadFor: a 2 s answer leads 3.2 s, so the next one lands in time', h.liveLeadFor(2), 3.2);
-    eq('liveLeadFor: capped at 6 s', h.liveLeadFor(30), 6);
-    eq(
-      'liveLeadFor: junk is the floor',
-      [h.liveLeadFor(NaN), h.liveLeadFor(-1), h.liveLeadFor(undefined)],
-      [0.5, 0.5, 0.5]
-    );
   }
   // ---- the copy check's deadline counts only time the tab is in front (2026-11-08: a hidden tab
   // that never played media never loads one, so every check in a background tab failed) ----
@@ -2106,23 +1658,6 @@ function fakeDir() {
   // ---- the real local-copy.js on a stub page: copyFor (implicit-state-machines #17), roomTick ----
   {
     const vm = require('vm');
-    const XHR = function () {};
-    XHR.prototype = { open() {}, send() {} };
-    for (const k of ['responseText', 'response'])
-      Object.defineProperty(XHR.prototype, k, {
-        get() {
-          return '';
-        },
-        configurable: true
-      });
-    function Media() {}
-    Object.defineProperty(Media.prototype, 'muted', {
-      get() {
-        return false;
-      },
-      set() {},
-      configurable: true
-    });
     const bare = name => Object.assign(new Error(name), { name });
     const page = { mode: 'ok', so: false, size: 4, skew: 0, drive: null };
     const folder = {
@@ -2147,9 +1682,9 @@ function fakeDir() {
       location: { href: 'http://x/', hash: '', pathname: '/room/x' },
       __wpNotice: { show() {} },
       __wpHost: {
-        kind: 'room',
         streamOnly: () => page.so,
         group: () => null,
+        user: () => 'bob',
         apiClient: () => ({
           accessToken: () => 'tok',
           getCurrentUserId: () => 'u',
@@ -2166,8 +1701,6 @@ function fakeDir() {
     }
     vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy.js', 'utf8'), {
       window: win,
-      XMLHttpRequest: XHR,
-      HTMLMediaElement: Media,
       console,
       Promise,
       Date: Clock,
@@ -2262,7 +1795,7 @@ function fakeDir() {
     page.size = 3;
     eq('copyFor: a part of the wrong size', (await ask()).why, 'unreadable');
     eq('copyFor: damaged is stale', stale(), true);
-    // #17, the library file: compared as the jellyfin-web path does
+    // #17, the library file
     fresh(copy());
     eq('copyFor: the file changed', await ask({ Id: 'm1', Size: 101 }), { url: null, why: 'source-changed', pct: 100 });
     eq('copyFor: that makes it stale', stale(), true);
@@ -2508,11 +2041,10 @@ function fakeDir() {
     posts.length = 0;
     const est = (win.__est = { quota: 10e9, usage: 1e9 });
     page.nav.storage.estimate = () => Promise.resolve(est);
-    const rows = () =>
-      posts.filter(x => x.type === 'storage').map(x => [x.reason, x.quotaMb, x.usedMb, x.page, x.user]);
+    const rows = () => posts.filter(x => x.type === 'storage').map(x => [x.reason, x.quotaMb, x.usedMb, x.user]);
     await LC.storageReport('start');
     await LC.storageReport('used');
-    eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'room', 'bob']]);
+    eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'bob']]);
     est.usage = 1.2e9;
     await LC.storageReport('used');
     page.skew += 2 * 3600000;
@@ -2520,9 +2052,9 @@ function fakeDir() {
     await LC.storageReport('full');
     await LC.storageReport('full');
     eq('storage: it moved; an hour on; full (once a minute)', rows().slice(1), [
-      ['used', 10000, 1200, 'room', 'bob'],
-      ['used', 10000, 1200, 'room', 'bob'],
-      ['full', 10000, 1200, 'room', 'bob']
+      ['used', 10000, 1200, 'bob'],
+      ['used', 10000, 1200, 'bob'],
+      ['full', 10000, 1200, 'bob']
     ]);
     delete page.nav.storage.estimate;
     // a movie taken as a whole copy from its pieces plays its parts under their own names
@@ -2558,15 +2090,14 @@ function fakeDir() {
     eq("stop: the copies dialog's Stop", st.job.stopBy, 'user');
     const settle = () => new Promise(d => setTimeout(d, 120));
     const events = () =>
-      posts.filter(r => r.type === 'copyevent').map(r => [r.action, r.reason, r.itemId, r.mb, r.page, r.auto, r.user]);
+      posts.filter(r => r.type === 'copyevent').map(r => [r.action, r.reason, r.itemId, r.mb, r.auto, r.user]);
     fresh(copy({ name: 'Show A S2E4', bytes: 385.9e6 }));
     posts.length = 0;
     await LC.removeMany([id]);
     await settle();
-    eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, 'room', false, 'bob']]);
+    eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, false, 'bob']]);
     fresh(copy({ name: 'Show A S2E4', bytes: 1e6 }));
     st.idx.copies['b'.repeat(32)] = copy({ itemId: 'b'.repeat(32), bytes: 2e6 });
-    st.idx.follow = {};
     posts.length = 0;
     page.rm = 'NotAllowedError';
     await LC.removeMany([id, 'b'.repeat(32)], 's1');

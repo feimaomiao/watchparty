@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // Harness for the join race: the `joined` frame's history is drawn before /emotes.json
   // answers, so those rows were tokenized against an empty map. When the map lands, the rows
@@ -14,11 +15,6 @@
   var MAP = { KEKW: { url: svg(32, 32, '#e0a030'), zw: false } };
   var releaseEmotes;              // the harness decides when /emotes.json answers
   var emotesGate = new Promise(function (r) { releaseEmotes = r; });
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
       return emotesGate.then(function () {

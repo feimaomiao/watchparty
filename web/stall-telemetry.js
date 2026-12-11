@@ -1,12 +1,9 @@
-/* Stall telemetry — answers WHY a playback stall happened, which the server's SyncPlay
- * log structurally cannot (its Buffer request is fired on the HTML5 `waiting` event and
- * carries position only). Captures buffer depth + ingest rate at each stall and posts one
- * JSONL-bound record per stall to the watchparty server's /telemetry endpoint. Also posts
- * a continuous "sample" record every 20s (buffer depth, frontier delta-rate, dropped
- * frames) so delivery is visible BETWEEN stalls — the 08-26 party forensics had to infer
- * whole phases from stall snapshots alone. Loaded by chat-overlay.js ensureTelemetry() and, on
- * the party room page, by room.js; runs on ALL playback, not just SyncPlay. In a room what jellyfin-web
- * can't tell it comes from window.__wpHost and 'wp-tel' events (see onTel).
+/* Stall telemetry — answers WHY a playback stall happened. Captures buffer depth + ingest rate
+ * at each stall and posts one JSONL-bound record per stall to the watchparty server's /telemetry
+ * endpoint. Also posts a continuous "sample" record every 20s (buffer depth, frontier delta-rate,
+ * dropped frames) so delivery is visible BETWEEN stalls — the 08-26 party forensics had to infer
+ * whole phases from stall snapshots alone. Loaded by room.js on the party room page; what the
+ * <video> can't tell it comes from window.__wpHost and 'wp-tel' events (see onTel).
  * ES5 only — same constraint as chat-overlay.js. */
 (function () {
   'use strict';
@@ -58,12 +55,12 @@
     return 'transient'; // buffer ran dry but ingest had been keeping up
   }
 
-  // A new item is still starting: the SyncPlay queue changed / a stream (re)started (traceAt)
+  // A new item is still starting: a load began (traceAt, the room's 'trace')
   // or the element began loading a new src (loadAt), and it hasn't played SETTLE_MS since that
-  // load. Capped at MAX_MS so a real outage at startup still counts eventually. Jellyfin REUSES
-  // the <video> across episodes, so without this the new item's first stall inherited the old
-  // item's ingest history and read as 'network-starved' (call.js then shed every camera at
-  // every episode change; telemetry 2026-10-05 22:51, 22:54, 23:16).
+  // load. Capped at MAX_MS so a real outage at startup still counts eventually. A <video> reused
+  // across episodes made the new item's first stall inherit the old item's ingest history and
+  // read as 'network-starved' (call.js then shed every camera at every episode change;
+  // telemetry 2026-10-05 22:51, 22:54, 23:16).
   var STARTUP_SETTLE_MS = 8000,
     STARTUP_MAX_MS = 60000;
   function inStartup(now, loadAt, playedAt, traceAt) {
@@ -113,7 +110,7 @@
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
   // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
-  // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
+  // Identical copy in chat-overlay.js and stall-telemetry.js (test-telemetry-logic.js checks they agree).
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {
@@ -124,8 +121,8 @@
 
   // ---- startup trace helpers ----
   // Where an item change spends its time, per viewer: one "startup" record from the trigger
-  // (SyncPlay NextItem / NewPlaylist, or a PlaybackInfo request when solo) until the item
-  // plays. Requests come from Resource Timing (passive: nothing of Jellyfin's is wrapped).
+  // (the room's 'trace': a load began) until the item plays. Requests come from Resource Timing
+  // (passive: nothing is wrapped).
   // A request URL as a short, id-free path: no origin, no query (api_key), ids -> ":id".
   function normPath(url) {
     var p = String(url || '')
@@ -137,8 +134,6 @@
   // The mark a request stands for, '' for a request worth listing but unnamed, null for noise.
   var RES_RULES = [
     [/\/PlaybackInfo$/i, 'pbinfo'],
-    [/\/SyncPlay\/Ready$/i, 'ready'],
-    [/\/SyncPlay\/Buffering$/i, 'buffer'],
     [/\/Sessions\/Playing\/Stopped$/i, 'stopped'],
     [/\/Sessions\/Playing\/Progress$/i, null],
     [/\/Sessions\/Playing$/i, 'started'],
@@ -148,11 +143,9 @@
     [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
     [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'],
     [/\/MediaSegments\//i, 'mseg'],
-    [/\/Intros$/i, 'intros'],
     [/\/Subtitles\//i, 'subs'],
     [/\/Images\//i, null],
-    [/\/(telemetry|healthz)$/i, null],
-    [/^\/web\//i, null] // jellyfin-web's own static chunks
+    [/\/(telemetry|healthz)$/i, null]
   ];
   function resMark(path) {
     for (var i = 0; i < RES_RULES.length; i++) if (RES_RULES[i][0].test(path)) return RES_RULES[i][1];
@@ -164,14 +157,13 @@
     return marks;
   }
   var TRACE_MAX_MS = 60000;
-  // Solo: done once playing. SyncPlay: done once this viewer said Ready AND played after the
-  // group's Unpause. A group that never starts (a wedge) posts at the 60 s cap. A party room's load
-  // into a paused room (held) won't play until someone presses play: it's over once it could.
+  // Done once playing. A load that never plays (a wedge) posts at the 60 s cap. A load into a
+  // paused room (held) won't play until someone presses play: it's over once it could.
   function traceDone(tr, nowMs) {
     if (nowMs - tr.t0 > TRACE_MAX_MS) return 'timeout';
     var m = tr.marks;
     if (tr.held && 'vcan' in m) return 'paused';
-    if (tr.syncplay ? 'ready_e' in m && 'vplay_u' in m : 'vplay' in m) return 'done';
+    if ('vplay' in m) return 'done';
     return '';
   }
   function resString(list) {
@@ -184,12 +176,6 @@
     return out;
   }
 
-  // Not the player's: jellyfin-web asks PlaybackInfo by XHR (local-copy.js rewrites it there), while
-  // local-copy.js plans the copy ahead with fetch() -- which started a trace that no playback ever
-  // finished: a 60 s 'timeout' after every episode played from a copy (2026-10-27, 10 of them).
-  function ownRequest(mark, initiatorType) {
-    return mark === 'pbinfo' && initiatorType === 'fetch';
-  }
   // A 'waiting' this short nobody saw: the item change itself (0-1 ms, 'waiting' just before the
   // next loadstart), the last frames of an episode (77-253 ms) and decoder blips on a copy (5-42 ms);
   // telemetry 2026-10-20..27. Each still spent one of the page's MAX_EVENTS.
@@ -243,7 +229,6 @@
     classifyStall: classifyStall,
     stripQuery: stripQuery,
     srcKind: srcKind,
-    ownRequest: ownRequest,
     stallWorthPosting: stallWorthPosting,
     reachesEnd: reachesEnd,
     itemLabel: itemLabel,
@@ -273,26 +258,9 @@
   var SAMPLE_EVERY_MS = 20000; // continuous delivery samples; own budget below
   var MAX_SAMPLES = 720; // ~4h of samples per page load
 
-  function ownScriptBase() {
-    try {
-      var s = document.currentScript;
-      var src = (s && s.src) || '';
-      if (!src) {
-        var all = document.querySelectorAll('script[src]');
-        for (var i = 0; i < all.length; i++) {
-          if (/stall-telemetry\.js(\?|$)/.test(all[i].src)) {
-            src = all[i].src;
-            break;
-          }
-        }
-      }
-      return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
-    } catch (e) {
-      return '';
-    }
-  }
-  var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || '').replace(/\/+$/, '');
-  if (!BASE) return; // nowhere to send — do nothing rather than guess an origin
+  // this server, whole, as chat-overlay.js reads it (room.html's __WATCHPARTY_BASE is a path: '' at the root)
+  var BASE = String(window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(BASE)) BASE = location.origin + BASE; // a path, or nothing
   var URL_ = BASE + '/telemetry';
 
   var sent = 0,
@@ -322,154 +290,47 @@
     send(rec);
   }
 
-  // The party room page (window.__wpHost, kind 'room'), read at call time; null on any other page.
-  function roomHost() {
+  // The page (window.__wpHost, see chat-overlay.js), read at call time.
+  function userName() {
     try {
       var h = window.__wpHost;
-      return h && h.kind === 'room' ? h : null;
+      return String((h && h.user()) || '');
     } catch (e) {
-      return null;
-    }
-  }
-
-  function userName() {
-    var room = roomHost();
-    if (room) {
-      try {
-        return String(room.user() || '');
-      } catch (e0) {
-        return '';
-      }
-    } // (no ApiClient there)
-    try {
-      var a = window.ApiClient;
-      if (a && a._currentUser && a._currentUser.Name) return a._currentUser.Name;
-    } catch (e) {}
-    try {
-      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
-      var srv = (creds.Servers || [])[0] || {};
-      return srv.UserName || '';
-    } catch (e2) {
       return '';
     }
   }
 
   function deviceId() {
     try {
-      var room = roomHost(),
-        a = room ? room.apiClient() : window.ApiClient;
+      var h = window.__wpHost,
+        a = h && h.apiClient();
       if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256);
     } catch (e) {}
     return '';
   }
 
-  // Item name: mediaSession metadata when the client set it; else the patched player's own
-  // playbackManager (window.__jfPM, no network); else what Jellyfin's Sessions API says this
-  // device is playing, at most once a minute -- only without __jfPM: a playing session in
-  // /Sessions is ~670 KB to build (2026-09-28). (Every sample row 08-26..09-03 carried item:""
-  // -- Chrome never had mediaSession metadata.)
-  var itemCache = { name: '', at: 0, pending: false };
-  function localItem() {
-    var pm = window.__jfPM;
-    if (!pm) return null;
-    try {
-      var it = pm.currentItem(pm.getCurrentPlayer());
-      return it ? itemLabel(it) : null;
-    } catch (e) {
-      return null;
-    }
-  }
-  // The page this runs in (window.__wpHost, see chat-overlay.js), read at call time: its party and
-  // what's on (undefined: it can't tell). None: neither.
+  // Item name: what the page says is on (its nowItem), as "Series S01E02 Title". (The room's media
+  // session carries the bare Name.)
+  var itemCache = { name: '' };
   function hostNowItem() {
     try {
       var h = window.__wpHost;
-      return h ? h.nowItem() : undefined;
+      return h ? h.nowItem() : null;
     } catch (e) {
       return null;
     }
   }
-  function inParty() {
-    try {
-      var h = window.__wpHost;
-      return !!(h && h.group());
-    } catch (e) {
-      return false;
-    }
-  }
   function refreshItem() {
-    var now = Date.now();
-    if (window.__jfPM) {
-      var local = localItem();
-      if (local !== null) {
-        itemCache.name = local;
-        itemCache.at = now;
-      }
-      return;
-    }
     var it = hostNowItem();
-    if (it !== undefined) {
-      // the page knows (local-copy.js, the room): no /Sessions (~670 KB a poll)
-      if (it) {
-        itemCache.name = itemLabel(it);
-        itemCache.at = now;
-      }
-      return;
-    }
-    if (itemCache.pending || now - itemCache.at < 60000) return;
-    var a = window.ApiClient;
-    if (!a || typeof a.getSessions !== 'function' || typeof a.deviceId !== 'function') return;
-    itemCache.pending = true;
-    function settle(name) {
-      itemCache.pending = false;
-      itemCache.at = Date.now();
-      itemCache.name = name;
-    }
-    try {
-      var dev = a.deviceId();
-      a.getSessions({ DeviceId: dev }).then(
-        function (list) {
-          list = Array.isArray(list) ? list : [];
-          var s = null,
-            i;
-          for (i = 0; i < list.length; i++) {
-            if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) {
-              s = list[i];
-              break;
-            }
-          }
-          if (!s)
-            for (i = 0; i < list.length; i++) {
-              if (list[i] && list[i].NowPlayingItem) {
-                s = list[i];
-                break;
-              }
-            }
-          settle(s ? itemLabel(s.NowPlayingItem) : '');
-        },
-        function () {
-          settle(itemCache.name);
-        }
-      );
-    } catch (e) {
-      settle(itemCache.name);
-    }
-  }
-  function itemTitle() {
-    try {
-      // (the room's session carries the bare Name: its nowItem makes the "Series S01E02 Title" label)
-      var md = !roomHost() && navigator.mediaSession && navigator.mediaSession.metadata;
-      if (md && md.title) return String(md.title);
-    } catch (e) {}
-    return itemCache.name;
+    if (it) itemCache.name = itemLabel(it);
   }
 
   // Latency probe: a tiny no-cors GET to this server's /healthz, timed in-page. It rides
   // the same path the media does, so it is the viewer's real round trip rather than
   // navigator.connection's coarse guess. The sample reports the min of the last three
   // probes (the first one pays for connection setup).
-  // The probe's Resource Timing entry also says which connection it rode (connKind; the server
-  // sends Timing-Allow-Origin so the Jellyfin page may read it): probeConn, '' when unknown.
+  // The probe's Resource Timing entry also says which connection it rode (connKind): probeConn,
+  // '' when unknown.
   var probeRing = [],
     probeConn = '';
   function probeLatency(cb) {
@@ -559,13 +420,12 @@
       return false;
     }
   }
-  // What the page says this <video> is when its src can't ({kind, hereS, end}; only the room defines
-  // source, for a movie in pieces: hls.js on a blob, whose buffer and duration say nothing of the disk
-  // behind them), else null.
+  // What the page says this <video> is when its src can't ({kind, hereS, end}, for a movie in pieces:
+  // hls.js on a blob, whose buffer and duration say nothing of the disk behind them), else null.
   function hostSource(v) {
     try {
       var h = window.__wpHost;
-      return v && h && h.source ? h.source(v) : null;
+      return v && h ? h.source(v) : null;
     } catch (e) {
       return null;
     }
@@ -576,13 +436,13 @@
   }
 
   function baseRecord(type, v) {
-    if (roomHost()) refreshItem(); // (a copy can start inside the 1 s tick that names the item)
+    refreshItem(); // (a copy can start inside the 1 s tick that names the item)
     var rec = {
       type: type,
       ts: new Date().toISOString(),
       user: userName(),
-      deviceId: deviceId(), // joins this row to its dashboard session card
-      item: itemTitle(),
+      deviceId: deviceId(), // tells two browsers of one viewer apart
+      item: itemCache.name,
       src: stripQuery(v && v.currentSrc),
       srcKind: kindOf(v),
       pos: v ? Math.round(v.currentTime * 10) / 10 : 0,
@@ -595,7 +455,7 @@
   }
 
   // ---- per-video tracking ----
-  // Jellyfin web keeps at most one <video>; when the element is swapped (next episode,
+  // The page keeps at most one movie <video>; when the element is swapped (next episode,
   // quality change) the old one's listeners die with it and cur rebinds on the next tick.
   var cur = {
     v: null,
@@ -612,8 +472,6 @@
   function starting(now) {
     return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0);
   }
-  // The SyncPlay group's last state (the socket's StateUpdate, see onSocketMessage), '' outside one.
-  var groupState = '';
   function framesOf(v) {
     try {
       var q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality();
@@ -622,7 +480,7 @@
       return null;
     }
   }
-  // A new src on the same element (next episode, quality change, abr-lite restart): its ingest
+  // A new src on the same element (next episode, quality change, a reload): its ingest
   // history, stall verdict, last sample, seek and item name belong to the old stream -- as on an
   // element swap (tick). The first sample after an episode change used to compute its rate
   // across the two streams (-134x), and the old item's name rode the new one's first minute.
@@ -636,7 +494,6 @@
     cur.loadAt = Date.now();
     cur.playedAt = 0;
     itemCache.name = '';
-    itemCache.at = 0;
   }
 
   // Movie health for call.js, which sheds call quality before the movie has to (plan
@@ -653,7 +510,7 @@
         ingestRate: ingestRate(cur.samples),
         stalled: !!cur.stall,
         stalledAt: cur.lastStallAt,
-        // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (SyncPlay scrubs and
+        // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (the room's scrubs and
         // corrections seek everyone at once), else classifyStall's verdict.
         stallKind: cur.lastStallKind,
         starting: starting(Date.now()), // call.js: an item starting up is not a network verdict
@@ -680,7 +537,6 @@
     rec.recovered = !!recovered;
     rec.endedBy = endedBy;
     rec.pausedMs = st.pausedMs + (st.pausedAt ? now - st.pausedAt : 0);
-    if (st.groupStates.length) rec.groupStates = st.groupStates.join('>');
     try {
       rec.posMoved = Math.round((v.currentTime - st.pos) * 100) / 100;
       rec.aheadAtEnd = Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100;
@@ -709,7 +565,6 @@
       if (shape.gapAhead !== null) rec.gapAhead = shape.gapAhead;
       rec.readyState = v.readyState;
       rec.networkState = v.networkState;
-      if (groupState && inParty()) rec.groupState = groupState;
       cur.stall = {
         at: now,
         rec: rec,
@@ -717,8 +572,7 @@
         pos: v.currentTime,
         frames: framesOf(v),
         pausedMs: 0,
-        pausedAt: 0,
-        groupStates: []
+        pausedAt: 0
       };
       cur.lastStallAt = now;
       cur.lastStallKind = rec.phase === 'play' ? rec.hint : rec.phase;
@@ -753,7 +607,7 @@
       cur.seekSinceSample = true;
       // the ring's frontier is pos+ahead: across a backward seek past what's buffered behind the
       // playhead it read about -12x for the next 30 s, and call.js shed every member's call
-      // video and audio for a SyncPlay rewind (review 2026-10-10). Ingest restarts from here.
+      // video and audio for a group rewind (review 2026-10-10). Ingest restarts from here.
       cur.samples = [];
     });
     v.addEventListener('error', function () {
@@ -823,7 +677,7 @@
         hook(v);
       }
     }
-    if (v) refreshItem(); // throttled inside (1/min)
+    if (v) refreshItem();
     maybeSample(v);
     publishHealth(v);
     if (!v || v.paused || cur.stall) return; // ring samples only while playing normally —
@@ -844,16 +698,14 @@
       return Date.now();
     }
   }
-  function startTrace(trigger, syncplay, t0) {
+  function startTrace(trigger, t0) {
     if (trace) finishTrace('superseded');
     trace = {
       t0: t0,
       wall: Date.now(),
       trigger: trigger,
-      syncplay: !!syncplay,
       marks: {},
       res: [],
-      unpaused: false,
       segs: 0,
       hidden0: !!document.hidden
     };
@@ -869,7 +721,6 @@
     tracesSent++;
     var rec = baseRecord('startup', movieVideo());
     rec.trigger = tr.trigger;
-    rec.syncplay = tr.syncplay;
     rec.reason = reason;
     rec.startHidden = tr.hidden0;
     rec.durationMs = Math.round(perfNow() - tr.t0);
@@ -879,12 +730,10 @@
   }
   function onResource(e) {
     var path = normPath(e.name),
-      m = resMark(path),
-      room = roomHost();
-    // A room asks PlaybackInfo by fetch too, as its local-copy.js does, so no request starts a trace
-    // there (the room says when: 'trace'), and one seen during a trace is a mark like any other.
-    if (m === null || e.initiatorType === 'img' || (!room && ownRequest(m, e.initiatorType))) return;
-    if (!trace && m === 'pbinfo' && !room) startTrace('pbinfo', inParty(), e.startTime);
+      m = resMark(path);
+    // No request starts a trace (the room says when: 'trace'), and one seen during a trace is a
+    // mark like any other.
+    if (m === null || e.initiatorType === 'img') return;
     if (!trace || e.startTime < trace.t0 - 50) return;
     if (m) {
       mark(m + '_s', e.startTime);
@@ -914,42 +763,6 @@
       po.observe({ entryTypes: ['resource'] });
     }
   } catch (e) {}
-  // The Jellyfin socket: SyncPlay's queue change starts the clock; the group's state changes
-  // and Unpause land as marks. A second listener only — Jellyfin's own handler is untouched.
-  var QUEUE_REASONS = { NextItem: 1, PreviousItem: 1, NewPlaylist: 1, SetCurrentItem: 1 };
-  function onSocketMessage(ev) {
-    var t = perfNow(),
-      msg = null;
-    try {
-      msg = JSON.parse(ev.data);
-    } catch (e) {
-      return;
-    }
-    if (!msg || !msg.Data) return;
-    if (msg.MessageType === 'SyncPlayGroupUpdate') {
-      var d = msg.Data,
-        inner = d.Data || {};
-      if (d.Type === 'PlayQueue' && QUEUE_REASONS[inner.Reason]) startTrace(inner.Reason, true, t);
-      else if (d.Type === 'StateUpdate' && inner.State) {
-        groupState = String(inner.State).toLowerCase().slice(0, 12);
-        mark('st_' + groupState, t);
-        if (cur.stall && cur.stall.groupStates.length < 6) cur.stall.groupStates.push(groupState);
-      }
-    } else if (msg.MessageType === 'SyncPlayCommand' && msg.Data.Command === 'Unpause' && trace && !trace.unpaused) {
-      trace.unpaused = true;
-      mark('unpause', t);
-    }
-  }
-  function hookSocket() {
-    try {
-      var a = window.ApiClient,
-        ws = a && a._webSocket;
-      if (ws && !ws.__wpTrHooked) {
-        ws.__wpTrHooked = true;
-        ws.addEventListener('message', onSocketMessage);
-      }
-    } catch (e) {}
-  }
   function hookTraceVideo(v) {
     function on(evName, markName) {
       v.addEventListener(evName, function () {
@@ -960,14 +773,9 @@
     on('loadedmetadata', 'vmeta');
     on('canplay', 'vcan');
     on('waiting', 'vwait');
-    v.addEventListener('playing', function () {
-      var t = perfNow();
-      mark('vplay', t);
-      if (trace && trace.unpaused) mark('vplay_u', t);
-    });
+    on('playing', 'vplay');
   }
   function traceTick() {
-    hookSocket();
     var v = movieVideo();
     if (v && !v.dataset.wpTrHooked) {
       v.dataset.wpTrHooked = '1';
@@ -981,19 +789,17 @@
   setInterval(traceTick, 250);
   // What only the party room knows (room.js tel(): a 'wp-tel' event on window, {op, trigger, t}):
   //   bind   its <video> was added or removed: hooked now (a tick can be 1 s off, past its loadstart)
-  //   trace  a load began (trigger room-item | room-reload). Never a SyncPlay trace: nothing there
-  //          sends SyncPlay's marks, so it's done on 'playing'
+  //   trace  a load began (trigger room-item | room-reload): done on 'playing'
   //   ready  it sent tl-ready (a mark)
   //   held   the timeline is paused: this load won't play yet (traceDone)
   //   needclick  ready for a start but for a click: the browser won't start sound here yet (a mark)
   function onTel(e) {
-    if (!roomHost()) return;
     var d = e.detail || {},
       t = typeof d.t === 'number' ? d.t : perfNow();
     if (d.op === 'bind') {
       tick();
       traceTick();
-    } else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), false, t);
+    } else if (d.op === 'trace') startTrace(String(d.trigger || 'room'), t);
     else if (d.op === 'ready') mark('tlready', t);
     else if (d.op === 'needclick') mark('needclick', t);
     else if (d.op === 'held' && trace) trace.held = true;
@@ -1004,11 +810,7 @@
     finishStall(false, why);
     if (trace) finishTrace('pagehide');
   }
-  // Only the browser's own pagehide (a PageTransitionEvent at the document): jellyfin-web fires
-  // its own bubbling "pagehide" at every in-app navigation (same guard as call.js).
-  window.addEventListener('pagehide', function (e) {
-    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)))
-      return;
+  window.addEventListener('pagehide', function () {
     flush('pagehide');
   });
   document.addEventListener('visibilitychange', function () {

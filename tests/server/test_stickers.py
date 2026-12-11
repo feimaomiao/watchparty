@@ -120,8 +120,8 @@ def test_sticker_broadcast_with_stamped_identity():
     async def scenario():
         runner, url, _ = await _start(names=["KEKW"])
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice", nick="Ali")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice", nick="Ali")
+            await _join(b, "room:group0", "Bob")
             await a.send(
                 json.dumps(
                     {"type": "sticker", "e": "KEKW", "x": 1.7, "y": 0.25, "s": 1.1, "user": "Mallory", "nick": "Mal"}
@@ -142,8 +142,8 @@ def test_bad_emote_refused_to_sender_only():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "free text", "x": 0.5, "y": 0.5, "s": 1}))
             no = await _recv_type(a, "sticker-no")
             assert no["reason"] == "bad"
@@ -158,8 +158,8 @@ def test_cooldown_shared_across_one_users_sockets():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a1, websockets.connect(url) as a2:
-            await _join(a1, "G", "Alice")
-            await _join(a2, "G", "Alice")
+            await _join(a1, "room:group0", "Alice")
+            await _join(a2, "room:group0", "Alice")
             for ws in (a1, a2, a1):
                 await ws.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 0.5}))
                 await _recv_type(ws, "sticker")
@@ -175,8 +175,8 @@ def test_full_board_evicts_and_reports():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 2}))  # 4
             first = await _recv_type(b, "sticker")
             await _recv_type(a, "sticker")  # Alice's own echo
@@ -192,12 +192,12 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
     async def scenario():
         runner, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "😂", "x": 0.3, "y": 0.6, "s": 1}))
             sid = (await _recv_type(b, "sticker"))["id"]
             async with websockets.connect(url) as c:
-                joined = await _join(c, "G", "Carol")
+                joined = await _join(c, "room:group0", "Carol")
                 assert [x["id"] for x in joined["stickers"]] == [sid]
                 assert joined["history"] == []
             await b.send(json.dumps({"type": "unsticker", "id": sid}))  # not Bob's
@@ -205,7 +205,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
                 await _recv_type(a, "unsticker", timeout=0.4)
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
             assert (await _recv_type(b, "unsticker"))["id"] == sid
-            assert app["hub"].rooms["G"].stickers == []
+            assert app["hub"].rooms["room:group0"].stickers == []
         await runner.cleanup()
 
     asyncio.run(scenario())

@@ -347,8 +347,8 @@ body.wp-fs:not(.wp-idle) #wp-textsubs { bottom: calc(6% + 64px); }
 body.wp-fs:not(.wp-idle) #wp-status { bottom: 74px; }
 body.wp-fs:not(.wp-idle) #wp-skipbox { bottom: 74px; }
 
-/* the chat docked beside the movie (chat-overlay.js sets these body classes and --wp-w, as it does
-   for jellyfin-web's layers): the room sits beside the column, never under it */
+/* the chat docked beside the movie (chat-overlay.js sets these body classes and --wp-w): the room
+   sits beside the column, never under it */
 body.wp-open #wp-room { width: calc(100vw - var(--wp-w)); }
 body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 

@@ -31,7 +31,7 @@ async def _start(check):
     return runner, chat_ws(base), app
 
 
-async def _hello(ws, user, token=None, group="G1"):
+async def _hello(ws, user, token=None, group="room:group1"):
     h = {"type": "hello", "groupId": group, "user": user}
     if token is not None:
         h["token"] = token
@@ -65,7 +65,7 @@ def test_a_hello_without_a_valid_token_is_refused():
                 assert r == {"type": "error", "reason": "auth"}, (token, r)
         # malformed tokens never reach Jellyfin; only the well-formed unknown one was asked
         assert calls == ["tok-unknown-99"]
-        assert not app["hub"].rooms.get("G1") or not app["hub"].rooms["G1"].clients
+        assert not app["hub"].rooms.get("room:group1") or not app["hub"].rooms["room:group1"].clients
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -143,7 +143,7 @@ def test_the_token_never_reaches_the_log(caplog):
     asyncio.run(scenario())
     # the server's loggers (the test's own websockets client logs its frames at DEBUG)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith(("watchparty", "aiohttp")))
-    assert "join group=G1 user=Alice" in text  # the records were captured at all
+    assert "join group=room:group1 user=Alice" in text  # the records were captured at all
     assert "tok-alice-0001" not in text and "tok-unknown-99" not in text
 
 

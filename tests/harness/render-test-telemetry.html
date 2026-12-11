@@ -4,12 +4,14 @@
 <!-- Harness for the browser half of stall-telemetry.js — the seam the node tests can't
      reach (event wiring, one-record-per-stall, beacon payload). Run headless:
        chrome --headless=new --virtual-time-budget=12000 --dump-dom file://…/render-test-telemetry.html
-     and grep the <title>: TELEMETRY_OK / TELEMETRY_FAIL: <reasons>. -->
+     and grep the <title>: TELEMETRY_OK / TELEMETRY_FAIL: <reasons>. On a party room page (room-host-stub.js),
+     where room.js loads it. -->
 <script>
   window.__WATCHPARTY_BASE = 'http://127.0.0.1:1/wp';   // never contacted — beacon is stubbed
   var sent = [];
   navigator.sendBeacon = function (url, body) { sent.push({ url: url, body: body }); return true; };
 </script>
+<script src="room-host-stub.js"></script>
 <script src="../../web/stall-telemetry.js"></script>
 <video id="v"></video>
 <script>

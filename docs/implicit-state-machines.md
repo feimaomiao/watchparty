@@ -9,6 +9,12 @@ stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open, but fo
 boolean `S.admitted`). Everything below about the SFU or LiveKit describes code that is gone: #20,
 #21, #22, C4, C11 and the LiveKit rows no longer apply.
 
+2026-12-11: watchparty no longer runs on jellyfin-web's pages (the JavaScript-Injector loader, the
+SyncPlay hook and rejoin, `abr-lite.js`, `dash-live.js`, live audio over a copy and local-copy.js's
+PlaybackInfo hook are gone; rooms are the only page). Everything below about them describes code
+that is gone: #11, O1, O2, O3, O6, O7, S11, L6, the SyncPlay membership and live audio rows, and the
+`abr-lite.js` and live audio Tier 3 rows no longer apply. The jellyfin-web half of #17 went with it.
+
 A state machine counts as implicit when something has lifecycle states but no single named
 transition function or table. `timeline.py` is the one explicit machine in the app, and it is the
 reference point: named phases, every change through a method, pure and tested.

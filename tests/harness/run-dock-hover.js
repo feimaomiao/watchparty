@@ -6,7 +6,7 @@
 //   2. it is one row, even with everything in it and in a narrow window (it wrapped past a 520 px cap;
 //      a fixed box measured near the right edge shrank to the room left and wrapped),
 //   3. a click in the first moments after it reappears under the mouse never reaches Leave (the
-//      click was aimed at the Jellyfin page under the hidden dock),
+//      click was aimed at the room page under the hidden dock),
 //   4. Leave still works when clicked on purpose.
 // Usage: node tests/harness/run-dock-hover.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';

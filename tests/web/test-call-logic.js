@@ -102,7 +102,7 @@ eq(
   c.pressureFromHealth(H({ stalledAt: NOW - 12000, stallKind: 'network-starved' }), NOW),
   0
 );
-// a SyncPlay scrub/correction seeks everyone at once: that "stall" must not kill every camera
+// a room scrub/correction seeks everyone at once: that "stall" must not kill every camera
 eq(
   'p: stall right after a seek -> 0',
   c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 1000, stallKind: 'seek' }), NOW),
@@ -259,7 +259,7 @@ eq(
   [true, false, false, false, false]
 );
 eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/local-copy-roll.js').ROLL_URGENT_S);
-// an item starting up (stall-telemetry 'starting': new src / SyncPlay queue change, until it has
+// an item starting up (stall-telemetry 'starting': new src / a load began, until it has
 // played 8 s) is never pressure, whatever its stall or drain looks like (2026-10-05 22:51: the new
 // episode's first stall read network-starved off the OLD episode's ingest history -> p3)
 eq(

@@ -1,5 +1,5 @@
 """Chat history on disk (history.json): kept across a restart and a quick rejoin, wiped once
-the room has been empty for ROOM_EMPTY_GRACE_S (the watch group ended)."""
+an unnamed room has been empty for /admin's roomGraceMin."""
 
 import asyncio
 import json
@@ -7,10 +7,14 @@ import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
 from watchparty.app import create_app
 from watchparty.chat import hub
+from watchparty.room.party import PartyRoom
+
+QUICK = 0.1 / 60  # roomGraceMin: an empty room goes after 0.1 s
 
 
-async def _start(history_path):
-    app = create_app(default_cfg(), scratch_path(), "", history_path=history_path)
+async def _start(history_path, grace_min=None):
+    cfg = default_cfg() if grace_min is None else dict(default_cfg(), roomGraceMin=grace_min)
+    app = create_app(cfg, scratch_path(), "", history_path=history_path)
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
@@ -26,7 +30,7 @@ def test_history_survives_a_restart():
     async def scenario():
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as a:
-            await _join(a, "G", "Alice")
+            await _join(a, "room:group0", "Alice")
             await _say(a, "one")
             two = await _say(a, "two")
             await a.send(json.dumps({"type": "react", "id": two["id"], "emoji": "👍"}))
@@ -34,7 +38,7 @@ def test_history_survives_a_restart():
         await runner.cleanup()  # a deploy: flushed on the way down
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as b:
-            joined = await _join(b, "G", "Bob")
+            joined = await _join(b, "room:group0", "Bob")
             assert [m["text"] for m in joined["history"]] == ["one", "two"]
             assert joined["history"][1]["reactions"] == {"👍": ["Alice"]}
             three = await _say(b, "three")
@@ -48,10 +52,10 @@ def test_quick_rejoin_keeps_history():
     async def scenario():
         runner, url, _ = await _start(scratch_path("history.json"))
         async with websockets.connect(url) as a:
-            await _join(a, "G", "Alice")
+            await _join(a, "room:group0", "Alice")
             await _say(a, "still here?")
         async with websockets.connect(url) as a:  # the only viewer reloads
-            joined = await _join(a, "G", "Alice")
+            joined = await _join(a, "room:group0", "Alice")
             assert [m["text"] for m in joined["history"]] == ["still here?"]
         await runner.cleanup()
 
@@ -59,40 +63,41 @@ def test_quick_rejoin_keeps_history():
 
 
 def test_empty_room_is_wiped_after_the_grace(monkeypatch):
-    monkeypatch.setattr(hub, "ROOM_EMPTY_GRACE_S", 0.1)
     monkeypatch.setattr(hub, "HISTORY_SAVE_DELAY_S", 0.05)
     path = scratch_path("history.json")
 
     async def scenario():
-        runner, url, app = await _start(path)
+        runner, url, app = await _start(path, QUICK)
         async with websockets.connect(url) as a:
-            await _join(a, "G", "Alice")
+            await _join(a, "room:group0", "Alice")
             await _say(a, "bye")
         await asyncio.sleep(0.4)
         assert app["hub"].rooms == {}
         assert json.load(open(path)) == {}
         async with websockets.connect(url) as a:
-            assert (await _join(a, "G", "Alice"))["history"] == []
+            assert (await _join(a, "room:group0", "Alice"))["history"] == []
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_restored_room_nobody_returns_to_is_wiped(monkeypatch):
-    monkeypatch.setattr(hub, "ROOM_EMPTY_GRACE_S", 0.1)
+def test_restored_room_nobody_returns_to_is_wiped_and_a_syncplay_groups_chat_is_dropped():
     path = scratch_path("history.json")
+    entries = [{"id": "3", "user": "x", "text": "t", "ts": 1, "reactions": {}}]
     with open(path, "w") as f:
         json.dump(
             {
-                "OLD": {"seq": 3, "entries": [{"id": "3", "user": "x", "text": "t", "ts": 1, "reactions": {}}]},
+                "room:oldroom1": {"seq": 3, "entries": entries},
                 "BAD": "junk",
+                # a Jellyfin SyncPlay group's chat, saved before the jellyfin-web overlay went (2026-12-11)
+                "0f8fad5b-d9cb-469f-a165-70867728950e": {"seq": 3, "entries": entries},
             },
             f,
         )
 
     async def scenario():
-        runner, url, app = await _start(path)
-        assert list(app["hub"].rooms) == ["OLD"]
+        runner, url, app = await _start(path, QUICK)
+        assert list(app["hub"].rooms) == ["room:oldroom1"]
         await asyncio.sleep(0.3)
         assert app["hub"].rooms == {}
         await runner.cleanup()
@@ -107,7 +112,7 @@ def test_unreadable_history_file_starts_empty():
     async def scenario():
         runner, url, app = await _start(path)
         async with websockets.connect(url) as a:
-            assert (await _join(a, "G", "Alice"))["history"] == []
+            assert (await _join(a, "room:group0", "Alice"))["history"] == []
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -121,9 +126,11 @@ def test_an_unencodable_entry_does_not_freeze_history_for_every_room():
 
     class R:
         _seq = 2
+        active_at = 0
 
         def __init__(self, entries):
             self.history = entries
+            self.party = PartyRoom()
 
     good = {"id": "1", "user": "Alice", "text": "fine", "ts": 1, "reactions": {}}
     bad = {"id": "2", "user": "Bob", "text": "half " + chr(0xD83D), "ts": 2, "reactions": {}}

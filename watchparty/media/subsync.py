@@ -24,7 +24,7 @@ log = logging.getLogger("watchparty")
 
 # ---- /subsync: does this subtitle match this sound? ----
 # The room asks once a subtitle has played a while (web/room-player.js). ffmpeg reads the original
-# through Jellyfin (/Items/{id}/Download with the viewer's own token, as live audio does) and writes
+# through Jellyfin (/Items/{id}/Download with the viewer's own token) and writes
 # the picked track as 16 kHz mono WAV (in an mkv the whole file is read: 37 s for a 3.6 GB 2160p
 # episode on server, 14-20 s for a 1080p one); ffsubsync lines the subtitle up with the speech in
 # it (~2 s) and writes the result. Measured against the library sweep's speech-checked offsets
