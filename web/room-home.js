@@ -1008,17 +1008,18 @@
     });
     return a;
   }
-  // pointing at a card (a moment's hover, or the keyboard) features it above
+  // pointing at a card (a moment's mouse hover, or the keyboard) features it above
   function pointAt(a, L, fn) {
     var t = 0,
       go = function () {
         if (lobby === L) fn(); // (a drawing since: this card is gone)
       };
-    a.addEventListener('mouseenter', function () {
+    // (a mouse only: a touch's tap goes straight in, never first taken for a hover by iOS)
+    a.addEventListener('pointerenter', function (e) {
       clearTimeout(t);
-      if (Date.now() - turnedAt > 450) t = setTimeout(go, 160);
+      if (e.pointerType === 'mouse' && Date.now() - turnedAt > 450) t = setTimeout(go, 160);
     });
-    a.addEventListener('mouseleave', function () {
+    a.addEventListener('pointerleave', function () {
       clearTimeout(t);
     });
     a.addEventListener('focus', go);
