@@ -31,27 +31,57 @@
     <button id="wp-newroom" class="wp-primary" type="button" aria-haspopup="dialog" title="Start a room: a name, and what you'll watch"><span class="material-icons" aria-hidden="true">add</span>New room</button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
   </header>
-  <!-- the side panel (room-home.js toggleNav), opened by the menu button as Jellyfin's is: you (the viewer's
-       name in its color), the homepage's two views, and, for a Jellyfin administrator, the way to /admin -->
-  <div id="wp-navscrim"></div>
-  <nav id="wp-nav" aria-label="Menu" inert>
-    <button id="wp-me" class="wp-nav-item" type="button" title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span><b id="wp-mename"></b></button>
-    <button id="wp-nav-rooms" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">home</span>Rooms</button>
-    <button id="wp-nav-settings" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">settings</span>Settings</button>
-    <a id="wp-nav-admin" class="wp-nav-item" target="_blank" rel="noopener" hidden title="This server's own settings, for Jellyfin administrators (a new tab)"><span class="material-icons" aria-hidden="true">dns</span><span>Server settings</span><span class="material-icons" aria-hidden="true">open_in_new</span></a>
-    <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
-  </nav>
   <main class="wp-home-main">
     <!-- room-home.js renderRooms: the first room (people in it first, else the latest used) over its show's
          picture, the rest as tiles under it; with no rooms, a first room to start from your Next Up -->
     <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
-    <!-- room-home.js startProfile: your name and color for the chat -->
-    <section id="wp-settings" aria-labelledby="wp-settings-h" hidden>
-      <h2 id="wp-settings-h">Settings</h2>
-      <div id="wp-you"></div>
-    </section>
   </main>
 </div>
+<!-- the side panel (room-home.js toggleNav), on the homepage and in a room, opened by the menu button as
+     Jellyfin's is: you (the viewer's name in its color), the rooms, Settings, and, for a Jellyfin
+     administrator, the way to /admin -->
+<div id="wp-navscrim"></div>
+<nav id="wp-nav" aria-label="Menu" inert>
+  <button id="wp-me" class="wp-nav-item" type="button" title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span><b id="wp-mename"></b></button>
+  <button id="wp-nav-rooms" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">home</span>Rooms</button>
+  <button id="wp-nav-settings" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">settings</span>Settings</button>
+  <a id="wp-nav-admin" class="wp-nav-item" hidden title="This server's own settings, for Jellyfin administrators"><span class="material-icons" aria-hidden="true">dns</span><span>Server settings</span></a>
+  <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
+</nav>
+<!-- Settings: every setting there is, by whose it is (room-home.js startSettings), in a sheet from the left
+     edge over the page: you (your name and color, the one place for them), this room's (everyone in it
+     shares them), this browser's (its downloads, then the chat's: chat-overlay.js puts its Chat, Call and
+     Devices in #wp-set-overlay), and the server's for a Jellyfin administrator. The bar under the title
+     jumps to each part there is. -->
+<aside id="wp-settings" aria-labelledby="wp-settings-h" tabindex="-1" hidden>
+  <header class="wp-sheet-top">
+    <button id="wp-settings-back" class="wp-icon" type="button" title="The menu" aria-label="Back to the menu"><span class="material-icons">arrow_back</span></button>
+    <h2 id="wp-settings-h">Settings</h2><span class="wp-sp"></span>
+    <button id="wp-settings-close" class="wp-icon" type="button" title="Close (Esc)" aria-label="Close Settings"><span class="material-icons">close</span></button>
+  </header>
+  <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+  <div id="wp-set-body">
+    <section id="wp-set-you" class="wp-set-part" data-jump="You" aria-labelledby="wp-set-you-h">
+      <h3 id="wp-set-you-h">You</h3>
+      <div id="wp-you"></div>
+    </section>
+    <section id="wp-set-room" class="wp-set-part" data-jump="This room" aria-labelledby="wp-set-room-h" hidden>
+      <h3 id="wp-set-room-h">This room</h3>
+      <p class="wp-set-lede">Everyone in the room shares these. Its name, shows and who can join are under Edit room.</p>
+      <div id="wp-roomset"></div>
+    </section>
+    <h3 class="wp-set-group" id="wp-set-browser-h" hidden>This browser</h3>
+    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" aria-labelledby="wp-set-downloads-h" hidden>
+      <h4 id="wp-set-downloads-h">Downloads</h4>
+      <div id="wp-dlsettings"></div>
+    </section>
+    <div id="wp-set-overlay"></div>
+    <section id="wp-set-server" class="wp-set-part" data-jump="Server" aria-labelledby="wp-set-server-h" hidden>
+      <h3 id="wp-set-server-h">Server</h3>
+      <a id="wp-set-admin" class="wp-set-link"><span class="material-icons" aria-hidden="true">dns</span>Server settings<span class="wp-dim">for Jellyfin administrators: this watch party server's own</span></a>
+    </section>
+  </div>
+</aside>
 <!-- the room editor as a dialog: Edit room in a room, New room on the homepage (room-home.js) -->
 <div id="wp-edit" hidden>
   <div class="wp-edit-box" role="dialog" aria-modal="true" aria-labelledby="wp-edit-title">
@@ -62,6 +92,7 @@
 </div>
 <div id="wp-room">
   <header id="wp-top">
+    <button id="wp-room-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" title="Menu: rooms, settings, sign out" aria-label="Menu"><span class="material-icons">menu</span></button>
     <a id="wp-homelink" href="#" title="The homepage: all rooms"><span class="material-icons">arrow_back</span><span id="wp-homelink-t">Home page</span></a>
     <span id="wp-roomname"></span>
     <span id="wp-title">Watch Party</span>
@@ -74,19 +105,10 @@
         <div id="wp-upfoot">
           <span id="wp-used"></span>
           <span><button id="wp-dlnow" type="button">Download now</button>
-          <button id="wp-copies" type="button" title="Every download setting, and this browser's party copies">Copies…</button></span>
+          <button id="wp-copies" type="button" title="This browser's party copies">Copies…</button>
+          <!-- this browser's own download settings: in Settings (room-home.js openSettings) -->
+          <button id="wp-dlsetbtn" class="wp-icon" type="button" title="Download settings: how many episodes ahead, storage, quality" aria-label="Download settings"><span class="material-icons">settings</span></button></span>
         </div>
-        <!-- this browser's own download settings, folded away: set once, seldom looked at (room-shows.js
-             renderShows writes what they are beside the heading) -->
-        <details id="wp-dlset">
-          <summary>Download settings<span id="wp-dlsum"></span></summary>
-          <label title="How many episodes of each show this browser downloads ahead (party copies), while it isn't streaming">Episodes ahead
-            <select id="wp-ahead"></select></label>
-          <label class="wp-tick" title="While streaming too, when the stream can spare the connection: at full speed once the stream holds the rest of the episode, paced before that while it's well ahead"><input id="wp-share" type="checkbox"> Also while streaming, when it can spare it</label>
-          <label title="How much party copies may take in this browser, every room's together. A movie in parts keeps as much of itself ahead of the room as this leaves, and deletes what the room has watched; a whole movie needs to fit">Storage for copies
-            <select id="wp-budget"></select></label>
-          <div id="wp-setnote">Yours, in this browser: storage is for all rooms together, the rest for this room.</div>
-        </details>
       </div>
     </div>
     <button id="wp-editbtn" type="button" title="Rename the room, choose its shows and where each starts, or delete it">Edit room</button>

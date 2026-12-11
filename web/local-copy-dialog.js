@@ -43,11 +43,10 @@
     supports = LC.supports,
     watchedPct = LC.watchedPct;
 
-  // -- the manager, one dialog under two tabs: Copies (every copy held here) and Settings
-  // (what this room's are; then this browser's, for every room) --
+  // -- the manager, a dialog: every copy held here. The download settings are in the page's Settings
+  // (room-home.js), drawn by settingsInto; the dialog's Settings link opens them there --
   LC.dlg = null;
   var dlgT = null;
-  var dlgTab = 'copies'; // the tab shown: 'copies' or 'settings' (it opens on Copies)
   function openManager() {
     ensureStyles();
     if (!LC.dlg) {
@@ -59,24 +58,12 @@
       ['keydown', 'keyup', 'keypress'].forEach(function (k) {
         LC.dlg.addEventListener(k, function (e) {
           if (k === 'keydown' && e.key === 'Escape') close();
-          else if (
-            k === 'keydown' &&
-            (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
-            e.target.getAttribute &&
-            e.target.getAttribute('role') === 'tab'
-          ) {
-            // the two tabs: an arrow goes to the other one, and focus with it
-            showTab(dlgTab === 'copies' ? 'settings' : 'copies');
-            var nt = LC.dlg && LC.dlg.querySelector('[data-focus="tab-' + dlgTab + '"]');
-            if (nt) nt.focus();
-          }
           e.stopPropagation();
         });
       });
       LC.dlg.addEventListener('click', onClick);
       LC.dlg.addEventListener('change', onChange);
       document.body.appendChild(LC.dlg);
-      dlgTab = 'copies';
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
     clearInterval(dlgT);
@@ -94,11 +81,12 @@
       LC.dlg = null;
     }
   }
-  function showTab(tab) {
-    dlgTab = tab === 'settings' ? 'settings' : 'copies';
-    renderManager();
-    var box = LC.dlg && LC.dlg.querySelector('.wp-lc-dlg');
-    if (box) box.scrollTop = 0;
+  // The dialog's Settings: the page's own, at its downloads (the dialog closes: the sheet is under it)
+  function openSettings() {
+    var host = window.__wpHost;
+    if (!host || !host.openSettings) return;
+    close();
+    host.openSettings('downloads');
   }
   function onClick(e) {
     var b = e.target.closest('[data-lc]');
@@ -106,8 +94,10 @@
     var a = b.getAttribute('data-lc'),
       id = b.getAttribute('data-id');
     if (a === 'close') close();
-    else if (a === 'tab') showTab(b.getAttribute('data-tab'));
-    else if (a === 'delete') remove(id);
+    else if (a === 'settings') {
+      e.preventDefault(); // (the page's Settings, by its own way there: not by the link's #settings)
+      openSettings();
+    } else if (a === 'delete') remove(id);
     else if (a === 'delroll') LC.removeRoll(id).then(emit, emit);
     else if (a === 'watched' || a === 'unwatched') markWatched(id, a === 'watched');
     else if (a === 'delgroup') {
@@ -199,6 +189,7 @@
   // seconds and on every change (a slot poll, an index save), and a needless rebuild flickers (hover,
   // scroll, a line filled in late).
   function renderManager() {
+    renderSettingsBox();
     if (!LC.dlg) return;
     var focus =
       document.activeElement && LC.dlg.contains(document.activeElement)
@@ -228,8 +219,8 @@
     how.rel = 'noopener';
     if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
     // The copies folder lost its permission (the browser asks again after a restart): the way back is
-    // here, over both tabs. The pop-up that says so sends people to this dialog, whatever tab it shows
-    // and whether or not this room is Streaming only.
+    // here. The pop-up that says so sends people to this dialog, whether or not this room is Streaming
+    // only.
     if (st.idxErr === 'permission') {
       var perm = box.appendChild(
         el('div', 'wp-lc-note wp-lc-warn wp-lc-perm', 'The copies folder needs permission again. ')
@@ -239,33 +230,16 @@
       al.setAttribute('data-focus', 'allow');
     }
 
-    var tabs = box.appendChild(el('div', 'wp-lc-tabs'));
-    tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', 'Party copies');
-    [
-      ['copies', 'Copies'],
-      ['settings', 'Settings']
-    ].forEach(function (t) {
-      var b = tabs.appendChild(el('button', null, t[1])),
-        on = dlgTab === t[0];
-      b.type = 'button';
-      b.id = 'wp-lc-tab-' + t[0];
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.setAttribute('aria-controls', 'wp-lc-panel');
-      b.tabIndex = on ? 0 : -1; // (one stop for Tab; the arrows move between the two)
-      b.setAttribute('data-lc', 'tab');
-      b.setAttribute('data-tab', t[0]);
-      b.setAttribute('data-focus', 'tab-' + t[0]);
-    });
-    var panel = box.appendChild(el('div', 'wp-lc-panel'));
-    panel.id = 'wp-lc-panel';
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', 'wp-lc-tab-' + dlgTab);
+    if (window.__wpHost && window.__wpHost.openSettings) {
+      var gear = intro.appendChild(el('a', 'wp-lc-link', 'Download settings'));
+      gear.href = '#settings';
+      gear.setAttribute('data-lc', 'settings');
+      gear.setAttribute('data-focus', 'settings');
+      intro.insertBefore(document.createTextNode(' '), gear);
+    }
 
-    var so = streamOnly();
-    if (dlgTab === 'settings') renderSettingsTab(panel, so);
-    else renderCopiesTab(panel, so);
+    var panel = box.appendChild(el('div', 'wp-lc-panel'));
+    renderCopiesTab(panel, streamOnly());
     if (was && looks(was) === looks(box)) return;
     LC.dlg.innerHTML = '';
     LC.dlg.appendChild(box);
@@ -366,9 +340,47 @@
       });
     }
   }
+  // -- the download settings in the page's Settings sheet (room-home.js renderDownloads): drawn into
+  // `box` at once and again on every change, as the dialog is (the same controls, the same handlers) --
+  LC.setBox = null;
+  function settingsInto(box) {
+    ensureStyles();
+    if (!box._wpLc) {
+      box._wpLc = true;
+      box.addEventListener('change', onChange);
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-lc]');
+        if (b && b.getAttribute('data-lc') === 'pick') pickFolder();
+      });
+    }
+    LC.setBox = box;
+    renderSettingsBox(true);
+  }
+  // Built aside and swapped in only when it differs (as the dialog); the control that had the keyboard
+  // has it again after a rebuild (a radio, a tick: the one with the same name and value)
+  function renderSettingsBox(force) {
+    var box = LC.setBox;
+    if (!box || !document.body.contains(box)) return;
+    if (!force && box.offsetParent === null) return; // (Settings is closed: drawn when it opens)
+    var f = document.activeElement,
+      mine = f && box.contains(f) ? f : null;
+    if (mine && mine.tagName === 'SELECT' && !force) return; // (a picker that is open: not under it)
+    var made = el('div', 'wp-lc-set');
+    renderSettingsTab(made, streamOnly());
+    var was = box.firstChild;
+    if (was && looks(was) === looks(made)) return;
+    box.innerHTML = '';
+    box.appendChild(made);
+    if (mine && mine.name) {
+      var again = box.querySelector(
+        '[name="' + mine.name + '"]' + (mine.type === 'radio' ? '[value="' + mine.value + '"]' : '')
+      );
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
   // Settings, under whose they are: this room's (in this browser), then this browser's for every room
   function renderSettingsTab(box, so) {
-    box.appendChild(el('div', 'wp-lc-h', 'In this room'));
+    box.appendChild(el('div', 'wp-lc-h', 'For this room'));
     box.appendChild(
       el('div', 'wp-lc-note', 'Yours alone: every room keeps its own, and everyone in it picks their own.')
     );
@@ -390,7 +402,7 @@
     );
     if (so) return;
     renderRoomSettings(box);
-    box.appendChild(el('div', 'wp-lc-h', 'In this browser, for every room'));
+    box.appendChild(el('div', 'wp-lc-h', 'For every room'));
     renderBrowserSettings(box);
   }
   // what a built dialog shows: its markup, and its controls' state (a property, not in the markup)
@@ -677,5 +689,6 @@
 
   LC.openManager = openManager;
   LC.renderManager = renderManager;
+  LC.settingsInto = settingsInto;
   (LC.parts = LC.parts || {}).dialog = true;
 })();

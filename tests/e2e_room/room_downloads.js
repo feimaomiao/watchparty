@@ -159,13 +159,39 @@ const disk = p =>
     }
     return out;
   });
+// this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.js draws
+// them), opened, read or changed, and closed again (the sheet would lie over the room)
+const withDownloads = async (p, fn, arg) => {
+  await p.evaluate(() => window.__wpHost.openSettings('downloads'));
+  await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
+  const r = await p.evaluate(fn, arg);
+  await p.evaluate(() => document.getElementById('wp-settings-close').click());
+  return r;
+};
 const controls = p =>
-  p.evaluate(() => ({
-    ahead: document.getElementById('wp-ahead').value,
-    share: document.getElementById('wp-share').checked,
-    budget: document.getElementById('wp-budget').value,
-    quality: document.getElementById('wp-quality').value
-  }));
+  withDownloads(p, () => {
+    const q = n => document.querySelector('#wp-dlsettings [name="' + n + '"]');
+    return {
+      ahead: q('wp-lc-ahead').value,
+      share: q('wp-lc-stream-share').checked,
+      budget: q('wp-lc-budget').value,
+      quality: document.getElementById('wp-quality').value
+    };
+  });
+// {name: value} for Settings' controls (a tick: true/false), each found again (a change draws them again)
+const setDownloads = (p, vals) =>
+  withDownloads(
+    p,
+    v => {
+      for (const n of Object.keys(v)) {
+        const e = document.querySelector('#wp-dlsettings [name="' + n + '"]');
+        if (e.type === 'checkbox') e.checked = v[n];
+        else e.value = v[n];
+        e.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    },
+    vals
+  );
 const shot = async (p, n) => {
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') });
 };
@@ -344,18 +370,11 @@ const shot = async (p, n) => {
     await A.unroute(/\/copies\//);
 
     // 4. a second room has its own settings
+    await setDownloads(A, { 'wp-lc-ahead': '5', 'wp-lc-budget': '40', 'wp-lc-stream-share': false });
     await A.evaluate(() => {
-      const s = (i, v) => {
-        const e = document.getElementById(i);
-        e.value = v;
-        e.dispatchEvent(new Event('change'));
-      };
-      s('wp-ahead', '5');
-      s('wp-budget', '40');
-      s('wp-quality', '4000000');
-      const c = document.getElementById('wp-share');
-      c.checked = false;
-      c.dispatchEvent(new Event('change'));
+      const e = document.getElementById('wp-quality');
+      e.value = '4000000';
+      e.dispatchEvent(new Event('change'));
     });
     const set1 = await controls(A);
     await A.reload();
@@ -390,16 +409,7 @@ const shot = async (p, n) => {
       [s4.budget, used4]
     );
     await openPanel(A);
-    await A.evaluate(() => {
-      const e = document.getElementById('wp-budget');
-      e.value = '20';
-      e.dispatchEvent(new Event('change'));
-    });
-    await A.evaluate(() => {
-      const e = document.getElementById('wp-ahead');
-      e.value = '3';
-      e.dispatchEvent(new Event('change'));
-    });
+    await setDownloads(A, { 'wp-lc-budget': '20', 'wp-lc-ahead': '3' });
     await A.goto(WP + '/room/' + room1);
     await joined(A);
     ck(
@@ -509,11 +519,7 @@ const shot = async (p, n) => {
       const m = /\/copies\/file\?.*&from=(\d+)&to=/.exec(q.url());
       if (m) fetched.push(+m[1]);
     });
-    await C.evaluate(() => {
-      const e = document.getElementById('wp-budget');
-      e.value = '10';
-      e.dispatchEvent(new Event('change'));
-    });
+    await setDownloads(C, { 'wp-lc-budget': '10' });
     const f5 = await until(
       async () => {
         const s = await status(C, movieC);
@@ -685,11 +691,7 @@ const shot = async (p, n) => {
     );
     if (!f8) {
       // the storage raised: the rest comes
-      await F.evaluate(() => {
-        const e = document.getElementById('wp-budget');
-        e.value = '10';
-        e.dispatchEvent(new Event('change'));
-      });
+      await setDownloads(F, { 'wp-lc-budget': '10' });
       ck(
         '8 more storage: the rest comes',
         !!(await until(async () => (await status(F, movieC)).copy.state === 'done', 90000, 1000)),

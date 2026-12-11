@@ -295,8 +295,7 @@
     }
     $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
     if ($('wp-shows').hidden) return;
-    var used = $('wp-used'),
-      bud = $('wp-budget');
+    var used = $('wp-used');
     // (how full this browser's storage for copies is: every room's together)
     if (lc && lc.usedBytes)
       used.textContent =
@@ -304,8 +303,6 @@
         ' of ' +
         (lc.budgetSet ? lc.budgetSet() : +R.pref('wp_lc_budget_gb', 10) || 10) +
         ' GB used';
-    bud.disabled = !!(lc && lc.streamOnly && lc.streamOnly());
-    if (lc && lc.budgetSet && bud.value !== String(lc.budgetSet()) && document.activeElement !== bud) R.showBudget();
     // who holds how much of what's on (each browser's own storage decides): from the copy-states frame
     var hold = $('wp-holders'),
       on = (R.HOLDERS || []).filter(function (u) {
@@ -313,21 +310,6 @@
       });
     hold.hidden = !on.length;
     hold.textContent = on.length ? 'Now playing — ' + on.map(holderLine).join(' · ') : '';
-    // streaming only (the copies dialog): nothing downloads here, so its settings are greyed out
-    var so = !!(lc && lc.streamOnly && lc.streamOnly()),
-      ah = $('wp-ahead'),
-      sh = $('wp-share');
-    ah.disabled = sh.disabled = so;
-    ah.title = sh.title = so ? 'Streaming only is on (Copies…)' : '';
-    var set = lc && lc.aheadSet ? String(lc.aheadSet()) : null; // (the dialog may have changed it)
-    if (set !== null && ah.value !== set && document.activeElement !== ah) ah.value = set;
-    // the folded settings, in a few words beside their heading
-    var sum = so
-      ? 'Streaming only'
-      : +ah.value
-        ? ah.value + (+ah.value === 1 ? ' episode' : ' episodes') + ' ahead'
-        : 'No episodes ahead';
-    if ($('wp-dlsum').textContent !== sum) $('wp-dlsum').textContent = sum;
     var dn = $('wp-dlnow'),
       ns = lc && lc.nowState ? lc.nowState() : { can: false, why: 'off' };
     dn.disabled = !ns.can;

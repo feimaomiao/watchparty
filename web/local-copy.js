@@ -3675,6 +3675,16 @@
   function managerChanged() {
     if (LC.renderManager) LC.renderManager();
   }
+  // the download settings drawn into the page's Settings (room-home.js), kept up to date from then on
+  // (renderManager draws them too); the dialog's part draws them, loaded here if it isn't yet
+  function settingsInto(box) {
+    part('dialog').then(
+      function () {
+        LC.settingsInto(box);
+      },
+      function () {}
+    );
+  }
 
   // -- in a party room (room.js; spec 2026-10-30 §12): the room's Up next list downloads ahead --
   // The items of the list (room.js: the next ahead() episodes of each show) that aren't saved here, one at a time, whenever this page
@@ -3996,6 +4006,7 @@
       return !!st.enabled;
     },
     open: open,
+    settingsInto: settingsInto,
     summary: function () {
       if (!st.enabled) return '';
       if (streamOnly()) return 'Streaming only: nothing downloads here.';
