@@ -8,6 +8,7 @@
 //   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]   (plain: plain_show.sh first)
 //   node tests/e2e_sim/socket_drops.js [late]          a viewer's room socket going quiet
 //   node tests/e2e_sim/reload.js [real]                a viewer reloading the page (real: Chrome's autoplay rules)
+//   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]   pure call, the call's video tab closed
 //   bash tests/e2e_sim/run.sh                          all of them, one after another (~20 min)
 // Each prints ok/FAIL lines and exits 1 on a FAIL. WP_SIM_ROOT=<another checkout> runs that checkout's
 // server and web files instead (git worktree add --detach /tmp/old <commit>): how a failure is shown

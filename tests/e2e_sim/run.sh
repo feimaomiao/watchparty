@@ -23,5 +23,8 @@ run socket_drops.js
 run socket_drops.js late
 run reload.js
 run reload.js real
+run pure_popout.js pop-first
+run pure_popout.js pure-first
+run pure_popout.js night
 echo "output: $out"
 exit $fail

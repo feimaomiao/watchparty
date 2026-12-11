@@ -204,8 +204,10 @@ typing a value (then Enter) is still exact to 0.1 s.
 An opt-in call among the people in a SyncPlay group, inside the chat panel.
 
 - **Joining:** the header's **Call** button. When a call is live, it turns amber and shows the
-  count (`Join · 2`). There's no participant limit: who can be in the room decides who can call. There's no chat line and no sound: the call
-  appears silently. Joining asks for the microphone (required, see below) and starts
+  count (`Join · 2`). There's no participant limit: who can be in the room decides who can call. Everyone in the
+  room gets a notice when someone starts the call, joins it or leaves it (no chat line, no sound;
+  a leave is announced 10 s later, and not at all for someone whose connection drops and comes
+  straight back). Joining asks for the microphone (required, see below) and starts
   voice-only; the camera is a separate button.
 - **Layout:** while anyone's camera is on, video takes the **top half** of the panel, docked or
   popped out.

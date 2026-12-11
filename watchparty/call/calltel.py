@@ -104,9 +104,11 @@ _EVENT_KINDS = {
     "sound-fallback",
     "pure-link",
     "caps",
+    # the call's video tab opened / closed, and where the pictures were just after (2026-12-10)
+    "pop",
 }
 # these also get a line in the server's own log, beside the rest of the night
-_EVENT_LOGGED = {"pure-link", "caps"}
+_EVENT_LOGGED = {"pure-link", "caps", "pop"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

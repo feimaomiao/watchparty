@@ -251,6 +251,18 @@ const portTaken = port =>
     cdA.concat(cdB).length >= 2 && cdA.concat(cdB).every(m => m === 'video/VP9'),
     [cdA, cdB]
   );
+  // who joins (12-10): a pop-up for the others, never one about yourself
+  const said = p =>
+    p.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(x => x.text).filter(t => /^📞/.test(t)));
+  const saidA = await said(A),
+    saidB = await said(B);
+  ck('call pop-ups: Bob is told Alice started the call', saidB.includes('📞 Alice started a call'), saidB);
+  ck('call pop-ups: Alice is told Bob joined', saidA.includes('📞 Bob joined the call'), saidA);
+  ck(
+    'call pop-ups: nobody is told about themselves',
+    !saidA.some(t => /^📞 Alice /.test(t)) && !saidB.some(t => /^📞 Bob /.test(t)),
+    [saidA, saidB]
+  );
   // an ordinary call never raises a camera past 720p: not even for a moment while new links start
   // up (before the receiver's first caps arrive, a link must assume the 720p movie ceiling)
   const camState = p =>
@@ -496,6 +508,7 @@ const portTaken = port =>
     })
   );
   // server restart mid-call
+  const saidBefore = await Promise.all(all.map(p => said(p)));
   srv.kill('SIGKILL');
   await sleep(3000);
   await startServer(); // same port, all state gone
@@ -507,6 +520,12 @@ const portTaken = port =>
     t2
   );
   ck('button back to In call after restart', (await btnState(B)).startsWith('in '), await btnState(B));
+  const saidAfter = await Promise.all(all.map(p => said(p)));
+  ck(
+    'call pop-ups: a server restart rebuilding the call says nothing',
+    saidAfter.every((x, i) => x.length === saidBefore[i].length),
+    saidAfter.map((x, i) => x.slice(saidBefore[i].length))
+  );
   ck(
     'no duplicate peers after restart',
     (await Promise.all(all.map(peers))).every(x => x.length === want),
@@ -563,6 +582,7 @@ const portTaken = port =>
     avHeals.map(e => e.user + ': ' + e.detail)
   );
   // a reload mid-call rejoins by itself (no click: the page has no user activation), camera kept
+  const saidReload = (await said(A)).length;
   await B.reload();
   await B.waitForFunction(() => window.__wpCall && __wpCall.snapshot().inCall, null, { timeout: 20000 }).catch(
     () => {}
@@ -582,6 +602,12 @@ const portTaken = port =>
     rj = t.every(x => x.length === want && x.every(v => v.w > 0));
   }
   ck('reload: every page shows live camera tiles again', rj, await Promise.all(all.map(tiles)));
+  await sleep(11000); // past the wait a leave gets
+  ck(
+    'call pop-ups: a reload (out and back in) says nothing',
+    (await said(A)).length === saidReload,
+    (await said(A)).slice(saidReload)
+  );
   ck(
     'reload: the rejoin is in the call telemetry',
     (await calls()).events.some(e => e.user === 'Bob' && e.ev === 'rejoin'),

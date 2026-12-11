@@ -1279,3 +1279,80 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.strictEqual(errStack('', B), '');
   console.log('script errors ok');
 }
+
+// ---- the call's join / leave pop-ups: who counts, and what a roster step says ----
+{
+  const { callRoster, rosterStep } = require('../../web/chat-overlay.js');
+  const plain = o => Object.assign({}, o);
+  const M = [
+    { id: 'c1', user: 'alice', nick: 'Al' },
+    { id: 'c2', user: 'bob', nick: '' },
+    { id: 'c3', user: 'cara', nick: 'Cara', grace: true }, // a dropped socket the server still holds
+    { id: 'c4' }, // no user: never counted
+    null
+  ];
+  assert.deepStrictEqual(plain(callRoster(M, 'c1', 'zed')), { bob: 'bob', cara: 'Cara' }); // me by call id
+  assert.deepStrictEqual(plain(callRoster(M, null, 'alice')), { bob: 'bob', cara: 'Cara' }); // me by name
+  assert.deepStrictEqual(plain(callRoster(null, null, '')), {});
+  assert.deepStrictEqual(plain(callRoster([{ id: 'x', user: 'hasOwnProperty' }], null, '')), {
+    hasOwnProperty: 'hasOwnProperty'
+  });
+  const seen = callRoster(
+    [
+      { id: 'a', user: 'bob' },
+      { id: 'b', user: 'cara' }
+    ],
+    null,
+    ''
+  );
+  // live: a change as it happened
+  let st = rosterStep(
+    seen,
+    callRoster(
+      [
+        { id: 'b', user: 'cara' },
+        { id: 'd', user: 'dan' }
+      ],
+      null,
+      ''
+    ),
+    true
+  );
+  assert.deepStrictEqual(st.joined, ['dan']);
+  assert.deepStrictEqual(st.left, ['bob']);
+  assert.deepStrictEqual(plain(st.seen), { cara: 'cara', dan: 'dan' });
+  // found on a (re)connect: new people merged in silently, nobody dropped (a restarted server's call
+  // comes back one resume at a time)
+  st = rosterStep(seen, callRoster([{ id: 'd', user: 'dan' }], null, ''), false);
+  assert.deepStrictEqual([st.joined, st.left], [[], []]);
+  assert.deepStrictEqual(plain(st.seen), { bob: 'bob', cara: 'cara', dan: 'dan' });
+  // a later live roster settles who went
+  st = rosterStep(
+    st.seen,
+    callRoster(
+      [
+        { id: 'd', user: 'dan' },
+        { id: 'b2', user: 'cara' }
+      ],
+      null,
+      ''
+    ),
+    true
+  );
+  assert.deepStrictEqual([st.joined, st.left], [[], ['bob']]);
+  // a new display name alone is no join
+  st = rosterStep(
+    seen,
+    callRoster(
+      [
+        { id: 'a', user: 'bob', nick: 'B' },
+        { id: 'b', user: 'cara' }
+      ],
+      null,
+      ''
+    ),
+    true
+  );
+  assert.deepStrictEqual([st.joined, st.left, st.seen.bob], [[], [], 'B']);
+  console.log('call roster pop-ups ok');
+}
