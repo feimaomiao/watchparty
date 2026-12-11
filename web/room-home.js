@@ -1167,8 +1167,8 @@
   });
 
   // No rooms yet (a first visit, mostly): what a room is, Set up a room, and a first one from this
-  // viewer's Jellyfin Next Up (else what's new there), one click each: a room link with ?item=, as Watch
-  // together makes. Pointing at one puts its picture behind.
+  // viewer's Jellyfin Next Up (else what's new there), one click each: a room link with ?item=.
+  // Pointing at one puts its picture behind.
   var suggest = { asked: false, items: null, heading: '' };
   function askSuggestions() {
     if (suggest.asked) return;
