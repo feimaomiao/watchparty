@@ -126,8 +126,8 @@ def test_call_ok_carries_each_callers_own_credentials():
         t = Turn(key_id="", key_token="", urls="stun:t.example:3478,turn:t.example:3478", secret="s3cret")
         runner, base = await _start(t)
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
-            await join(a, "G", "Alice")
-            await join(b, "G", "Bob")
+            await join(a, "room:group0", "Alice")
+            await join(b, "room:group0", "Bob")
             ok_a = await call_join(a, A)
             ok_b = await call_join(b, B)
             # /admin's STUN first, then the environment's (its STUN, its TURN with this caller's credentials)
@@ -146,7 +146,7 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
         for turn in (None, Turn(key_id="k", key_token="t", urls="", secret="", mint=_mint([OSError("down")])[0])):
             runner, base = await _start(turn)
             async with websockets.connect(chat_ws(base)) as a:
-                await join(a, "G", "Alice")
+                await join(a, "room:group0", "Alice")
                 ok = await call_join(a, A)
                 assert ok["type"] == "call-ok" and ok["ice"] == [{"urls": [BUILT_IN]}]  # a plain install
             await runner.cleanup()
@@ -170,7 +170,7 @@ def test_the_stun_list_is_admins_and_an_empty_one_means_none():
         ):
             runner, base = await _start(turn, callStun=stun)
             async with websockets.connect(chat_ws(base)) as a:
-                await join(a, "G", "Alice")
+                await join(a, "room:group0", "Alice")
                 ok = await call_join(a, A)
                 assert ok["type"] == "call-ok" and ok.get("ice") == want
             await runner.cleanup()

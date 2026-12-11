@@ -124,7 +124,7 @@ def _take(tok, **kw):
 
 async def _read(s, base, ticket):
     r = await s.get(base + "/copies/file?t=" + ticket)
-    assert r.status == 200 and r.headers.get("Access-Control-Allow-Origin") == "*"
+    assert r.status == 200 and r.headers.get("Cache-Control") == "no-store"
     return await r.read()
 
 
@@ -330,7 +330,7 @@ def test_a_stopped_download_resumes_from_the_same_file_only(monkeypatch, caplog)
             assert st == 200 and a["source"] == "jellyfin" and ver
             # mid-fetch: the rest from byte 1000 on -- waits for the fetch, 206, no length yet
             r = await s.get(base + "/copies/file?t=%s&from=1000&ver=%s" % (a["file"], ver))
-            assert r.status == 206 and r.headers.get("Access-Control-Allow-Origin") == "*"
+            assert r.status == 206 and r.headers.get("Cache-Control") == "no-store"
             # ...and a tab that left meanwhile: logged with where it stood (the access log says 0)
             gone = await s.get(base + "/copies/file?t=%s&from=2000&ver=%s" % (a["file"], ver))
             gone.close()
@@ -380,7 +380,7 @@ def test_a_movie_fetched_in_pieces_has_an_index_and_ranged_reads(monkeypatch):
             # mid-fetch: only what's here so far, not done
             r = await s.get(base + "/copies/index?t=" + a["file"])
             j = await r.json()
-            assert r.status == 200 and r.headers["Access-Control-Allow-Origin"] == "*"
+            assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
             assert j["ok"] and j["done"] is False and j["ver"] == ver and j["n"] == 0
             # a part that isn't fetched yet waits for it
             r = await s.get(base + "/copies/file?t=%s&from=1355&to=20695&ver=%s" % (a["file"], ver))

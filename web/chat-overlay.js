@@ -1,4 +1,5 @@
-/* Jellyfin Watch Party Chat overlay. Injected into the web client. */
+/* Watch Party chat overlay: the chat, the dock, stickers and the call's UI over the party room page
+ * (room.js loads it once it has set window.__wpHost). */
 (function () {
   'use strict';
 
@@ -15,110 +16,6 @@
   }
 
   // ---- pure helpers (exported for node tests) ----
-  function pickGroupId(groups, username) {
-    if (!Array.isArray(groups) || !username) return null;
-    for (var i = 0; i < groups.length; i++) {
-      var g = groups[i];
-      var p = (g && g.Participants) || [];
-      if (Array.isArray(p) && p.indexOf(username) !== -1) return g.GroupId;
-    }
-    return null;
-  }
-  // The SyncPlay group list came back without us. One poll is not proof: SyncPlay/List fails or
-  // lags around item changes, and people leave + rejoin the group to unstick it (2026-10-05:
-  // 22:28 a failed poll and 22:52 a 36 s leave/rejoin each ended a call). In a call we wait out
-  // a minute; otherwise two polls.
-  var NO_GROUP_CALL_GRACE_MS = 60000,
-    NO_GROUP_GRACE_MS = 7000;
-  function noGroupPlan(since, now, inCall) {
-    return now - since < (inCall ? NO_GROUP_CALL_GRACE_MS : NO_GROUP_GRACE_MS) ? 'wait' : 'leave';
-  }
-  // The group THIS page is in. SyncPlay/List names participants by account, so on its own it
-  // also hands the party (pill, chat, call) to every other device or browser signed in as a
-  // member, or a tab opened after the join (it never got GroupJoined).
-  // page = what jellyfin-web's own SyncPlay messages say about this page (see hookSyncPlay): the
-  // GroupId it joined, null = it's in no group, undefined = not known -> by account, as before.
-  // "In no group" never ends a call (a call is left only the old way, with noGroupPlan's grace).
-  function pageGroupId(groups, username, page, inCall) {
-    if (page === undefined || (page === null && inCall)) return pickGroupId(groups, username);
-    if (!page || !Array.isArray(groups) || !username) return null;
-    var want = String(page).replace(/-/g, '').toLowerCase();
-    for (var i = 0; i < groups.length; i++) {
-      var g = groups[i],
-        p = (g && g.Participants) || [];
-      if (
-        g &&
-        String(g.GroupId).replace(/-/g, '').toLowerCase() === want &&
-        Array.isArray(p) &&
-        p.indexOf(username) !== -1
-      )
-        return g.GroupId;
-    }
-    return null;
-  }
-  // What one jellyfin-web socket message says about this page's group: the GroupId it joined,
-  // null = it left (or the server says it's in none), undefined = nothing about that.
-  function syncPlayUpdate(msg) {
-    var d = msg && msg.MessageType === 'SyncPlayGroupUpdate' ? msg.Data : null;
-    if (!d) return undefined;
-    if (d.Type === 'GroupJoined') return (d.Data && d.Data.GroupId) || d.GroupId || undefined;
-    if (d.Type === 'GroupLeft' || d.Type === 'NotInGroup') return null;
-    return undefined;
-  }
-  // A page that re-joins its group (see rjStart) is sent the group's queue as a PlayQueue update.
-  // jellyfin-web's QueueCore drops one whose LastUpdate isn't newer than the last it applied, and
-  // that state outlives a dropped socket, a NotInGroup and a leave: after a blip in which the
-  // queue didn't change it never restarts playback, never reports Ready, and the server's Waiting
-  // state holds everyone paused. q = the update's Data; baseline = the newest LastUpdate (ms) this
-  // page has seen; live = this page's movie is loaded.
-  //   'none'   the group plays nothing: nobody waits for this page
-  //   'jf'     jellyfin-web applies it: restarts the item and reports Ready itself
-  //   'ready'  it won't, and the movie is loaded: report Ready for it (rejoinReady)
-  //   'reload' it won't, and nothing is loaded: only a fresh page (a QueueCore that never saw
-  //            this queue) starts the item
-  function rejoinQueuePlan(q, baseline, live) {
-    if (!q || !Array.isArray(q.Playlist) || !q.Playlist[q.PlayingItemIndex]) return 'none';
-    if (!(Date.parse(q.LastUpdate) <= baseline)) return 'jf';
-    return live ? 'ready' : 'reload';
-  }
-  // Whether a rejoin that ended this way leaves the page outside the group. Given up once it got
-  // in (joined, settle) it's a member still, only stuck.
-  function rejoinLeftOut(outcome, step) {
-    return (
-      outcome === 'gone' || outcome === 'denied' || (outcome === 'gave-up' && step !== 'joined' && step !== 'settle')
-    );
-  }
-  // The Ready jellyfin-web would have sent: paused, at the movie's position. Reporting it paused
-  // makes the server check that position: within its tolerance the group resumes; otherwise it
-  // sends a Seek, which jellyfin-web carries out and answers with a Ready of its own.
-  function rejoinReady(q, posSec, now) {
-    return {
-      When: new Date(now).toISOString(),
-      PositionTicks: Math.max(0, Math.round((Number(posSec) || 0) * 1e7)),
-      IsPlaying: false,
-      PlaylistItemId: q.Playlist[q.PlayingItemIndex].PlaylistItemId
-    };
-  }
-  // Where the group is (s) at server time nowMs, from its last command c = {pos, when, playing}.
-  function groupPosAt(c, nowMs) {
-    return c.pos + (c.playing ? Math.max(0, nowMs - c.when) / 1000 : 0);
-  }
-  // Resync this page (see driftTick)? samples = [{t, d}], oldest first: d = the group's position
-  // minus this page's (s). Due when the drift held past minS, one sign, steady within wobbleS, for
-  // the whole window -- a drift that shrinks is the server's own catch-up (it holds the others
-  // until the late page reaches them: 2b's 42 s hold) -- and the group's last state change is older
-  // than that catch-up could take. Returns the drift (s) or null.
-  function driftDue(samples, now, quietMs, o) {
-    if (!samples.length || now - samples[0].t < o.windowMs) return null;
-    var first = samples[0].d,
-      d = samples[samples.length - 1].d;
-    for (var i = 0; i < samples.length; i++) {
-      var x = samples[i].d;
-      if (Math.abs(x) < o.minS || x > 0 !== first > 0 || Math.abs(x - first) > o.wobbleS) return null;
-    }
-    if (quietMs < Math.abs(d) * 1000 + o.graceMs) return null;
-    return d;
-  }
   // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
   // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
   function tileTrouble(i) {
@@ -247,10 +144,6 @@
     }
     return out;
   }
-  function deriveWsUrl(base) {
-    var b = String(base || '').replace(/\/+$/, '');
-    return b.replace(/^http/, 'ws') + '/ws';
-  }
   // Old vs new emote map -> up to two system lines naming what changed. Pure: the caller
   // decides whether to print (it stays silent on first load) and handles the unread badge.
   function emoteChangeLines(oldMap, newMap, cap) {
@@ -337,41 +230,6 @@
       });
   }
 
-  function formatPlaybackPos(seconds) {
-    if (seconds == null) return null;
-    var n = Number(seconds);
-    if (!isFinite(n) || n < 0) return null;
-    n = Math.floor(n);
-    var s = n % 60,
-      m = Math.floor(n / 60) % 60,
-      h = Math.floor(n / 3600);
-    function pad(x) {
-      return (x < 10 ? '0' : '') + x;
-    }
-    return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
-  }
-
-  // Decides whether a local playback-sync system line should be printed, and what it says.
-  // lastState: { hookedAt, lastAnnounceKind, lastAnnounceAt } — mutated by the caller, read-only here.
-  function playbackEventLine(kind, pos, nowMs, lastState) {
-    var ls = lastState || {};
-    if (ls.hookedAt != null && nowMs - ls.hookedAt < 1500) return null; // autoplay/setup churn
-    if (
-      kind === 'seeked' &&
-      ls.lastAnnounceAt != null &&
-      (ls.lastAnnounceKind === 'pause' || ls.lastAnnounceKind === 'play') &&
-      nowMs - ls.lastAnnounceAt < 300
-    ) {
-      return null; // pause/play + sync-seek combo
-    }
-    var posStr = formatPlaybackPos(pos);
-    if (posStr == null) return null;
-    if (kind === 'pause') return '— paused at ' + posStr + ' —';
-    if (kind === 'play') return '— resumed at ' + posStr + ' —';
-    if (kind === 'seeked') return '— jumped to ' + posStr + ' —';
-    return null;
-  }
-
   function parseCommand(text) {
     var s = String(text == null ? '' : text);
     var m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
@@ -446,18 +304,6 @@
     if (list.length === 1) return list[0] + ' is typing…';
     if (list.length === 2) return list[0] + ' and ' + list[1] + ' are typing…';
     return 'Several people are typing…';
-  }
-
-  // Where a playback line should land: a new row, or folded into the one already there.
-  // Scrubbing the timeline settles repeatedly, and appending a row per settle was the
-  // clutter — consecutive lines of the SAME kind inside the window replace instead. The
-  // caller must confirm the previous row is still the last thing in the log before replacing.
-  function planPlaybackLine(kind, nowMs, last, windowMs) {
-    var w = typeof windowMs === 'number' && windowMs > 0 ? windowMs : 12000;
-    if (last && last.kind && last.kind === kind && typeof last.at === 'number' && nowMs - last.at < w) {
-      return { op: 'replace' };
-    }
-    return { op: 'append' };
   }
 
   // ASCII word characters, plus any letter that has case (é, ß, ж, ω): "Jos" must not match
@@ -552,11 +398,6 @@
       64
     );
   }
-  // Jellyfin's own word that a user (its /Users/Me answer; ApiClient's current user) is an administrator
-  function isAdminUser(u) {
-    return !!(u && u.Policy && u.Policy.IsAdministrator === true);
-  }
-
   // Consecutive messages from one author inside the gap render as a single block (the
   // follow-ups drop the name). A changed display name breaks the run, so a mid-burst
   // /nickname is still visible.
@@ -642,19 +483,7 @@
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
   // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
-  // Identical copy in chat-overlay.js, stall-telemetry.js and abr-lite.js.
-  // jellyfin-web's details page for an item: its id from the URL hash, or null
-  function detailsIdFrom(hash) {
-    var m = /^#\/details\?(?:.*&)?id=([0-9a-f]{32})/i.exec(hash || '');
-    return m ? m[1].toLowerCase() : null;
-  }
-  // Which items get the Watch together button: what plays, and a series or season (the room
-  // opens its Next Up / first episode)
-  function watchTogetherFor(item) {
-    if (!item) return false;
-    if (item.Type === 'Series' || item.Type === 'Season') return true;
-    return item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual';
-  }
+  // Identical copy in chat-overlay.js and stall-telemetry.js.
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {
@@ -662,19 +491,6 @@
     }
     return null;
   }
-  // A soft clipper's curve for a sound boosted up to max x (the same copy as room.js's; test-overlay-logic.js
-  // checks they agree): linear below 0.6 of full scale, peaks rounded off above it.
-  function clipCurve(max, n) {
-    n = n || 4097;
-    var c = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var u = ((i / (n - 1)) * 2 - 1) * max,
-        a = Math.abs(u);
-      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
-    }
-    return c;
-  }
-
   // ---- call UI (the call itself lives in call.js) ----
   // Sidebar video: the column splits into one section per camera (people first, you last).
   // Up to 3 stack in one column; from 4 they go two across, scrolling past 6.
@@ -988,95 +804,6 @@
     return { seen: next, joined: joined.sort(), left: left.sort() };
   }
 
-  // --- Host theme adoption ---------------------------------------------------------------
-  // Jellyfin themes (the built-ins, Finimalism, ElegantFin, JellySkin, …) agree on no variable
-  // names or formats — the built-ins define none at all — so the overlay reads what the theme
-  // actually RENDERS on Jellyfin's own accent-bearing elements (see sampleHostTheme) and derives
-  // its two base colours from that. Nothing here knows any particular theme.
-  // "rgb(0, 164, 220)" / "rgba(…, a)" / "rgb(0 164 220 / a)" → [r,g,b] when (near) opaque, else
-  // null. Anything else a browser may report (transparent, color(), oklch()) → null.
-  function parseRgb(s) {
-    var m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(
-      String(s == null ? '' : s).trim()
-    );
-    if (!m) return null;
-    var a = m[4] == null ? 1 : m[4].slice(-1) === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-    if (!(a >= 0.9)) return null;
-    return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3])];
-  }
-  // First opaque colour stop of a computed background-image ("linear-gradient(130deg, rgb(…) …)").
-  function firstRgb(s) {
-    var m = /rgba?\([^()]*\)/.exec(String(s == null ? '' : s));
-    return m ? parseRgb(m[0]) : null;
-  }
-  function relLum(c) {
-    function ch(v) {
-      v /= 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    }
-    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
-  }
-  function contrast(a, b) {
-    var x = relLum(a),
-      y = relLum(b);
-    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-  }
-  function chroma(c) {
-    return Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
-  }
-  // The accent is the colourful value the sampled elements agree on most (ties → the more
-  // colourful). Greys, whites and near-blacks (text colour, panels) never qualify.
-  function pickAccent(colors) {
-    var tally = {},
-      best = null;
-    (colors || []).forEach(function (c) {
-      if (!c || chroma(c) < 60) return;
-      var l = relLum(c);
-      if (l < 0.03 || l > 0.85) return;
-      var k = c.join(',');
-      tally[k] = (tally[k] || 0) + 1;
-      if (!best || tally[k] > tally[best.join(',')] || (tally[k] === tally[best.join(',')] && chroma(c) > chroma(best)))
-        best = c;
-    });
-    return best;
-  }
-  // The overlay is a dark panel over video with light text, so only a dark page colour is
-  // adopted as its base; a light theme keeps the overlay's own dark base (accent still adopted).
-  // null = light (use the default); undefined = nothing opaque to judge by (keep what we have —
-  // e.g. the page is see-through for video).
-  function pickBase(colors) {
-    for (var i = 0; i < (colors || []).length; i++) {
-      if (colors[i]) return relLum(colors[i]) <= 0.08 ? colors[i] : null;
-    }
-    return undefined;
-  }
-  // Mixes the accent toward white until it reads as text on the base (links, mentions): ≥ 4.5:1.
-  function liftAccent(c, base) {
-    var out = c.slice();
-    for (var t = 0.1; contrast(out, base) < 4.5 && t <= 1.0001; t += 0.1) {
-      out = c.map(function (v) {
-        return Math.round(v + (255 - v) * t);
-      });
-    }
-    return out;
-  }
-  // The theme colours as the overlay's CSS custom properties; null = the stylesheet default,
-  // undefined = leave as is. currentBase: the base in effect now (to keep when undefined).
-  function themeVars(accentCandidates, baseCandidates, defaultBase, currentBase) {
-    var base = pickBase(baseCandidates),
-      accent = pickAccent(accentCandidates);
-    var b = base || (base === undefined && currentBase) || defaultBase;
-    var vars = { '--wp-base-rgb': base ? base.join(', ') : base, '--wp-accent-rgb': null, '--wp-on-accent': null };
-    if (accent) {
-      accent = liftAccent(accent, b);
-      vars['--wp-accent-rgb'] = accent.join(', ');
-      // ink on accent fills (Join button, selected segment): the base or white, whichever reads
-      vars['--wp-on-accent'] =
-        contrast(b, accent) >= contrast([255, 255, 255], accent) ? 'rgb(' + b.join(', ') + ')' : '#fff';
-    }
-    return vars;
-  }
-
   // ---- stickers + message pop-ups over the movie (pure parts) ----
   // Mirrors the server's numbers (watchparty_server.py STICKER_*): the server decides, these
   // only drive the drag preview.
@@ -1121,63 +848,6 @@
     if (x < 0 || x > 1 || y < 0 || y > 1) return null;
     return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   }
-  // Chrome with Jellyfin's default subtitle setting draws text subs as NATIVE cues (the custom
-  // .videoSubtitles element is only used on Safari/Firefox/Edge or with "Custom" styling;
-  // jellyfin-web 10.11 htmlVideoPlayer), and a cue's box can't be measured. While one shows,
-  // the pop-ups keep above the bottom NATIVE_CUE_LIFT of the picture instead.
-  var NATIVE_CUE_LIFT = 0.22;
-  function nativeCueShowing(video) {
-    var tt = video && video.textTracks;
-    if (!tt) return false;
-    for (var i = 0; i < tt.length; i++) {
-      if (tt[i] && tt[i].mode === 'showing' && tt[i].activeCues && tt[i].activeCues.length) return true;
-    }
-    return false;
-  }
-  // jellyfin-web 10.11's subtitle offset (player menu → Subtitle offset) is a range input of
-  // -30..30 s, and the typed value goes through it too (slider.value = typed: clamped). A wider
-  // range on that input is all it takes: the player shifts cues by whatever offset it is given.
-  var SUB_OFFSET_MAX = 300,
-    SUB_STEP = '0.05';
-  function widenSubtitleOffset() {
-    var s = document.querySelector('.subtitleSyncSlider');
-    if (s && +s.max !== SUB_OFFSET_MAX) {
-      s.min = String(-SUB_OFFSET_MAX);
-      s.max = String(SUB_OFFSET_MAX);
-    }
-    // a range input snaps its value to its step, and every offset goes through this one: at
-    // jellyfin-web's 0.1 the fine tuner's 2.85 came out 2.9
-    if (s && s.step !== SUB_STEP) s.step = SUB_STEP;
-    if (s) addSubFine(s);
-  }
-  // An offset as jellyfin-web takes it: seconds within ±SUB_OFFSET_MAX, to 0.01 s (null: not a number).
-  function subRound(x) {
-    var n = x === null || x === '' || typeof x === 'boolean' ? NaN : Number(x);
-    if (!isFinite(n)) return null;
-    n = Math.max(-SUB_OFFSET_MAX, Math.min(SUB_OFFSET_MAX, n));
-    return Math.round(n * 100) / 100 || 0; // (never -0)
-  }
-  // A Jellyfin item id as the server keys a room's offsets: 32 lowercase hex ('' when it isn't one).
-  function subItemKey(id) {
-    var s = String(id || '')
-      .toLowerCase()
-      .replace(/-/g, '');
-    return /^[0-9a-f]{32}$/.test(s) ? s : '';
-  }
-  function subOffsetText(s) {
-    return (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s) + ' s';
-  }
-  // The joined frame's {item: offset} map, kept to what this page would accept from a live frame.
-  function subOffsetMap(o) {
-    var out = {};
-    if (!o || typeof o !== 'object') return out;
-    Object.keys(o).forEach(function (k) {
-      var id = subItemKey(k),
-        s = subRound(o[k]);
-      if (id && s !== null) out[id] = s;
-    });
-    return out;
-  }
   function toastDurationMs(text) {
     return Math.min(9000, 4000 + 40 * String(text || '').length);
   }
@@ -1188,8 +858,8 @@
   // -- script errors, as telemetry (jserror rows; 2026-11-11) --
   // Whose a page error is, by the file it came from: this server's script ('room.js', ...), '' for
   // one the browser hid ("Script error." with no file: a script from another origin loaded without
-  // CORS, which on a Jellyfin page is most likely ours), or null (another script's: jellyfin-web's, a
-  // plugin's, or the browser's own with no file, such as ResizeObserver's loop warning).
+  // CORS), or null (another script's: hls.js's, an extension's, or the browser's own with no file,
+  // such as ResizeObserver's loop warning).
   function errSource(filename, base, msg) {
     var f = String(filename || '');
     if (!f) return /^(Uncaught )?Script error\.?$/.test(String(msg || '')) ? '' : null;
@@ -1231,31 +901,8 @@
       errSource: errSource,
       cleanErrText: cleanErrText,
       errStack: errStack,
-      rejoinLeftOut: rejoinLeftOut,
-      parseRgb: parseRgb,
-      firstRgb: firstRgb,
-      pickAccent: pickAccent,
-      pickBase: pickBase,
-      subRound: subRound,
-      subItemKey: subItemKey,
-      subOffsetText: subOffsetText,
-      subOffsetMap: subOffsetMap,
-      liftAccent: liftAccent,
-      themeVars: themeVars,
-      contrast: contrast,
-      detailsIdFrom: detailsIdFrom,
-      watchTogetherFor: watchTogetherFor,
-      pickGroupId: pickGroupId,
-      noGroupPlan: noGroupPlan,
-      pageGroupId: pageGroupId,
-      syncPlayUpdate: syncPlayUpdate,
-      rejoinQueuePlan: rejoinQueuePlan,
-      rejoinReady: rejoinReady,
-      groupPosAt: groupPosAt,
-      driftDue: driftDue,
       tileTrouble: tileTrouble,
       movieVideo: movieVideo,
-      clipCurve: clipCurve,
       gridLayout: gridLayout,
       rotateCams: rotateCams,
       speakerCols: speakerCols,
@@ -1276,7 +923,6 @@
       reactionView: reactionView,
       tokenizeEmotes: tokenizeEmotes,
       filterEmotes: filterEmotes,
-      deriveWsUrl: deriveWsUrl,
       emoteChangeLines: emoteChangeLines,
       groupEmoteStacks: groupEmoteStacks,
       currentWord: currentWord,
@@ -1284,9 +930,6 @@
       emoticonToken: emoticonToken,
       emoticonList: emoticonList,
       emoticonAcItems: emoticonAcItems,
-      formatPlaybackPos: formatPlaybackPos,
-      playbackEventLine: playbackEventLine,
-      planPlaybackLine: planPlaybackLine,
       mentionsMe: mentionsMe,
       mentionToken: mentionToken,
       shouldGroupMessage: shouldGroupMessage,
@@ -1303,45 +946,26 @@
       replyExcerpt: replyExcerpt,
       cutCodePoints: cutCodePoints,
       cleanNick: cleanNick,
-      isAdminUser: isAdminUser,
       formatEpisode: formatEpisode,
       typingLabel: typingLabel,
-      isDashboardRoute: isDashboardRoute,
       snapScale: snapScale,
       stickerCost: stickerCost,
       contentRect: contentRect,
       stickerBox: stickerBox,
       stickerFrac: stickerFrac,
       toastDurationMs: toastDurationMs,
-      toastShouldShow: toastShouldShow,
-      nativeCueShowing: nativeCueShowing
+      toastShouldShow: toastShouldShow
     };
   }
   if (typeof window === 'undefined') return; // node import stops here
+  // Only the party room page runs this (room.js sets __wpHost first). A Jellyfin page that still has
+  // the old JavaScript-Injector loader gets nothing.
+  if (!window.__wpHost) return;
 
-  function ownScriptBase() {
-    try {
-      var s = document.currentScript;
-      var src = (s && s.src) || '';
-      if (!src) {
-        var all = document.querySelectorAll('script[src]');
-        for (var i = 0; i < all.length; i++) {
-          if (/chat-overlay\.js(\?|$)/.test(all[i].src)) {
-            src = all[i].src;
-            break;
-          }
-        }
-      }
-      return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
-    } catch (e) {
-      return '';
-    }
-  }
-  // One-shot: emote maps used to be cached in localStorage for 6 hours, and that cache was
-  // exactly the staleness the server-side refresh removes. Purge whatever older versions
-  // of the overlay left behind so it doesn't sit in browsers forever.
-  var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || location.origin).replace(/\/+$/, '');
-  var WS_URL = deriveWsUrl(BASE);
+  // This server, whole: room.html sets __WATCHPARTY_BASE to the path it is served under ('' at the
+  // root), and a script error's file is a whole URL (errSource matches it against this).
+  var BASE = String(window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(BASE)) BASE = location.origin + BASE; // a path, or nothing
   window.__wpBase = BASE; // call.js loads the voice-isolation worklet/wasm from here
   // Within 40px of the end counts as "following along": new rows keep it pinned there.
   function nearBottom(box) {
@@ -1350,10 +974,6 @@
   var MAX_MSG_ROWS = 400; // cap on .wp-msg rows kept in the DOM/rowsById
   var GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
   var RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
-  var PAUSE_HOLD_MS = 1200; // a pause undone this fast is churn, not an event
-  var SEEK_SETTLE_MS = 800; // scrub debounce before a jump is announced
-  var SYNC_SEEK_MS = 1500; // a seek this close to a pause/play is SyncPlay lining everyone up
-  var COALESCE_MS = 12000; // same-kind playback lines inside this window fold into one
 
   // ---- browser state ----
   // Two parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI) and
@@ -1399,57 +1019,24 @@
     lastTypingSent: 0,
     typingTimer: null,
     nowPlaying: null,
-    subOffsets: {}, // item id -> the room's subtitle offset (s) for it
     stickers: {},
     fx: null,
     tray: null,
-    stkDrag: null,
-    rj: null,
-    spQueueAt: 0,
-    unloading: false,
-    spd: null,
-    reloadPage: function () {
-      location.reload();
-    }
-  }; // a seam for the harness
+    stkDrag: null
+  };
 
-  function api() {
-    return window.ApiClient;
-  }
-  // The page this runs in: window.__wpHost, which every module here reads at call time. kind 'room':
-  // watchparty's own party room page (spec 2026-10-30 §7), where room.js set it before loading this
-  // file, with who's signed in (user, token: its own Quick Connect sign-in) and a pause() that goes
-  // through the room's timeline. There: no SyncPlay, no host theme, no jellyfin-web slider, no __jfPM;
-  // the room page narrates playback itself (window.__wpNotice), so no <video> is hooked here.
-  // kind 'jellyfin': jellyfin-web, set here before any sibling module loads.
-  //   group()      the party (SyncPlay group / room:<id>) this page is in, or null
-  //   apiClient()  the Jellyfin client it signs in with (jellyfin-web's ApiClient; the room's own few calls)
-  //   nowItem()    what its player is playing, null for nothing; undefined: nobody here can tell
-  //   stream()     the stream's speed {pipeBps(), contentBps()} (abr-lite's __wpAbr), or null
-  //   socket()     (a room only) a WebSocket-shaped channel on the page's own socket, for connect()
-  if (!window.__wpHost)
-    window.__wpHost = {
-      kind: 'jellyfin',
-      group: function () {
-        return state.groupId || null;
-      },
-      apiClient: function () {
-        return window.ApiClient || null;
-      },
-      // local-copy.js knows it from jellyfin-web's PlaybackInfo request
-      nowItem: function () {
-        var lc = window.__wpLocalCopy;
-        return lc && lc.nowItem ? lc.nowItem() : undefined;
-      },
-      stream: function () {
-        return window.__wpAbr || null;
-      }
-    };
+  // The page this runs in: window.__wpHost, the party room page (spec 2026-10-30 §7), which room.js
+  // set before loading this file and which every module here reads at call time. The room page
+  // narrates playback itself (window.__wpNotice), so no <video> is hooked here.
+  //   group()      the party (room:<id>) this page is in
+  //   user(), token()  who's signed in: the room's own Quick Connect sign-in
+  //   apiClient()  the room's few Jellyfin calls
+  //   nowItem()    what its player is playing, null for nothing
+  //   stream()     the stream's speed {pipeBps(), contentBps()}, or null
+  //   socket()     a WebSocket-shaped channel on the page's own socket, for connect()
+  //   pause()      a pause through the room's timeline
   function host() {
     return window.__wpHost;
-  }
-  function room() {
-    return host().kind === 'room' ? host() : null;
   }
   function hostNowItem() {
     try {
@@ -1460,671 +1047,16 @@
   }
 
   function currentUser() {
-    if (room()) {
-      try {
-        return Promise.resolve(room().user() || null);
-      } catch (e) {
-        return Promise.resolve(null);
-      }
-    }
     try {
-      var a = api();
-      if (a && a._currentUser && a._currentUser.Name) return Promise.resolve(a._currentUser.Name);
-      if (a && a.getCurrentUser)
-        return a.getCurrentUser().then(function (u) {
-          return u && u.Name;
-        });
-    } catch (e) {}
-    try {
-      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
-      var srv = (creds.Servers || [])[0] || {};
-      return Promise.resolve(srv.UserId ? srv.UserName || null : null);
+      return Promise.resolve(host().user() || null);
     } catch (e) {
       return Promise.resolve(null);
     }
   }
-
-  function fetchGroups() {
-    var a = api();
-    if (!a) return Promise.resolve([]);
-    try {
-      // null = we couldn't ask (NOT "no group": that would end the call on a network blip)
-      return a.getJSON(a.getUrl('SyncPlay/List')).then(
-        function (g) {
-          return Array.isArray(g) ? g : null;
-        },
-        function () {
-          return null;
-        }
-      );
-    } catch (e) {
-      return Promise.resolve(null);
-    }
-  }
-  // ---- this page's own SyncPlay group (see pageGroupId) ----
-  // jellyfin-web 10.11 joins a group only from its menu, and the server never re-sends GroupJoined
-  // to a page that connects (its SyncPlayManager has no such handler), so a page is outside
-  // SyncPlay until a GroupJoined comes over its own socket: ApiClient's 'message' event, the feed
-  // jellyfin-web's ServerNotifications hands to its SyncPlay manager. Hooked before that socket
-  // opened (measured 2026-10-10: the overlay starts ~150 ms before it), nothing was missed; hooked
-  // later, the page stays unknown (by account) until a join or leave comes. The tab's group is
-  // carried in sessionStorage so a reload keeps the party (the call rejoins 4-10 s after it),
-  // like call.js's rejoin mark; Jellyfin itself drops the page out of the group on a reload,
-  // and rjStart puts it back. A hook that hears nothing (not even the ForceKeepAlive every
-  // socket starts with) in SP_PROVE_MS vouches for nothing: by account.
-  var SP_KEY = 'wp_sp_group',
-    SP_PROVE_MS = 30000;
-  var SP_EVENTS = ['message', 'websocketclose', 'websocketopen'];
-  function hookSyncPlay() {
-    var a = api(),
-      ev = window.Events;
-    if (!a || a === state.spApi || !ev || typeof ev.on !== 'function') return;
-    if (state.spApi && state.spOn && typeof ev.off === 'function') {
-      SP_EVENTS.forEach(function (t) {
-        try {
-          ev.off(state.spApi, t, state.spOn[t]);
-        } catch (e) {}
-      });
-    }
-    var early = false,
-      carried = null;
-    try {
-      early = typeof a.isWebSocketOpen === 'function' && !a.isWebSocketOpen();
-    } catch (e) {}
-    try {
-      carried = sessionStorage.getItem(SP_KEY);
-    } catch (e) {}
-    state.spApi = a;
-    state.spAt = Date.now();
-    state.spLive = false;
-    state.spGroup = early ? carried || null : undefined;
-    state.spOn = {
-      message: function (e, msg) {
-        state.spLive = true;
-        rjOnMessage(msg);
-        spdOnMessage(msg);
-        var g = syncPlayUpdate(msg);
-        if (g === undefined) return;
-        // the answer a page that is on its way back gets (rjStart): not a leave
-        if (g === null && state.rj && msg.Data.Type === 'NotInGroup') return;
-        state.spGroup = g;
-        try {
-          if (g) sessionStorage.setItem(SP_KEY, g);
-          else sessionStorage.removeItem(SP_KEY);
-        } catch (x) {}
-        tick(); // show / hide the party now, not at the next poll
-      },
-      websocketclose: function () {
-        if (state.unloading) return; // a reload or a closed tab: rjResume's mark
-        if (state.rj) {
-          state.rj.step = 'socket';
-          rjLater(state.rj.backoff);
-          return;
-        }
-        if (state.spGroup) rjStart(state.spGroup, 'socket');
-      },
-      websocketopen: function () {
-        var r = state.rj;
-        if (r && r.step === 'socket') {
-          r.step = 'check';
-          rjLater(RJ_SETTLE_SOCKET_MS);
-        }
-      }
-    };
-    try {
-      SP_EVENTS.forEach(function (t) {
-        ev.on(a, t, state.spOn[t]);
-      });
-    } catch (e) {
-      state.spApi = null;
-      return;
-    }
-    rjWrapApi(a);
-    rjResume();
-  }
-
-  // ---- back into the SyncPlay group after the page drops out of it ----
-  // Jellyfin 10.11 ends a session the moment its socket closes, and that takes it out of its
-  // SyncPlay group ("X has left the group" for everyone else). jellyfin-web never reopens a
-  // dropped socket (only at sign-in, or when a hidden tab comes back) and never rejoins, so a
-  // ~90 s network blip left a viewer playing on, unsynced, until they reloaded and picked the
-  // group again (2026-10-10 23:22); a reload drops the page out the same way. The page's group is
-  // the target: reopen the socket, make sure the server really dropped us, join, and get the
-  // server its Ready even when jellyfin-web ignores the queue it is sent (rejoinQueuePlan).
-  // state.rj = {group, why: 'socket'|'reload', since, step, backoff, tries, out, plan, baseline}.
-  //   socket -> (open) check -> [probe ->] join -> joined -> (queue) settle -> done
-  var RJ_KEY = 'wp_sp_rejoin',
-    RJ_RELOAD_KEY = 'wp_sp_rejoin_reload';
-  var RJ_MARK_MS = 120000; // a reload rejoins only if the page went away this recently
-  var RJ_MAX_MS = 300000; // then give up and say so
-  var RJ_SETTLE_SOCKET_MS = 1500; // after the socket opens, before asking (the server attaches it)
-  var RJ_JOIN_MS = 8000; // per join attempt (3 attempts)
-  var RJ_PROBE_MS = 4000; // for the NotInGroup a session outside any group gets
-  var RJ_QUEUE_MS = 5000; // GroupJoined -> its PlayQueue
-  var RJ_SETTLE_MS = 45000; // the queue -> a Ready or the group's next command; jellyfin-web
-  // gives its own start 30 s before it halts
-  var RJ_RELOAD_GAP_MS = 600000; // at most one rescue reload per tab per 10 min
-  var RJ_HALT_LINE =
-    'Jellyfin stopped your player because the episode took too long to load. To catch up, ' +
-    'open the SyncPlay menu and choose “Resume local playback”.';
-  var RJ_FAIL_LINE = 'Couldn’t get back into the SyncPlay group. Pick it again from Jellyfin’s SyncPlay menu.';
-  function sameGroup(a, b) {
-    return !!a && !!b && String(a).replace(/-/g, '').toLowerCase() === String(b).replace(/-/g, '').toLowerCase();
-  }
-  function findGroup(groups, id) {
-    for (var i = 0; Array.isArray(groups) && i < groups.length; i++)
-      if (groups[i] && sameGroup(groups[i].GroupId, id)) return groups[i];
-    return null;
-  }
-  function rjStart(group, why) {
-    if (!group || (state.rj && sameGroup(state.rj.group, group))) return;
-    rjEnd(null);
-    state.rj = {
-      group: group,
-      why: why,
-      since: Date.now(),
-      step: 'socket',
-      backoff: 1000,
-      tries: 0,
-      out: false,
-      plan: '',
-      baseline: 0,
-      timer: null,
-      own: false
-    };
-    rjLater(1000);
-  }
-  function rjLater(ms) {
-    var r = state.rj;
-    if (!r) return;
-    clearTimeout(r.timer);
-    r.timer = setTimeout(rjStep, ms);
-  }
-  function rjEnd(outcome, line) {
-    var r = state.rj;
-    if (!r) return;
-    clearTimeout(r.timer);
-    state.rj = null;
-    if (rejoinLeftOut(outcome, r.step)) {
-      // (NotInGroup was held back while it tried)
-      state.spGroup = null;
-      try {
-        sessionStorage.removeItem(SP_KEY);
-      } catch (e) {}
-    }
-    if (outcome) rjReport(r, outcome);
-    if (line) notice(line);
-  }
-  function rjStep() {
-    var r = state.rj,
-      a = api();
-    if (!r) return;
-    if (Date.now() - r.since > RJ_MAX_MS) {
-      rjEnd('gave-up', RJ_FAIL_LINE);
-      return;
-    }
-    if (!a) {
-      rjLater(1000);
-      return;
-    }
-    if (r.step === 'socket') {
-      var open = false;
-      try {
-        open = a.isWebSocketOpen();
-      } catch (e) {}
-      if (open) {
-        r.step = 'check';
-        rjLater(r.why === 'reload' ? 3000 : RJ_SETTLE_SOCKET_MS);
-        return;
-      }
-      // a reloaded page opens its own once signed in; before that there may be no token yet
-      if (r.why !== 'reload' || Date.now() - r.since > 10000) {
-        try {
-          a.ensureWebSocket();
-        } catch (e) {}
-      }
-      // a failed attempt is one refused connection: try every 5 s at most, so a viewer is
-      // back within seconds of their network (a 15 s cap cost ~12 s in rejoin.js)
-      r.backoff = Math.min(r.backoff * 2, 5000);
-      rjLater(r.backoff);
-    } else if (r.step === 'check') {
-      r.step = 'asking';
-      fetchGroups().then(function (groups) {
-        if (state.rj !== r || r.step !== 'asking') return;
-        r.step = 'check';
-        if (groups === null) {
-          rjLater(3000);
-          return;
-        }
-        var g = findGroup(groups, r.group);
-        if (!g) {
-          rjEnd('gone');
-          return;
-        }
-        // Listed under our account: another tab on this device may have kept the session (and
-        // its membership). Ask: a session in no group answers a ping with NotInGroup. A Join
-        // from a session still in the group would pause everyone for nothing.
-        if (!r.out && Array.isArray(g.Participants) && state.user && g.Participants.indexOf(state.user) !== -1) {
-          r.step = 'probe';
-          try {
-            a.sendSyncPlayPing({ Ping: 100 });
-          } catch (e) {}
-          rjLater(RJ_PROBE_MS);
-        } else rjJoin(r, a);
-      });
-    } else if (r.step === 'probe') {
-      rjEnd('still-in');
-    } else if (r.step === 'join') {
-      if (r.tries < 3) rjJoin(r, a);
-      else rjEnd('gave-up', RJ_FAIL_LINE);
-    } else if (r.step === 'joined') {
-      rjEnd('synced'); // joined, and no queue came: the group plays nothing
-    } else if (r.step === 'settle') {
-      rjReload(r, 'stuck');
-    }
-  }
-  function rjJoin(r, a) {
-    r.step = 'join';
-    r.tries++;
-    r.baseline = state.spQueueAt || 0;
-    try {
-      a.joinSyncPlayGroup({ GroupId: r.group });
-    } catch (e) {}
-    rjLater(RJ_JOIN_MS);
-  }
-  // Every SyncPlay frame on the page's socket, before jellyfin-web's own handling matters.
-  function rjOnMessage(msg) {
-    var d = msg && msg.Data,
-      r = state.rj;
-    if (!d) return;
-    if (msg.MessageType === 'SyncPlayGroupUpdate') {
-      if (d.Type === 'PlayQueue' && d.Data) {
-        if (r && r.step === 'joined') rjQueue(r, d.Data);
-        var t = Date.parse(d.Data.LastUpdate);
-        if (t > (state.spQueueAt || 0)) state.spQueueAt = t; // what jellyfin-web's QueueCore holds
-        return;
-      }
-      if (!r) return;
-      if (d.Type === 'NotInGroup') {
-        r.out = true;
-        if (r.step === 'probe') rjJoin(r, api());
-      } else if (d.Type === 'GroupJoined') {
-        var gid = (d.Data && d.Data.GroupId) || d.GroupId;
-        if (!sameGroup(gid, r.group)) {
-          rjEnd('other');
-          return;
-        } // they picked another group
-        r.step = 'joined';
-        rjLater(RJ_QUEUE_MS);
-        notice(
-          'Rejoined the SyncPlay group after ' + (r.why === 'reload' ? 'the page reloaded.' : 'the connection dropped.')
-        );
-      } else if (d.Type === 'GroupLeft') {
-        rjEnd('left');
-      } else if (d.Type === 'GroupDoesNotExist') {
-        rjEnd('gone');
-      } else if (d.Type === 'JoinGroupDenied' || d.Type === 'LibraryAccessDenied') {
-        rjEnd('denied', RJ_FAIL_LINE);
-      }
-    } else if (
-      msg.MessageType === 'SyncPlayCommand' &&
-      r &&
-      r.step === 'settle' &&
-      (d.Command === 'Unpause' || d.Command === 'Pause')
-    ) {
-      rjEnd('synced'); // the group moved on with this page in it
-    }
-  }
-  // The queue a fresh member is sent: who brings this page's player along (rejoinQueuePlan)
-  function rjQueue(r, q) {
-    var v = movieVideo(),
-      live = !!(v && v.currentSrc && !v.ended && v.readyState >= 1);
-    r.plan = rejoinQueuePlan(q, r.baseline, live);
-    if (r.plan === 'none') {
-      rjEnd('synced');
-      return;
-    }
-    if (r.plan === 'reload') {
-      rjReload(r, 'idle');
-      return;
-    }
-    if (r.plan === 'ready') {
-      try {
-        v.pause();
-      } catch (e) {} // local: only jellyfin-web's own calls become group requests
-      r.own = true;
-      try {
-        api().requestSyncPlayReady(rejoinReady(q, v.currentTime, Date.now()));
-      } catch (e) {}
-      r.own = false;
-    }
-    r.step = 'settle';
-    rjLater(RJ_SETTLE_MS);
-  }
-  // A fresh page has a QueueCore that never saw this queue: reload and let rjResume rejoin.
-  function rjReload(r, why) {
-    var last = 0;
-    try {
-      last = Number(sessionStorage.getItem(RJ_RELOAD_KEY)) || 0;
-    } catch (e) {}
-    if (Date.now() - last < RJ_RELOAD_GAP_MS) {
-      rjEnd('gave-up', RJ_FAIL_LINE);
-      return;
-    }
-    try {
-      sessionStorage.setItem(RJ_RELOAD_KEY, String(Date.now()));
-      sessionStorage.setItem(RJ_KEY, JSON.stringify({ group: r.group, t: Date.now() }));
-    } catch (e) {
-      rjEnd('gave-up', RJ_FAIL_LINE);
-      return;
-    }
-    if (!r.plan) r.plan = why;
-    rjEnd('reload');
-    state.reloadPage();
-  }
-  // jellyfin-web's own SyncPlay calls, seen on the way out: a deliberate leave (its GroupLeft can
-  // be lost with the socket), its Ready (it brought its player along), and a halt (its start
-  // timed out: it stopped the player and stopped following the group).
-  function rjWrapApi(a) {
-    if (a.__wpRj) return;
-    a.__wpRj = true;
-    function wrap(name, see) {
-      var f = a[name];
-      if (typeof f !== 'function') return;
-      a[name] = function () {
-        try {
-          see.apply(null, arguments);
-        } catch (e) {}
-        return f.apply(this, arguments);
-      };
-    }
-    wrap('leaveSyncPlayGroup', function () {
-      // the menu's "Leave group"
-      rjEnd('left');
-      state.spGroup = null;
-      try {
-        sessionStorage.removeItem(SP_KEY);
-      } catch (e) {}
-    });
-    wrap('requestSyncPlayReady', function () {
-      var r = state.rj;
-      if (r && !r.own && r.step === 'settle') rjEnd('synced');
-    });
-    wrap('requestSyncPlaySetIgnoreWait', function (req) {
-      spd().ignoreWait = !!(req && req.IgnoreWait); // not following the group: no drift fixes
-      var r = state.rj;
-      if (r && req && req.IgnoreWait === true && (r.step === 'settle' || r.step === 'joined'))
-        rjEnd('halt', RJ_HALT_LINE);
-    });
-  }
-  // A page that went away in a group (pagehide mark, or a rescue reload) rejoins it.
-  function rjResume() {
-    var mark = null;
-    try {
-      mark = JSON.parse(sessionStorage.getItem(RJ_KEY) || 'null');
-      sessionStorage.removeItem(RJ_KEY);
-    } catch (e) {}
-    var age = mark && typeof mark.t === 'number' ? Date.now() - mark.t : -1;
-    if (mark && mark.group && age >= 0 && age <= RJ_MARK_MS) rjStart(mark.group, 'reload');
-  }
-  function rjReport(r, outcome) {
-    var body = JSON.stringify({
-      type: 'syncplay',
-      action: outcome,
-      reason: r.why + (r.plan ? '/' + r.plan : ''),
-      durationMs: Date.now() - r.since,
-      user: state.user || ''
-    });
-    try {
-      if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return;
-    } catch (e) {}
-    try {
-      fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true });
-    } catch (e) {}
-  }
-  // ---- back in step when the group never heard this page fall behind ----
-  // A member whose player runs dry reports Buffering and the group waits for it. When that one POST
-  // is lost (a network change mid-outage: rejoin.js 2b, 2026-11-01), Jellyfin keeps the group Playing
-  // and the page plays on 40+ s behind with nothing to bring it back: it's still in the group (no
-  // rejoin) and jellyfin-web's own sync correction is off by default. The page knows where the group
-  // is from its last command (the position at When, server time; EmittedAt gives the clock) and
-  // tells the server what it missed: Buffering, then a Ready at its real position -- what reached
-  // the server in the runs that recovered (it then holds the others until this page catches up).
-  // (a second 'resync' row within minutes of the first = the first didn't take)
-  var SPD = { tickMs: 2000, windowMs: 10000, minS: 8, wobbleS: 3, graceMs: 20000, coolMs: 120000 };
-  function spd() {
-    return (
-      state.spd ||
-      (state.spd = {
-        pos: 0,
-        when: 0,
-        playing: false,
-        item: '',
-        offs: [],
-        state: '',
-        stateAt: 0,
-        samples: [],
-        lastFix: 0,
-        ignoreWait: false
-      })
-    );
-  }
-  // server clock minus ours (ms): a command's EmittedAt is at most its transit before its arrival,
-  // so the largest of the recent ones is the closest
-  function spdOffset(s) {
-    return s.offs.length ? Math.max.apply(null, s.offs) : 0;
-  }
-  function spdOnMessage(msg) {
-    var d = msg && msg.Data,
-      s = spd(),
-      now = Date.now();
-    if (!d) return;
-    if (msg.MessageType === 'SyncPlayCommand') {
-      var emitted = Date.parse(d.EmittedAt);
-      if (emitted === emitted) {
-        s.offs.push(emitted - now);
-        if (s.offs.length > 8) s.offs.shift();
-      }
-      var when = Date.parse(d.When);
-      s.pos = (Number(d.PositionTicks) || 0) / 1e7;
-      s.when = when === when ? when : 0;
-      s.playing = d.Command === 'Unpause';
-      s.item = d.PlaylistItemId || s.item;
-      s.samples = [];
-    } else if (msg.MessageType === 'SyncPlayGroupUpdate') {
-      // a state change can come without a command for this page (2b: the group's new Unpause went to
-      // the others only): the timeline is unknown until the next command
-      if (d.Type === 'StateUpdate' && d.Data) {
-        s.state = String(d.Data.State || '').toLowerCase();
-        s.stateAt = now;
-        s.samples = [];
-        s.playing = false;
-      } else if (
-        d.Type === 'GroupJoined' ||
-        d.Type === 'GroupLeft' ||
-        d.Type === 'NotInGroup' ||
-        d.Type === 'PlayQueue'
-      ) {
-        s.samples = [];
-        s.stateAt = now;
-        if (d.Type !== 'PlayQueue') {
-          s.state = '';
-          s.playing = false;
-          s.ignoreWait = false;
-        }
-      }
-    }
-  }
-  function spdReport(action, reason, ms) {
-    var body = JSON.stringify({
-      type: 'syncplay',
-      action: action,
-      reason: reason,
-      durationMs: Math.round(ms),
-      user: state.user || ''
-    });
-    try {
-      if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return;
-    } catch (e) {}
-    try {
-      fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true });
-    } catch (e) {}
-  }
-  // How far this page is from the group now (s, + = behind), or null when that isn't a fair question:
-  // not in a group (or on its way back in), the group not playing or still before its start, this
-  // page paused, seeking or short of data, or not following the group.
-  function spdDrift(s, v) {
-    if (!state.spGroup || state.rj || s.ignoreWait || s.state !== 'playing' || !s.playing || !s.item) return null;
-    if (!v || v.paused || v.seeking || v.ended || v.readyState < 3) return null;
-    var srv = Date.now() + spdOffset(s);
-    if (srv < s.when + 3000) return null;
-    var d = groupPosAt(s, srv) - v.currentTime;
-    return Math.abs(d) < 3600 ? d : null;
-  }
-  function spdTick() {
-    var s = state.spd,
-      v = movieVideo(),
-      a = api(),
-      now = Date.now();
-    if (!s || !a) return;
-    var d = spdDrift(s, v);
-    if (d === null) {
-      s.samples = [];
-      return;
-    }
-    s.samples.push({ t: now, d: d });
-    while (s.samples.length > 1 && now - s.samples[1].t >= SPD.windowMs) s.samples.shift();
-    if (now - s.lastFix < SPD.coolMs) return;
-    var due = driftDue(s.samples, now, now - s.stateAt, SPD);
-    if (due === null || typeof a.requestSyncPlayBuffering !== 'function') return;
-    s.lastFix = now;
-    s.samples = [];
-    var req = function () {
-      return {
-        When: new Date(Date.now() + spdOffset(s)).toISOString(),
-        PositionTicks: Math.max(0, Math.round(v.currentTime * 1e7)),
-        IsPlaying: !v.paused,
-        PlaylistItemId: s.item
-      };
-    };
-    try {
-      a.requestSyncPlayBuffering(req());
-    } catch (e) {}
-    setTimeout(function () {
-      try {
-        a.requestSyncPlayReady(req());
-      } catch (e) {}
-    }, 1000);
-    var secs = Math.round(Math.abs(due)),
-      why = due > 0 ? 'behind' : 'ahead';
-    spdReport('resync', why, Math.abs(due) * 1000);
-    notice(
-      'You were ' + secs + ' s ' + (due > 0 ? 'behind' : 'ahead of') + ' the group: getting back in step.',
-      null,
-      'timer'
-    );
-  }
-  setInterval(spdTick, SPD.tickMs);
-
-  // Only the browser's own pagehide (see call.js: jellyfin-web fires a bubbling one at every
-  // in-app navigation). The page's sockets close right after it: not a drop to chase here,
-  // but a page that was in a group leaves a mark for the reloaded one.
-  window.addEventListener('pagehide', function (e) {
-    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)))
-      return;
-    state.unloading = true;
-    var g = (state.rj && state.rj.group) || state.spGroup;
-    if (g) {
-      try {
-        sessionStorage.setItem(RJ_KEY, JSON.stringify({ group: g, t: Date.now() }));
-      } catch (x) {}
-    }
-  });
-  window.addEventListener('pageshow', function (e) {
-    if (e.target === document) state.unloading = false;
-  });
-  function pageGroup() {
-    hookSyncPlay();
-    if (!state.spApi || (!state.spLive && Date.now() - state.spAt > SP_PROVE_MS)) return undefined;
-    return state.spGroup;
-  }
-  // What's playing, for the episode label on a sent message. From the local player
-  // (window.__jfPM, the patched jellyfin-web's playbackManager): no network at all. Only
-  // without it do we ask the server — and then at most once a minute: a PLAYING session in
-  // /Sessions is ~670 KB (full media sources, chapters, queue; measured 2026-09-28), which the
-  // old every-4-s poll pulled continuously (~275 kbps per viewer, all party long).
-  var NOW_PLAYING_API_MS = 60000;
-  function localNowPlaying() {
-    var pm = window.__jfPM;
-    if (!pm) return null;
-    try {
-      var it = pm.currentItem(pm.getCurrentPlayer());
-      if (!it) return null;
-      return { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
-    } catch (e) {
-      return null;
-    }
-  }
+  // What's playing, for the episode label on a sent message: the room page knows its item.
   function refreshNowPlaying() {
-    var np = localNowPlaying();
-    if (np || window.__jfPM) {
-      if (np) state.nowPlaying = np;
-      return;
-    }
-    // without __jfPM (a party copy, a direct play, a reload): the page knows the item (local-copy.js
-    // from jellyfin-web's PlaybackInfo request; the room page) -- no /Sessions at all
     var it = hostNowItem();
-    if (it !== undefined) {
-      if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
-      return;
-    }
-    var now = Date.now();
-    if (state.nowPlayingAt && now - state.nowPlayingAt < NOW_PLAYING_API_MS) return;
-    state.nowPlayingAt = now;
-    // keep-last: a transient null (API hiccup mid-buffer) shouldn't blank the label
-    fetchNowPlaying().then(function (x) {
-      if (x) state.nowPlaying = x;
-    });
-  }
-  function fetchNowPlaying() {
-    var a = api();
-    if (!a || !a.getSessions || !a.deviceId) return Promise.resolve(null);
-    var dev;
-    try {
-      dev = a.deviceId();
-    } catch (e) {
-      dev = null;
-    }
-    try {
-      return a
-        .getSessions({ DeviceId: dev })
-        .then(function (sessions) {
-          var list = Array.isArray(sessions) ? sessions : [];
-          var s = null,
-            i;
-          for (i = 0; i < list.length; i++) {
-            if (list[i] && list[i].DeviceId === dev && list[i].NowPlayingItem) {
-              s = list[i];
-              break;
-            }
-          }
-          if (!s)
-            for (i = 0; i < list.length; i++) {
-              if (list[i] && list[i].NowPlayingItem) {
-                s = list[i];
-                break;
-              }
-            }
-          if (!s || !s.NowPlayingItem) return null;
-          var it = s.NowPlayingItem;
-          return { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
-        })
-        .catch(function () {
-          return null;
-        });
-    } catch (e) {
-      return Promise.resolve(null);
-    }
+    if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
   }
 
   // ---- UI ----
@@ -2148,99 +1080,6 @@
     }
   }
 
-  // Local, unattributed system lines that log playback state changes for the room — never
-  // sent over the WebSocket. Hooked once per <video> element (it can outlive group membership).
-  //
-  // Everything here exists to keep a burst of raw <video> events from becoming a wall of
-  // notices. Three defences, in order of how much they matter:
-  //   1. same-kind lines inside COALESCE_MS overwrite the notice still showing instead of stacking
-  //      (scrubbing the timeline shows ONE "jumped to …" that keeps updating);
-  //   2. a pause is held for PAUSE_HOLD_MS and cancelled outright if playback resumes inside
-  //      it — SyncPlay corrections and buffering pause→seek→play, and none of that is an
-  //      event a viewer wants narrated;
-  //   3. seeks debounce for SEEK_SETTLE_MS so one drag is one announcement.
-  function hookVideo() {
-    if (!state.groupId || !state.panel) return;
-    var v = movieVideo();
-    if (!v || v.dataset.wpHooked) return;
-    v.dataset.wpHooked = '1';
-    var pb = {
-      hookedAt: Date.now(),
-      lastAnnounceKind: null,
-      lastAnnounceAt: null,
-      key: null,
-      pauseTimer: null,
-      seekTimer: null,
-      toggleAt: 0,
-      loading: false
-    };
-    function announce(kind, pos) {
-      if (!state.groupId) return;
-      var now = Date.now();
-      var line = playbackEventLine(kind, pos, now, pb);
-      if (!line) return;
-      var plan = planPlaybackLine(kind, now, { kind: pb.lastAnnounceKind, at: pb.lastAnnounceAt }, COALESCE_MS);
-      // a replace folds into the notice still showing (once it has gone, a new one pops up)
-      pb.key = notice(line, plan.op === 'replace' ? pb.key : null);
-      pb.lastAnnounceKind = kind;
-      pb.lastAnnounceAt = now;
-    }
-    // Jellyfin reuses this <video> for the next episode: what was pending belongs to the old item
-    // (it printed "paused at 0:00" at every episode change), and the new item's first play is its
-    // start, not a resume ("resumed at 0:00").
-    v.addEventListener('loadstart', function () {
-      if (pb.pauseTimer) {
-        clearTimeout(pb.pauseTimer);
-        pb.pauseTimer = null;
-      }
-      if (pb.seekTimer) {
-        clearTimeout(pb.seekTimer);
-        pb.seekTimer = null;
-      }
-      pb.loading = true;
-    });
-    v.addEventListener('pause', function () {
-      if (!state.groupId || !state.panel || pb.loading) return;
-      pb.toggleAt = Date.now();
-      if (pb.pauseTimer) clearTimeout(pb.pauseTimer);
-      pb.pauseTimer = setTimeout(function () {
-        pb.pauseTimer = null;
-        announce('pause', v.currentTime); // read the position once it settles
-      }, PAUSE_HOLD_MS);
-    });
-    v.addEventListener('play', function () {
-      if (!state.groupId || !state.panel) return;
-      if (pb.loading) {
-        pb.loading = false;
-        return;
-      }
-      pb.toggleAt = Date.now();
-      // SyncPlay's unpause seeks everyone to the same spot, then plays: one event, the resume
-      if (pb.seekTimer) {
-        clearTimeout(pb.seekTimer);
-        pb.seekTimer = null;
-      }
-      if (pb.pauseTimer) {
-        // pause/play churn — say nothing at all
-        clearTimeout(pb.pauseTimer);
-        pb.pauseTimer = null;
-        return;
-      }
-      announce('play', v.currentTime);
-    });
-    v.addEventListener('seeked', function () {
-      if (!state.groupId || !state.panel || pb.loading) return;
-      // ...and its pause seeks right after pausing. A seek next to a pause or a play is that
-      // correction, not a jump anyone made. (playbackEventLine's 300 ms combo window never sees
-      // it: the pause hold and the seek debounce sit between the two announcements.)
-      if (pb.pauseTimer || Date.now() - pb.toggleAt < SYNC_SEEK_MS) return;
-      if (pb.seekTimer) clearTimeout(pb.seekTimer);
-      pb.seekTimer = setTimeout(function () {
-        pb.seekTimer = null;
-        announce('seeked', v.currentTime);
-      }, SEEK_SETTLE_MS);
-    });
-  }
   // /nickname and /color no longer decide anything: they ask the server, and the answer
   // arrives as a `profile` frame (which also carries the server's legibility-corrected
   // color, so what you see is what everyone else sees).
@@ -2393,8 +1232,8 @@
     return row;
   }
   // The server's build (a hash of the files it serves): the first one seen is the code this tab
-  // runs. jellyfin-web never reloads the page, so after a deploy the reconnect's joined says
-  // another -- then a line in the chat offers the reload (after the history: joined clears it).
+  // runs. A room tab stays open across a deploy, so the reconnect's joined then says another --
+  // and a line in the chat offers the reload (after the history: joined clears it).
   function noteBuild(b) {
     if (typeof b !== 'string' || !b) return;
     if (!state.build) {
@@ -2493,7 +1332,7 @@
         type: 'msg',
         text: text,
         pos: currentVideoPos(),
-        item: formatEpisode(localNowPlaying() || state.nowPlaying) || currentMediaTitle()
+        item: formatEpisode(state.nowPlaying) || currentMediaTitle()
       };
       if (state.replyTo) payload.replyTo = state.replyTo.id;
       state.ws.send(JSON.stringify(payload));
@@ -2935,17 +1774,17 @@
         sendCurrent(p);
       }
     });
-    // Swallow key events inside the panel so Jellyfin's global player shortcuts
+    // Swallow key events inside the panel so the room's player shortcuts
     // (m=mute, f=fullscreen, space=play/pause, arrows=seek) don't fire while typing.
     // Bubble-phase stopPropagation: the input still receives the key (target phase),
-    // but it never reaches Jellyfin's document-level keydown handler.
+    // but it never reaches the room's document-level keydown handler.
     ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
       p.addEventListener(evt, function (e) {
         e.stopPropagation();
       });
     });
     // Contain the mouse wheel inside the chat: it scrolls the chat's own scrollable lists
-    // (messages, autocomplete, emote grid) but never reaches Jellyfin's player handlers and
+    // (messages, autocomplete, emote grid) but never reaches the room's player handlers and
     // never scrolls the page/video behind the panel.
     p.addEventListener(
       'wheel',
@@ -3716,7 +2555,7 @@
   }
 
   // ---- shared pieces for everything that floats over the movie ----
-  // Jellyfin's player shortcuts (Space, arrows, f, m) and wheel-seek must never see input
+  // The room's player shortcuts (Space, arrows, f, m) and wheel volume must never see input
   // aimed at our boxes. `scrollSel` = descendants allowed to scroll with the wheel.
   function contain(el, scrollSel) {
     ['keydown', 'keyup', 'keypress'].forEach(function (evt) {
@@ -3853,7 +2692,7 @@
       }
     );
   }
-  // Default: bottom-right of the movie, above Jellyfin's control bar.
+  // Default: bottom-right of the movie, above the room's control bar.
   function placeChat() {
     var p = state.panel;
     if (!p || p.classList.contains('wp-box--drag')) return;
@@ -3901,15 +2740,6 @@
     state.btn = b;
     placeDock();
     renderBadge();
-  }
-  function removeButton() {
-    state.btn = null; // it lives in the dock, removed below
-    O.stopMicTest();
-    ['dock', 'setPanel'].forEach(function (k) {
-      if (state[k] && state[k].parentNode) state[k].parentNode.removeChild(state[k]);
-      state[k] = null;
-    });
-    O.stopMicMeter();
   }
 
   // ---- control dock: settings + the call controls, always on screen and draggable ----
@@ -3997,10 +2827,10 @@
   }
   // ...and stays while the page has no movie to keep out of (the party room's info view: __wpHost.infoUp())
   function dockHideMs() {
-    var h = room(),
+    var h = host(),
       calm = false;
     try {
-      calm = !!(h && h.infoUp && h.infoUp());
+      calm = !!(h.infoUp && h.infoUp());
     } catch (e) {}
     return calm ? 0 : dockIdleMs();
   }
@@ -4029,7 +2859,7 @@
     if (!d) return;
     var shown = !dockHideMs() || dockBusy() || state.dockHover || state.dockAwake;
     if (shown && !state.dockAwake) wakeDock(); // busy: count down again once it's done
-    // Reappearing under a still-moving mouse: the click aimed at the Jellyfin page beneath it
+    // Reappearing under a still-moving mouse: the click aimed at the room page beneath it
     // must not land on Leave, so for a moment only the chat button takes a click.
     if (shown && d.classList.contains('wp-dock--gone')) state.dockShownAt = Date.now();
     d.classList.toggle('wp-dock--gone', !shown);
@@ -4099,75 +2929,6 @@
     }
     state.dockAwake = false;
     wakeDock();
-  }
-
-  // ---- movie volume: Jellyfin's player (the party room has its own, in its tune panel) ----
-  // 0..MOVIE_VOL_MAX of jellyfin-web's own volume, this browser's (wp_movie_vol): a gain and a soft
-  // clipper in an AudioContext, so jellyfin-web's slider and live audio's mute shadow work as before.
-  // An element is routed only once it's not 100% and the context runs (a click after a reload); then
-  // it stays routed (createMediaElementSource is once per element, and jellyfin-web reuses its
-  // <video> across items: el.__wpMv keeps its nodes). Live audio (local-copy.js: another sound track
-  // over a copy) plays from its own <audio>, outside this.
-  var MOVIE_VOL_MAX = 1.5,
-    mvol = { ctx: null, waiting: false };
-  function movieVol() {
-    var v = +prefGet('wp_movie_vol', '1');
-    return isFinite(v) ? Math.max(0, Math.min(MOVIE_VOL_MAX, v)) : 1;
-  }
-  function applyMovieVol() {
-    var el = room() ? null : movieVideo(),
-      v = movieVol(),
-      b = el && el.__wpMv;
-    if (!el || (!b && v === 1)) return;
-    if (!mvol.ctx && window.AudioContext) {
-      try {
-        mvol.ctx = new AudioContext();
-        mvol.ctx.onstatechange = applyMovieVol;
-      } catch (e) {
-        return;
-      }
-    }
-    var ctx = mvol.ctx;
-    if (!ctx) return;
-    if (ctx.state !== 'running') {
-      ctx.resume().then(null, function () {});
-      if (!mvol.waiting) {
-        mvol.waiting = true;
-        document.addEventListener(
-          'pointerdown',
-          function () {
-            mvol.waiting = false;
-            ctx.resume().then(applyMovieVol, function () {});
-          },
-          { once: true, capture: true }
-        );
-      }
-      if (!b) return;
-    }
-    if (!b) {
-      try {
-        var src = ctx.createMediaElementSource(el),
-          gain = ctx.createGain(),
-          lim = ctx.createWaveShaper();
-        lim.curve = clipCurve(MOVIE_VOL_MAX);
-        src.connect(gain);
-        gain.connect(lim);
-        lim.connect(ctx.destination);
-        b = el.__wpMv = { gain: gain };
-      } catch (e) {
-        return;
-      }
-    }
-    b.gain.gain.value = v / MOVIE_VOL_MAX; // (the curve scales it back up)
-  }
-  function setMovieVol(v) {
-    v = Math.max(0, Math.min(MOVIE_VOL_MAX, +v || 0));
-    if (v === 1) {
-      try {
-        localStorage.removeItem('wp_movie_vol');
-      } catch (e) {}
-    } else prefSet('wp_movie_vol', String(v));
-    applyMovieVol(); // (from the slider's input: a gesture, so the context runs)
   }
 
   // ---- Settings > You: the same nickname / color as /nickname and /color ----
@@ -4323,11 +3084,6 @@
       '<button type="button" role="radio" data-mode="0" title="Always show the full controls">Never</button>' +
       '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
       '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
-      '<div data-wp="setmvolsec"><div class="wp-set-sec">Movie volume</div>' +
-      '<label class="wp-lay-alpha"><span>Volume</span>' +
-      '<input type="range" min="0" max="150" step="1" data-wp="setmvol" aria-label="Movie volume, on top of Jellyfin\'s own">' +
-      '<output data-wp="setmvolval"></output></label>' +
-      '<div class="wp-set-note">On top of Jellyfin\'s own volume, in this browser only. Past 100% the sound is boosted.</div></div>' +
       '<div data-wp="setcopysec" style="display:none"><div class="wp-set-sec">Party copies</div>' +
       '<div class="wp-set-row"><span class="wp-set-note" data-wp="setcopynote"></span>' +
       '<button type="button" class="wp-cb wp-set-btn" data-wp="setcopies">Manage…</button></div></div>' +
@@ -4384,8 +3140,8 @@
       '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
       '<div class="wp-set-note" data-wp="devnote"></div>' +
       '</div>' +
-      // under every tab: the viewers' guide (web/help.html; on Jellyfin's own page this and /help are the
-      // ways to it), this server's /admin for a Jellyfin administrator, and in a party room, signing out
+      // under every tab: the viewers' guide (web/help.html), this server's /admin for a Jellyfin
+      // administrator, and signing out
       '<div class="wp-set-foot">' +
       '<a data-wp="sethelp" target="_blank" rel="noopener" title="The guide to Watch Party: rooms, downloads, chat and calls (a new tab)">How it works</a>' +
       '<span data-wp="setadminsec" style="display:none">' +
@@ -4409,8 +3165,7 @@
       setTab(SET_TABS[(SET_TABS.indexOf(state.setTab) + step + SET_TABS.length) % SET_TABS.length], true);
     });
     s.querySelector('[data-wp="setsignout"]').addEventListener('click', function () {
-      var r = room();
-      if (r && r.signOut) r.signOut();
+      if (host().signOut) host().signOut();
     });
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) {
@@ -4496,26 +3251,19 @@
   }
   // Settings > Server: the way to this server's /admin, shown to a Jellyfin administrator only (that
   // page asks for an administrator's sign-in itself: this only spares everyone else a link that
-  // leads nowhere). Looked up each time the panel opens (who is signed in to Jellyfin's page can
-  // change without a reload). On Jellyfin's page: Jellyfin's own word for its signed-in user. In a
-  // party room: the watchparty server's, as on its homepage (room-home.js isAdmin asks /rooms.json).
+  // leads nowhere). Looked up each time the panel opens: the watchparty server's word, as on its
+  // homepage (room-home.js isAdmin asks /rooms.json).
   function adminNow() {
     // -> true / false, or a promise of it
     var no = function () {
       return false;
     };
     try {
-      var r = room();
-      if (r)
-        return r.admin
-          ? r.admin().then(function (yes) {
-              return yes === true;
-            }, no)
-          : false;
-      var a = host().apiClient(),
-        u = a && a._currentUser;
-      if (u && u.Policy) return isAdminUser(u);
-      if (a && a.getCurrentUser) return a.getCurrentUser().then(isAdminUser, no);
+      var h = host();
+      if (h.admin)
+        return h.admin().then(function (yes) {
+          return yes === true;
+        }, no);
     } catch (e) {}
     return false;
   }
@@ -4569,7 +3317,7 @@
     if (!open) return;
     renderProfileControls(s);
     s.querySelector('[data-wp="setadminsec"]').style.display = state.admin ? '' : 'none';
-    s.querySelector('[data-wp="setsignout"]').style.display = room() && room().signOut ? '' : 'none';
+    s.querySelector('[data-wp="setsignout"]').style.display = host().signOut ? '' : 'none';
     var prefs = layoutPrefs(),
       inCall = !!(state.callSnap && state.callSnap.inCall);
     var seg = function (name, cur) {
@@ -4580,12 +3328,6 @@
     seg('setdockhide', String(dockIdleMs() / 1000));
     s.querySelector('[data-wp="setfxstk"]').checked = O.fxPref('wp_fx_stickers');
     s.querySelector('[data-wp="setfxtoast"]').checked = O.fxPref('wp_fx_toasts');
-    // movie volume: Jellyfin's player only (a party room's is in its own tune panel)
-    s.querySelector('[data-wp="setmvolsec"]').style.display = room() ? 'none' : '';
-    var mv = s.querySelector('[data-wp="setmvol"]'),
-      mvPct = String(Math.round(movieVol() * 100));
-    if (mv.value !== mvPct && document.activeElement !== mv) mv.value = mvPct;
-    s.querySelector('[data-wp="setmvolval"]').textContent = mv.value + '%';
     // party copies (local-copy.js): only when the server allows them
     var lc = window.__wpLocalCopy,
       lcOn = !!(lc && lc.enabled());
@@ -4660,23 +3402,9 @@
   // The page's Jellyfin access token. The server asks Jellyfin whose it is, and THAT account is
   // who this socket is, whatever `user` says (review 2026-10-10: any name could be typed there).
   function accessToken() {
-    if (room()) {
-      try {
-        return String(room().token() || '');
-      } catch (e) {
-        return '';
-      }
-    }
     try {
-      var a = api(),
-        t = a && typeof a.accessToken === 'function' ? a.accessToken() : null;
-      if (t) return String(t);
-    } catch (e) {}
-    try {
-      var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
-      var srv = (creds.Servers || [])[0] || {};
-      return srv.AccessToken ? String(srv.AccessToken) : '';
-    } catch (e2) {
+      return String(host().token() || '');
+    } catch (e) {
       return '';
     }
   }
@@ -4729,7 +3457,6 @@
       x.replayed = true;
       O.addSticker(x);
     });
-    state.subOffsets = subOffsetMap(m.suboffsets);
     noteBuild(m.build);
   }
   function onReact(m) {
@@ -4768,9 +3495,6 @@
     'sticker-no': function (m) {
       O.onStickerNo(m);
     },
-    suboffset: function (m) {
-      onSubOffset(m);
-    },
     'room-deleted': function () {
       state.authFail = 'room-deleted';
     }
@@ -4779,8 +3503,8 @@
   function connect() {
     if (state.ws || !state.groupId) return;
     setStatus(connStatus('connecting…'));
-    // (a party room page hands over a channel on its own socket: one socket per tab)
-    var ws = host().socket ? host().socket() : new WebSocket(WS_URL);
+    // a channel on the room page's own socket: one socket per tab
+    var ws = host().socket();
     state.ws = ws;
     ws.onopen = function () {
       if (!state.authFail) state.backoff = 1000;
@@ -4848,281 +3572,21 @@
     }
   }
 
-  // ---- subtitle offset: a fine tuner, and one offset per item for the whole room ----
-  // jellyfin-web's slider spans ±300 s since 95c1e9b: a few hundred pixels, ~2 s a pixel. Under it
-  // goes a fine slider, ±SUB_FINE_S around wherever the offset stands when it's grabbed, and 0.1 s
-  // nudges. Everything goes through the slider's own updateOffset (jellyfin-web: value, player, label).
-  // The room keeps one offset per item (server: Room.suboffsets). jellyfin-web resets the player's at
-  // every item start and subtitle track change, and its setSubtitleOffset only shifts cues by the
-  // difference from the offset the player already holds -- so the room's is just applied again
-  // every tick, except while this viewer is tuning.
-  var SUB_FINE_S = 5,
-    SUB_NUDGE_S = 0.1,
-    SUB_SEND_MS = 250,
-    SUB_QUIET_MS = 2000,
-    SUB_NOTE_MS = 1500;
-  var sub = { held: false, localAt: 0, anchor: 0, sendT: null, noteT: {} };
-  function subSlider() {
-    var s = document.querySelector('.subtitleSyncSlider');
-    return s && typeof s.updateOffset === 'function' ? s : null;
-  }
-  function nowItemKey() {
-    var it = null;
-    try {
-      var pm = window.__jfPM;
-      if (pm) it = pm.currentItem(pm.getCurrentPlayer());
-    } catch (e) {}
-    if (!it) it = hostNowItem();
-    return subItemKey(it && it.Id);
-  }
-  function addSubFine(s) {
-    var box = s.closest && s.closest('.subtitleSyncContainer');
-    if (!box || box.querySelector('.wp-subfine')) return;
-    box.classList.add('wp-subfine-on');
-    var row = document.createElement('div');
-    row.className = 'wp-subfine';
-    row.innerHTML =
-      '<button type="button" class="wp-subfine-b" data-d="-1" title="0.1 s less">−0.1</button>' +
-      '<input type="range" class="wp-subfine-r" min="' +
-      -SUB_FINE_S +
-      '" max="' +
-      SUB_FINE_S +
-      '" step="' +
-      SUB_STEP +
-      '" value="0"' +
-      ' aria-label="Fine subtitle offset, ±' +
-      SUB_FINE_S +
-      ' s" title="Fine: ±' +
-      SUB_FINE_S +
-      ' s">' +
-      '<button type="button" class="wp-subfine-b" data-d="1" title="0.1 s more">+0.1</button>';
-    box.appendChild(row);
-    var fine = row.querySelector('.wp-subfine-r');
-    var grab = function () {
-      sub.anchor = (subRound(s.value) || 0) - (+fine.value || 0);
-    }; // whatever set it last
-    fine.addEventListener('pointerdown', grab);
-    fine.addEventListener('keydown', grab);
-    fine.addEventListener('input', function () {
-      var v = subRound(sub.anchor + (+fine.value || 0));
-      if (v === null) return;
-      s.updateOffset(v);
-      subLocal(v);
-    });
-    row.addEventListener('click', function (e) {
-      var b = e.target && e.target.closest && e.target.closest('.wp-subfine-b');
-      if (!b) return;
-      var d = +b.getAttribute('data-d') * SUB_NUDGE_S,
-        v = subRound((subRound(s.value) || 0) + d);
-      if (v === null) return;
-      s.updateOffset(v);
-      fine.value = String(Math.max(-SUB_FINE_S, Math.min(SUB_FINE_S, (+fine.value || 0) + d)));
-      subLocal(v);
-    });
-    // keys typed here are the tuner's, not the player's shortcuts (jellyfin-web's text field does the same)
-    row.addEventListener('keydown', function (e) {
-      e.stopPropagation();
-    });
-  }
-  // jellyfin-web's own slider and text field: read the value once its handler has run (capture runs first)
-  function subJfChanged(e) {
-    var t = e.target;
-    if (!t || !t.closest || !t.closest('.subtitleSyncContainer') || t.closest('.wp-subfine')) return;
-    if (e.type === 'keydown' && !(e.key === 'Enter' && t.classList.contains('subtitleSyncTextField'))) return;
-    if (e.type === 'change' && !t.classList.contains('subtitleSyncSlider')) return;
-    setTimeout(function () {
-      var s = subSlider(),
-        v = s && subRound(s.value);
-      if (v === null || !s) return;
-      var fine = document.querySelector('.wp-subfine-r');
-      if (fine) fine.value = '0'; // the fine slider starts again from here
-      subLocal(v);
-    }, 0);
-  }
-  // This viewer set v: the room's value for this item now, sent once the tuning settles a little.
-  function subLocal(v) {
-    var item = nowItemKey();
-    sub.localAt = Date.now();
-    if (!item) return;
-    state.subOffsets[item] = v;
-    clearTimeout(sub.sendT);
-    sub.sendT = setTimeout(function () {
-      sendControl({ type: 'suboffset', item: item, s: v });
-    }, SUB_SEND_MS);
-  }
-  function subTuning() {
-    var a = document.activeElement;
-    return (
-      sub.held ||
-      Date.now() - sub.localAt < SUB_QUIET_MS ||
-      !!(a && a.classList && a.classList.contains('subtitleSyncTextField'))
-    );
-  }
-  function subApply() {
-    var s = subSlider(),
-      item = s && nowItemKey();
-    if (!item || !(item in state.subOffsets) || subTuning()) return;
-    s.updateOffset(state.subOffsets[item]); // a no-op in the player when it already holds it
-  }
-  function onSubOffset(m) {
-    var item = subItemKey(m.item),
-      v = subRound(m.s);
-    if (!item || v === null) return;
-    state.subOffsets[item] = v; // (our own comes back too: the server's order wins)
-    subApply();
-    if (!m.user || m.user === state.user) return;
-    var who = m.nick || m.user;
-    clearTimeout(sub.noteT[m.user]); // one line once they stop dragging, not one per step
-    sub.noteT[m.user] = setTimeout(function () {
-      if (state.subOffsets[item] === v)
-        notice(who + ' set the subtitle offset to ' + subOffsetText(v), null, 'subtitles');
-    }, SUB_NOTE_MS);
-  }
-
   // ---- main poll loop ----
+  // The room page's group is the party, always.
   function tick() {
-    if (room()) {
-      roomTick();
-      return;
-    }
-    hookSyncPlay(); // even in a hidden tab: a hook that comes late can't vouch for this page
-    checkHostTheme();
-    widenSubtitleOffset();
-    subApply();
-    // A hidden tab (another tab in front) checks for a party every 4th tick (16 s) instead of
-    // every 4 s — unless it's in a call. Chat itself arrives over the socket either way.
-    if (document.hidden && !(state.callSnap && state.callSnap.inCall)) {
-      state.hiddenTicks = (state.hiddenTicks || 0) + 1;
-      if (state.hiddenTicks % 4 !== 1) return;
-    } else state.hiddenTicks = 0;
-    ensureDashLive(); // no-op off the dashboard route or once loaded
-    currentUser()
-      .then(function (name) {
-        state.user = name;
-        var inCall = !!(state.callSnap && state.callSnap.inCall),
-          page = pageGroup();
-        // This page is in no group and not in a call: the answer is "none" whatever SyncPlay/List
-        // says, so don't ask (every 4 s, on every page of every open tab).
-        var listed = page === null && !inCall && !state.rj ? Promise.resolve([]) : fetchGroups();
-        return listed.then(function (groups) {
-          if (groups === null) return; // the poll failed: change nothing
-          var gid = pageGroupId(groups, name, page, inCall);
-          // on its way back into the group (rjStart): keep the party while the group is there
-          var back = !gid && state.rj && findGroup(groups, state.rj.group);
-          if (back) gid = back.GroupId;
-          if (gid) state.noGroupSince = 0;
-          else if (state.groupId) {
-            var nowMs = Date.now();
-            if (!state.noGroupSince) state.noGroupSince = nowMs;
-            if (noGroupPlan(state.noGroupSince, nowMs, inCall) === 'wait') return;
-            state.noGroupSince = 0;
-          }
-          if (gid) {
-            buildPanel();
-            ensureButton();
-            O.callBridge(); // subscribes the call UI once call.js has loaded
-            refreshNowPlaying();
-            if (gid !== state.groupId) {
-              if (state.groupId) O.callLeave('group switch');
-              disconnect();
-              state.groupId = gid;
-              connect();
-            }
-            hookVideo(); // after groupId is set: it bails without one, and on the first tick
-            // that left the video unhooked until the next poll 4s later
-          } else {
-            removeButton();
-            if (state.open) O.toggle();
-            if (state.groupId) O.callLeave('no group');
-            disconnect();
-          }
-        });
-      })
-      .catch(function () {});
-  }
-
-  // ---- Watch together: a party room for this item (spec 2026-10-30 §6) ----
-  // A button on jellyfin-web's details page, beside Play, when this server has party rooms set up
-  // (config.json jellyfinPublicUrl). It opens watchparty's room page in this tab, with the item.
-  var wtItems = dict();
-  function renderWatchTogether() {
-    if (room()) return;
-    var id = detailsIdFrom(location.hash);
-    var row = id && state.roomsOn && document.querySelector('.itemDetailPage:not(.hide) .mainDetailButtons');
-    var b = document.querySelector('.wp-wt-btn');
-    if (!row) {
-      if (b) b.remove();
-      return;
-    }
-    if (!(id in wtItems)) {
-      wtItems[id] = null; // asked once; a failed lookup shows no button
-      var a = api();
-      try {
-        a.getItem(a.getCurrentUserId(), id).then(
-          function (it) {
-            wtItems[id] = it;
-            renderWatchTogether();
-          },
-          function () {}
-        );
-      } catch (e) {}
-    }
-    if (!watchTogetherFor(wtItems[id])) {
-      if (b) b.remove();
-      return;
-    }
-    if (b && b.parentNode !== row) {
-      b.remove();
-      b = null;
-    }
-    if (!b) {
-      b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'button-flat detailButton emby-button wp-wt-btn';
-      b.title = 'Watch this together in a party room';
-      b.setAttribute('aria-label', 'Watch together');
-      b.innerHTML =
-        '<div class="detailButton-content"><span class="material-icons detailButton-icon" aria-hidden="true">groups</span>' +
-        '<span class="wp-wt-lbl">Watch together</span></div>';
-      b.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        location.href = BASE + '/room?item=' + encodeURIComponent(b.getAttribute('data-id'));
-      });
-      var play = row.querySelector('.btnPlay');
-      row.insertBefore(b, play && play.nextSibling ? play.nextSibling : null);
-    }
-    if (b.getAttribute('data-id') !== id) b.setAttribute('data-id', id); // (every 800 ms: unchanged, no write before the measuring)
-    // icon only, like its neighbours, where the label won't fit
-    var key = row.clientWidth + '|' + row.children.length;
-    if (b.getAttribute('data-fit') !== key) {
-      b.setAttribute('data-fit', key);
-      b.classList.remove('wp-wt-compact');
-      var right = row.getBoundingClientRect().right;
-      for (var i = 0; i < row.children.length; i++) {
-        var r = row.children[i].getBoundingClientRect();
-        if (r.width > 0 && r.right > right + 1) {
-          b.classList.add('wp-wt-compact');
-          break;
-        }
-      }
-    }
-  }
-
-  // Room mode: the room page's group is the party, always. (hookVideo stays off: room.js narrates.)
-  function roomTick() {
-    var r = room();
+    var h = host();
     currentUser()
       .then(function (name) {
         state.user = name;
         buildPanel();
         ensureButton();
-        O.callBridge();
+        O.callBridge(); // subscribes the call UI once call.js has loaded
         refreshNowPlaying();
-        if (state.groupId !== r.group()) {
+        if (state.groupId !== h.group()) {
           if (state.groupId) O.callLeave('group switch');
           disconnect();
-          state.groupId = r.group();
+          state.groupId = h.group();
           connect();
         }
       })
@@ -5132,10 +3596,9 @@
   // A party room's map can be its own (Edit room's 7TV sets): ?room=<id>; the server falls back to its
   // default for a room without any. Read at call time (__wpHost).
   function emotesUrl() {
-    var h = room(),
-      g = '';
+    var g = '';
     try {
-      g = h && h.group ? String(h.group()) : '';
+      g = String(host().group());
     } catch (e) {}
     var m = /^room:([a-z0-9]{6,32})$/.exec(g);
     return BASE + '/emotes.json' + (m ? '?room=' + m[1] : '');
@@ -5151,10 +3614,6 @@
       .then(function (cfg) {
         if (cfg) noteBuild(cfg.build);
         if (cfg) pageReport(cfg);
-        if (cfg) {
-          state.roomsOn = !!cfg.jellyfinPublicUrl;
-          renderWatchTogether();
-        }
         if (cfg && cfg.instanceName) {
           state.instanceName = cfg.instanceName;
           var t = state.panel && state.panel.querySelector('.wp-title');
@@ -5231,132 +3690,15 @@
     (document.head || document.documentElement).appendChild(l);
   }
 
-  // A hidden sample of Jellyfin's own markup, styled by whatever theme is active. Each entry is
-  // an element + the property a theme typically paints with its accent; themes disagree on
-  // which ones they touch (Finimalism leaves .button-submit alone, ElegantFin dims .button-link,
-  // JellySkin paints gradients), so pickAccent takes the value most of them agree on.
-  var THEME_SAMPLE_HTML =
-    '<div class="backgroundContainer"></div>' + // the page colour, whatever page is showing
-    '<div class="selectionCommandsPanel"></div>' +
-    '<button class="button-link" type="button">x</button>' +
-    '<button class="raised button-submit emby-button" type="button">x</button>' +
-    '<a class="navMenuOption navMenuOption-selected">x</a>' +
-    '<div class="itemProgressBar"><div class="itemProgressBarForeground"></div></div>' +
-    '<div class="mdl-slider-container"><div class="mdl-slider-background-lower"></div></div>' +
-    '<label class="emby-checkbox-label"><input type="checkbox" class="emby-checkbox" checked tabindex="-1">' +
-    '<span>x</span><span class="checkboxOutline"></span></label>';
-  var THEME_SAMPLE_PROPS = [
-    ['.selectionCommandsPanel', 'backgroundColor'],
-    ['.selectionCommandsPanel', 'backgroundImage'],
-    ['.button-link', 'color'],
-    ['.button-submit', 'backgroundColor'],
-    ['.button-submit', 'backgroundImage'],
-    ['.navMenuOption-selected', 'backgroundColor'],
-    ['.navMenuOption-selected', 'backgroundImage'],
-    ['.navMenuOption-selected', 'color'],
-    ['.itemProgressBarForeground', 'backgroundColor'],
-    ['.itemProgressBarForeground', 'backgroundImage'],
-    ['.mdl-slider-background-lower', 'backgroundColor'],
-    ['.checkboxOutline', 'backgroundColor'],
-    ['.checkboxOutline', 'borderTopColor']
-  ];
-  var DEFAULT_BASE = [16, 16, 20]; // chat-overlay.css --wp-base-rgb
-  function sampleHostTheme() {
-    if (!document.body) return null;
-    var host = document.createElement('div');
-    host.setAttribute('aria-hidden', 'true');
-    host.style.cssText = 'position:absolute;left:-10000px;top:0;width:300px;visibility:hidden;pointer-events:none';
-    host.innerHTML = THEME_SAMPLE_HTML; // static markup, no data
-    document.body.appendChild(host);
-    var accents = [],
-      bases = [];
-    try {
-      // The theme's page colour from a plain copy of the page background (the live one is see-through
-      // on pages with a backdrop image), then the live document as a fallback.
-      [host.querySelector('.backgroundContainer'), document.body, document.documentElement].forEach(function (el) {
-        bases.push(parseRgb(getComputedStyle(el).backgroundColor));
-      });
-      THEME_SAMPLE_PROPS.forEach(function (p) {
-        var el = host.querySelector(p[0]);
-        if (!el) return;
-        var v = getComputedStyle(el)[p[1]];
-        accents.push(p[1] === 'backgroundImage' ? firstRgb(v) : parseRgb(v));
-      });
-    } finally {
-      host.parentNode.removeChild(host);
-    }
-    var cur = parseRgb('rgb(' + document.documentElement.style.getPropertyValue('--wp-base-rgb') + ')');
-    return themeVars(accents, bases.filter(Boolean), DEFAULT_BASE, cur);
-  }
-  var themeKey = '';
-  function applyHostTheme() {
-    var vars;
-    try {
-      vars = sampleHostTheme();
-    } catch (e) {
-      return;
-    }
-    if (!vars) return;
-    var key = JSON.stringify(vars);
-    if (key === themeKey) return;
-    themeKey = key;
-    var st = document.documentElement.style;
-    Object.keys(vars).forEach(function (k) {
-      if (vars[k] === undefined) return;
-      if (vars[k] === null) st.removeProperty(k);
-      else st.setProperty(k, vars[k]);
-    });
-  }
-  // Themes arrive late and change live: the built-in theme <link> is swapped at login and on a
-  // theme change, the branding <style> is rendered inside <body>, and its @import loads from a
-  // CDN with no DOM change at all. So: sample now, a few times while the page settles, and again
-  // whenever the page's stylesheet list changes (checked each tick — cheap, no probe markup).
-  var themeSheetsSig = null,
-    themeResample = [];
-  function styleSheetsSig() {
-    var out = [];
-    try {
-      for (var i = 0; i < document.styleSheets.length; i++) {
-        var sh = document.styleSheets[i],
-          n = sh.ownerNode;
-        out.push(
-          (sh.href || '') + ':' + (sh.disabled ? 1 : 0) + ':' + (n && !sh.href ? (n.textContent || '').length : '')
-        );
-      }
-    } catch (e) {}
-    return out.join('|');
-  }
-  function checkHostTheme() {
-    var sig = styleSheetsSig();
-    if (sig === themeSheetsSig) return;
-    var first = themeSheetsSig === null;
-    themeSheetsSig = sig;
-    themeResample.forEach(clearTimeout);
-    // a new stylesheet is often still loading when it appears, so look again once it has
-    themeResample = (first ? [0, 1000, 3000, 10000] : [300, 2000, 6000]).map(function (ms) {
-      return setTimeout(applyHostTheme, ms);
-    });
-  }
-
-  // Sibling modules served next to this file, each injected at most once per page (the
-  // window flag survives an overlay re-injection) and each owning its own lifecycle.
+  // A sibling module served next to this file, loaded at most once per page, owning its own lifecycle.
   function loadScriptOnce(flag, file) {
     if (window[flag]) return;
     window[flag] = true;
     var s = document.createElement('script');
     s.src = BASE + '/' + file;
     s.async = true;
-    corsScript(s);
     (document.head || document.documentElement).appendChild(s);
   }
-  // A script from this server on a page of another origin (jellyfin-web) loads as CORS (the server
-  // sends Access-Control-Allow-Origin: * on every file), so an error in it says where it was.
-  function corsScript(s) {
-    try {
-      if (/^https?:/.test(BASE) && BASE.indexOf(location.origin) !== 0) s.crossOrigin = 'anonymous';
-    } catch (e) {}
-  }
-
   // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: bob's room
   // in a second browser profile had no copies, and nothing said it was another browser) ----
   function telPost(row) {
@@ -5388,13 +3730,12 @@
   function pageRow(u, cfg) {
     var so = null;
     try {
-      if (room() && room().streamOnly) so = !!room().streamOnly();
+      if (host().streamOnly) so = !!host().streamOnly();
     } catch (e) {}
     return {
       type: 'page',
       ts: new Date().toISOString(),
       user: u || '',
-      kind: room() ? 'room' : 'jellyfin',
       deviceId: hostDevice(),
       build: state.build || (cfg && cfg.build) || '',
       store: lsGet('wp_lc_store') === 'folder' ? 'folder' : 'browser',
@@ -5452,7 +3793,6 @@
           type: 'jserror',
           ts: new Date().toISOString(),
           user: u || '',
-          page: room() ? 'room' : 'jellyfin',
           file: src || '(hidden)',
           line: line || 0,
           col: col || 0,
@@ -5477,47 +3817,13 @@
     });
   }
 
-  // Stall telemetry rides the same injection: it hooks ANY <video> (not just SyncPlay),
-  // so it lives in its own script with its own lifecycle — see stall-telemetry.js.
-  function ensureTelemetry() {
-    loadScriptOnce('__wpTelLoaded', 'stall-telemetry.js');
-  }
-
-  // ABR-lite rides the same injection too: it needs the playbackManager handle that the
-  // jellyfin-web chunk patch exposes (window.__jfPM) and stays inert without it — see abr-lite.js.
-  function ensureAbr() {
-    loadScriptOnce('__wpAbrLoaded', 'abr-lite.js');
-  }
-
-  // Voice/video call: loaded on every page, inert until someone clicks Join — see call.js.
+  // Voice/video call: loaded with the chat, inert until someone clicks Join — see call.js.
   function ensureCall() {
     loadScriptOnce('__wpCallLoaded', 'call.js');
   }
 
-  // Party copies: loaded on every page (its PlaybackInfo hook must be in place before the first
-  // play), inert unless config.json says partyCopies — see local-copy.js.
-  function ensureLocalCopy() {
-    loadScriptOnce('__wpLcLoaded', 'local-copy.js');
-  }
-
-  // Admin dashboard decoration (per-viewer buffer / ingest / wire / latency, from the
-  // telemetry the players post). Fetched only once the SPA is on the dashboard route —
-  // every other page, every non-admin viewer, never loads it. Own lifecycle in
-  // dash-live.js (it mounts, polls and unmounts itself as the route changes).
-  function isDashboardRoute(hash) {
-    var h = hash == null ? String(location.hash || '') : String(hash);
-    return /^#\/dashboard\/?($|[?#])/.test(h);
-  }
-  function ensureDashLive() {
-    if (isDashboardRoute()) loadScriptOnce('__wpDashLoaded', 'dash-live.js');
-  }
-
-  // The injected loader script may run before OR after DOMContentLoaded depending on
-  // injection method (plugin in-flight vs. on-disk loader). The `started` guard ensures
-  // we set up exactly one poll loop regardless of how many times start() is reached.
   // what the parts use of the core
   O.FLOAT_MARGIN = FLOAT_MARGIN;
-  O.NATIVE_CUE_LIFT = NATIVE_CUE_LIFT;
   O.NO_DRAG = NO_DRAG;
   O.SEARCH_DEBOUNCE_MS = SEARCH_DEBOUNCE_MS;
   O.STICKER_BASE = STICKER_BASE;
@@ -5527,7 +3833,6 @@
   O.notice = notice;
   O.setIcon = setIcon;
   O.allGrid = allGrid;
-  O.api = api;
   O.appendTokens = appendTokens;
   O.applyChatAlpha = applyChatAlpha;
   O.applyLayout = applyLayout;
@@ -5559,7 +3864,6 @@
   O.moviePlaying = moviePlaying;
   O.movieVideo = movieVideo;
   O.myNames = myNames;
-  O.nativeCueShowing = nativeCueShowing;
   O.noteRecent = noteRecent;
   O.own = own;
   O.photoFileName = photoFileName;
@@ -5571,12 +3875,11 @@
   O.renderBadge = renderBadge;
   O.renderDockLook = renderDockLook;
   O.renderSettings = renderSettings;
-  O.room = room;
+  O.host = host;
   O.rotateCams = rotateCams;
   O.savePos = savePos;
   O.savedPos = savedPos;
   O.setCamPick = setCamPick;
-  O.setMovieVol = setMovieVol;
   O.snapScale = snapScale;
   O.speakerCols = speakerCols;
   O.stageRects = stageRects;
@@ -5616,7 +3919,6 @@
       var s = document.createElement('script');
       s.src = BASE + '/' + f;
       s.async = false;
-      corsScript(s);
       s.onerror = function () {
         if (s.parentNode) s.parentNode.removeChild(s);
         if ((tries || 0) < 5)
@@ -5636,15 +3938,6 @@
     if (started) return;
     started = true;
     watchErrors();
-    // jellyfin-web's ApiClient opens its socket soon after it exists: hook it before that
-    if (!room())
-      (function hookSoon(n) {
-        hookSyncPlay();
-        if (!state.spApi && n > 0)
-          setTimeout(function () {
-            hookSoon(n - 1);
-          }, 50);
-      })(200);
     loadParts(startRest);
   }
   // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
@@ -5661,13 +3954,6 @@
     }
     state.recentEmotes = loadRecent();
     ensureStyles();
-    if (!room()) {
-      // jellyfin-web only: its theme, its player's telemetry and bitrate, party copies (stage 2 in a room)
-      checkHostTheme();
-      ensureTelemetry();
-      ensureAbr();
-      ensureLocalCopy();
-    }
     ensureCall();
     window.addEventListener('wp-call-ready', function () {
       O.callBridge();
@@ -5678,40 +3964,6 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) tick();
     }); // back in front: check now
-    window.addEventListener('hashchange', ensureDashLive); // dashboard nav: don't wait a tick
-    if (!room()) {
-      window.addEventListener('hashchange', renderWatchTogether);
-      setInterval(renderWatchTogether, 800); // jellyfin-web renders the details page late
-    }
-    // the offset typed before a tick widened the slider: capture runs ahead of jellyfin-web's own Enter
-    ['pointerdown', 'keydown'].forEach(function (k) {
-      document.addEventListener(
-        k,
-        function (e) {
-          if (e.target && e.target.closest && e.target.closest('.subtitleSyncContainer')) widenSubtitleOffset();
-        },
-        true
-      );
-    });
-    document.addEventListener(
-      'pointerdown',
-      function (e) {
-        if (e.target && e.target.closest && e.target.closest('.subtitleSyncContainer')) sub.held = true;
-      },
-      true
-    );
-    ['pointerup', 'pointercancel'].forEach(function (k) {
-      document.addEventListener(
-        k,
-        function () {
-          sub.held = false;
-        },
-        true
-      );
-    });
-    document.addEventListener('change', subJfChanged, true);
-    if (!room()) document.addEventListener('playing', applyMovieVol, true); // (media events don't bubble: capture)
-    document.addEventListener('keydown', subJfChanged, true);
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
     var onView = function () {

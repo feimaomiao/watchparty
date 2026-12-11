@@ -1,27 +1,34 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<!-- The overlay boots on a party room page (room.js sets window.__wpHost, then loads it): its panel,
+     its chat button, and call.js loaded beside it. Without a host (a Jellyfin page that still has the
+     old JavaScript-Injector loader) it does nothing at all. Title: RENDER_OK / RENDER_FAIL: <reasons>. -->
+<script src="../../web/chat-overlay.js"></script>
 <script>
-  // stub Jellyfin + WS so the overlay renders without a real server
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
-  // fake SyncPlay button so ensureButton() has an anchor
-  var sp = document.createElement('button'); sp.className = 'btnSyncPlay';
-  document.body.appendChild(sp);
-  window.WebSocket = function () { this.readyState = 0;
-    setTimeout(function(){}, 0); return this; };
-  window.WebSocket.prototype.send = function(){};
-  window.WebSocket.prototype.close = function(){};
+  var fails = [];
+  function ck(n, c) { if (!c) fails.push(n); }
+  ck('no host: nothing set up', !window.__wpOverlayApp && !window.__WATCHPARTY_TEST__ && !window.__wpBase);
+</script>
+<script src="room-host-stub.js"></script>
+<script>
+  // a dead socket: no server here
+  window.WebSocket = function () { this.readyState = 0; return this; };
+  window.WebSocket.prototype.send = function () {};
+  window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>
-  setTimeout(function () {
-    var ok = !!document.querySelector('.wp-panel') && !!document.querySelector('.wp-btn');
-    document.title = ok ? 'RENDER_OK' : 'RENDER_FAIL';
-    console.log(document.title);
-  }, 200);
+  (function () {
+    var t0 = Date.now();
+    (function check() {
+      var ok = !!document.querySelector('.wp-panel') && !!document.querySelector('.wp-btn') && !!window.__wpCall;
+      if (!ok && Date.now() - t0 < 5000) return setTimeout(check, 100);
+      ck('the panel', !!document.querySelector('.wp-panel'));
+      ck('the chat button', !!document.querySelector('.wp-btn'));
+      ck('call.js loaded beside it', !!window.__wpCallLoaded && !!document.querySelector('script[src$="/web/call.js"]') && !!window.__wpCall);
+      document.title = fails.length ? 'RENDER_FAIL: ' + fails.join('; ') : 'RENDER_OK';
+    })();
+  })();
 </script>
 </body></html>

@@ -34,10 +34,8 @@ from watchparty.media.copies import (
     _copy_slot_ctx,
     copies_file,
     copies_index,
-    copies_prefs_post,
     copies_rooms_post,
     copies_slot_get,
-    copies_slot_options,
     copies_slot_post,
     jellyfin_can_see,
     jellyfin_stop_encoding,
@@ -52,19 +50,18 @@ from watchparty.identity import (
     jellyfin_is_admin,
     jellyfin_whoami,
 )
-from watchparty.media.liveaudio import _audio_ctx, _audio_shutdown, copies_audio, copies_audio_ticket, find_ffmpeg
 from watchparty.media import subsync
 from watchparty.assets import WEB_ASSETS, web_asset, web_build
 from watchparty.room.rooms import profile_get, profile_post, room_page, rooms_create, rooms_delete, rooms_json
 from watchparty.room import timeline as tlmod
 from watchparty import settings
-from watchparty.telemetry import _net_ctx, live_json, live_options, telemetry_options, telemetry_post
+from watchparty.telemetry import _net_ctx, telemetry_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
 
-# aiohttp's access log prints every request line, and a copy ticket (/copies/file?t=,
-# /copies/audio?t=) is a key, good for hours. (access_token / api_key: Jellyfin's names, should one
+# aiohttp's access log prints every request line, and a copy ticket (/copies/file?t=) is a key,
+# good for hours. (access_token / api_key: Jellyfin's names, should one
 # ever ride a URL here.)
 _SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.I)
 
@@ -90,22 +87,17 @@ for _name in ("aiohttp.access", "aiohttp.server", "aiohttp.web", "watchparty"):
 
 
 async def config_json(request):
-    # no-cache: the overlay must always read the CURRENT config (set id, emoteRev, etc.).
-    # CORS: the overlay runs on the Jellyfin origin and fetch()es this cross-origin — unlike
-    # <script>/<img>/WebSocket, fetch() requires Access-Control-Allow-Origin. The endpoint is
-    # public + cookie-less, so "*" is safe.
+    # no-cache: the pages must always read the CURRENT config (set id, emoteRev, etc.).
     pub = cfgmod.public_subset(request.app["config"])
-    pub["liveAudio"] = bool(request.app["audio_cmd"])  # this server can play another track beside a copy
     pub["subsync"] = request.app["subsync"]["run"] is not None  # the party room can line subtitles up with the sound
     pub["build"] = request.app["hub"].build
-    return web.json_response(pub, headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
+    return web.json_response(pub, headers={"Cache-Control": "no-cache"})
 
 
 async def emotes_json(request):
     """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
-    cheap 304 — the global set is ~1500 emotes. CORS "*" for the same reason as
-    /config.json: the overlay fetch()es this from the Jellyfin origin. ?room=<id>: that party
-    room's map (its own sets from Edit room), else the server's."""
+    cheap 304 — the global set is ~1500 emotes. ?room=<id>: that party room's map (its own sets
+    from Edit room), else the server's."""
     cache = request.app["emotes"]
     rid = request.query.get("room", "")
     group = tlmod.ROOM_PREFIX + rid if re.fullmatch(r"[a-z0-9]{6,32}", rid) else None
@@ -113,7 +105,7 @@ async def emotes_json(request):
     # rev too: a restart bumps it with the map unchanged, and a hash-only ETag answered 304 --
     # the browser kept the old rev and refetched on every reconnect
     etag = '"%s-%d"' % (h, rev)
-    headers = {"ETag": etag, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
     resp = web.json_response(cache.snapshot(group), headers=headers)
@@ -122,9 +114,7 @@ async def emotes_json(request):
 
 
 async def healthz(request):
-    # Timing-Allow-Origin: the pages time this request and read which connection it went on (the
-    # latency probe, and the check after a download is cut); the Jellyfin page is another origin.
-    return web.Response(text="ok", headers={"Timing-Allow-Origin": "*"})
+    return web.Response(text="ok")
 
 
 class AccessLog(AccessLogger):
@@ -165,7 +155,6 @@ def create_app(
     identity_check=None,
     copy_cleanup=None,
     copy_notify=None,
-    audio_cmd=False,
     copy_cache_dir=None,
     copy_cache_bytes=None,
     copy_access=None,
@@ -189,9 +178,8 @@ def create_app(
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
-    # /live.json state (dicts, same reason) + the Jellyfin admin-token verifier, injectable
-    # for tests (default asks the real Jellyfin at JELLYFIN_URL).
-    app["live"] = {"clients": {}, "peers": {}}
+    # the Jellyfin admin-token verifier (identity.check_admin_token), injectable for tests (default
+    # asks the real Jellyfin at JELLYFIN_URL), and its verdicts (a dict, same reason)
     app["admin_cache"] = {}
     app["admin_check"] = admin_check or jellyfin_is_admin
     # party copies: the one conversion slot, how a lapsed booking's encoding is stopped, and where
@@ -210,10 +198,6 @@ def create_app(
         except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("copy cache off: can't use %s (%s)", copy_cache_dir, e)
     app["copy_access"] = copy_access or jellyfin_can_see
-    # live audio beside a copy: the ffmpeg command prefix (False = find ffmpeg; None = none: off)
-    app["audio_cmd"] = find_ffmpeg() if audio_cmd is False else audio_cmd
-    app["audio_burst"] = None  # does it take -readrate_initial_burst (asked at start)
-    app["audio_tickets"] = {}
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir)
     store = profilesmod.ProfileStore(profiles_path).load()
@@ -257,10 +241,8 @@ def create_app(
     app.cleanup_ctx.append(_history_ctx)
     app.cleanup_ctx.append(_net_ctx)
     app.cleanup_ctx.append(_copy_slot_ctx)
-    app.cleanup_ctx.append(_audio_ctx)
     app.cleanup_ctx.append(_copy_cache_ctx)
     app.on_shutdown.append(_close_sockets)
-    app.on_shutdown.append(_audio_shutdown)
     app.on_shutdown.append(subsync.subsync_shutdown)
     app.on_shutdown.append(_copy_cache_shutdown)
     app.add_routes(
@@ -286,19 +268,9 @@ def create_app(
             web.post("/admin/session", admin_session_post),
             web.delete("/admin/session", admin_session_delete),
             web.post("/telemetry", telemetry_post),
-            web.options("/telemetry", telemetry_options),
-            web.get("/live.json", live_json),
-            web.options("/live.json", live_options),
             web.get("/copies/slot", copies_slot_get),
             web.post("/copies/slot", copies_slot_post),
-            web.options("/copies/slot", copies_slot_options),
-            web.post("/copies/prefs", copies_prefs_post),
-            web.options("/copies/prefs", copies_slot_options),
             web.post("/copies/rooms", copies_rooms_post),
-            web.options("/copies/rooms", copies_slot_options),
-            web.post("/copies/audio/ticket", copies_audio_ticket),
-            web.options("/copies/audio/ticket", copies_slot_options),
-            web.get("/copies/audio", copies_audio),
             web.get("/copies/file", copies_file),
             web.get("/copies/index", copies_index),
             web.post("/subsync", subsync.subsync_post),

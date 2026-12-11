@@ -209,8 +209,9 @@
   // p: call-ok's `probe` ({path, ticket}). Again on every call-ok: a resume brings a new ticket.
   function relayStart(p) {
     if (!p || typeof p.ticket !== 'string' || !/^\/[\w\/.-]{1,64}$/.test(p.path || '')) return;
-    var base = (window.__wpBase || location.origin).replace(/\/+$/, '');
-    if (!/^https?:\/\//.test(base)) base = location.origin;
+    // __wpBase is this server's origin, or a path on this origin ('/prefix'); the worker needs it whole
+    var base = (window.__wpBase || '').replace(/\/+$/, '');
+    if (!/^https?:\/\//.test(base)) base = location.origin + base;
     if (!W.worker) {
       try {
         var src = 'var PROBE=' + JSON.stringify(PROBE) + ';var summarize=' + summarize + ';(' + probeWorker + ')();';

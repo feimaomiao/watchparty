@@ -15,7 +15,7 @@ _LONE_SURROGATES = re.compile("[%s-%s]" % (chr(0xD800), chr(0xDFFF)))
 
 # Where the client's own address is, behind the proxy in front of this server: tailscale serve and
 # most reverse proxies put it in X-Forwarded-For; behind a Cloudflare Tunnel, CF-Connecting-IP is the
-# one Cloudflare sets itself. Display only (logs, /live.json), never a permission.
+# one Cloudflare sets itself. Display only (logs, telemetry rows), never a permission.
 CLIENT_IP_HEADER = os.environ.get("WATCHPARTY_CLIENT_IP_HEADER", "X-Forwarded-For")
 
 
@@ -183,7 +183,7 @@ def clean_play(play):
     return {"item": item, "pos": round(float(pos), 3), "at": int(at), "playing": play.get("playing") is True}
 
 
-SUB_OFFSET_MAX_S = 300  # jellyfin-web's slider as the overlay widens it (chat-overlay.js SUB_OFFSET_MAX)
+SUB_OFFSET_MAX_S = 300  # ±5 min: the room's subtitle offset (its ± buttons, an applied sync)
 
 
 def now_ms():

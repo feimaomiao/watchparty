@@ -4,22 +4,19 @@
 <body>
 <!-- The call puts its own <video> elements in the chat panel (sidebar sections), in floating
      video windows and in the camera column — all on <body>, usually BEFORE the player exists,
-     so they sit earlier in the DOM. Every module that looks for "the movie" (stall-telemetry,
-     abr-lite, the overlay's playback lines) must skip our elements. Title: MOVIEPICK_OK / _FAIL. -->
+     so they sit earlier in the DOM. Every module that looks for "the movie" (stall-telemetry, the
+     overlay's own movieVideo: stickers, pure call's pause) must skip our elements. A party room
+     page as room.js makes it: the overlay, and stall-telemetry.js beside it. Title: MOVIEPICK_OK / _FAIL. -->
+<script src="room-host-stub.js"></script>
 <script>
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
-  window.__jfPM = { getCurrentPlayer: function () { return null; } };   // abr-lite hooks, then idles
   window.WebSocket = function () { this.readyState = 0; return this; };
   window.WebSocket.prototype.send = function () {};
   window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
+<script src="../../web/stall-telemetry.js"></script>
 <script>
   var movie;
   setTimeout(function () {                   // the panel (and its call grid) exists by now
@@ -35,7 +32,7 @@
     movie.id = 'movie';
     document.body.appendChild(movie);        // the player arrives AFTER the panel
   }, 1200);
-  setTimeout(function () {                   // > overlay POLL_MS so hookVideo has run again
+  setTimeout(function () {                   // > stall-telemetry's tick: it has bound the movie
     var fails = [];
     ['panelsection', 'windowtile', 'columntile'].forEach(function (id) {
       var v = document.getElementById(id);
@@ -43,10 +40,9 @@
       else if (v.compareDocumentPosition(movie) & Node.DOCUMENT_POSITION_PRECEDING) fails.push('premise: ' + id + ' should precede the movie');
     });
     if (movie.dataset.wpTelHooked !== '1') fails.push('telemetry did not hook the movie');
-    if (movie.dataset.wpAbrHooked !== '1') fails.push('abr-lite did not hook the movie');
-    if (movie.dataset.wpHooked !== '1') fails.push('overlay playback lines did not hook the movie');
+    if (window.__wpOverlayApp.movieVideo() !== movie) fails.push('the overlay\'s movieVideo() is not the movie');
     [].forEach.call(document.querySelectorAll('.wp-panel video, .wp-float video'), function (v) {
-      if (v.dataset.wpTelHooked || v.dataset.wpTrHooked || v.dataset.wpAbrHooked || v.dataset.wpHooked) fails.push('a panel/floater <video> was taken for the movie');
+      if (v.dataset.wpTelHooked || v.dataset.wpTrHooked) fails.push('a panel/floater <video> was taken for the movie');
     });
     document.title = fails.length ? 'MOVIEPICK_FAIL: ' + fails.join('; ') : 'MOVIEPICK_OK';
   }, 6500);

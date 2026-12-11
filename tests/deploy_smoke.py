@@ -3,8 +3,9 @@
 
 Drives a real WebSocket against the live server: sets a nickname and a deliberately
 dark color (to prove the server's legibility lift), sends a message, replies to it,
-and reports what came back, in a throwaway group. Exits non-zero (assert) if the join
-handshake, the color lift, or the reply quote is wrong.
+and reports what came back, in a throwaway party room (room:deploycheck<random>, deleted again at the end,
+so the homepage doesn't keep it). Exits non-zero (assert) if the join handshake, the color lift,
+or the reply quote is wrong.
 
 With Jellyfin sign-in checks on (WATCHPARTY_JELLYFIN_AUTH, the default) a hello needs a real
 Jellyfin user's access token. Without WP_SMOKE_TOKEN the script checks that a hello WITHOUT
@@ -20,11 +21,16 @@ Usage:
 import asyncio
 import json
 import os
+import random
+import string
 import sys
 import aiohttp
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8770/ws"
-GROUP = "__deploycheck__"
+# a party room id ([a-z0-9]{6,32}: the server refuses any other group), new each run: a deleted room's
+# id is refused for 10 minutes (rooms.ROOM_DELETED_HOLD_S), and this one is deleted at the end
+RID = "deploycheck" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
+GROUP = "room:" + RID
 USER = "__deploycheck__"
 TOKEN = os.environ.get("WP_SMOKE_TOKEN", "")
 
@@ -95,10 +101,16 @@ async def main():
             if TOKEN:  # their own color back
                 await ws.send_str(json.dumps({"type": "color", "color": own_color}))
                 await recv(ws, "profile")
+        # the room goes again (its first hello made this user its creator, who may delete it)
+        who = {"X-Jellyfin-Token": TOKEN} if TOKEN else {"X-Watchparty-User": USER}
+        base = URL.replace("ws://", "http://", 1).replace("wss://", "https://", 1).rsplit("/ws", 1)[0]
+        async with s.delete(base + "/rooms/" + RID, headers=who) as r:
+            out["room_deleted"] = r.status
     print(json.dumps(out, indent=2, ensure_ascii=False))
     assert out["profile_color"] not in ("", "#000010"), "dark color was not lifted"
     assert out["replyTo"] and out["replyTo"]["id"] == out["parent_id"], "reply lost its quote"
     assert out["orphan_replyTo"] is None, "unknown parent id produced a quote"
+    assert out["room_deleted"] == 204, "the throwaway room was not deleted"
     print("SMOKE OK")
 
 

@@ -7,10 +7,6 @@ import time
 import aiohttp
 from watchparty.wire import _clean_field
 
-# /live.json — the Jellyfin admin dashboard decoration (web/dash-live.js) reads a per-viewer
-# live view folded from the same telemetry. Gated by the caller's OWN Jellyfin access
-# token: the page sends it, we ask Jellyfin /Users/Me and require IsAdministrator, so
-# there is no shared secret to deploy and nobody below admin can read viewer IPs.
 JELLYFIN_URL = os.environ.get("WATCHPARTY_JELLYFIN_URL", "http://127.0.0.1:8096").rstrip("/")
 # Who a chat socket is: the Jellyfin account its hello's access token belongs to (asked of Jellyfin
 # /Users/Me, cached per token), never the name the hello asserts. "off" trusts the hello's user
@@ -20,7 +16,8 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's 
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15
 IDENTITY_CACHE_MAX = 256
-# never open a chat WebSocket, the sampler's original trigger)
+# Is a token a Jellyfin administrator's (Jellyfin /Users/Me's IsAdministrator): /admin, and the pages'
+# link to it. No shared secret to deploy, and nobody below administrator gets in.
 ADMIN_CACHE_OK_S = 60  # verified-admin verdicts are cached this long per token
 ADMIN_CACHE_BAD_S = 15
 ADMIN_CACHE_MAX = 64
@@ -123,7 +120,7 @@ def refusal_status(why):
 
 class Identity:
     """Who a Jellyfin access token belongs to, for the hello and every HTTP route that acts for someone
-    (the room list, the copies slot, the audio ticket): `check` (jellyfin_whoami) asked once per token
+    (the room list, the copies slot): `check` (jellyfin_whoami) asked once per token
     and cached by the token's hash. check None trusts the name the caller claims (JELLYFIN_AUTH off)."""
 
     def __init__(self, check):

@@ -561,8 +561,7 @@
   }
   // Start an item for the room: paused at Jellyfin's resume position the first time (a room link
   // with ?item=), from the start when picked from the search; episodes queue the rest of the season.
-  // A series or a season (Watch together on its page) stands for an episode: the series' Next Up
-  // (else its first episode), the season's first unwatched (else its first).
+  // A series stands for an episode: its Next Up (else its first episode).
   function playableItem(it) {
     if (it.Type === 'Series') {
       return jf('/Shows/NextUp?userId=' + R.A.user + '&seriesId=' + it.Id + '&limit=1')
@@ -578,19 +577,6 @@
           if (!ep) throw err('empty', 'this series has no episodes');
           return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
         });
-    }
-    if (it.Type === 'Season') {
-      return jf('/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&seasonId=' + it.Id + '&fields=').then(
-        function (r) {
-          var eps = r.Items || [],
-            ep =
-              eps.filter(function (e) {
-                return !(e.UserData && e.UserData.Played);
-              })[0] || eps[0];
-          if (!ep) throw err('empty', 'this season has no episodes');
-          return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
-        }
-      );
     }
     return Promise.resolve(it);
   }

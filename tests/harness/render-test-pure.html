@@ -7,11 +7,12 @@
 <!-- Harness for pure call + call photos (spec 2026-10-10): the dock ⛶ button and the Settings
      checkbox, the stage over the area the movie plays in (a .wp-float, sized beside the docked
      chat, re-laid out when that area changes), Everyone / Speaker pictures from stageRects, your
-     inset, name cards when nobody's camera is on, the group pause (SyncPlay) when it's switched on
-     during playback and nothing on the way out, call.js told the receive ceiling (setPure), and
+     inset, name cards when nobody's camera is on, the room's pause (__wpHost.pause(): through its
+     timeline, for everyone) when it's switched on during playback and nothing on the way out, call.js told the receive ceiling (setPure), and
      the photo shutter (only when everyone allows photos), its saved file, the pop-ups and the
      chat lines, both sides. window.__wpCall is a scriptable stub. Title: PURE_OK / PURE_FAIL: <reasons>. -->
 <video id="movie" muted></video>
+<script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
   var uncaught = [];
@@ -21,14 +22,8 @@
   Object.defineProperty(movie, 'paused', { get: function () { return moviePaused; } });
   Object.defineProperty(movie, 'ended', { get: function () { return false; } });
   movie.pause = function () { localPauses++; moviePaused = true; };
-  var ajaxCalls = [], pmPauses = 0;
-  window.__jfPM = { pause: function () { pmPauses++; } };
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice', 'Bob', 'Cara', 'Dan'] }]); },
-    ajax: function (o) { ajaxCalls.push(o.type + ' ' + o.url); return Promise.resolve({}); }
-  };
+  var hostPauses = 0;
+  window.__wpHost.pause = function () { hostPauses++; };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
   window.WebSocket = function () { this.readyState = 0; return this; };
@@ -129,8 +124,8 @@
       stage = $('.wp-stage');
       ck('2 the switch goes to the whole call (with "I paused it")', JSON.stringify(calls.setRoomPure) === '[[true,true]]', JSON.stringify(calls.setRoomPure));
       ck('2 everyone is told who switched and that it paused the movie', /\[crop_free\] Alice switched the call to pure call and paused the movie/.test(sysText()), sysText());
-      ck('2 the group is paused through SyncPlay, once', ajaxCalls.join() === 'POST /SyncPlay/Pause', ajaxCalls.join());
-      ck('2 no local pause when SyncPlay took it', pmPauses === 0 && localPauses === 0, pmPauses + '/' + localPauses);
+      ck('2 the room is paused through its host, once', hostPauses === 1, hostPauses);
+      ck('2 not by pausing the <video> here', localPauses === 0, localPauses);
       ck('2 reported', calls.events.indexOf('pure:on paused') !== -1, calls.events.join());
       ck('2 stage shown, a .wp-float', !!stage && vis(stage) && has('wp-pure') && stage.classList.contains('wp-float'));
       sr = R(stage);
@@ -236,11 +231,11 @@
                 ck('10 cameras back in the video layout, stage geometry dropped', back.length === 3 &&
                    back.every(function (t) { return !t.classList.contains('wp-tile--staged') && !t.style.left && !t.style.width; }));
                 ck('10 call.js told: 720p again', calls.setPure[calls.setPure.length - 1] === false);
-                ck('10 nothing resumed', ajaxCalls.join() === 'POST /SyncPlay/Pause', ajaxCalls.join());
+                ck('10 nothing resumed', hostPauses === 1, hostPauses);
                 // ---- 11 on again with the movie paused: no second pause ----
                 moviePaused = true;
                 $('[data-wp="callpure"]').click();
-                ck('11 paused movie: no pause request', ajaxCalls.length === 1 && has('wp-pure'));
+                ck('11 paused movie: no pause request', hostPauses === 1 && has('wp-pure'));
                 ck('11 no still-playing note', !vis($('[data-wp="stagemovie"]')));
                 // ---- 11b someone ELSE switches: my screen follows, I pause nothing ----
                 emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
@@ -248,7 +243,7 @@
                 var before = sysText();
                 emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
                 ck('11b Bob starts it: my stage comes up', has('wp-pure') && vis(stage) && remoteTiles(stage).length === 3);
-                ck('11b no pause request from me', ajaxCalls.length === 1, ajaxCalls.join());
+                ck('11b no pause request from me', hostPauses === 1, hostPauses);
                 ck('11b told who switched (no pause mentioned)', /\[crop_free\] Bob switched the call to pure call$/.test(sysText().split(' | ').pop()), sysText().split(' | ').pop());
                 // the state as found on a reconnect (joined, not a live switch) changes the screen silently
                 var n0 = sysText();

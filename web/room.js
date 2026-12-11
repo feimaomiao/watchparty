@@ -9,13 +9,13 @@
  * Progress / Stopped: Continue Watching, and the end of a transcode). Subtitles are drawn here, never
  * as native cues: text (VTT) by a small renderer, ASS/SSA by @jellyfin/libass-wasm, PGS by libpgs;
  * dvdsub is burned in by Jellyfin. The room's subtitle offset (suboffset frames) applies to all of
- * them as `video time + offset`. ES5 only, like the injected modules. */
+ * them as `video time + offset`. ES5 only, like the other modules. */
 (function () {
   'use strict';
 
   var READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
   var DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
-  var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged (live audio's 1.25x has room for it)
+  var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
   var PIECES_SAFE_S = 120; // call.js's: this much of a movie in pieces on disk and the link is the call's
   var DUCK_DB = 12,
@@ -1188,8 +1188,7 @@
     return '·';
   }
 
-  // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream(), abr-lite's
-  // __wpAbr in jellyfin-web): the same copies as abr-lite.js's (test-room-logic.js checks they agree).
+  // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream()).
   function median(a) {
     if (!a || !a.length) return null;
     var b = a.slice().sort(function (x, y) {
@@ -1790,6 +1789,21 @@
     } catch (e) {}
     return false;
   }
+  // Someone else moved the room's subtitle offset: one pop-up once they stop dragging, not one per step.
+  var offNoteT = {};
+  function offsetNote(m) {
+    if (!m.user || m.user === R.me) return;
+    var item = m.item,
+      v = m.s;
+    clearTimeout(offNoteT[m.user]);
+    offNoteT[m.user] = setTimeout(function () {
+      if (R.suboffsets[item] === v)
+        R.notice(
+          (m.nick || m.user) + ' set the subtitle offset to ' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' s',
+          'subtitles'
+        );
+    }, 1500);
+  }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
@@ -1951,6 +1965,7 @@
       else if (m.type === 'suboffset') {
         R.suboffsets[m.item] = m.s;
         R.applyOffset();
+        offsetNote(m);
       } else if (m.type === 'subfile') {
         // the room plays a subtitle from its synced copy, or Jellyfin's again
         if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
@@ -2446,10 +2461,8 @@
         R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? by : -by)) / 100);
       }
     });
-    // the browser's own pagehide only (not a synthetic one): Jellyfin hears Stopped, the transcode ends
-    window.addEventListener('pagehide', function (e) {
-      if (e.target !== document && typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent))
-        return;
+    // the page goes: Jellyfin hears Stopped, the transcode ends
+    window.addEventListener('pagehide', function () {
       if (R.P && R.P.reported) R.report('Stopped');
     });
   }
@@ -2490,7 +2503,7 @@
     return loaded[file];
   }
 
-  // signed in: the room in the URL (or a new one for ?item=, Watch together's), else the homepage
+  // signed in: the room in the URL (or a new one for ?item=, the homepage's suggestions), else the homepage
   function afterSignIn() {
     if (R.roomId || new URLSearchParams(location.search).get('item')) start();
     else R.startHome();
@@ -2555,7 +2568,7 @@
     // part is), set before either loads.
     var lastPipe = null;
     var apiClient = {
-      // the few ApiClient calls local-copy.js makes (jellyfin-web's in the overlay's home)
+      // the few Jellyfin calls local-copy.js makes (the shape of Jellyfin's ApiClient)
       accessToken: function () {
         return R.A && R.A.token;
       },
@@ -2574,7 +2587,6 @@
       } // (at call time: signed in after this is made)
     };
     window.__wpHost = {
-      kind: 'room',
       group: function () {
         return 'room:' + R.roomId;
       },
@@ -2645,9 +2657,8 @@
       picture: function () {
         return R.infoShown() ? $('wp-stage') : null;
       },
-      // the call lowers the movie while someone talks (call.js, reading these at call time; neither
-      // is on Jellyfin's page, so nothing is measured there): is that on in this room, and this far
-      // down now, 0..1 (how much that is stays here)
+      // the call lowers the movie while someone talks (call.js, reading these at call time): is that
+      // on in this room, and this far down now, 0..1 (how much that is stays here)
       duckOn: function () {
         return R.duckSetting(R.roomMeta).on;
       },

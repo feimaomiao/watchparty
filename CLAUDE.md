@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # watchparty
 
-SyncPlay chat + voice/video call overlay for Jellyfin (aiohttp server on :8770, Docker).
+Party rooms for Jellyfin: a synced player with chat + voice/video call, a standalone app beside
+Jellyfin (aiohttp server on :8770, Docker). Jellyfin is the library, the streams and the sign-in;
+nothing is injected into jellyfin-web (that mode was removed 2026-12-11).
 Standalone repo since 2026-10-10 (previously nested at `~/ops/watchparty`).
 Durable project knowledge (incidents, gotchas, what's deployed) lives in this project's
 auto-memory (`MEMORY.md`). Docs: `README.md` is for the host (setup, env vars, `/admin`, exposing it,
@@ -25,12 +27,12 @@ layers, run one at a time:
   `.venv/bin/pytest tests/server/test_call.py -k name`. `tests/server/helpers.py` starts a real
   server on port 0 and holds the chat socket's shared steps (`join`, `recv_type`, `call_join`).
 - **Node unit tests** (`tests/web/`): `node tests/web/test-overlay-logic.js` (also `test-call-`, `-relayprobe-`,
-  `-abr-`, `-dash-`, `-room-`, `-telemetry-`, `-localcopy-` and `-localcopy-roll-logic.js`). Plain
+  `-room-`, `-telemetry-`, `-localcopy-` and `-localcopy-roll-logic.js`). Plain
   `assert`; they test what each browser module exports under `module.exports`.
 - **Headless Chrome harnesses** (`tests/harness/render-*.html`): each one sets `document.title` to
   `*_OK` or `*_FAIL: reasons`. `run-tests.sh` loads them with `--virtual-time-budget`, which is
-  required (the run does not work without it). They load the modules from `../../web/`.
-  `render-test-theme.html` needs `tests/fixtures/fetch-themes.sh`.
+  required (the run does not work without it). They load the modules from `../../web/`, after
+  setting a stub `window.__wpHost` (the room page's contract) as room.js would.
 - **Real-time harnesses** (`tests/harness/realtime-*.html`, real WebRTC):
   `node tests/harness/run-realtime.js [file]`. Exit code 2 means Playwright is missing, and
   `run-tests.sh` reports it as SKIPPED.
@@ -43,9 +45,8 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
   Jellyfin (the throwaway one). Run it for any change to `identity.jellyfin_admin_login` or
   `admin.py`'s sign-in. `tests/e2e_room/home_profile.js` is the homepage's name-and-color editor
   and admin link against the same Jellyfin (real Quick Connect sign-in).
-- `tests/e2e_syncplay/rejoin.js`: drives the real jellyfin-web against a throwaway Jellyfin
-  (`throwaway_jellyfin.sh`). `localcopy.js` beside it is retired: since 2026-12-07 party copies are
-  party rooms' only (Jellyfin pages never download or play one).
+- `tests/e2e_syncplay/throwaway_jellyfin.sh`: the throwaway Jellyfin the checks above (and
+  `tests/e2e_room/`) run against. (The folder's name is from when it also drove jellyfin-web.)
 - `tests/e2e_sim/*.js` (`bash tests/e2e_sim/run.sh` for all, ~20 min; `lib.js` lists them): real
   incidents replayed with plain headless Chrome over raw CDP. Use these, not Playwright, for
   anything about a background tab (Playwright pages are always "visible") or autoplay (the
@@ -91,10 +92,10 @@ wires everything and takes injectable fakes (Jellyfin checks, ffmpeg, notifier, 
 for in-memory state; tests rely on these), `make_app()` (the production wiring, reading
 `settings.*` at call time) and `main`. The modules, by folder (`chat/`: hub, stickers, emotes,
 emotepoll; `call/`: calls, relayprobe, calltel; `room/`: rooms, party, timeline; `media/`: copies, fmp4,
-liveaudio, subsync; shared ones at the package root), imported as
+subsync; shared ones at the package root), imported as
 `from watchparty.chat import hub`:
-- `hub.py`: `Hub` holds the chat WebSocket (`/ws`), one `Room` per group id (a SyncPlay group,
-  or `room:<id>` for a party room). The first frame is `hello`, and with Jellyfin auth on, the
+- `hub.py`: `Hub` holds the chat WebSocket (`/ws`), one `Room` per party room (group id
+  `room:<id>`; a hello for anything else gets `bad-hello`). The first frame is `hello`, and with Jellyfin auth on, the
   user is whoever the hello's Jellyfin token belongs to (`identity.Identity`, `Hub.ident`, which
   the HTTP routes share). Later frames go through `Hub._frames` (`{type: handler}`, each
   `(conn, frame, raw)`). `calls.py` (`CallRelay`, `Hub.calls`) only relays call signaling; media
@@ -103,13 +104,13 @@ liveaudio, subsync; shared ones at the package root), imported as
   `callStun`, one built in) plus an optional TURN relay from the environment (`calls.Turn`).
   `relayprobe.py` (`/probe/ws`, config `relayProbe`) only measures what a call relayed through
   this server over a WebSocket would feel like; it carries no call.
-- Party rooms: `party.py` is a room's own state (`PartyRoom{timeline, meta, shows}` = `Room.party`,
-  None for a SyncPlay group); `rooms.py` is their lifecycle (`PartyRooms` = `Hub.parties`: the
+- Party rooms: `party.py` is a room's own state (`PartyRoom{timeline, meta, shows}` = `Room.party`);
+  `rooms.py` is their lifecycle (`PartyRooms` = `Hub.parties`: the
   hello's admission, create, Edit room, delete, the homepage list) and HTTP; `timeline.py` is the
   playback timeline. `HistoryStore` (hub.py) saves chat + each room's `party` section.
 - HTTP endpoints: `/config.json` and `/emotes.json` (7TV sets via `emotes.py`, polled in
-  `emotepoll.py`); `/telemetry` and `/live.json` (`telemetry.py`); `/copies/slot` and
-  `/copies/audio`, `/copies/index` (`copies.py`, `liveaudio.py`; `fmp4.py` indexes a conversion's
+  `emotepoll.py`); `/telemetry` (`telemetry.py`); `/copies/slot`, `/copies/rooms`, `/copies/file`
+  and `/copies/index` (`copies.py`; `fmp4.py` indexes a conversion's
   fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms`, `/profile` (`rooms.py`; the homepage's name-and-color editor has no chat socket); `/admin`
   (`admin.py`: for Jellyfin's administrators only. A browser gets a session cookie from
   `/admin/session`, for the Jellyfin token it has on this site (`identity.check_admin_token`) or a
@@ -123,26 +124,25 @@ liveaudio, subsync; shared ones at the package root), imported as
 - A value tests monkeypatch is read through its home module at call time (`identity.JELLYFIN_URL`,
   `settings.WEB_DIR`, `wire.now_ms()`), never `from x import`ed by value.
 
-**Browser**: plain ES5-style IIFEs in `web/`, with no build step. They are injected into
-jellyfin-web (JavaScript-Injector loader from `/admin`). `chat-overlay.js` is the entry point:
-it detects the page's SyncPlay group, runs the WS client and the chat/dock UI, and adapts to the
-host Jellyfin theme. It loads its sibling modules once each (`loadScriptOnce`). Each module owns
-its own lifecycle and exposes a `window.__wp*` handle:
+**Browser**: plain ES5-style IIFEs in `web/`, with no build step, all on this server's own pages
+(the homepage and `room.html`). `room.js` sets `window.__wpHost` and then loads `chat-overlay.js`,
+which runs the WS client (over the room's own socket, `__wpHost.socket()`) and the chat/dock UI
+(it does nothing on a page without `__wpHost`). It loads its sibling modules once each
+(`loadScriptOnce`). Each module owns its own lifecycle and exposes a `window.__wp*` handle:
 - `call.js` (`__wpCall`): WebRTC mesh, quality tiers, RNNoise voice isolation
-- `local-copy.js` (`__wpLocalCopy`): party copies, downloaded ahead, in party rooms only (on a
-  jellyfin-web page it only notes what plays, and deletes copies saved there before 2026-12-07)
-- `stall-telemetry.js`, `abr-lite.js` (needs `window.__jfPM` from the ops repo's jellyfin-web
-  patch), `dash-live.js` (admin dashboard widget)
+- `local-copy.js` (`__wpLocalCopy`): party copies, downloaded ahead
+- `stall-telemetry.js`: playback telemetry of the room's player
 
-The page a module runs in is `window.__wpHost` (see the comment in chat-overlay.js): kind `room`
-(set by room.js) or `jellyfin` (set by the overlay before any sibling loads), with `group()`,
-`apiClient()`, `nowItem()`, `stream()`. Modules read it at call time, never at load.
+`window.__wpHost` is the room page's contract with the modules (see the comment in
+chat-overlay.js and room.js): `group()`, `user()`, `token()`, `apiClient()` (a small shim of
+jellyfin-web's ApiClient: token, URLs, user and device ids), `nowItem()`, `stream()`, the room's
+settings and prefs, `callSlot`/`picture`/`duck` and the like. Modules read it at call time, never
+at load.
 
 `room.html` is the party room page (`room.js`). Big files are split into parts that load beside
 them and share one namespace: room.js + `room-sync/shows/home/player.js` (`window.__wpRoomApp`,
 loaded in order), chat-overlay.js + `overlay-call.js`, `overlay-stickers.js` (`__wpOverlayApp`,
-loaded before the second half of `start()`; the SyncPlay hook stays in the core and runs at
-once), call.js + `call-photos.js`, `call-relayprobe.js` and local-copy.js + `local-copy-dialog.js`, `local-copy-roll.js` (movies in pieces)
+loaded before the second half of `start()`), call.js + `call-photos.js`, `call-relayprobe.js` and local-copy.js + `local-copy-dialog.js`, `local-copy-roll.js` (movies in pieces)
 (`__wpCallApp`, `__wpLocalCopyApp`, loaded when first needed). State a part changes lives on the
 namespace; a part aliases the core's helpers once and calls other parts through it.
 

@@ -16,7 +16,7 @@
  * the storage, it plays from what's here all along, and once every part is in it becomes a whole copy
  * (settle): it needs no server from then on.
  * Rolling copies live in their own map (idx.rolls), apart from idx.copies: no whole-copy path (the
- * dialog's list, playback on jellyfin-web pages, the start-up sweep, verify) ever sees one. */
+ * dialog's list, the start-up sweep, verify) ever sees one. */
 (function () {
   'use strict';
 
@@ -877,7 +877,7 @@
   }
   // a fill ahead waits while this page streams (that link is the stream's), unless it was asked for now
   function held(s) {
-    if (s.play || s.now || !(LC.roomStreaming && LC.inRoom && LC.inRoom() && LC.roomStreaming())) return false;
+    if (s.play || s.now || !(LC.roomStreaming && LC.roomStreaming())) return false;
     s.bursting = false;
     return true;
   }

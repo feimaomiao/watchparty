@@ -5,7 +5,6 @@
   'use strict';
   var O = window.__wpOverlayApp;
   var FLOAT_MARGIN = O.FLOAT_MARGIN,
-    NATIVE_CUE_LIFT = O.NATIVE_CUE_LIFT,
     SEARCH_DEBOUNCE_MS = O.SEARCH_DEBOUNCE_MS,
     STICKER_BASE = O.STICKER_BASE,
     STICKER_BUDGET = O.STICKER_BUDGET,
@@ -24,12 +23,11 @@
     mkEmoteImg = O.mkEmoteImg,
     movieVideo = O.movieVideo,
     myNames = O.myNames,
-    nativeCueShowing = O.nativeCueShowing,
     noteRecent = O.noteRecent,
     pickedName = O.pickedName,
     prefGet = O.prefGet,
     renderDockLook = O.renderDockLook,
-    room = O.room,
+    host = O.host,
     snapScale = O.snapScale,
     state = O.state,
     stickerBox = O.stickerBox,
@@ -68,10 +66,10 @@
   // No movie: the page's own picture, if it has one (the party room's info view: __wpHost.picture()),
   // so stickers land on the lobby too.
   function hostPicture() {
-    var h = room(),
+    var h = host(),
       el = null;
     try {
-      el = h && h.picture ? h.picture() : null;
+      el = h.picture ? h.picture() : null;
     } catch (e) {}
     var r = el && el.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
@@ -243,8 +241,7 @@
     return u;
   }
 
-  // Message pop-ups: Jellyfin's toast look, bottom-LEFT (Jellyfin's subtitles are bottom-centre),
-  // lifted over the player controls and over any subtitle line that reaches them.
+  // Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre).
   function maybeToast(m, replay) {
     if (!fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
     var f = ensureFx(),
@@ -286,30 +283,10 @@
       if (t.parentNode) t.parentNode.removeChild(t);
     }, 320);
   }
-  function shown(el) {
-    if (!el) return false;
-    var cs = getComputedStyle(el),
-      r = el.getBoundingClientRect();
-    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05 && r.height > 0;
-  }
   function placeToasts(pic) {
     var box = state.fx && state.fx.querySelector('.wp-toasts');
     if (!box || !box.firstChild) return;
-    var bottom = 16,
-      picBottom = pic.top + pic.height;
-    var tb = box.getBoundingClientRect();
-    var osd = document.querySelector('.videoOsdBottom');
-    if (osd && !osd.classList.contains('hide') && !osd.classList.contains('videoOsdBottom-hidden') && shown(osd)) {
-      bottom = Math.max(bottom, picBottom - osd.getBoundingClientRect().top + 8);
-    }
-    var subs = document.querySelectorAll('.videoSubtitlesInner');
-    for (var i = 0; i < subs.length; i++) {
-      var sr = subs[i].getBoundingClientRect();
-      if (!String(subs[i].textContent || '').trim() || !shown(subs[i])) continue;
-      if (sr.left < tb.right && sr.right > tb.left) bottom = Math.max(bottom, picBottom - sr.top + 8);
-    }
-    if (nativeCueShowing(movieVideo())) bottom = Math.max(bottom, pic.height * NATIVE_CUE_LIFT);
-    box.style.bottom = Math.min(bottom, pic.height * 0.7) + 'px';
+    box.style.bottom = Math.min(16, pic.height * 0.7) + 'px';
   }
 
   // ---- the sticker tray (😀 in the dock) and drag-and-drop ----

@@ -1,21 +1,22 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>SEEKRING_PENDING</title>
-<!-- stall-telemetry.js's ingest ring across a backward seek (review 2026-10-10 #9). A SyncPlay
+<!-- stall-telemetry.js's ingest ring across a backward seek (review 2026-10-10 #9). A room's
      rewind past what is buffered behind the playhead used to leave ~30 s of ring spanning the
      old and new frontier: __wpPlayHealth.ingestRate read about -12, and call.js shed everyone's
-     call video and audio. Also: the item name comes from the player (window.__jfPM), never from
-     Jellyfin's ~670 KB /Sessions, while the player has one.
-     Title: SEEKRING_OK / SEEKRING_FAIL: <reasons>. -->
+     call video and audio. Also: the stall record names the item the room's player has
+     (__wpHost.nowItem()). Title: SEEKRING_OK / SEEKRING_FAIL: <reasons>. -->
 <script>
   window.__WATCHPARTY_BASE = 'http://127.0.0.1:1/wp';   // never contacted
-  var sent = [], sessionsAsked = 0;
+  var sent = [];
   navigator.sendBeacon = function (url, body) { sent.push(body); return true; };
   window.fetch = function () { return Promise.reject(new Error('offline')); };
-  window.ApiClient = { deviceId: function () { return 'dev-1'; },
-                       getSessions: function () { sessionsAsked++; return Promise.resolve([]); } };
-  window.__jfPM = { getCurrentPlayer: function () { return {}; },
-                    currentItem: function () { return { Name: 'Pilot', SeriesName: 'Show', ParentIndexNumber: 1, IndexNumber: 2 }; } };
+</script>
+<script src="room-host-stub.js"></script>
+<script>
+  window.__wpHost.nowItem = function () {
+    return { Id: 'a04c1a6c35cb7f639241123b542991ab', Name: 'Pilot', SeriesName: 'Show', ParentIndexNumber: 1, IndexNumber: 2 };
+  };
 </script>
 <script src="../../web/stall-telemetry.js"></script>
 <video id="v"></video>
@@ -35,7 +36,7 @@
     setTimeout(function () {
       var r = rate();
       ck('steady ingest reads ~1x before the seek (' + r + ')', typeof r === 'number' && r > 0.8 && r < 1.2);
-      // a SyncPlay rewind to 1:40: nothing buffered there, the bank is flushed
+      // the room rewinds to 1:40: nothing buffered there, the bank is flushed
       pos = 100; front = 100;
       v.dispatchEvent(new Event('seeking'));
       v.dispatchEvent(new Event('seeked'));
@@ -47,8 +48,7 @@
           v.dispatchEvent(new Event('playing'));
           var rec = {};
           try { rec = JSON.parse(sent[sent.length - 1]); } catch (e) {}
-          ck('the stall record names the item from the player (' + rec.item + ')', rec.type === 'stall' && rec.item === 'Show S01E02 Pilot');
-          ck('/Sessions never asked while the player has the item (' + sessionsAsked + ')', sessionsAsked === 0);
+          ck('the stall record names the item from the host (' + rec.item + ')', rec.type === 'stall' && rec.item === 'Show S01E02 Pilot');
           document.title = fails.length ? 'SEEKRING_FAIL: ' + fails.join('; ') : 'SEEKRING_OK';
         }, 1600);
       }, 3500);

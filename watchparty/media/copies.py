@@ -303,20 +303,11 @@ def _slot_lapse(app, now):
         _slot_cleanup(app, lease, "lapsed")
 
 
-_SLOT_CORS = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Cache-Control": "no-store",
-}
+_NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _slot_json(data, status=200):
-    return web.json_response(data, status=status, headers=_SLOT_CORS)
-
-
-async def copies_slot_options(request):
-    return web.Response(status=204, headers=_SLOT_CORS)
+    return web.json_response(data, status=status, headers=_NO_STORE)
 
 
 async def copies_slot_get(request):
@@ -347,41 +338,14 @@ async def copies_rooms_post(request):
     if why:
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
     items = sorted(
-        {
-            r.party.timeline.item
-            for r in hub.rooms.values()
-            if r.party is not None and r.party.timeline.item and r.party.lets_in(user)
-        }
+        {r.party.timeline.item for r in hub.rooms.values() if r.party.timeline.item and r.party.lets_in(user)}
     )
     return _slot_json({"ok": True, "items": items})
 
 
-async def copies_prefs_post(request):
-    """This viewer's own party-copies choice outside party rooms (Streaming only: nothing downloads, no
-    copy plays): {token} reads it, {token, streamOnly} sets it. Per Jellyfin account (profiles.json), so
-    every browser of theirs follows it; a party room keeps each member's own choice (hub copy-pref).
-    -> {streamOnly, set (False: never chosen, so a browser's earlier choice may seed it)}"""
-    data, bad = await read_json_object(request, COPY_SLOT_BODY_MAX)
-    if bad:
-        return _slot_json({"ok": False, "error": bad[0]}, bad[1])
-    token = data.get("token")
-    token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
-    hub = request.app["hub"]
-    user, why = await hub.ident.user(token, data.get("user"), "someone")
-    if why:
-        return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
-    if isinstance(data.get("streamOnly"), bool):
-        if hub.profiles.stream_only(user) != data["streamOnly"]:
-            log.info("stream-only account user=%s %s", user, "on" if data["streamOnly"] else "off")
-        hub.profiles.set_stream_only(user, data["streamOnly"], save=False)
-        hub.save_profiles()
-    on = hub.profiles.stream_only(user)
-    return _slot_json({"ok": True, "streamOnly": bool(on), "set": on is not None})
-
-
 async def copies_slot_post(request):
     """Book, renew or free the conversion slot. The body is JSON read whatever the Content-Type says
-    (the overlay sends text/plain: a simple request, no preflight); booking needs the viewer's
+    (local-copy.js sends text/plain); booking needs the viewer's
     Jellyfin token, renew/free the booking id it was given."""
     app = request.app
     if not app["config"].get("partyCopies", True):
@@ -888,17 +852,17 @@ async def copies_file(request):
     that fails mid-way cuts the connection (never a clean end the tab could take for the whole).
     &from=<byte>&ver=<the ver the slot gave>: the rest of a download that stopped part-way, as 206 --
     only from that very file; another fetch of it (ver changed) comes whole, as 200, and the tab
-    starts over. Query, not a Range header: the request stays simple (no preflight), like the ticket.
+    starts over. Query, not a Range header, like the ticket.
     &to=<byte> (with &ver): only up to there, exclusive -- one part of a movie fetched in pieces
     (web/local-copy-roll.js), as 206, waiting for the fetch from Jellyfin to get there if need be."""
     cache = request.app["copy_cache"]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
     if t is None or t["exp"] <= time.monotonic():
-        return web.Response(status=403, headers=_SLOT_CORS)
+        return web.Response(status=403, headers=_NO_STORE)
     ent = cache.entries.get(t["key"])
     if ent is None:
-        return web.Response(status=404, headers=_SLOT_CORS)
+        return web.Response(status=404, headers=_NO_STORE)
     fill, loop = ent.fill, asyncio.get_running_loop()
     pos = 0
     if "from" in request.query:
@@ -907,11 +871,11 @@ async def copies_file(request):
         except ValueError:
             pos = -1
         if pos < 0:
-            return web.Response(status=400, headers=_SLOT_CORS)
+            return web.Response(status=400, headers=_NO_STORE)
         if request.query.get("ver", "") != ent.ver:
             pos = 0
         elif fill is None and pos > ent.size:
-            return web.Response(status=416, headers=dict(_SLOT_CORS, **{"Content-Range": "bytes */%d" % ent.size}))
+            return web.Response(status=416, headers=dict(_NO_STORE, **{"Content-Range": "bytes */%d" % ent.size}))
     stop = None
     if "to" in request.query:
         try:
@@ -919,10 +883,10 @@ async def copies_file(request):
         except ValueError:
             stop = -1
         if stop <= pos or request.query.get("ver", "") != ent.ver:
-            return web.Response(status=400 if stop <= pos else 409, headers=_SLOT_CORS)
+            return web.Response(status=400 if stop <= pos else 409, headers=_NO_STORE)
         if fill is None:
             if pos >= ent.size:
-                return web.Response(status=416, headers=dict(_SLOT_CORS, **{"Content-Range": "bytes */%d" % ent.size}))
+                return web.Response(status=416, headers=dict(_NO_STORE, **{"Content-Range": "bytes */%d" % ent.size}))
             stop = min(stop, ent.size)
         ent.rolled = time.time()
     try:
@@ -930,11 +894,11 @@ async def copies_file(request):
         if pos:
             await loop.run_in_executor(None, f.seek, pos)
     except OSError:
-        return web.Response(status=404, headers=_SLOT_CORS)
+        return web.Response(status=404, headers=_NO_STORE)
     ent.readers += 1
     ent.used = time.time()
     resp = web.StreamResponse(
-        status=206 if pos or stop is not None else 200, headers=dict(_SLOT_CORS, **{"Content-Type": "video/mp4"})
+        status=206 if pos or stop is not None else 200, headers=dict(_NO_STORE, **{"Content-Type": "video/mp4"})
     )
     if stop is not None:
         resp.content_length = stop - pos  # (cut off, not ended, if the fetch stops short)

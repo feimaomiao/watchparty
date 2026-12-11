@@ -54,7 +54,7 @@ def test_sanitize_keeps_since_load_ms():
 
 
 def test_sanitize_keeps_stall_diagnostics():
-    # stall-telemetry: phase, what ended it, time paused inside it, buffer shape, group state
+    # stall-telemetry: phase, what ended it, time paused inside it, buffer shape
     extra = {
         "phase": "startup",
         "endedBy": "playing",
@@ -66,13 +66,14 @@ def test_sanitize_keeps_stall_diagnostics():
         "gapAhead": 0.2,
         "networkState": 2,
         "readyState": 2,
-        "groupState": "waiting",
-        "groupStates": "waiting>playing",
     }
     rec, err = sanitize_telemetry(dict(VALID, **extra))
     assert err is None
     for k, v in extra.items():
         assert rec[k] == v, k
+    # the SyncPlay group's state (jellyfin-web pages, until 2026-12-11): dropped
+    rec, _ = sanitize_telemetry(dict(VALID, groupState="waiting", groupStates="waiting>playing"))
+    assert "groupState" not in rec and "groupStates" not in rec
 
 
 def test_sanitize_keeps_a_movie_in_pieces():
@@ -186,7 +187,7 @@ def test_post_accepts_beacon_content_type_and_writes_row():
                 # sendBeacon(url, string) arrives as text/plain -- must be accepted
                 r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
                 assert r.status == 204
-                assert r.headers["Access-Control-Allow-Origin"] == "*"
+                assert "Access-Control-Allow-Origin" not in r.headers  # only this server's own pages send it
             with open(path) as f:
                 row = json.loads(f.readline())
             assert row["user"] == "bob" and row["type"] == "stall"
@@ -244,7 +245,7 @@ def test_unwritable_sink_still_204_and_warns_once(caplog):
     asyncio.run(scenario())
 
 
-def test_asset_and_options_routes():
+def test_the_script_is_served_no_cache():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             runner, base = await _start(os.path.join(d, "t.jsonl"))
@@ -253,9 +254,6 @@ def test_asset_and_options_routes():
                 assert r.status == 200 and "no-cache" in r.headers.get("Cache-Control", "")
                 body = await r.text()
                 assert "bufferAhead" in body
-                o = await s.options(base + "/telemetry")
-                assert o.status == 204
-                assert o.headers["Access-Control-Allow-Origin"] == "*"
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -420,44 +418,13 @@ def test_net_sampler_off_starts_no_task(monkeypatch):
     assert started == []
 
 
-# ---- abr-lite records (web/abr-lite.js) ----
-
-ABR = {
-    "type": "abr",
-    "action": "down",
-    "reason": "thin",
-    "ts": "2026-09-05T10:20:50Z",
-    "user": "bob",
-    "deviceId": "dev-x",
-    "item": "The Mentalist S05E08",
-    "fromKbps": 120000,
-    "toKbps": 1500,
-    "pipeKbps": 1976,
-    "contentKbps": 1812,
-    "headroom": 1.09,
-    "tte": None,
-    "ahead": 9,
-    "pos": 29,
-    "syncplay": False,
-    "restoreAuto": False,
-}
-
-
-def test_sanitize_accepts_abr_record_with_kbps_fields():
-    rec, err = sanitize_telemetry(dict(ABR))
-    assert err is None
-    assert rec["type"] == "abr" and rec["action"] == "down" and rec["reason"] == "thin"
-    assert rec["fromKbps"] == 120000 and rec["toKbps"] == 1500 and rec["pipeKbps"] == 1976
-    assert rec["headroom"] == 1.09 and rec["syncplay"] is False and rec["restoreAuto"] is False
-    assert "tte" not in rec  # None is dropped, not stored
-
-
-def test_sanitize_caps_abr_strings_and_keeps_120mbps_inside_bounds():
-    rec, _ = sanitize_telemetry(dict(ABR, action="x" * 50, reason="y" * 50))
-    assert len(rec["action"]) == 12 and len(rec["reason"]) == 16
-    # 120 Mbps as bps (1.2e8) would be dropped by the 1e7 bound; the client sends kbps for that reason
-    rec2, _ = sanitize_telemetry(dict(ABR, fromKbps=120000000))
-    assert "fromKbps" not in rec2
+def test_the_jellyfin_pages_row_types_are_refused():
+    # abr-lite.js's quality decisions and the overlay's SyncPlay rejoins went with the jellyfin-web pages
+    for row in ({"type": "abr", "action": "down", "fromKbps": 120000}, {"type": "syncplay", "action": "synced"}):
+        rec, err = sanitize_telemetry(row)
+        assert rec is None and err
+    rec, _ = sanitize_telemetry({"type": "copyshare", "syncplay": True, "restoreAuto": False, "tte": 3})
+    assert rec == {"type": "copyshare"}
 
 
 def test_sanitize_startup_trace_keeps_valid_marks_only():
@@ -465,7 +432,6 @@ def test_sanitize_startup_trace_keeps_valid_marks_only():
         {
             "type": "startup",
             "trigger": "NextItem",
-            "syncplay": True,
             "reason": "done",
             "durationMs": 9120,
             "res": "pbinfo@310+95;seg@2040+310",
@@ -484,7 +450,7 @@ def test_sanitize_startup_trace_keeps_valid_marks_only():
         }
     )
     assert err is None
-    assert rec["type"] == "startup" and rec["trigger"] == "NextItem" and rec["syncplay"] is True
+    assert rec["type"] == "startup" and rec["trigger"] == "NextItem"
     assert rec["res"] == "pbinfo@310+95;seg@2040+310"
     assert rec["marks"] == {"pbinfo_s": 310, "ready_e": 8900, "vplay_u": 9120, "str": 12}
 
@@ -536,47 +502,6 @@ def test_an_app_without_a_telemetry_path_writes_nothing():
     asyncio.run(scenario())
 
 
-# ---- SyncPlay rejoin outcomes (chat-overlay.js rjReport) ----
-
-SYNCPLAY = {"type": "syncplay", "action": "synced", "reason": "socket/ready", "durationMs": 93000, "user": "bob"}
-
-
-def test_sanitize_accepts_syncplay_rejoin_outcome():
-    rec, err = sanitize_telemetry(dict(SYNCPLAY))
-    assert err is None
-    assert rec == {
-        "type": "syncplay",
-        "action": "synced",
-        "reason": "socket/ready",
-        "durationMs": 93000,
-        "user": "bob",
-    }
-    # the longest outcomes the overlay sends fit the caps
-    rec, _ = sanitize_telemetry(dict(SYNCPLAY, action="still-in", reason="socket/reload"))
-    assert rec["action"] == "still-in" and rec["reason"] == "socket/reload"
-
-
-def test_syncplay_outcome_is_stored_and_logged(caplog):
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "t.jsonl")
-            runner, base = await _start(path)
-            with caplog.at_level("INFO", logger="watchparty"):
-                async with aiohttp.ClientSession() as s:
-                    r = await s.post(base + "/telemetry", data=json.dumps(SYNCPLAY))
-                    assert r.status == 204
-            with open(path) as f:
-                row = json.loads(f.readline())
-            assert row["type"] == "syncplay" and row["action"] == "synced"
-            assert any(
-                "telemetry syncplay user=bob action=synced reason=socket/ready after=93000ms" in rec.getMessage()
-                for rec in caplog.records
-            )
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- party copies downloading alongside a stream (local-copy.js shareReport) ----
 
 COPYSHARE = {
@@ -591,7 +516,6 @@ COPYSHARE = {
     "pipeKbps": 3000,
     "contentKbps": 720,
     "mb": 61.5,
-    "syncplay": True,
 }
 
 
@@ -710,7 +634,7 @@ def test_every_play_reason_fits_the_cap():
         assert rec["reason"] == r
 
 
-def test_play_row_is_stored_and_logged_and_stays_out_of_the_live_view(caplog):
+def test_play_row_is_stored_and_logged(caplog):
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
@@ -723,7 +647,6 @@ def test_play_row_is_stored_and_logged_and_stays_out_of_the_live_view(caplog):
             with open(path) as f:
                 row = json.loads(f.readline())
             assert row["type"] == "play" and row["itemId"] == PLAY["itemId"] and row["call"] is True
-            assert app["live"]["clients"] == {}
             assert any(
                 "telemetry play user=bob item=Show A S02E02 Pilot src=transcode "
                 "reason=downloading trigger=item action=ok after=1840ms" in rec.getMessage()
@@ -802,19 +725,12 @@ def test_a_copy_row_says_what_ended_each_attempt(caplog):
         stalls=0,
         waitMs=9400,
         paced=True,
-        page="room",
         proto="h2",
         cuts="23+19:body:11.3:hn;50+2:connect:0:oex;61+20:body:9.9:r",
     )
     rec, err = sanitize_telemetry(dict(cut))
     assert err is None
-    assert (rec["cuts"], rec["proto"], rec["waitMs"], rec["paced"], rec["page"]) == (
-        cut["cuts"],
-        "h2",
-        9400,
-        True,
-        "room",
-    )
+    assert (rec["cuts"], rec["proto"], rec["waitMs"], rec["paced"]) == (cut["cuts"], "h2", 9400, True)
     assert len(sanitize_telemetry(dict(cut, cuts="1+1:body:0:;" * 400))[0]["cuts"]) == 1500
     assert "cuts" not in sanitize_telemetry(dict(COPY))[0] and "paced" not in sanitize_telemetry(dict(COPY))[0]
 
@@ -832,7 +748,7 @@ def test_a_copy_row_says_what_ended_each_attempt(caplog):
 
     asyncio.run(scenario())
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("telemetry copy")]
-    assert lines[0].endswith("retries=3 stalls=0 auto hidden page=room waited=9s paced cuts=" + cut["cuts"])
+    assert lines[0].endswith("retries=3 stalls=0 auto hidden waited=9s paced cuts=" + cut["cuts"])
     assert "cuts=" not in lines[1] and "paced" not in lines[1] and "waited=" not in lines[1]
 
 
@@ -842,13 +758,13 @@ def test_a_sample_says_which_connection_its_probe_rode():
     assert "probeConn" not in sanitize_telemetry(dict(SAMPLE))[0]
 
 
-def test_the_health_check_may_be_timed_from_another_origin():
-    # (the Jellyfin page reads the request's Resource Timing: which connection it went on)
+def test_the_health_check_answers_ok():
+    # (the pages time it, same-origin: their Resource Timing needs no Timing-Allow-Origin)
     async def scenario():
         runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/healthz?c=1")
-            assert r.status == 200 and await r.text() == "ok" and r.headers["Timing-Allow-Origin"] == "*"
+            assert r.status == 200 and await r.text() == "ok" and "Timing-Allow-Origin" not in r.headers
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -940,7 +856,6 @@ def test_a_deleted_copy_is_kept_and_logged(caplog):
         "action": "deleted",
         "reason": "watched",
         "mb": 385.9,
-        "page": "room",
         "store": "browser",
         "auto": True,
     }
@@ -950,7 +865,7 @@ def test_a_deleted_copy_is_kept_and_logged(caplog):
     assert stored[0]["action"] == "deleted" and stored[0]["mb"] == 385.9 and stored[0]["store"] == "browser"
     assert (
         "telemetry copyevent user=bob item=Show A — Episode Six action=deleted reason=watched mb=385.9 "
-        "page=room store=browser auto" in msgs
+        "store=browser auto" in msgs
     )
     assert any("action=not-deleted reason=hand" in m and "why='NotAllowedError'" in m for m in msgs)
 
@@ -961,7 +876,6 @@ def test_what_a_browser_holds_is_logged_with_its_device(caplog):
         "type": "copies",
         "user": "bob",
         "deviceId": dev,
-        "page": "room",
         "store": "browser",
         "reason": "start",
         "copies": 3,
@@ -992,7 +906,6 @@ def test_the_storage_a_browser_can_use_and_has_used_is_logged(caplog):
         "type": "storage",
         "user": "alice",
         "deviceId": "wproom-zh7vb93mkajs5v25iwjy",
-        "page": "room",
         "store": "browser",
         "reason": "start",
         "quotaMb": 250000,
@@ -1011,7 +924,7 @@ def test_the_storage_a_browser_can_use_and_has_used_is_logged(caplog):
         6237,
     ) and "junk" not in stored[0]
     assert (
-        "telemetry storage user=alice device=wproom-zh7vb93mkajs5v25iwjy page=room store=browser can=250000MB used=4600MB "
+        "telemetry storage user=alice device=wproom-zh7vb93mkajs5v25iwjy store=browser can=250000MB used=4600MB "
         "free=245400MB copies=4500MB limit=10737MB left=6237MB persisted reason=start" in msgs
     )
 
@@ -1021,7 +934,6 @@ def test_a_page_row_gets_the_servers_user_agent_and_says_when_its_build_is_old(c
     row = {
         "type": "page",
         "user": "bob",
-        "kind": "room",
         "deviceId": "wproom-q7e8t2aqeey5u87exbir",
         "build": "000000000000",
         "store": "browser",
@@ -1033,7 +945,7 @@ def test_a_page_row_gets_the_servers_user_agent_and_says_when_its_build_is_old(c
     assert stored[0]["ua"] == ua and "ua" not in stored[1]  # only the server says it, and only here
     line = [m for m in msgs if m.startswith("telemetry page")][0]
     assert line.startswith(
-        "telemetry page user=bob kind=room reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server "
+        "telemetry page user=bob reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server "
     )
     assert "store=browser copies ua=" in line and "Chrome/157" in line
 
@@ -1042,7 +954,6 @@ def test_a_script_error_is_kept_and_logged(caplog):
     row = {
         "type": "jserror",
         "user": "alice",
-        "page": "room",
         "file": "local-copy.js",
         "line": 1740,
         "col": 12,
@@ -1054,8 +965,7 @@ def test_a_script_error_is_kept_and_logged(caplog):
     assert stored[0]["line"] == 1740 and stored[0]["file"] == "local-copy.js"
     assert (len(stored[1]["msg"]), len(stored[1]["stack"]), len(stored[1]["file"])) == (200, 600, 40)
     assert any(
-        m.startswith('telemetry jserror user=alice page=room file=local-copy.js:1740:12 count=1 msg="TypeError')
-        for m in msgs
+        m.startswith('telemetry jserror user=alice file=local-copy.js:1740:12 count=1 msg="TypeError') for m in msgs
     )
 
 

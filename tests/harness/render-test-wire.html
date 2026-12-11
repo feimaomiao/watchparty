@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // Regression harness for the socket boundary itself. Every OTHER harness stubs WebSocket
   // with a dead readyState=0 object, so nothing anywhere exercises what actually crosses the
@@ -8,11 +9,10 @@
   // what a `joined` frame does to state that isn't inside [data-wp="msgs"] (the reply chip).
   // That gap is exactly what let a pending reply survive a reconnect undetected across eight
   // reviews -- see the `joined` handler's cancelReply() call and its comment.
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    accessToken: function () { return 'tok-wire-0001'; },   // jellyfin-apiclient: null when signed out
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
+  // The room's host: its sign-in's token, and what its player plays (the label on a sent message).
+  window.__wpHost.token = function () { return 'tok-wire-0001'; };
+  window.__wpHost.nowItem = function () {
+    return { Id: '85bf5a793047af6ad04258be4ff9ffb2', Name: 'Local', SeriesName: 'Show', ParentIndexNumber: 2, IndexNumber: 5 };
   };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
@@ -101,11 +101,10 @@
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '' }) });
       res.setResetDrawn = sp.querySelector('[data-wp="setcolor0"]').disabled &&
                           sp.querySelector('.wp-swatch[aria-pressed="true"]') === null;
-      // 2c. Settings > Server: the way to this server's /admin, for a Jellyfin administrator only
-      // (Jellyfin's own Policy.IsAdministrator for the signed-in user, read each time Settings opens).
+      // 2c. Settings > Server (the way to /admin, for a Jellyfin administrator only): see the end
       var admSec = sp.querySelector('[data-wp="setadminsec"]'), admA = sp.querySelector('[data-wp="setadmin"]');
       var admShown = function () { return getComputedStyle(admSec).display !== 'none' && admA.getBoundingClientRect().width > 0; };
-      res.adminHiddenUnknown = !admShown();                        // (no policy in hand: not known to be one)
+      res.adminHiddenUnknown = !admShown();                        // (a host that can't say: not known to be one)
       // 2d. Settings > Help: the viewers' guide (help.html beside the overlay), for everyone, in a new tab
       var helpA = sp.querySelector('[data-wp="sethelp"]');
       res.helpLink = [helpA.href, helpA.target, helpA.rel];
@@ -113,24 +112,6 @@
                        helpA.rel === 'noopener' && helpA.getBoundingClientRect().width > 0;
       setBtn.click();
       res.setClosed = sp.style.display === 'none';
-      window.ApiClient._currentUser.Policy = { IsAdministrator: false };
-      setBtn.click();
-      res.adminHiddenNo = !admShown();
-      setBtn.click();
-      window.ApiClient._currentUser.Policy = { IsAdministrator: true };
-      setBtn.click();
-      res.adminShown = admShown() && /Server settings/.test(admA.textContent);
-      res.adminLink = [admA.href, admA.target, admA.rel];
-      res.adminLinkOk = admA.href === new URL('../../web/admin', location.href).href && admA.target === '_blank' && admA.rel === 'noopener';
-      sp.scrollTop = sp.scrollHeight;                              // (the panel's last row: a low window scrolls to it)
-      var spR = sp.getBoundingClientRect(), admR = admA.getBoundingClientRect();
-      res.adminInPanel = admR.top >= spR.top && admR.bottom <= spR.bottom && admR.left >= spR.left && admR.right <= spR.right &&
-                         spR.top >= 0 && spR.bottom <= window.innerHeight;
-      setBtn.click();
-      delete window.ApiClient._currentUser.Policy;                 // signed in as someone else since: gone again
-      setBtn.click();
-      res.adminGone = !admShown();
-      setBtn.click();
 
       // 3. A connected send attaches the reply id, and the chip clears afterward.
       T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
@@ -151,6 +132,7 @@
       var msgFrame = sentFrames.filter(function (f) { return f.type === 'msg'; })[0];
       res.sendCarriedReplyTo = !!msgFrame && msgFrame.replyTo === 'm1';
       res.sendText = msgFrame && msgFrame.text;
+      res.sendItem = msgFrame && msgFrame.item;                    // the episode, from __wpHost.nowItem()
       var chip = document.querySelector('[data-wp="replychip"]');
       res.chipClearedAfterSend = chip.style.display === 'none' && T.state.replyTo === null;
 
@@ -163,7 +145,7 @@
       sock.onmessage({ data: JSON.stringify({ type: 'typing', users: [{ user: 'bob', name: 'Bob' }] }) });
       res.typingShown = /Bob is typing/.test(document.querySelector('[data-wp="typing"]').textContent);
       sock.onmessage({ data: JSON.stringify({
-        type: 'joined', room: 'g1', you: 'Alice', nick: T.state.nick, color: T.state.color,
+        type: 'joined', room: 'room:harness1', you: 'Alice', nick: T.state.nick, color: T.state.color,
         history: [], present: ['Alice'], reactionSet: [], emoteRev: T.state.emoteRev }) });
       res.joinedClearsReply = T.state.replyTo === null;
       res.joinedClearsChip = document.querySelector('[data-wp="replychip"]').style.display === 'none';
@@ -186,32 +168,78 @@
       res.authSaidOnce = authLines.length === 1;
       sock.close();
       res.authStatus = document.querySelector('[data-wp="status"]').textContent;
+    } catch (e) {
+      res.err = String(e);
+      return finish();
+    }
 
+    // 2c. Settings > Server: the way to this server's /admin, for a Jellyfin administrator only
+    // (__wpHost.admin(): a promise of the server's word, asked each time Settings opens; drawn once it answers).
+    var steps = [
+      function () {
+        window.__wpHost.admin = function () { return Promise.resolve(false); };
+        setBtn.click();
+      },
+      function () {
+        res.adminHiddenNo = !admShown();
+        setBtn.click();
+        window.__wpHost.admin = function () { return Promise.reject(new Error('offline')); };
+        setBtn.click();
+      },
+      function () {
+        res.adminHiddenFailed = !admShown();                       // (it couldn't say: not one)
+        setBtn.click();
+        window.__wpHost.admin = function () { return Promise.resolve(true); };
+        setBtn.click();
+      },
+      function () {
+        res.adminShown = admShown() && /Server settings/.test(admA.textContent);
+        res.adminLink = [admA.href, admA.target, admA.rel];
+        res.adminLinkOk = admA.href === new URL('../../web/admin', location.href).href && admA.target === '_blank' && admA.rel === 'noopener';
+        sp.scrollTop = sp.scrollHeight;                            // (the panel's last row: a low window scrolls to it)
+        var spR = sp.getBoundingClientRect(), admR = admA.getBoundingClientRect();
+        res.adminInPanel = admR.top >= spR.top && admR.bottom <= spR.bottom && admR.left >= spR.left && admR.right <= spR.right &&
+                           spR.top >= 0 && spR.bottom <= window.innerHeight;
+        setBtn.click();
+        window.__wpHost.admin = function () { return Promise.resolve(false); };   // signed in as someone else since
+        setBtn.click();
+      },
+      function () {
+        res.adminGone = !admShown();
+        setBtn.click();
+      }
+    ];
+    (function next() {
+      if (!steps.length) return finish();
+      try { steps.shift()(); } catch (e) { res.err = String(e); return finish(); }
+      setTimeout(next, 50);                                        // (the promise has answered by then)
+    })();
+
+    function finish() {
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
            res.helloNick === SEED_NICK && res.helloColor === SEED_COLOR &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
            res.setNickShown === true && res.setSent === true && res.setRedrawn === true &&
            res.setReset === true && res.setResetDrawn === true && res.setClosed === true &&
-           res.adminHiddenUnknown === true && res.adminHiddenNo === true && res.adminShown === true &&
-           res.adminLinkOk === true && res.adminInPanel === true && res.adminGone === true && res.helpLinkOk === true &&
+           res.adminHiddenUnknown === true && res.adminHiddenNo === true && res.adminHiddenFailed === true &&
+           res.adminShown === true && res.adminLinkOk === true && res.adminInPanel === true && res.adminGone === true &&
+           res.helpLinkOk === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&
-           res.sendText === 'replying to bob' && res.chipClearedAfterSend === true &&
+           res.sendText === 'replying to bob' && res.sendItem === 'S02E05 · Local' && res.chipClearedAfterSend === true &&
            res.repliedM2 === true &&
            res.joinedClearsReply === true && res.joinedClearsChip === true &&
            res.plainRowCount === 1 && res.plainRowNoQuote === true &&
            /no reply here/.test(res.plainRowText) &&
            res.helloToken === 'tok-wire-0001' && res.imeEnterSentNothing === true &&
            res.typingShown === true && res.joinedClearsTyping === true &&
-           res.authSaidOnce === true && res.authStatus === 'not signed in';
-    } catch (e) {
-      res.err = String(e);
+           res.authSaidOnce === true && res.authStatus === 'not signed in' && !res.err;
+      document.title = ok ? 'WIRE_OK' : 'WIRE_FAIL: ' + JSON.stringify(res);
+      var out = document.createElement('pre');
+      out.id = 'result';
+      out.textContent = JSON.stringify(res);
+      document.body.appendChild(out);
+      console.log(document.title, JSON.stringify(res));
     }
-    document.title = ok ? 'WIRE_OK' : 'WIRE_FAIL';
-    var out = document.createElement('pre');
-    out.id = 'result';
-    out.textContent = JSON.stringify(res);
-    document.body.appendChild(out);
-    console.log(document.title, JSON.stringify(res));
   }, 500);
 </script>
 </body></html>

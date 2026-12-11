@@ -72,10 +72,10 @@ def test_a_change_is_heard_like_the_frame_by_every_room_they_are_in():
             websockets.connect(url) as c,
             aiohttp.ClientSession() as s,
         ):
-            await join(a1, "G1", "alice")
-            await join(b, "G1", "bob")
-            await join(a2, "G2", "alice")  # a second tab, in another party
-            await join(c, "G3", "carol")  # a party alice isn't in
+            await join(a1, "room:group1", "alice")
+            await join(b, "room:group1", "bob")
+            await join(a2, "room:group2", "alice")  # a second tab, in another party
+            await join(c, "room:group3", "carol")  # a party alice isn't in
             await recv_type(a1, "present")  # (bob's arrival)
             r = await s.post(base + "/profile", json={"nick": "Ally", "color": "#222222"}, headers=ALICE)
             assert r.status == 200
@@ -92,13 +92,16 @@ def test_a_change_is_heard_like_the_frame_by_every_room_they_are_in():
             await b.send(json.dumps({"type": "msg", "text": "marker"}))
             nxt = json.loads(await asyncio.wait_for(b.recv(), timeout=2))
             assert nxt["type"] == "msg" and nxt["text"] == "marker"
-            # carol's party heard none of it
+            # carol's party heard none of it (her room's own timeline frames aside)
             await c.send(json.dumps({"type": "msg", "text": "alone"}))
-            nxt = json.loads(await asyncio.wait_for(c.recv(), timeout=2))
-            assert nxt["type"] == "msg" and nxt["text"] == "alone"
+            heard = []
+            while not heard or heard[-1]["type"] != "msg":
+                heard.append(json.loads(await asyncio.wait_for(c.recv(), timeout=2)))
+            assert heard[-1]["text"] == "alone"
+            assert not [m for m in heard if m["type"] in ("profile", "present")]
             # a new socket of hers starts from it
             async with websockets.connect(url) as a3:
-                j = await join(a3, "G4", "alice")
+                j = await join(a3, "room:group4", "alice")
                 assert (j["nick"], j["color"]) == ("Ally", "")
         await runner.cleanup()
 
@@ -113,7 +116,7 @@ def test_the_route_and_the_frames_clean_alike():
         runner, base, app = await _start()
         hub = app["hub"]
         async with websockets.connect(chat_ws(base)) as f, aiohttp.ClientSession() as s:
-            await join(f, "G1", "frank")
+            await join(f, "room:group1", "frank")
             for v in values:
                 await f.send(json.dumps({"type": "nick", "nick": v}))
                 await recv_type(f, "profile")

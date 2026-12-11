@@ -43,8 +43,8 @@ def test_call_ok_offers_the_probe_only_while_admin_has_it_on():
     async def scenario():
         app, runner, base = await _start()  # off by default
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
-            await join(a, "G", "Alice")
-            await join(b, "G", "Bob")
+            await join(a, "room:group0", "Alice")
+            await join(b, "room:group0", "Bob")
             assert "probe" not in await call_join(a, A)
             # switched on in /admin (a Save): the next call-ok carries it, no restart
             loop = asyncio.get_running_loop()

@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // Harness for emoticon rendering (`:)` `<3` `:D`). The Node suite covers the pure layer;
   // everything asserted here lives in the DOM the Node suite cannot see — that a glyph token
@@ -14,11 +15,6 @@
   var MAP = {
     KEKW:     { url: svg(32, 32, '#e0a030'), zw: false },
     RainTime: { url: svg(32, 32, '#5577cc'), zw: true }
-  };
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
   };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {

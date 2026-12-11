@@ -28,8 +28,8 @@ def test_an_offset_goes_to_everyone_and_to_a_page_that_joins_later():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            assert (await _join(a, "G", "Alice", nick="Ali"))["suboffsets"] == {}
-            await _join(b, "G", "Bob")
+            assert (await _join(a, "room:group0", "Alice", nick="Ali"))["suboffsets"] == {}
+            await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "suboffset", "item": ITEM, "s": 2.345, "user": "Mallory"}))
             got = await _recv_type(b, "suboffset")
             assert got == {"type": "suboffset", "item": ITEM, "s": 2.35, "user": "Alice", "nick": "Ali"}
@@ -37,9 +37,9 @@ def test_an_offset_goes_to_everyone_and_to_a_page_that_joins_later():
             await b.send(json.dumps({"type": "suboffset", "item": ITEM, "s": -1.5}))
             assert (await _recv_type(a, "suboffset"))["s"] == -1.5
             async with websockets.connect(url) as c:
-                assert (await _join(c, "G", "Carol"))["suboffsets"] == {ITEM: -1.5}
+                assert (await _join(c, "room:group0", "Carol"))["suboffsets"] == {ITEM: -1.5}
             async with websockets.connect(url) as d:  # another room knows nothing of it
-                assert (await _join(d, "H", "Dan"))["suboffsets"] == {}
+                assert (await _join(d, "room:grouph", "Dan"))["suboffsets"] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -49,8 +49,8 @@ def test_a_bad_offset_frame_goes_nowhere():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "G", "Alice")
-            await _join(b, "G", "Bob")
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
             for bad in (
                 {"item": "not-an-id", "s": 1},
                 {"item": ITEM.upper(), "s": 1},
@@ -72,7 +72,7 @@ def test_a_room_remembers_offsets_for_its_latest_items_only(monkeypatch):
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a:
-            await _join(a, "G", "Alice")
+            await _join(a, "room:group0", "Alice")
             ids = [("%032x" % i) for i in (1, 2, 3)]
             for n, i in enumerate(ids):
                 await a.send(json.dumps({"type": "suboffset", "item": i, "s": n}))
@@ -80,7 +80,7 @@ def test_a_room_remembers_offsets_for_its_latest_items_only(monkeypatch):
             await a.send(json.dumps({"type": "suboffset", "item": ids[1], "s": 9}))  # set again: newest now
             await _recv_type(a, "suboffset")
             async with websockets.connect(url) as b:
-                assert (await _join(b, "G", "Bob"))["suboffsets"] == {ids[2]: 2.0, ids[1]: 9.0}
+                assert (await _join(b, "room:group0", "Bob"))["suboffsets"] == {ids[2]: 2.0, ids[1]: 9.0}
         await runner.cleanup()
 
     asyncio.run(scenario())

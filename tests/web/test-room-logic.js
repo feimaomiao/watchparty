@@ -982,8 +982,7 @@ eq(
   ['✓', '40%↓', '↓', '12%', '!', '·', '']
 );
 
-// ---- the stream's speed (copies of abr-lite.js's) and the bar's download line ----
-const abr = require('../../web/abr-lite.js');
+// ---- the stream's speed and the bar's download line ----
 const smp = [
   { t: 5, bps: 9e6 },
   { t: 10, bps: 1e6, shared: true },
@@ -991,15 +990,11 @@ const smp = [
   { t: 30, bps: 0.5e6, shared: true }
 ];
 eq(
-  'cleanBps copy agrees with abr-lite.js',
+  'cleanBps: samples since t0, none loaded while a download shared the link',
   [r.cleanBps(smp, 8), r.cleanBps(smp, 0), r.cleanBps(smp, 25)],
-  [abr.cleanBps(smp, 8), abr.cleanBps(smp, 0), abr.cleanBps(smp, 25)]
+  [[4e6], [9e6, 4e6], []]
 );
-eq(
-  'median copy agrees with abr-lite.js',
-  [[3, 1, 2], [], [5, 1]].map(r.median),
-  [[3, 1, 2], [], [5, 1]].map(abr.median)
-);
+eq('median', [[3, 1, 2], [], [5, 1]].map(r.median), [2, null, 5]);
 eq(
   'download line',
   [

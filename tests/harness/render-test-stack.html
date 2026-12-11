@@ -2,15 +2,9 @@
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
 <div id="out"></div>
+<script src="room-host-stub.js"></script>
 <script>
-  // stub Jellyfin + WS so the overlay boots without a real server
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
-  var sp = document.createElement('button'); sp.className = 'btnSyncPlay';
-  document.body.appendChild(sp);
+  // a dead WS: the overlay boots in the stub host's room without a real server
   window.WebSocket = function () { this.readyState = 0; return this; };
   window.WebSocket.prototype.send = function () {};
   window.WebSocket.prototype.close = function () {};

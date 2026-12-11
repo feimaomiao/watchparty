@@ -2,7 +2,7 @@
 // server with the probe switched on, two real Chromes in a voice call through the real overlay,
 // and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from
-// a Blob on another origin's page), the real WebSocket and the ticket together.
+// a Blob on the room page), the real WebSocket and the ticket together.
 // Manual, not in run-tests.sh (needs ports 8797/8810 free and about a minute).
 // Usage (repo root): node tests/e2e_call/relayprobe_check.js
 const { chromium } = require('playwright');

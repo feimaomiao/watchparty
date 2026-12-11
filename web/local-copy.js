@@ -1,19 +1,15 @@
-/* Party copies — watch a party from a copy downloaded ahead of time instead of streaming it.
- * SyncPlay only ever sends commands (play, pause, seek, with a position); every viewer's player
+/* Party copies — watch a party room from a copy downloaded ahead of time instead of streaming it.
+ * The room's server keeps the timeline (play, pause, seek, with a position); every viewer's player
  * fetches its own video. So a viewer who downloaded the movie can play it from disk and stay in
- * the group: nothing about the sync changes, only where that one player reads its bytes.
+ * the room: nothing about the sync changes, only where that one player reads its bytes.
  *
- * How the player is pointed at the file: jellyfin-web asks the server how to play an item
- * (POST /Items/{id}/PlaybackInfo, an XHR from its SDK). When this browser holds a complete copy,
- * the answer is rewritten into a plain "direct play from this URL" source whose URL is a blob of
- * the copy. jellyfin-web 10.11 then plays it like any direct-play file (no hls.js, no server
- * stream; the server's session shows DirectPlay), and group seeks are plain currentTime sets.
- * The rewritten source must be the "only way to play it" (SupportsDirectStream and
- * SupportsTranscoding false): otherwise supportsDirectPlay() asks /System/Endpoint whether the
- * host is reachable and an out-of-network viewer (Tailscale) falls back to streaming.
+ * How the player is pointed at the file: the room's player (room-player.js) asks copyFor() what it
+ * plays of an item; when this browser holds a complete copy of it, that is a blob URL of the copy,
+ * and the player plays it as a plain file (no hls.js, no server stream). Movies can also come in
+ * pieces (local-copy-roll.js) and play through hls.js from what's here.
  *
- * What gets downloaded is the server's decision for THIS browser: jellyfin-web's own device
- * profile (captured from its PlaybackInfo requests) with its HLS video targets swapped for one
+ * What gets downloaded is the server's decision for THIS browser: a device profile of what it can
+ * decode (fallbackProfile, per canPlayType) with its HLS video target swapped for one
  * progressive mp4. A file the browser plays as is → the original bytes (/Items/{id}/Download,
  * which honours the account's download permission, and resumes with Range). Anything else
  * (2026-10-13: 39 of 43 movies, mkv with AC3/EAC3/DTS/TrueHD) → Jellyfin's own one-file
@@ -29,22 +25,13 @@
  * Copies are kept in 32 MiB parts (each committed when full — a stop or a closed tab loses at
  * most one part) in this browser's private storage (OPFS) or a folder the viewer picks (Chrome/Edge), and
  * played as one Blob stitched from the part Files (no copy into memory; seeks measured the same
- * as one file). Streaming only (nothing downloads, no copy plays) is per user: per party room (room.js
- * __wpHost.streamOnly(), kept by the server), else per Jellyfin account (/copies/prefs). Per-browser
- * settings: where copies go (wp_lc_store), whether to use them (wp_lc_play), quality (wp_lc_quality), episodes kept ahead (wp_lc_ahead; also while idle,
- * wp_lc_idle; for series streamed in a party too, wp_lc_follow_streamed; alongside a stream that
- * can spare it, wp_lc_stream_share), what goes once watched
- * (wp_lc_clean for episodes, wp_lc_movie_days for movies).
- * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies false (/admin). Spike + measurements:
- * 2026-10-13 (tests/e2e_syncplay/localcopy.js). ES5 only.
- *
- * Party rooms only since 2026-12-07 (user: "I don't think we should download things in Jellyfin at
- * all"; that afternoon a paused movie on a plain Jellyfin page had downloaded three episodes of a show
- * being watched in a room). On a jellyfin-web page this module only notes what plays (nowItem, for the
- * overlay and stall telemetry): st.enabled stays false, so nothing downloads or plays from a copy, and
- * the copies such a page saved before are deleted at its start (dropPageCopies). The jellyfin-web-only
- * paths below (the details page button, idle and next-episode downloads, the account's Streaming only,
- * copies over SyncPlay) are not reached from then on. */
+ * as one file). Streaming only (nothing downloads, no copy plays) is per user per party room (room.js
+ * __wpHost.streamOnly(), kept by the server). Settings (the room's own where room.js says so, else this
+ * browser's): where copies go (wp_lc_store), whether to use them (wp_lc_play), quality (wp_lc_quality),
+ * episodes kept ahead (wp_lc_ahead; alongside a stream that can spare it, wp_lc_stream_share), what
+ * goes once watched (wp_lc_clean for episodes, wp_lc_movie_days for movies).
+ * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies
+ * false (/admin). Spike + measurements: 2026-10-13. ES5 only. */
 (function () {
   'use strict';
 
@@ -52,7 +39,6 @@
   // after the last, so this is what a stop can cost (256 MiB until 2026-10-28: most of an episode)
   var PART = 32 * 1024 * 1024;
   var FLUSH = 4 * 1024 * 1024; // write to disk in chunks of this size
-  var PI_RE = /\/Items\/([0-9a-f]{32})\/PlaybackInfo(\?|$)/i;
   // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged); over a
   // Smaller cap, Jellyfin gives ContainerBitrateExceedsLimit alone
   var VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced|ContainerBitrate)/;
@@ -69,7 +55,7 @@
     return JSON.parse(JSON.stringify(o));
   }
 
-  // jellyfin-web's device profile, with the HLS video target(s) swapped for ONE progressive mp4
+  // A device profile (fallbackProfile's), with the HLS video target(s) swapped for ONE progressive mp4
   // (same codecs), so the server answers "direct play" or gives a single-file conversion URL.
   // Context must stay Streaming: PlaybackInfo ignores Static transcoding profiles.
   // cap {bps, width} (capFor): Smaller; a codec profile with no codec applies the width to every
@@ -119,8 +105,8 @@
     return { bps: bps, width: SMALL_WIDTH };
   }
 
-  // A profile for a browser that hasn't played anything yet (nothing captured): what it can
-  // decode, per canPlayType. Keeps HEVC to the ranges a browser shows right.
+  // This browser's profile: what it can decode, per canPlayType. Keeps HEVC to the ranges a browser
+  // shows right. (A copy of room.js's fallbackProfile: test-room-logic.js checks they agree.)
   function fallbackProfile(can) {
     var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
     var a = 'aac,mp3,opus,flac',
@@ -296,39 +282,6 @@
   function realLang(l) {
     return !!l && l !== 'und';
   }
-  // the languages a show's episodes have sound in, from Shows/{id}/Episodes?Fields=MediaStreams:
-  // {total: episodes with known streams, langs: [{lang, n}], most episodes first}
-  function showLangs(eps) {
-    var n = {},
-      total = 0;
-    (eps || []).forEach(function (e) {
-      if (e.LocationType === 'Virtual' || !e.MediaStreams) return;
-      total++;
-      var seen = {};
-      e.MediaStreams.forEach(function (s) {
-        if (s.Type !== 'Audio' || s.IsExternal || !realLang(s.Language) || seen[s.Language]) return;
-        seen[s.Language] = true;
-        n[s.Language] = (n[s.Language] || 0) + 1;
-      });
-    });
-    return {
-      total: total,
-      langs: Object.keys(n)
-        .map(function (l) {
-          return { lang: l, n: n[l] };
-        })
-        .sort(function (a, b) {
-          return b.n - a.n || (a.lang < b.lang ? -1 : 1);
-        })
-    };
-  }
-  // the original's track a copy plays live for the show's language, or null: none set, the copy's
-  // own sound (own: rec.audio) already in it, or no track of the file in it
-  function showTrack(tracks, lang, own) {
-    if (!realLang(lang) || !own || own.lang === lang) return null;
-    var i = pickAudio(tracks, lang);
-    return i == null ? null : byIndex(tracks, i);
-  }
 
   // What to download, from the server's answer to a downloadProfile() PlaybackInfo.
   // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
@@ -440,58 +393,6 @@
       sourceSize: ms.Size || null,
       dl: dl
     };
-  }
-
-  // jellyfin-web's PlaybackInfo answer → "direct play this blob URL" for the copied source.
-  // stale: the library file changed since the copy was made (positions may no longer match).
-  // opt.keepTracks: the server can play the other tracks live (config.json liveAudio), so every
-  // audio track stays offered; opt.audioIndex: the track this playback is on (a live one)
-  function rewritePlaybackInfo(pi, rec, url, opt) {
-    opt = opt || {};
-    var used = false,
-      stale = false;
-    ((pi && pi.MediaSources) || []).forEach(function (ms) {
-      if (ms.Id !== rec.msId) return;
-      if (rec.sourceSize && ms.Size && ms.Size !== rec.sourceSize) {
-        stale = true;
-        return;
-      }
-      ms.Path = url;
-      ms.Protocol = 'Http';
-      ms.IsRemote = false;
-      ms.Container = rec.container;
-      ms.Size = rec.bytes;
-      ms.SupportsDirectPlay = true;
-      ms.SupportsDirectStream = false; // the "only way to play it": no reachability probe
-      ms.SupportsTranscoding = false;
-      // jellyfin-web plays Path only when ITS flag says so: a first play sets it after its own
-      // reachability check, but a stream change (another audio track) skips that check and,
-      // without the flag, builds /Videos/{id}/stream.<container>?Static=true -- streaming the
-      // original instead of the copy (seen 2026-10-16, live audio e2e)
-      ms.enableDirectPlay = true;
-      ms.RequiredHttpHeaders = {};
-      delete ms.TranscodingUrl;
-      delete ms.TranscodingSubProtocol;
-      delete ms.TranscodingContainer;
-      if (rec.audio) {
-        // The copy has one audio track. Without live audio, offer only it (picking another would
-        // only reload the copy); the others are retyped, not removed — jellyfin-web looks streams
-        // up by ARRAY POSITION (htmlVideoPlayer: MediaStreams[DefaultSubtitleStreamIndex]), so a
-        // removed track shifts the subtitles and a server-chosen subtitle silently never shows.
-        ms.MediaStreams = (ms.MediaStreams || []).map(function (s) {
-          if (s.Type !== 'Audio') return s;
-          var c = clone(s);
-          if (s.Index === rec.audio.index) {
-            c.Codec = rec.audio.codec;
-            c.Channels = rec.audio.channels;
-          } else if (!opt.keepTracks) c.Type = 'Data';
-          return c;
-        });
-        ms.DefaultAudioStreamIndex = opt.audioIndex != null ? opt.audioIndex : rec.audio.index;
-      }
-      used = true;
-    });
-    return { json: pi, used: used, stale: stale };
   }
 
   function pad3(n) {
@@ -607,9 +508,9 @@
   // instead of overwriting it. base: each copy as this tab last read or wrote it (JSON by id). A copy
   // this tab changed, added or deleted since: this tab's version; any other: the file's (another
   // tab's change, addition or deletion). done (episode copies deleted here: itemId -> when; not
-  // fetched again by themselves; -when: cleared, fetched by hand since) and follow (series watched
-  // from copies: seriesId -> {name, at, off: no longer, its copies deleted}) keep the latest entry of
-  // both -- so an entry is never removed, only overtaken. -> {copies, done, follow, base}: base for
+  // fetched again by themselves; -when: cleared, fetched by hand since) and follow (series once
+  // followed for downloads while idle on Jellyfin's pages, no longer written: an older index's entries
+  // are carried as they are) keep the latest entry of both -- so an entry is never removed, only overtaken. -> {copies, done, follow, base}: base for
   // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
   // rolls (movies in pieces, local-copy-roll.js) merge the same way, their base under 'roll:' + id.
   function mergeIndex(disk, mem, base) {
@@ -678,55 +579,6 @@
   // a copy played as far as maxPos (s) of duration (s) counts as watched at pct (0..1)
   function watchedEnough(maxPos, duration, pct) {
     return duration > 0 && maxPos >= duration * pct;
-  }
-  // the episode after itemId in a Shows/{id}/Episodes?StartItemId= answer (Jellyfin's own order,
-  // the current episode first), skipping ones with no file; null at the series' end
-  function nextEpisodeOf(items, itemId) {
-    return nextEpisodesOf(items, itemId, 1)[0] || null;
-  }
-  // up to n of them (from itemId itself if inclusive: the Next Up episode is the next to watch)
-  function nextEpisodesOf(items, itemId, n, inclusive) {
-    var i,
-      at = -1,
-      out = [];
-    for (i = 0; i < (items || []).length; i++)
-      if (String(items[i].Id).toLowerCase() === itemId) {
-        at = i;
-        break;
-      }
-    if (at < 0) return out;
-    for (i = inclusive ? at : at + 1; i < items.length && out.length < n; i++) {
-      var it = items[i];
-      if (it.LocationType !== 'Virtual' && !(it.MediaSources && !it.MediaSources.length)) out.push(it);
-    }
-    return out;
-  }
-  // the plan in a sentence
-  function planText(plan) {
-    if (!plan) return '';
-    if (plan.how === 'refuse') return 'Jellyfin has no single-file version of this for this browser.';
-    if (plan.how === 'original') return 'The original file — this browser plays it as is.';
-    if (plan.cap)
-      return (
-        'Smaller: the server re-encodes it to 1080p at ' +
-        fmtRate(plan.cap.bps) +
-        (plan.hdr ? ', in SDR (the HDR is lost)' : '') +
-        ' as it downloads, so it takes longer than a plain copy.'
-      );
-    if (plan.reencode)
-      return "This browser can't play the picture as is, so the server re-encodes it: slower, lower quality, size unknown.";
-    var a =
-      plan.audio &&
-      plan.reasons.some(function (r) {
-        return /^Audio/.test(r);
-      });
-    return a
-      ? 'The picture as is; the sound converted to ' +
-          String(plan.audio.codec).toUpperCase() +
-          ' ' +
-          (plan.audio.channels > 2 ? plan.audio.channels + 'ch' : 'stereo') +
-          ' so this browser can play it.'
-      : 'Repackaged as one MP4 file; picture and sound as is.';
   }
 
   // Writes a byte stream into committed parts: each full part is closed (committed) and recorded
@@ -819,88 +671,6 @@
     this.partLen = 0;
     return w ? w.abort().catch(function () {}) : Promise.resolve();
   };
-
-  // The details-page button. Deliberately unlike jellyfin-web's own Download (⋯ menu,
-  // file_download icon, saves the original to the Downloads folder): the "offline" icon family and
-  // a "Party copy" label, so nobody looks for the copy in Downloads.
-  // state: none | downloading | partial | done | stale; pct only while downloading (or null)
-  function buttonLook(state, pct) {
-    var not = " Kept in this browser (or your copies folder), not in Downloads — that is Jellyfin's ⋯ → Download.";
-    if (state === 'downloading')
-      return {
-        icon: 'downloading',
-        label: 'Party copy' + (pct != null ? ' ' + pct + '%' : ' …'),
-        // the % in the tooltip too: a theme's narrow row can leave the button icon only (fitButton)
-        title:
-          'Party copy: downloading' + (pct != null ? ' (' + pct + '%)' : '') + ' — click to see progress or stop it.'
-      };
-    if (state === 'done')
-      return {
-        icon: 'offline_pin',
-        label: 'Party copy ✓',
-        title: 'Party copy saved: playing this, alone or in a watch party, uses your copy — nothing streams.' + not
-      };
-    if (state === 'partial')
-      return {
-        icon: 'download_for_offline',
-        label: 'Party copy · stopped',
-        title: 'Party copy stopped part-way — click to resume or delete it.'
-      };
-    // kept while streaming only: outside a party it's the way back to the dialog (the dock is a party's)
-    if (state === 'streamonly')
-      return {
-        icon: 'cloud',
-        label: 'Streaming only',
-        title: 'Party copies: streaming only is on, so nothing downloads here and no copy plays — click to change it.'
-      };
-    if (state === 'stale')
-      return {
-        icon: 'sync_problem',
-        label: 'Party copy · outdated',
-        title: "Party copy outdated: the library file changed, so it isn't used — click to download it again."
-      };
-    return {
-      icon: 'download_for_offline',
-      label: 'Party copy',
-      title:
-        'Party copy: download this ahead and play your own copy in watch parties, in sync, with nothing streaming.' +
-        not
-    };
-  }
-  // the series (and season) page's button: the show's sound
-  function showLook(lang) {
-    var nm = realLang(lang) ? trackName({ lang: lang }) : '';
-    return {
-      icon: 'download_for_offline',
-      label: 'Party copies' + (nm ? ' · ' + nm : ''),
-      title:
-        'Party copies of this show: ' +
-        (nm ? 'episodes come with the ' + nm + ' sound' : 'episodes come with the sound the server picks') +
-        ' — click to change it.'
-    };
-  }
-  // Some themes make the details buttons a fixed-width bar (Finimalism: ~17em under the poster), and
-  // a labelled button there pushes jellyfin-web's own buttons past its edge. True when a shown
-  // button ends past the row's right edge (a row that wraps instead never overflows).
-  function rowOverflows(row) {
-    var right = row.getBoundingClientRect().right;
-    for (var i = 0; i < row.children.length; i++) {
-      var r = row.children[i].getBoundingClientRect();
-      if (r.width > 0 && r.right > right + 1) return true;
-    }
-    return false;
-  }
-  // Show just the icon (the title still says it all) when the label would overflow the row.
-  // Measured again only when the label or the row changes: jellyfin-web unhides its buttons late.
-  function fitButton(row, b) {
-    var shown = 0;
-    for (var i = 0; i < row.children.length; i++) if (row.children[i].offsetWidth) shown++;
-    var key = b.querySelector('.wp-lc-lbl').textContent + '|' + row.clientWidth + '|' + shown;
-    if (b.getAttribute('data-fit') === key) return;
-    b.setAttribute('data-fit', key);
-    b.classList.remove('wp-lc-compact');
-    if (rowOverflows(row)) b.classList.add('wp-lc-compact');
-  }
 
   // the conversion URL as the server is told it: without the token Jellyfin may have put in it
   // (the server asks with the viewer's token as a header; a URL ends up in access logs)
@@ -1031,35 +801,14 @@
     return { url: url, from: 0 };
   }
 
-  // How far ahead of the picture a live track's (re)start asks for sound, from how long the last
-  // answer took (ffmpeg opens the original through Jellyfin first). A start whose sound came after
-  // the picture passed it used to restart at once -- ending the ffmpeg still opening, so the next
-  // start missed too: 2026-10-26, 7 starts ~0.75 s apart and never a sound. 1.5x + 0.2 s margin.
-  var LIVE_LEAD_MIN_S = 0.5,
-    LIVE_LEAD_MAX_S = 6;
-  function liveLeadFor(tookS) {
-    var s = Number(tookS);
-    if (!(s >= 0)) return LIVE_LEAD_MIN_S;
-    return Math.min(LIVE_LEAD_MAX_S, Math.max(LIVE_LEAD_MIN_S, s * 1.5 + 0.2));
-  }
-
-  // Whether streaming item (in a party) makes its series followed -- downloaded ahead while idle like
-  // one watched from copies: an episode of a series, unless that series' copies were all deleted
-  // (prev.off: this viewer said no to it). 2026-10-29: a viewer streamed a whole season of a show,
-  // copies on, and never got one ahead: only a copy played or saved used to follow a series.
-  function streamFollows(item, prev) {
-    return !!(item && item.Type === 'Episode' && item.SeriesId) && !(prev && prev.off);
-  }
-
   // -- downloading ahead while streaming (wp_lc_stream_share, on by default) --
   // When the stream can spare the connection, judged by the stream's own bank rather than a speed
   // test: bob's measured pipe swung 1.2-10 Mbps within minutes (2026-10-29) while the stream
   // needed 0.7-1.5. Two windows:
   //  tail: the stream holds the rest of the item, so hls.js loads nothing more: full speed. With
-  //        the deep-buffer patch's 600 s bank, the last ~10 min of each episode (2026-10-29: every
+  //        the room player's 600 s bank, the last ~10 min of each episode (2026-10-29: every
   //        long quiet stretch in bob's samples was this -- pos + ahead = the runtime).
-  //  mid:  a bank too deep for abr-lite to act on (its step-downs all need under 150 s ahead):
-  //        starts at startS, stops under stopS, or once the bank keeps falling (mid-item hls.js
+  //  mid:  a deep bank: starts at startS, stops under stopS, or once the bank keeps falling (mid-item hls.js
   //        tops it up to ~600 s, so a steady fall means the stream isn't keeping up); paced.
   // s: {ahead, toEnd (s of the item past the bank), calmMs (since the stream last started, stalled
   // or seeked out of its bank), fall (s the bank lost over the last minute), sharing} -> {go, mode, why}
@@ -1071,7 +820,7 @@
     return { go: true, mode: 'mid' };
   }
   // the mid window's pace, bits/s: a share of the pipe less what the stream itself takes; the floor
-  // while either is unknown (no abr-lite -- an unpatched jellyfin-web -- or no estimate yet)
+  // while either is unknown (no estimate yet: the room's __wpHost.stream())
   function sharePace(pipeBps, contentBps, p) {
     if (!(pipeBps > 0) || !(contentBps > 0)) return p.floorBps;
     return Math.max(p.floorBps, Math.min(p.maxBps, pipeBps * p.frac - contentBps));
@@ -1100,7 +849,7 @@
       return b;
     });
   }
-  // Identical copy in abr-lite.js and stall-telemetry.js (test-abr-logic.js checks they agree).
+  // Identical copy in stall-telemetry.js (test-telemetry-logic.js checks they agree).
   function bufferAhead(buffered, t) {
     try {
       for (var i = 0; i < buffered.length; i++) {
@@ -1125,8 +874,7 @@
     return o.deleted ? 'deleted-here' : o.gaveUp ? 'gave-up' : o.listed ? 'queued' : 'not-listed';
   }
   // What changed about the file a copy was made of, by its PlaybackInfo source: 'size' (the file itself:
-  // the same test rewritePlaybackInfo does, stale), 'id' (another source of the item: only not this
-  // copy's), '' (nothing)
+  // the copy is stale), 'id' (another source of the item: only not this copy's), '' (nothing)
   function sourceDiff(rec, ms) {
     if (String(ms.Id).toLowerCase() !== String(rec.msId).toLowerCase()) return 'id';
     return rec.sourceSize && ms.Size && ms.Size !== rec.sourceSize ? 'size' : '';
@@ -1299,7 +1047,6 @@
     cutsNote: cutsNote,
     CUTS_MAX: CUTS_MAX,
     downloadProfile: downloadProfile,
-    streamFollows: streamFollows,
     shareGate: shareGate,
     sharePace: sharePace,
     shareBudget: shareBudget,
@@ -1308,7 +1055,6 @@
     capFor: capFor,
     SMALL_BPS: SMALL_BPS,
     fmtRate: fmtRate,
-    liveLeadFor: liveLeadFor,
     canResume: canResume,
     retryWait: retryWait,
     netFailure: netFailure,
@@ -1324,7 +1070,6 @@
     normContainer: normContainer,
     mimeOf: mimeOf,
     planDownload: planDownload,
-    rewritePlaybackInfo: rewritePlaybackInfo,
     freshSession: freshSession,
     storageRow: storageRow,
     partName: partName,
@@ -1332,11 +1077,7 @@
     fmtBytes: fmtBytes,
     fmtEta: fmtEta,
     recState: recState,
-    planText: planText,
-    buttonLook: buttonLook,
     slotText: slotText,
-    nextEpisodeOf: nextEpisodeOf,
-    nextEpisodesOf: nextEpisodesOf,
     watchedEnough: watchedEnough,
     copyMeta: copyMeta,
     groupCopies: groupCopies,
@@ -1347,11 +1088,6 @@
     pickAudio: pickAudio,
     trackName: trackName,
     byIndex: byIndex,
-    showLangs: showLangs,
-    showTrack: showTrack,
-    showLook: showLook,
-    rowOverflows: rowOverflows,
-    fitButton: fitButton,
     PartSink: PartSink,
     PART: PART,
     slotSrc: slotSrc
@@ -1390,29 +1126,11 @@
     }); // (a later open tries again)
     return partLoads[name];
   }
-  function ownScriptBase() {
-    try {
-      var s = document.currentScript,
-        src = (s && s.src) || '';
-      if (!src) {
-        var all = document.querySelectorAll('script[src]');
-        for (var i = 0; i < all.length; i++) {
-          if (/local-copy\.js(\?|$)/.test(all[i].src)) {
-            src = all[i].src;
-            break;
-          }
-        }
-      }
-      return src ? src.replace(/\/[^\/]*(\?.*)?$/, '') : '';
-    } catch (e) {
-      return '';
-    }
-  }
-  var BASE = (window.__WATCHPARTY_BASE || ownScriptBase() || '').replace(/\/+$/, '');
+  var BASE = (window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
   // a party room's setting is that room's alone (room.js keeps it); anything else, this browser's
   function ofRoom(k) {
-    var h = window.__wpHost;
-    return h && h.kind === 'room' && h.roomSetting && h.roomSetting(k) ? h : null;
+    var h = host();
+    return h.roomSetting && h.roomSetting(k) ? h : null;
   }
   function pref(k, d) {
     var h = ofRoom(k);
@@ -1437,29 +1155,17 @@
   function storeKind() {
     return pref('wp_lc_store', 'browser') === 'folder' ? 'folder' : 'browser';
   }
-  // Streaming only (off by default): no download of any kind starts (by hand, ahead, idle, alongside a
-  // stream, the room's list), no series is followed, and no copy plays. The other settings are left as
-  // they were, for when it's turned off; copies already saved stay listed. Each user's own choice: in a
-  // party room, for that room (room.js; not known until it has joined: nothing starts till then);
-  // elsewhere, for their Jellyfin account (the server's answer; this browser's last one until it comes).
+  // Streaming only (off by default): no download of any kind starts (by hand, ahead, alongside a
+  // stream, the room's list), and no copy plays. The other settings are left as they were, for when
+  // it's turned off; copies already saved stay listed. Each user's own choice for that party room
+  // (room.js; not known until it has joined: nothing starts till then).
   function streamOnly() {
-    if (inRoom()) {
-      var h = host(),
-        v = h.streamOnly ? h.streamOnly() : false;
-      return v === undefined || !!v;
-    }
-    return userPref.on != null ? userPref.on : pref(soKey(), 'off') === 'on';
+    var h = host(),
+      v = h.streamOnly ? h.streamOnly() : false;
+    return v === undefined || !!v;
   }
   function setStreamOnly(on) {
-    if (inRoom()) {
-      if (host().setStreamOnly) host().setStreamOnly(on);
-    } // (room.js calls prefChanged)
-    else {
-      userPref.on = on;
-      setPref(soKey(), on ? 'on' : 'off');
-      postPref(on);
-      prefChanged();
-    }
+    if (host().setStreamOnly) host().setStreamOnly(on); // (room.js calls prefChanged)
   }
   function prefChanged() {
     if (streamOnly()) {
@@ -1473,59 +1179,10 @@
     share.retryAt = 0;
     emit();
   }
-  // the account's choice: asked of the server at start, when the dialog opens, when the tab comes back,
-  // and before an automatic download (at most every PREF_AGE_MS); kept here per account (soKey)
-  var PREF_AGE_MS = 60000,
-    userPref = { on: null, at: 0, ask: null };
-  function soKey() {
-    var a = api(),
-      id = a && a.getCurrentUserId ? a.getCurrentUserId() : '';
-    return 'wp_lc_stream_only' + (id ? ':' + id : '');
-  }
-  function userName() {
-    var a = api();
-    return (a && a._currentUser && a._currentUser.Name) || '';
-  } // (only with Jellyfin checks off)
-  function postPref(on) {
-    var body = { token: token(), user: userName() };
-    if (on != null) body.streamOnly = on;
-    return fetch(BASE + '/copies/prefs', { method: 'POST', body: JSON.stringify(body), cache: 'no-store' })
-      .then(function (r) {
-        return r.ok ? r.json() : null;
-      })
-      .then(
-        function (j) {
-          if (!j || !j.ok) return;
-          userPref.at = Date.now();
-          // never chosen on the server: this browser's choice from before it was per account (wp_lc_stream_only) seeds it
-          if (!j.set && on == null && pref('wp_lc_stream_only', 'off') === 'on') {
-            try {
-              localStorage.removeItem('wp_lc_stream_only');
-            } catch (e) {} // (once: not another account's)
-            setStreamOnly(true);
-            return;
-          }
-          var was = streamOnly();
-          userPref.on = !!j.streamOnly;
-          setPref(soKey(), userPref.on ? 'on' : 'off');
-          if (streamOnly() !== was) prefChanged();
-        },
-        function () {}
-      );
-  }
-  function syncPref(maxAge) {
-    if (inRoom() || !st.enabled || !token()) return resolved();
-    if (Date.now() - userPref.at < (maxAge == null ? 0 : maxAge)) return resolved();
-    if (!userPref.ask)
-      userPref.ask = postPref(null).then(function () {
-        userPref.ask = null;
-      });
-    return userPref.ask;
-  }
   function playCopies() {
     return !streamOnly() && pref('wp_lc_play', 'copy') !== 'stream';
   }
-  // smaller parts for tests only (localcopy.js resumes a 62 MB movie mid-way)
+  // smaller parts for tests only (e2e_room's downloads, e2e_sim/downloads_bad_link.js)
   function partSize() {
     var n = +pref('wp_lc_partsize', 0);
     return n >= 1048576 ? n : PART;
@@ -1546,13 +1203,6 @@
     if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : AHEAD_DEFAULT;
     var n = Math.floor(+v);
     return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
-  }
-  function idleOn() {
-    return pref('wp_lc_idle', 'on') !== 'off';
-  }
-  // series streamed in a party are followed too (wp_lc_follow_streamed, on by default; followStreamed)
-  function followStreamedOn() {
-    return pref('wp_lc_follow_streamed', 'on') !== 'off';
   }
   // also while streaming, when the stream can spare it (wp_lc_stream_share, on by default since
   // 2026-11-14; shareTick). Off, a viewer who streamed one episode only got the next during pauses,
@@ -1598,7 +1248,6 @@
   // the budget changed (its controls): what didn't fit before is tried again
   function budgetChanged() {
     next.tries = {};
-    idle.hardAt = 0;
     if (LC.rollForget) LC.rollForget();
     emit();
   }
@@ -1654,38 +1303,13 @@
     var n = +pref('wp_lc_cap', 0);
     return n >= 1e5 ? n : SMALL_BPS;
   }
-  // The page this runs in (window.__wpHost: room.js or the overlay sets it before loading this; read
-  // at call time, see chat-overlay.js). None (a harness): jellyfin-web's ApiClient, and no party.
-  var NO_HOST = {
-    kind: 'jellyfin',
-    group: function () {
-      return null;
-    },
-    apiClient: function () {
-      return window.ApiClient || null;
-    },
-    nowItem: function () {
-      return undefined;
-    },
-    stream: function () {
-      return null;
-    }
-  };
+  // The party room this runs in (window.__wpHost: room.js sets it before loading this; read at call
+  // time, see chat-overlay.js).
   function host() {
-    return window.__wpHost || NO_HOST;
+    return window.__wpHost;
   }
   function api() {
     return host().apiClient() || null;
-  }
-  function inRoom() {
-    return host().kind === 'room';
-  }
-  function partyGroup() {
-    try {
-      return host().group() || null;
-    } catch (e) {
-      return null;
-    }
   }
   function err(code, msg) {
     var e = new Error(msg || code);
@@ -1703,26 +1327,16 @@
     job: null, // the download in progress
     urls: {}, // itemId → { url, sig } blob URLs for playback
     plans: {}, // itemId → plan (or {how:'refuse', ...}); cleared on download
-    items: {}, // itemId → item (details page)
-    itemAsk: {}, // itemId → a lookup was started
-    lastItem: null, // the item jellyfin-web last asked PlaybackInfo for
+    items: {}, // itemId → item (getItem's)
     playing: null, // itemId currently playing from a copy
-    served: null, // { itemId, index } the sound track the last copy served was said to be on
-    liveAudio: false, // the server plays other tracks live beside a copy (config.json)
-    live: null, // the live track playing now (see liveArm)
-    tickets: {}, // itemId -> { t, exp } for /copies/audio
-    shows: {}, // seriesId -> showLangs() of its episodes (the series page's Sound menu)
     watch: null, // { id, url, max, dur, miss, episode } the copy on screen, how far it got
     slot: null, // { at, v } the server's conversion slot as last seen (GET /copies/slot)
     note: '' // a one-off message for the manager
   };
   window.__WP_LC_TEST__ = { helpers: helpers, st: st };
 
-  // -- the PlaybackInfo hook: installed at once, decides per request once ready --
-  var RT = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
-  var RESP = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
-  var nOpen = XMLHttpRequest.prototype.open,
-    nSend = XMLHttpRequest.prototype.send;
+  // ready: the index is read (or 4 s went by: never hold playback up for long); the room's player waits
+  // for it before asking what it plays (copyFor)
   var readyResolve,
     ready = new Promise(function (r) {
       readyResolve = r;
@@ -1730,48 +1344,8 @@
   setTimeout(function () {
     readyResolve();
   }, 4000); // never hold playback up for long
-  XMLHttpRequest.prototype.open = function (m, u) {
-    this.__wpLcUrl = String(u || '');
-    return nOpen.apply(this, arguments);
-  };
-  XMLHttpRequest.prototype.send = function (body) {
-    var xhr = this,
-      args = arguments,
-      m = PI_RE.exec(xhr.__wpLcUrl || '');
-    if (m) notePlayed(m[1].toLowerCase(), body);
-    if (!m || st.enabled === false || !inRoom()) return nSend.apply(xhr, args); // (a Jellyfin page: no copies, never held up)
-    var go = function () {
-      try {
-        nSend.apply(xhr, args);
-      } catch (e) {}
-    }; // (aborted meanwhile: nothing to send)
-    ready
-      .then(function () {
-        return decide(xhr, m[1].toLowerCase(), body);
-      })
-      .then(function (copy) {
-        if (copy) hookResponse(xhr, copy.rec, copy.url, copy.live, copy.menuPick);
-        else streaming(body);
-        go();
-        if (!copy) followStreamed(m[1].toLowerCase(), body); // (after go: never holds the request up)
-      }, go);
-  };
 
-  // What's playing, for the chat's episode label and stall telemetry (nowItem: the jellyfin-web host's), with
-  // party copies on or off: the item jellyfin-web last asked PlaybackInfo for to play, while its
-  // player shows a video. Without the patched jellyfin-web's __jfPM (a copy, a direct play, a
-  // reload) both used to ask /Sessions every minute, and a playing session there is ~670 KB;
-  // this asks for the item once (getItem's cache).
-  var nowPlayed = null;
-  function notePlayed(itemId, body) {
-    try {
-      if (body && JSON.parse(body).IsPlayback === false) return;
-    } catch (e) {}
-    nowPlayed = itemId;
-    waitApi(function () {
-      getItem(itemId).then(null, function () {});
-    });
-  }
+  // the room's player: the page's <video> that plays something (not a call's tile)
   function playerVideo() {
     var vs = document.querySelectorAll('video');
     for (var i = 0; i < vs.length; i++) {
@@ -1779,159 +1353,8 @@
     }
     return null;
   }
-  function nowItem() {
-    return nowPlayed && st.items[nowPlayed] && st.items[nowPlayed].Id && playerVideo() ? st.items[nowPlayed] : null;
-  }
 
-  function decide(xhr, itemId, body) {
-    if (!st.enabled) return null;
-    var req = null;
-    try {
-      req = JSON.parse(body || 'null');
-    } catch (e) {}
-    if (req && req.DeviceProfile) saveProfile(req.DeviceProfile);
-    var was = st.playing,
-      q = query(xhr.__wpLcUrl);
-    var want =
-      req && req.AudioStreamIndex != null
-        ? +req.AudioStreamIndex
-        : q.AudioStreamIndex != null && q.AudioStreamIndex !== ''
-          ? +q.AudioStreamIndex
-          : null;
-    st.lastItem = itemId;
-    st.playing = null;
-    if (!st.idx && st.idxErr === 'permission' && playCopies()) {
-      toast('Your copies folder needs permission again — open Party copies to allow it.');
-      return null;
-    }
-    var rec = st.idx && st.idx.copies[itemId];
-    if (!playCopies() || !rec || !rec.complete || rec.stale) return null;
-    if (req && req.MediaSourceId && String(req.MediaSourceId).toLowerCase() !== String(rec.msId).toLowerCase())
-      return null;
-    // A pick in jellyfin-web's audio menu: a request naming another track than the one this
-    // playback is on, while its copy is on screen here. It becomes the show's sound (hookResponse),
-    // and goes live if it isn't the copy's own. (The other tracks requests name are jellyfin-web's:
-    // any stream change -- a subtitle burned in -- restates the current one; the details page's Play
-    // sends its Audio menu, the server's pick, and its next-track carries the last one over, but
-    // by then no video shows this copy.) A re-request on the live track (a rejoin) stays on it;
-    // anything else plays the show's sound, live when the copy has another.
-    var shown = was === itemId && st.urls[itemId] && videoOn(st.urls[itemId].url);
-    var on = st.served && st.served.itemId === itemId ? st.served.index : null;
-    var menuPick = rec.audio && shown && want != null && want !== on ? want : null,
-      live = null;
-    if (st.liveAudio && rec.audio) {
-      if (menuPick != null) {
-        if (menuPick !== rec.audio.index) live = menuPick;
-      } else if (was === itemId && st.live && st.live.itemId === itemId && (want == null || want === st.live.index))
-        live = st.live.index;
-    }
-    return Promise.race([
-      copyUrl(rec),
-      new Promise(function (r, j) {
-        setTimeout(function () {
-          j(err('slow'));
-        }, 4000);
-      })
-    ]).then(
-      function (url) {
-        return { rec: rec, url: url, live: live, menuPick: menuPick };
-      },
-      function (e) {
-        if (e && e.code === 'permission')
-          toast('Your copies folder needs permission again — open Party copies to allow it.');
-        return null;
-      }
-    );
-  }
-
-  function hookResponse(xhr, rec, url, live, menuPick) {
-    var memo,
-      done = false;
-    function apply(pi) {
-      var ms = ((pi && pi.MediaSources) || []).filter(function (m) {
-        return m.Id === rec.msId;
-      })[0];
-      if (fixOwnSound(rec, ms)) saveIndex();
-      var tracks = audioTracks(ms),
-        key = recLangKey(rec);
-      var tr = live != null ? byIndex(tracks, live) : null,
-        picked = menuPick != null ? byIndex(tracks, menuPick) : null;
-      if (picked && realLang(picked.lang))
-        setPref(key, picked.lang); // the show's sound from now on
-      else if (menuPick == null && live == null && st.liveAudio) tr = showTrack(tracks, pref(key, ''), rec.audio);
-      if (tr && tr.pos < 0) tr = null; // (an external audio file: not in the original)
-      var out = rewritePlaybackInfo(pi, rec, url, { keepTracks: st.liveAudio, audioIndex: tr ? tr.index : null });
-      if (out.stale) markStale(rec);
-      if (out.used) {
-        st.playing = rec.itemId;
-        st.playingAt = Date.now();
-        st.served = { itemId: rec.itemId, index: tr ? tr.index : rec.audio ? rec.audio.index : null }; // the track jellyfin-web is told it's on
-        getItem(rec.itemId).then(
-          function (item) {
-            if (item.Type === 'Episode') {
-              follow(item);
-              saveIndex();
-            }
-          },
-          function () {}
-        );
-        toast(
-          tr ? 'Your copy, with ' + trackName(tr) + ' live from the server' : 'Playing your downloaded copy',
-          'play_arrow'
-        );
-        emit();
-        scheduleNext(rec.itemId);
-        if (tr) liveArm(rec, tr, url);
-        else liveDisarm();
-      } else streaming(null);
-      return out.json;
-    }
-    function text() {
-      var raw = RT.get.call(xhr);
-      if (xhr.readyState !== 4) return raw;
-      if (done) return memo;
-      done = true;
-      memo = raw;
-      if (xhr.status === 200) {
-        try {
-          memo = JSON.stringify(apply(JSON.parse(raw)));
-        } catch (e) {
-          memo = raw;
-        }
-      }
-      return memo;
-    }
-    try {
-      Object.defineProperty(xhr, 'responseText', { configurable: true, get: text });
-      Object.defineProperty(xhr, 'response', {
-        configurable: true,
-        get: function () {
-          var t = xhr.responseType;
-          if (t === '' || t === 'text') return text();
-          if (t === 'json' && xhr.readyState === 4 && xhr.status === 200) {
-            if (!done) {
-              done = true;
-              var o = RESP.get.call(xhr);
-              try {
-                memo = apply(o);
-              } catch (e) {
-                memo = o;
-              }
-            }
-            return memo;
-          }
-          return RESP.get.call(xhr);
-        }
-      });
-    } catch (e) {}
-  }
-
-  function saveProfile(p) {
-    try {
-      var s = JSON.stringify(p);
-      if (s.length < 200000 && pref('wp_lc_profile', '') !== s) setPref('wp_lc_profile', s);
-    } catch (e) {}
-  }
+  // what this browser decodes (fallbackProfile's can)
   function probeCan() {
     var v = document.createElement('video'),
       c = function (t) {
@@ -1947,13 +1370,6 @@
       av1: c('video/mp4; codecs="av01.0.08M.08"'),
       mkv: c('video/x-matroska') || c('video/mkv')
     };
-  }
-  function deviceProfile() {
-    try {
-      var p = JSON.parse(pref('wp_lc_profile', '') || 'null');
-      if (p && p.TranscodingProfiles) return p;
-    } catch (e) {}
-    return fallbackProfile(probeCan());
   }
 
   // -- storage: this browser's private storage (OPFS) or a picked folder --
@@ -2136,15 +1552,6 @@
   function heard(msg) {
     if (!msg) return;
     if (msg.idx && msg.idx === storeKind()) refreshIndex();
-    if (msg.streaming) {
-      // another tab streams: give it the bandwidth too
-      idle.streamAt = Date.now();
-      if (shareJob()) share.why = 'other-tab';
-      if (st.job && st.job.auto && st.job.state !== 'verifying') {
-        stop('other-tab');
-        toast('Stopped downloading ahead: another tab is streaming.');
-      }
-    }
   }
   function useIndex(j) {
     j.done = j.done || {};
@@ -2336,18 +1743,10 @@
       return it;
     });
   }
-  // where the language picked for a series (or a movie) is remembered: the show's sound, set on
-  // the series page, in an episode's dialog or by a pick in the player over a copy
+  // where the language picked for a series (or a movie) is remembered: the show's sound, set by a
+  // pick in the room's player (soundPick)
   function langKey(item) {
     return 'wp_lc_lang:' + (item.SeriesId || item.Id);
-  }
-  function recLangKey(rec) {
-    var it = st.items[rec.itemId];
-    return langKey({ Id: rec.itemId, SeriesId: rec.seriesId || (it && it.SeriesId) });
-  }
-  // the series a series or season page is about
-  function showId(item) {
-    return item.Type === 'Series' ? item.Id : item.SeriesId;
   }
   // The plan for this browser. want = the audio track (Jellyfin index) the copy should carry; else
   // the series' remembered language; else the server's own pick for this account (its language
@@ -2387,7 +1786,7 @@
           EnableDirectStream: false,
           SubtitleStreamIndex: -1,
           MediaSourceId: ms0 ? ms0.Id : undefined,
-          DeviceProfile: downloadProfile(deviceProfile(), cap)
+          DeviceProfile: downloadProfile(fallbackProfile(probeCan()), cap)
         };
         if (want != null) body.AudioStreamIndex = want;
         if (!direct) body.EnableDirectPlay = false;
@@ -2448,26 +1847,6 @@
         plan.resuming === resumable(plan.itemId, plan.ms0) &&
         plan.lang === pref(langKey(plan.item), ''))
     );
-  }
-  // The dialog's item asks for its plan whenever it's shown without a current one (opened, the store
-  // switched, its copy deleted, the quality changed): one request at a time; force (a new pick of
-  // sound or quality) supersedes the one under way, whose answer is then ignored.
-  var planAsk = {},
-    planSeq = 0;
-  function askPlan(id, want, force) {
-    if (!id || (planAsk[id] && !force)) return;
-    var n = (planAsk[id] = ++planSeq);
-    resolved()
-      .then(function () {
-        return getPlan(id, want);
-      })
-      .then(null, function (e) {
-        if (planAsk[id] === n) st.plans[id] = { how: 'refuse', why: explain(e) };
-      })
-      .then(function () {
-        if (planAsk[id] === n) delete planAsk[id];
-        managerChanged();
-      });
   }
   // -- the server's one conversion slot (watchparty /copies/slot; see the server for why) --
   // text/plain bodies: a simple cross-origin request, no preflight (like /telemetry)
@@ -2594,8 +1973,8 @@
         bytes: job.rec ? job.rec.bytes : null
       }).then(refreshSlot.bind(null, true), function () {});
   }
-  // what the dialog shows for a conversion: who holds the slot, and whether the server already has
-  // this one (ready: no slot needed) -- fetched at most every 4 s
+  // the server's slot as it is now (st.slot: who holds it, and with a plan whether the server already
+  // has that conversion: ready, no slot needed) -- fetched at most every 4 s unless forced
   function refreshSlot(force, plan) {
     var now = Date.now(),
       src = plan && plan.how === 'convert' ? slotSrc(plan.url) : '';
@@ -2613,10 +1992,6 @@
         },
         function () {}
       );
-  }
-  function slotBusy() {
-    var v = st.slot && st.slot.v;
-    return v && v.busy && !v.ready && !(st.job && st.job.lease) ? v : null;
   }
   function freeSpace() {
     if (storeKind() !== 'browser' || !navigator.storage || !navigator.storage.estimate) return resolved(null);
@@ -2690,7 +2065,7 @@
   }
   // Waits out the budget, in steps of at most 5 s so a stop or a new limit (the tail window, a call
   // ending) takes effect within one. One step per chunk used to be all: a chunk can be MBs on a fast
-  // link, so a 62.5 kB/s pace ran at ~420 kB/s (2026-10-30, localcopy.js step 11).
+  // link, so a 62.5 kB/s pace ran at ~420 kB/s (2026-10-30, the since-retired e2e localcopy.js).
   function paceWait(job) {
     var p = job.pace;
     if (!p || job.ctrl.signal.aborted || paceLimit(job) !== p.rate) return resolved(); // (a new limit: pace() starts over)
@@ -3268,7 +2643,6 @@
         rec.done = Date.now();
         delete rec.active;
         delete rec.stale;
-        follow(plan.item);
         if (!auto && st.idx.done[itemId] > 0) st.idx.done[itemId] = -Date.now(); // fetched by hand: ahead again
         st.job = null;
         st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
@@ -3306,18 +2680,12 @@
       });
   }
 
-  // -- episodes ahead: playing episode x from a copy keeps x+1 .. x+ahead() downloaded, one at a
-  // time, starting NEXT_DELAY_MS in (wp_lc_ahead 0: only what the viewer picks). Waits while the
-  // slot is someone else's or another download runs, rechecking while x is still what plays from a
-  // copy; streaming anything (any tab) stops an automatic download, which would otherwise split this
-  // viewer's bandwidth with the stream. Never fetched by themselves: copies deleted here, watched or
-  // by hand (idx.done). One automatic download at a time across tabs (a lock).
-  var NEXT_DELAY_MS = 15000,
-    NEXT_RETRY_MS = 60000,
-    NEXT_GIVE_UP_MS = 30 * 60000,
-    NEXT_TRIES = 2;
+  // -- automatic downloads (the room's list, alongside a stream): one at a time across tabs (a lock),
+  // each item tried NEXT_TRIES times at most (a failure that can't pass, NEXT_HARD: not again now).
+  // Never fetched by themselves: copies deleted here, watched or by hand (idx.done).
+  var NEXT_TRIES = 2;
   var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1, budget: 1 };
-  var next = { from: null, since: 0, t: null, tries: {} };
+  var next = { tries: {} };
   function withLockIfFree(name, fn, busy) {
     if (!(navigator.locks && navigator.locks.request)) return resolved().then(fn);
     return navigator.locks.request(name, { ifAvailable: true }, function (lock) {
@@ -3340,7 +2708,7 @@
       id = ep && String(ep.Id).toLowerCase();
     if (!ep) return resolved('none');
     if (st.job) return resolved('later');
-    return syncPref(PREF_AGE_MS).then(function () {
+    return resolved().then(function () {
       return streamOnly()
         ? 'none'
         : withLockIfFree(
@@ -3364,7 +2732,6 @@
                   return 'later';
                 }
                 if (NEXT_HARD[code]) {
-                  idle.hardAt = Date.now();
                   toast('Not downloaded ahead — ' + st.note);
                   return 'none';
                 }
@@ -3380,249 +2747,25 @@
     var r = st.idx && st.idx.copies[id];
     return r && !r.complete ? r.bytes || 0 : 0;
   }
-  function follow(item) {
-    if (!item || item.Type !== 'Episode' || !item.SeriesId || !st.idx) return;
-    st.idx.follow[item.SeriesId] = { name: item.SeriesName || '', at: Date.now() };
-    idle.quietUntil = 0;
-  }
-  // An episode streamed in a party (no copy here): its series is followed, so the idle spell after
-  // it fetches Next Up on (streamFollows). Not while streaming: that bandwidth is the stream's.
-  // The group is asked once the item is in: the overlay finds it on a 4 s poll, so a play right
-  // after a join or a reload can come before it.
-  function followStreamed(itemId, body) {
-    if (!st.enabled || !followStreamedOn() || streamOnly()) return;
-    try {
-      if (body && JSON.parse(body).IsPlayback === false) return;
-    } catch (e) {}
-    waitApi(function () {
-      getItem(itemId)
-        .then(function (item) {
-          if (!st.idx || !partyGroup() || !streamFollows(item, st.idx.follow[item.SeriesId])) return;
-          follow(item);
-          return saveIndex();
-        })
-        .then(null, function () {});
-    });
-  }
-  function scheduleNext(fromId) {
-    if (next.from === fromId) return; // once per item: a rejoin or a track change asks again
-    next.from = fromId;
-    next.since = Date.now();
-    clearTimeout(next.t);
-    next.t = setTimeout(function () {
-      nextCheck(fromId);
-    }, NEXT_DELAY_MS);
-  }
-  function nextLater(fromId) {
-    clearTimeout(next.t);
-    if (Date.now() - next.since < NEXT_GIVE_UP_MS)
-      next.t = setTimeout(function () {
-        nextCheck(fromId);
-      }, NEXT_RETRY_MS);
-  }
-  function jget(path, q) {
-    return fetch(setParams(serverUrl(path), q), { headers: { 'X-Emby-Token': token() } }).then(function (r) {
-      if (!r.ok) throw err('http' + r.status);
-      return r.json();
-    });
-  }
-  // the n episodes after itemId (with it first if inclusive). Played or not: a rewatch is all
-  // played, and Jellyfin marks anything under MinResumeDurationSeconds (5 min) played once stopped.
-  function episodesFrom(seriesId, itemId, n, inclusive) {
-    return jget('Shows/' + seriesId + '/Episodes', {
-      UserId: api().getCurrentUserId(),
-      StartItemId: itemId,
-      Limit: n + 4,
-      Fields: 'MediaSources'
-    }).then(function (j) {
-      return nextEpisodesOf(j.Items, itemId, n, inclusive);
-    });
-  }
-  function nextCheck(fromId) {
-    next.t = null;
-    if (!st.enabled || !ahead() || st.playing !== fromId) return; // moved on, or turned off
-    getItem(fromId)
-      .then(function (item) {
-        return item.Type === 'Episode' && item.SeriesId ? episodesFrom(item.SeriesId, fromId, ahead(), false) : [];
-      })
-      .then(function (eps) {
-        if (st.playing !== fromId) return;
-        return autoFetch(eps, function () {
-          return st.playing === fromId && ahead() > 0;
-        }).then(function (r) {
-          if (r === 'more') nextCheck(fromId);
-          else if (r === 'later') nextLater(fromId);
-        });
-      })
-      .then(null, function () {
-        nextLater(fromId);
-      });
-  }
 
-  // -- ahead while idle (wp_lc_idle, on by default): for each series watched from copies (or streamed
-  // in a party: followStreamed) in the last FOLLOW_MS (idx.follow, or any episode copy), Jellyfin's
-  // Next Up episode and those after it, up to ahead() in all -- once nothing has been watched in this tab, and no tab has streamed, for
-  // IDLE_AFTER_MS. Most recently watched series first. A player paused for LONG_PAUSE_MS counts as
-  // idle too (2026-10-26: 53 min paused fetched nothing, and the next copy was late); then the
-  // episodes after the paused one come first. Playing a stream again pauses an automatic download
-  // (it resumes where it stopped, at the next idle spell).
-  var IDLE_AFTER_MS = 60000,
-    IDLE_EVERY_MS = 60000,
-    FOLLOW_MS = 30 * 86400000,
-    LONG_PAUSE_MS = 2 * 60000;
-  var idle = { since: Date.now(), streamAt: 0, busy: false, hardAt: 0, quietUntil: 0, pausedAt: 0 }; // hardAt: no space, no folder access...: a pause
-  // a round with nothing to fetch: the next in IDLE_QUIET_X idle periods (10 min), not every minute
-  var IDLE_HARD_PAUSE_MS = 30 * 60000,
-    IDLE_QUIET_X = 10;
-  function idleAfter() {
-    var n = +pref('wp_lc_idle_ms', 0);
-    return n > 0 ? n : IDLE_AFTER_MS;
-  } // (tests set it)
-  // not idle: a call on (its tiles and sound play MediaStreams: a big download on the same
-  // connection hurts the call), or jellyfin-web's player playing -- or paused under LONG_PAUSE_MS
+  // a movie's <video> (not one of the call's tiles)
   function movieOn(v) {
     return v.tagName === 'VIDEO' && !!(v.currentSrc || v.src) && !v.closest('.wp-panel, .wp-float');
   }
-  function watching() {
-    var vs = document.querySelectorAll('video, audio'),
-      now = Date.now();
-    for (var i = 0; i < vs.length; i++) {
-      if (vs[i].srcObject) return true;
-      if (!movieOn(vs[i])) continue;
-      if (!vs[i].paused) return true;
-      if (!idle.pausedAt) idle.pausedAt = now; // (paused before we looked: from now)
-      if (!pausedLong(now, idle.pausedAt)) return true;
-    }
-    return false;
-  }
-  function pausedLong(now, pausedAt) {
-    return !!pausedAt && now - pausedAt >= LONG_PAUSE_MS;
-  }
-  function pausedPlayer() {
-    var v = playerVideo();
-    return v && v.paused && pausedLong(Date.now(), idle.pausedAt) ? v : null;
-  }
-  ['pause', 'playing'].forEach(function (k) {
-    // media events don't bubble: capture
-    document.addEventListener(
-      k,
-      function (e) {
-        var v = e.target;
-        if (!v || !v.tagName || !movieOn(v)) return;
-        if (k === 'pause') {
-          idle.pausedAt = Date.now();
-          return;
-        }
-        idle.pausedAt = 0;
-        // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
-        // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
-        if (!isCopyUrl(v.currentSrc || v.src) && !shareJob()) pauseAuto();
-      },
-      true
-    );
-  });
-  function followed() {
-    var now = Date.now(),
-      f = st.idx.follow || {},
-      at = {};
-    Object.keys(f).forEach(function (sid) {
-      if (!f[sid].off && now - (f[sid].at || 0) < FOLLOW_MS) at[sid] = f[sid].at;
-    });
-    Object.keys(st.idx.copies).forEach(function (k) {
-      var r = st.idx.copies[k],
-        u = r.seriesId && f[r.seriesId];
-      if (r.seriesId && !(r.seriesId in at) && !(u && u.off && u.at >= (r.added || 0))) at[r.seriesId] = r.added || 0;
-    });
-    return Object.keys(at).sort(function (a, b) {
-      return at[b] - at[a];
-    });
-  }
-  function idleTick() {
-    var now = Date.now();
-    if (watching()) {
-      idle.since = now;
-      idle.quietUntil = 0;
-    } // (watched something: Next Up moves)
-    if (!st.enabled || !idleOn() || !ahead() || idle.busy || st.job || !st.idx || !api() || !token()) return;
-    if (
-      now - idle.since < idleAfter() ||
-      now - idle.streamAt < idleAfter() ||
-      now - idle.hardAt < IDLE_HARD_PAUSE_MS ||
-      now < idle.quietUntil
-    )
-      return;
-    var still = function () {
-      return idleOn() && ahead() > 0 && !watching() && Date.now() - idle.streamAt >= idleAfter();
-    };
-    var got = false,
-      later = false;
-    // a list of episodes, one download at a time while still() -> whether to look no further
-    var fetchEps = function (eps) {
-      return autoFetch(eps, still).then(function (r) {
-        if (r === 'more') {
-          got = true;
-          return fetchEps(eps);
-        }
-        if (r === 'later') later = true;
-        return later;
-      });
-    };
-    // paused mid-episode: Next Up is that very episode (it's being streamed) -- the ones after it first
-    var paused = pausedPlayer() && nowPlayed;
-    var notPaused = function (ep) {
-      return String(ep.Id).toLowerCase() !== paused;
-    };
-    idle.busy = true;
-    (!paused
-      ? resolved(false)
-      : getItem(paused)
-          .then(function (item) {
-            if (!(item.Type === 'Episode' && item.SeriesId) || !still()) return false;
-            return episodesFrom(item.SeriesId, paused, ahead(), false).then(fetchEps);
-          })
-          .then(null, function () {
-            later = true;
-            return false;
-          })
-    )
-      .then(function (stop) {
-        return followed().reduce(function (p, sid) {
-          return p.then(function (done) {
-            if (done || !still()) return true;
-            return jget('Shows/NextUp', {
-              UserId: api().getCurrentUserId(),
-              SeriesId: sid,
-              Limit: 1,
-              Fields: 'MediaSources'
-            })
-              .then(function (j) {
-                var up = j.Items && j.Items[0];
-                return up ? episodesFrom(sid, String(up.Id).toLowerCase(), ahead(), true) : [];
-              })
-              .then(
-                function (eps) {
-                  return fetchEps(eps.filter(notPaused));
-                },
-                function () {
-                  later = true;
-                  return false;
-                }
-              );
-          });
-        }, resolved(stop));
-      })
-      .then(
-        function () {
-          idle.busy = false;
-          if (!got && !later) idle.quietUntil = Date.now() + IDLE_QUIET_X * idleAfter(); // all there: look again later
-        },
-        function () {
-          idle.busy = false;
-        }
-      );
-  }
-  // -- ahead while streaming (wp_lc_stream_share, on by default): the episodes after the one this
-  // tab streams, one at a time, while shareGate says the stream can spare the connection -- checked
+  // media events don't bubble: capture
+  document.addEventListener(
+    'playing',
+    function (e) {
+      var v = e.target;
+      if (!v || !v.tagName || !movieOn(v)) return;
+      // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
+      // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
+      if (!isCopyUrl(v.currentSrc || v.src) && !shareJob()) pauseAuto();
+    },
+    true
+  );
+  // -- ahead while streaming (wp_lc_stream_share, on by default): the room's list's episodes (not the
+  // one this tab streams), one at a time, while shareGate says the stream can spare the connection -- checked
   // every SHARE_EVERY_MS; a stall, a seek out of the bank or a new stream stops it at once (the
   // committed parts stay: it resumes from them through the server's copy cache). A spell is
   // reported to /telemetry (copyshare) so a party shows whether it helped or hurt.
@@ -3658,7 +2801,7 @@
     peak: 0
   };
   function shareParams() {
-    // (test-sized by localcopy.js)
+    // (test-sized by tests/e2e_room/room.js)
     var n = function (k, d) {
       var v = +pref(k, 0);
       return v > 0 ? v : d;
@@ -3678,7 +2821,7 @@
     return st.job && st.job.share ? st.job : null;
   }
   window.__WP_LC_TEST__.share = share;
-  // abr-lite: a fragment loading now shares the connection with a download (or did moments ago)
+  // room-player.js: a fragment loading now shares the connection with a download (or did moments ago)
   window.__wpLcShare = function () {
     return !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS;
   };
@@ -3707,10 +2850,8 @@
       true
     );
   });
-  // the item on this page's player: the one jellyfin-web asked PlaybackInfo for, or in a party room
-  // the room's (room.js says)
+  // the item on this page's player: the room's (room.js says)
   function playingId() {
-    if (!inRoom()) return nowPlayed;
     var it = null;
     try {
       it = host().nowItem();
@@ -3728,7 +2869,7 @@
     return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
   }
   function shareReport(action, fields, type) {
-    var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString(), syncplay: !!partyGroup() };
+    var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString() };
     try {
       var a = api();
       if (a && a._currentUser && a._currentUser.Name) rec.user = a._currentUser.Name;
@@ -3775,7 +2916,6 @@
           proto: job.proto || null,
           waitMs: job.waitMs || null,
           paced: !!job.paced,
-          page: inRoom() ? 'room' : 'jellyfin',
           auto: !!job.auto,
           hidden: !!document.hidden,
           startHidden: !!job.hidden0,
@@ -3813,7 +2953,6 @@
       itemId: rec.itemId || null,
       reason: reason,
       mb: rec.bytes != null ? Math.round(rec.bytes / 1e5) / 10 : null,
-      page: inRoom() ? 'room' : 'jellyfin',
       store: storeKind(),
       auto: !!auto,
       detail: e ? String(e.name && e.name !== 'Error' ? e.name + ': ' : '') + explain(e) : null
@@ -3878,7 +3017,6 @@
           {
             reason: reason,
             deviceId: dev,
-            page: inRoom() ? 'room' : 'jellyfin',
             store: storeKind(),
             copies: sum.copies,
             complete: sum.complete,
@@ -3940,7 +3078,6 @@
         } catch (e) {}
         row.reason = reason;
         row.deviceId = dev;
-        row.page = inRoom() ? 'room' : 'jellyfin';
         row.store = storeKind();
         row.persisted = r[1] === true;
         shareReport('storage', row, 'storage');
@@ -3976,7 +3113,7 @@
   }
   // the episodes worth starting now: each one's remaining bytes (its runtime at the copy's bitrate,
   // less what's saved) must fit what the windows bring before it plays (shareBudget); full speed is
-  // the fastest this tab has downloaded unpaced, else the pipe as abr-lite sees it
+  // the fastest this tab has downloaded unpaced, else the pipe as the room's player sees it
   function shareCandidates(eps) {
     var P = shareParams(),
       runs = [],
@@ -4048,10 +3185,9 @@
     spellNote();
     if (j || !g.go || st.job || share.busy || now < share.retryAt) return;
     var fromId = pid;
-    // in a room, nothing listed yet (the room hands its list over once it has looked the shows up):
-    // just not now -- no quiet spell, which a new list would only have to wait out
+    // nothing listed yet (the room hands its list over once it has looked the shows up): just not
+    // now -- no quiet spell, which a new list would only have to wait out
     if (
-      inRoom() &&
       !room.list.some(function (e) {
         return String(e.Id).toLowerCase() !== fromId;
       })
@@ -4062,18 +3198,11 @@
     };
     share.busy = true;
     share.why = null;
-    // what comes next: the episodes after this one, or in a party room the room's shows' list
-    (inRoom()
-      ? resolved(
-          room.list.filter(function (e) {
-            return e.Type !== 'Movie' && String(e.Id).toLowerCase() !== fromId;
-          })
-        )
-      : getItem(fromId).then(function (item) {
-          return item.Type === 'Episode' && item.SeriesId && still()
-            ? episodesFrom(item.SeriesId, fromId, ahead(), false)
-            : [];
-        })
+    // what comes next: the room's shows' list
+    resolved(
+      room.list.filter(function (e) {
+        return e.Type !== 'Movie' && String(e.Id).toLowerCase() !== fromId;
+      })
     )
       .then(function (eps) {
         var c = shareCandidates(eps);
@@ -4132,7 +3261,7 @@
     var n = +pref('wp_lc_grace_ms', 0);
     return n > 0 ? n : GRACE_MS;
   }
-  // the player showing this blob URL: jellyfin-web reuses one <video> across episodes and the call
+  // the player showing this blob URL: a player may keep one <video> across episodes and the call
   // has <video> tiles of its own, so a copy is on screen exactly when some video plays its URL
   function videoOn(url) {
     var vs = document.querySelectorAll('video');
@@ -4195,7 +3324,7 @@
     roomsOn.busy = true;
     fetch(BASE + '/copies/rooms', {
       method: 'POST',
-      body: JSON.stringify({ token: token(), user: userName() }),
+      body: JSON.stringify({ token: token(), user: host().user() || '' }),
       cache: 'no-store'
     })
       .then(function (r) {
@@ -4269,323 +3398,9 @@
       });
   }
 
-  // -- live audio: another track of the original, from the watch party server, over the copy --
-  // A copy holds one audio track, and Chrome can't switch tracks inside a file: picking another
-  // makes jellyfin-web ask again (PlaybackInfo with AudioStreamIndex). Then the copy keeps playing
-  // the picture, its own sound is turned off, and a hidden <audio> plays the picked track from
-  // /copies/audio, held on the video's clock: started LEAD s ahead at the video's position, then
-  // its rate nudged by the drift, restarted past MAX_DRIFT_S (a seek). The copy's own sound goes
-  // off by shadowing muted/volume on that one <video>, so jellyfin-web's volume controls keep
-  // working (they drive the live track) and nothing goes through Web Audio. Spike numbers:
-  // scripts/spikes/live-audio (lip sync within ±15 ms after CAL; ~0.5 s quiet after a seek).
-  var LIVE_CAL_S = 0.025,
-    LIVE_MAX_DRIFT_S = 0.25,
-    LIVE_TICK_MS = 50,
-    LIVE_START_MS = 8000;
-  var LIVE_STALL_MS = 4000,
-    LIVE_RESTARTS_MAX = 12; // restarts a minute before it's given up
-  // play() early by as long as this browser takes to start sounding: the <audio>'s clock stands at
-  // 0 until its output runs. 35 ms to begin with (every e2e start then began -36..-38 ms behind,
-  // the rest the rate nudge closes in ~2 s); learned from each start, since some outputs take far
-  // longer -- 2026-10-18 e2e, a fresh element sounded ~300 ms after play(), so every start was judged
-  // 250 ms late and restarted until it gave up (Bluetooth headphones are slow too)
-  var LIVE_START_EARLY_S = 0.035,
-    LIVE_EARLY_MAX_S = 0.5;
-  var liveEarly = LIVE_START_EARLY_S;
-  var liveLead = LIVE_LEAD_MIN_S; // learned: liveLeadFor the last answer
-  var liveT = null;
-  function liveArm(rec, tr, url) {
-    var L = st.live;
-    if (L && L.itemId === rec.itemId && L.index === tr.index && L.url === url) return; // (a reload on it)
-    liveDisarm();
-    var au = new Audio();
-    au.preload = 'auto';
-    L = st.live = {
-      itemId: rec.itemId,
-      index: tr.index,
-      pos: tr.pos,
-      name: trackName(tr),
-      own: trackName({ lang: rec.audio.lang, title: rec.audio.name }),
-      url: url,
-      au: au,
-      video: null,
-      ticket: null,
-      base: 0,
-      waiting: true,
-      reqAt: Date.now(),
-      d: null,
-      restarts: [],
-      errors: 0,
-      lowSince: 0
-    };
-    au.addEventListener('error', function () {
-      if (st.live === L) liveError(L);
-    });
-    au.addEventListener('canplay', function () {
-      // the answer is in: how long it took sets the next lead
-      if (st.live === L && L.waiting && !L.heard) {
-        L.heard = true;
-        liveLead = liveLeadFor((Date.now() - L.reqAt) / 1000);
-      }
-    });
-    au.addEventListener('ended', function () {
-      // (the server ended it early, not the episode's end)
-      var v = L.video;
-      if (st.live === L && v && !v.ended && v.duration - v.currentTime > 2) liveRestart(L);
-    });
-    liveTicket(rec.itemId).then(
-      function (t) {
-        if (st.live === L) {
-          L.ticket = t;
-          L.reqAt = Date.now();
-        }
-      },
-      function () {
-        if (st.live === L) liveFail(L, 'ticket');
-      }
-    );
-    clearInterval(liveT);
-    liveT = setInterval(liveTick, LIVE_TICK_MS);
-  }
-  function liveDisarm() {
-    var L = st.live;
-    if (!L) return;
-    st.live = null;
-    clearInterval(liveT);
-    liveT = null;
-    try {
-      L.au.pause();
-      L.au.removeAttribute('src');
-      L.au.load();
-    } catch (e) {}
-    unshadow(L.video);
-  }
-  function liveTicket(itemId, fresh) {
-    var have = st.tickets[itemId];
-    if (have && !fresh && have.exp > Date.now()) return resolved(have.t);
-    return fetch(BASE + '/copies/audio/ticket', {
-      method: 'POST',
-      body: JSON.stringify({ token: token(), item: itemId }),
-      cache: 'no-store'
-    })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (j) {
-        if (!j || !j.ok || !j.ticket) throw err('ticket');
-        st.tickets[itemId] = { t: j.ticket, exp: Date.now() + Math.max(60, (j.ttl || 0) - 120) * 1000 };
-        return j.ticket;
-      });
-  }
-  function liveRestart(L) {
-    var v = L.video,
-      now = Date.now();
-    if (!v || !L.ticket) return;
-    L.restarts = L.restarts.filter(function (t) {
-      return now - t < 60000;
-    });
-    L.restarts.push(now);
-    if (L.restarts.length > LIVE_RESTARTS_MAX) {
-      liveFail(L, 'unstable');
-      return;
-    }
-    L.base = v.currentTime + (v.paused ? 0 : liveLead + liveEarly);
-    L.waiting = true;
-    L.reqAt = now;
-    L.lowSince = 0;
-    L.heard = false;
-    L.au.src = BASE + '/copies/audio?t=' + encodeURIComponent(L.ticket) + '&a=' + L.pos + '&start=' + L.base.toFixed(3);
-    L.au.load();
-  }
-  function liveError(L) {
-    if (++L.errors > 1) {
-      liveFail(L, 'error');
-      return;
-    } // twice without playing in between
-    liveTicket(L.itemId, true).then(
-      function (t) {
-        if (st.live === L) {
-          L.ticket = t;
-          liveRestart(L);
-        }
-      }, // (a stale ticket)
-      function () {
-        if (st.live === L) liveFail(L, 'ticket');
-      }
-    );
-  }
-  // back to the copy's own sound
-  function liveFail(L, why) {
-    if (st.live !== L) return;
-    if (why === 'autoplay') {
-      toast('Click the picture to hear ' + L.name + ' (the browser wants a click first).');
-      unshadow(L.video);
-      L.waiting = true;
-      L.blocked = true;
-      document.addEventListener(
-        'pointerdown',
-        function () {
-          if (st.live === L) {
-            L.blocked = false;
-            L.restarts = [];
-            liveRestart(L);
-          }
-        },
-        { once: true, capture: true }
-      );
-      return;
-    }
-    toast("Couldn't play " + L.name + ' live (' + why + ") — back to your copy's " + (L.own || 'own sound') + '.');
-    liveDisarm();
-  }
-  function liveTick() {
-    var L = st.live;
-    if (!L) return;
-    var v = L.video || (L.video = videoOn(L.url));
-    if (!v) {
-      if (Date.now() - L.reqAt > 30000) liveDisarm();
-      return;
-    }
-    if (!L.ticket || L.blocked) return;
-    var au = L.au,
-      now = Date.now();
-    if (v.paused || v.seeking || v.readyState < 3) {
-      if (!au.paused) au.pause();
-      return;
-    }
-    var vt = v.currentTime;
-    if (L.waiting) {
-      if (!au.getAttribute('src')) {
-        liveRestart(L);
-        return;
-      } // first start
-      if (vt > L.base + 0.2) {
-        // missed it: again once the answer is in (with the lead it taught), not before
-        if (au.readyState >= 3) liveRestart(L);
-        else if (now - L.reqAt > LIVE_START_MS) liveFail(L, 'no answer');
-        return;
-      }
-      if (au.readyState >= 3 && vt >= L.base - liveEarly) {
-        L.waiting = false;
-        L.sounding = false;
-        L.playAt = now;
-        au.playbackRate = v.playbackRate;
-        au.play().then(
-          function () {
-            if (st.live === L) {
-              L.errors = 0;
-              shadow(v, L);
-            }
-          },
-          function (e) {
-            if (st.live === L) liveFail(L, e && e.name === 'NotAllowedError' ? 'autoplay' : 'play');
-          }
-        );
-      } else if (now - L.reqAt > LIVE_START_MS) liveFail(L, 'no answer');
-      return;
-    }
-    if (au.readyState < 3) {
-      // starved while the picture plays
-      L.lowSince = L.lowSince || now;
-      if (now - L.lowSince > LIVE_STALL_MS) liveFail(L, 'stalled');
-      return;
-    }
-    L.lowSince = 0;
-    if (au.paused) au.play().catch(function () {});
-    var d = au.currentTime + L.base - vt - LIVE_CAL_S; // + : the live track runs ahead
-    if (!L.sounding) {
-      // not judged before it sounds; then how late it began teaches the next start
-      if (au.currentTime <= 0) {
-        if (now - L.playAt > LIVE_STALL_MS) liveFail(L, 'stalled');
-        return;
-      }
-      L.sounding = true;
-      liveEarly = Math.max(0, Math.min(LIVE_EARLY_MAX_S, liveEarly - d));
-    }
-    L.d = d;
-    if (Math.abs(d) > LIVE_MAX_DRIFT_S) {
-      liveRestart(L);
-      return;
-    }
-    au.playbackRate = v.playbackRate * (1 - Math.max(-0.05, Math.min(0.05, d * 0.5)));
-  }
-  // The copy's own sound off without touching what jellyfin-web sees: muted/volume on this one
-  // element read and write a virtual pair that drives the live track; the real element stays
-  // muted. Undone on any other src (jellyfin-web reuses the <video> for the next item) or a fallback.
-  var MUTED = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted');
-  var VOLUME = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
-  function shadow(v, L) {
-    if (!v || v.__wpLive) return;
-    var virt = (v.__wpLive = { muted: MUTED.get.call(v), volume: VOLUME.get.call(v), L: L });
-    var mirror = function () {
-      L.au.muted = virt.muted;
-      L.au.volume = virt.volume;
-    };
-    var changed = function () {
-      mirror();
-      v.dispatchEvent(new Event('volumechange'));
-    };
-    Object.defineProperty(v, 'muted', {
-      configurable: true,
-      get: function () {
-        return virt.muted;
-      },
-      set: function (x) {
-        virt.muted = !!x;
-        changed();
-      }
-    });
-    Object.defineProperty(v, 'volume', {
-      configurable: true,
-      get: function () {
-        return virt.volume;
-      },
-      set: function (x) {
-        virt.volume = +x;
-        changed();
-      }
-    });
-    virt.onload = function () {
-      var src = (v.currentSrc || v.src || '').split('#')[0];
-      if (st.live !== L || src !== L.url) {
-        if (st.live === L) liveDisarm();
-        else unshadow(v);
-      }
-    };
-    v.addEventListener('loadstart', virt.onload);
-    MUTED.set.call(v, true);
-    mirror();
-  }
-  function unshadow(v) {
-    var virt = v && v.__wpLive;
-    if (!virt) return;
-    v.removeEventListener('loadstart', virt.onload);
-    delete v.muted;
-    delete v.volume;
-    delete v.__wpLive;
-    VOLUME.set.call(v, virt.volume);
-    MUTED.set.call(v, virt.muted);
-  }
-
-  // this tab is about to stream (no copy for what it plays): give it the bandwidth back
-  function streaming(body) {
-    if (body) {
-      try {
-        if (JSON.parse(body).IsPlayback === false) return;
-      } catch (e) {}
-    }
-    liveDisarm();
-    idle.streamAt = Date.now();
-    tell({ streaming: 1 });
-    shareCalm();
-    share.retryAt = 0;
-    share.peak = 0; // (a new item: its own spells, after the calm)
-    if (shareJob()) share.why = 'stream';
-    pauseAuto();
-  }
   // An automatic download gives the bandwidth back to a stream: stopped, its committed parts kept to
-  // resume at the next idle spell when it can, and not counted as one of its NEXT_TRIES (a pause/play
-  // or two would otherwise give an episode up for good). Verifying: every byte is already here.
+  // resume later when it can, and not counted as one of its NEXT_TRIES (a pause/play or two would
+  // otherwise give an episode up for good). Verifying: every byte is already here.
   function pauseAuto() {
     var j = st.job;
     if (!(j && j.auto && j.state !== 'verifying')) return;
@@ -4651,8 +3466,8 @@
     st.job.ctrl.abort();
   }
   // Delete copies (one, a season, a series): the store's root once (a folder store may ask for
-  // permission, and only right after the click), the index once. An episode deleted by hand isn't
-  // downloaded ahead again (idx.done); a whole series deleted is no longer followed.
+  // permission, and only right after the click), the index once. A copy deleted by hand isn't
+  // downloaded ahead again (idx.done; a room's listed movie comes by itself too).
   function remove(itemId) {
     return removeMany([itemId]);
   }
@@ -4667,12 +3482,8 @@
     recs.forEach(function (rec) {
       revoke(rec.itemId);
       delete st.idx.copies[rec.itemId];
-      if (copyMeta(rec).kind === 'episode' || inRoom()) st.idx.done[rec.itemId] = Date.now(); // (a room's listed movie comes by itself too)
+      st.idx.done[rec.itemId] = Date.now();
     });
-    if (seriesId) {
-      // (an entry, not a deletion: mergeIndex)
-      st.idx.follow[seriesId] = { name: (st.idx.follow[seriesId] || {}).name || '', at: Date.now(), off: true };
-    }
     var why = seriesId ? 'series' : recs.length > 1 ? 'season' : 'hand';
     return root(true)
       .then(
@@ -4719,7 +3530,6 @@
   var listeners = [];
   function emit() {
     managerChanged();
-    renderButton();
     listeners.forEach(function (f) {
       try {
         f();
@@ -4732,17 +3542,12 @@
     var job = st.job,
       p = job && jobProgress(job);
     if (LC.dlg && p) {
-      var bar = LC.dlg.querySelector('[data-lc-bar="' + job.itemId + '"]'),
-        txt = LC.dlg.querySelector('[data-lc-prog="' + job.itemId + '"]');
-      if (bar) bar.style.width = (p.pct || 0) + '%';
-      if (txt && txt.textContent !== p.text) txt.textContent = p.text;
       var tot = LC.dlg.querySelector('[data-lc-total]');
       if (tot) {
         var t = copiesTotal();
         if (tot.textContent !== t) tot.textContent = t;
       }
     }
-    renderButton();
     listeners.forEach(function (f) {
       try {
         f();
@@ -4837,16 +3642,7 @@
       '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:var(--wp-dim,#9a9ca3);white-space:nowrap}' +
       '.wp-lc-row.wp-lc-sub{padding-left:14px}.wp-lc-row.wp-lc-grp span{font-weight:600}.wp-lc-row.wp-lc-grp.wp-lc-sub span{font-weight:500}' +
       '.wp-lc-b.wp-lc-sm{padding:4px 9px;font-size:12.5px}.wp-lc-b.wp-lc-danger{background:#b3402f;color:#fff}' +
-      '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:2147483101;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}' +
-      // the details-page pill: an outlined icon + label, unlike jellyfin-web's round icon buttons
-      '.wp-lc-btn.detailButton{width:auto;border-radius:2em;border:1px solid rgba(255,255,255,.3);padding:.3em .95em .3em .6em}' +
-      '.wp-lc-btn.detailButton:hover{border-color:rgba(255,255,255,.6)}' +
-      // jellyfin-web stacks a detail button's content in a column: ours is one line
-      '.wp-lc-btn .detailButton-content{display:flex;flex-direction:row;align-items:center;gap:.4em;height:auto}' +
-      '.wp-lc-btn .wp-lc-lbl{font-size:.85em;font-weight:500;white-space:nowrap}' +
-      '.wp-lc-btn.wp-lc-done{border-color:rgba(95,211,141,.6)}.wp-lc-btn.wp-lc-done .detailButton-icon{color:#5fd38d}' +
-      // icon only, like its neighbours, where the label won't fit (fitButton)
-      '.wp-lc-btn.detailButton.wp-lc-compact{border-color:transparent}.wp-lc-btn.wp-lc-compact .wp-lc-lbl{display:none}';
+      '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:2147483101;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}';
     document.head.appendChild(s);
   }
   var toastT = null;
@@ -4868,85 +3664,16 @@
   }
 
   // the manager dialog is local-copy-dialog.js, loaded at its first open
-  function open(itemId) {
+  function open() {
     part('dialog').then(
       function () {
-        LC.openManager(itemId);
+        LC.openManager();
       },
       function () {}
     );
   }
   function managerChanged() {
     if (LC.renderManager) LC.renderManager();
-  }
-  // -- the details page button (next to Play) --
-  function detailsId() {
-    var m = /^#\/details\?(?:.*&)?id=([0-9a-f]{32})/i.exec(location.hash || '');
-    return m ? m[1].toLowerCase() : null;
-  }
-  function renderButton() {
-    var id = detailsId();
-    var row = id && document.querySelector('.itemDetailPage:not(.hide) .mainDetailButtons');
-    var b = row && row.querySelector('.wp-lc-btn');
-    if (!row || !st.enabled) {
-      if (b) b.remove();
-      return;
-    }
-    var item = st.items[id];
-    if (!item) {
-      if (!st.itemAsk[id]) {
-        // once per item; a failed lookup just shows no button
-        st.itemAsk[id] = true;
-        getItem(id).then(renderButton, function () {
-          st.items[id] = { MediaType: null };
-        });
-      }
-      if (b) b.style.display = 'none';
-      return;
-    }
-    var show = item.Type === 'Series' || item.Type === 'Season';
-    var ok = show || (item.MediaType === 'Video' && item.Type !== 'TvChannel' && item.LocationType !== 'Virtual');
-    if (!ok) {
-      if (b) b.remove();
-      return;
-    }
-    if (!b) {
-      b = el('button', 'button-flat detailButton emby-button wp-lc-btn');
-      b.type = 'button';
-      b.innerHTML =
-        '<div class="detailButton-content"><span class="material-icons detailButton-icon" aria-hidden="true"></span><span class="wp-lc-lbl"></span></div>';
-      b.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        open(b.getAttribute('data-id'));
-      });
-      var after = row.querySelector('.btnPlaystate');
-      row.insertBefore(b, after || null);
-    }
-    // (this runs every 800 ms: a write of the same value still invalidates style, and fitButton then
-    // measures the row, a forced layout each time; so only what changed is written)
-    if (b.style.display) b.style.display = '';
-    if (b.getAttribute('data-id') !== id) b.setAttribute('data-id', id);
-    var rec = st.idx && st.idx.copies[id],
-      job = st.job && st.job.itemId === id ? st.job : null;
-    var target = job && job.rec ? job.rec.expected || job.rec.estimate : 0;
-    var look = streamOnly()
-      ? buttonLook('streamonly')
-      : show
-        ? showLook(pref(langKey({ Id: showId(item) }), ''))
-        : buttonLook(
-            job ? 'downloading' : recState(rec),
-            job && target ? Math.min(99, Math.floor(((job.sink ? job.sink.bytes() : 0) / target) * 100)) : null
-          );
-    var ic = b.querySelector('.material-icons'),
-      cls = 'material-icons detailButton-icon ' + look.icon;
-    if (ic.className !== cls) ic.className = cls;
-    var lbl = b.querySelector('.wp-lc-lbl');
-    if (lbl.textContent !== look.label) lbl.textContent = look.label;
-    if (b.title !== look.title) b.title = look.title;
-    if (b.getAttribute('aria-label') !== look.label) b.setAttribute('aria-label', look.label);
-    b.classList.toggle('wp-lc-done', look.icon === 'offline_pin');
-    fitButton(row, b);
   }
 
   // -- in a party room (room.js; spec 2026-10-30 §12): the room's Up next list downloads ahead --
@@ -5052,7 +3779,7 @@
   // Whole (the Shows panel, Create a room, Edit room): this viewer's pick for this movie in this room
   // (wp_lc_whole:<id>): all of it comes down and stays, instead of as much as fits ahead of the room.
   function wantWhole(itemId) {
-    return inRoom() && pref('wp_lc_whole:' + String(itemId).toLowerCase(), '') === 'on';
+    return pref('wp_lc_whole:' + String(itemId).toLowerCase(), '') === 'on';
   }
   function setWhole(itemId, on) {
     var id = String(itemId).toLowerCase();
@@ -5185,12 +3912,9 @@
 
   // for the dock's settings panel (chat-overlay.js)
   // what the dialog uses of the core
-  LC.LONG_PAUSE_MS = LONG_PAUSE_MS;
   LC.SHARE = SHARE;
   LC.ahead = ahead;
   LC.aheadSet = aheadSet;
-  LC.api = api;
-  LC.askPlan = askPlan;
   LC.byIndex = byIndex;
   LC.cleanOn = cleanOn;
   LC.copiesTotal = copiesTotal;
@@ -5203,15 +3927,11 @@
   LC.fmtBytes = fmtBytes;
   LC.fmtRate = fmtRate;
   LC.folderHandle = folderHandle;
-  LC.followStreamedOn = followStreamedOn;
   LC.freeSpace = freeSpace;
   LC.getItem = getItem;
   LC.graceMs = graceMs;
   LC.groupCopies = groupCopies;
   LC.idbDo = idbDo;
-  LC.idle = idle;
-  LC.idleOn = idleOn;
-  LC.jget = jget;
   LC.jobProgress = jobProgress;
   LC.langKey = langKey;
   LC.loadIndex = loadIndex;
@@ -5219,7 +3939,6 @@
   LC.movieMs = movieMs;
   LC.onScreen = onScreen;
   LC.planCurrent = planCurrent;
-  LC.planText = planText;
   LC.playCopies = playCopies;
   LC.pref = pref;
   LC.quality = quality;
@@ -5232,9 +3951,6 @@
   LC.setPref = setPref;
   LC.share = share;
   LC.shareOn = shareOn;
-  LC.showId = showId;
-  LC.showLangs = showLangs;
-  LC.slotBusy = slotBusy;
   LC.slotSrc = slotSrc;
   LC.slotText = slotText;
   LC.smallBps = smallBps;
@@ -5260,7 +3976,6 @@
   LC.toast = toast;
   LC.usedBytes = usedBytes;
   LC.budgetSet = budgetSet;
-  LC.inRoom = inRoom;
   LC.wantWhole = wantWhole;
   LC.savedHere = savedHere;
   LC.roomStreaming = roomStreaming;
@@ -5272,7 +3987,6 @@
   LC.setStreamOnly = setStreamOnly;
   LC.storeKind = storeKind;
   LC.streamOnly = streamOnly;
-  LC.syncPref = syncPref;
   LC.supports = supports;
   LC.trackName = trackName;
   LC.watchedPct = watchedPct;
@@ -5300,7 +4014,6 @@
       listeners.push(f);
     },
     isCopyUrl: isCopyUrl, // stall-telemetry.js: a copy, not hls.js's MediaSource
-    nowItem: nowItem, // the jellyfin-web host's nowItem() (see chat-overlay.js)
     ahead: ahead, // episodes of each show kept ahead (the room's Shows panel)
     aheadSet: aheadSet, // the setting behind it (ahead() is 0 while streaming only)
     streamOnly: streamOnly, // nothing downloads here (the dialog sets it)
@@ -5445,7 +4158,7 @@
           return copyUrl(rec).then(
             function (url) {
               st.playing = id;
-              st.playingAt = Date.now(); // watchTick: watched -> cleaned up, as in jellyfin-web
+              st.playingAt = Date.now(); // watchTick: watched -> cleaned up
               var o = out('', url);
               o.sound = rec.audio ? rec.audio.index : null; // the track it sounds like (the room's menu shows it)
               return o;
@@ -5462,8 +4175,8 @@
       var rec = st.idx && st.idx.copies[String(itemId || '').toLowerCase()];
       if (rec) markStale(rec);
     },
-    // a sound picked in the room's player: the show's from now on, so its next copies carry it (a pick
-    // over a copy on jellyfin-web pages does this too: hookResponse). show: the series, or the movie
+    // a sound picked in the room's player: the show's from now on, so its next copies carry it. show:
+    // the series, or the movie
     soundPick: function (show, ms, index) {
       var t = byIndex(audioTracks(ms), index);
       if (t && realLang(t.lang)) setPref(langKey({ Id: show }), t.lang);
@@ -5475,8 +4188,7 @@
   };
 
   // What starts by itself, in one place (review S9): a copy kept when it's watched (watchTick), the
-  // episodes ahead while idle (idleTick) or in a party room (roomTick), and downloads alongside the
-  // stream (shareTick). Each keeps its own period and its own gate -- the early returns at the top of
+  // party room's list downloaded ahead (roomTick), and downloads alongside the stream (shareTick). Each keeps its own period and its own gate -- the early returns at the top of
   // its tick decide whether it may start anything now; the driver runs whichever are due. A source
   // that throws doesn't stop the others; its error is thrown on (the console still shows it).
   var DRIVE_MS = 500,
@@ -5499,59 +4211,6 @@
     });
   }
 
-  // A Jellyfin page's own copies, saved before party copies became the rooms' alone: deleted at its
-  // start, since nothing can play them now (a room is another origin, with its own store). Only this
-  // browser's private store: a folder store is the viewer's own folder, left as it is. Not where the
-  // rooms share this page's origin (a watch party served on Jellyfin's own host): that store is theirs.
-  // Not while a tab still on the old overlay holds a download (its lock): the next start tries again.
-  // One copyevent row per copy (`dropped`, reason jellyfin-page), so the server sees where they went.
-  var DROP_DIR = 'watchparty-copies';
-  function dropPageCopies() {
-    var top, base;
-    try {
-      base = new URL(BASE || '/', location.href).origin;
-    } catch (e) {
-      return resolved();
-    }
-    if (base === location.origin || !supports('browser')) return resolved();
-    return navigator.storage
-      .getDirectory()
-      .then(function (t) {
-        top = t;
-        return t.getDirectoryHandle(DROP_DIR);
-      })
-      .then(function (dir) {
-        return heldJobs().then(function (held) {
-          if (Object.keys(held).length) return;
-          return withLock('wp-lc-index', function () {
-            return readIndex(dir, false).then(function (j) {
-              return top.removeEntry(DROP_DIR, { recursive: true }).then(function () {
-                Object.keys(j.copies || {}).forEach(function (k) {
-                  var r = j.copies[k];
-                  if (++eventsSent > EVENTS_MAX) return;
-                  var row = {
-                    item: r.name || '',
-                    itemId: r.itemId || k,
-                    reason: 'jellyfin-page',
-                    page: 'jellyfin',
-                    store: 'browser',
-                    auto: true,
-                    mb: r.bytes != null ? Math.round(r.bytes / 1e5) / 10 : null
-                  };
-                  whenUser(function () {
-                    try {
-                      shareReport('dropped', row, 'copyevent');
-                    } catch (x) {}
-                  });
-                });
-              });
-            });
-          });
-        });
-      })
-      .then(null, function () {}); // (NotFoundError: nothing was saved here)
-  }
-
   function start() {
     fetch(BASE + '/config.json', { cache: 'no-store' })
       .then(function (r) {
@@ -5559,8 +4218,7 @@
       })
       .then(
         function (c) {
-          st.enabled = !!(c && c.partyCopies) && supports('browser') && inRoom(); // (party rooms only: see the top)
-          st.liveAudio = !!(c && c.liveAudio);
+          st.enabled = !!(c && c.partyCopies) && supports('browser');
         },
         function () {
           st.enabled = false;
@@ -5569,7 +4227,7 @@
       .then(function () {
         if (!st.enabled) {
           readyResolve();
-          (inRoom() ? resolved() : dropPageCopies()).then(function () {
+          resolved().then(function () {
             whenUser(function () {
               storageReport('start');
             });
@@ -5596,38 +4254,12 @@
         source(function () {
           return WATCH_TICK_MS;
         }, watchTick);
-        if (!inRoom()) {
-          waitApi(function () {
-            syncPref();
-          });
-          // the account's choice, changed in another tab: this one follows (its download stops too)
-          window.addEventListener('storage', function (e) {
-            if (e.key === soKey()) {
-              userPref.on = e.newValue === 'on';
-              prefChanged();
-            }
-          });
-          document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) syncPref(PREF_AGE_MS);
-          });
-        }
-        if (inRoom()) {
-          source(function () {
-            return ROOM_EVERY_MS;
-          }, roomTick); // the room's shows, not followed series
-          source(function () {
-            return SHARE_EVERY_MS;
-          }, shareTick); // and alongside the room's stream, when on
-        } else {
-          window.addEventListener('hashchange', renderButton);
-          setInterval(renderButton, 800); // jellyfin-web renders the details page late
-          source(function () {
-            return Math.min(IDLE_EVERY_MS, idleAfter());
-          }, idleTick);
-          source(function () {
-            return SHARE_EVERY_MS;
-          }, shareTick);
-        }
+        source(function () {
+          return ROOM_EVERY_MS;
+        }, roomTick); // the room's shows
+        source(function () {
+          return SHARE_EVERY_MS;
+        }, shareTick); // and alongside the room's stream, when on
         setInterval(drive, DRIVE_MS);
         try {
           chan = new BroadcastChannel('wp-local-copy');

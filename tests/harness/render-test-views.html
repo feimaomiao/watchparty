@@ -10,15 +10,11 @@
      active speaker taking the large tile, and the per-person display report to call.js
      (outside the rotation = 0 = not sent). window.__wpCall is a scriptable stub.
      Title: VIEWS_OK / VIEWS_FAIL: <reasons>. -->
+<script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); } catch (e) {}
   var uncaught = [];
   window.addEventListener('error', function (e) { uncaught.push(e.message); });
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
   navigator.sendBeacon = function () { return true; };
   window.WebSocket = function () { this.readyState = 0; return this; };

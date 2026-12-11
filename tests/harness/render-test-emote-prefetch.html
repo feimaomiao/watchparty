@@ -1,21 +1,17 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // room.html asks for /emotes.json before chat-overlay.js loads (window.__wpEmotesPrefetch). The
   // overlay's first load must take that request over (no second fetch), and only when the URL is the
-  // one it wants. A later load (a newer rev) fetches as usual.
-  // No __WATCHPARTY_BASE: the overlay's base is its own (absolute) script URL, while the prefetch's
-  // is relative, as room.html's is when the server sits at the root.
+  // one it wants: its room's map (?room=<id>, the stub's room). A later load (a newer rev) fetches as usual.
+  // The overlay's base is absolute (room-host-stub.js's __WATCHPARTY_BASE; at the server's root,
+  // room.html's '' becomes location.origin), while the prefetch's is relative, as room.html's is there.
   var MAP = { KEKW: { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', zw: false } };
   var emoteFetches = 0;
-  window.__wpEmotesPrefetch = { url: '../../web/emotes.json', p: Promise.resolve({
+  window.__wpEmotesPrefetch = { url: '../../web/emotes.json?room=harness1', p: Promise.resolve({
     ok: true, json: function () { return Promise.resolve({ rev: 5, emotes: MAP }); } }) };
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
       emoteFetches++;

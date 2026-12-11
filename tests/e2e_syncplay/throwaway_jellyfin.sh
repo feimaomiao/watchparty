@@ -1,16 +1,16 @@
 #!/bin/bash
-# A throwaway Jellyfin for rejoin.js: the stock jellyfin/jellyfin image (the version production
-# runs) on 127.0.0.1:18096 of the docker host, three generated 10-minute test movies (plus a
-# five-episode show for localcopy.js), and two test
+# A throwaway Jellyfin for the manual e2e tests (tests/e2e_room/*.js, admin_login.py): the stock
+# jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 of the docker host,
+# generated test movies (three 10-minute ones and a 1-minute one) and a five-episode show, and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
 # Run it ON the docker host as a file: the laptop's own docker (WP_SPTEST_PLATFORM=linux/arm64;
-# what localcopy.js wants, see there), or server's (scp it there, then ssh user@server bash
+# what tests/e2e_room/room.js wants, see there), or server's (scp it there, then ssh user@server bash
 # wp-sptest.sh; NOT `bash -s < file`: docker run would eat the rest of the script from stdin),
 # then tunnel 18096 to the laptop. Nothing outside $DIR and the container "wp-sptest" is touched.
 # On an Apple M4 host whose VM advertises SME the arm64 image died with SIGILL (exit 132)
 # at random moments, later at every start, with .NET's hardware intrinsics off too (2026-10-11):
 # it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
-# images are made for the movies either: nothing a sync test needs.
+# images are made for the movies either: nothing a test needs.
 #   up   (default)  create and configure it        down  remove the container and $DIR
 set -eu
 DIR=${WP_SPTEST_DIR:-$HOME/wp-sptest}
@@ -37,7 +37,7 @@ for spec in "A (2001)|440" "B (2002)|660"; do
     -f lavfi -i "sine=frequency=$hz:sample_rate=48000" -t 600 -c:v libx264 -preset veryfast \
     -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart "/media/WP Test $name.mp4" </dev/null
 done
-# localcopy.js: a movie shaped like most of production's (2026-10-13: 39 of 43 movies are mkv with
+# a movie shaped like most of production's (2026-10-13: 39 of 43 movies are mkv with
 # AC3/EAC3/DTS/TrueHD first, which no browser plays, so a party copy has to be converted): mkv,
 # AC3 5.1 first, an AAC stereo second track, embedded English subtitles that say where they are
 f="$DIR/media/WP Test C (2003).mkv"
@@ -78,7 +78,7 @@ if [ ! -s "$f" ]; then
     -attach /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf -metadata:s:t:0 mimetype=application/x-truetype-font \
     "/media/WP Test D (2006).mkv" </dev/null
 fi
-# localcopy.js scenarios 8-9 (episodes downloading ahead by themselves): a show of five 2-minute
+# the room's shows (tests/e2e_room/room.js: an episode moving on, episodes downloading ahead): five 2-minute
 # episodes in C's exact shape, so each copy is a conversion (AC3 alone was NOT enough: Chrome
 # direct-played those as originals, 2026-10-16); its own library at /tv
 mkdir -p "$DIR/tv/WP Show/Season 01"

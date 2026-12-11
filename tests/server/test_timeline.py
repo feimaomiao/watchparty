@@ -23,7 +23,8 @@ def test_inputs_are_checked():
         assert clean_track(junk) == (False, None), junk
     assert clean_queue([A, "x", B.upper(), 7, B]) == [A, B] and clean_queue("nope") == []
     assert clean_queue([A] * 500) == [A] * tlmod.QUEUE_MAX
-    assert tlmod.is_room("room:abc") and not tlmod.is_room("8b3c-guid") and not tlmod.is_room(None)
+    assert tlmod.is_room("room:abc123") and not tlmod.is_room("8b3c-guid") and not tlmod.is_room(None)
+    assert not tlmod.is_room("room:abc") and not tlmod.is_room("room:ABC123") and not tlmod.is_room("room:abc/123")
 
 
 def test_a_load_nobody_else_is_playing_starts_at_once_a_moment_ahead():

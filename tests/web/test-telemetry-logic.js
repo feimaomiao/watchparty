@@ -138,11 +138,6 @@ eq(
   'progressive'
 );
 
-// ownRequest: local-copy.js's fetch() of PlaybackInfo is not the player starting an item
-eq('own: the copy-ahead fetch of PlaybackInfo', t.ownRequest('pbinfo', 'fetch'), true);
-eq('own: jellyfin-web asks by XHR', t.ownRequest('pbinfo', 'xmlhttprequest'), false);
-eq('own: other fetches still count', t.ownRequest('seg', 'fetch'), false);
-
 // stallWorthPosting: blips nobody saw stay home
 eq('stall: an item change (0 ms) is not posted', t.stallWorthPosting(0), false);
 eq('stall: the last frames of an episode (253 ms) are not', t.stallWorthPosting(253), false);
@@ -169,8 +164,6 @@ eq('normPath: dashed uuid', t.normPath('/Sessions/0a35041b-7f09-286e-a6d0-f899d7
 eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
 [
   [`/Items/:id/PlaybackInfo`, 'pbinfo'],
-  ['/SyncPlay/Ready', 'ready'],
-  ['/SyncPlay/Buffering', 'buffer'],
   ['/Sessions/Playing/Stopped', 'stopped'],
   ['/Sessions/Playing/Progress', null],
   ['/Sessions/Playing', 'started'],
@@ -183,53 +176,29 @@ eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
   ['/Videos/:id/stream', 'stream'],
   ['/Items/:id/Images/Primary', null],
   ['/telemetry', null],
-  ['/web/playback-video.75fef68e.chunk.js', null],
   ['/Users/:id/Items/:id', '']
 ].forEach(([p, want]) => eq(`resMark ${p}`, t.resMark(p), want));
 eq('addMark: first occurrence wins', t.addMark(t.addMark({}, 'ready_e', 900.4), 'ready_e', 2000), { ready_e: 900 });
 eq('addMark: negative/NaN ignored', t.addMark(t.addMark({}, 'a', -1), 'b', NaN), {});
-eq('traceDone: solo waits for playing', t.traceDone({ t0: 0, syncplay: false, marks: { pbinfo_s: 1 } }, 5000), '');
-eq('traceDone: solo done on vplay', t.traceDone({ t0: 0, syncplay: false, marks: { vplay: 900 } }, 5000), 'done');
-eq(
-  'traceDone: group needs ready AND play-after-unpause',
-  t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay: 2 } }, 5000),
-  ''
-);
-eq('traceDone: group done', t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vplay_u: 9 } }, 5000), 'done');
-eq(
-  'traceDone: wedge posts at the cap',
-  t.traceDone({ t0: 1000, syncplay: true, marks: { ready_e: 1 } }, 61001),
-  'timeout'
-);
+eq('traceDone: waits for playing', t.traceDone({ t0: 0, marks: { pbinfo_s: 1 } }, 5000), '');
+eq('traceDone: done on vplay', t.traceDone({ t0: 0, marks: { vplay: 900 } }, 5000), 'done');
+eq('traceDone: wedge posts at the cap', t.traceDone({ t0: 1000, marks: { tlready: 1 } }, 61001), 'timeout');
 // a party room's load into a paused room: over once it could play, as nobody has pressed play
 eq(
   'traceDone: held and able to play -> paused',
-  t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vcan: 900 } }, 5000),
+  t.traceDone({ t0: 0, held: true, marks: { vcan: 900 } }, 5000),
   'paused'
 );
-eq(
-  'traceDone: held, not able yet',
-  t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vmeta: 900 } }, 5000),
-  ''
-);
+eq('traceDone: held, not able yet', t.traceDone({ t0: 0, held: true, marks: { vmeta: 900 } }, 5000), '');
 eq(
   'traceDone: held never able -> the cap',
-  t.traceDone({ t0: 0, syncplay: false, held: true, marks: { vmeta: 900 } }, 60001),
+  t.traceDone({ t0: 0, held: true, marks: { vmeta: 900 } }, 60001),
   'timeout'
 );
-eq(
-  'traceDone: without held, canplay alone is not the end',
-  t.traceDone({ t0: 0, syncplay: false, marks: { vcan: 900 } }, 5000),
-  ''
-);
-eq(
-  'traceDone: without held, canplay alone is not the end of a group either',
-  t.traceDone({ t0: 0, syncplay: true, marks: { ready_e: 1, vcan: 900 } }, 5000),
-  ''
-);
+eq('traceDone: without held, canplay alone is not the end', t.traceDone({ t0: 0, marks: { vcan: 900 } }, 5000), '');
 eq(
   'traceDone: without held, playing is done as before',
-  t.traceDone({ t0: 0, syncplay: false, marks: { vcan: 900, vplay: 950 } }, 5000),
+  t.traceDone({ t0: 0, marks: { vcan: 900, vplay: 950 } }, 5000),
   'done'
 );
 eq(
@@ -252,7 +221,7 @@ eq('startup: played 3 s ago (< 8 s settle)', t.inStartup(10000, 5000, 7000, 0), 
 eq('startup: played 8 s ago -> settled', t.inStartup(15000, 5000, 7000, 0), false);
 eq('startup: never played but 60 s since load -> real problem, not startup', t.inStartup(65000, 5000, 0, 0), false);
 eq('startup: nothing loaded, no trace', t.inStartup(10000, 0, 0, 0), false);
-eq('startup: SyncPlay queue changed, old stream still the one playing', t.inStartup(10000, 1000, 2000, 9000), true);
+eq('startup: a load began (trace), old stream still the one playing', t.inStartup(10000, 1000, 2000, 9000), true);
 eq('startup: trace, then the new item played 8 s', t.inStartup(30000, 12000, 20000, 9000), false);
 eq('startup: trace 60 s old (wedged) -> not startup any more', t.inStartup(70000, 0, 0, 9000), false);
 eq('startup: mid-episode, played long ago, old trace', t.inStartup(900000, 5000, 7000, 3000), false);
@@ -297,6 +266,60 @@ eq('conn: a new connection', t.connKind({ connectStart: 3, connectEnd: 44 }), 'n
 eq('conn: reused', t.connKind({ connectStart: 3, connectEnd: 3 }), 'r');
 eq('conn: no timing (another origin without Timing-Allow-Origin)', t.connKind({ connectStart: 0, connectEnd: 0 }), '');
 eq('conn: no entry', t.connKind(undefined), '');
+
+// itemLabel: "Series S01E02 Title" for an episode, the Name otherwise
+const ep = { Name: 'Pilot', SeriesName: 'The Mentalist', ParentIndexNumber: 5, IndexNumber: 1 };
+eq('item: episode', t.itemLabel(ep), 'The Mentalist S05E01 Pilot');
+eq('item: movie', t.itemLabel({ Name: 'Red Listed' }), 'Red Listed');
+eq('item: null', t.itemLabel(null), '');
+
+// Each module is loaded standalone into the page, so some helpers are duplicated on purpose;
+// the copies must agree.
+// bufferAhead: local-copy.js has one (downloads alongside a stream)
+{
+  const lc = require('../../web/local-copy.js');
+  [
+    [
+      [
+        [0, 10],
+        [12, 40]
+      ],
+      20
+    ],
+    [[[0, 10]], 10.1],
+    [[[5, 9]], 4.8],
+    [[], 3]
+  ].forEach(([r, at]) =>
+    eq(`bufferAhead copies agree @${at}`, lc.bufferAhead(ranges(r), at), t.bufferAhead(ranges(r), at))
+  );
+}
+// movieVideo: chat-overlay.js has one; both skip our panel's videos
+{
+  const ov = require('../../web/chat-overlay.js');
+  // `where` is the overlay container the video sits in ('.wp-panel', '.wp-float') or null for the movie;
+  // the mock matches it against the selector list the way Element.closest would.
+  const V = (where, id) => ({ id, closest: sel => (where && sel.split(/\s*,\s*/).indexOf(where) !== -1 ? {} : null) });
+  const P = '.wp-panel',
+    F = '.wp-float';
+  const doc = vs => ({ getElementsByTagName: () => vs });
+  [
+    [[V(P, 'self'), V(null, 'movie')], 'movie'],
+    [[V(null, 'movie'), V(P, 'tile')], 'movie'],
+    [[V(P, 'self'), V(P, 'tile')], null],
+    [[], null],
+    [[V(F, 'floattile'), V(null, 'movie')], 'movie'],
+    [[V(F, 'floattile'), V(P, 'self')], null]
+  ].forEach(([vs, want], i) =>
+    eq(
+      `movieVideo copies agree, case ${i}`,
+      [ov.movieVideo, t.movieVideo].map(f => {
+        const r = f(doc(vs));
+        return r ? r.id : null;
+      }),
+      [want, want]
+    )
+  );
+}
 
 if (failures) {
   console.error(`${failures} failure(s)`);

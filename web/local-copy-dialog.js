@@ -1,19 +1,14 @@
-/* Party copies: the manager dialog (this item, the settings, every copy).
+/* Party copies: the manager dialog (the settings, every copy).
  * A part of local-copy.js (its header says what party copies are), which loads it beside itself at
  * the dialog's first open; they share window.__wpLocalCopyApp (LC). ES5 only. */
 (function () {
   'use strict';
   var LC = window.__wpLocalCopyApp;
-  var LONG_PAUSE_MS = LC.LONG_PAUSE_MS,
-    SHARE = LC.SHARE,
+  var SHARE = LC.SHARE,
     ahead = LC.ahead,
-    api = LC.api,
-    askPlan = LC.askPlan,
-    byIndex = LC.byIndex,
     cleanOn = LC.cleanOn,
     copiesTotal = LC.copiesTotal,
     copyMeta = LC.copyMeta,
-    download = LC.download,
     el = LC.el,
     emit = LC.emit,
     ensureStyles = LC.ensureStyles,
@@ -21,40 +16,24 @@
     fmtBytes = LC.fmtBytes,
     fmtRate = LC.fmtRate,
     folderHandle = LC.folderHandle,
-    followStreamedOn = LC.followStreamedOn,
     freeSpace = LC.freeSpace,
-    getItem = LC.getItem,
     graceMs = LC.graceMs,
     groupCopies = LC.groupCopies,
     idbDo = LC.idbDo,
-    idle = LC.idle,
-    idleOn = LC.idleOn,
-    jget = LC.jget,
-    jobProgress = LC.jobProgress,
-    langKey = LC.langKey,
     loadIndex = LC.loadIndex,
     markWatched = LC.markWatched,
     movieMs = LC.movieMs,
     onScreen = LC.onScreen,
-    planCurrent = LC.planCurrent,
-    planText = LC.planText,
     playCopies = LC.playCopies,
     pref = LC.pref,
     quality = LC.quality,
-    realLang = LC.realLang,
     recState = LC.recState,
-    refreshSlot = LC.refreshSlot,
     remove = LC.remove,
     removeMany = LC.removeMany,
     revoke = LC.revoke,
     setPref = LC.setPref,
     share = LC.share,
     shareOn = LC.shareOn,
-    showId = LC.showId,
-    showLangs = LC.showLangs,
-    slotBusy = LC.slotBusy,
-    slotSrc = LC.slotSrc,
-    slotText = LC.slotText,
     smallBps = LC.smallBps,
     st = LC.st,
     stop = LC.stop,
@@ -62,19 +41,15 @@
     storeKind = LC.storeKind,
     streamOnly = LC.streamOnly,
     supports = LC.supports,
-    syncPref = LC.syncPref,
-    trackName = LC.trackName,
     watchedPct = LC.watchedPct;
 
-  // -- the manager, one dialog under two tabs: Copies (this item, every copy held here) and Settings
+  // -- the manager, one dialog under two tabs: Copies (every copy held here) and Settings
   // (what this room's are; then this browser's, for every room) --
   LC.dlg = null;
-  var dlgItem = null;
   var dlgT = null;
   var dlgTab = 'copies'; // the tab shown: 'copies' or 'settings' (it opens on Copies)
-  function openManager(itemId) {
+  function openManager() {
     ensureStyles();
-    dlgItem = itemId || dlgItem || st.lastItem;
     if (!LC.dlg) {
       LC.dlg = el('div', 'wp-lc-back');
       LC.dlg.setAttribute('data-wp-lc', 'manager');
@@ -104,7 +79,6 @@
       dlgTab = 'copies';
     }
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
-    syncPref(); // (another browser may have changed it)
     clearInterval(dlgT);
     dlgT = setInterval(function () {
       // the slot note (not while a picker is open)
@@ -133,8 +107,6 @@
       id = b.getAttribute('data-id');
     if (a === 'close') close();
     else if (a === 'tab') showTab(b.getAttribute('data-tab'));
-    else if (a === 'download') download(id);
-    else if (a === 'stop') stop();
     else if (a === 'delete') remove(id);
     else if (a === 'delroll') LC.removeRoll(id).then(emit, emit);
     else if (a === 'watched' || a === 'unwatched') markWatched(id, a === 'watched');
@@ -173,25 +145,16 @@
       }
     } else if (t.name === 'wp-lc-stream-only') {
       st.note = '';
-      idle.quietUntil = 0;
       setStreamOnly(t.value === 'on'); // (stops a download under way)
     } else if (t.name === 'wp-lc-play') {
       setPref('wp_lc_play', t.value);
       emit();
     } else if (t.name === 'wp-lc-ahead') {
       setPref('wp_lc_ahead', t.value);
-      idle.quietUntil = 0;
-      emit();
-    } else if (t.name === 'wp-lc-idle') {
-      setPref('wp_lc_idle', t.checked ? 'on' : 'off');
-      idle.quietUntil = 0;
       emit();
     } else if (t.name === 'wp-lc-stream-share') {
       setPref('wp_lc_stream_share', t.checked ? 'on' : 'off');
       share.retryAt = 0;
-      emit();
-    } else if (t.name === 'wp-lc-follow-streamed') {
-      setPref('wp_lc_follow_streamed', t.checked ? 'on' : 'off');
       emit();
     } else if (t.name === 'wp-lc-movies') {
       setPref('wp_lc_movie_days', t.value);
@@ -204,25 +167,6 @@
       LC.budgetChanged();
     } else if (t.name === 'wp-lc-quality') {
       setPref('wp_lc_quality', t.value);
-      var it = dlgItem; // its plan follows; a download under way doesn't
-      if (it && !(st.job && st.job.itemId === it)) {
-        delete st.plans[it];
-        askPlan(it, null, true);
-      }
-      emit();
-    } else if (t.name === 'wp-lc-audio') {
-      var id = t.getAttribute('data-id'),
-        want = +t.value,
-        plan = st.plans[id],
-        tr = byIndex(plan && plan.audios, want);
-      getItem(id).then(function (item) {
-        if (tr && realLang(tr.lang)) setPref(langKey(item), tr.lang); // the show's sound (or the movie's)
-        delete st.plans[id];
-        askPlan(id, want, true);
-        renderManager();
-      });
-    } else if (t.name === 'wp-lc-show') {
-      setPref(langKey({ Id: t.getAttribute('data-id') }), t.value);
       emit();
     }
   }
@@ -331,14 +275,8 @@
       if (f) f.focus({ preventScroll: true });
     }
   }
-  // Copies: the item the dialog was opened on, then everything this browser holds
+  // Copies: everything this browser holds
   function renderCopiesTab(box, so) {
-    var di = dlgItem && st.items[dlgItem];
-    if (so) {
-    } // (this item: nothing to download)
-    else if (di && (di.Type === 'Series' || di.Type === 'Season')) renderShow(box, di);
-    else if (dlgItem) renderItem(box, dlgItem);
-
     box.appendChild(el('div', 'wp-lc-sec', 'Your copies'));
     var list = box.appendChild(el('div', 'wp-lc-card'));
     var copies = st.idx
@@ -430,15 +368,9 @@
   }
   // Settings, under whose they are: this room's (in this browser), then this browser's for every room
   function renderSettingsTab(box, so) {
-    box.appendChild(el('div', 'wp-lc-h', LC.inRoom() ? 'In this room' : 'Downloads'));
+    box.appendChild(el('div', 'wp-lc-h', 'In this room'));
     box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        LC.inRoom()
-          ? 'Yours alone: every room keeps its own, and everyone in it picks their own.'
-          : 'For your account, in every browser, outside party rooms (each party room keeps its own choice).'
-      )
+      el('div', 'wp-lc-note', 'Yours alone: every room keeps its own, and everyone in it picks their own.')
     );
     radio(
       box,
@@ -537,26 +469,6 @@
         "They download in this tab, one at a time, while you watch from a copy. Downloading pauses while you stream (unless ticked below; it picks up where it stopped) and slows down while you're in a call."
       )
     );
-    if (!LC.inRoom())
-      check(
-        box,
-        'wp-lc-idle',
-        idleOn(),
-        'Also while Jellyfin is open and idle',
-        'For series you watch from copies: from your Next Up episode on, once no video has played for a minute, or the player has been paused for ' +
-          Math.round(LONG_PAUSE_MS / 60000) +
-          ' minutes. One tab at a time.',
-        !ahead()
-      );
-    if (!LC.inRoom())
-      check(
-        box,
-        'wp-lc-follow-streamed',
-        followStreamedOn(),
-        'Also for series I stream in a watch party',
-        'Streaming an episode in a party counts as watching its series from copies, so the next ones download while idle. Not a series whose copies you deleted all at once.',
-        !ahead() || !idleOn()
-      );
     check(
       box,
       'wp-lc-stream-share',
@@ -761,240 +673,6 @@
     t.appendChild(el('div', null, label));
     if (note) t.appendChild(el('div', 'wp-lc-note', note));
     return t;
-  }
-  // A series or season page: the show's sound, one language for every episode's copy. The menu
-  // lists the languages its episodes have sound in (asked once per show: all its episodes'
-  // streams, ~1 MB for 250 episodes).
-  var showAsk = {};
-  function renderShow(box, item) {
-    var sid = showId(item),
-      have = st.shows[sid],
-      cur = pref(langKey({ Id: sid }), '');
-    box.appendChild(el('div', 'wp-lc-sec', 'This show'));
-    var c = box.appendChild(el('div', 'wp-lc-card'));
-    c.appendChild(el('div', 'wp-lc-name', (item.Type === 'Series' ? item.Name : item.SeriesName) || '…'));
-    if (!have) {
-      c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
-      if (!showAsk[sid]) {
-        showAsk[sid] = true;
-        jget('Shows/' + sid + '/Episodes', { UserId: api().getCurrentUserId(), Fields: 'MediaStreams' })
-          .then(
-            function (j) {
-              st.shows[sid] = showLangs(j.Items);
-            },
-            function () {
-              st.shows[sid] = { total: 0, langs: [], err: true };
-            }
-          )
-          .then(function () {
-            delete showAsk[sid];
-            renderManager();
-          });
-      }
-      return;
-    }
-    var opts = [['', "The server's choice"]].concat(
-      have.langs.map(function (l) {
-        return [
-          l.lang,
-          trackName({ lang: l.lang }) +
-            ' — ' +
-            (l.n === have.total
-              ? l.n === 1
-                ? 'the one episode'
-                : 'all ' + l.n + ' episodes'
-              : l.n + ' of ' + have.total + ' episodes')
-        ];
-      })
-    );
-    if (
-      cur &&
-      !have.langs.some(function (l) {
-        return l.lang === cur;
-      })
-    )
-      opts.push([cur, trackName({ lang: cur }) + ' — no episode has it']);
-    var snd = c.appendChild(el('label', 'wp-lc-snd'));
-    snd.appendChild(el('span', null, 'Sound'));
-    pick(snd, 'wp-lc-show', cur, opts).setAttribute('data-id', sid);
-    var nm = trackName({ lang: cur }),
-      got = have.langs.filter(function (l) {
-        return l.lang === cur;
-      })[0],
-      miss = have.total - (got ? got.n : 0);
-    if (have.err)
-      c.appendChild(el('div', 'wp-lc-note wp-lc-warn', "Couldn't ask Jellyfin which languages this show has."));
-    else if (!have.langs.length)
-      c.appendChild(el('div', 'wp-lc-note', 'No episode says which language its sound is in, so the server picks.'));
-    c.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        cur
-          ? 'Episodes download with the ' +
-              nm +
-              ' sound' +
-              (miss > 0 ? ' (the ' + (miss === 1 ? 'one' : miss) + " without it: the server's choice)" : '') +
-              '.' +
-              (st.liveAudio ? ' A copy saved with another sound plays ' + nm + ' live from the server instead.' : '')
-          : "Episodes download with the sound Jellyfin picks for you: your audio language in its settings, else each file's default track."
-      )
-    );
-    c.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        "Picking a sound in an episode's Party copy dialog, or in Jellyfin's player while a copy plays, sets it here too. It applies from the next episode you start."
-      )
-    );
-  }
-  function renderItem(box, itemId) {
-    var rec = st.idx && st.idx.copies[itemId],
-      plan = st.plans[itemId],
-      job = st.job && st.job.itemId === itemId ? st.job : null;
-    if (plan && !planCurrent(plan)) plan = null;
-    var item = st.items[itemId] || (plan && plan.item);
-    box.appendChild(el('div', 'wp-lc-sec', 'This ' + (item && item.Type === 'Episode' ? 'episode' : 'movie')));
-    var c = box.appendChild(el('div', 'wp-lc-card'));
-    c.appendChild(
-      el(
-        'div',
-        'wp-lc-name',
-        rec ? rec.name : item ? (item.SeriesName ? item.SeriesName + ' — ' : '') + item.Name : '…'
-      )
-    );
-    var btns = el('div', 'wp-lc-btns');
-    var btn = function (label, act, pri) {
-      var b = btns.appendChild(el('button', 'wp-lc-b' + (pri ? ' wp-lc-pri' : ''), label));
-      b.setAttribute('data-lc', act);
-      b.setAttribute('data-id', itemId);
-      b.setAttribute('data-focus', act);
-      return b;
-    };
-    if (job) {
-      var pg = jobProgress(job);
-      var bar = c.appendChild(el('div', 'wp-lc-bar')).appendChild(el('i'));
-      bar.style.width = (pg.pct || 0) + '%';
-      bar.setAttribute('data-lc-bar', job.itemId);
-      c.appendChild(el('div', 'wp-lc-note', pg.text)).setAttribute('data-lc-prog', job.itemId);
-      if (job.source === 'cache' || job.source === 'shared')
-        c.appendChild(
-          el(
-            'div',
-            'wp-lc-note',
-            job.source === 'cache'
-              ? 'The watch party server already has this conversion: downloading its copy.'
-              : "Someone else's conversion of this is under way on the server: downloading along with it."
-          )
-        );
-      if (job.rec && job.rec.kind !== 'original')
-        c.appendChild(
-          el('div', 'wp-lc-note', "A converted copy can't resume: stopping (or closing the tab) starts it over.")
-        );
-      btn('Stop', 'stop');
-    } else if (rec && recState(rec) === 'done') {
-      c.appendChild(
-        el(
-          'div',
-          'wp-lc-note wp-lc-ok',
-          'Saved · ' +
-            fmtBytes(rec.bytes) +
-            ' · ' +
-            (rec.kind === 'original'
-              ? 'the original file'
-              : rec.cap
-                ? 'smaller (1080p, ' + fmtRate(rec.cap) + ')'
-                : rec.reencode
-                  ? 're-encoded by the server'
-                  : 'converted for this browser') +
-            (rec.audio && (rec.audio.name || rec.audio.lang) ? ' · sound: ' + (rec.audio.name || rec.audio.lang) : '') +
-            (st.playing === itemId ? ' · playing now' : '')
-        )
-      );
-      if (!playCopies())
-        c.appendChild(el('div', 'wp-lc-note wp-lc-warn', 'Not used: "Stream from the server anyway" is on.'));
-      btn('Delete', 'delete');
-    } else if (rec && recState(rec) === 'stale') {
-      c.appendChild(
-        el('div', 'wp-lc-note wp-lc-warn', "The library file changed since this copy was made, so it isn't used.")
-      );
-      btn('Download again', 'download', true);
-      btn('Delete', 'delete');
-    } else {
-      if (rec)
-        c.appendChild(
-          el(
-            'div',
-            'wp-lc-note',
-            rec.kind === 'original'
-              ? 'Stopped at ' + fmtBytes(rec.bytes) + (rec.expected ? ' of ' + fmtBytes(rec.expected) : '') + '.'
-              : 'Stopped.'
-          )
-        );
-      if (!plan) {
-        c.appendChild(el('div', 'wp-lc-note', 'Asking Jellyfin…'));
-        askPlan(itemId);
-      } else if (plan.how === 'refuse')
-        c.appendChild(el('div', 'wp-lc-note wp-lc-warn', plan.why && plan.why.length > 12 ? plan.why : planText(plan)));
-      else {
-        var tracks = (plan.audios || []).filter(function (t) {
-          return !t.external;
-        });
-        if (tracks.length > 1) {
-          var snd = c.appendChild(el('label', 'wp-lc-snd'));
-          snd.appendChild(el('span', null, 'Sound'));
-          var sel = snd.appendChild(el('select', 'wp-lc-sel'));
-          sel.name = 'wp-lc-audio';
-          sel.setAttribute('data-id', itemId);
-          sel.setAttribute('data-focus', 'audio');
-          sel.disabled = !!st.job;
-          tracks.forEach(function (t) {
-            var o = sel.appendChild(el('option', null, t.title));
-            o.value = String(t.index);
-            if (plan.audio && plan.audio.index === t.index) o.selected = true;
-          });
-          if (item && item.Type === 'Episode') snd.appendChild(el('span', null, 'for the whole show'));
-        }
-        c.appendChild(el('div', 'wp-lc-note' + (plan.reencode && !plan.cap ? ' wp-lc-warn' : ''), planText(plan)));
-        if (plan.quality === 'small' && plan.resuming && plan.how === 'original')
-          c.appendChild(
-            el('div', 'wp-lc-note', 'Resuming the original you started. Delete it first for a Smaller copy instead.')
-          );
-        else if (plan.quality === 'small' && !plan.cap && !plan.reencode)
-          c.appendChild(
-            el('div', 'wp-lc-note', "Already about as small as Smaller would make it, so it isn't re-encoded.")
-          );
-        var size = plan.expected || plan.estimate;
-        c.appendChild(
-          el(
-            'div',
-            'wp-lc-note',
-            size
-              ? (plan.expected ? '' : 'About ') +
-                  fmtBytes(size) +
-                  (plan.cap && plan.sourceSize ? ' (the original: ' + fmtBytes(plan.sourceSize) + ')' : '') +
-                  '.'
-              : 'Size unknown.'
-          )
-        );
-        var busy = null;
-        if (plan.how === 'convert') {
-          refreshSlot(false, plan);
-          busy = slotBusy();
-        }
-        btn(
-          rec && rec.kind === 'original' && plan.how === 'original' ? 'Resume' : 'Download',
-          'download',
-          true
-        ).disabled = !!st.job || !!busy;
-        if (st.job) c.appendChild(el('div', 'wp-lc-note', 'Another download is running.'));
-        else if (busy) c.appendChild(el('div', 'wp-lc-note wp-lc-warn', slotText(busy)));
-        else if (plan.how === 'convert' && st.slot && st.slot.v && st.slot.v.ready && st.slot.src === slotSrc(plan.url))
-          c.appendChild(el('div', 'wp-lc-note wp-lc-ok', 'Already converted on the watch party server: no wait.'));
-      }
-      if (rec) btn('Delete', 'delete');
-    }
-    c.appendChild(btns);
   }
 
   LC.openManager = openManager;

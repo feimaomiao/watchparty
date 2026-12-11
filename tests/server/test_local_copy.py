@@ -7,14 +7,14 @@ from helpers import default_cfg, scratch_path, serve
 from watchparty.app import create_app
 
 
-def test_local_copy_js_is_served_like_the_other_overlay_assets():
+def test_local_copy_js_is_served_like_the_other_assets():
     async def scenario():
         runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/local-copy.js")
             assert r.status == 200
             assert "no-cache" in r.headers.get("Cache-Control", "")
-            assert r.headers.get("Access-Control-Allow-Origin") == "*"
+            assert "Access-Control-Allow-Origin" not in r.headers  # same-origin only (no Jellyfin page fetches it)
             assert "__wpLcStarted" in await r.text()
         await runner.cleanup()
 
@@ -24,7 +24,6 @@ def test_local_copy_js_is_served_like_the_other_overlay_assets():
 # ---- /copies/slot: one conversion at a time ----
 import json
 from watchparty.media import copies
-from watchparty.media import liveaudio
 
 ITEM_A, ITEM_B = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
 DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
@@ -71,16 +70,16 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
         async with aiohttp.ClientSession() as s:
 
             async def post(body):
-                # what the overlay sends: a text/plain string body (no preflight)
+                # what local-copy.js sends: a text/plain string body
                 r = await s.post(
                     base + "/copies/slot", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"}
                 )
-                assert r.headers.get("Access-Control-Allow-Origin") == "*"
+                assert r.headers.get("Cache-Control") == "no-store"
                 return r.status, await r.json()
 
             async def get():
                 r = await s.get(base + "/copies/slot")
-                assert r.headers.get("Access-Control-Allow-Origin") == "*"
+                assert r.headers.get("Cache-Control") == "no-store"
                 return await r.json()
 
             assert await get() == {"busy": False}
@@ -353,242 +352,6 @@ def test_ntfy_publish_wire_format(monkeypatch):
     asyncio.run(scenario())
 
 
-# ---- /copies/audio: another audio track, live, beside a copy ----
-import os
-import sys
-
-FAKE_FFMPEG = [sys.executable, os.path.join(os.path.dirname(__file__), "fake_ffmpeg.py")]
-
-
-def _live_app(live_cmd=FAKE_FFMPEG, cfg=None):
-    return create_app(
-        cfg or default_cfg(), scratch_path(), "", identity_check=_who_live, copy_cleanup=_nop, audio_cmd=live_cmd
-    )
-
-
-async def _who_live(token):
-    return None if token == "tokenDown-1234" else {"tokenAlice-1234": "alice", "tokenBob-12345": "bob"}.get(token, "")
-
-
-def test_live_audio_is_off_without_ffmpeg():
-    async def scenario():
-        runner, base = await serve(_live_app(live_cmd=None))
-        async with aiohttp.ClientSession() as s:
-            assert (await (await s.get(base + "/config.json")).json())["liveAudio"] is False
-            r = await s.post(
-                base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A})
-            )
-            assert r.status == 403
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_live_audio_ticket_then_one_track_from_the_original():
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-            assert (await (await s.get(base + "/config.json")).json())["liveAudio"] is True
-
-            async def ticket(token, item=ITEM_A):
-                r = await s.post(
-                    base + "/copies/audio/ticket",
-                    data=json.dumps({"token": token, "item": item}),
-                    headers={"Content-Type": "text/plain;charset=UTF-8"},
-                )
-                assert r.headers.get("Access-Control-Allow-Origin") == "*"
-                return r.status, await r.json()
-
-            assert (await ticket("nobody-123456"))[0] == 403  # Jellyfin: no such sign-in
-            assert (await ticket("tokenDown-1234"))[0] == 503  # Jellyfin unreachable
-            assert (await ticket("tokenAlice-1234", "not-an-id"))[0] == 400
-            st, j = await ticket("tokenAlice-1234")
-            assert st == 200 and j["ok"] and j["ttl"] > 3600
-            t = j["ticket"]
-            assert (await s.get(base + "/copies/audio?t=" + "x" * 24 + "&a=1&start=0")).status == 403
-            assert (await s.get(base + "/copies/audio?t=%s&a=99&start=0" % t)).status == 400
-            assert (await s.get(base + "/copies/audio?t=%s&a=1&start=-4" % t)).status == 400
-            r = await s.get(base + "/copies/audio?t=%s&a=1&start=12.5" % t)
-            assert r.status == 200 and r.headers["Content-Type"] == "audio/aac"
-            args = json.loads(await r.content.readline())
-            assert args[args.index("-map") + 1] == "0:a:1" and args[args.index("-ss") + 1] == "12.500"
-            assert args[args.index("-headers") + 1] == "X-Emby-Token: tokenAlice-1234\r\n"
-            src = args[args.index("-i") + 1]
-            assert src.endswith("/Items/%s/Download" % ITEM_A) and "tokenAlice" not in src  # the token is a header
-            assert "-readrate_initial_burst" in args and args[args.index("-readrate") + 1] == "1.25"
-            assert args[-3:] == ["-f", "adts", "pipe:1"]
-            assert len(await r.content.read(8192)) > 0
-            # a seek: a new request on the same ticket ends the stream before
-            r2 = await s.get(base + "/copies/audio?t=%s&a=1&start=300" % t)
-            assert json.loads(await r2.content.readline())[args.index("-ss") + 1] == "300.000"
-            await asyncio.wait_for(r.content.read(), 5)
-            assert r.content.at_eof(), "the first stream ended when the second began"
-            proc = app["audio_tickets"][t]["proc"]
-            assert proc is not None and proc.returncode is None
-            r2.close()
-            await asyncio.sleep(0.3)
-            assert proc.returncode is not None, "the viewer left: ffmpeg is gone"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_live_audio_answers_busy_when_ffmpeg_wont_start(monkeypatch):
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-            r = await s.post(
-                base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A})
-            )
-            t = (await r.json())["ticket"]
-            real = liveaudio.audio_cmd
-            monkeypatch.setattr(liveaudio, "audio_cmd", lambda *a, **k: ["/nonexistent/ffmpeg"])  # gone since startup
-            r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
-            assert r.status == 503 and r.headers.get("Access-Control-Allow-Origin") == "*"
-            assert app["audio_tickets"][t]["proc"] is None
-            monkeypatch.setattr(liveaudio, "audio_cmd", real)  # the ticket still works once ffmpeg does
-            r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
-            assert r.status == 200 and json.loads(await r.content.readline())
-            r.close()
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_live_audio_caps_tracks_and_ends_them_on_shutdown(monkeypatch):
-    monkeypatch.setattr(liveaudio, "AUDIO_MAX", 1)
-
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-            tk = []
-            for tok in ("tokenAlice-1234", "tokenBob-12345"):
-                r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": tok, "item": ITEM_A}))
-                tk.append((await r.json())["ticket"])
-            r1 = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % tk[0])
-            await r1.content.readline()
-            assert (await s.get(base + "/copies/audio?t=%s&a=0&start=0" % tk[1])).status == 503
-            proc = app["audio_tickets"][tk[0]]["proc"]
-            await runner.cleanup()
-            await asyncio.sleep(0.2)
-            assert proc.returncode is not None
-
-    asyncio.run(scenario())
-
-
-def test_live_audio_logs_why_a_track_never_sounded(monkeypatch, caplog):
-    monkeypatch.setenv("FAKE_FFMPEG_MODE", "fail")
-
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-            r = await s.post(
-                base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A})
-            )
-            t = (await r.json())["ticket"]
-            with caplog.at_level("WARNING", logger="watchparty"):
-                r = await s.get(base + "/copies/audio?t=%s&a=1&start=9.2" % t)
-                assert r.status == 200 and await r.read() == b""
-            assert app["audio_tickets"][t]["proc"] is None
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-    msg = [r.getMessage() for r in caplog.records if "no sound" in r.getMessage()]
-    assert len(msg) == 1 and "user=alice" in msg[0] and "ffmpeg exited 1" in msg[0]
-    assert "matches no streams. | To ignore this" in msg[0]  # ffmpeg's own words, one line
-    assert "tokenAlice" not in msg[0]
-
-
-def test_live_audio_ends_a_silent_ffmpeg_and_one_whose_listener_left(monkeypatch, caplog):
-    monkeypatch.setenv("FAKE_FFMPEG_MODE", "silent")
-    monkeypatch.setattr(liveaudio, "AUDIO_FIRST_S", 0.6)
-    monkeypatch.setattr(liveaudio, "AUDIO_POLL_S", 0.2)
-
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-            r = await s.post(
-                base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A})
-            )
-            t = (await r.json())["ticket"]
-            with caplog.at_level("WARNING", logger="watchparty"):
-                r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
-                proc = app["audio_tickets"][t]["proc"]
-                assert await asyncio.wait_for(r.read(), 5) == b""  # given up, not held open
-                await asyncio.sleep(0.1)
-                assert proc.returncode is not None and app["audio_tickets"][t]["proc"] is None
-                # the listener leaves before any sound: noticed without a write
-                r = await s.get(base + "/copies/audio?t=%s&a=0&start=0" % t)
-                proc = app["audio_tickets"][t]["proc"]
-                r.close()
-                for _ in range(20):
-                    await asyncio.sleep(0.05)
-                    if proc.returncode is not None:
-                        break
-                assert proc.returncode is not None
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-    msgs = [r.getMessage() for r in caplog.records if "no sound" in r.getMessage()]
-    assert any("no sound after" in m for m in msgs) and any("the listener left" in m for m in msgs)
-
-
-def test_live_audio_off_with_party_copies_off():
-    async def scenario():
-        cfg = default_cfg()
-        cfg["partyCopies"] = False
-        runner, base = await serve(_live_app(cfg=cfg))
-        async with aiohttp.ClientSession() as s:
-            r = await s.post(
-                base + "/copies/audio/ticket", data=json.dumps({"token": "tokenAlice-1234", "item": ITEM_A})
-            )
-            assert r.status == 403
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-# ---- /copies/prefs: Streaming only outside party rooms, per Jellyfin account ----
-def test_streaming_only_follows_the_account_not_the_browser():
-    async def scenario():
-        app, _ = _slot_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-
-            async def post(body):
-                r = await s.post(
-                    base + "/copies/prefs", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"}
-                )
-                return r.status, await r.json()
-
-            assert await post({"token": "tokenAlice-1234"}) == (200, {"ok": True, "streamOnly": False, "set": False})
-            # the name a body claims is ignored: who it is is whose token it is
-            assert (await post({"token": "tokenAlice-1234", "user": "bob", "streamOnly": True}))[1][
-                "streamOnly"
-            ] is True
-            assert await post({"token": "tokenAlice-1234"}) == (
-                200,
-                {"ok": True, "streamOnly": True, "set": True},
-            )  # another browser
-            assert (await post({"token": "tokenBob-12345"}))[1] == {"ok": True, "streamOnly": False, "set": False}
-            assert app["hub"].profiles.stream_only("alice") is True and app["hub"].profiles.stream_only("bob") is None
-            assert (await post({"token": "nope-nope-nope"}))[0] == 403
-            assert (await post({"token": "tokenDown-1234"}))[0] == 503
-            assert (await post({"token": "tokenAlice-1234", "streamOnly": "yes"}))[1][
-                "streamOnly"
-            ] is True  # not a bool: a read
-            r = await s.options(base + "/copies/prefs")
-            assert r.status == 204 and r.headers.get("Access-Control-Allow-Origin") == "*"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- /copies/rooms: what the party rooms are on (a watched copy of one stays) ----
 def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
     async def scenario():
@@ -617,32 +380,7 @@ def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
             )  # not invited to Mine
             assert (await post({"token": "nope-nope-nope"}))[0] == 403
             assert (await post({"token": "tokenDown-1234"}))[0] == 503
-            r = await s.options(base + "/copies/rooms")
-            assert r.status == 204 and r.headers.get("Access-Control-Allow-Origin") == "*"
         assert idle
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_one_account_cant_take_every_live_audio_ticket(monkeypatch):
-    # 256 tickets lasting 6 h, server-wide: one account asking in a loop turned live audio off for everyone
-    monkeypatch.setattr(liveaudio, "AUDIO_TICKETS_PER_USER", 3)
-
-    async def scenario():
-        app = _live_app()
-        runner, base = await serve(app)
-        async with aiohttp.ClientSession() as s:
-
-            async def take(tok):
-                r = await s.post(base + "/copies/audio/ticket", data=json.dumps({"token": tok, "item": ITEM_A}))
-                return (await r.json())["ticket"]
-
-            alice = [await take("tokenAlice-1234") for _ in range(5)]
-            mine = [k for k, t in app["audio_tickets"].items() if t["user"] == "alice"]
-            assert mine == alice[-3:]  # her own oldest went, newest first kept
-            bob = await take("tokenBob-12345")
-            assert bob in app["audio_tickets"]  # and nobody else's
         await runner.cleanup()
 
     asyncio.run(scenario())

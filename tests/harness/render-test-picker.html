@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // Regression harness for the emote-picker overlap bug: 7TV emotes vary wildly in aspect
   // ratio, and an unbounded image width let a wide one spill across its neighbours in the
@@ -17,11 +18,6 @@
     SQUAREone: { url: svg(32, 32, '#3c3'), zw: false },
     TALLone:   { url: svg(32, 96, '#33c'), zw: false },
     HUGEwide:  { url: svg(400, 32, '#cc3'), zw: false }
-  };
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
   };
   window.fetch = function (url) {
     var u = String(url);

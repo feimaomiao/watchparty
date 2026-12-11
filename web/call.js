@@ -1,13 +1,13 @@
 /* Watch-party voice/video call — an opt-in mesh of browser-to-browser WebRTC connections among
- * the members of a SyncPlay group. The watchparty server only INTRODUCES peers (call-join /
+ * the members of a party room. The watchparty server only INTRODUCES peers (call-join /
  * call-state / rtc relay over the chat socket); media, caps, pressure and every renegotiation
  * after the first go peer-to-peer over each pair's `ctl` data channel, so a chat-socket blip or
  * a server restart doesn't touch a call that's already up.
  *
  * Quality: each link's sender runs at min(my upload cap, the peer's download cap, adaptation).
  * Adaptation reads the MOVIE's health (window.__wpPlayHealth from stall-telemetry.js) and gives
- * way before abr-lite has to: camera first, audio keeps a 24 kbps floor. It never pauses, seeks
- * or touches Jellyfin quality.
+ * way before the movie has to: camera first, audio keeps a 24 kbps floor. It never pauses, seeks
+ * or touches the movie's quality.
  *
  * Spec: `git show 9272cfa:docs/superpowers/specs/2026-09-27-watchparty-call-design.md`. ES5 only. */
 (function () {
@@ -173,7 +173,7 @@
     // (ingest 0, ahead = the time left) they shed the cameras for the last ~2 min of every episode
     // played from a copy (telemetry 2026-10-20 05:32-05:34Z: pressure 1 under 120 s, 2 under 60 s).
     if (h.srcKind === 'copy' || h.toEnd) return 0;
-    // Only a network-shaped stall counts. A stall right after a seek (SyncPlay scrubs and
+    // Only a network-shaped stall counts. A stall right after a seek (the room's scrubs and
     // corrections seek everyone at once), at startup ('unknown': no ingest history yet) or with
     // data in hand ('not-network') says nothing about the link, and would otherwise turn every
     // camera off for minutes. Older telemetry without a kind counts as network.
@@ -2086,14 +2086,12 @@
     emit();
   }
   // ---- the movie's duck: 25 ms poll of who's talking (the envelope is with the pure helpers above) ----
-  // Only a page whose host has both methods runs it (the party room; Jellyfin's page has neither),
-  // read at call time. tick() starts it. It runs while the room wants it, we're in a call and someone
-  // can be heard; once none of that holds it reads silence, so the movie comes back up by the same
-  // release, and it stops itself at depth 0. Your own voice never comes into it. Ignored: a peer this
+  // The page (window.__wpHost's duckOn / duck) is read at call time. tick() starts it. It runs while
+  // the room wants it, we're in a call and someone can be heard; once none of that holds it reads
+  // silence, so the movie comes back up by the same release, and it stops itself at depth 0. Your own voice never comes into it. Ignored: a peer this
   // viewer can't hear. Not audioEl.muted: that's also how a voice boosted past 100% plays.
   function duckHost() {
-    var h = window.__wpHost;
-    return h && typeof h.duckOn === 'function' && typeof h.duck === 'function' ? h : null;
+    return window.__wpHost || null;
   }
   function duckHeard(peer) {
     return (
@@ -2439,13 +2437,6 @@
     if (f.type === 'joined') {
       if (typeof f.room === 'string') S.lastRoom = f.room;
       if (S.inCall && S.room === null) S.room = S.lastRoom; // call started before any joined
-      // Joined a DIFFERENT SyncPlay group: that is not a reconnect, the call ends.
-      if (S.inCall && S.room !== null && S.lastRoom !== S.room) {
-        teardown(false);
-        S.members = [];
-        emit();
-        return;
-      }
       // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
       // the call: same id, peer connections, tracks, caps.
       S.members = [];
@@ -2798,12 +2789,7 @@
     };
   }
 
-  // Only the browser's own pagehide (a PageTransitionEvent at the document). jellyfin-web fires
-  // its own bubbling "pagehide" on the old view at every in-app navigation (Back, any link), and
-  // that reaches window too: it ended the call on every click (telemetry 2026-09-29).
-  window.addEventListener('pagehide', function (e) {
-    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)))
-      return;
+  window.addEventListener('pagehide', function () {
     if (S.inCall && S.room) rejoinMark({ room: S.room, cam: !!S.cam, t: Date.now() }); // a reload rejoins
     if (S.inCall) leave('pagehide');
   });

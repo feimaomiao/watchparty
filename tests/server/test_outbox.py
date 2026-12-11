@@ -65,11 +65,11 @@ async def _count_msgs(ws, want, out):
 def test_a_socket_that_stops_reading_does_not_stall_the_room():
     async def scenario():
         runner, url, port, app = await _start()
-        stuck = await asyncio.to_thread(_stuck_client, port, "G1", "Frozen")
+        stuck = await asyncio.to_thread(_stuck_client, port, "room:group1", "Frozen")
         try:
             async with websockets.connect(url, max_queue=None) as a, websockets.connect(url, max_queue=None) as b:
-                await _join(a, "G1", "Alice")
-                await _join(b, "G1", "Bob")
+                await _join(a, "room:group1", "Alice")
+                await _join(b, "room:group1", "Bob")
                 await asyncio.sleep(0.2)
                 n = 1500  # ~3 MB to the frozen socket: far past its buffers
                 got_a, got_b = {"n": 0}, {"n": 0}
@@ -94,12 +94,12 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
 
     async def scenario():
         runner, url, port, app = await _start()
-        stuck = await asyncio.to_thread(_stuck_client, port, "G1", "Frozen")
+        stuck = await asyncio.to_thread(_stuck_client, port, "room:group1", "Frozen")
         try:
             async with websockets.connect(url, max_queue=None) as a:
-                await _join(a, "G1", "Alice")
+                await _join(a, "room:group1", "Alice")
                 await asyncio.sleep(0.2)
-                room = app["hub"].rooms["G1"]
+                room = app["hub"].rooms["room:group1"]
                 assert sorted(r["user"] for r in room.clients.values()) == ["Alice", "Frozen"]
                 got = {"n": 0}
                 reader = asyncio.create_task(_count_msgs(a, 10**9, got))

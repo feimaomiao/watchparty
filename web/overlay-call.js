@@ -7,7 +7,6 @@
   var O = window.__wpOverlayApp;
   var FLOAT_MARGIN = O.FLOAT_MARGIN,
     NO_DRAG = O.NO_DRAG,
-    api = O.api,
     applyChatAlpha = O.applyChatAlpha,
     applyLayout = O.applyLayout,
     callButtonView = O.callButtonView,
@@ -37,7 +36,7 @@
     renderBadge = O.renderBadge,
     renderDockLook = O.renderDockLook,
     renderSettings = O.renderSettings,
-    room = O.room,
+    host = O.host,
     rosterStep = O.rosterStep,
     rotateCams = O.rotateCams,
     savePos = O.savePos,
@@ -108,10 +107,10 @@
   // that's up), used when nothing else stages the call: the video tab and pure call come first.
   function slotEl() {
     if (popWin() || currentLayout().pure || !(state.callSnap && state.callSnap.inCall)) return null;
-    var h = room(),
+    var h = host(),
       el = null;
     try {
-      el = h && h.callSlot ? h.callSlot() : null;
+      el = h.callSlot ? h.callSlot() : null;
     } catch (e) {}
     return el && el.isConnected ? el : null;
   }
@@ -294,9 +293,7 @@
       callNotify('The browser blocked the new tab: allow pop-ups for this site, then press Video in a new tab again.');
       return;
     }
-    var d = w.document,
-      src = document.documentElement.style,
-      i;
+    var d = w.document;
     // a tab of that name left by an earlier page is rebuilt from scratch
     d.head.innerHTML = '<meta charset="utf-8"><title>Watch party: call video</title>';
     var css = d.createElement('link');
@@ -306,8 +303,6 @@
       relayout();
     });
     d.head.appendChild(css);
-    for (i = 0; i < src.length; i++)
-      if (src[i].indexOf('--wp') === 0) d.documentElement.style.setProperty(src[i], src.getPropertyValue(src[i])); // the theme
     d.documentElement.className = 'wp-pop';
     d.body.innerHTML =
       '<div class="wp-stage wp-popstage" data-wp="popstage">' +
@@ -424,12 +419,7 @@
     } catch (e) {}
     if (w) popGone();
   }
-  // only the browser's own pagehide (jellyfin-web fires a bubbling one at every in-app navigation)
-  window.addEventListener('pagehide', function (e) {
-    if (e.target !== document || (typeof PageTransitionEvent === 'function' && !(e instanceof PageTransitionEvent)))
-      return;
-    closePop();
-  });
+  window.addEventListener('pagehide', closePop);
 
   // ---- video windows (Floating video): one per camera, remembered per person ----
   // A reusable box: drag from anywhere but its controls, resize from the corner grip, placed
@@ -914,10 +904,6 @@
       }
       if (document.body.classList.contains('wp-chat-float')) document.body.classList.add('wp-chat-idle');
     });
-    sp.querySelector('[data-wp="setmvol"]').addEventListener('input', function (e) {
-      O.setMovieVol(Number(e.target.value) / 100);
-      sp.querySelector('[data-wp="setmvolval"]').textContent = e.target.value + '%';
-    });
     // in the click handler on purpose: call.js creates its AudioContext right here (see there)
     sp.querySelector('[data-wp="setvoiceiso"]').addEventListener('change', function (e) {
       var c = C();
@@ -979,7 +965,7 @@
       var c = C();
       if (c && c.testSpeaker) c.testSpeaker();
     });
-    O.wheelRange(sp, '[data-wp="setmvol"], .wp-person input'); // the wheel turns the volumes
+    O.wheelRange(sp, '.wp-person input'); // the wheel turns the volumes
     var people = sp.querySelector('[data-wp="people"]');
     people.addEventListener('change', function (e) {
       var row = e.target.closest && e.target.closest('.wp-person');
@@ -1071,7 +1057,7 @@
       tell('join-fail', e);
       callNotify(
         e && e.name === 'InsecureContextError'
-          ? 'Calls need a secure page — open Jellyfin at its https:// address (browsers block the microphone on ' +
+          ? 'Calls need a secure page — open this page at its https:// address (browsers block the microphone on ' +
               location.protocol +
               '//' +
               location.host +
@@ -1107,9 +1093,9 @@
   }
   // ---- pure call on/off (dock ⛶ or Settings; spec 2026-10-10 §2) ----
   // It's the whole call's mode: the switch goes to the server, and everyone's stage follows the
-  // call-state that comes back. On while something plays: this page pauses the group's playback
-  // (SyncPlay, so everyone stays in step) and leaves a player fullscreen that would hide the
-  // stage. Off never resumes the movie.
+  // call-state that comes back. On while something plays: this page pauses the room's playback
+  // (through its timeline, so everyone stays in step) and leaves a player fullscreen that would hide
+  // the stage. Off never resumes the movie.
   function setPureCall(on) {
     var c = window.__wpCall;
     if (!c || !c.setRoomPure || !(state.callSnap && state.callSnap.inCall)) return;
@@ -1246,38 +1232,9 @@
     var fs = document.fullscreenElement;
     if (fs && fs !== document.documentElement && document.exitFullscreen)
       document.exitFullscreen().then(null, function () {});
-    if (room()) {
-      try {
-        room().pause();
-      } catch (e) {}
-      return true;
-    }
-    var local = function () {
-      try {
-        var pm = window.__jfPM;
-        if (pm && pm.pause) {
-          pm.pause();
-          return;
-        }
-      } catch (e) {}
-      try {
-        v.pause();
-      } catch (e) {}
-    };
-    // jellyfin-apiclient's own requestSyncPlayPause is exactly this POST (checked in the 10.11 bundle)
-    var a = api();
-    if (state.groupId && a && (a.requestSyncPlayPause || (a.ajax && a.getUrl))) {
-      var r;
-      try {
-        r = a.requestSyncPlayPause
-          ? a.requestSyncPlayPause()
-          : a.ajax({ type: 'POST', url: a.getUrl('SyncPlay/Pause') });
-      } catch (e) {
-        r = null;
-      }
-      if (r && r.then) r.then(null, local);
-      else local();
-    } else local();
+    try {
+      host().pause();
+    } catch (e) {}
     return true;
   }
 
@@ -2306,7 +2263,7 @@
     callQueue.push(m);
     if (callQueue.length > 16) callQueue.shift();
   }
-  // A deliberate SyncPlay leave or group switch ends the call (a reconnect does not — call.js
+  // A group switch ends the call (a reconnect does not — call.js
   // keeps the call across a new `joined` for the same room).
   function callLeave(why) {
     var C = callBridge();

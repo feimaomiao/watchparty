@@ -1,5 +1,4 @@
-"""Playback telemetry (/telemetry), the admin dashboard's live view (/live.json), chat round trips,
-and the Tailscale wire sampler."""
+"""Playback telemetry (/telemetry), chat round trips, and the Tailscale wire sampler."""
 
 import asyncio
 import json
@@ -12,7 +11,6 @@ from collections import deque
 import aiohttp
 from aiohttp import web
 
-from watchparty.identity import _TOKEN_RE, check_admin_token
 from watchparty import wire
 from watchparty.wire import _CTRL_CHARS, read_json_body
 
@@ -42,10 +40,6 @@ NET_SAMPLER = os.environ.get("WATCHPARTY_NET_SAMPLER", "on").strip().lower() not
 NET_SAMPLE_S = 20
 NET_FLOOR_BYTES = 65536  # <64KB moved in a window = keepalive noise, skip
 NET_BASELINE_MAX_S = NET_SAMPLE_S * 3  # older baseline (idle gap) -> re-baseline, no emit
-LIVE_CLIENT_TTL_S = 600  # a client with no telemetry for this long drops out of the view
-LIVE_CLIENTS_MAX = 512  # rows kept in the live view; /telemetry is unauthenticated
-LIVE_STALL_WINDOW_S = 600  # stalls are counted over this window
-LIVE_ACTIVE_S = 60  # telemetry this fresh keeps the wire sampler running (solo viewers
 WS_RTT_KEEP = 6  # rolling window the median / jitter are taken over
 WS_RTT_PENDING_MAX_S = 30  # an unanswered ping older than this is forgotten
 
@@ -57,16 +51,14 @@ _TEL_TYPES = {
     "stall",
     "error",
     "sample",
-    "abr",
     "startup",  # "net" is server-generated, never accepted here
-    "syncplay",  # chat-overlay.js: how a page that dropped out of its SyncPlay group got back
     "copyshare",  # local-copy.js: a party copy downloading alongside a stream started/stopped
     "play",  # room-player.js: one load of the room's player, and why it isn't a copy
     "copy",  # local-copy.js: one download run of a party copy, how it ended and why
     "copyevent",  # local-copy.js: one change to the copies a browser holds (deleted, marked watched, cleaned up)
     "storage",  # local-copy.js: what the browser lets this site keep, and what's in use
     "copies",  # local-copy.js: what a browser holds (at start, and minutes after a change)
-    "page",  # chat-overlay.js: a page started (which browser storage, which build); the server adds `ua`
+    "page",  # chat-overlay.js: a room page started (which browser storage, which build); the server adds `ua`
     "jserror",
 }  # chat-overlay.js: an uncaught error in one of this server's scripts
 _TEL_STR = {
@@ -79,11 +71,9 @@ _TEL_STR = {
     "effectiveType": 8,
     # play: the Jellyfin id beside `item`, the title
     "itemId": 32,
-    # Jellyfin DeviceId (base64 UA + timestamp, ~170 chars on Chrome): the join key
-    # between a telemetry row and a dashboard session card.
+    # the page's device id (a room page's own, wproom-…): tells two browsers of one viewer apart
     "deviceId": 256,
-    # abr-lite (web/abr-lite.js): what the client-side bitrate controller did and why;
-    # syncplay: the rejoin's outcome and "how it started/what the queue needed"
+    # copyshare / copy / copyevent / play: what happened and why
     "action": 12,
     "reason": 16,
     # startup trace (stall-telemetry.js): what started the clock, and the requests seen
@@ -93,12 +83,9 @@ _TEL_STR = {
     # copyshare: which window the download used ("tail": the stream holds the rest of the
     # item; "mid": paced, under a deep bank)
     "mode": 8,
-    # stall: what the viewer was doing (startup/seek/play), what ended it, and the SyncPlay
-    # group's state at the start / the states it went through ("waiting>playing")
+    # stall: what the viewer was doing (startup/seek/play), what ended it
     "phase": 8,
     "endedBy": 12,
-    "groupState": 12,
-    "groupStates": 80,
     # copy: original | convert, where the bytes came from (cache | shared | jellyfin |
     # jellyfin-direct), and the failure in words
     "how": 8,
@@ -108,8 +95,6 @@ _TEL_STR = {
     # cutsNote), and the protocol this server's connection used when checked after a cut
     "cuts": 1500,
     "proto": 12,
-    # copy: the page that downloaded it, room | jellyfin
-    "page": 8,
     # sample: the connection the latency probe rode, n (a new one had to be opened) | r (reused)
     "probeConn": 2,
     # copy: what stopped a run (user | stream | other-tab | share:<why> | stream-only | delete | store)
@@ -120,9 +105,8 @@ _TEL_STR = {
     # "name:state:MB[:w];…" (state d done, p partial, s stale, r a movie in pieces; w watched)
     "store": 8,
     "held": 1500,
-    # page: the kind of page (room | jellyfin), the web build it started on, the User-Agent
-    # (set by the server from the request, never the client's word)
-    "kind": 8,
+    # page: the web build it started on, the User-Agent (set by the server from the request,
+    # never the client's word)
     "build": 16,
     "ua": 200,
     # jserror: the message, the script's file name, and the first stack lines (query strings stripped)
@@ -149,15 +133,10 @@ _TEL_NUM = {
     "totalFrames",
     "probeMs",  # client-measured HTTP round trip to this server (min of last 3)
     "hereS",  # a movie in pieces (srcKind "pieces"): unbroken seconds on disk past the playhead
-    # abr-lite: bitrates travel as kbps so 120 Mbps (120000) stays inside the 1e7 bound
-    "fromKbps",
-    "toKbps",
+    # copyshare: what the stream's pipe delivers and what the item needs, kbps (120 Mbps = 120000
+    # stays inside the 1e7 bound)
     "pipeKbps",
     "contentKbps",
-    "headroom",
-    "tte",
-    "holdS",
-    "frags",
     # copyshare: the pace (0: unpaced) and what the spell brought down
     "rateKbps",
     "mb",
@@ -208,8 +187,6 @@ _TEL_BOOL = (
     "recovered",
     "paused",
     "seeked",
-    "syncplay",
-    "restoreAuto",
     "call",
     # the tab was in the background when the record was made / when its load began (Chrome
     # loads no media in a hidden tab that never played any, 2026-11-08/09)
@@ -335,135 +312,6 @@ def rtt_summary(rtts):
     return {"rttMs": round(med, 1), "jitterMs": None if jit is None else round(jit, 1), "lastMs": xs[-1], "n": len(xs)}
 
 
-# ---- live view (what /live.json serves) ----
-# app["live"] = {"clients": {key: {"last": sample, "lastStall": stall, "stalls": deque,
-#                                   "seen": t}}, "peers": {tailnet_ip: {...}}}
-# Folded from the telemetry stream as it arrives; nothing here is read back from the
-# JSONL file, so a full or unwritable sink never blanks the dashboard.
-
-
-def live_key(rec):
-    """Row identity: the Jellyfin DeviceId when the client sent one (new telemetry
-    clients), else user|ip — older cached clients keep posting without a deviceId and
-    still deserve a row (dash-live.js joins those by user + RemoteEndPoint)."""
-    dev = rec.get("deviceId")
-    if dev:
-        return "d:" + dev
-    return "u:%s|%s" % (rec.get("user", ""), rec.get("ip", ""))
-
-
-def live_note(live, rec, now=None):
-    """Fold one accepted telemetry record into the live view."""
-    now = time.time() if now is None else now
-    if rec.get("type") not in ("sample", "stall", "error", "abr"):
-        return
-    key = live_key(rec)
-    ent = live["clients"].get(key)
-    if ent is None:
-        if len(live["clients"]) >= LIVE_CLIENTS_MAX:
-            _live_prune(live["clients"], now)
-        ent = {"last": None, "lastStall": None, "stalls": deque(), "seen": now, "abr": None}
-        live["clients"][key] = ent
-    ent["seen"] = now
-    if rec["type"] == "sample":
-        ent["last"] = rec
-    elif rec["type"] == "stall":
-        ent["stalls"].append(now)
-        ent["lastStall"] = rec
-    elif rec["type"] == "abr" and rec.get("action") in ("down", "up", "recommend"):
-        ent["abr"] = rec  # the widget shows the latest quality decision per viewer
-
-
-def _live_prune(clients, now, ttl=LIVE_CLIENT_TTL_S):
-    """Make room for one more row: drop the idle ones, then the least recently seen. Unbounded,
-    the view grew with every new deviceId /telemetry was sent until an admin happened to look."""
-    for key in [k for k, e in clients.items() if now - e["seen"] > ttl]:
-        del clients[key]
-    over = len(clients) - LIVE_CLIENTS_MAX + 1
-    if over > 0:
-        for key, _ in sorted(clients.items(), key=lambda kv: kv[1]["seen"])[:over]:
-            del clients[key]
-
-
-def live_active(live, now=None, within=LIVE_ACTIVE_S):
-    """True while any player posted telemetry within `within` s."""
-    now = time.time() if now is None else now
-    return any(now - e["seen"] <= within for e in live["clients"].values())
-
-
-_LIVE_SAMPLE_FIELDS = (
-    "ahead",
-    "rate",
-    "pos",
-    "paused",
-    "seeked",
-    "srcKind",
-    "probeMs",
-    "readyState",
-    "playbackRate",
-    "droppedFrames",
-    "totalFrames",
-    "rtt",
-    "downlink",
-    "effectiveType",
-    "sinceLastMs",
-)
-
-
-def live_snapshot(live, now=None, ttl=LIVE_CLIENT_TTL_S, window=LIVE_STALL_WINDOW_S):
-    """The /live.json body. Expires idle clients and old stalls as a side effect."""
-    now = time.time() if now is None else now
-    clients = []
-    for key, ent in list(live["clients"].items()):
-        if now - ent["seen"] > ttl:
-            del live["clients"][key]
-            continue
-        st = ent["stalls"]
-        while st and now - st[0] > window:
-            st.popleft()
-        last = ent["last"] or {}
-        ls = ent["lastStall"] or {}
-        row = {
-            "key": key,
-            "user": last.get("user") or ls.get("user", ""),
-            "deviceId": last.get("deviceId") or ls.get("deviceId", ""),
-            "ip": last.get("ip") or ls.get("ip", ""),
-            "item": last.get("item") or ls.get("item", ""),
-            "ageS": round(now - last["sv_ts"], 1) if last.get("sv_ts") is not None else None,
-            "stalls": len(st),
-        }
-        for k in _LIVE_SAMPLE_FIELDS:
-            if k in last:
-                row[k] = last[k]
-        ab = ent.get("abr")
-        if ab:
-            row["abr"] = {
-                "ageS": round(now - ab.get("sv_ts", now), 1),
-                "action": ab.get("action"),
-                "reason": ab.get("reason"),
-                "fromKbps": ab.get("fromKbps"),
-                "toKbps": ab.get("toKbps"),
-                "pipeKbps": ab.get("pipeKbps"),
-            }
-        if ls:
-            row["lastStall"] = {
-                "ageS": round(now - ls.get("sv_ts", now), 1),
-                "hint": ls.get("hint"),
-                "aheadAtStall": ls.get("aheadAtStall"),
-                "ingestRate": ls.get("ingestRate"),
-                "durationMs": ls.get("durationMs"),
-                "recovered": ls.get("recovered"),
-            }
-        clients.append(row)
-    clients.sort(key=lambda r: (r["user"], r["key"]))
-    peers = {}
-    for ip, p in live.get("peers", {}).items():
-        q = dict(p)
-        q["ageS"] = round(now - q.pop("ts", now), 1)
-        peers[ip] = q
-    return {"now": int(now), "clients": clients, "peers": peers}
-
-
 def parse_proof_name(name):
     """sameuserproof-<port>-<token> basename -> (port, token) or None."""
     parts = str(name).split("-", 2)
@@ -549,43 +397,9 @@ def parse_ts_peers(text):
     return out
 
 
-def peer_rates(prev, cur, dt_s, now):
-    """Per-tailnet-IP delivery view for /live.json: {ip: {host, txBps, rxBps, direct,
-    curAddr, relay, online, active, ts}}. Unlike net_deltas there is no byte floor —
-    every peer with a baseline is listed, zero rates included, because the dashboard
-    wants the PATH (direct vs relay) even while nothing is flowing. A counter that went
-    backwards (tailscaled restart) skips this pass."""
-    out = {}
-    if dt_s <= 0:
-        return out
-    for name, p in cur.items():
-        q = prev.get(name)
-        if q is None:
-            continue
-        dtx, drx = p["tx"] - q["tx"], p["rx"] - q["rx"]
-        if dtx < 0 or drx < 0:
-            continue
-        row = {
-            "host": name[:64],
-            "txBps": round(dtx / dt_s, 1),
-            "rxBps": round(drx / dt_s, 1),
-            "direct": p["direct"],
-            "curAddr": p["curAddr"],
-            "relay": p["relay"],
-            "online": p["online"],
-            "active": p["active"],
-            "ts": now,
-        }
-        for ip in p["ips"]:
-            out[ip] = row
-    return out
-
-
-async def net_sample_once(state, run_status, path, now=None, live=None):
+async def net_sample_once(state, run_status, path, now=None):
     """One sampler pass: snapshot counters via run_status (injected for tests), emit
-    deltas against the baseline in `state`, roll the baseline. Returns rows written.
-    Given `live` (the /live.json state) it also refreshes live["peers"] — per-tailnet-IP
-    rates + path for the dashboard decoration."""
+    deltas against the baseline in `state`, roll the baseline. Returns rows written."""
     now = time.time() if now is None else now
     cur = parse_ts_peers(await run_status())
     prev, prev_t = state.get("prev"), state.get("prev_t", 0.0)
@@ -595,22 +409,13 @@ async def net_sample_once(state, run_status, path, now=None, live=None):
             rec["sv_ts"] = int(now)
             append_telemetry(path, rec)
             written += 1
-        if live is not None:
-            live["peers"] = peer_rates(prev, cur, now - prev_t, now)
     state["prev"], state["prev_t"] = cur, now
     return written
 
 
-_TEL_CORS = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "POST",
-    "Access-Control-Allow-Headers": "Content-Type",
-}
-
-
 def _short_device(dev):
-    """A device id for a log line: a room page's own (wproom-…) whole, a Jellyfin DeviceId (base64 of
-    the User-Agent + a timestamp, ~170 chars) by its last 8, which is what tells two browsers apart."""
+    """A device id for a log line: whole up to 28 characters (a room page's own, wproom-…), else by its
+    last 8, which is what tells two browsers apart."""
     dev = str(dev or "")
     return dev if len(dev) <= 28 else "…" + dev[-8:]
 
@@ -627,15 +432,9 @@ def _sound_note(rec):
     return out
 
 
-async def telemetry_options(request):
-    # For the client's fetch() fallback; sendBeacon (the normal path) never preflights.
-    return web.Response(status=204, headers=_TEL_CORS)
-
-
 async def telemetry_post(request):
     """Stall/error telemetry sink. Body is read as raw bytes and parsed as JSON whatever
-    the Content-Type says -- navigator.sendBeacon sends text/plain, and that is the point
-    (a text/plain POST is a "simple request", so beacons need no preflight). The CSRF
+    the Content-Type says (navigator.sendBeacon sends text/plain). The CSRF
     posture that /admin needs does not apply here: this endpoint grants nothing and stores
     only what sanitize_telemetry lets through."""
     state = request.app["telemetry_state"]
@@ -644,13 +443,13 @@ async def telemetry_post(request):
     while times and now - times[0] > 60:
         times.popleft()
     if len(times) >= TELEMETRY_RATE_PER_MIN:
-        return web.Response(status=429, headers=_TEL_CORS)
+        return web.Response(status=429)
     data, why = await read_json_body(request, TELEMETRY_BODY_MAX)  # (a closing tab's beacon cut off: "body")
     if why:
-        return web.Response(status=413 if why == "size" else 400, headers=_TEL_CORS)
+        return web.Response(status=413 if why == "size" else 400)
     rec, err = sanitize_telemetry(data)
     if rec is None:
-        return web.Response(status=400, text=err or "invalid", headers=_TEL_CORS)
+        return web.Response(status=400, text=err or "invalid")
     times.append(now)
     rec["sv_ts"] = int(now)
     rec.pop("ua", None)  # (the server's to say, below)
@@ -658,8 +457,6 @@ async def telemetry_post(request):
         rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
     # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header
     rec["ip"] = wire.client_ip(request)
-    live_note(request.app["live"], rec, now)  # before the file write: the view must not
-    # depend on the sink being writable
     try:
         append_telemetry(request.app["telemetry_path"], rec)
         state["warned"] = False
@@ -667,18 +464,6 @@ async def telemetry_post(request):
         if not state["warned"]:  # warn on the transition, not per event (profiles pattern)
             log.warning("cannot write telemetry to %s (%s); events are being dropped", request.app["telemetry_path"], e)
             state["warned"] = True
-    if rec["type"] == "abr":
-        log.info(
-            "telemetry abr user=%s item=%s action=%s reason=%s %s->%s kbps pipe=%s ahead=%s",
-            rec.get("user", "?"),
-            rec.get("item", "?"),
-            rec.get("action"),
-            rec.get("reason"),
-            rec.get("fromKbps"),
-            rec.get("toKbps"),
-            rec.get("pipeKbps"),
-            rec.get("ahead"),
-        )
     if rec["type"] == "copyshare":
         log.info(
             "telemetry copyshare user=%s item=%s action=%s reason=%s mode=%s ahead=%s rate=%skbps mb=%s",
@@ -708,7 +493,7 @@ async def telemetry_post(request):
         )
     if rec["type"] == "copy":
         log.info(
-            "telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s%s",
+            "telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("how"),
@@ -726,7 +511,6 @@ async def telemetry_post(request):
             " hidden" if rec.get("hidden") else "",
             " server-check" if rec.get("serverCheck") else "",
             " why=%r" % rec["detail"] if rec.get("detail") else "",
-            " page=%s" % rec["page"] if rec.get("page") else "",
             " waited=%ss" % round(rec["waitMs"] / 1000) if rec.get("waitMs") else "",
             " paced" if rec.get("paced") else "",
             " cuts=%s" % rec["cuts"] if rec.get("cuts") else "",
@@ -734,24 +518,22 @@ async def telemetry_post(request):
         )
     if rec["type"] == "copyevent":
         log.info(
-            "telemetry copyevent user=%s item=%s action=%s reason=%s mb=%s page=%s store=%s%s%s",
+            "telemetry copyevent user=%s item=%s action=%s reason=%s mb=%s store=%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("action"),
             rec.get("reason"),
             rec.get("mb"),
-            rec.get("page"),
             rec.get("store"),
             " auto" if rec.get("auto") else "",
             " why=%r" % rec["detail"] if rec.get("detail") else "",
         )
     if rec["type"] == "copies":
         log.info(
-            "telemetry copies user=%s device=%s page=%s store=%s copies=%s complete=%s partial=%s stale=%s watched=%s "
+            "telemetry copies user=%s device=%s store=%s copies=%s complete=%s partial=%s stale=%s watched=%s "
             "rolls=%s mb=%s budget=%sMB used=%sMB quota=%sMB%s reason=%s held=%s",
             rec.get("user", "?"),
             _short_device(rec.get("deviceId")),
-            rec.get("page"),
             rec.get("store"),
             rec.get("copies"),
             rec.get("complete"),
@@ -769,10 +551,9 @@ async def telemetry_post(request):
         )
     if rec["type"] == "storage":
         log.info(
-            "telemetry storage user=%s device=%s page=%s store=%s can=%sMB used=%sMB free=%sMB copies=%sMB limit=%sMB left=%sMB%s reason=%s",
+            "telemetry storage user=%s device=%s store=%s can=%sMB used=%sMB free=%sMB copies=%sMB limit=%sMB left=%sMB%s reason=%s",
             rec.get("user", "?"),
             _short_device(rec.get("deviceId")),
-            rec.get("page"),
             rec.get("store"),
             rec.get("quotaMb"),
             rec.get("usedMb"),
@@ -787,9 +568,8 @@ async def telemetry_post(request):
         hub = request.app.get("hub")
         build = getattr(hub, "build", None)
         log.info(
-            "telemetry page user=%s kind=%s reason=%s device=%s build=%s%s store=%s%s%s%s ua=%r",
+            "telemetry page user=%s reason=%s device=%s build=%s%s store=%s%s%s%s ua=%r",
             rec.get("user", "?"),
-            rec.get("kind"),
             rec.get("reason"),
             _short_device(rec.get("deviceId")),
             rec.get("build"),
@@ -802,23 +582,14 @@ async def telemetry_post(request):
         )
     if rec["type"] == "jserror":
         log.info(
-            "telemetry jserror user=%s page=%s file=%s:%s:%s count=%s msg=%r stack=%r",
+            "telemetry jserror user=%s file=%s:%s:%s count=%s msg=%r stack=%r",
             rec.get("user", "?"),
-            rec.get("page"),
             rec.get("file"),
             rec.get("line"),
             rec.get("col"),
             rec.get("count"),
             rec.get("msg", ""),
             rec.get("stack", ""),
-        )
-    if rec["type"] == "syncplay":
-        log.info(
-            "telemetry syncplay user=%s action=%s reason=%s after=%sms",
-            rec.get("user", "?"),
-            rec.get("action"),
-            rec.get("reason"),
-            rec.get("durationMs"),
         )
     if rec["type"] == "stall":
         log.info(
@@ -836,42 +607,7 @@ async def telemetry_post(request):
             rec.get("pausedMs"),
             rec.get("posMoved"),
         )
-    return web.Response(status=204, headers=_TEL_CORS)
-
-
-# ---- /live.json: the dashboard decoration's data ----
-
-_LIVE_CORS = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET",
-    # The custom header is what makes the browser preflight; allow exactly it.
-    "Access-Control-Allow-Headers": "X-Emby-Token",
-    "Cache-Control": "no-store",
-}
-
-
-async def live_options(request):
-    return web.Response(status=204, headers=_LIVE_CORS)
-
-
-async def live_json(request):
-    """Per-viewer delivery state for the Jellyfin dashboard decoration (dash-live.js).
-    Gated by the caller's OWN Jellyfin access token — the page sends it and we ask
-    Jellyfin /Users/Me for IsAdministrator. What this exposes (usernames, tailnet IPs,
-    buffer state) is what the dashboard already shows an admin plus what the players
-    volunteered; nobody below admin gets it."""
-    token = (request.headers.get("X-Emby-Token") or "").strip()
-    if not token or not _TOKEN_RE.match(token):
-        return web.Response(status=401, text="Jellyfin access token required", headers=_LIVE_CORS)
-    ok = await check_admin_token(request.app, token)
-    if ok is None:
-        return web.Response(status=503, text="cannot reach Jellyfin to verify the token", headers=_LIVE_CORS)
-    if not ok:
-        return web.Response(status=403, text="Jellyfin administrator required", headers=_LIVE_CORS)
-    body = live_snapshot(request.app["live"])
-    body["wireSampler"] = NET_SAMPLER  # False: the widget hides Wire / Path
-    body["chat"] = request.app["hub"].latency_rows()
-    return web.json_response(body, headers=_LIVE_CORS)
+    return web.Response(status=204)
 
 
 async def _run_tailscale_status():
@@ -918,12 +654,11 @@ async def _net_poll_loop(app):
         await asyncio.sleep(NET_SAMPLE_S)
         # Idle: skip the subprocess entirely. The baseline goes stale while idle and
         # net_sample_once re-baselines on resume instead of emitting a giant delta.
-        # "Busy" = a chat client connected (parties) OR fresh player telemetry (solo
-        # viewers — the dashboard wants their wire numbers too).
-        if not any(r.clients for r in app["hub"].rooms.values()) and not live_active(app["live"]):
+        # "Busy" = a chat client connected (every room page has its socket, a viewer alone too).
+        if not any(r.clients for r in app["hub"].rooms.values()):
             continue
         try:
-            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"], live=app["live"])
+            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
             warned = False
         except asyncio.CancelledError:
             raise

@@ -257,11 +257,6 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
             assert got["key"] is None and got["sub"] is None and got["user"] == "bob"
             async with websockets.connect(url) as d:
                 assert (await _join(d, ROOM, "dan"))["subfiles"] == {}
-        async with websockets.connect(url) as e:  # a SyncPlay group has none
-            assert (await _join(e, "0f8fad5b-d9cb-469f-a165-70867728950e", "erin"))["subfiles"] is None
-            await e.send(json.dumps({"type": "subfile", "item": ITEM, "sub": 3, "key": key, "fmt": "ass"}))
-            await e.send(json.dumps({"type": "clock", "c": 1.5}))
-            assert (await _recv_type(e, "clock"))["type"] == "clock"  # (the subfile frame went nowhere)
         await runner.cleanup()
 
     asyncio.run(scenario())

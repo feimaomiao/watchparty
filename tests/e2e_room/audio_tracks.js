@@ -11,8 +11,8 @@
 //   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
 //   node tests/e2e_room/audio_tracks.js
 // It adds "WP Tones" (Season 01) to the throwaway's /tv (WP_SPTEST_DIR, default ~/wp-sptest) with
-// the laptop's ffmpeg, and takes it out again when done: the other e2e tests count the throwaway's
-// episodes (localcopy.js wants exactly WP Show's five). HEADED=1 shows the browser.
+// the laptop's ffmpeg, and takes it out again when done, so the other e2e tests find the throwaway's
+// library as they left it. HEADED=1 shows the browser.
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');

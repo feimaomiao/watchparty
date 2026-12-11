@@ -933,7 +933,8 @@ const portTaken = port =>
           };
         }
       });
-      window.__wpLocalCopy = window.__wpLocalCopy || {};
+      // (party copies off: the overlay's Settings asks enabled())
+      window.__wpLocalCopy = window.__wpLocalCopy || { enabled: () => false };
       window.__wpLocalCopy.job = function () {
         return window.__e2eJob;
       };

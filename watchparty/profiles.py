@@ -1,4 +1,4 @@
-"""Per-user profiles (nickname + color, and party copies' Streaming only), persisted beside config.json.
+"""Per-user profiles (nickname + color), persisted beside config.json.
 
 The store is keyed on the user a chat socket is: its Jellyfin account, verified at join (or,
 with WATCHPARTY_JELLYFIN_AUTH=off, the name the client asserts -- see README Security). A
@@ -40,10 +40,8 @@ def _clean(rec):
         if not isinstance(color, str) or (color and not _HEX.match(color)):
             return None
         out["color"] = color
-    if "streamOnly" in rec:
-        if not isinstance(rec["streamOnly"], bool):
-            return None
-        out["streamOnly"] = rec["streamOnly"]
+    # (a "streamOnly" key, the account-wide Streaming only of the jellyfin-web pages until
+    # 2026-12-11, is left behind: a party room keeps each member's own choice)
     return out
 
 
@@ -117,11 +115,6 @@ class ProfileStore:
         rec = self.profiles.get(user)
         return rec is not None and field in rec
 
-    def stream_only(self, user):
-        """Party copies outside party rooms: True (nothing downloads), False, or None (never set)."""
-        rec = self.profiles.get(user)
-        return rec.get("streamOnly") if rec else None
-
     # ---- mutate ----
     def _rec(self, user):
         rec = self.profiles.get(user)
@@ -138,9 +131,6 @@ class ProfileStore:
     def set_color(self, user, color, save=True):
         c = str(color or "")
         self._set(user, "color", c if _HEX.match(c) else "", save)
-
-    def set_stream_only(self, user, on, save=True):
-        self._set(user, "streamOnly", bool(on), save)
 
     def _set(self, user, field, value, save):
         rec = self._rec(user)

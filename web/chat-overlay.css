@@ -1,16 +1,13 @@
-/* Jellyfin Watch Party overlay.
+/* Watch Party overlay (the party room's chat, call and stickers).
    Design: "screening room" — dark layered panel, hairline rules, one accent, tabular numerals,
-   restrained motion. The accent and panel colour follow the active Jellyfin theme (see :root);
-   without one they fall back to near-black and projector amber.
-   No text webfonts: the overlay is injected into Jellyfin's page over live video, so its text uses
-   the platform faces only (a serif title for character, system sans for everything else). The one
-   font it brings is its icons (below). */
+   restrained motion: near-black and projector amber (see :root).
+   No text webfonts: the overlay sits over live video, so its text uses the platform faces only
+   (a serif title for character, system sans for everything else). The one font it brings is its
+   icons (below). */
 
 :root {
   --wp-w: 330px;
-  /* The two colours everything below derives from, as "r, g, b". chat-overlay.js replaces them
-     (inline on <html>) with the active Jellyfin theme's accent and page colour, sampled from
-     what the theme renders; these are the fallbacks when it can't (amber = no colourful accent). */
+  /* The two colours everything below derives from, as "r, g, b". */
   --wp-accent-rgb: 255, 180, 84;
   --wp-base-rgb: 16, 16, 20;
   --wp-bg: rgb(var(--wp-base-rgb));
@@ -53,8 +50,8 @@
 /* ---- icons: Material Icons only, never an emoji or a symbol character ----
    An element names its icon in data-wp-icon (drawn before its text) or data-wp-icon-after (after
    it), so its text stays plain text for the code that reads and compares it. The font is our own
-   vendored copy under a name of its own, so the set is the same on Jellyfin's pages, in a party
-   room and in the call's video tab (which loads this stylesheet and nothing else of the page's).
+   vendored copy under a name of its own, so the set is the same in a party room and in the call's
+   video tab (which loads this stylesheet and nothing else of the page's).
    The box is 1em square and clips: until the font is in, a name never pushes the layout about. */
 @font-face {
   font-family: "WP Icons"; font-style: normal; font-weight: 400; font-display: block;
@@ -457,46 +454,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   .wp-dock .wp-btn:hover { transform: none; }
 }
 
-/* Keep plugin-injected fixed buttons (Intro Skipper skip button / Next-Up card) beside
-   the panel instead of behind it. transform avoids fighting the plugin's own right/positioning.
-   Selectors confirmed via DevTools probe (2026-06-24): the skip button is
-   BUTTON.skip-button inside DIV.skip-button-container — shift the CONTAINER so the whole
-   group moves once (shifting the inner .skip-button too would double-shift it). */
-body.wp-open:not(.wp-side-left) .skip-button-container,
-body.wp-open:not(.wp-side-left) .upNextContainer {
-  transform: translateX(calc(-1 * var(--wp-w))) !important;
-}
-
-/* Side-by-side layout: when chat is open, shrink Jellyfin's full-width layers
-   so the video, its controls, and page content sit BESIDE the 330px chat panel
-   instead of under it. */
-body.wp-open .videoPlayerContainer,
-body.wp-open video.htmlvideoplayer,
-body.wp-open .videoOsdBottom,
-body.wp-open .mainAnimatedPages,
-body.wp-open .skinHeader {
-  width: calc(100vw - var(--wp-w)) !important;
-  left: 0 !important;
-  right: auto !important;
-}
-/* Column on the left: the same layers start after it. The positioned ones move with `left`;
-   .mainAnimatedPages is static in jellyfin-web 10.11 (checked in the real client 2026-09-28),
-   where `left` does nothing, so it takes a margin instead. */
-body.wp-open.wp-side-left .videoPlayerContainer,
-body.wp-open.wp-side-left video.htmlvideoplayer,
-body.wp-open.wp-side-left .videoOsdBottom,
-body.wp-open.wp-side-left .skinHeader {
-  left: var(--wp-w) !important;
-}
-body.wp-open.wp-side-left .mainAnimatedPages { margin-left: var(--wp-w) !important; }
-/* Themes pin parts of a page with position: fixed at pixel offsets (the details page's poster,
-   title and buttons): a no-op transform makes each page their anchor, so they move over with
-   it. Not the player's page: its control bar is placed against the window by the rules above. */
-body.wp-open.wp-side-left .mainAnimatedPages > .page:not(:has(.videoOsdBottom)) { transform: translateZ(0); }
-/* The player's control bar carries a 0.9em (14.4 px) margin on top of the forced width, which
-   pushed it 14 px under the column (either side): take both margins off its width. */
-body.wp-open .videoOsdBottom { width: calc(100vw - var(--wp-w) - 1.8em) !important; }
-
 /* ---- voice/video call (call.js; plan 2026-09-27) ---- */
 .wp-callbtn {
   margin-left: auto; flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 11px;
@@ -731,7 +688,7 @@ body.wp-open .wp-camcol.wp-in-call { display: flex; }
 
 /* Floating chat: a see-through box over the movie, draggable by its header and resizable from
    its corner grip (JS sets left/top/width/height; the values below are the pre-JS fallback:
-   above Jellyfin's control bar, left of a column if there is one). At rest (wp-chat-idle, 8 s
+   above the room's control bar, left of a column if there is one). At rest (wp-chat-idle, 8 s
    after the last activity) its background is --wp-chat-alpha (the viewer's slider); solid while
    hovered, typed in or just after a message. --wp-col = width of the column beside it. */
 body.wp-open { --wp-col: var(--wp-w); }
@@ -776,12 +733,6 @@ body.wp-chat-float .wp-panel:hover .wp-chat-size, .wp-panel.wp-box--drag .wp-cha
 .wp-lay-alpha input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-lay-alpha output { text-align: right; font-variant-numeric: tabular-nums; color: var(--wp-text); }
 body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 6px rgba(0, 0, 0, .6); }
-/* Intro Skipper / Up Next sit bottom-right too: step them left of the floating chat box
-   (same containers as the docked shift above; column + 340 px box + 16 px margin + 8 px gap). */
-body.wp-chat-float .skip-button-container,
-body.wp-chat-float .upNextContainer {
-  transform: translateX(calc(-1 * (var(--wp-col, 0px) + 364px))) !important;
-}
 @media (prefers-reduced-motion: reduce) {
   body.wp-chatfloat .wp-panel, .wp-box-size { transition: none; }
 }
@@ -902,7 +853,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   border-radius: 7px; text-align: center;
 }
 
-/* Message pop-ups: Jellyfin's .toast look, bottom-left of the picture. */
+/* Message pop-ups: a dark toast, bottom-left of the picture. */
 .wp-toasts {
   position: absolute; left: 16px; bottom: 16px; width: min(32%, 420px); min-width: 220px;
   display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
@@ -931,7 +882,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 
 /* ---- pure call: the call on the main screen (spec 2026-10-10) ----
    One stage over the area the movie plays in (JS sizes it to that area: a docked column stays
-   beside it), above Jellyfin and its player, under our chat, dock, settings and pop-ups. JS
+   beside it), above the player, under our chat, dock, settings and pop-ups. JS
    places each picture (stageRects); you are a mirrored inset in the top-right corner. */
 .wp-stage {
   position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 2147482999; display: none;
@@ -1025,27 +976,3 @@ body.wp-callpop .wp-stage { display: none; }
   .wp-shot { animation: none; }
   .wp-stage-initial { transition: none; }
 }
-
-/* Subtitle offset: the fine tuner under jellyfin-web's ±300 s slider (chat-overlay.js addSubFine).
-   jellyfin-web sizes its box to 4.2em and places its own slider at 2.5em; the fine row goes below. */
-.subtitleSyncContainer.wp-subfine-on { height: 6.6em; }
-.wp-subfine {
-  position: absolute; left: 1%; right: 1%; top: 4.3em;
-  display: flex; align-items: center; gap: .5em;
-}
-.wp-subfine-r { flex: 1; min-width: 0; accent-color: #00a4dc; cursor: pointer; }
-.wp-subfine-b {
-  flex: none; font: inherit; font-size: .85em; color: #fff; cursor: pointer;
-  background: rgba(255, 255, 255, .12); border: 0; border-radius: .3em; padding: .25em .55em;
-}
-.wp-subfine-b:hover { background: rgba(255, 255, 255, .22); }
-.wp-subfine-b:focus-visible, .wp-subfine-r:focus-visible { outline: 2px solid #00a4dc; outline-offset: 2px; }
-
-/* ---- Watch together (jellyfin-web's details page; renderWatchTogether) ----
-   an outlined pill like the Party copy button: icon + label, icon only where the row is full */
-.wp-wt-btn.detailButton { width: auto; border-radius: 2em; border: 1px solid rgba(255,255,255,.3); padding: .3em .95em .3em .6em; }
-.wp-wt-btn.detailButton:hover { border-color: rgba(255,255,255,.6); }
-.wp-wt-btn .detailButton-content { display: flex; flex-direction: row; align-items: center; gap: .4em; height: auto; }
-.wp-wt-btn .wp-wt-lbl { font-size: .85em; font-weight: 500; white-space: nowrap; }
-.wp-wt-btn.detailButton.wp-wt-compact { border-color: transparent; }
-.wp-wt-btn.wp-wt-compact .wp-wt-lbl { display: none; }

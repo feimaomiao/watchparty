@@ -1,15 +1,11 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
+<script src="room-host-stub.js"></script>
 <script>
   // Regression harness for replies. Covers what Node cannot: the quote block's DOM shape
   // and one-line clamp, that a reply breaks an author block, that a reply to you pings,
   // and that clicking a quote flashes its parent (or no-ops when the parent is gone).
-  window.ApiClient = {
-    _currentUser: { Name: 'Alice' },
-    getUrl: function (p) { return '/' + p; },
-    getJSON: function () { return Promise.resolve([{ GroupId: 'g1', Participants: ['Alice'] }]); }
-  };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
       return Promise.resolve({ ok: true, json: function () {

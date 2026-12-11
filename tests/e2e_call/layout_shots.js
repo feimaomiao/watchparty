@@ -28,7 +28,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(user, 'pageerror', e.message));
     await p.goto('http://127.0.0.1:8810/?u=' + user);
-    // a stand-in movie: full-window player like Jellyfin's, so the docked shrink rules apply
+    // a stand-in movie: a full-window player like the room's, so the docked shrink rules apply
     await p.evaluate(() => {
       const c = document.createElement('canvas');
       c.width = 1280;
@@ -50,7 +50,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const v = document.getElementById('movie');
       v.srcObject = c.captureStream(5);
       v.play();
-      v.className = 'htmlvideoplayer';
       v.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;background:#000;object-fit:contain';
       document.body.style.margin = '0';
       document.body.style.background = '#000';
@@ -179,7 +178,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await A.mouse.up();
   await mode('video', 'float');
   const r2 = await (await A.$('.wp-vbox')).boundingBox();
-  // true fullscreen the way Jellyfin does it (whole page), from a real click
+  // true fullscreen the way the room does it (the whole page), from a real click
   await A.evaluate(() =>
     document.addEventListener(
       'click',
