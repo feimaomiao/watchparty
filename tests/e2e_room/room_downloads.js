@@ -100,22 +100,23 @@ const knobs = (ctx, quiet) =>
     },
     [PART, quiet || 2000]
   );
-// a room made on the homepage: movies [[title, whole]]
+// a room made on the homepage (New room, the room editor in its dialog): movies [[title, whole]]
 async function create(page, name, movies, wp) {
   await page.goto((wp || WP) + '/');
-  await page.waitForSelector('#wp-create .wp-ed-find input', { timeout: 15000 });
-  await page.fill('#wp-create .wp-ed-name', name);
+  await page.click('#wp-newroom', { timeout: 15000 });
+  await page.waitForSelector('#wp-editor .wp-ed-find input', { timeout: 15000 });
+  await page.fill('#wp-editor .wp-ed-name', name);
   for (const [title, whole] of movies) {
-    await page.fill('#wp-create .wp-ed-find input', title);
-    await page.waitForSelector('#wp-create .wp-ed-res button');
-    await page.click('#wp-create .wp-ed-res button');
-    const row = page.locator('#wp-create .wp-ed-movie').last();
+    await page.fill('#wp-editor .wp-ed-find input', title);
+    await page.waitForSelector('#wp-editor .wp-ed-res button');
+    await page.click('#wp-editor .wp-ed-res button');
+    const row = page.locator('#wp-editor .wp-ed-movie').last();
     await row.waitFor();
     if (whole) await row.locator('select').selectOption('whole');
   }
   if (process.env.SHOTS)
     await page.screenshot({ path: path.join(process.env.SHOTS, 'create-' + name.replace(/\W/g, '') + '.png') });
-  await page.click('#wp-create .wp-primary');
+  await page.click('#wp-editor .wp-primary');
   await page.waitForURL(/\/room\/[a-z0-9]+/);
   await joined(page);
   return (/\/room\/([a-z0-9]+)/.exec(page.url()) || [])[1];

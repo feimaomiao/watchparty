@@ -1,12 +1,13 @@
-// End-to-end: the homepage's "you" (name and color for the chat) and the way to /admin, against the
+// End-to-end: the homepage's side panel and Settings (name and color for the chat) and the way to /admin, against the
 // REAL watchparty server (:8798) and a REAL Jellyfin: the homepage's harness
 // (tests/harness/render-test-room-home.html) stubs every server answer, and who is an administrator is
 // Jellyfin's word. Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice
 // (a Jellyfin administrator) and wp-bob.
-//   1. both homepages show the viewer's own name; only the administrator's has Server settings, and
-//      that page opens with her own Jellyfin name and password; the guide (help.html) is beside it
-//   2. a name typed there is saved by the server and drawn from its answer; a color too; a dark one
-//      comes back lifted; a reload shows the same (nothing is only this page's)
+//   1. both homepages' side panels show the viewer's own name; only the administrator's has Server
+//      settings, and that page opens with her own Jellyfin name and password; the guide (help.html) is
+//      at the top of the page
+//   2. a name typed in Settings is saved by the server and drawn from its answer; a color too; a dark
+//      one comes back lifted; a reload shows the same (nothing is only this page's), still on Settings
 //   3. a room open in another tab hears it: her next chat line there is under the new name; the
 //      chat's Settings link to /admin for her, not for him
 // Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
@@ -23,7 +24,7 @@ const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, 
 const JF = (process.env.WP_SPTEST_URL || 'http://127.0.0.1:18096').replace(/\/$/, ''),
   WP = 'http://127.0.0.1:8798';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
-const SHOTS = process.argv[2] || ''; // a folder: home.png (her editor open) and room-settings.png go there
+const SHOTS = process.argv[2] || ''; // a folder: home.png (her side panel open) and room-settings.png go there
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
@@ -84,24 +85,26 @@ async function signIn(page, token, url) {
   await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
   await page.waitForFunction(() => document.getElementById('wp-signin').hidden, null, { timeout: 15000 });
 }
-// the homepage's "you": what the chip and the editor show
+// the homepage's "you": what the side panel (her name at its top, Server settings) and Settings show
 const you = p =>
   p.evaluate(() => {
     const name = document.getElementById('wp-mename'),
-      pop = document.getElementById('wp-mepop'),
+      pop = document.getElementById('wp-you'),
+      admin = document.getElementById('wp-nav-admin'),
       q = n => pop && pop.querySelector('[data-wp="' + n + '"]');
-    if (!name || !pop) return null;
+    if (!name || !pop || !q('setnick')) return null;
     const on = pop.querySelector('.wp-swatch[aria-pressed="true"]');
     return {
-      shown: !document.getElementById('wp-me').hidden,
+      panel: document.getElementById('wp-home').classList.contains('wp-nav-open'),
+      seen: name.getBoundingClientRect().width > 0 && getComputedStyle(name).visibility === 'visible',
       name: name.textContent,
       color: getComputedStyle(name).color,
-      open: !pop.hidden,
+      open: !document.getElementById('wp-settings').hidden,
       field: q('setnick').value,
       sees: q('setme').textContent,
       swatch: on ? on.getAttribute('data-hex') : null,
-      admin: !q('setadmin').hidden,
-      adminHref: q('setadmin').href,
+      admin: !admin.hidden,
+      adminHref: admin.href,
       note: q('setmenote').hidden ? '' : q('setmenote').textContent
     };
   });
@@ -148,53 +151,57 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // 1. the homepage, signed in: your name, and for the administrator the way to /admin
     await signIn(A, ta, WP + '/');
     await signIn(B, tb, WP + '/');
+    await A.click('#wp-navbtn'); // the side panel
+    await B.click('#wp-navbtn');
     const a0 = await until(async () => {
       const s = await you(A);
-      return s && s.shown && s.name === 'wp-alice' ? s : null;
+      return s && s.panel && s.seen && s.name === 'wp-alice' ? s : null;
     }, 10000);
-    ck("1 the administrator's homepage shows her account name", !!a0, a0 || (await you(A)));
+    ck("1 the administrator's side panel shows her account name", !!a0, a0 || (await you(A)));
     const b0 = await until(async () => {
       const s = await you(B);
-      return s && s.shown && s.name === 'wp-bob' ? s : null;
+      return s && s.panel && s.seen && s.name === 'wp-bob' ? s : null;
     }, 10000);
     ck("1 the viewer's shows his", !!b0, b0 || (await you(B)));
-    await A.click('#wp-mebtn');
-    await B.click('#wp-mebtn');
     const a1 = await until(async () => {
       const s = await you(A);
-      return s && s.open && s.admin ? s : null;
+      return s && s.panel && s.admin ? s : null;
     }, 10000);
     ck(
-      '1 her editor has Server settings, to this server /admin',
+      '1 her side panel has Server settings, to this server /admin',
       !!a1 && a1.adminHref === WP + '/admin',
       a1 || (await you(A))
     );
-    // the guide (web/help.html): the ? beside her name, and the page it leads to is served
+    // the guide (web/help.html): the ? at the top of the page, and the page it leads to is served
     const help = await A.evaluate(() => {
-      const a = document.querySelector('.wp-home-top a[data-wp-help]'),
-        me = document.getElementById('wp-me');
-      if (!a) return null;
-      const after = !!(me.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
-      return { href: a.href, afterName: after, shown: a.getBoundingClientRect().width > 0 };
+      const a = document.querySelector('.wp-home-top a[data-wp-help]');
+      return a ? { href: a.href, shown: a.getBoundingClientRect().width > 0 } : null;
     });
     const helpPage = help ? await fetch(help.href).then(r => r.status + ' ' + r.headers.get('content-type')) : '';
     ck(
-      '1 the guide is one click from there (? beside her name), and served',
-      !!help && help.href === WP + '/help.html' && help.afterName && help.shown && /^200 text\/html/.test(helpPage),
+      '1 the guide is one click from the homepage (? at the top), and served',
+      !!help && help.href === WP + '/help.html' && help.shown && /^200 text\/html/.test(helpPage),
       { help, helpPage }
     );
-    if (SHOTS) await A.screenshot({ path: path.join(SHOTS, 'home.png') });
+    if (SHOTS) {
+      await sleep(400); // (the panel has slid in)
+      await A.screenshot({ path: path.join(SHOTS, 'home.png') });
+    }
     await until(() => roomsAnswers.B > 0, 10000);
     const b1 = await you(B);
-    ck('1 his has no such link (the rooms answered ' + roomsAnswers.B + '×)', !!b1 && b1.open && !b1.admin, b1);
+    ck('1 his has no such link (the rooms answered ' + roomsAnswers.B + '×)', !!b1 && b1.panel && !b1.admin, b1);
+    await A.click('#wp-nav-settings'); // Settings: the name and color
+    await B.click('#wp-nav-settings');
+    const onSettings = [await you(A), await you(B)].map(s => !!s && s.open && !s.panel);
+    ck('1 Settings, from the panel: the name and color, the panel closed', onSettings[0] && onSettings[1], onSettings);
     const flags = [(await wp('/rooms.json', ta)).admin, (await wp('/rooms.json', tb)).admin];
     ck("1 /rooms.json: Jellyfin's word on each", flags[0] === true && flags[1] === false, flags);
     const opens = [await basic('wp-alice', PW), await basic('wp-bob', PW)];
     ck('1 /admin opens with her Jellyfin sign-in, not with his', opens[0] === 200 && opens[1] === 401, opens);
 
     // 2. a name and a color, saved by the server and drawn from its answer
-    await A.fill('#wp-mepop [data-wp="setnick"]', '  Ally\u0007  ');
-    await A.press('#wp-mepop [data-wp="setnick"]', 'Enter');
+    await A.fill('#wp-you [data-wp="setnick"]', '  Ally\u0007  ');
+    await A.press('#wp-you [data-wp="setnick"]', 'Enter');
     const a2 = await until(async () => {
       const s = await you(A);
       return s && s.name === 'Ally' && s.sees === 'Ally' ? s : null;
@@ -202,7 +209,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     ck('2 a name: cleaned, and shown as everyone will see it', !!a2 && a2.field === 'Ally', a2 || (await you(A)));
     const p2 = await wp('/profile', ta);
     ck('2 the server has it, under her account', p2.user === 'wp-alice' && p2.nick === 'Ally', p2);
-    await A.click('#wp-mepop .wp-swatch[data-hex="#1abc9c"]');
+    await A.click('#wp-you .wp-swatch[data-hex="#1abc9c"]');
     const a3 = await until(async () => {
       const s = await you(A);
       return s && s.color === rgb('#1abc9c') && s.swatch === '#1abc9c' ? s : null;
@@ -210,7 +217,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     ck('2 a color: her name is drawn in it, its swatch is the one on', !!a3, a3 || (await you(A)));
     // any color (the browser's own picker): a dark one comes back lifted, and the page draws the answer
     await A.evaluate(() => {
-      const own = document.querySelector('#wp-mepop [data-wp="setcolorown"]');
+      const own = document.querySelector('#wp-you [data-wp="setcolorown"]');
       own.value = '#000033';
       own.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -224,13 +231,13 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       return lifted && s && s.color === rgb(lifted.color) ? s : null;
     }, 8000);
     ck('2 ...and the page shows that one, not the one picked', !!a4, a4 || (await you(A)));
-    await A.click('#wp-mepop [data-wp="setcolor0"]');
+    await A.click('#wp-you [data-wp="setcolor0"]');
     const a5 = await until(async () => {
       const s = await you(A);
       return (await wp('/profile', ta)).color === '' && s.color === a0.color ? s : null;
     }, 8000);
     ck('2 Default color: none kept, the hue of her account name again', !!a5, a5 || (await you(A)));
-    await A.click('#wp-mepop .wp-swatch[data-hex="#ff9f40"]');
+    await A.click('#wp-you .wp-swatch[data-hex="#ff9f40"]');
     await until(async () => (await wp('/profile', ta)).color === '#ff9f40', 8000);
     await A.reload();
     const a6 = await until(async () => {
@@ -238,6 +245,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       return s && s.name === 'Ally' && s.color === rgb('#ff9f40') ? s : null;
     }, 10000);
     ck('2 after a reload: the same name and color (the server holds them)', !!a6, a6 || (await you(A)));
+    ck('2 ...and still on Settings', !!a6 && a6.open, a6);
     const b2 = await you(B);
     ck("2 the viewer's own are untouched", !!b2 && b2.name === 'wp-bob', b2);
 
@@ -264,10 +272,9 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     await say(A2, 'first line');
     const first = await until(async () => (/first line/.test(await chat(B2)) ? await chat(B2) : null), 8000);
     ck('3 her line in the room is under the name from the homepage', !!first && /Ally/.test(first), first);
-    await A.bringToFront();
-    await A.click('#wp-mebtn');
-    await A.fill('#wp-mepop [data-wp="setnick"]', 'Alice the Second');
-    await A.press('#wp-mepop [data-wp="setnick"]', 'Enter');
+    await A.bringToFront(); // (still on Settings)
+    await A.fill('#wp-you [data-wp="setnick"]', 'Alice the Second');
+    await A.press('#wp-you [data-wp="setnick"]', 'Enter');
     await until(async () => (await wp('/profile', ta)).nick === 'Alice the Second', 8000);
     await say(A2, 'second line');
     const second = await until(async () => (/second line/.test(await chat(B2)) ? await chat(B2) : null), 8000);
