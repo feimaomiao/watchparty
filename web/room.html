@@ -27,6 +27,7 @@
   <header class="wp-home-top">
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
     <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Paste a room link" aria-label="A room link" autocomplete="off"><button type="submit">Join</button></form>
+    <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
     <button id="wp-home-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>
   <main class="wp-home-main">
@@ -76,6 +77,7 @@
     </div>
     <button id="wp-editbtn" type="button" title="Rename the room, choose its shows and where each starts, or delete it">Edit room</button>
     <button id="wp-copy" class="wp-icon" type="button" title="Copy this room's link" aria-label="Copy link"><span class="material-icons">link</span></button>
+    <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
     <button id="wp-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>
   <main id="wp-stage">
@@ -145,8 +147,13 @@
   <p>In Jellyfin, open your profile → <b>Quick Connect</b>, and enter this code:</p>
   <div id="wp-code">······</div>
   <p id="wp-signin-note"></p>
+  <p><a data-wp-help href="help.html" target="_blank" rel="noopener">What is Watch Party?</a></p>
 </div>
 <script>
+  // the help links: help.html sits at <base>/, which a relative link from /room/<id> would miss
+  Array.prototype.forEach.call(document.querySelectorAll('[data-wp-help]'), function (a) {
+    a.href = window.__WATCHPARTY_BASE + '/help.html';
+  });
   // room.js (the core), then its parts, run in this order (async = false); the page starts once all are in
   (function () {
     ['room.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-player.js', 'room-info.js'].forEach(function (f) {

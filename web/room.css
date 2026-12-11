@@ -46,6 +46,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .wp-sp { flex: 1; }
 .wp-primary { background: var(--accent); color: var(--wp-on-accent); border-color: var(--accent); font-weight: 600; }
 .wp-primary:hover { filter: brightness(1.08); border-color: var(--accent); }
+/* the help link (an <a> to help.html, dressed as the icon buttons beside it) */
+a.wp-helplink { color: var(--text); text-decoration: none; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
+a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 .wp-dim { color: var(--dim); font-size: 13px; margin: 2px 0 10px; }
 
 /* ---- the room: header, stage, control bar ---- */
@@ -348,6 +351,7 @@ body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
   font-variant-numeric: tabular-nums; }
 #wp-signin-note { display: flex; flex-direction: column; align-items: center; gap: 18px; max-width: 30em; margin: 0; color: var(--dim); font-size: 13px; line-height: 1.5; }
 #wp-signin-note a { color: inherit; }
+#wp-signin a[data-wp-help] { color: var(--dim); font-size: 13px; }
 #wp-signin-note a.wp-signin-go { padding: 10px 24px; border: 1px solid var(--accent); border-radius: 6px; color: var(--wp-on-accent);
   font: 600 15px/1.2 var(--wp-sans); text-decoration: none; }
 #wp-signin-note a.wp-signin-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
@@ -364,7 +368,7 @@ body.wp-home-mode #wp-room { display: none; }
 .wp-home-top { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 14px var(--wp-gut); }
 .wp-home-top h1 { margin: 0; font: 600 20px/1.2 var(--wp-serif); text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
-.wp-home-top button, .wp-home-top input { background: rgba(var(--wp-base-rgb), .62); border-color: rgba(255, 255, 255, .14); }
+.wp-home-top button, .wp-home-top input, .wp-home-top a.wp-helplink { background: rgba(var(--wp-base-rgb), .62); border-color: rgba(255, 255, 255, .14); }
 #wp-joinform { display: flex; gap: 6px; }
 #wp-joinform input { flex: 1; width: 15rem; min-width: 0; }
 .wp-home-gone { position: absolute; z-index: 2; top: 58px; left: var(--wp-gut); margin: 0; padding: 6px 10px; border-radius: 6px;

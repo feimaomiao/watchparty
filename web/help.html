@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch Party · Help</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
+<!-- the viewers' guide: served at <base>/help.html, beside room.css (its palette and icon font) -->
+<link rel="stylesheet" href="room.css">
+<style>
+  html, body { height: auto; }
+  body { background: var(--wp-deep); }
+  .wp-help { max-width: 760px; margin: 0 auto; padding: 20px 20px 80px; line-height: 1.55; }
+  .wp-help-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .wp-help-top a { color: var(--dim); text-decoration: none; display: inline-flex; align-items: center; gap: 2px; }
+  .wp-help-top a:hover { color: var(--text); }
+  .wp-help h1 { font: 600 28px/1.2 var(--wp-serif); margin: 18px 0 4px; }
+  .wp-help h2 { font: 600 20px/1.25 var(--wp-serif); margin: 34px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .wp-help h3 { font-size: 14px; margin: 18px 0 4px; color: var(--accent); }
+  .wp-help p, .wp-help li { color: var(--text); }
+  .wp-help ul { padding-left: 20px; margin: 6px 0; }
+  .wp-help li { margin: 4px 0; }
+  .wp-help a { color: var(--accent); }
+  .wp-help code, .wp-help kbd { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--raised); border: 1px solid var(--line);
+    border-radius: 4px; padding: 0 5px; }
+  .wp-help nav { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 10px 0 0; }
+  .wp-help nav a { text-decoration: none; }
+  .wp-help table { border-collapse: collapse; margin: 6px 0; }
+  .wp-help td { padding: 3px 14px 3px 0; vertical-align: top; }
+  .wp-help .wp-dim { font-size: 13px; }
+</style>
+</head><body>
+<div class="wp-help">
+  <div class="wp-help-top"><a href="./"><span class="material-icons">arrow_back</span>Home page</a></div>
+  <h1>Watch Party: how it works</h1>
+  <p class="wp-dim">Watch Jellyfin with friends in sync, with chat, stickers and a voice/video call alongside.</p>
+  <nav>
+    <a href="#start">Getting in</a><a href="#rooms">Rooms</a><a href="#watching">Watching together</a>
+    <a href="#sound">Sound and subtitles</a><a href="#downloads">Downloads</a><a href="#chat">Chat</a>
+    <a href="#call">Calls</a><a href="#jellyfin">In Jellyfin's own player</a><a href="#keys">Keys</a>
+  </nav>
+
+  <h2 id="start">Getting in</h2>
+  <ul>
+    <li><b>Sign in once per browser</b> with Jellyfin's Quick Connect: the page shows a code; in Jellyfin open your
+      profile → <b>Quick Connect</b> and enter it. The sign-out button forgets this browser's sign-in.</li>
+    <li><b>The home page</b> lists the rooms you can join, with who's in each and what's on. Paste a room link to
+      join one directly.</li>
+    <li><b>From Jellyfin:</b> <b>Watch together</b>, next to Play on a movie, episode, season or series, opens a new
+      room for it (a series starts at your Next Up episode).</li>
+    <li>Desktop Chrome or Edge works best. Watch Party needs its HTTPS address.</li>
+  </ul>
+
+  <h2 id="rooms">Rooms</h2>
+  <ul>
+    <li><b>New room</b> on the home page: give it a name, add shows (each starts where you choose, by default your
+      Next Up) and movies. A <b>named room stays</b> until someone deletes it; an unnamed one goes after it's
+      been empty a while.</li>
+    <li><b>Who can join:</b> anyone signed in, or only the people you tick. An invite-only room (🔒) is hidden from
+      everyone else. Only its creator changes that list, removes the name or deletes the room.</li>
+    <li><b>Edit room</b> (in the room's header) renames it, changes its shows and where each starts, and holds the
+      room's settings: <i>Pause when someone drops</i> and <i>Lower the movie while your partner talks</i>.</li>
+    <li><b>The room's home</b> (<b>← Room</b> while something plays) shows its shows; <b>Switch the room to this</b>
+      plays another while the picture keeps going in a small window (Esc goes back).</li>
+    <li>The room remembers where it was, its chat and its shows, even when everyone leaves for a while.</li>
+  </ul>
+
+  <h2 id="watching">Watching together</h2>
+  <ul>
+    <li><b>Everyone controls</b> play, pause and seek. A start waits until every player is ready, and everyone
+      starts at the same instant. If someone buffers, the room waits for them.</li>
+    <li><b>Start something:</b> ▶ on one of the room's shows (<b>Shows</b> in the header), or search with
+      <i>Play something…</i>. Episodes move on to the next by themselves.</li>
+    <li><b>Skip Intro / Recap / Credits</b> appear when Jellyfin knows where they are (<kbd>s</kbd>), for the whole
+      room. When the credits start, a countdown plays what's next; <b>Cancel</b> (<kbd>c</kbd>) stops after this one.</li>
+    <li><b>When someone drops</b> (closes the tab, reloads, or loses their connection) the room pauses and says who
+      it's waiting for. When they're back it lines everyone up and plays on, or anyone can press <b>Keep
+      watching</b>. A short blip while playing gets 30 s grace before the room stops.</li>
+    <li>A reloaded page may need one click before the browser lets it play sound; it says <i>Click anywhere to
+      join</i>, and the room waits for it.</li>
+    <li>What you watch here is reported to Jellyfin, so Continue Watching and Played stay right.</li>
+  </ul>
+
+  <h2 id="sound">Sound and subtitles</h2>
+  <ul>
+    <li><b>Your own:</b> volume (0–150%, <kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>m</kbd> mutes), sound track, subtitle track
+      and quality. The tune button (<span class="material-icons" style="font-size:16px">tune</span>) holds tracks,
+      timing and quality; <b>CC</b> turns subtitles off and back on. Tracks are remembered per show.</li>
+    <li><b>The room's:</b> subtitle timing (− / +, in 0.1 and 0.5 s steps; + shows them earlier) is the same for
+      everyone.</li>
+    <li><b>Subtitle check:</b> about 20 s into a text subtitle, the server compares it with the speech. If it's off
+      you'll see e.g. <i>2.3 s late for this sound</i> with <b>Apply</b> (for the whole room) and <b>Undo</b>.
+      It's usually right but not always.</li>
+    <li><b>The movie drops while your partner talks</b> in a call (12 dB by default; Edit room changes or turns it off).
+      Your own voice and people you've muted never lower it.</li>
+  </ul>
+
+  <h2 id="downloads">Downloads (party copies)</h2>
+  <p>So a slow connection doesn't stall the party, each browser downloads what the room will watch next and plays
+    its own copy, still in sync. It's automatic; the <b>Shows</b> panel shows how far along it is.</p>
+  <ul>
+    <li><b>Episodes ahead</b> (default 2): the next episodes of each of the room's shows download whenever you
+      aren't streaming. <b>Also while streaming</b> (on by default) downloads alongside a stream when it can spare
+      the connection.</li>
+    <li><b>Download now</b> starts the next missing episode at once, at full speed.</li>
+    <li><b>Movies</b> come <b>in parts</b> by default: as much as fits ahead of the room, played parts deleted.
+      Choose <b>Whole movie</b> (per movie) to keep all of it.</li>
+    <li><b>Storage for copies</b> (10 GB by default) is this browser's limit for all rooms together.</li>
+    <li><b>Copies…</b> lists what this browser holds; watched episodes delete themselves 10 minutes after.
+      Quality defaults to <i>Smaller</i> (about 5 Mbps).</li>
+    <li><b>Streaming only</b> turns downloads off for you in this room.</li>
+    <li>In a call, downloads ahead are slowed so they don't squeeze the call.</li>
+  </ul>
+  <p class="wp-dim">Your settings for a room are kept by this browser for that room only. The sign-in, volume and
+    storage limit are this browser's, for every room.</p>
+
+  <h2 id="chat">Chat</h2>
+  <ul>
+    <li><b>Commands:</b> <code>/nickname &lt;name&gt;</code> and <code>/color &lt;name or #hex&gt;</code> (no argument
+      resets; both follow your account to any device), <code>/help</code>.</li>
+    <li><b>React</b> by hovering a message; <b>↩</b> replies to it (click the quote to jump to the original).</li>
+    <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
+      (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can pick its own 7TV sets in Edit
+      room.</li>
+    <li><b>Mentions:</b> your name or nickname in a message highlights it. Hover <i>N here</i> to see who's in the room.</li>
+    <li>What happens in the party (pauses, seeks, someone joining the call…) pops up briefly at the bottom
+      instead of filling the chat.</li>
+  </ul>
+
+  <h2 id="call">Calls</h2>
+  <ul>
+    <li><b>Call</b> in the chat header starts or joins the room's call (it shows <i>Join · 2</i> while one is on).
+      It needs microphone permission; the camera is a separate button.</li>
+    <li><b>Use headphones.</b> Echo cancellation removes other voices but not the movie's sound, so on speakers
+      the movie leaks into your mic. With headphones, turning <i>Echo cancellation</i> off gives cleaner sound.</li>
+    <li><b>⚙ in the call</b>: video and audio quality (what you send, the most you receive), microphone
+      settings (voice isolation, noise suppression, echo cancellation), and per-person volume (0–200%) and mute.</li>
+    <li><b>Pure call</b> (⛶): the call takes the main screen at up to 1080p, for everyone in the call, and pauses
+      the movie.</li>
+    <li><b>Pop out</b> (↗) puts the call's video in its own tab; every tile has picture-in-picture.</li>
+    <li><b>Call photos</b> (off by default): when everyone in the call turns it on, 📸 on a camera takes a
+      full-resolution photo from that person's camera, saved to your Downloads. They see a pop-up with it.</li>
+  </ul>
+
+  <h2 id="jellyfin">In Jellyfin's own player (SyncPlay)</h2>
+  <ul>
+    <li>Join a SyncPlay group in Jellyfin's web player and a chat button appears on the right edge: the same chat,
+      stickers and call as in a room, for that group.</li>
+    <li>It follows this page, not your account: another tab or device joins the group itself to get the chat.</li>
+    <li>If a reload or a network blip drops you from the group, the chat puts you back and the group waits for you.
+      <b>Leave group</b> is never undone.</li>
+    <li>Jellyfin's subtitle offset goes to ±5 minutes here (Jellyfin's own stops at ±30 s).</li>
+    <li>Downloads are for party rooms only; Jellyfin's pages stream.</li>
+    <li>After Watch Party is updated, reload Jellyfin once (the chat offers it).</li>
+  </ul>
+
+  <h2 id="keys">Keys in a room</h2>
+  <table>
+    <tr><td><kbd>Space</kbd> / <kbd>k</kbd></td><td>Play / pause</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd> / <kbd>j</kbd> <kbd>l</kbd></td><td>Back / forward 10 s</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Volume (Shift for 1%)</td></tr>
+    <tr><td><kbd>m</kbd></td><td>Mute</td></tr>
+    <tr><td><kbd>f</kbd></td><td>Full screen</td></tr>
+    <tr><td><kbd>s</kbd></td><td>Skip intro / credits, or play next</td></tr>
+    <tr><td><kbd>c</kbd></td><td>Cancel the countdown to the next one</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Back to the picture from the room's home</td></tr>
+  </table>
+</div>
+</body></html>
