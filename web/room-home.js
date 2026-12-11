@@ -691,6 +691,7 @@
     // (a room's chat, or another browser, may have changed the name and color since; at the page's start
     // startProfile has just asked)
     if (v === 'settings' && !first) loadProfile();
+    if (v === 'rooms') layoutRail(); // (drawn while Settings was up, the row had no width to measure)
     window.scrollTo(0, 0);
   }
   function go(v) {
@@ -799,7 +800,8 @@
     itemsGen = 0, // (goes up as Jellyfin's items come in: their names and pictures are shown)
     ticking = [],
     lobby = null,
-    keep = { page: 0, featured: null };
+    keep = { kind: '', page: 0, featured: null },
+    turnedAt = 0; // (a page turn slides cards under a resting mouse: no hover counts while they move)
   function homeArt(c) {
     var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
     return R.infoArt(homeItems[k]);
@@ -853,6 +855,8 @@
       had = a && box.contains(a) ? a.getAttribute('data-k') : null;
     drawnSig = sig;
     ticking = [];
+    var kind = rooms.length ? 'rooms' : 'invite';
+    if (kind !== keep.kind) keep = { kind: kind, page: 0, featured: null };
     lobby = rooms.length ? roomsLobby(rooms, now) : inviteLobby();
     box.innerHTML = '';
     box.appendChild(lobby.el);
@@ -870,18 +874,23 @@
     h.appendChild(el('div', 'wp-hero-scrim'));
     var body = el('div', 'wp-hero-body');
     h.appendChild(body);
-    return { el: h, body: body, art: a, artUrl: '', rail: null };
+    return { el: h, body: body, art: a, artUrl: '', artSet: false, rail: null };
   }
   function setArt(L, ref) {
     var u = R.imageUrl(R.JF, ref, 1920) || '';
-    if (u === L.artUrl) return;
-    L.artUrl = u;
+    if (L.artSet && u === L.artUrl) return;
     var old = L.art,
       a = el('div', 'wp-hero-art');
     art(a, ref, 1920);
-    if (L.el.classList.contains('wp-enter') || !old.parentNode) a.classList.add('wp-art-first');
     L.el.insertBefore(a, old.nextSibling);
     L.art = a;
+    L.artUrl = u;
+    if (!L.artSet) {
+      L.artSet = true;
+      a.classList.add(drawnOnce ? 'wp-art-still' : 'wp-art-first');
+      L.el.removeChild(old);
+      return;
+    }
     // (the old one goes once the new one is in: room.css wp-hero-art-in)
     setTimeout(function () {
       if (old.parentNode) old.parentNode.removeChild(old);
@@ -1001,15 +1010,18 @@
   }
   // pointing at a card (a moment's hover, or the keyboard) features it above
   function pointAt(a, L, fn) {
-    var t = 0;
+    var t = 0,
+      go = function () {
+        if (lobby === L) fn(); // (a drawing since: this card is gone)
+      };
     a.addEventListener('mouseenter', function () {
       clearTimeout(t);
-      t = setTimeout(fn, 160);
+      if (Date.now() - turnedAt > 450) t = setTimeout(go, 160);
     });
     a.addEventListener('mouseleave', function () {
       clearTimeout(t);
     });
-    a.addEventListener('focus', fn);
+    a.addEventListener('focus', go);
   }
 
   // The row: a heading, ‹ n / m ›, and the cards, a page at a time: as many side by side as fit
@@ -1102,6 +1114,7 @@
   function turn(R0, page) {
     var pages = Math.max(1, Math.ceil(R0.cards.length / R0.per));
     page = Math.max(0, Math.min(pages - 1, page));
+    if (page !== keep.page) turnedAt = Date.now();
     keep.page = page;
     var cs = getComputedStyle(R0.track),
       gap = parseFloat(cs.columnGap) || 0;
@@ -1120,7 +1133,7 @@
   // made again when that changes, the page with the focused card (else the first one shown) kept
   function layoutRail() {
     var R0 = lobby && lobby.rail;
-    if (!R0) return;
+    if (!R0 || !R0.view.clientWidth) return; // (Settings is up: laid out when Rooms is back)
     var cs = getComputedStyle(R0.track),
       min = parseFloat(cs.getPropertyValue('--wp-card-min')) || 220,
       gap = parseFloat(cs.columnGap) || 0,
@@ -1140,7 +1153,10 @@
         R0.pages[R0.pages.length - 1].appendChild(c);
       });
       keep.page = Math.floor((had >= 0 ? had : first) / R0.per);
+      R0.track.style.transition = 'none';
       turn(R0, keep.page);
+      void R0.track.offsetWidth; // (the jump taken before the slide comes back)
+      R0.track.style.transition = '';
       if (had >= 0) R0.cards[had].focus({ preventScroll: true });
     } else turn(R0, keep.page);
   }

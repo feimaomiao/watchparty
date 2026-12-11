@@ -487,7 +487,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
   .wp-enter .wp-art-first { animation: wp-hero-art 2.2s cubic-bezier(.2, .7, .2, 1) both; }
   .wp-enter .wp-hero-body { animation: wp-hero-body .8s .35s cubic-bezier(.2, .7, .2, 1) both; }
   .wp-enter .wp-rail { animation: wp-hero-body .8s .5s cubic-bezier(.2, .7, .2, 1) both; }
-  .wp-hero-art:not(.wp-art-first) { animation: wp-hero-art-in .45s ease both; }
+  .wp-hero-art:not(.wp-art-first):not(.wp-art-still) { animation: wp-hero-art-in .45s ease both; }
   .wp-rail-track { transition: transform .38s cubic-bezier(.2, .7, .2, 1); }
 }
 @keyframes wp-hero-art { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }

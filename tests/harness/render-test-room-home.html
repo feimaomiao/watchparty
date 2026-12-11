@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart -->
-<meta name="virtual-time-budget" content="50000">
+<meta name="virtual-time-budget" content="70000">
 <link rel="stylesheet" href="../../web/room.css">
 <style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
 <body>
@@ -329,6 +329,9 @@
         ck('rooms: the page never scrolls', d.scrollHeight <= innerHeight && d.scrollWidth <= innerWidth && scrollY === 0, [d.scrollHeight, innerHeight, d.scrollWidth, innerWidth]);
         ck('rooms: a page of cards, the rest a page away', got.per >= 1 && got.per < 9 && onPage().every(function (c) {
           var r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; }), got.per);
+        var hb = box.querySelector('.wp-hero-body').getBoundingClientRect(), rv = box.querySelector('.wp-rail').getBoundingClientRect();
+        ck('rooms: the featured room\'s words and Join clear of the row, the row in the window', hb.bottom <= rv.top && rv.bottom <= innerHeight &&
+          box.querySelector('a.wp-hero-go').getBoundingClientRect().bottom <= rv.top, [hb.bottom, rv.top, rv.bottom, innerHeight]);
         ck('rooms: every name is on the page (off-page cards are slid aside, not hidden)', /Room 0/.test(box.innerText) && /Room 8/.test(box.innerText));
         ck('rooms: ‹ 1 / n ›', pos() === '1 / ' + Math.ceil(9 / got.per) && box.querySelector('[data-k="prev"]').disabled, pos());
         ck('rooms: the first room featured, with Join', box.querySelector('.wp-hero-title').textContent === 'Room 0' && cards[0].getAttribute('aria-current') === 'true' &&
@@ -351,6 +354,14 @@
         ck('rooms: drawn again, the page and the keyboard\'s card kept', /Bob, Carol/.test(box.innerText) && box.querySelector('.wp-pager-pos').textContent.indexOf('2 / ') === 0 &&
           document.activeElement === cards[got.per + 1], [box.querySelector('.wp-pager-pos').textContent, document.activeElement.className]);
         ck('rooms: still one screen', document.documentElement.scrollHeight <= innerHeight);
+        el('wp-navbtn').click(); el('wp-nav-settings').click();    // Settings up while the next poll draws the rooms again
+        srv.rooms[1].people = ['Dan'];
+      } },
+      { wait: 15500, fn: function () {
+        el('wp-navbtn').click(); el('wp-nav-rooms').click();
+        var box = el('wp-roomlist'), on = Array.prototype.filter.call(box.querySelectorAll('.wp-card'), function (c) { return !c.closest('[inert]'); });
+        ck('rooms: drawn while Settings was up, laid out on the way back (the same page, as many cards)', /Dan here/.test(box.innerText) &&
+          on.length === got.per && box.querySelector('.wp-pager-pos').textContent.indexOf('2 / ') === 0, [on.length, got.per, box.querySelector('.wp-pager-pos').textContent]);
       } }
     ];
     var i = 0;
