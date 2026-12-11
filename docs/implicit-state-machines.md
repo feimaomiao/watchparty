@@ -5,6 +5,10 @@ stack and fixed on 2026-11-05 (see Tier 1). Tiers 2 and 3 are still open, but fo
 #26 (fixed 2026-11-06, spec `2026-11-06-room-upgrades.md`). Line numbers are from
 `f3ea5a0`, so the Tier 1 ones predate the fixes.
 
+2026-12-10: calls routed through LiveKit were removed (`sfu.py`, `call-sfu.js`; `S.mode` is now the
+boolean `S.admitted`). Everything below about the SFU or LiveKit describes code that is gone: #20,
+#21, #22, C4, C11 and the LiveKit rows no longer apply.
+
 A state machine counts as implicit when something has lifecycle states but no single named
 transition function or table. `timeline.py` is the one explicit machine in the app, and it is the
 reference point: named phases, every change through a method, pure and tested.

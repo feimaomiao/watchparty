@@ -11,8 +11,20 @@ from watchparty.room import rooms
 S1, E1 = "1" * 32, "e" * 32
 
 
-async def _start(history_path=None, identity_check=None, cfg=None):
-    app = create_app(cfg or default_cfg(), scratch_path(), "", history_path=history_path, identity_check=identity_check)
+async def _nobody_is_admin(token):
+    return False
+
+
+async def _start(history_path=None, identity_check=None, cfg=None, admin_check=_nobody_is_admin):
+    """admin_check: /rooms.json asks it once sign-in checks are on (a fake: the real one asks Jellyfin)."""
+    app = create_app(
+        cfg or default_cfg(),
+        scratch_path(),
+        "",
+        history_path=history_path,
+        identity_check=identity_check,
+        admin_check=admin_check,
+    )
     runner, base = await serve(app)
     return runner, base, app
 
@@ -96,6 +108,64 @@ def test_the_room_list_needs_a_jellyfin_sign_in():
                 await (await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "g00dtoken0123456789"})).json()
             )["rooms"]
             assert listed[0]["id"] == r["id"] and listed[0]["by"] == "alice"
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_the_room_list_says_whether_the_caller_is_a_jellyfin_administrator():
+    """`admin` (the pages then link to /admin): Jellyfin's word for the caller's own token; false while
+    Jellyfin can't be asked."""
+    ADMIN, USER, UNSURE = "adm1ntoken0123456789", "us3rtoken0123456789", "unsur3token0123456789"
+
+    async def scenario():
+        asked = []
+
+        async def identify(token):
+            return {ADMIN: "root", USER: "alice", UNSURE: "carol"}.get(token, "")
+
+        async def admin_check(token):
+            asked.append(token)
+            return {ADMIN: True, USER: False}.get(token)  # (None: Jellyfin could not be asked)
+
+        runner, base, _ = await _start(identity_check=identify, admin_check=admin_check)
+        async with aiohttp.ClientSession() as s:
+
+            async def listed(token):
+                r = await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": token})
+                assert r.status == 200
+                return await r.json()
+
+            assert (await listed(ADMIN))["admin"] is True
+            assert (await listed(USER))["admin"] is False
+            j = await listed(UNSURE)
+            assert j["admin"] is False and j["rooms"] == []  # the list still comes
+            assert asked == [ADMIN, USER, UNSURE]
+            assert (await listed(ADMIN))["admin"] is True and asked == [ADMIN, USER, UNSURE]  # (a verdict is kept)
+            assert (
+                (await listed(UNSURE))["admin"] is False and asked[-1] == UNSURE and len(asked) == 4
+            )  # (none: asked again)
+            # nobody's token: refused before anyone is asked about administrators
+            assert (await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "badtoken0123456789"})).status == 401
+            assert len(asked) == 4
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_with_sign_in_checks_off_nobody_is_an_administrator():
+    async def scenario():
+        asked = []
+
+        async def admin_check(token):
+            asked.append(token)
+            return True
+
+        runner, base, _ = await _start(admin_check=admin_check)
+        async with aiohttp.ClientSession() as s:
+            H = {"X-Watchparty-User": "alice", "X-Jellyfin-Token": "adm1ntoken0123456789"}
+            assert await (await s.get(base + "/rooms.json", headers=H)).json() == {"rooms": [], "admin": False}
+            assert asked == []
         await runner.cleanup()
 
     asyncio.run(scenario())

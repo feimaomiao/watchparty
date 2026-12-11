@@ -147,6 +147,21 @@ assert.strictEqual(validColor('#fff'), ''); // 3-digit not allowed at render tim
 assert.strictEqual(validColor('red'), '');
 assert.strictEqual(validColor(''), '');
 assert.strictEqual(validColor(null), '');
+// ---- Settings > You: the swatches, and a name as the server will keep it ----
+const { colorSwatches, cleanNick, isAdminUser } = require('../../web/chat-overlay.js');
+assert.strictEqual(colorSwatches().length, 15); // gray and grey are one color: offered once
+assert.deepStrictEqual(colorSwatches()[0], { name: 'red', hex: '#ff4d4d' });
+assert.ok(colorSwatches().every(c => parseColor(c.name) === c.hex)); // each is a name /color takes
+assert.strictEqual(cleanNick('  Al\nly\t '), 'Ally'); // control characters out, trimmed
+assert.strictEqual(cleanNick('x'.repeat(100)), 'x'.repeat(64));
+assert.strictEqual(cleanNick('a'.repeat(63) + '\u{1f600}\u{1f600}'), 'a'.repeat(63) + '\u{1f600}'); // never half an emoji
+assert.strictEqual(cleanNick(null), '');
+// ---- Settings > Server: the way to /admin, for a Jellyfin administrator only ----
+assert.strictEqual(isAdminUser({ Name: 'root', Policy: { IsAdministrator: true } }), true);
+assert.strictEqual(isAdminUser({ Name: 'alice', Policy: { IsAdministrator: false } }), false);
+assert.strictEqual(isAdminUser({ Name: 'alice', Policy: { IsAdministrator: 'true' } }), false); // Jellyfin's own true only
+assert.strictEqual(isAdminUser({ Name: 'alice' }), false); // (no policy in hand: not known to be one)
+assert.strictEqual(isAdminUser(null), false);
 
 // ---- formatEpisode ----
 const { formatEpisode } = require('../../web/chat-overlay.js');

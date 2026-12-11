@@ -11,13 +11,19 @@ DEFAULTS = {
     "sevenTv": {"enabled": True, "setIds": ["global"]},
     "historySize": 50,
     "emoteRev": 0,
-    "callSfu": False,  # route calls through the LiveKit SFU on the host (mesh fallback)
+    # STUN servers handed to every caller, so two browsers behind home routers find each other
+    # (calls.py). A public one by default: calls then connect the same on a tailnet and through a
+    # public proxy or tunnel. [] = none (a tailnet or LAN only, and nothing outside is contacted).
+    "callStun": ["stun:stun.cloudflare.com:3478"],
+    # the relay probe (relayprobe.py): callers' pages also time test packets through this server
+    "relayProbe": False,
     "partyCopies": True,  # viewers may play a party from a copy downloaded ahead (local-copy.js)
     "roomGraceMin": 240,  # an empty party room (`room:` id) keeps its chat + timeline this long
     "jellyfinPublicUrl": "",  # Jellyfin as the party room page (a browser) reaches it; "" = no rooms
 }
 
 _PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
+_STUN_URL_RE = re.compile(r"^stun:[^\s,]{1,200}$")
 
 
 def _migrate_seventv(src):
@@ -90,8 +96,12 @@ def validate_config(data):
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"
-    if not isinstance(cfg["callSfu"], bool):
-        return None, "callSfu must be true or false"
+    cs = cfg["callStun"]
+    if not isinstance(cs, list) or len(cs) > 4 or not all(isinstance(u, str) and _STUN_URL_RE.match(u) for u in cs):
+        return None, "callStun must be up to 4 stun: addresses (e.g. stun:stun.cloudflare.com:3478)"
+    cfg["callStun"] = list(dict.fromkeys(cs))  # (the same one twice is one)
+    if not isinstance(cfg["relayProbe"], bool):
+        return None, "relayProbe must be true or false"
     if not isinstance(cfg["partyCopies"], bool):
         return None, "partyCopies must be true or false"
     ju = cfg["jellyfinPublicUrl"]

@@ -65,6 +65,20 @@ _STATS_NUM = {
     "capH": 10000,
     # the party room: share of the call's time the movie was lowered for a voice (call.js)
     "duckPct": 100,
+    # the relay probe (relayprobe.py, on while /admin has it on): voice-paced packets through
+    # this server and back over a WebSocket, since the last row. relayN = how many came back,
+    # P50/P95/P99/Max = their round trip (ms), GapMs = the longest wait between two arrivals
+    # (they are sent 20 ms apart), Late = how many took 150 ms longer than the median (a voice
+    # would have skipped them), Lost = sent but never back, Reopens = sockets reopened.
+    "relayN": 1e5,
+    "relayP50": 60000,
+    "relayP95": 60000,
+    "relayP99": 60000,
+    "relayMax": 60000,
+    "relayGapMs": 600000,
+    "relayLate": 1e5,
+    "relayLost": 1e5,
+    "relayReopens": 1000,
 }
 # signed, |value| <= cap: lip sync (2026-10-12), how far the peer's voice plays ahead (+) or
 # behind (-) their picture here, latest sample with a moving picture
@@ -75,7 +89,6 @@ _STATS_ENUM = {
     "chat": {"sidebar", "float", "off"},
     "video": {"sidebar", "float", "pure"},
     "voiceIso": {"off", "on", "failed"},
-    "mode": {"mesh", "sfu"},
     "view": {"speaker", "everyone"},
     "prio": {"movie", "cams"},
     # the camera's codec as sent (call.js preferCodec, 2026-10-31)
@@ -92,9 +105,6 @@ _EVENT_KINDS = {
     "voiceiso-on",
     "device-switch",
     "device-lost",
-    "sfu-ok",
-    "sfu-fail",
-    "sfu-fallback",
     "leave",
     "rejoin",
     "tile-heal",

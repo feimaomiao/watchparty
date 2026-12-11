@@ -55,13 +55,13 @@
         ck('call.js sends ride the chat socket', window.__wpSocket.sent.length === n0 + 1 && JSON.parse(last).type === 'call-leave');
         // a member's resume after a server restart: its joined knows no pure mode, the resume brings it
         var S = C._debug.S, room0 = S.room;
-        S.inCall = true; S.room = 'g1'; S.mode = 'mesh'; S.roomPure = { on: true, by: 'Bobby', paused: false, live: true };
+        S.inCall = true; S.room = 'g1'; S.admitted = true; S.roomPure = { on: true, by: 'Bobby', paused: false, live: true };
         deliver({ type: 'joined', room: 'g1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice'],
-                  reactionSet: [], emoteRev: 0, call: { members: [], mode: 'mesh', pure: false, pureBy: '', purePaused: false } });
+                  reactionSet: [], emoteRev: 0, call: { members: [], pure: false, pureBy: '', purePaused: false } });
         var res = JSON.parse(window.__wpSocket.sent[window.__wpSocket.sent.length - 1]);
-        ck('a resume after a restart carries the call\'s pure mode', res.type === 'call-join' && res.mode === 'mesh' && res.pure === true);
+        ck('a resume after a restart carries the call\'s pure mode', res.type === 'call-join' && res.resume === true && res.pure === true);
         ck('... and pure mode holds meanwhile', S.roomPure.on === true);
-        S.inCall = false; S.room = room0; S.mode = null; S.roomPure = { on: false, by: '', paused: false, live: false }; S.members = [MEM];
+        S.inCall = false; S.room = room0; S.admitted = false; S.roomPure = { on: false, by: '', paused: false, live: false }; S.members = [MEM];
         // chat frames still go to the chat, not only to call.js
         deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
         ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));

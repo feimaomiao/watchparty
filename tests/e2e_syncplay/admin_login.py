@@ -1,0 +1,118 @@
+"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin (identity.jellyfin_admin_login and
+the /admin route on top of it). The pytest suite injects a fake Jellyfin; this is the check that the
+real one answers as that code expects, and that the sign-in leaves no session behind.
+Manual, not in run-tests.sh. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
+administrator, and wp-bob) or any Jellyfin with those two accounts.
+Usage (repo root): .venv/bin/python tests/e2e_syncplay/admin_login.py
+  WP_SPTEST_URL (default http://127.0.0.1:18096), WP_E2E_JF_PW (default: the throwaway's)."""
+
+import asyncio
+import base64
+import json
+import os
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+from aiohttp import web
+
+from watchparty import config as cfgmod, identity
+from watchparty.app import create_app
+
+URL = os.environ.get("WP_SPTEST_URL", "http://127.0.0.1:18096").rstrip("/")
+PW = os.environ.get("WP_E2E_JF_PW", "wp-e2e-test")
+SETUP = 'MediaBrowser Client="wp-e2e", Device="admin-login-check", DeviceId="wp-e2e-admin-login", Version="1.0"'
+fails = []
+
+
+def ck(name, ok, info=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if info is None else " " + json.dumps(info)))
+    if not ok:
+        fails.append(name)
+
+
+def jf(path, token=None, body=None):
+    """The test's own Jellyfin client (never the code under test) -> (status, parsed JSON or None)."""
+    hdr = {"Authorization": SETUP + (', Token="%s"' % token if token else ""), "Content-Type": "application/json"}
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(URL + path, data=data, headers=hdr, method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+
+
+def get(url, name=None, word=None):
+    hdr = {}
+    if name is not None:
+        hdr["Authorization"] = "Basic " + base64.b64encode(("%s:%s" % (name, word)).encode()).decode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=15) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+async def main():
+    identity.JELLYFIN_URL = URL
+    loop = asyncio.get_running_loop()
+    st, me = jf("/Users/AuthenticateByName", body={"Username": "wp-alice", "Pw": PW})
+    if st != 200:
+        print("no Jellyfin with wp-alice at %s (status %s): start tests/e2e_syncplay/throwaway_jellyfin.sh" % (URL, st))
+        return 2
+    token = me["AccessToken"]
+
+    login = identity.jellyfin_admin_login
+    ck("an administrator's name and password: yes", await login("wp-alice", PW) is True)
+    ck("the same name with a wrong password: no", await login("wp-alice", PW + "x") is False)
+    ck("a real user who is no administrator: no", await login("wp-bob", PW) is False)
+    ck("a name Jellyfin doesn't know: no", await login("wp-nobody", PW) is False)
+    ck("an empty password: no", await login("wp-alice", "") is False)
+
+    # the check signs its own session out again: Jellyfin keeps no device or session of it
+    _, devices = jf("/Devices", token)
+    ours = [d.get("Name") for d in (devices or {}).get("Items", []) if d.get("Id") == "watchparty-admin"]
+    ck("no device entry (access token) is left in Jellyfin", ours == [], ours)
+    _, sessions = jf("/Sessions", token)
+    live = [s.get("DeviceName") for s in sessions or [] if s.get("DeviceId") == "watchparty-admin"]
+    ck("no session is left in Jellyfin", live == [], live)
+    st, _ = jf("/Users/Me", token)
+    ck("the administrator's own other sessions are untouched", st == 200, st)
+
+    # a Jellyfin that can't be asked is None (a 503 at /admin, never a wrong sign-in)
+    identity.JELLYFIN_URL = "http://127.0.0.1:9"
+    ck("an unreachable Jellyfin: can't say", await login("wp-alice", PW) is None)
+    identity.JELLYFIN_URL = URL
+
+    # the /admin route itself, on a real server wired the way make_app wires it
+    with tempfile.TemporaryDirectory() as d:
+        app = create_app(
+            cfgmod.validate_config({})[0], os.path.join(d, "config.json"), "", admin_login=identity.jellyfin_admin_login
+        )
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        base = "http://127.0.0.1:%d" % runner.addresses[0][1]
+        ask = lambda *a: loop.run_in_executor(None, lambda: get(base + "/admin", *a))
+        ck("/admin with no sign-in asks for one", await ask() == 401)
+        ck("/admin opens for the administrator", await ask("wp-alice", PW) == 200)
+        ck("...and again without asking Jellyfin (the sign-in is in use)", await ask("wp-alice", PW) == 200)
+        ck("/admin refuses the viewer", await ask("wp-bob", PW) == 401)
+        ck("/admin refuses a wrong password", await ask("wp-alice", "nope") == 401)
+        identity.JELLYFIN_URL = "http://127.0.0.1:9"
+        ck("Jellyfin down: a 503 for a sign-in not seen before", await ask("wp-bob", PW) == 503)
+        ck("...while the one in use still opens it", await ask("wp-alice", PW) == 200)
+        identity.JELLYFIN_URL = URL
+        await runner.cleanup()
+
+    print("%d FAILED" % len(fails) if fails else "admin sign-in against Jellyfin: all ok")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

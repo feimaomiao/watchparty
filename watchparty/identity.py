@@ -60,6 +60,43 @@ async def jellyfin_is_admin(token):
     return bool(policy.get("IsAdministrator"))
 
 
+# How /admin's sign-in introduces itself to Jellyfin (it shows as this device in its activity log).
+_ADMIN_CLIENT = 'MediaBrowser Client="Watch Party", Device="Admin page", DeviceId="watchparty-admin", Version="1"'
+
+
+async def jellyfin_admin_login(username, password):
+    """/admin's sign-in: is this a Jellyfin administrator's name and password? True; False when
+    Jellyfin refuses them or the account is no administrator; None when Jellyfin could not be asked
+    (down, 5xx). The session Jellyfin opens for the check is signed out again at once: nothing of it
+    is kept here."""
+    timeout = aiohttp.ClientTimeout(total=8)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.post(
+                JELLYFIN_URL + "/Users/AuthenticateByName",
+                json={"Username": username, "Pw": password},
+                headers={"Authorization": _ADMIN_CLIENT},
+            ) as r:
+                if r.status in (400, 401, 403):
+                    return False
+                if r.status != 200:
+                    return None
+                data = await r.json(content_type=None)
+            token = data.get("AccessToken") if isinstance(data, dict) else None
+            if isinstance(token, str) and _TOKEN_RE.match(token):
+                try:
+                    hdr = {"Authorization": '%s, Token="%s"' % (_ADMIN_CLIENT, token)}
+                    async with s.post(JELLYFIN_URL + "/Sessions/Logout", headers=hdr):
+                        pass
+                except Exception:
+                    pass  # (the session then ends by Jellyfin's own rules)
+    except Exception:
+        return None
+    user = data.get("User") if isinstance(data, dict) else None
+    policy = (user or {}).get("Policy") or {}
+    return bool(policy.get("IsAdministrator"))
+
+
 async def check_admin_token(app, token, now=None):
     """Cached admin verdict for a Jellyfin token (keyed by its hash, never the token)."""
     now = time.time() if now is None else now

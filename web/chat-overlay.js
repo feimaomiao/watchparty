@@ -542,6 +542,20 @@
     var cp = String(s == null ? '' : s).match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
     return cp.slice(0, n).join('');
   }
+  // A name as typed -> as the server will keep it (wire.py _clean_field): no control characters,
+  // trimmed, 64 code points at most. room.js has a copy, for the homepage's editor.
+  function cleanNick(s) {
+    return cutCodePoints(
+      String(s || '')
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .trim(),
+      64
+    );
+  }
+  // Jellyfin's own word that a user (its /Users/Me answer; ApiClient's current user) is an administrator
+  function isAdminUser(u) {
+    return !!(u && u.Policy && u.Policy.IsAdministrator === true);
+  }
 
   // Consecutive messages from one author inside the gap render as a single block (the
   // follow-ups drop the name). A changed display name breaks the run, so a mid-burst
@@ -1284,8 +1298,12 @@
       displayName: displayName,
       parseColor: parseColor,
       validColor: validColor,
+      colorSwatches: colorSwatches,
+      colorForUser: colorForUser,
       replyExcerpt: replyExcerpt,
       cutCodePoints: cutCodePoints,
+      cleanNick: cleanNick,
+      isAdminUser: isAdminUser,
       formatEpisode: formatEpisode,
       typingLabel: typingLabel,
       isDashboardRoute: isDashboardRoute,
@@ -1352,6 +1370,7 @@
     user: null,
     nick: '',
     color: '',
+    admin: false, // a Jellyfin administrator: Settings links to /admin (checkAdmin)
     present: [],
     open: false,
     unread: 0,
@@ -2220,12 +2239,7 @@
   // arrives as a `profile` frame (which also carries the server's legibility-corrected
   // color, so what you see is what everyone else sees).
   function applyNick(p, arg) {
-    var n = cutCodePoints(
-      String(arg || '')
-        .replace(/[\u0000-\u001f\u007f]/g, '')
-        .trim(),
-      64
-    );
+    var n = cleanNick(arg);
     if (!sendControl({ type: 'nick', nick: n })) {
       addSystemLine(p, '— not connected; nickname not changed —');
     }
@@ -4190,12 +4204,7 @@
     // saved on Enter or on leaving the field; asked once until the server answers
     var nick = s.querySelector('[data-wp="setnick"]');
     function commitNick() {
-      var n = cutCodePoints(
-        String(nick.value || '')
-          .replace(/[\u0000-\u001f\u007f]/g, '')
-          .trim(),
-        64
-      );
+      var n = cleanNick(nick.value);
       nick.value = n;
       if (n === (state.nick || '') || n === state.nickAsked) return;
       if (sendControl({ type: 'nick', nick: n })) {
@@ -4323,7 +4332,18 @@
       '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
       '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
       '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (the movie may drop quality or pause to buffer)</option></select></div>' +
-      '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>';
+      '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>' +
+      // the viewers' guide (web/help.html), for everyone: on Jellyfin's own page this and /help are the ways to it
+      '<div class="wp-set-sec">Help</div>' +
+      '<div class="wp-set-row"><span class="wp-set-note wp-set-grow">Rooms, downloads, chat and calls, explained.</span>' +
+      '<a class="wp-cb wp-set-btn" data-wp="sethelp" target="_blank" rel="noopener" ' +
+      'title="The guide to Watch Party, in a new tab">How it works</a></div>' +
+      '<div data-wp="setadminsec" style="display:none"><div class="wp-set-sec">Server</div>' +
+      '<div class="wp-set-row"><span class="wp-set-note wp-set-grow">For Jellyfin administrators.</span>' +
+      '<a class="wp-cb wp-set-btn" data-wp="setadmin" target="_blank" rel="noopener" ' +
+      'title="This watch party server\'s own settings, in a new tab">Server settings</a></div></div>';
+    s.querySelector('[data-wp="sethelp"]').href = BASE + '/help.html';
+    s.querySelector('[data-wp="setadmin"]').href = BASE + '/admin';
     contain(s, '.wp-setpanel');
     s.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') toggleSettings(false);
@@ -4406,6 +4426,44 @@
     s.style.left = left + 'px';
     s.style.top = top + 'px';
   }
+  // Settings > Server: the way to this server's /admin, shown to a Jellyfin administrator only (that
+  // page asks for an administrator's sign-in itself: this only spares everyone else a link that
+  // leads nowhere). Looked up each time the panel opens (who is signed in to Jellyfin's page can
+  // change without a reload). On Jellyfin's page: Jellyfin's own word for its signed-in user. In a
+  // party room: the watchparty server's, as on its homepage (room-home.js isAdmin asks /rooms.json).
+  function adminNow() {
+    // -> true / false, or a promise of it
+    var no = function () {
+      return false;
+    };
+    try {
+      var r = room();
+      if (r)
+        return r.admin
+          ? r.admin().then(function (yes) {
+              return yes === true;
+            }, no)
+          : false;
+      var a = host().apiClient(),
+        u = a && a._currentUser;
+      if (u && u.Policy) return isAdminUser(u);
+      if (a && a.getCurrentUser) return a.getCurrentUser().then(isAdminUser, no);
+    } catch (e) {}
+    return false;
+  }
+  function checkAdmin() {
+    var now = adminNow();
+    if (typeof now === 'boolean') {
+      state.admin = now;
+      return;
+    }
+    now.then(function (yes) {
+      if (yes === state.admin) return;
+      state.admin = yes;
+      renderSettings(); // (the panel is a row taller or shorter: placed again, clear of the dock)
+      placeSettings();
+    });
+  }
   function toggleSettings(force) {
     var s = state.setPanel;
     if (!s) return;
@@ -4417,6 +4475,7 @@
     s.style.display = open ? '' : 'none';
     if (open) {
       O.refreshDevices();
+      checkAdmin();
       renderSettings();
       placeSettings();
     } else {
@@ -4436,6 +4495,7 @@
     btn.classList.toggle('wp-cb--on', open);
     if (!open) return;
     renderProfileControls(s);
+    s.querySelector('[data-wp="setadminsec"]').style.display = state.admin ? '' : 'none';
     var prefs = layoutPrefs(),
       inCall = !!(state.callSnap && state.callSnap.inCall);
     var seg = function (name, cur) {

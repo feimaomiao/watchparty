@@ -101,8 +101,36 @@
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '' }) });
       res.setResetDrawn = sp.querySelector('[data-wp="setcolor0"]').disabled &&
                           sp.querySelector('.wp-swatch[aria-pressed="true"]') === null;
+      // 2c. Settings > Server: the way to this server's /admin, for a Jellyfin administrator only
+      // (Jellyfin's own Policy.IsAdministrator for the signed-in user, read each time Settings opens).
+      var admSec = sp.querySelector('[data-wp="setadminsec"]'), admA = sp.querySelector('[data-wp="setadmin"]');
+      var admShown = function () { return getComputedStyle(admSec).display !== 'none' && admA.getBoundingClientRect().width > 0; };
+      res.adminHiddenUnknown = !admShown();                        // (no policy in hand: not known to be one)
+      // 2d. Settings > Help: the viewers' guide (help.html beside the overlay), for everyone, in a new tab
+      var helpA = sp.querySelector('[data-wp="sethelp"]');
+      res.helpLink = [helpA.href, helpA.target, helpA.rel];
+      res.helpLinkOk = helpA.href === new URL('../../web/help.html', location.href).href && helpA.target === '_blank' &&
+                       helpA.rel === 'noopener' && helpA.getBoundingClientRect().width > 0;
       setBtn.click();
       res.setClosed = sp.style.display === 'none';
+      window.ApiClient._currentUser.Policy = { IsAdministrator: false };
+      setBtn.click();
+      res.adminHiddenNo = !admShown();
+      setBtn.click();
+      window.ApiClient._currentUser.Policy = { IsAdministrator: true };
+      setBtn.click();
+      res.adminShown = admShown() && /Server settings/.test(admA.textContent);
+      res.adminLink = [admA.href, admA.target, admA.rel];
+      res.adminLinkOk = admA.href === new URL('../../web/admin', location.href).href && admA.target === '_blank' && admA.rel === 'noopener';
+      sp.scrollTop = sp.scrollHeight;                              // (the panel's last row: a low window scrolls to it)
+      var spR = sp.getBoundingClientRect(), admR = admA.getBoundingClientRect();
+      res.adminInPanel = admR.top >= spR.top && admR.bottom <= spR.bottom && admR.left >= spR.left && admR.right <= spR.right &&
+                         spR.top >= 0 && spR.bottom <= window.innerHeight;
+      setBtn.click();
+      delete window.ApiClient._currentUser.Policy;                 // signed in as someone else since: gone again
+      setBtn.click();
+      res.adminGone = !admShown();
+      setBtn.click();
 
       // 3. A connected send attaches the reply id, and the chip clears afterward.
       T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
@@ -164,6 +192,8 @@
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
            res.setNickShown === true && res.setSent === true && res.setRedrawn === true &&
            res.setReset === true && res.setResetDrawn === true && res.setClosed === true &&
+           res.adminHiddenUnknown === true && res.adminHiddenNo === true && res.adminShown === true &&
+           res.adminLinkOk === true && res.adminInPanel === true && res.adminGone === true && res.helpLinkOk === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&
            res.sendText === 'replying to bob' && res.chipClearedAfterSend === true &&
            res.repliedM2 === true &&

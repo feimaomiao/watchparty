@@ -9,10 +9,17 @@ from collections import deque
 from aiohttp import web
 from aiohttp.web_log import AccessLogger
 from watchparty import config as cfgmod
-from watchparty.call import calls as callsmod, calltel
+from watchparty.call import calls as callsmod, calltel, relayprobe
 from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
-from watchparty.admin import admin_calls_json, admin_get, admin_post, admin_refresh_emotes, new_admin_fails
+from watchparty.admin import (
+    admin_calls_json,
+    admin_get,
+    admin_post,
+    admin_refresh_emotes,
+    new_admin_fails,
+    new_admin_logins,
+)
 from watchparty.media.copies import (
     COPY_CACHE_GB,
     CopyCache,
@@ -34,22 +41,27 @@ from watchparty.media.copies import (
 )
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
-from watchparty.identity import JELLYFIN_AUTH, JELLYFIN_URL, jellyfin_is_admin, jellyfin_whoami
+from watchparty.identity import (
+    JELLYFIN_AUTH,
+    JELLYFIN_URL,
+    jellyfin_admin_login,
+    jellyfin_is_admin,
+    jellyfin_whoami,
+)
 from watchparty.media.liveaudio import _audio_ctx, _audio_shutdown, copies_audio, copies_audio_ticket, find_ffmpeg
 from watchparty.media import subsync
 from watchparty.assets import WEB_ASSETS, web_asset, web_build
-from watchparty.room.rooms import room_page, rooms_create, rooms_delete, rooms_json
+from watchparty.room.rooms import profile_get, profile_post, room_page, rooms_create, rooms_delete, rooms_json
 from watchparty.room import timeline as tlmod
 from watchparty import settings
-from watchparty.call.sfu import SFU_PATH, Sfu, sfu_options, sfu_proxy, sfu_root
 from watchparty.telemetry import _net_ctx, live_json, live_options, telemetry_options, telemetry_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
 
-# LiveKit join tokens ride the /sfu signaling URL (?access_token=...), and aiohttp's access log
-# prints every request line: each was a live grant to join the call (SFU_TOKEN_TTL_S).
-# A copy ticket (/copies/file?t=, /copies/audio?t=) is a key too, good for hours.
+# aiohttp's access log prints every request line, and a copy ticket (/copies/file?t=,
+# /copies/audio?t=) is a key, good for hours. (access_token / api_key: Jellyfin's names, should one
+# ever ride a URL here.)
 _SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.I)
 
 
@@ -143,7 +155,7 @@ def create_app(
     profiles_path=None,
     telemetry_path=None,
     admin_check=None,
-    sfu=None,
+    admin_login=None,
     turn=None,
     history_path=None,
     identity_check=None,
@@ -162,7 +174,11 @@ def create_app(
     app["config"] = cfg
     app["config_path"] = config_path
     app["admin_pw"] = admin_pw
-    app["admin_fails"] = new_admin_fails()  # admin.py: wrong passwords, per address (a dict: frozen app)
+    app["admin_fails"] = new_admin_fails()  # admin.py: wrong sign-ins, per address (a dict: frozen app)
+    # /admin also opens for a Jellyfin administrator: admin_login(name, password) -> True / False /
+    # None (Jellyfin can't be asked). None here: the password above is the only way in.
+    app["admin_login"] = admin_login
+    app["admin_logins"] = new_admin_logins()
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
@@ -201,15 +217,15 @@ def create_app(
     app["profiles"] = store
     calllog = calltel.CallLog(app["telemetry_path"])
     calllog.load_tail()  # a deploy must not blank the admin Calls section
-    app["sfu"] = sfu if sfu is not None else Sfu()
-    app["sfu_socks"] = set()  # open /sfu signaling proxies (closed on shutdown)
-    app["turn"] = turn  # calls.Turn: STUN/TURN for direct calls, or None
+    app["turn"] = turn  # calls.Turn: TURN (and more STUN) from the environment, or None
+    app["probe"] = relayprobe.RelayProbe()  # the relay probe's tickets (handed out in call-ok)
+    app["probe_socks"] = set()  # its open sockets (closed on shutdown)
     app["hub"] = Hub(
         cfg,
         profiles=store,
         calllog=calllog,
-        sfu=app["sfu"],
         turn=turn,
+        probe=app["probe"],
         history=HistoryStore(history_path),
         identify=identity_check,
     )
@@ -247,11 +263,14 @@ def create_app(
             web.get("/rooms.json", rooms_json),
             web.post("/rooms", rooms_create),
             web.delete("/rooms/{rid}", rooms_delete),
+            web.get("/profile", profile_get),
+            web.post("/profile", profile_post),
             web.get("/room", room_page),
             web.get("/room/{rid}", room_page),
             web.get("/config.json", config_json),
             web.get("/emotes.json", emotes_json),
             web.get("/ws", ws_handler),
+            web.get(relayprobe.PROBE_PATH, relayprobe.probe_ws),
             web.get("/admin", admin_get),
             web.post("/admin", admin_post),
             web.post("/admin/refresh-emotes", admin_refresh_emotes),
@@ -275,9 +294,6 @@ def create_app(
             web.post("/subsync", subsync.subsync_post),
             web.get("/subsync/file/{name}", subsync.subsync_file),
             web.get("/subs/{item}/{msid}/{sub}.{fmt}", subsync.subs_file),
-            web.get(SFU_PATH, sfu_root),
-            web.get(SFU_PATH + "/{tail:.*}", sfu_proxy),
-            web.options(SFU_PATH + "/{tail:.*}", sfu_options),
         ]
         + [web.get("/" + name, web_asset(name)) for name in WEB_ASSETS]
     )
@@ -324,6 +340,7 @@ def make_app():
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
         identity_check=jellyfin_whoami if JELLYFIN_AUTH else None,
+        admin_login=jellyfin_admin_login if JELLYFIN_AUTH else None,
         turn=turn if turn.configured or turn.withheld else None,
         copy_cache_dir=settings.beside_config("copies"),
         subsync_dir=settings.beside_config("subsync"),
@@ -347,13 +364,14 @@ def _log_to_file(path):
 
 def main():
     _log_to_file(settings.LOG_PATH)
+    admin_ways = ["password"] * bool(settings.ADMIN_PW) + ["Jellyfin administrators"] * bool(JELLYFIN_AUTH)
     log.info(
         "watchparty server on %s:%d (config=%s, profiles=%s, admin=%s, jellyfin-auth=%s)",
         settings.HOST,
         settings.PORT,
         settings.CONFIG_PATH,
         settings.PROFILES_PATH,
-        "on" if settings.ADMIN_PW else "DISABLED",
+        " + ".join(admin_ways) or "DISABLED",
         JELLYFIN_URL if JELLYFIN_AUTH else "OFF",
     )
     web.run_app(make_app(), host=settings.HOST, port=settings.PORT, print=None, access_log_class=AccessLog)

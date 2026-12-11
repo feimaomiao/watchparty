@@ -59,7 +59,7 @@ async def main():
     # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
     # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
-    # WP_E2E_SFU=1: calls routed through LiveKit (WATCHPARTY_LIVEKIT_* in the environment; e2e_sfu.js)
+    # WP_E2E_PROBE=1: the relay probe on (relayprobe.py; e2e_call.js then checks its numbers arrive)
     # WP_E2E_COPIES=1: party copies allowed (tests/e2e_syncplay/localcopy.js)
     # WP_E2E_COPY_CACHE=1: the copy cache on (in this run's temp dir; no disk reserve: a laptop)
     # WP_E2E_TURN=1: direct calls get STUN/TURN from the server (calls.Turn, shared secret). Default
@@ -79,7 +79,12 @@ async def main():
     r1 = web.AppRunner(
         create_app(
             c.validate_config(
-                {"callSfu": os.environ.get("WP_E2E_SFU") == "1", "partyCopies": os.environ.get("WP_E2E_COPIES") == "1"}
+                {
+                    # no STUN: the test's browsers are on one machine, and it must not need the internet
+                    "callStun": [],
+                    "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
+                    "partyCopies": os.environ.get("WP_E2E_COPIES") == "1",
+                }
             )[0],
             os.path.join(d, "config.json"),
             os.environ.get("WP_E2E_ADMIN", "e2e"),

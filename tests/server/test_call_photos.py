@@ -246,12 +246,15 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
             await _call_join(a, A, pure=True)
             st = await _state_where(b, lambda s: len(s["members"]) == 1)
             assert st["pure"] is False
-            await a.send(json.dumps({"type": "call-leave"}))
-            await _state_where(b, lambda s: not s["members"])
-            # a resume into an empty call (what every client sends after a restart) restores it, silently
-            await _call_join(a, A, mode="mesh", pure=True)
-            st = await _state_where(b, lambda s: len(s["members"]) == 1)
-            assert (st["pure"], st["pureBy"]) == (True, "")
+            # a resume into an empty call (what every client sends after a restart) restores it,
+            # silently: `resume` from today's pages, `mode` from a tab open since before 2026-12-10
+            for marker in ({"resume": True}, {"mode": "mesh"}):
+                await a.send(json.dumps({"type": "call-leave"}))
+                st = await _state_where(b, lambda s: not s["members"])
+                assert st["pure"] is False
+                await _call_join(a, A, pure=True, **marker)
+                st = await _state_where(b, lambda s: len(s["members"]) == 1)
+                assert (st["pure"], st["pureBy"]) == (True, "")
         await runner.cleanup()
 
     asyncio.run(scenario())

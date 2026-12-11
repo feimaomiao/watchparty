@@ -197,3 +197,43 @@ def test_jellyfin_public_url_validated_trimmed_and_public():
     ):
         cfg, err = c.validate_config({"jellyfinPublicUrl": bad})
         assert cfg is None and "jellyfinPublicUrl" in err, bad
+
+
+# ---- calls: the STUN servers every caller is handed, and the relay probe (2026-12-10) ----
+
+
+def test_call_stun_has_a_built_in_default_and_can_be_emptied():
+    assert c.validate_config({})[0]["callStun"] == ["stun:stun.cloudflare.com:3478"]
+    assert c.validate_config({"instanceName": "Old"})[0]["callStun"]  # a config.json from before it existed
+    cfg, err = c.validate_config({"callStun": []})  # none: a tailnet or a LAN only
+    assert err is None and cfg["callStun"] == []
+    cfg, err = c.validate_config({"callStun": ["stun:a.example:3478", "stun:b.example", "stun:a.example:3478"]})
+    assert err is None and cfg["callStun"] == ["stun:a.example:3478", "stun:b.example"]  # (twice is once)
+    for bad in (
+        "stun:a.example",
+        ["turn:a.example:3478"],  # a relay needs credentials: that is the environment's (calls.Turn)
+        ["stun:a.example, stun:b.example"],
+        ["stun:has space"],
+        ["https://a.example"],
+        [7],
+        ["stun:%d.example" % i for i in range(5)],
+        None,
+    ):
+        cfg, err = c.validate_config({"callStun": bad})
+        assert cfg is None and "callStun" in err, bad
+    assert "callStun" not in c.public_subset(c.validate_config({})[0])  # callers get it in call-ok
+
+
+def test_relay_probe_is_off_by_default_and_a_plain_switch():
+    assert c.validate_config({})[0]["relayProbe"] is False
+    cfg, err = c.validate_config({"relayProbe": True})
+    assert err is None and cfg["relayProbe"] is True
+    assert "relayProbe" not in c.public_subset(cfg)  # callers learn it from call-ok
+    for bad in ("yes", 1, None):
+        cfg, err = c.validate_config({"relayProbe": bad})
+        assert cfg is None and "relayProbe" in err, bad
+
+
+def test_a_config_from_the_livekit_days_loads_without_its_switch():
+    cfg, err = c.validate_config({"callSfu": True, "instanceName": "Old"})
+    assert err is None and "callSfu" not in cfg and cfg["instanceName"] == "Old"

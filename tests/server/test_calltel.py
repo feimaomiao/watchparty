@@ -78,6 +78,20 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
     )
     assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
     assert calltel.sanitize_stats({"rttMs": 3}) is None  # needs a peer
+    # the relay probe's numbers ride the same row (call-relayprobe.js); the LiveKit days' `mode` is gone
+    relay = {
+        "relayN": 1498,
+        "relayP50": 34,
+        "relayP95": 61,
+        "relayP99": 240,
+        "relayMax": 2210,
+        "relayGapMs": 2260,
+        "relayLate": 31,
+        "relayLost": 2,
+        "relayReopens": 1,
+    }
+    assert calltel.sanitize_stats(dict({"peer": "Bob", "mode": "sfu"}, **relay)) == dict({"peer": "Bob"}, **relay)
+    assert calltel.sanitize_stats({"peer": "Bob", "relayP50": -1, "relayN": "many"}) == {"peer": "Bob"}
     assert calltel.sanitize_event({"ev": "nope"}) is None
     ev = calltel.sanitize_event({"ev": "join-fail", "err": "NotAllowedError" * 10, "method": "video", "x": 1})
     assert ev["ev"] == "join-fail" and len(ev["err"]) == 64 and "x" not in ev

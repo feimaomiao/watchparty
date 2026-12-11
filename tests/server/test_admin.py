@@ -473,6 +473,43 @@ def test_admin_party_copies_checkbox_set_keep_clear():
     asyncio.run(scenario())
 
 
+# ---- calls: the STUN servers and the relay probe (callStun, relayProbe; 2026-12-10) ----
+
+
+def test_admin_call_settings_set_keep_and_empty():
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "config.json")
+            app, runner = _serve(admin_pw="pw", cfgpath=p)
+            base = await _start(runner)
+            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
+            get = lambda: loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
+            page = (await get())[1]
+            box = page.split('id="callStun"')[1].split("</textarea>")[0]
+            assert "stun:stun.cloudflare.com:3478" in box  # the built-in one, shown and editable
+            assert "checked" not in page.split('id="relayProbe"')[1].split(">", 1)[0]  # off by default
+            assert "callStun:" in page and "relayProbe:" in page  # the Save handler submits both
+            assert "callSfu" not in page and "LiveKit" not in page
+            assert (await post({"callStun": ["stun:mine.example:3478"], "relayProbe": True}))[0] == 200
+            assert app["config"]["callStun"] == ["stun:mine.example:3478"] and app["config"]["relayProbe"] is True
+            assert json.load(open(p))["callStun"] == ["stun:mine.example:3478"]
+            # a form from before these existed (a tab open across the deploy) keeps both
+            assert (await post({"instanceName": "Friday", "callSfu": True}))[0] == 200
+            assert app["config"]["callStun"] == ["stun:mine.example:3478"] and app["config"]["relayProbe"] is True
+            page = (await get())[1]
+            assert "stun:mine.example:3478" in page.split('id="callStun"')[1].split("</textarea>")[0]
+            assert "checked" in page.split('id="relayProbe"')[1].split(">", 1)[0]
+            assert "Callers find each other through stun:mine.example:3478." in page
+            # emptied: none is handed out, and the page says what that means
+            assert (await post({"callStun": []}))[0] == 200 and app["config"]["callStun"] == []
+            assert "No STUN server: calls connect on a tailnet or a LAN only." in (await get())[1]
+            assert (await post({"callStun": ["turn:x.example"]}))[0] == 400
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
     # hmac.compare_digest raises TypeError on non-ASCII str: every attempt was a 500.
     async def scenario():
@@ -513,6 +550,17 @@ def test_the_admin_page_sends_json_on_refresh():
     page = admin.render_admin(default_cfg(), emotes.EmoteCache())
     i = page.index("/refresh-emotes'")
     assert "application/json" in page[i : i + 200]
+
+
+def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide():
+    """Both beside /admin, so relative links hold under any base path; the guide is a served file."""
+    from watchparty import admin, assets
+    from watchparty.chat import emotes
+
+    page = admin.render_admin(default_cfg(), emotes.EmoteCache())
+    assert '<a href="./">Home page</a>' in page
+    assert '<a href="help.html" target="_blank" rel="noopener">' in page
+    assert "help.html" in assets.WEB_ASSETS
 
 
 # ---- party room grace (roomGraceMin) ----

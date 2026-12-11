@@ -705,6 +705,56 @@
       });
     return out.slice(0, 5);
   }
+  // -- the viewer's own name and color, for the homepage's editor (room-home.js startProfile). These
+  // are chat-overlay.js's (its Settings > You), copied because the homepage doesn't load the overlay;
+  // a test checks the copies agree. --
+  // The colors offered: the overlay's named ones, once each (only the hex goes to the server).
+  var COLOR_SWATCHES = [
+    ['red', '#ff4d4d'],
+    ['orange', '#ff9f40'],
+    ['yellow', '#ffd93d'],
+    ['green', '#4caf50'],
+    ['teal', '#1abc9c'],
+    ['cyan', '#33d6e0'],
+    ['blue', '#5b9cff'],
+    ['purple', '#b07cff'],
+    ['magenta', '#ff5cc8'],
+    ['pink', '#ff8fc7'],
+    ['brown', '#c08457'],
+    ['white', '#ffffff'],
+    ['gray', '#b0b4ba'],
+    ['lime', '#9ccc65'],
+    ['gold', '#ffca28']
+  ];
+  function colorSwatches() {
+    return COLOR_SWATCHES.map(function (c) {
+      return { name: c[0], hex: c[1] };
+    });
+  }
+  function validColor(s) {
+    return /^#[0-9a-f]{6}$/i.test(String(s == null ? '' : s)) ? String(s) : '';
+  }
+  function displayName(nick, user) {
+    var n = (nick == null ? '' : String(nick)).trim();
+    return n || (user == null ? '' : String(user));
+  }
+  // the color of someone who picked none: a hue from their account name
+  function colorForUser(name) {
+    var h = 0;
+    name = String(name || '');
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return 'hsl(' + h + ', 70%, 66%)';
+  }
+  // A name as typed -> as the server will keep it (wire.py _clean_field): no control characters,
+  // trimmed, 64 code points at most (counted as the server counts: an emoji is never cut in half).
+  function cleanNick(s) {
+    var cp =
+      String(s || '')
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .trim()
+        .match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    return cp.slice(0, 64).join('');
+  }
   // The room is held for a viewer whose connection went (timeline.py): play releases it (Keep watching).
   function dropHeld(tl) {
     return !!tl && tl.phase === 'waiting' && tl.why === 'dropped';
@@ -1319,6 +1369,11 @@
   helpers.directSound = directSound;
   helpers.roomSoundPick = roomSoundPick;
   helpers.roomSoundSave = roomSoundSave;
+  helpers.colorSwatches = colorSwatches;
+  helpers.validColor = validColor;
+  helpers.displayName = displayName;
+  helpers.colorForUser = colorForUser;
+  helpers.cleanNick = cleanNick;
   // A Jellyfin path or URL with the viewer's key on it. The key goes to Jellyfin only: a subtitle's
   // DeliveryUrl can be absolute and on another host (an external-URL subtitle), and the token there is
   // the viewer's whole Jellyfin account.
@@ -2469,6 +2524,11 @@
       token: function () {
         return R.A && R.A.token;
       },
+      // a promise: is this viewer a Jellyfin administrator (the overlay's Settings then links to
+      // /admin)? The server's word, as on the homepage (room-home.js isAdmin)
+      admin: function () {
+        return R.isAdmin();
+      },
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },
@@ -2689,6 +2749,11 @@
   R.duckSetting = duckSetting;
   R.settingsEdit = settingsEdit;
   R.parseEmoteSets = parseEmoteSets;
+  R.colorSwatches = colorSwatches;
+  R.validColor = validColor;
+  R.displayName = displayName;
+  R.colorForUser = colorForUser;
+  R.cleanNick = cleanNick;
   R.infoArt = infoArt;
   R.imageUrl = imageUrl;
   R.infoMeta = infoMeta;

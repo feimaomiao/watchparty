@@ -27,6 +27,9 @@
   <header class="wp-home-top">
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
     <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Paste a room link" aria-label="A room link" autocomplete="off"><button type="submit">Join</button></form>
+    <!-- you (room-home.js startProfile): the viewer's name in its color; a click opens their name and color for
+         the chat and, for a Jellyfin administrator, the way to /admin -->
+    <div id="wp-me" hidden></div>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
     <button id="wp-home-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>

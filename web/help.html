@@ -37,6 +37,7 @@
     <a href="#start">Getting in</a><a href="#rooms">Rooms</a><a href="#watching">Watching together</a>
     <a href="#sound">Sound and subtitles</a><a href="#downloads">Downloads</a><a href="#chat">Chat</a>
     <a href="#call">Calls</a><a href="#jellyfin">In Jellyfin's own player</a><a href="#keys">Keys</a>
+    <a href="#host">For the host</a>
   </nav>
 
   <h2 id="start">Getting in</h2>
@@ -45,6 +46,8 @@
       profile → <b>Quick Connect</b> and enter it. The sign-out button forgets this browser's sign-in.</li>
     <li><b>The home page</b> lists the rooms you can join, with who's in each and what's on. Paste a room link to
       join one directly.</li>
+    <li><b>Your name and color</b> in the chat: click your name at the top right of the home page. They follow
+      your account to any device, and a change shows at once in a room you have open.</li>
     <li><b>From Jellyfin:</b> <b>Watch together</b>, next to Play on a movie, episode, season or series, opens a new
       room for it (a series starts at your Next Up episode).</li>
     <li>Desktop Chrome or Edge works best. Watch Party needs its HTTPS address.</li>
@@ -115,8 +118,12 @@
 
   <h2 id="chat">Chat</h2>
   <ul>
-    <li><b>Commands:</b> <code>/nickname &lt;name&gt;</code> and <code>/color &lt;name or #hex&gt;</code> (no argument
-      resets; both follow your account to any device), <code>/help</code>.</li>
+    <li><b>Your name and color:</b> ⚙ <b>Settings → You</b> in the chat, your name on the home page, or the
+      commands <code>/nickname &lt;name&gt;</code> and <code>/color &lt;name or #hex&gt;</code> (no argument resets).
+      All three are the same setting, and it follows your account to any device.</li>
+    <li><b>This guide</b> is the <span class="material-icons" style="font-size:16px">help_outline</span> at the
+      top of the home page and of every room, <b>How it works</b> at the bottom of the chat's ⚙ Settings, and
+      <code>/help</code> in the chat.</li>
     <li><b>React</b> by hovering a message; <b>↩</b> replies to it (click the quote to jump to the original).</li>
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
       (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can pick its own 7TV sets in Edit
@@ -139,6 +146,12 @@
     <li><b>Pop out</b> (↗) puts the call's video in its own tab; every tile has picture-in-picture.</li>
     <li><b>Call photos</b> (off by default): when everyone in the call turns it on, 📸 on a camera takes a
       full-resolution photo from that person's camera, saved to your Downloads. They see a pop-up with it.</li>
+    <li><b>How a call connects:</b> sound and picture go straight between the callers' browsers, encrypted end
+      to end, not through the server. So the people you call can learn your public IP address, as in any
+      direct call.</li>
+    <li><b>Stuck on <i>Connecting…</i></b> with one person while everyone else is fine: their network (or yours)
+      lets no direct call through, as some offices, campuses and phone carriers do. Another network usually
+      works; otherwise whoever hosts the server can add a relay for it.</li>
   </ul>
 
   <h2 id="jellyfin">In Jellyfin's own player (SyncPlay)</h2>
@@ -164,5 +177,15 @@
     <tr><td><kbd>c</kbd></td><td>Cancel the countdown to the next one</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Back to the picture from the room's home</td></tr>
   </table>
+
+  <h2 id="host">For whoever hosts it</h2>
+  <ul>
+    <li><b>Server settings</b> are for Jellyfin administrators: the link is under your name on the home page and
+      at the bottom of the chat's ⚙ Settings (only administrators see it). Sign in there with your Jellyfin
+      name and password.</li>
+    <li>They hold the instance's name, reactions and emote sets, Jellyfin's address for party rooms, party
+      copies, and how calls connect (the STUN server; a relay for strict networks is set up beside the server).
+      Setting the server up is in its README.</li>
+  </ul>
 </div>
 </body></html>

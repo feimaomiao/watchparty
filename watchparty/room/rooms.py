@@ -1,5 +1,6 @@
 """Party rooms (spec 2026-10-30): the PartyRooms service (who gets in, create, Edit room, delete, the
-homepage's list) and its HTTP routes. A room's own state is party.PartyRoom."""
+homepage's list) and its HTTP routes. A room's own state is party.PartyRoom. The homepage's other
+routes are here too: the signed-in viewer's own profile (GET / POST /profile)."""
 
 import logging
 import os
@@ -9,6 +10,7 @@ import time
 from aiohttp import web
 from watchparty.room import timeline as tlmod
 
+from watchparty import identity
 from watchparty import settings
 from watchparty import wire
 from watchparty.room.party import edit_meta, room_meta, room_name
@@ -23,6 +25,7 @@ ROOM_DELETED_HOLD_S = 600  # a deleted room's id is refused this long (a late re
 
 
 ROOMS_BODY_MAX = 16384  # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_ALLOWED_MAX names
+PROFILE_BODY_MAX = 2048  # POST /profile: a name (64 characters at most) and a color
 
 
 async def _rooms_user(request):
@@ -36,6 +39,15 @@ async def _rooms_user(request):
     if why:
         raise web.HTTPUnauthorized(text="sign in")
     return user
+
+
+async def _rooms_admin(request):
+    """Is the caller (X-Jellyfin-Token, already known to be someone's) a Jellyfin administrator? The
+    pages then link to /admin. Jellyfin is asked, as for /live.json; no while it can't be, and no with
+    sign-in checks off, where nobody has shown who they are."""
+    if not request.app["hub"].ident.on:
+        return False
+    return await identity.check_admin_token(request.app, request.headers.get("X-Jellyfin-Token", "")) is True
 
 
 class PartyRooms:
@@ -208,9 +220,11 @@ class PartyRooms:
 
 
 async def rooms_json(request):
+    """The homepage's list: {rooms: those the caller may join, admin: they're a Jellyfin administrator}."""
     user = await _rooms_user(request)
+    admin = await _rooms_admin(request)
     return web.json_response(
-        {"rooms": request.app["hub"].parties.list_for(user)}, headers={"Cache-Control": "no-store"}
+        {"rooms": request.app["hub"].parties.list_for(user), "admin": admin}, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -248,6 +262,33 @@ async def rooms_delete(request):
     except PermissionError as e:
         raise web.HTTPForbidden(text=str(e)) from None
     return web.Response(status=204)
+
+
+def _profile_json(user, prof):
+    return web.json_response(
+        {"user": user, "nick": prof["nick"], "color": prof["color"]}, headers={"Cache-Control": "no-store"}
+    )
+
+
+async def profile_get(request):
+    """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color}.
+    user: the account the server takes them for; nick, color: "" when not set."""
+    user = await _rooms_user(request)
+    return _profile_json(user, request.app["hub"].profiles.get(user))
+
+
+async def profile_post(request):
+    """Change it: {nick} and/or {color}, each as the chat socket's `nick` / `color` frame carries it and
+    under the same rules (Hub.set_nick, Hub.set_color); their open chat sockets and rooms hear it as
+    after that frame. -> the profile as it stands now (a dark color comes back lifted)."""
+    user = await _rooms_user(request)
+    body, why = await wire.read_json_body(request, PROFILE_BODY_MAX)
+    if why == "size":
+        raise web.HTTPRequestEntityTooLarge(max_size=PROFILE_BODY_MAX, actual_size=request.content_length or 0)
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="a JSON object")
+    changes = {k: body[k] for k in ("nick", "color") if k in body}
+    return _profile_json(user, await request.app["hub"].edit_profile(user, changes))
 
 
 # The page keeps a viewer's Jellyfin sign-in (localStorage): no other site may frame it (clickjacking

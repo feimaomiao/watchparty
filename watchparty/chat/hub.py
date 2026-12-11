@@ -79,7 +79,6 @@ class Room:
         # call id -> {ws, user, nick, cam, mic, grace, timer}. One entry per tab (a user with
         # two tabs is two peers); ws is None while the member is in grace.
         self.call = {}
-        self.call_mode = None  # None (no call) | 'mesh' | 'sfu', decided by the first join
         self.photos = {}  # open photo request id -> {from, to, t, seq, bytes} (_photo_frame)
         # pure call (spec 2026-10-10 §2): the WHOLE call's screen mode -- anyone in the call turns it
         # on or off for everyone; who did it last and whether that paused the movie, for the notice
@@ -96,13 +95,12 @@ class Room:
         self.gate = None  # {rev, since, users}: the start being waited on, for the slow-start log
         self.active_at = time.time()  # last join/leave/play/chat: the homepage sorts by it
         self._sticker_seq = 0
-        # call-joins one at a time: a first join awaits LiveKit's health check, and joins racing
-        # through that await all passed the member limit
+        # call-joins one at a time: a join can await a TURN credential, and joins racing through
+        # that await must not each see the call as it was before the others
         self.join_lock = asyncio.Lock()
 
     def end_call(self):
-        """The last member left: the next call starts fresh (mode decided again, not pure)."""
-        self.call_mode = None
+        """The last member left: the next call starts fresh (not pure)."""
         self.call_pure, self.call_pure_by, self.call_pure_paused = False, "", False
 
     def next_id(self):
@@ -301,7 +299,7 @@ def shows_note(was, now):
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
 
-    def __init__(self, config, profiles=None, calllog=None, sfu=None, history=None, identify=None, turn=None):
+    def __init__(self, config, profiles=None, calllog=None, history=None, identify=None, turn=None, probe=None):
         self.config = config
         self.rooms = {}
         self.history = history if history is not None else HistoryStore(None)
@@ -312,8 +310,8 @@ class Hub:
         # can't be asked now). None: the hello's own user name is trusted (tests; JELLYFIN_AUTH off).
         self.ident = Identity(identify)  # who a Jellyfin token is, for the hello and the HTTP routes
         self._refused_logged = {}  # (ip, reason) -> when a refused hello was last logged
-        self.sfu = sfu  # Sfu, or None: calls are always the mesh
-        self.turn = turn  # calls.Turn, or None: direct calls get no STUN/TURN (tailnet/LAN only)
+        self.turn = turn  # calls.Turn (TURN from the environment), or None: STUN from the config only
+        self.probe = probe  # relayprobe.RelayProbe (tickets for the relay probe), or None: no probe
         # Call sessions/stats/events for the admin page (calltel.py); a throwaway in tests.
         self.calllog = calllog if calllog is not None else calltel.CallLog(None)
         # Nickname + color, persisted. Replaces the old process-lifetime `nicks` dict: a
@@ -344,7 +342,7 @@ class Hub:
             "call-stats": self._call_stats_frame,
             "call-event": self._call_event_frame,
         }
-        for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc", "call-sfu-fail"):
+        for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc"):
             self._frames[t] = self.calls.frame
         for t in calls.PHOTO_FRAMES:
             self._frames[t] = self.calls.photo_frame
@@ -964,20 +962,49 @@ class Hub:
             c.room, {"type": "react", "id": mid, "emoji": emoji, "users": sorted(entry["reactions"].get(emoji, set()))}
         )
 
+    # A user's nickname and color. Two ways in, one set of rules: the `nick` / `color` frames of a chat
+    # socket, and POST /profile (rooms.py) from the homepage, which has no socket.
+    def set_nick(self, user, nick):
+        """As a client sent it -> no control characters, trimmed, at most 64; "" is their account name again."""
+        self.profiles.set_nick(user, _clean_field(nick, 64), save=False)
+        self.save_profiles()
+
+    def set_color(self, user, color):
+        """As a client sent it -> #rrggbb, a dark one lifted until it reads on the dark panel; anything
+        else is "", the default color again."""
+        self.profiles.set_color(user, _normalize_color(color), save=False)
+        self.save_profiles()
+
+    async def tell_profile(self, room, user, nick):
+        """What `room` hears once `user`'s profile was set: their own sockets there get it (a `profile`
+        frame), and after a name (`nick`) everyone's list of who's here is sent again."""
+        await self._send_profile(room, user)
+        if nick:
+            await self._broadcast(room, {"type": "present", "users": self._present(room)})
+
+    async def edit_profile(self, user, changes):
+        """POST /profile: `changes` holds "nick" and/or "color", each as its frame would carry it. Every
+        room `user` has a socket in hears it as after that frame. -> their profile now."""
+        if "nick" in changes:
+            self.set_nick(user, changes["nick"])
+        if "color" in changes:
+            self.set_color(user, changes["color"])
+        for room in list(self.rooms.values()):
+            if any(rec["user"] == user for rec in room.clients.values()):
+                await self.tell_profile(room, user, "nick" in changes)
+        return self.profiles.get(user)
+
     async def _nick_frame(self, c, m, raw):
         if c.rec is None:
             return
-        self.profiles.set_nick(c.user, _clean_field(m.get("nick"), 64), save=False)
-        self.save_profiles()
-        await self._send_profile(c.room, c.user)
-        await self._broadcast(c.room, {"type": "present", "users": self._present(c.room)})
+        self.set_nick(c.user, m.get("nick"))
+        await self.tell_profile(c.room, c.user, True)
 
     async def _color_frame(self, c, m, raw):
         if c.rec is None:
             return
-        self.profiles.set_color(c.user, _normalize_color(m.get("color")), save=False)
-        self.save_profiles()
-        await self._send_profile(c.room, c.user)
+        self.set_color(c.user, m.get("color"))
+        await self.tell_profile(c.room, c.user, False)
 
     async def _typing_frame(self, c, m, raw):
         if m.get("state"):
@@ -1207,5 +1234,5 @@ async def _close_sockets(app):
         except Exception:
             pass
 
-    socks = list(app["hub"].outboxes) + list(app["sfu_socks"])
+    socks = list(app["hub"].outboxes) + list(app["probe_socks"])
     await asyncio.gather(*(close(ws) for ws in socks))

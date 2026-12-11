@@ -42,6 +42,7 @@ def _rtc(to, kind="offer", data=None):
 
 
 A, B, C, D = "call-aaaa1111", "call-bbbb2222", "call-cccc3333", "call-dddd4444"
+DEFAULT_ICE = [{"urls": ["stun:stun.cloudflare.com:3478"]}]
 
 
 def test_joined_carries_empty_call():
@@ -49,14 +50,7 @@ def test_joined_carries_empty_call():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a:
             ja = await _join(a, "G", "Alice")
-            assert ja["call"] == {
-                "members": [],
-                "mode": "mesh",
-                "sfu": False,
-                "pure": False,
-                "pureBy": "",
-                "purePaused": False,
-            }
+            assert ja["call"] == {"members": [], "pure": False, "pureBy": "", "purePaused": False}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -71,7 +65,8 @@ def test_join_ok_peers_and_state_reaches_non_members():
             await _join(c, "G", "Cara")
             assert (await _call_join(a, A))["peers"] == []
             ok = await _call_join(b, B)
-            assert ok == {"type": "call-ok", "id": B, "peers": [A], "mode": "mesh"}
+            # a plain install: the built-in STUN server, so the pair connects off a tailnet too
+            assert ok == {"type": "call-ok", "id": B, "peers": [A], "ice": DEFAULT_ICE}
             st = await _state_where(c, lambda s: len(s["members"]) == 2)
             assert [m["id"] for m in st["members"]] == [A, B]
             assert {m["user"] for m in st["members"]} == {"Alice", "Bob"}
@@ -247,7 +242,7 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
             async with websockets.connect(url) as a2:
                 await _join(a2, "G", "Alice")
                 ok = await _call_join(a2, A)
-                assert ok == {"type": "call-ok", "id": A, "peers": [B], "mode": "mesh"}
+                assert ok == {"type": "call-ok", "id": A, "peers": [B], "ice": DEFAULT_ICE}
                 st = await _state_where(b, lambda s: not any(m["grace"] for m in s["members"]))
                 assert [m["id"] for m in st["members"]] == [A, B]  # same place, no duplicate
         await runner.cleanup()

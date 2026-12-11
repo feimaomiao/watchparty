@@ -1,7 +1,23 @@
 <!doctype html><html><head><meta charset="utf-8">
+<!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
+     room-shows.js and room-home.js against a stubbed server), whose second poll of the rooms is 15 s in -->
+<meta name="virtual-time-budget" content="30000">
 <link rel="stylesheet" href="../../web/room.css">
 <style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
 <body>
+<!-- the homepage, as room.html has it -->
+<div id="wp-home" hidden>
+  <header class="wp-home-top">
+    <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
+    <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Paste a room link"><button type="submit">Join</button></form>
+    <div id="wp-me" hidden></div>
+    <button id="wp-home-signout" class="wp-icon" type="button" aria-label="Sign out"><span class="material-icons">logout</span></button>
+  </header>
+  <main class="wp-home-main">
+    <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
+    <section class="wp-home-new"><h2>New room</h2><div id="wp-create"></div></section>
+  </main>
+</div>
 <div id="wp-room">
   <header id="wp-top"><a id="wp-homelink" href="/" title="The homepage: all rooms"><span id="wp-homelink-t">Home page</span></a><input id="wp-search"></header>
   <main id="wp-stage">
@@ -91,8 +107,177 @@
         /^On now/.test(c.tiles[0]) && JSON.stringify(c.epOn) === '["Pilot"]' &&
         JSON.stringify(c.buttons2) === '["swap_horizSwitch the room to this","undoBack to Show One"]' &&
         c.backPlaying && c.backBtn && JSON.stringify(c.started) === '["e2"]' && c.switchedCard && c.stoppedLobby;
-      document.title = ok ? 'ROOM_HOME_OK' : 'ROOM_HOME_FAIL: ' + JSON.stringify(c);
+      homepage(ok ? [] : ['the room home ' + JSON.stringify(c)]);  // (the title is set once both parts ran)
     }, 100);
   }, 50);
+</script>
+<!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
+     keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
+<script src="../../web/room.js"></script>
+<script src="../../web/room-shows.js"></script>
+<script src="../../web/room-home.js"></script>
+<script>
+  // room-home.js's "you" (startProfile): the viewer's name in its color at the top of the homepage, and
+  // under it the chat overlay's Settings > You, saved over HTTP (GET / POST /profile). What is drawn is
+  // the server's answer. A Jellyfin administrator (/rooms.json's `admin`) also finds Server settings there.
+  var H = window.__wpRoomApp;
+  var srv = { profile: { user: 'alice', nick: 'Ali', color: '#7fd1c0' }, admin: false, down: false, roomsDown: false,
+              slowGet: 0, calls: [], roomsAsked: 0 };
+  window.fetch = function (url, opt) {
+    url = String(url); opt = opt || {};
+    function answer(status, body, after) {
+      var text = JSON.stringify(body);                             // (as it stands now: a slow answer is an old one)
+      var r = { status: status, ok: status >= 200 && status < 300,
+                json: function () { return Promise.resolve(JSON.parse(text)); },
+                text: function () { return Promise.resolve(text); } };
+      return new Promise(function (res) { if (after) setTimeout(function () { res(r); }, after); else res(r); });
+    }
+    if (/\/profile$/.test(url)) {
+      var b = opt.body ? JSON.parse(opt.body) : null;
+      srv.calls.push({ method: opt.method, body: b, token: (opt.headers || {})['X-Jellyfin-Token'] });
+      if (srv.down) return Promise.reject(new TypeError('Failed to fetch'));
+      if (b && 'nick' in b) srv.profile.nick = b.nick;
+      if (b && 'color' in b) srv.profile.color = b.color === '#222222' ? '#737373' : b.color;   // the server lifts a dark color
+      return answer(200, srv.profile, b ? 0 : srv.slowGet);
+    }
+    if (/\/rooms\.json$/.test(url)) {
+      srv.roomsAsked++;
+      return srv.roomsDown ? answer(503, {}) : answer(200, { rooms: [], admin: srv.admin });
+    }
+    return answer(200, /\/Users$/.test(url) ? [] : { Items: [] });  // Jellyfin: nobody to list, nothing to suggest
+  };
+  function homepage(fails) {
+    var el = function (id) { return document.getElementById(id); };
+    var q = function (name) { return el('wp-mepop').querySelector('[data-wp="' + name + '"]'); };
+    var sw = function (name) { return el('wp-mepop').querySelector('.wp-swatch[title="' + name + '"]'); };
+    var shown = function (e) { return !!e && getComputedStyle(e).display !== 'none'; };
+    var rgb = function (e) { return e.style.color.replace(/\s/g, ''); };
+    var posts = function () { return srv.calls.filter(function (x) { return x.method === 'POST'; }).map(function (x) { return x.body; }); };
+    var lastPost = function () { var p = posts(); return JSON.stringify(p[p.length - 1]); };
+    var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
+    var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); };
+    var elsewhere = function () { el('wp-roomlist').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); };
+    function ck(name, cond, got) { if (!cond) fails.push(name + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
+    var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
+    var steps = [
+      function () {
+        H.A = { user: 'u1', name: 'alice', token: 'tok-home-0001' };
+        H.JF = 'http://jf.invalid';
+        H.startHome();
+        ck('the homepage is up', document.body.classList.contains('wp-home-mode') && !el('wp-home').hidden);
+        ck('you: there at once, by the account name until the server answers', shown(el('wp-me')) && el('wp-mename').textContent === 'alice', el('wp-mename').textContent);
+        ck('you: the editor starts closed', !shown(el('wp-mepop')) && el('wp-mebtn').getAttribute('aria-expanded') === 'false');
+      },
+      function () {
+        ck('you: the name everyone sees, in its color', el('wp-mename').textContent === 'Ali' && rgb(el('wp-mename')) === 'rgb(127,209,192)', [el('wp-mename').textContent, rgb(el('wp-mename'))]);
+        ck('you: asked with the page\'s Jellyfin sign-in', srv.calls[0].method === 'GET' && srv.calls[0].token === 'tok-home-0001', srv.calls[0]);
+        ck('admin: no link for someone who is no administrator', !shown(q('setadmin')));
+        el('wp-mebtn').click();
+        var p = el('wp-mepop').getBoundingClientRect(), b = el('wp-mebtn').getBoundingClientRect();
+        ck('you: a click opens the editor', shown(el('wp-mepop')) && el('wp-mebtn').getAttribute('aria-expanded') === 'true');
+        ck('you: the editor is under the name, on the page', p.top >= b.bottom && p.left >= 0 && p.right <= window.innerWidth && p.width >= 240, [p.left, p.top, p.right, b.bottom]);
+        ck('you: opening asks again', srv.calls.length === 2 && srv.calls[1].method === 'GET');
+      },
+      function () {
+        var nick = q('setnick'), own = el('wp-mepop').querySelector('.wp-swatch-own');
+        ck('you: the name, the account name behind it', nick.value === 'Ali' && nick.placeholder === 'alice', [nick.value, nick.placeholder]);
+        ck('you: the overlay\'s colors, and any color', el('wp-mepop').querySelectorAll('.wp-swatch[data-hex]').length === 15 && !!q('setcolorown') && !!sw('Any color'));
+        ck('you: a color that is no swatch marks the any-color one', own.classList.contains('wp-swatch--on') && !el('wp-mepop').querySelector('.wp-swatch[aria-pressed="true"]') && !q('setcolor0').disabled);
+        ck('you: the preview', q('setme').textContent === 'Ali' && rgb(q('setme')) === 'rgb(127,209,192)', [q('setme').textContent, rgb(q('setme'))]);
+        nick.focus(); nick.value = '  Allie ';
+        key(nick, 'Enter');                                        // saves, and leaves the field:
+        change(nick);                                              // ...the browser's change then says the same again
+        ck('you: Enter saves the name, tidied, once', JSON.stringify(posts()) === '[{"nick":"Allie"}]', posts());
+        ck('you: saved with the page\'s Jellyfin sign-in', srv.calls[2].token === 'tok-home-0001');
+      },
+      function () {
+        ck('you: the saved name is drawn', el('wp-mename').textContent === 'Allie' && q('setme').textContent === 'Allie' && q('setnick').value === 'Allie');
+        sw('purple').click();
+        ck('you: a swatch saves its color', lastPost() === '{"color":"#b07cff"}', lastPost());
+      },
+      function () {
+        ck('you: the picked swatch is marked', sw('purple').getAttribute('aria-pressed') === 'true' && !sw('Any color').classList.contains('wp-swatch--on') && rgb(el('wp-mename')) === 'rgb(176,124,255)');
+        sw('purple').click();
+        ck('you: the color it already is asks nothing', posts().length === 2, posts());
+        q('setcolorown').value = '#222222'; change(q('setcolorown'));
+        ck('you: any color saves what the picker gave', lastPost() === '{"color":"#222222"}', lastPost());
+      },
+      function () {
+        var own = sw('Any color');
+        ck('you: drawn as the server answered (a dark color comes back lifted)', rgb(q('setme')) === 'rgb(115,115,115)' && own.classList.contains('wp-swatch--on') &&
+          own.style.background.replace(/\s/g, '') === 'rgb(115,115,115)' && q('setcolorown').value === '#737373', [rgb(q('setme')), own.style.background, q('setcolorown').value]);
+        q('setcolor0').click();
+        ck('you: Default color resets it', lastPost() === '{"color":""}', lastPost());
+      },
+      function () {
+        ck('you: the default again: nothing marked, the button off, a hue from the account name', q('setcolor0').disabled && !el('wp-mepop').querySelector('.wp-swatch[aria-pressed="true"]') &&
+          !sw('Any color').classList.contains('wp-swatch--on') && q('setme').style.color !== '' && q('setme').style.color === el('wp-mename').style.color, q('setme').style.color);
+        srv.down = true;                                           // the server can't be reached
+        var nick = q('setnick'); nick.focus(); nick.value = 'Nobody'; change(nick);
+      },
+      function () {
+        ck('you: a save that fails says so, and the name goes back', shown(q('setmenote')) && /name was not changed/.test(q('setmenote').textContent) &&
+          q('setnick').value === 'Allie' && el('wp-mename').textContent === 'Allie', [q('setmenote').textContent, q('setnick').value]);
+        srv.down = false;
+        q('setnick').value = evil; change(q('setnick'));
+      },
+      function () {
+        ck('you: a name is text, never markup', el('wp-mename').textContent === evil && q('setme').textContent === evil && !el('wp-me').querySelector('img') &&
+          el('wp-mename').children.length === 0 && q('setme').children.length === 0 && window.__xss === undefined);
+        ck('you: a save that works clears the note', !shown(q('setmenote')));
+        q('setnick').focus(); key(q('setnick'), 'Escape');
+        ck('you: Escape closes the editor, back on the name', !shown(el('wp-mepop')) && document.activeElement === el('wp-mebtn') && el('wp-mebtn').getAttribute('aria-expanded') === 'false');
+        el('wp-mebtn').click();
+        q('setnick').value = 'Ally';                               // typed, the field not left yet
+        elsewhere();
+        ck('you: a click elsewhere closes it', !shown(el('wp-mepop')));
+        ck('you: closing saves a name still in the field', lastPost() === '{"nick":"Ally"}', lastPost());
+      },
+      function () {
+        srv.slowGet = 60;                                          // the answer to opening comes late...
+        el('wp-mebtn').click();
+        sw('teal').click();                                        // ...after a save made meanwhile
+      },
+      function () { ck('you: the save is drawn', sw('teal').getAttribute('aria-pressed') === 'true'); },
+      { wait: 120, fn: function () {
+        ck('you: an answer from before the save is dropped', sw('teal').getAttribute('aria-pressed') === 'true' && el('wp-mename').textContent === 'Ally', el('wp-mename').textContent);
+        srv.slowGet = 0;
+        elsewhere();
+        // a room's question (window.__wpHost.admin -> R.isAdmin): one request, asked again only after a failure
+        asked0 = srv.roomsAsked; srv.roomsDown = true;
+        H.isAdmin().then(function (v) { got.a1 = v; });
+      } },
+      function () {
+        ck('admin: not known is no', got.a1 === false && srv.roomsAsked === asked0 + 1, [got.a1, srv.roomsAsked - asked0]);
+        srv.roomsDown = false; srv.admin = true;
+        H.isAdmin().then(function (v) { got.a2 = v; });
+        H.isAdmin().then(function (v) { got.a3 = v; });
+      },
+      function () {
+        ck('admin: asked again after a failure, then kept', got.a2 === true && got.a3 === true && srv.roomsAsked === asked0 + 2, [got.a2, got.a3, srv.roomsAsked - asked0]);
+        ck('admin: the homepage waits for its own poll', !shown(q('setadmin')));
+      },
+      { wait: 15500, fn: function () {                             // the homepage's next poll of the rooms
+        var a = q('setadmin');
+        el('wp-mebtn').click();
+        ck('admin: an administrator finds Server settings in the editor', shown(a) && /Server settings/.test(a.textContent) && a.getAttribute('href') === '/admin' &&
+          a.target === '_blank' && a.rel === 'noopener', [shown(a), a.getAttribute('href'), a.target, a.rel]);
+        var p = el('wp-mepop').getBoundingClientRect(), r = a.getBoundingClientRect();
+        ck('admin: ...as its last row', r.width > 0 && Math.abs(r.bottom - p.bottom) <= 2 && r.left >= p.left && r.right <= p.right, [r.bottom, p.bottom]);
+      } }
+    ];
+    var i = 0;
+    (function next() {
+      if (i >= steps.length) {
+        document.title = fails.length ? 'ROOM_HOME_FAIL: ' + fails.join('; ') : 'ROOM_HOME_OK';
+        return;
+      }
+      var s = steps[i++];
+      setTimeout(function () {
+        try { (s.fn || s)(); } catch (e) { fails.push('step ' + i + ' threw ' + e); }
+        next();
+      }, s.wait || 30);
+    })();
+  }
 </script>
 </body></html>
