@@ -2653,7 +2653,6 @@
   R.err = err;
   R.fmtTime = fmtTime;
   R.itemTitle = itemTitle;
-  R.ago = ago;
   R.jf = jf;
   R.loadScriptOnce = loadScriptOnce;
   R.msg = msg;

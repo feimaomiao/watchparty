@@ -634,32 +634,44 @@
                   (r.Items || []).forEach(function (it) {
                     homeItems[it.Id] = it;
                   });
+                  return (r.Items || []).length;
                 },
                 function () {}
               )
             : Promise.resolve()
-        ).then(function () {
-          renderRooms(rooms);
+        ).then(function (n) {
+          if (n) itemsGen++;
+          return rooms;
         });
+      }, roomsFailed)
+      .then(function (rooms) {
+        if (rooms) renderRooms(rooms);
       })
       .catch(function (e) {
-        if (e.code === 'auth') {
-          setPref('wp_room_auth', null);
-          location.reload();
-          return;
-        }
-        drawnSig = null;
-        var f = heroFrame(null);
-        f.body.appendChild(el('p', 'wp-hero-lede', "Can't load the rooms right now. Trying again…"));
-        $('wp-roomlist').innerHTML = '';
-        $('wp-roomlist').appendChild(f.el);
+        if (window.console) console.error('watchparty homepage:', e); // (a drawing bug, not the network)
       });
+  }
+  function roomsFailed(e) {
+    if (e.code === 'auth') {
+      setPref('wp_room_auth', null);
+      location.reload();
+      return null;
+    }
+    drawnSig = null;
+    var f = heroFrame(null);
+    f.body.appendChild(el('p', 'wp-hero-lede', "Can't load the rooms right now. Trying again…"));
+    $('wp-roomlist').innerHTML = '';
+    $('wp-roomlist').appendChild(f.el);
+    return null;
   }
   // The room list: the first room (people in it first, else the latest used: rooms.py's order) over its
   // show's picture, the rest as tiles. Drawn again only when something shown changed (the poll is every
-  // 15 s: the picture would flicker and the opening fade replay), and the fade is the first drawing's only.
+  // 15 s: the picture would flicker, the opening fade replay and keyboard focus drop); "used 3 min ago"
+  // is brought up to date where it stands (ticking). The fade is the first drawing's only.
   var drawnSig = null,
-    drawnOnce = false;
+    drawnOnce = false,
+    itemsGen = 0, // (goes up as Jellyfin's items come in: their names and pictures are shown)
+    ticking = [];
   function homeArt(c) {
     var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
     return R.infoArt(homeItems[k]);
@@ -682,15 +694,26 @@
     var box = $('wp-roomlist'),
       now = Date.now() / 1000;
     var sig = JSON.stringify([
-      Math.floor(now / 60), // ("used 3 min ago")
+      itemsGen,
       rooms.map(function (c) {
-        return [c.id, c.name, c.access, c.people, c.item, c.phase, c.shows, c.active];
+        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.item, c.phase, c.shows, c.active];
       }),
       rooms.length ? 0 : suggest.items
     ]);
-    if (!rooms.length && suggest.items === null) return askSuggestions(); // (drawn once they're in)
-    if (sig === drawnSig) return;
+    if (!rooms.length && suggest.items === null) {
+      // (the invitation is drawn once its picks are in; what was here may be a room just deleted)
+      if (drawnSig !== null) box.innerHTML = '<div class="wp-hero wp-hero-wait"></div>';
+      drawnSig = null;
+      return askSuggestions();
+    }
+    if (sig === drawnSig) {
+      ticking.forEach(function (f) {
+        f(now);
+      });
+      return;
+    }
     drawnSig = sig;
+    ticking = [];
     box.innerHTML = '';
     if (!rooms.length) box.appendChild(inviteHero());
     else {
@@ -745,6 +768,10 @@
     f.body.appendChild(roomTitle(c, 'wp-hero-title'));
     var who = el('p', 'wp-hero-who', ln.who);
     if (ln.live) who.insertBefore(el('span', 'wp-hero-dot'), who.firstChild);
+    else
+      ticking.push(function (t) {
+        who.textContent = R.heroLines(c, homeItems, t).who;
+      });
     f.body.appendChild(who);
     if (ln.on) f.body.appendChild(el('p', 'wp-hero-on', ln.on));
     if (names.length > (c.item ? 1 : 0))
@@ -764,6 +791,9 @@
     a.appendChild(pic);
     a.appendChild(roomTitle(c, 'wp-tile-name'));
     var l1 = el('span', 'wp-tile-line', cardLine(c, homeItems, now));
+    ticking.push(function (t) {
+      l1.textContent = cardLine(c, homeItems, t);
+    });
     if (c.people.length) l1.classList.add('wp-live');
     a.appendChild(l1);
     return a;

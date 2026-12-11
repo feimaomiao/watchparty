@@ -439,6 +439,7 @@ a.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); 
 .wp-ed-more > summary:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 640px) {
   #wp-joinform { order: 3; flex: 1 0 100%; }
+  .wp-home-gone { top: 108px; }                                  /* (under the link field's own line) */
   .wp-hero { min-height: 68vh; padding-top: 120px; }
   .wp-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 12px; }
   .wp-tiles-pick { grid-template-columns: none; grid-auto-columns: 160px; }
