@@ -2437,7 +2437,20 @@
     }
     if (cmd && cmd.cmd === 'help') {
       // /help is local-only, never broadcast
-      addSystemLine(p, '/nickname <name> (reset with no arg) · /color <name|#hex> (reset with no arg) · /help');
+      var helpRow = addSystemLine(
+        p,
+        '/nickname <name> (reset with no arg) · /color <name|#hex> (reset with no arg) · /help · '
+      );
+      if (helpRow) {
+        // the viewers' guide (web/help.html); a new tab, so a party room's own tab stays in the room
+        var helpA = document.createElement('a');
+        helpA.href = BASE + '/help.html';
+        helpA.target = '_blank';
+        helpA.rel = 'noopener';
+        helpA.textContent = 'How Watch Party works';
+        helpA.style.color = 'inherit';
+        helpRow.firstChild.appendChild(helpA);
+      }
       inp.value = '';
       autoGrow(inp);
       hideAc(p);

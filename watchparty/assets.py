@@ -41,6 +41,8 @@ WEB_ASSETS = (
     "room-player.js",
     "room-info.js",
     "room.css",
+    # the viewers' guide, linked from the homepage, the room and the sign-in screen
+    "help.html",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",

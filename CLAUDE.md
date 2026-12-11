@@ -7,7 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 SyncPlay chat + voice/video call overlay for Jellyfin (aiohttp server on :8770, Docker).
 Standalone repo since 2026-10-10 (previously nested at `~/ops/watchparty`).
 Durable project knowledge (incidents, gotchas, what's deployed) lives in this project's
-auto-memory (`MEMORY.md`); `README.md` is the user-facing doc (env vars, features, security).
+auto-memory (`MEMORY.md`). Docs: `README.md` is for the host (setup, env vars, `/admin`, exposing it,
+security); `web/help.html` (served at `/help.html`, linked from the homepage and rooms) is the viewers'
+guide, so a user-visible feature change updates it; `docs/telemetry.md` holds telemetry rows, log
+lines and server internals; `docs/development.md` the test layers and the file layout.
 
 ## Setup and tests
 
@@ -76,7 +79,7 @@ In a worktree it uses the main checkout's `.venv` / `node_modules`.
 **Layout**: `watchparty/` is the server package, `web/` is exactly what the server serves (flat,
 because it is one flat URL space and each module loads its siblings from beside itself), and
 every test is under `tests/` (`server/` pytest, `web/` Node, `harness/` browser pages,
-`fixtures/`, `e2e_*/`). README → File layout lists every file.
+`fixtures/`, `e2e_*/`). `docs/development.md` → File layout lists every file.
 
 **Server**: one aiohttp app on one port. `watchparty/app.py` holds `create_app()`, which
 wires everything and takes injectable fakes (Jellyfin checks, ffmpeg, notifier, `*_path=None`
