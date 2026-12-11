@@ -161,11 +161,14 @@ const disk = p =>
   });
 // this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.js draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
+// (Settings closes the Shows panel, as a click anywhere else does: open again after, if it was)
 const withDownloads = async (p, fn, arg) => {
+  const shows = await p.evaluate(() => !document.getElementById('wp-shows').hidden);
   await p.evaluate(() => window.__wpHost.openSettings('downloads'));
   await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
   const r = await p.evaluate(fn, arg);
   await p.evaluate(() => document.getElementById('wp-settings-close').click());
+  if (shows) await openPanel(p);
   return r;
 };
 const controls = p =>
@@ -427,7 +430,7 @@ const shot = async (p, n) => {
       const l = srvLog
         .join('')
         .split('\n')
-        .filter(x => /telemetry storage user=wp-alice .*page=room/.test(x));
+        .filter(x => /telemetry storage user=wp-alice /.test(x));
       return l.length ? l : null;
     }, 15000);
     // 4b. 2026-11-25: the whole copy the player has ready, deleted by hand: it loads again (pieces or a stream), no failure
