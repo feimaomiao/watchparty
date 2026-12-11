@@ -35,7 +35,6 @@
     stickerFrac = O.stickerFrac,
     toastDurationMs = O.toastDurationMs,
     toastShouldShow = O.toastShouldShow,
-    toggleSettings = O.toggleSettings,
     tokenizeEmotes = O.tokenizeEmotes,
     validColor = O.validColor;
 
@@ -338,7 +337,6 @@
       b.classList.toggle('wp-cb--on', open);
     }
     if (open) {
-      toggleSettings(false);
       O.toggleCallMenu(false);
       var q = t.querySelector('[data-wp="stksearch"]');
       q.value = '';

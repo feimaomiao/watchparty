@@ -23,9 +23,21 @@ from watchparty.call import calls
 HOST = os.environ.get("WP_E2E_HOST", "127.0.0.1")
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title></head><body style="margin:0;background:#222">
 <video id="movie" muted></video>
+<aside id="wp-settings" hidden style="position:fixed;left:0;top:0;bottom:0;width:420px;overflow:auto;padding:0 16px;z-index:2147483062;background:#16161c;color:#e9e9ef">
+<button id="wp-settings-close" type="button">Close</button><div id="wp-set-overlay"></div></aside>
 <script>
   window.__WATCHPARTY_BASE = location.origin;   // the app serves this page
   var U = %(uj)s, movie = document.getElementById('movie');
+  // the room's Settings sheet (room-home.js), as much of it as the overlay sees: a slot for its parts, opened
+  // at one (the dock's gear) with its wp-settings event, closed by its Close
+  function sheet(up, part) {
+    document.getElementById('wp-settings').hidden = !up;
+    document.body.classList.toggle('wp-settings-open', up);
+    var at = up && part && document.getElementById('wp-set-' + part);
+    if (at) at.scrollIntoView();
+    window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open: up } }));
+  }
+  document.getElementById('wp-settings-close').onclick = function () { sheet(false); };
   window.__wpHost = {
     group: function () { return 'room:e2egroup'; },
     user: function () { return U; },
@@ -34,7 +46,10 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
     socket: function () { return new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); },
     nowItem: function () { return null; },
     apiClient: function () { return { deviceId: function () { return 'e2e-' + U; } }; },
-    pause: function () { movie.pause(); }  // pure call's pause (a room's goes through its timeline)
+    pause: function () { movie.pause(); },  // pure call's pause (a room's goes through its timeline)
+    settingsSlot: function () { return document.getElementById('wp-set-overlay'); },
+    openSettings: function (part) { sheet(true, part); },
+    settingsChanged: function () {}
   };
   var s = document.createElement('script'); s.src = '/chat-overlay.js'; document.head.appendChild(s);
 </script></body></html>"""

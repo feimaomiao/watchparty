@@ -600,47 +600,22 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
 
-/* settings panel: opened from the dock's ⚙, placed beside it. Three tabs over one frame that keeps
-   its size whichever is shown (a tab's content scrolls inside it), so the tabs stay under the mouse. */
-.wp-setpanel {
-  position: fixed; left: 0; top: 0; z-index: 2147483003; width: 300px; height: min(520px, calc(100vh - 16px));
-  overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; border-radius: 12px;
-  background: linear-gradient(180deg, var(--wp-bg-2), var(--wp-bg)); border: 1px solid var(--wp-line);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text);
-  font-family: var(--wp-sans); font-size: 12px; line-height: 1.45;
-}
-.wp-set-tabs { flex: none; display: flex; padding: 4px 8px 0; border-bottom: 1px solid var(--wp-line); }
-.wp-set-tabs button {
-  flex: 1 1 0; font: inherit; font-size: 12.5px; font-weight: 600; padding: 8px 4px 7px; cursor: pointer;
-  color: var(--wp-dim); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
-}
-.wp-set-tabs button:hover { color: var(--wp-text); background: rgba(255, 255, 255, .05); }
-.wp-set-tabs button[aria-selected="true"] { color: var(--wp-text); border-bottom-color: var(--wp-accent); }
-.wp-set-tabs button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: -2px; }
-.wp-set-pane {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
-  padding: 12px 14px 14px; display: grid; gap: 9px; align-content: start;
-  /* rows keep their own height when the tab is longer than the frame: without this a row whose
-     item clips its overflow (the segmented buttons) is squeezed to nothing instead of scrolling */
-  grid-auto-rows: max-content;
-}
-.wp-set-pane[hidden] { display: none; }
-/* under every tab: the guide, the server's own settings (administrators), signing out (a party room) */
-.wp-set-foot {
-  flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 14px 9px; border-top: 1px solid var(--wp-line);
-}
-.wp-set-foot a, .wp-set-foot button {
-  font: inherit; font-size: 12px; color: var(--wp-dim); background: none; border: 0; padding: 2px 0; margin: 0;
-  text-decoration: none; cursor: pointer; white-space: nowrap;
-}
-.wp-set-foot a:hover, .wp-set-foot button:hover { color: var(--wp-text); text-decoration: underline; }
-.wp-set-foot a:focus-visible, .wp-set-foot button:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 2px; }
-.wp-set-foot .wp-set-out { margin-left: auto; }
-.wp-setpanel .wp-call-q { padding: 0; }
-/* dragged from anywhere but its controls (chat-overlay.js NO_DRAG); :where keeps their own cursors */
-.wp-setpanel { cursor: grab; touch-action: pan-y; }
-.wp-setpanel.wp-box--drag { cursor: grabbing; }
-:where(.wp-setpanel) :where(button, select, input, label, a, textarea) { cursor: auto; }
+/* Settings: the chat's own parts of the room's Settings sheet (#wp-set-overlay, room.css), under its
+   "This browser" after Downloads. The sheet's h4 heads each part; these are a column of rows, sized for
+   the sheet (its text is 14px), with their own small headings. */
+.wp-ovset { display: grid; gap: 10px; align-content: start; grid-auto-rows: max-content; font-size: 13px; line-height: 1.45;
+  color: var(--wp-text); }
+#wp-settings .wp-ovset > h4 { margin: 24px 0 0; }
+.wp-ovset .wp-set-sec { margin-top: 8px; font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none;
+  color: var(--wp-text); }
+.wp-ovset .wp-set-note { font-size: 12.5px; color: var(--wp-dim); }
+.wp-ovset .wp-set-warn { color: #fbbf24; }
+.wp-ovset .wp-call-q { padding: 0; gap: 8px; font-size: 13px; }
+.wp-ovset .wp-q-hp { gap: 8px; color: var(--wp-text); }
+.wp-ovset .wp-q-hp input { accent-color: var(--wp-accent); }
+.wp-ovset .wp-lay-seg button { font-size: 13px; padding: 6px 4px; }
+.wp-ovset .wp-set-sel, .wp-ovset .wp-call-q select { font-size: 13px; padding: 6px 8px; }
+.wp-ovset .wp-set-btn { font-size: 12.5px; padding: 5px 11px; }
 .wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); margin-top: 2px; }
 .wp-set-note { font-size: 11px; color: var(--wp-faint); }
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }

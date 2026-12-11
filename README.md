@@ -118,8 +118,8 @@ server until it is reloaded.
 ## Configure (`/admin`)
 
 The page has the permissions of Jellyfin's own dashboard: Jellyfin's administrators get in, and
-nobody else. An administrator finds a **Server settings** link to it in the homepage's side panel
-and at the bottom of the chat's Settings, and is in with that one click: the page uses the Jellyfin
+nobody else. An administrator finds a **Server settings** link to it in the side panel (the menu,
+on the homepage and in a room) and at the end of Settings, and is in with that one click: the page uses the Jellyfin
 sign-in the browser already has on this site. A browser without one gets a sign-in page like
 Jellyfin's own: a Jellyfin administrator's name and password (the server checks them with Jellyfin
 and does not keep them), or **Use Quick Connect** once party rooms have their Jellyfin address (on

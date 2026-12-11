@@ -83,8 +83,8 @@
     return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }
   function seg(name, mode) { $('[data-wp="' + name + '"] [data-mode="' + mode + '"]').click(); }
   function settingsOpen() { return vis($('[data-wp="laymenu"]')); }
-  function openSettings(on) { if (settingsOpen() !== on) $('[data-wp="settings"]').click(); }
-  function tab(name) { $('[data-wp="laymenu"] [data-tab="' + name + '"]').click(); }    // General / Call / Devices
+  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
+  function openSettings(on) { if (settingsOpen() === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
 
   setTimeout(function () {
     try {
@@ -247,24 +247,18 @@
       // ---- 13 call quality lives in settings ----
       openSettings(true);
       var qp = $('[data-wp="callqpanel"]');
-      ck('13 settings open on the Call tab the first time in a call', $('[data-tab="call"]').getAttribute('aria-selected') === 'true' &&
-         !vis($('[data-wp="setnick"]')) && !vis($('[data-wp="devmic"]')));
+      ck('13 in a call the ⚙ opens Settings at the call\'s part', window.__wpSettingsPart === 'call', window.__wpSettingsPart);
       ck('13 settings show call quality while in a call', vis(qp));
-      // the Call tab is longer than its frame in a call: it scrolls, and no row is squeezed away
-      var cp = $('[data-pane="call"]'), segH = $('[data-wp="setvideo"]').getBoundingClientRect().height;
-      ck('13 a tab longer than the frame scrolls with every row at its own height', cp.scrollHeight > cp.clientHeight && segH > 20,
-         'scroll ' + cp.scrollHeight + '/' + cp.clientHeight + ' seg ' + segH);
+      // the chat's parts are the sheet's: Chat, Call, Devices, each a jump-bar part with its own heading
+      var sheet = $('#wp-settings'), segH = $('[data-wp="setvideo"]').getBoundingClientRect().height;
+      ck('13 Chat, Call and Devices are parts of the Settings sheet, not a panel of their own',
+         $('.wp-setpanel').parentNode === sheet && ['chat', 'call', 'devices'].every(function (k) {
+           var part = $('#wp-set-' + k); return !!part && part.matches('.wp-set-part[data-jump]') && sheet.contains(part) && vis($('h4', part)); }) &&
+         getComputedStyle($('.wp-setpanel')).position === 'static');
+      ck('13 every row at its own height', segH > 20, 'seg ' + segH);
       ck('13 nobody else in the call: no People heading over nothing',
          !!$('[data-wp="people"]').children.length === vis($('[data-wp="peoplesec"]')));
-      var sr = $('.wp-setpanel').getBoundingClientRect(), gb = $('[data-wp="settings"]').getBoundingClientRect();
-      var over = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2);
-      ck('13 the open settings never cover the dock\'s ⚙ (it closes them)', over === $('[data-wp="settings"]'), over ? over.className : 'null');
-      // a row appearing while open (the background slider with floating chat) must not grow it over the dock
-      seg('setchat', 'float');
-      gb = $('[data-wp="settings"]').getBoundingClientRect();
-      over = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2);
-      ck('13 ...not even after a row appears while open', over === $('[data-wp="settings"]'), over ? over.className : 'null');
-      seg('setchat', 'sidebar');
+      ck('13 your name and color are not here (the sheet\'s own You)', !$('[data-wp="setnick"]', sheet) && !$('.wp-swatch', $('.wp-setpanel')));
       var upv = $('[data-wp="cap-up-v"]');
       // 1080p ('full') is offered; it only takes effect in pure call (720p max otherwise)
       ck('13 upload video offers off..full', [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high,full');
@@ -276,12 +270,12 @@
       ec.checked = false; ec.dispatchEvent(new Event('change', { bubbles: true }));
       ck('13 echo cancellation off -> setMicProcessing({ec:false})', JSON.stringify(calls.proc[calls.proc.length - 1]) === '{"ec":false}', JSON.stringify(calls.proc));
       ck('13 noise suppression + auto volume toggles present', !!$('[data-wp="procns"]') && !!$('[data-wp="procagc"]'));
-      tab('devices');
-      ck('13 the Devices tab: the microphone, not the call quality', vis($('[data-wp="devmic"]')) && !vis(qp));
+      ck('13 Devices: the microphone, in the same sheet as the call quality', vis($('[data-wp="devmic"]')) && vis(qp));
       ck('13 no mic test button while in the call (the meter is live)', !vis($('[data-wp="mictest"]')));
       openSettings(false);
+      ck('13 closed: the ⚙ no longer lit', !$('[data-wp="settings"]').classList.contains('wp-cb--on'));
       openSettings(true);                                   // devices listed on open
-      ck('13 settings reopen on the tab they were left on', $('[data-tab="devices"]').getAttribute('aria-selected') === 'true' && vis($('[data-wp="devmic"]')));
+      ck('13 open: the ⚙ lit, the microphone there', $('[data-wp="settings"]').classList.contains('wp-cb--on') && vis($('[data-wp="devmic"]')));
     } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
     setTimeout(function () { try {
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'),
@@ -326,21 +320,21 @@
       });
 
       // ---- 15 leave ----
-      openSettings(true); tab('devices'); openSettings(false);   // (opened in this call, left on Devices)
+      openSettings(true); openSettings(false);
       $('[data-wp="callleave"]').click();
       ck('15 leave -> leave()', calls.leave === 1);
       emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
       ck('15 after leave: sections gone, controls hidden', !vis(area) && $$('.wp-tile').length === 0 && !vis($('[data-wp="dkcall"]')));
-      // the next call, with Settings not opened in between: they open on Call again ("the first time" is per call)
+      // the next call: the ⚙ opens at the call's part again
       var gone = { inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } };
       emit({ inCall: true, id: 'me', members: mem(1), peers: { p0: peer('Bob', { hasVideo: false, remoteCam: false }) } });
       openSettings(true);
-      ck('15 the next call: settings open on the Call tab again, not where the last call left them',
-         $('[data-tab="call"]').getAttribute('aria-selected') === 'true', $('[data-tab][aria-selected="true"]').getAttribute('data-tab'));
+      ck('15 the next call: settings open at the call\'s part again', window.__wpSettingsPart === 'call', window.__wpSettingsPart);
       openSettings(false);
       emit(gone);
-      openSettings(true); tab('call');
-      ck('15 no call: settings open, quality hidden', settingsOpen() && !vis($('[data-wp="callqpanel"]')) && vis($('[data-wp="setvideo"]')));
+      openSettings(true);
+      ck('15 no call: settings open at the chat\'s part, quality hidden', window.__wpSettingsPart === 'chat' && settingsOpen() &&
+         !vis($('[data-wp="callqpanel"]')) && vis($('[data-wp="setvideo"]')));
       openSettings(false);
 
       // ---- 16 join with the camera on ----

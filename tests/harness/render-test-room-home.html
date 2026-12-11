@@ -292,7 +292,7 @@
         ck('you: an answer from before the save is dropped', sw('teal').getAttribute('aria-pressed') === 'true' && el('wp-mename').textContent === 'Ally', el('wp-mename').textContent);
         srv.slowGet = 0;
         history.back();                                            // (the browser's Back: the rooms again)
-        // a room's question (window.__wpHost.admin -> R.isAdmin): one request, asked again only after a failure
+        // a room's question (R.isAdmin, as its side panel starts): one request, asked again only after a failure
         asked0 = srv.roomsAsked; srv.roomsDown = true;
         H.isAdmin().then(function (v) { got.a1 = v; });
       } },

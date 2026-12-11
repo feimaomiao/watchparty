@@ -4007,20 +4007,6 @@
     },
     open: open,
     settingsInto: settingsInto,
-    summary: function () {
-      if (!st.enabled) return '';
-      if (streamOnly()) return 'Streaming only: nothing downloads here.';
-      if (st.job) return 'Downloading ' + ((st.job.rec && st.job.rec.name) || '…') + '.';
-      if (st.playing) return 'Playing your downloaded copy.';
-      var n = st.idx
-        ? Object.keys(st.idx.copies).filter(function (k) {
-            return st.idx.copies[k].complete;
-          }).length
-        : 0;
-      return n
-        ? n + ' downloaded cop' + (n === 1 ? 'y' : 'ies') + (playCopies() ? '.' : ' (not used: streaming anyway).')
-        : 'Download a movie ahead to play your own copy.';
-    },
     onChange: function (f) {
       listeners.push(f);
     },

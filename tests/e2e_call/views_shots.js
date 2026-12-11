@@ -53,9 +53,10 @@ let srv, shells;
     await A.screenshot({ path: `${OUT}/${name}.png` });
     console.log('shot', name);
   };
+  // the dock's gear opens the Settings sheet (servers.py's shell has one); its Close closes it
   const settings = async on => {
-    const open = await A.$eval('.wp-setpanel', s => s.style.display !== 'none').catch(() => false);
-    if (open !== on) await A.click('[data-wp="settings"]');
+    const open = await A.evaluate(() => !document.getElementById('wp-settings').hidden);
+    if (open !== on) await A.click(on ? '[data-wp="settings"]' : '#wp-settings-close');
   };
   const pick = async (sel, v) => {
     await settings(true);

@@ -2565,13 +2565,6 @@
       token: function () {
         return R.A && R.A.token;
       },
-      // a promise: is this viewer a Jellyfin administrator (the overlay's Settings then links to
-      // /admin)? The server's word, as on the homepage (room-home.js isAdmin)
-      admin: function () {
-        return R.isAdmin();
-      },
-      // forget this browser's Jellyfin sign-in (the overlay's Settings: Sign out, as the homepage's side panel)
-      signOut: signOut,
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },

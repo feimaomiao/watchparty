@@ -80,7 +80,8 @@
   function R(el) { return el.getBoundingClientRect(); }
   function has(c) { return document.body.classList.contains(c); }
   function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
+  function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function inside(r, o) { return r.left >= o.left - 1 && r.top >= o.top - 1 && r.right <= o.right + 1 && r.bottom <= o.bottom + 1; }
   function apart(rs) { for (var i = 0; i < rs.length; i++) for (var j = i + 1; j < rs.length; j++) {
     var a = rs[i], b = rs[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false; } return true; }

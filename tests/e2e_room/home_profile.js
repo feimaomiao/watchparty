@@ -9,8 +9,8 @@
 //   2. a name typed in Settings is saved by the server and drawn from its answer; a color too; a dark
 //      one comes back lifted; a reload shows the same (nothing is only this page's), still on Settings
 //   3. a room open in another tab hears it: her next chat line there is under the new name; the
-//      chat's Settings link to /admin for her, not for him
-//   4. /admin, entered as Jellyfin's dashboard is: her Server settings link opens it with the sign-in
+//      dock's ⚙ opens the room's Settings at the chat's part, which link to /admin for her, not for him
+//   4. /admin, entered as Jellyfin's dashboard is: her Server settings link opens it (in the same tab) with the sign-in
 //      this browser has (no prompt, nothing typed), a session that ran out is renewed unseen; his
 //      browser gets the sign-in page, where an administrator's name and password open it; the shared
 //      password opens nothing; signing out on the homepage ends her session there too; a browser
@@ -100,7 +100,7 @@ const you = p =>
     if (!name || !pop || !q('setnick')) return null;
     const on = pop.querySelector('.wp-swatch[aria-pressed="true"]');
     return {
-      panel: document.getElementById('wp-home').classList.contains('wp-nav-open'),
+      panel: document.getElementById('wp-nav').classList.contains('wp-nav-in'),
       seen: name.getBoundingClientRect().width > 0 && getComputedStyle(name).visibility === 'visible',
       name: name.textContent,
       color: getComputedStyle(name).color,
@@ -131,10 +131,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
     {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: Object.assign({}, process.env, {
-        WATCHPARTY_NET_SAMPLER: 'off'
-      })
+      stdio: ['ignore', 'ignore', 'pipe']
     }
   );
   const srvLog = [];
@@ -295,30 +292,42 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       !!second && /Alice the Second[\s\S]*second line/.test(second),
       second
     );
-    // the chat's Settings: the guide for both; the way to /admin for her, none for him
+    // the room's Settings, from the dock's ⚙ (at its Chat, the overlay's parts in the sheet): the way to
+    // /admin for her, none for him; the guide is the room's ? at the top
     const serverSec = async (p, shot) => {
       await p.bringToFront();
       await p.evaluate(() => document.querySelector('[data-wp="settings"]').click());
-      await until(() => p.evaluate(() => !!document.querySelector('[data-wp="setadminsec"]')), 5000);
-      await sleep(1500); // (the room asks /rooms.json once, the first time Settings open)
+      await until(
+        () =>
+          p.evaluate(() => !document.getElementById('wp-settings').hidden && !!document.getElementById('wp-set-chat')),
+        5000
+      );
+      await sleep(1500); // (the room asks /rooms.json once)
       const got = await p.evaluate(() => {
-        const sec = document.querySelector('[data-wp="setadminsec"]'),
-          help = document.querySelector('[data-wp="sethelp"]');
-        if (help) help.scrollIntoView(); // (the panel's last rows)
+        const sec = document.getElementById('wp-set-server'),
+          chat = document.getElementById('wp-set-chat'),
+          body = document.getElementById('wp-set-body'),
+          help = document.querySelector('#wp-top [data-wp-help]');
         return {
-          shown: !!sec && sec.style.display !== 'none',
-          href: sec ? sec.querySelector('a').href : '',
+          atChat: Math.abs(chat.offsetTop - body.offsetTop - body.scrollTop) < 5,
+          shown: !sec.hidden,
+          href: document.getElementById('wp-set-admin').href,
+          you:
+            !chat.querySelector('[data-wp="setnick"]') && document.querySelectorAll('[data-wp="setnick"]').length === 1,
           help: help && help.getBoundingClientRect().width > 0 ? help.href : ''
         };
       });
       if (SHOTS && shot) await p.screenshot({ path: path.join(SHOTS, shot) });
+      await p.keyboard.press('Escape');
       return got;
     };
     const sa = await serverSec(A2, 'room-settings.png'),
       sb = await serverSec(B2);
-    ck("3 the room chat's Settings link to /admin for her", sa.shown && sa.href === WP + '/admin', sa);
+    ck("3 the dock's ⚙ opens the room's Settings at the chat's part", sa.atChat && sb.atChat, [sa, sb]);
+    ck("3 ...with one name field in it (Settings > You), none of the chat's own", sa.you && sb.you, [sa.you, sb.you]);
+    ck("3 the room's Settings link to /admin for her", sa.shown && sa.href === WP + '/admin', sa);
     ck('3 ...and not for him', !sb.shown, sb);
-    ck('3 both have How it works, to the guide', sa.help === WP + '/help.html' && sb.help === WP + '/help.html', [
+    ck('3 both have the guide at the top of the room', sa.help === WP + '/help.html' && sb.help === WP + '/help.html', [
       sa.help,
       sb.help
     ]);
@@ -344,8 +353,10 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     await A.goto(WP + '/');
     await A.click('#wp-navbtn');
     await A.waitForSelector('#wp-nav-admin:not([hidden])', { timeout: 10000 });
-    const [adminA] = await Promise.all([ctxA.waitForEvent('page'), A.click('#wp-nav-admin')]);
-    adminA.on('pageerror', e => console.log('pageerror admin A', String(e).slice(0, 200)));
+    const tabs = ctxA.pages().length;
+    await Promise.all([A.waitForURL(WP + '/admin', { timeout: 15000 }), A.click('#wp-nav-admin')]);
+    ck('4 Server settings opens in this tab, not a new one', ctxA.pages().length === tabs, ctxA.pages().length - tabs);
+    const adminA = A; // (the homepage's tab is /admin now)
     const inA = await adminA.waitForSelector('#adminForm', { state: 'attached', timeout: 15000 }).then(
       () => true,
       () => false
@@ -474,9 +485,11 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     const live = () =>
       adminA.evaluate(() => fetch(location.pathname + '/session', { cache: 'no-store' }).then(r => r.status));
     const before = await live();
-    await A.bringToFront();
-    await A.click('#wp-navbtn'); // (the side panel shut when she picked Server settings)
-    await A.click('#wp-home-signout');
+    const homeA = await ctxA.newPage(); // (the homepage again, beside /admin)
+    homeA.on('pageerror', e => console.log('pageerror home A', String(e).slice(0, 200)));
+    await homeA.goto(WP + '/');
+    await homeA.click('#wp-navbtn');
+    await homeA.click('#wp-home-signout');
     const after = await until(async () => ((await live()) === 401 ? 401 : null), 10000, 300);
     ck('4 signing out on the homepage ends the session at /admin', before === 200 && after === 401, { before, after });
     await adminA.reload();

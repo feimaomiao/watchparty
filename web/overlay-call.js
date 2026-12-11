@@ -30,7 +30,6 @@
     own = O.own,
     photoFileName = O.photoFileName,
     placeDock = O.placeDock,
-    placeSettings = O.placeSettings,
     prefGet = O.prefGet,
     prefSet = O.prefSet,
     renderBadge = O.renderBadge,
@@ -47,7 +46,6 @@
     stageRects = O.stageRects,
     state = O.state,
     tileTrouble = O.tileTrouble,
-    toggleSettings = O.toggleSettings,
     wakeChat = O.wakeChat,
     wakeDock = O.wakeDock;
 
@@ -776,7 +774,7 @@
         return window.__wpCall;
       };
     callEl(p, 'settings').addEventListener('click', function () {
-      toggleSettings();
+      O.openSettings();
     });
     callEl(p, 'stickbtn').addEventListener('click', function () {
       O.toggleTray();
@@ -955,12 +953,6 @@
         renderSettings();
       } else startMicTest();
     });
-    sp.querySelector('[data-wp="setcopies"]').addEventListener('click', function () {
-      if (window.__wpLocalCopy) {
-        toggleSettings(false);
-        window.__wpLocalCopy.open();
-      }
-    });
     sp.querySelector('[data-wp="spktest"]').addEventListener('click', function () {
       var c = C();
       if (c && c.testSpeaker) c.testSpeaker();
@@ -986,7 +978,7 @@
     });
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
       navigator.mediaDevices.addEventListener('devicechange', function () {
-        if (state.setPanel && state.setPanel.style.display !== 'none') refreshDevices();
+        if (state.setOpen) refreshDevices();
       });
     }
     sp.querySelector('[data-wp="callqpanel"]').addEventListener('change', function (e) {
@@ -1000,7 +992,7 @@
     });
   }
   // The Call menu (voice only / video) opens beside the Call button: below it when the pill is
-  // in the top half of the screen, above it otherwise; never together with settings.
+  // in the top half of the screen, above it otherwise.
   function toggleCallMenu(force) {
     var d = state.dock,
       m = d && d.querySelector('[data-wp="callmenu"]'),
@@ -1012,7 +1004,6 @@
     m.hidden = !open;
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (!open) return;
-    toggleSettings(false);
     var live = btn.dataset.state === 'live';
     d.querySelector('[data-wp="callbtnvoice"]').textContent = live ? 'Join with voice only' : 'Voice only';
     d.querySelector('[data-wp="callbtncam"]').textContent = live ? 'Join with video' : 'Video';
@@ -1634,7 +1625,6 @@
     if (!d) return;
     var view = callButtonView(snap),
       inCall = !!(snap && snap.inCall);
-    if (!inCall) state.setTabInCall = false; // the call ended: Settings open on Call again in the next one
     var btn = callEl(p, 'callbtn');
     btn.hidden = view.state === 'hidden' || inCall;
     btn.dataset.state = view.state;
@@ -1705,10 +1695,7 @@
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
     renderDockLook(); // "Enable call audio" holds it open
     // the dock grows while you're in a call: keep it on screen (and its corner) as it does
-    if (d.offsetWidth !== state.dockW) {
-      placeDock();
-      placeSettings();
-    }
+    if (d.offsetWidth !== state.dockW) placeDock();
   }
 
   // After a reload mid-call: call.js says (once, when the room is known) whether this tab left a

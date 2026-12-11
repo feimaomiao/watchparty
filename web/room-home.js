@@ -752,8 +752,7 @@
       jumpBar();
       var to = wantPart && $('wp-set-' + wantPart);
       wantPart = null;
-      $('wp-set-body').scrollTop = to ? to.offsetTop - $('wp-set-body').offsetTop : 0;
-      markJump();
+      jumpTo(to);
       $('wp-settings-close').focus();
     } else if ($('wp-settings').contains(document.activeElement)) navBtn().focus();
     // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, their mic test stopped when not
@@ -797,12 +796,20 @@
       b.type = 'button';
       b.textContent = p.getAttribute('data-jump');
       b.addEventListener('click', function () {
-        $('wp-set-body').scrollTop = p.offsetTop - $('wp-set-body').offsetTop;
-        markJump();
+        jumpTo(p);
       });
       b.setAttribute('data-for', p.id);
       bar.appendChild(b);
     });
+  }
+  // A part gone to (its button, or Settings opened at it) stays marked until the sheet scrolls elsewhere,
+  // even where it can't come up to the top (the last parts: the end is reached first).
+  var jumped = null;
+  function jumpTo(part) {
+    var body = $('wp-set-body');
+    body.scrollTop = part ? part.offsetTop - body.offsetTop : 0;
+    jumped = part ? { id: part.id, top: body.scrollTop } : null;
+    markJump();
   }
   function markJump() {
     var body = $('wp-set-body'),
@@ -814,6 +821,8 @@
       var all = parts();
       if (all.length) at = all[all.length - 1].id; // (scrolled to the end: the last part, however short)
     }
+    if (jumped && Math.abs(body.scrollTop - jumped.top) < 2) at = jumped.id;
+    else jumped = null;
     [].forEach.call($('wp-set-jump').children, function (b) {
       if (b.getAttribute('data-for') === at) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
@@ -1544,9 +1553,8 @@
     loadProfile();
   }
   // Is this viewer a Jellyfin administrator (the pages then link to /admin)? The server's word, in
-  // /rooms.json. The homepage hears it with every poll of the rooms (loadRooms). A room asks once, the
-  // first time its chat's Settings want to know (window.__wpHost.admin): a promise, and a question
-  // that failed is asked again the next time.
+  // /rooms.json. The homepage hears it with every poll of the rooms (loadRooms). A room asks once, as its
+  // side panel starts (startNav): a promise, and a question that failed is asked again the next time.
   var adminAsked = null;
   function isAdmin() {
     if (!adminAsked)
