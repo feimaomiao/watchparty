@@ -206,10 +206,7 @@ const shot = async (p, n) => {
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
     {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, {
-        WATCHPARTY_NET_SAMPLER: 'off'
-      })
+      stdio: ['ignore', 'pipe', 'pipe']
     }
   );
   const srvLog = [],
@@ -736,10 +733,7 @@ const shot = async (p, n) => {
       PY,
       [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir9, 'config.json'), '--port', '8797'],
       {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: Object.assign({}, process.env, {
-          WATCHPARTY_NET_SAMPLER: 'off'
-        })
+        stdio: ['ignore', 'pipe', 'pipe']
       }
     );
     srv9.stderr.on('data', d => log9.push(String(d)));

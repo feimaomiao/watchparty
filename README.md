@@ -47,14 +47,15 @@ in Docker), at `http://host.docker.internal:8096` if the Jellyfin there is the s
 **Wire numbers in telemetry (macOS + Tailscale, optional, off in Docker):** what the wire carried to
 each viewer, as `net` rows in `telemetry.jsonl` (docs/telemetry.md). Mount
 `~/Library/Group Containers/<team>.io.tailscale.ipn.macos` read-only at `/tailscale` in a
-`docker-compose.override.yml` and set `WATCHPARTY_NET_SAMPLER=on`. That directory is another app's
-data: macOS will ask (or silently refuse) to let your Docker runtime read it, so grant it at the Mac.
+`docker-compose.override.yml` and tick **Wire numbers from Tailscale** in `/admin` → **Advanced**. That
+directory is another app's data: macOS will ask (or silently refuse) to let your Docker runtime read
+it, so grant it at the Mac. Where Tailscale is elsewhere, `config.json` says so (below).
 
 ## Settings
 
-Every setting but ffmpeg's (below) is in `/admin` and kept in `config.json` in the state volume;
-they apply as soon as they are saved. The server reads no environment variables of its own besides the
-dashboard's wire numbers above. Passwords, tokens and secrets are never shown back: `/admin` says
+Every setting but ffmpeg's and Tailscale's whereabouts (below) is in `/admin` and kept in
+`config.json` in the state volume; they apply as soon as they are saved. The server reads no
+environment variables of its own. Passwords, tokens and secrets are never shown back: `/admin` says
 only whether one is set, and a new one replaces it (an empty field with **Clear** removes it). The
 admin password is kept only as a hash.
 
@@ -72,9 +73,15 @@ Beside `config.json` the server keeps `profiles.json` (each person's name and co
 `watchparty.log` (its log, 20 MB with 5 old ones kept, so a deploy that recreates the container
 keeps it) and `copies/` (the copy cache).
 
-One setting is only in `config.json`: `"ffmpeg"`, the command or path of the ffmpeg it runs for
-the subtitle timing check (the Docker image has it; empty: no check), read at start. It is a program the server runs, so `/admin`, which every Jellyfin administrator can open,
-only shows it.
+A few settings are only in `config.json`, read at start: things the server runs, reads a token from
+or sends one to, so `/admin`, which every Jellyfin administrator can open, only shows ffmpeg's and
+refuses a change to any of them.
+
+- `"ffmpeg"`: the command or path of the ffmpeg it runs for the subtitle timing check (the Docker
+  image has it; empty: no check).
+- `"tailscaleBin"`, `"tailscaleProofGlob"`, `"tailscaleApiHost"`: where the Tailscale for the wire
+  numbers is, when not in the usual place (empty: the macOS app's, or in a container the proof at
+  `/tailscale/sameuserproof-*` and the LocalAPI at `host.docker.internal`).
 
 A setting in `config.json` that fails its check (a hand edit) is at its default, and the log says
 which; the others are kept.
@@ -93,7 +100,9 @@ server can't find Jellyfin by itself), `WATCHPARTY_JELLYFIN_AUTH` and `WATCHPART
 are on the same page, `WATCHPARTY_NTFY_*` are on **Notifications**, `WATCHPARTY_TURN_*` and
 `WATCHPARTY_ICE_URLS` under **Calls → Relay (TURN)**, `WATCHPARTY_COPY_CACHE_*` on **Party rooms**,
 `WATCHPARTY_EMOTE_POLL_SEC` on **Chat** (now in minutes), `WATCHPARTY_CLIENT_IP_HEADER` on
-**Advanced**, and `WATCHPARTY_FFMPEG` is `"ffmpeg"` in `config.json`. One still set is named in the
+**Advanced**, `WATCHPARTY_NET_SAMPLER` is **Advanced → Wire numbers from Tailscale**, and
+`WATCHPARTY_FFMPEG` and `WATCHPARTY_TAILSCALE_BIN` / `_TS_PROOF_GLOB` / `_TS_LOCALAPI_HOST` are
+`"ffmpeg"` and `"tailscaleBin"` / `"tailscaleProofGlob"` / `"tailscaleApiHost"` in `config.json`. One still set is named in the
 log at start. The files that had their own variables (`WATCHPARTY_PROFILES`,
 `WATCHPARTY_HISTORY`, `WATCHPARTY_TELEMETRY`, `WATCHPARTY_LOG`) are always beside `config.json`.
 
@@ -161,6 +170,8 @@ server refuses is shown under its own field.
     `X-Forwarded-For`; `CF-Connecting-IP` behind a Cloudflare Tunnel), for the logs, telemetry
     rows and the sign-in lock.
   - **ffmpeg**: shown only (set in `config.json`, above).
+  - **Wire numbers from Tailscale**: Tailscale's byte counts per viewer beside the players' telemetry
+    (off; [above](#quickstart-docker)).
 
 ## Exposing it (tailnet, reverse proxy, Cloudflare Tunnel)
 
@@ -175,7 +186,7 @@ or installed, for calls either:
 | Party rooms, homepage, Quick Connect | HTTPS. The room's browser also talks to Jellyfin directly (the address in `/admin`), so Jellyfin must be reachable the same way. |
 | Party copies, subtitles | HTTPS (the server sends headers at once and streams). Check your tunnel's terms on video, below. |
 | Calls | Signaling rides the chat WebSocket. Sound and picture go browser to browser, not through this server or your tunnel, so they work the same behind all of them (below). |
-| Wire numbers in telemetry | Tailscale only; leave `WATCHPARTY_NET_SAMPLER` off. |
+| Wire numbers in telemetry | Tailscale only; leave **Wire numbers from Tailscale** off. |
 
 - **Give it its own hostname.** The server's routes are at `/`, so a proxy serving a sub-path must strip
   the prefix (Tailscale Serve's `--set-path` does; Cloudflare Tunnel's path rules don't).

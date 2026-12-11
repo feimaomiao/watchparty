@@ -401,21 +401,55 @@ def test_proof_path_falls_back_to_python_glob_without_zsh(monkeypatch):
         assert asyncio.run(telemetry._zsh_proof_path()) is None
 
 
-def test_net_sampler_off_starts_no_task(monkeypatch):
-    monkeypatch.setattr(telemetry, "NET_SAMPLER", False)
-    started = []
-    monkeypatch.setattr(telemetry, "_net_poll_loop", lambda app: started.append(1))
+def test_net_sampler_is_a_setting_read_each_pass(monkeypatch):
+    # config netSampler (/admin -> Advanced, off by default): off, a pass runs and asks nothing (and drops
+    # its baseline, so turning it on again doesn't emit a giant delta); on, it asks Tailscale
+    asked = []
 
-    async def scenario():
-        gen = telemetry._net_ctx({})
-        await gen.__anext__()
-        try:
-            await gen.__anext__()
-        except StopAsyncIteration:
-            pass
+    async def status():
+        asked.append(1)
+        return "{}"
 
-    asyncio.run(scenario())
-    assert started == []
+    monkeypatch.setattr(telemetry, "_run_tailscale_status", status)
+    room = type("Room", (), {"clients": {"someone"}})()
+    app = {
+        "config": {"netSampler": False},
+        "hub": type("Hub", (), {"rooms": {"room:r1": room}})(),
+        "telemetry_path": "",
+    }
+    state = {"prev": {"peer": (1, 1)}, "prev_t": 0.0}
+    asyncio.run(telemetry._net_pass(app, state))
+    assert asked == [] and state["prev"] is None
+    app["config"]["netSampler"] = True
+    asyncio.run(telemetry._net_pass(app, state))
+    assert asked == [1]
+    room.clients = set()  # (nobody in a room: nothing asked either)
+    asyncio.run(telemetry._net_pass(app, state))
+    assert asked == [1]
+
+
+def test_where_tailscale_is_comes_from_the_settings(monkeypatch):
+    keep = (telemetry.TAILSCALE_BIN, telemetry.TS_PROOF_GLOB, telemetry.TS_LOCALAPI_HOST)
+    try:
+        telemetry.set_tailscale({}, container=False)  # natively: the macOS app's places
+        assert telemetry.TS_LOCALAPI_HOST == "127.0.0.1" and "io.tailscale.ipn.macos" in telemetry.TS_PROOF_GLOB
+        assert not telemetry.TS_PROOF_GLOB.startswith("~")
+        telemetry.set_tailscale({"tailscaleBin": "", "tailscaleProofGlob": ""}, container=True)
+        assert (telemetry.TS_PROOF_GLOB, telemetry.TS_LOCALAPI_HOST) == (
+            "/tailscale/sameuserproof-*",
+            "host.docker.internal",
+        )
+        telemetry.set_tailscale(
+            {"tailscaleBin": "/usr/bin/tailscale", "tailscaleProofGlob": "/x/proof-*", "tailscaleApiHost": "10.0.0.2"},
+            container=True,
+        )
+        assert (telemetry.TAILSCALE_BIN, telemetry.TS_PROOF_GLOB, telemetry.TS_LOCALAPI_HOST) == (
+            "/usr/bin/tailscale",
+            "/x/proof-*",
+            "10.0.0.2",
+        )
+    finally:
+        telemetry.TAILSCALE_BIN, telemetry.TS_PROOF_GLOB, telemetry.TS_LOCALAPI_HOST = keep
 
 
 def test_the_jellyfin_pages_row_types_are_refused():

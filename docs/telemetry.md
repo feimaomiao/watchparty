@@ -8,9 +8,10 @@ Operator reference, moved out of the README on 2026-12-10. The viewers' guide is
 The party room page loads `stall-telemetry.js`. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
-in-page HTTP round-trip probe to this server, the page's device id). While anyone is
-watching, the server also snapshots Tailscale's per-peer byte counters (`net` rows: what the
-wire actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+in-page HTTP round-trip probe to this server, the page's device id). With **Wire numbers from
+Tailscale** on (`/admin` → Advanced, config `netSampler`; off by default), while anyone is watching
+the server also snapshots Tailscale's per-peer byte counters every 20 s (`net` rows: what the wire
+actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
 
 Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),

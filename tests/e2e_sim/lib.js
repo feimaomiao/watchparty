@@ -109,8 +109,7 @@ async function startServer(port, jfPublic, cfg) {
     [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],
     {
       cwd: root,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, { WATCHPARTY_NET_SAMPLER: 'off' })
+      stdio: ['ignore', 'pipe', 'pipe']
     }
   );
   const lines = [];

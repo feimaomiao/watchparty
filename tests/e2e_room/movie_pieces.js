@@ -136,10 +136,7 @@ const setPrefs = ctx =>
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
     {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, {
-        WATCHPARTY_NET_SAMPLER: 'off'
-      })
+      stdio: ['ignore', 'pipe', 'pipe']
     }
   );
   const srvLog = [];
