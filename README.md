@@ -232,8 +232,8 @@ call itself; leave it off when you aren't measuring.
   then that session is signed out), so only ever over HTTPS. Either opens a session: a cookie
   (`HttpOnly`, `SameSite=Strict`, `Secure` on HTTPS, gone when the browser closes) whose id the
   server keeps only as a hash, in memory. A token's session lasts 15 minutes and the open page
-  renews it with the token, so an administrator role taken away in Jellyfin ends it within that
-  time; a typed sign-in lasts until it is unused for 15 minutes, 12 hours at most. Signing out on
+  renews it with the token (each renewal under a new id), so an administrator role taken away in
+  Jellyfin ends it within that time; a typed sign-in lasts until it is unused for 15 minutes, 12 hours at most. Signing out on
   the homepage ends it, and so does a server restart. The server stores no name, password or token.
   A script can send a Jellyfin administrator's name and password as HTTP Basic instead (no
   challenge is sent, so send it with the first request: `curl -u`). The page's writes also need

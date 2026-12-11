@@ -218,8 +218,10 @@ def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in():
         st, _, _, held = await _session(base, body={"name": "mira", "password": "pw"})
         assert st == 200
         for _ in range(admin.ADMIN_FREE_TRIES + 3):
-            st, h, body = await get(_as("alice", "hunter2"))
+            st, h, body = await get(_as("alice", "hunter2"), "/admin/calls.json")
             assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in body
+        st, h, body = await get(_as("alice", "hunter2"))  # /admin itself: the sign-in page, under that status
+        assert st == 503 and h["Retry-After"] == "5" and 'id="signin"' in body
         assert (await get(_as("boom", "x")))[0] == 503
         st, h, body, _ = await _session(base, body={"name": "alice", "password": "hunter2"})  # the page's form too
         assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in json.loads(body)["error"]
@@ -345,14 +347,22 @@ def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(mon
         me = {"Cookie": _cookie(set_cookie)}
         clock[0] += admin.ADMIN_SESSION_S - 1
         assert (await get(me))[0] == 200
-        # renewed with the token: the same session, its time started again
+        # renewed with the token: a new id in place of the old one (never carried on), its time started again
         st, _, _, again = await _session(base, token=ADMIN_TOKEN, cookie=me["Cookie"])
-        assert st == 200 and _cookie(again) == me["Cookie"] and len(app["admin_sessions"]) == 1
+        assert st == 200 and _cookie(again) != me["Cookie"] and len(app["admin_sessions"]) == 1
+        assert (await get(me))[0] == 401  # the old id opens nothing any more
+        me = {"Cookie": _cookie(again)}
         clock[0] += admin.ADMIN_SESSION_S - 1
         assert (await get(me))[0] == 200  # (in use the whole time: use alone doesn't keep it)
         clock[0] += 2
         st, _, body = await get(me)
         assert st == 401 and 'id="signin"' in body and app["admin_sessions"] == {}
+        # a session that has run out and was not looked at since is not brought back by a renewal
+        _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
+        old = _cookie(set_cookie)
+        clock[0] += admin.ADMIN_SESSION_S * 10
+        st, _, _, again = await _session(base, token=ADMIN_TOKEN, cookie=old)
+        assert st == 200 and _cookie(again) != old and (await get({"Cookie": old}))[0] == 401
         # no administrator any more: the renewal is refused, and the session ends on its own
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         me = {"Cookie": _cookie(set_cookie)}
@@ -557,6 +567,205 @@ def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrato
         assert st == 401 and "ended" in json.loads(body)["error"] and set_cookie == ""
         assert app["admin_fails"]["by"] == {}  # neither is a wrong sign-in
         assert (await _session(base, token=ADMIN_TOKEN))[0] == 200
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+# ---- what the review of this sign-in found ----
+
+
+def test_a_jellyfin_that_answers_5xx_cannot_say_who_is_an_administrator(monkeypatch):
+    """jellyfin_is_admin against a Jellyfin that is starting up (503): "can't say", never "no". A "no"
+    told a real administrator they weren't one, and the open admin page stopped renewing."""
+    from aiohttp import web
+
+    from watchparty import identity
+
+    async def scenario():
+        answers = {"up": (200, {"Policy": {"IsAdministrator": True}}), "viewer": (200, {"Policy": {}})}
+        answers.update({"starting": (503, None), "gateway": (502, None), "nobody": (401, None), "apikey": (400, None)})
+
+        async def me(request):
+            status, body = answers[request.headers.get("X-Emby-Token", "")]
+            return web.json_response(body, status=status) if body is not None else web.Response(status=status)
+
+        jf = web.Application()
+        jf.router.add_get("/Users/Me", me)
+        runner, base = await serve(jf)
+        monkeypatch.setattr(identity, "JELLYFIN_URL", base)
+        got = {t: await identity.jellyfin_is_admin(t) for t in answers}
+        assert got == {"up": True, "viewer": False, "starting": None, "gateway": None, "nobody": False, "apikey": False}
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_jellyfin_that_cannot_say_whose_token_it_is_is_a_503_not_a_refusal():
+    async def scenario():
+        asked = []
+
+        async def whoami(token):
+            return {ADMIN_TOKEN: "alice", DOWN_TOKEN: None}.get(token, "")
+
+        app = create_app(
+            default_cfg(),
+            scratch_path(),
+            "",
+            admin_login=_jellyfin(USERS),
+            admin_check=_tokens(TOKENS, asked),
+            identity_check=whoami,
+        )
+        runner, base = await serve(app)
+        st, h, body, set_cookie = await _session(base, token=DOWN_TOKEN)
+        assert (
+            st == 503
+            and h["Retry-After"] == "5"
+            and set_cookie == ""
+            and "can't be reached" in json.loads(body)["error"]
+        )
+        # a token that is nobody's costs Jellyfin one question, not two (whose it is; nothing after)
+        assert (await _session(base, token="tok-nobody-001"))[0] == 401 and asked == []
+        assert (await _session(base, token=ADMIN_TOKEN))[0] == 200 and asked == [ADMIN_TOKEN]
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_browser_still_sending_the_shared_password_is_one_stale_sign_in_not_guesses(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        asked = []
+        users = dict(USERS)
+        users[("mira", "s3cret")] = True  # (an administrator whose own Jellyfin password it happens to be)
+        app, runner, base, get = await _start(users, admin_pw="s3cret", asked=asked)
+        # an admin page left open from before: the same Basic sign-in, every few seconds
+        for _ in range(admin.ADMIN_FREE_TRIES * 4):
+            assert (await get(_as("alice", "s3cret"), "/admin/calls.json"))[0] == 401
+            assert (await get(_as("", "s3cret"), "/admin/calls.json"))[0] == 401  # (no name: nobody to ask about)
+            clock[0] += 10
+        assert asked == ["alice"]  # Jellyfin heard of it once: not a failed sign-in on that account each time
+        assert app["admin_fails"]["by"] == {}  # and the address is not locked for it
+        st, _, body = await get(_as("alice", "s3cret"))
+        assert st == 401 and 'id="signin"' in body  # /admin itself: the sign-in page
+        assert (await get(_as("alice", "hunter2")))[0] == 200  # the real sign-in works from that address
+        # where it is someone's Jellyfin password too, it is that: asked, and in
+        assert (await get(_as("mira", "s3cret")))[0] == 200 and asked == ["alice", "alice", "mira"]
+        # left alone for a while, it is asked about once more, and not counted then either
+        clock[0] += admin.ADMIN_LOGIN_IDLE_S + 1
+        assert (await get(_as("alice", "s3cret"), "/admin/calls.json"))[0] == 401
+        assert asked.count("alice") == 3 and app["admin_fails"]["by"] == {}
+        # a wrong password that is not the shared one is a guess, as ever
+        assert (await get(_as("alice", "guess"), "/admin/calls.json"))[0] == 401
+        assert len(app["admin_fails"]["by"]) == 1
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        _, runner, base, get = await _start(USERS)
+        for _ in range(admin.ADMIN_FREE_TRIES + 1):
+            assert (await get(_as("alice", "guess"), "/admin/calls.json"))[0] == 401
+        st, h, body = await get(_as("alice", "guess"), "/admin/calls.json")
+        assert st == 429 and "try again" in body  # the page's JSON: the refusal, as text
+        st, h, body = await get(_as("alice", "guess"))
+        assert (
+            st == 429 and h["Retry-After"] == "1" and 'id="signin"' in body
+        )  # /admin: the way in that no lock holds up
+        assert (await _session(base, token=ADMIN_TOKEN))[0] == 200
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        asked, gate = [], asyncio.Event()
+
+        async def slow(name, word):
+            asked.append(word)
+            await gate.wait()
+            return (name, word) == ("alice", "hunter2")
+
+        app = create_app(default_cfg(), scratch_path(), "", admin_login=slow, admin_check=_tokens(TOKENS))
+        runner, base = await serve(app)
+
+        async def burst(n, tag):
+            tries = [_session(base, body={"name": "alice", "password": "%s-%d" % (tag, i)}) for i in range(n)]
+            while len(asked) < burst.expect:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.2)  # (every request has arrived: the rest were turned away unasked)
+            gate.set()
+            got = sorted(r[0] for r in await asyncio.gather(*tries))
+            gate.clear()
+            return got
+
+        # a fresh address: its free tries may be with Jellyfin at once, and no more
+        burst.expect = admin.ADMIN_FREE_TRIES
+        got = await burst(30, "a")
+        assert got == [401] * admin.ADMIN_FREE_TRIES + [429] * (30 - admin.ADMIN_FREE_TRIES)
+        assert len(asked) == admin.ADMIN_FREE_TRIES and app["admin_fails"]["flying"] == {}
+        assert app["admin_fails"]["by"]["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
+        # past them: one at a time, each wrong one locking the address before the next is heard
+        burst.expect = admin.ADMIN_FREE_TRIES + 1
+        got = await burst(30, "b")
+        assert got == [401] + [429] * 29 and len(asked) == admin.ADMIN_FREE_TRIES + 1
+        clock[0] += 0.5
+        assert (await _session(base, body={"name": "alice", "password": "c"}))[0] == 429  # (locked for 1 s)
+        assert len(asked) == admin.ADMIN_FREE_TRIES + 1
+        # one address alone still cannot reach the backstop that locks everyone
+        assert len(app["admin_fails"]["all"]) <= admin.ADMIN_FREE_TRIES + 1 and app["admin_fails"]["until"] == 0.0
+        # a page load (the same sign-in in several requests at once) is one question, never turned away
+        clock[0] += admin.ADMIN_LOCK_MAX_S
+        me = _as("alice", "hunter2")
+        loop = asyncio.get_running_loop()
+        both = [
+            loop.run_in_executor(None, lambda p=p: http(base + p, headers=me)) for p in ("/admin", "/admin/calls.json")
+        ]
+        while len(asked) < admin.ADMIN_FREE_TRIES + 2:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
+        gate.set()
+        assert [r[0] for r in await asyncio.gather(*both)] == [200, 200] and asked.count("hunter2") == 1
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_token_signed_out_on_the_pages_opens_no_session_for_a_while(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(admin, "_now", lambda: clock[0])
+
+    async def scenario():
+        app, runner, base, get = await _start(USERS)
+        _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
+        me = _cookie(set_cookie)
+        assert len(app["admin_cache"]) == 1  # (Jellyfin's "an administrator", remembered for a minute)
+        # signing out: the session ends, and the token is told with it
+        assert (await _session(base, token=ADMIN_TOKEN, cookie=me, method="DELETE"))[0] == 200
+        assert app["admin_cache"] == {} and (await get({"Cookie": me}))[0] == 401
+        # a renewal an open admin page had under way arrives after it: it opens nothing
+        st, _, body, set_cookie = await _session(base, token=ADMIN_TOKEN, cookie=me)
+        assert st == 401 and "ended" in json.loads(body)["error"] and set_cookie == "" and app["admin_sessions"] == {}
+        # what is kept of it is a hash, and not for long
+        kept = json.dumps(app["admin_signed_out"])
+        assert ADMIN_TOKEN not in kept and len(app["admin_signed_out"]) == 1
+        clock[0] += admin.ADMIN_SESSION_S + 1
+        assert (await _session(base, token=ADMIN_TOKEN))[0] == 200  # (in Jellyfin, by then, it is signed out for real)
+        # tokens told at sign-out stay bounded, whoever sends them
+        for i in range(admin.ADMIN_SESSIONS_MAX * 4 + 20):
+            await _session(base, token="tok-signed-out-%04d" % i, method="DELETE")
+        assert len(app["admin_signed_out"]) <= admin.ADMIN_SESSIONS_MAX * 4
         await runner.cleanup()
 
     asyncio.run(scenario())

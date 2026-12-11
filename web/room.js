@@ -1698,7 +1698,7 @@
       fetch(adminAt.pathname + '/session', {
         method: 'DELETE',
         keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Jellyfin-Token': (R.A && R.A.token) || '' },
         body: JSON.stringify({ path: adminAt.pathname })
       }).catch(function () {});
     } catch (e) {}
@@ -2719,6 +2719,9 @@
           signIn();
           return;
         }
+        try {
+          sessionStorage.removeItem('wp_admin_qc'); // (signed in already: nothing will take /admin's mark)
+        } catch (e) {}
         jf('/Users/Me')
           .then(function (u) {
             R.A.name = u.Name;

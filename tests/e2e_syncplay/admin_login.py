@@ -108,7 +108,11 @@ async def main():
     # the /admin route itself, on a real server wired the way make_app wires it
     with tempfile.TemporaryDirectory() as d:
         app = create_app(
-            cfgmod.validate_config({})[0], os.path.join(d, "config.json"), "", admin_login=identity.jellyfin_admin_login
+            cfgmod.validate_config({})[0],
+            os.path.join(d, "config.json"),
+            "",
+            admin_login=identity.jellyfin_admin_login,
+            identity_check=identity.jellyfin_whoami,
         )
         runner = web.AppRunner(app)
         await runner.setup()
@@ -137,9 +141,9 @@ async def main():
         ck("an administrator's own Jellyfin token opens a session", st == 200 and cookie.startswith("wp_admin="), st)
         ck("...and /admin opens with its cookie", await page(cookie) == 200)
         st, none = await ses(token=(bob or {}).get("AccessToken"))
-        ck("a viewer's token opens none", st == 403 and not none, st)
+        ck("a viewer's token opens none (no administrator: 403)", st == 403 and not none, st)
         st, none = await ses(token="0" * 32)
-        ck("a token that is nobody's opens none", st == 403 and not none, st)
+        ck("a token that is nobody's opens none (a sign-in that has ended: 401)", st == 401 and not none, st)
         st, typed = await ses(body={"name": "wp-alice", "password": PW})
         ck("a name and password typed into the page open one", st == 200 and await page(typed) == 200, st)
         st, none = await ses(body={"name": "wp-bob", "password": PW})

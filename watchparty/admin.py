@@ -78,14 +78,16 @@ def _now():
 
 def new_admin_fails():
     """app["admin_fails"]: {by: {address: {n, last, until}}, all: [when of each recent wrong one],
-    until: the backstop's lock, good: addresses that signed in}."""
-    return {"by": {}, "all": deque(), "until": 0.0, "good": set()}
+    until: the backstop's lock, good: addresses that signed in, flying: {address: sign-ins of its
+    that Jellyfin is being asked about right now}}."""
+    return {"by": {}, "all": deque(), "until": 0.0, "good": set(), "flying": {}}
 
 
 def new_admin_logins():
     """app["admin_logins"]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
-    password: [verified at, last used]}, pending: {hash: the check in flight}}. Never the credentials."""
-    return {"key": os.urandom(32), "ok": {}, "pending": {}}
+    password: [verified at, last used]}, pending: {hash: the check in flight}, stale: {hash of a name
+    with the shared password that Jellyfin refused: last sent}}. Never the credentials."""
+    return {"key": os.urandom(32), "ok": {}, "pending": {}, "stale": {}}
 
 
 def new_admin_sessions():
@@ -116,14 +118,13 @@ def _session_live(app, sid):
     return True
 
 
-def _session_open(app, kind, sid=""):
-    """A session for a sign-in that was just verified: its id. A token's renewal keeps the id the
-    browser already has (`sid`, when that is a token's session too) and starts its time again."""
+def _session_open(app, kind, held=""):
+    """A session for a sign-in that was just verified: its id, always a new one. The session the
+    browser held (`held`, a renewal) ends: an id is never carried on, so one that someone else came
+    to know, or one that had run out, is not kept alive by a renewal."""
     sessions, now = app["admin_sessions"], _now()
-    ses = sessions.get(_session_key(sid)) if sid and len(sid) <= 128 else None
-    if ses is not None and kind == "token" and ses["kind"] == "token":
-        ses["born"] = ses["seen"] = now
-        return sid
+    if held and len(held) <= 128:
+        sessions.pop(_session_key(held), None)
     if len(sessions) >= ADMIN_SESSIONS_MAX:  # (only verified sign-ins get here: make room, oldest first)
         for k in sorted(sessions, key=lambda k: sessions[k]["seen"])[: len(sessions) // 2 + 1]:
             del sessions[k]
@@ -132,11 +133,15 @@ def _session_open(app, kind, sid=""):
     return sid
 
 
+def _login_key(logins, name, word):
+    return hmac.new(logins["key"], (name + "\0" + word).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 async def _jellyfin_login(app, name, word):
     """A Jellyfin name + password at /admin: (verdict, fresh). verdict True / False / None (Jellyfin
     can't be asked); fresh = Jellyfin was asked just now (a verified sign-in still in use isn't)."""
     logins, now = app["admin_logins"], _now()
-    key = hmac.new(logins["key"], (name + "\0" + word).encode("utf-8"), hashlib.sha256).hexdigest()
+    key = _login_key(logins, name, word)
     hit = logins["ok"].get(key)
     if hit is not None:
         if now - hit[1] <= ADMIN_LOGIN_IDLE_S and now - hit[0] <= ADMIN_LOGIN_MAX_S:
@@ -191,7 +196,7 @@ async def _password_state(app, ip, name, word):
     """A name and password (HTTP Basic, or the sign-in page's form): "ok", "unauth", "locked", or
     "unavailable" (Jellyfin can't be asked: that is not a wrong sign-in, and nothing is counted)."""
     pw, login = _ways(app)
-    state, now = app["admin_fails"], _now()
+    state, logins, now = app["admin_fails"], app["admin_logins"], _now()
     fails = state["by"].get(ip)
     if fails is not None and now < fails["until"]:
         return "locked"
@@ -199,12 +204,49 @@ async def _password_state(app, ip, name, word):
         return "locked"
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
     ok = bool(pw) and hmac.compare_digest(word.encode("utf-8"), pw.encode("utf-8"))
-    if not ok and login is not None and name and word:
-        ok, fresh = await _jellyfin_login(app, name, word)
+    key = _login_key(logins, name, word) if login is not None and name and word else ""
+    # The shared password, where Jellyfin is asked: no way in any more, yet a browser that used it
+    # before keeps sending it (HTTP Basic is replayed with every request until the browser closes,
+    # and an open admin page asks every few seconds). That is one stale sign-in, not guesses. Jellyfin
+    # is asked about it once per name (it may be that account's own password as well); refused, it is
+    # neither asked nor counted again while it keeps coming: each asking would be a failed sign-in on
+    # that Jellyfin account, and each count a longer lock on the address.
+    old = app["admin_pw"]
+    stale = login is not None and bool(old) and hmac.compare_digest(word.encode("utf-8"), old.encode("utf-8"))
+    if stale:
+        sent = logins["stale"].get(key) if key else now
+        if sent is not None and now - sent <= ADMIN_LOGIN_IDLE_S:
+            if key:
+                logins["stale"][key] = now
+            return "unauth"
+    if not ok and key:
+        # Guesses sent at once are held to the lock as guesses sent in turn are: the lock is looked
+        # at before Jellyfin is asked and set after it answers, so an address may have only so many
+        # questions with Jellyfin at a time: what is left of its free tries, then one. (A sign-in
+        # already being asked about, or in use, is no new question: a page load is several requests.)
+        asks = key not in logins["ok"] and key not in logins["pending"]
+        if asks:
+            if state["flying"].get(ip, 0) >= max(1, ADMIN_FREE_TRIES - (fails["n"] if fails is not None else 0)):
+                return "locked"
+            state["flying"][ip] = state["flying"].get(ip, 0) + 1
+        try:
+            ok, fresh = await _jellyfin_login(app, name, word)
+        finally:
+            if asks:
+                left = state["flying"].get(ip, 1) - 1
+                if left > 0:
+                    state["flying"][ip] = left
+                else:
+                    state["flying"].pop(ip, None)
         if ok is None:
             return "unavailable"  # not a wrong sign-in: nothing is counted
         if ok and fresh:
             log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
+        if not ok and stale:
+            if len(logins["stale"]) >= ADMIN_LOGINS_MAX:
+                logins["stale"].clear()
+            logins["stale"][key] = now
+            return "unauth"
         fails = state["by"].get(ip)  # (other requests ran meanwhile)
     if ok:
         state["by"].pop(ip, None)
@@ -280,19 +322,26 @@ def _refusal(request, state):
 async def _admin_guard(request, page=False):
     """Return an error Response if not authorized, else None. Nobody signed in is a 401 with no Basic
     challenge (a browser never shows its own prompt for it): the sign-in page for /admin itself
-    (`page`), a line of text for the rest."""
+    (`page`), a line of text for the rest. /admin itself is the sign-in page too when a Basic sign-in
+    was turned away for another reason (the address is locked, Jellyfin can't be asked), under that
+    refusal's status: a browser still sending an old Basic sign-in must get to the page, where the
+    sign-in it has on this site is not held up by a lock on passwords."""
     state = await _admin_state(request)
     if state == "ok":
         return None
-    if state != "unauth":
-        return _refusal(request, state)
-    if page:
+    no = _refusal(request, state) if state != "unauth" else None
+    if page and state != "disabled":
+        hdrs = dict(PAGE_HEADERS, **NO_STORE)
+        if no is not None and "Retry-After" in no.headers:
+            hdrs["Retry-After"] = no.headers["Retry-After"]
         return web.Response(
-            status=401,
+            status=no.status if no is not None else 401,
             text=render_signin(request.app),
             content_type="text/html",
-            headers=dict(PAGE_HEADERS, **NO_STORE),
+            headers=hdrs,
         )
+    if no is not None:
+        return no
     return web.Response(status=401, headers=NO_STORE, text="Sign in with %s." % _who(request.app))
 
 
@@ -333,25 +382,32 @@ async def admin_session_post(request):
     ip, token = wire.client_ip(request), request.headers.get("X-Jellyfin-Token", "").strip()
     held = request.cookies.get(ADMIN_COOKIE, "")
     if token:
-        ok = False
+        ok, ended, who = False, False, ""
         if login is not None and identity._TOKEN_RE.match(token):
-            ok = await identity.check_admin_token(app, token)
+            out = app["admin_signed_out"].get(hashlib.sha256(token.encode("utf-8")).hexdigest())
+            ident = app["hub"].ident
+            if out is not None and _now() - out <= ADMIN_SESSION_S:
+                ended = True  # signed out on the pages a moment ago (a renewal that was under way)
+            elif ident.on:
+                # whose it is, first: one question (the pages have usually asked it already) tells a
+                # sign-in that has ended from someone's who may be no administrator
+                who = await ident.whoami(token)
+                ok, ended = (None if who is None else False), who == ""
+            if not ended and ok is not None:
+                ok = await identity.check_admin_token(app, token)
         if ok is None:
             return web.json_response(
                 {"error": _NO_JELLYFIN}, status=503, headers=dict(NO_STORE, **{"Retry-After": "5"})
             )
         if not ok:
-            ident = app["hub"].ident
-            ended = login is not None and ident.on and await ident.whoami(token) == ""
             return web.json_response(
                 {"error": "that Jellyfin sign-in has ended" if ended else "not a Jellyfin administrator's sign-in"},
                 status=401 if ended else 403,
                 headers=NO_STORE,
             )
+        renewal = bool(held) and len(held) <= 128 and _session_key(held) in app["admin_sessions"]
         sid = _session_open(app, "token", held)
-        if sid != held:  # (not a renewal: who, for the log)
-            ident = app["hub"].ident
-            who = (await ident.whoami(token)) if ident.on else ""
+        if not renewal:
             log.info(
                 "admin: Jellyfin administrator %s signed in from %s (the sign-in their browser has here)",
                 who or "(name not asked)",
@@ -367,7 +423,7 @@ async def admin_session_post(request):
             no = _refusal(request, state)
             hdrs = dict(NO_STORE, **{k: v for k, v in no.headers.items() if k == "Retry-After"})
             return web.json_response({"error": no.text}, status=no.status, headers=hdrs)
-        sid = _session_open(app, "password")
+        sid = _session_open(app, "password", held)
     resp = web.json_response({"ok": True}, headers=NO_STORE)
     resp.set_cookie(
         ADMIN_COOKIE, sid, httponly=True, samesite="Strict", secure=_https(request), path=_cookie_path(data)
@@ -376,8 +432,20 @@ async def admin_session_post(request):
 
 
 async def admin_session_delete(request):
-    """End this browser's session (signing out on the home page or in a room does)."""
-    request.app["admin_sessions"].pop(_session_key(request.cookies.get(ADMIN_COOKIE, "")), None)
+    """End this browser's session (signing out on the home page or in a room does). The pages send
+    the token they are signing out with it: it opens no session for a while after (a renewal an open
+    admin page had under way must not undo the sign-out), whatever is still remembered of it."""
+    app = request.app
+    app["admin_sessions"].pop(_session_key(request.cookies.get(ADMIN_COOKIE, "")), None)
+    token = request.headers.get("X-Jellyfin-Token", "").strip()
+    if identity._TOKEN_RE.match(token):
+        key, out, now = hashlib.sha256(token.encode("utf-8")).hexdigest(), app["admin_signed_out"], _now()
+        app["admin_cache"].pop(key, None)  # (identity.check_admin_token's verdict)
+        for k in [k for k, t in out.items() if now - t > ADMIN_SESSION_S]:
+            del out[k]
+        if len(out) >= ADMIN_SESSIONS_MAX * 4:
+            out.clear()
+        out[key] = now
     data, _bad = await wire.read_json_object(request, ADMIN_SESSION_BODY_MAX)
     resp = web.json_response({"ok": True}, headers=NO_STORE)
     resp.del_cookie(ADMIN_COOKIE, path=_cookie_path(data))
@@ -971,7 +1039,9 @@ _SIGNIN_JS = r"""
    return post({'X-Jellyfin-Token':token},{}).then(function(r){
      if(r.ok)return enter();
      if(r.status===403)return ask("The Jellyfin account signed in on this site isn't an administrator. Sign in as one:",false,true);
-     if(r.status===503)return ask("Jellyfin can't be reached to check your sign-in. Try again in a moment.",true);
+     if(r.status===503)return ask("Jellyfin can't be reached to check your sign-in. Try again in a moment.",true,true);
+     // (401: that sign-in has ended. Forgotten here as the home page would, so Quick Connect asks afresh)
+     if(r.status===401){try{localStorage.removeItem('wp_room_auth');}catch(e){}}
      ask('');
    },function(){ask('');});
  });

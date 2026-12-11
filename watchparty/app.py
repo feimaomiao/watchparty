@@ -185,6 +185,7 @@ def create_app(
     app["admin_login"] = admin_login
     app["admin_logins"] = new_admin_logins()
     app["admin_sessions"] = new_admin_sessions()  # the browsers signed in (admin.py: a cookie each)
+    app["admin_signed_out"] = {}  # hash of a token signed out on the pages -> when (admin_session_delete)
     app["telemetry_path"] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
     app["telemetry_state"] = {"times": deque(), "warned": False}
