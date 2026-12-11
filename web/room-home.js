@@ -1,5 +1,5 @@
-/* Party room: the room editor (Create a room, Edit room) and the homepage (its rooms, and the viewer's
- * own name and color).
+/* Party room: the room editor (New room, Edit room) and the homepage (its side panel, its rooms, and
+ * Settings: the viewer's own name and color).
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
@@ -10,13 +10,12 @@
     cardLine = R.cardLine,
     err = R.err,
     jf = R.jf,
-    roomIdFromLink = R.roomIdFromLink,
     send = R.send,
     setPref = R.setPref,
     showInfo = R.showInfo,
     signOut = R.signOut;
 
-  // -- the room editor (Create a room on the homepage, Edit room in a room): a name, and the shows
+  // -- the room editor (New room on the homepage, Edit room in a room): a name, and the shows
   // with where each starts (season and episode; the default is the adder's Jellyfin Next Up) --
   function makeEditor(box, init, opt) {
     box.innerHTML = '';
@@ -513,13 +512,20 @@
     if (n) document.title = n + ' · ' + R.appName;
     R.renderInfo(); // (an empty room's lobby says its name)
   }
+  // The editor's dialog (#wp-edit): Edit room in a room, New room on the homepage.
+  function showEdit(title, note) {
+    $('wp-edit-title').textContent = title;
+    $('wp-edit-note').textContent = note || '';
+    $('wp-edit-note').hidden = !note;
+    $('wp-edit').hidden = false;
+  }
   function closeEdit() {
     $('wp-edit').hidden = true;
     $('wp-editor').innerHTML = '';
   }
   function openEdit() {
     R.toggleShows(false);
-    $('wp-edit').hidden = false;
+    showEdit('Edit room');
     var mine = !R.roomMeta.by || R.roomMeta.by === R.me; // its creator (or nobody's: an unnamed room)
     var opened = R.roomShows().slice(),
       openedMeta = R.roomMeta; // what this dialog started from
@@ -574,27 +580,115 @@
     );
   }
 
-  // -- the homepage (watchparty's own address, no room in it): join a room, or create one --
+  // -- the homepage (watchparty's own address, no room in it): the rooms to join, New room, and a side
+  // panel (opened by the menu button, as Jellyfin's is) with you, Rooms, Settings and Sign out --
   var homeItems = {};
   function startHome() {
     document.body.classList.add('wp-home-mode');
     $('wp-home').hidden = false;
-    document.title = R.appName;
     $('wp-home-signout').addEventListener('click', signOut);
+    $('wp-nav-admin').href = BASE + '/admin';
     startProfile();
-    $('wp-joinform').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var id = roomIdFromLink($('wp-joinlink').value);
-      if (id) location.href = BASE + '/room/' + id;
-      else $('wp-joinlink').value = '';
+    $('wp-navbtn').addEventListener('click', function () {
+      toggleNav();
     });
+    $('wp-navscrim').addEventListener('click', function () {
+      toggleNav(false);
+    });
+    $('wp-nav-rooms').addEventListener('click', function () {
+      go('rooms');
+    });
+    $('wp-nav-settings').addEventListener('click', function () {
+      go('settings');
+    });
+    $('wp-me').addEventListener('click', function () {
+      go('settings');
+    });
+    $('wp-nav-admin').addEventListener('click', function () {
+      toggleNav(false);
+    });
+    $('wp-newroom').addEventListener('click', openCreate);
+    // Escape: out of New room (a search field with text in it is emptied first, the browser's own), else
+    // out of the side panel
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+      if (!$('wp-edit').hidden) {
+        if (!(e.target && e.target.type === 'search' && e.target.value)) closeCreate();
+      } else toggleNav(false);
+    });
+    window.addEventListener('popstate', function () {
+      toggleNav(false);
+      showView();
+    });
+    showView(true);
+    var gone = new URLSearchParams(location.search).get('deleted');
+    if (gone !== null) {
+      var note = document.createElement('p');
+      note.className = 'wp-dim wp-home-gone';
+      note.textContent = 'The room you were in was deleted' + (gone ? ' by ' + gone : '') + '.';
+      $('wp-roomlist').parentNode.insertBefore(note, $('wp-roomlist'));
+    }
+    loadRooms();
+    setInterval(loadRooms, 15000);
+  }
+  // The side panel: closed, it is off the page's edge (room.css) and inert, so out of the tab order at once.
+  function navOpen() {
+    return $('wp-home').classList.contains('wp-nav-open');
+  }
+  function toggleNav(open) {
+    open = typeof open === 'boolean' ? open : !navOpen();
+    if (open === navOpen()) return;
+    $('wp-home').classList.toggle('wp-nav-open', open);
+    $('wp-nav').inert = !open;
+    $('wp-navbtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) $(shownView === 'settings' ? 'wp-nav-settings' : 'wp-nav-rooms').focus();
+    else if ($('wp-nav').contains(document.activeElement)) $('wp-navbtn').focus();
+  }
+  // The homepage's two views: the rooms, and Settings at #settings (so Back and a reload keep the place).
+  var shownView = null;
+  function showView(first) {
+    var v = location.hash === '#settings' ? 'settings' : 'rooms';
+    if (v === shownView) return;
+    if (shownView === 'settings') commitNick(); // (leaving is leaving the field)
+    shownView = v;
+    $('wp-home').setAttribute('data-view', v);
+    $('wp-roomlist').hidden = v !== 'rooms';
+    $('wp-settings').hidden = v !== 'settings';
+    [
+      ['wp-nav-rooms', 'rooms'],
+      ['wp-nav-settings', 'settings']
+    ].forEach(function (x) {
+      if (x[1] === v) $(x[0]).setAttribute('aria-current', 'page');
+      else $(x[0]).removeAttribute('aria-current');
+    });
+    document.title = (v === 'settings' ? 'Settings · ' : '') + R.appName;
+    // (a room's chat, or another browser, may have changed the name and color since; at the page's start
+    // startProfile has just asked)
+    if (v === 'settings' && !first) loadProfile();
+    window.scrollTo(0, 0);
+  }
+  function go(v) {
+    var hash = v === 'settings' ? '#settings' : '';
+    toggleNav(false);
+    if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
+    showView();
+  }
+  // New room: the room editor in its dialog. While it is up the page behind takes no clicks or keys.
+  function openCreate() {
+    if (!$('wp-edit').hidden) return;
+    toggleNav(false);
+    showEdit(
+      'New room',
+      "Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while."
+    );
     makeEditor(
-      $('wp-create'),
+      $('wp-editor'),
       { name: '', shows: [] },
       {
         action: 'Create room',
         access: true,
         fold: true,
+        onCancel: closeCreate,
         onSave: function (v, whole) {
           return roomsApi('POST', '/rooms', v).then(function (r) {
             R.freshRoom(r.id);
@@ -606,20 +700,18 @@
         }
       }
     );
-    var gone = new URLSearchParams(location.search).get('deleted');
-    if (gone !== null) {
-      var note = document.createElement('p');
-      note.className = 'wp-dim wp-home-gone';
-      note.textContent = 'The room you were in was deleted' + (gone ? ' by ' + gone : '') + '.';
-      $('wp-roomlist').parentNode.insertBefore(note, $('wp-roomlist'));
-    }
-    loadRooms();
-    setInterval(loadRooms, 15000);
+    $('wp-home').inert = true;
+    $('wp-editor').querySelector('.wp-ed-name').focus();
+  }
+  function closeCreate() {
+    closeEdit();
+    $('wp-home').inert = false;
+    $('wp-newroom').focus();
   }
   function loadRooms() {
     roomsApi('GET', '/rooms.json')
       .then(function (j) {
-        meQ('setadmin').hidden = j.admin !== true; // (a Jellyfin administrator: the way to /admin)
+        $('wp-nav-admin').hidden = j.admin !== true; // (a Jellyfin administrator: the way to /admin)
         var rooms = j.rooms || [],
           need = {};
         rooms.forEach(function (c) {
@@ -847,11 +939,7 @@
     if (!its.length) {
       var set = el('button', 'wp-primary wp-hero-go', 'Set up a room');
       set.type = 'button';
-      set.addEventListener('click', function () {
-        var n = document.querySelector('#wp-create .wp-ed-name');
-        n.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        n.focus({ preventScroll: true });
-      });
+      set.addEventListener('click', openCreate);
       f.body.appendChild(set);
       return f.el;
     }
@@ -880,15 +968,14 @@
     return f.el;
   }
 
-  // -- you (the top of the homepage): the viewer's name in its color; a click opens their name and
-  // color for the chat. It is the chat overlay's Settings > You (chat-overlay.js wireProfileControls:
-  // the same classes, hooks and behaviour), saved over HTTP because this page has no chat socket
-  // (rooms.py /profile). What's drawn is always the server's answer: it cuts names and lifts dark
-  // colors, so what is seen here is what everyone sees. A Jellyfin administrator also finds the way
-  // to this server's /admin there. --
+  // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name and
+  // color for the chat. The editor is the chat overlay's Settings > You (chat-overlay.js
+  // wireProfileControls: the same classes, hooks and behaviour), saved over HTTP because this page has no
+  // chat socket (rooms.py /profile). What's drawn is always the server's answer: it cuts names and lifts
+  // dark colors, so what is seen here is what everyone sees. --
   var me = { user: '', nick: '', color: '', nickAsked: null, seq: 0 };
   function meQ(name) {
-    return $('wp-mepop').querySelector('[data-wp="' + name + '"]');
+    return $('wp-you').querySelector('[data-wp="' + name + '"]');
   }
   function meNote(text) {
     var n = meQ('setmenote');
@@ -910,7 +997,7 @@
       function (p) {
         if (seq === me.seq) gotProfile(p);
       },
-      function () {} // (the account's name stays shown; opening the editor asks again)
+      function () {} // (the account's name stays shown; opening Settings asks again)
     );
   }
   function saveProfile(change, what) {
@@ -935,7 +1022,7 @@
     saveProfile({ nick: n }, 'name');
   }
   function renderProfile() {
-    var pop = $('wp-mepop'),
+    var pop = $('wp-you'),
       shown = R.displayName(me.nick, me.user),
       hue = me.color || R.colorForUser(me.user);
     $('wp-mename').textContent = shown || 'You'; // textContent: a name is never markup
@@ -960,34 +1047,15 @@
     meQ('setme').style.color = hue;
     meQ('setcolor0').disabled = !me.color;
   }
-  function toggleProfile(open) {
-    var pop = $('wp-mepop');
-    open = typeof open === 'boolean' ? open : pop.hidden;
-    if (open === !pop.hidden) return;
-    if (!open) commitNick(); // (closing is leaving the field)
-    pop.hidden = !open;
-    $('wp-mebtn').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) loadProfile(); // (a room's chat, or another browser, may have changed it since)
-  }
   function startProfile() {
-    var box = $('wp-me');
-    box.innerHTML =
-      '<button type="button" id="wp-mebtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="wp-mepop" ' +
-      'title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span>' +
-      '<b id="wp-mename"></b></button>' +
-      '<div id="wp-mepop" role="dialog" aria-label="Your name and color in the chat" hidden>' +
+    $('wp-you').innerHTML =
       '<div class="wp-set-sec">You</div>' +
       '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
       '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
       '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
       '<button type="button" class="wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>' +
-      '<a class="wp-me-admin" data-wp="setadmin" target="_blank" rel="noopener" hidden ' +
-      'title="This server\'s own settings, for Jellyfin administrators (a new tab)">' +
-      '<span class="material-icons" aria-hidden="true">settings</span><span>Server settings</span>' +
-      '<span class="material-icons" aria-hidden="true">open_in_new</span></a></div>';
-    meQ('setadmin').href = BASE + '/admin';
+      '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>';
     var colors = meQ('setcolors');
     R.colorSwatches().forEach(function (c) {
       var b = document.createElement('button');
@@ -1022,23 +1090,11 @@
         e.preventDefault();
         commitNick();
         nick.blur();
-      } else if (e.key === 'Escape') nick.value = me.nick; // (the editor then closes)
+      } else if (e.key === 'Escape') nick.value = me.nick; // (the name as it was)
     });
     nick.addEventListener('change', commitNick);
-    $('wp-mebtn').addEventListener('click', function () {
-      toggleProfile();
-    });
-    box.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || $('wp-mepop').hidden) return;
-      toggleProfile(false);
-      $('wp-mebtn').focus();
-    });
-    document.addEventListener('mousedown', function (e) {
-      if (!box.contains(e.target)) toggleProfile(false);
-    });
     me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
     renderProfile();
-    box.hidden = false;
     loadProfile();
   }
   // Is this viewer a Jellyfin administrator (the pages then link to /admin)? The server's word, in

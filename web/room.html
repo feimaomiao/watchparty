@@ -25,28 +25,38 @@
 </head><body>
 <div id="wp-home" hidden>
   <header class="wp-home-top">
+    <button id="wp-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" title="Menu: rooms, settings, sign out" aria-label="Menu"><span class="material-icons">menu</span></button>
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
-    <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Paste a room link" aria-label="A room link" autocomplete="off"><button type="submit">Join</button></form>
-    <!-- you (room-home.js startProfile): the viewer's name in its color; a click opens their name and color for
-         the chat and, for a Jellyfin administrator, the way to /admin -->
-    <div id="wp-me" hidden></div>
+    <!-- opens the room editor as a dialog (#wp-edit below; room-home.js openCreate) -->
+    <button id="wp-newroom" class="wp-primary" type="button" aria-haspopup="dialog" title="Start a room: a name, and what you'll watch"><span class="material-icons" aria-hidden="true">add</span>New room</button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
-    <button id="wp-home-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>
+  <!-- the side panel (room-home.js toggleNav), opened by the menu button as Jellyfin's is: you (the viewer's
+       name in its color), the homepage's two views, and, for a Jellyfin administrator, the way to /admin -->
+  <div id="wp-navscrim"></div>
+  <nav id="wp-nav" aria-label="Menu" inert>
+    <button id="wp-me" class="wp-nav-item" type="button" title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span><b id="wp-mename"></b></button>
+    <button id="wp-nav-rooms" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">home</span>Rooms</button>
+    <button id="wp-nav-settings" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">settings</span>Settings</button>
+    <a id="wp-nav-admin" class="wp-nav-item" target="_blank" rel="noopener" hidden title="This server's own settings, for Jellyfin administrators (a new tab)"><span class="material-icons" aria-hidden="true">dns</span><span>Server settings</span><span class="material-icons" aria-hidden="true">open_in_new</span></a>
+    <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
+  </nav>
   <main class="wp-home-main">
     <!-- room-home.js renderRooms: the first room (people in it first, else the latest used) over its show's
          picture, the rest as tiles under it; with no rooms, a first room to start from your Next Up -->
     <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
-    <section class="wp-home-new">
-      <h2>New room</h2>
-      <p class="wp-dim">Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.</p>
-      <div id="wp-create"></div>
+    <!-- room-home.js startProfile: your name and color for the chat -->
+    <section id="wp-settings" aria-labelledby="wp-settings-h" hidden>
+      <h2 id="wp-settings-h">Settings</h2>
+      <div id="wp-you"></div>
     </section>
   </main>
 </div>
+<!-- the room editor as a dialog: Edit room in a room, New room on the homepage (room-home.js) -->
 <div id="wp-edit" hidden>
-  <div class="wp-edit-box">
-    <h2>Edit room</h2>
+  <div class="wp-edit-box" role="dialog" aria-modal="true" aria-labelledby="wp-edit-title">
+    <h2 id="wp-edit-title">Edit room</h2>
+    <p id="wp-edit-note" class="wp-dim" hidden></p>
     <div id="wp-editor"></div>
   </div>
 </div>

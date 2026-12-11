@@ -1203,13 +1203,6 @@
     return '↓ ' + who + (j.pct != null ? ' ' + j.pct + '%' : '') + (j.share ? ' (alongside)' : '');
   }
 
-  // A room from what someone pasted: a room link (…/room/<id>) or the id alone; else null
-  function roomIdFromLink(text) {
-    var t = String(text || '').trim(),
-      m = /\/room\/([a-z0-9]{6,32})(?:[\/?#]|$)/.exec(t);
-    if (m) return m[1];
-    return /^[a-z0-9]{6,32}$/.test(t) ? t : null;
-  }
   function ago(sec) {
     sec = Math.max(0, Math.round(sec));
     if (sec < 90) return 'just now';
@@ -1287,7 +1280,6 @@
     dlText: dlText,
     piecesHere: piecesHere,
     PIECES_SAFE_S: PIECES_SAFE_S,
-    roomIdFromLink: roomIdFromLink,
     ago: ago,
     cardLine: cardLine,
     heroLines: heroLines,
@@ -2722,7 +2714,6 @@
   R.probeCan = probeCan;
   R.reachable = reachable;
   R.readyEnough = readyEnough;
-  R.roomIdFromLink = roomIdFromLink;
   R.roomProfile = roomProfile;
   R.sNow = sNow;
   R.send = send;

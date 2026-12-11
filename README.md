@@ -97,8 +97,8 @@ one hard reload after an update.
 
 The page is for Jellyfin administrators: the browser asks for a name and password, and a Jellyfin
 administrator's own open it (the server checks them with Jellyfin, signs that session out again and
-keeps neither). An administrator also finds a **Server settings** link to it under their name on the
-homepage and at the bottom of the chat's Settings. `WATCHPARTY_ADMIN_PASSWORD`, when set, opens it
+keeps neither). An administrator also finds a **Server settings** link to it in the homepage's side
+panel and at the bottom of the chat's Settings. `WATCHPARTY_ADMIN_PASSWORD`, when set, opens it
 too. Changes apply live. The page sets:
 
 - **Instance name**, **reaction emoji**, **history size** (messages kept per room).

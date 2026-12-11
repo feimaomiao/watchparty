@@ -26,7 +26,7 @@
 //      alongside the room's stream, and its bar shows it
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
 //   8. Watch together from the REAL jellyfin-web (overlay injected): a movie's page and a series' page
-//   11. the homepage: the rooms listed, Create a room (a show, a chosen start), Edit room (rename, a new
+//   11. the homepage: the rooms listed, New room (a show, a chosen start), Edit room (rename, a new
 //       start), Delete room
 //   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
@@ -1391,7 +1391,7 @@ async function signIn(page, token, url) {
       ck('8 ... and its room opens an episode of it (Next Up)', !!ep, ep || (await state(C)));
     }
 
-    // 11. the homepage: the rooms, Create a room (a show + a chosen start), Edit room, Delete room
+    // 11. the homepage: the rooms, New room (a show + a chosen start), Edit room, Delete room
     const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
     const E = await ctxE.newPage();
     E.on('pageerror', e => log('pageerror E', String(e).slice(0, 200)));
@@ -1410,11 +1410,12 @@ async function signIn(page, token, url) {
       !!homeList,
       homeList || (await E.evaluate(() => document.body.innerText.slice(0, 300)))
     );
-    await E.fill('#wp-create .wp-ed-name', 'Film Fridays');
-    await E.fill('#wp-create .wp-ed-find input', 'WP Show');
-    await E.waitForSelector('#wp-create .wp-ed-res button', { timeout: 8000 });
-    await E.click('#wp-create .wp-ed-res button');
-    const epSel = '#wp-create .wp-ed-row select:nth-of-type(2)';
+    await E.click('#wp-newroom'); // (the room editor, in its dialog)
+    await E.fill('#wp-editor .wp-ed-name', 'Film Fridays');
+    await E.fill('#wp-editor .wp-ed-find input', 'WP Show');
+    await E.waitForSelector('#wp-editor .wp-ed-res button', { timeout: 8000 });
+    await E.click('#wp-editor .wp-ed-res button');
+    const epSel = '#wp-editor .wp-ed-row select:nth-of-type(2)';
     await until(
       () =>
         E.evaluate(sel => {
@@ -1430,7 +1431,7 @@ async function signIn(page, token, url) {
       x.dispatchEvent(new Event('change'));
       return o.value;
     }, epSel);
-    await E.click('#wp-create .wp-primary');
+    await E.click('#wp-editor .wp-primary');
     await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
     const made = await until(
       () =>
@@ -1521,16 +1522,17 @@ async function signIn(page, token, url) {
     // 12. who can join: Alice (E) creates an invite-only room; Bob (F) can't see or enter it; she ticks
     // him in Edit room and he can; his Edit room has no guest list or Delete; taken off, he's let go
     await E.goto(WP + '/');
-    await E.waitForSelector('#wp-create .wp-ed-name', { timeout: 10000 });
-    await E.fill('#wp-create .wp-ed-name', 'Just us');
-    await until(() => E.evaluate(() => document.querySelectorAll('#wp-create .wp-ed-people input').length > 0), 10000);
+    await E.click('#wp-newroom', { timeout: 10000 });
+    await E.waitForSelector('#wp-editor .wp-ed-name', { timeout: 10000 });
+    await E.fill('#wp-editor .wp-ed-name', 'Just us');
+    await until(() => E.evaluate(() => document.querySelectorAll('#wp-editor .wp-ed-people input').length > 0), 10000);
     await E.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-create .wp-ed-access input[type=radio]')].find(
+      const r = [...document.querySelectorAll('#wp-editor .wp-ed-access input[type=radio]')].find(
         x => x.value === 'list'
       );
       r.click();
     });
-    await E.click('#wp-create .wp-primary');
+    await E.click('#wp-editor .wp-primary');
     await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
     const privUrl = E.url();
     const privMeta = await until(

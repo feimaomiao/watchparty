@@ -1008,18 +1008,6 @@ eq(
 
 // ---- the homepage ----
 eq(
-  'room from a pasted link',
-  [
-    'https://watchparty.x.ts.net/room/k3x9q2m7pa',
-    'http://h/wp/room/k3x9q2m7pa?item=1',
-    ' k3x9q2m7pa ',
-    'room/AB',
-    'nonsense here',
-    ''
-  ].map(r.roomIdFromLink),
-  ['k3x9q2m7pa', 'k3x9q2m7pa', 'k3x9q2m7pa', null, null, null]
-);
-eq(
   'ago',
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
