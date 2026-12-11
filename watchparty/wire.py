@@ -1,7 +1,6 @@
 """Cleaning what clients send, and the chat entry's wire form (pure helpers)."""
 
 import json
-import os
 import re
 import time
 from aiohttp.http_exceptions import HttpProcessingError
@@ -13,16 +12,21 @@ _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _LONE_SURROGATES = re.compile("[%s-%s]" % (chr(0xD800), chr(0xDFFF)))
 
 
-# Where the client's own address is, behind the proxy in front of this server: tailscale serve and
-# most reverse proxies put it in X-Forwarded-For; behind a Cloudflare Tunnel, CF-Connecting-IP is the
-# one Cloudflare sets itself. Display only (logs, telemetry rows), never a permission.
-CLIENT_IP_HEADER = os.environ.get("WATCHPARTY_CLIENT_IP_HEADER", "X-Forwarded-For")
+# Where the client's own address is, behind the proxy in front of this server (config clientIpHeader):
+# tailscale serve and most reverse proxies put it in X-Forwarded-For; behind a Cloudflare Tunnel,
+# CF-Connecting-IP is the one Cloudflare sets itself. Display only (logs, telemetry rows), never a permission.
+CLIENT_IP_HEADER = "X-Forwarded-For"
 
 
 def client_ip(request):
     """The client's address: the configured header's LAST entry (the one the proxy nearest this
     server added; earlier ones are whatever the client sent), else the socket's peer."""
-    v = str(request.headers.get(CLIENT_IP_HEADER) or "").split(",")[-1].strip()
+    try:
+        cfg = request.app["config"]
+    except (KeyError, TypeError):
+        cfg = None
+    hdr = (cfg.get("clientIpHeader") if isinstance(cfg, dict) else None) or CLIENT_IP_HEADER
+    v = str(request.headers.get(hdr) or "").split(",")[-1].strip()
     return _CTRL_CHARS.sub("", v or str(request.remote or ""))[:64]
 
 

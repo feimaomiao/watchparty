@@ -15,35 +15,8 @@ services:
       # Linux needs this for host.docker.internal; Docker Desktop / OrbStack provide it.
       - "host.docker.internal:host-gateway"
     environment:
-      # /admin opens for a Jellyfin administrator's own sign-in. A password here is a second way
-      # in (user "admin"), and the only one with WATCHPARTY_JELLYFIN_AUTH=off.
-      WATCHPARTY_ADMIN_PASSWORD: "${WATCHPARTY_ADMIN_PASSWORD:-}"
-      # Jellyfin on the Docker host: who each chat socket is (its sign-in), and who is an
-      # administrator. WATCHPARTY_JELLYFIN_AUTH=off (in .env) trusts the browser's user name instead.
-      WATCHPARTY_JELLYFIN_URL: "${WATCHPARTY_JELLYFIN_URL:-http://host.docker.internal:8096}"
-      WATCHPARTY_JELLYFIN_AUTH: "${WATCHPARTY_JELLYFIN_AUTH:-on}"
-      # Wire-truth sampler (tailscale per-peer bytes). Off by default in the container:
-      # it needs tailscale's LocalAPI proof mounted (see README "Docker on macOS").
-      WATCHPARTY_NET_SAMPLER: "${WATCHPARTY_NET_SAMPLER:-off}"
-      WATCHPARTY_TS_LOCALAPI_HOST: "${WATCHPARTY_TS_LOCALAPI_HOST:-host.docker.internal}"
-      WATCHPARTY_TS_PROOF_GLOB: "${WATCHPARTY_TS_PROOF_GLOB:-/tailscale/sameuserproof-*}"
-      # Optional, and most setups need none of it: calls go browser to browser and find their way
-      # with the STUN server set in /admin. A TURN relay for the few networks where that fails
-      # (README "Calls"): Cloudflare Realtime TURN (key id + token), or your own TURN server
-      # (URLs + shared secret).
-      WATCHPARTY_TURN_KEY_ID: "${WATCHPARTY_TURN_KEY_ID:-}"
-      WATCHPARTY_TURN_KEY_TOKEN: "${WATCHPARTY_TURN_KEY_TOKEN:-}"
-      WATCHPARTY_ICE_URLS: "${WATCHPARTY_ICE_URLS:-}"
-      WATCHPARTY_TURN_SECRET: "${WATCHPARTY_TURN_SECRET:-}"
-      WATCHPARTY_TURN_TTL: "${WATCHPARTY_TURN_TTL:-86400}"
-      # The header with the viewer's address: X-Forwarded-For, or CF-Connecting-IP behind Cloudflare.
-      WATCHPARTY_CLIENT_IP_HEADER: "${WATCHPARTY_CLIENT_IP_HEADER:-X-Forwarded-For}"
-      # Party-copy notices to an ntfy server (e.g. http://host.docker.internal:2586); empty = off.
-      WATCHPARTY_NTFY_URL: "${WATCHPARTY_NTFY_URL:-}"
-      WATCHPARTY_NTFY_TOKEN: "${WATCHPARTY_NTFY_TOKEN:-}"
-      WATCHPARTY_NTFY_TOPIC: "${WATCHPARTY_NTFY_TOPIC:-watchparty}"
-      # Party copies' live audio needs ffmpeg (the image has it); "none" turns that off.
-      WATCHPARTY_FFMPEG: "${WATCHPARTY_FFMPEG:-ffmpeg}"
+      # Every setting of the server's own is in config.json on the volume, edited in /admin (Jellyfin,
+      # sign-in, calls, notifications, party copies, wire numbers). Only the container's clock is set here.
       TZ: "${TZ:-UTC}"
     restart: unless-stopped
     healthcheck:

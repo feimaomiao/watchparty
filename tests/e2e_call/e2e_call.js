@@ -698,7 +698,7 @@ const portTaken = port =>
     const setMax = async v => {
       await A.click('[data-wp="settings"]');
       await A.selectOption('[data-wp="setcammax"]', v);
-      await A.click('[data-wp="settings"]');
+      await A.click('#wp-settings-close');
     };
     await setMax('1');
     let tv = [];
@@ -761,7 +761,7 @@ const portTaken = port =>
     await A.click('[data-wp="settings"]');
     await A.selectOption('[data-wp="setcammax"]', '1');
     await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', 'pin');
-    await A.click('[data-wp="settings"]');
+    await A.click('#wp-settings-close');
     const healsPure = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
     await A.click('[data-wp="callpure"]');
     await sleep(500);
@@ -848,7 +848,7 @@ const portTaken = port =>
     await A.click('[data-wp="settings"]');
     await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', '');
     await A.selectOption('[data-wp="setcammax"]', '0');
-    await A.click('[data-wp="settings"]');
+    await A.click('#wp-settings-close');
     await A.setViewportSize({ width: 1100, height: 760 });
   }
   // ---- video in a new tab (the dock's ↗): A's pictures move into a tab of their own and keep
@@ -959,7 +959,7 @@ const portTaken = port =>
     await A.click('[data-wp="settings"]');
     await A.selectOption('[data-wp="setcammax"]', '1');
     await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', 'pin');
-    await A.click('[data-wp="settings"]');
+    await A.click('#wp-settings-close');
     const [pop] = await Promise.all([A.waitForEvent('popup'), A.click('[data-wp="callpop"]')]);
     await pop.setViewportSize({ width: 1920, height: 1080 });
     let free = false;
@@ -999,7 +999,7 @@ const portTaken = port =>
     await A.click('[data-wp="settings"]');
     await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', '');
     await A.selectOption('[data-wp="setcammax"]', '0');
-    await A.click('[data-wp="settings"]');
+    await A.click('#wp-settings-close');
     // the photos step below expects 720p cameras: wait out the 30 s capture hold
     for (let i = 0; i < 45; i++) {
       await sleep(1000);
@@ -1036,7 +1036,7 @@ const portTaken = port =>
     );
     await A.click('[data-wp="settings"]');
     await A.check('[data-wp="setphotos"]');
-    await A.click('[data-wp="settings"]');
+    await A.click('#wp-settings-close');
     for (const p of all.slice(1)) await p.evaluate(() => __wpCall.setPhotos(true));
     let sh = [];
     for (let i = 0; i < 20; i++) {

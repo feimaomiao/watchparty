@@ -161,23 +161,25 @@ async def jellyfin_stop_encoding(token, device, session):
 
 # ---- party-copy notices (optional): one ntfy push per conversion milestone ----
 # Started, ready, stopped, failed, or its tab stopped checking in -- so whoever runs the server sees
-# party copies without reading logs. Off unless WATCHPARTY_NTFY_URL is set (an ntfy server's base
-# URL; JSON publish, the topic in the body). Originals never book the slot, so they send nothing.
-# Fire and forget: a slow or dead ntfy never touches a slot response.
-NTFY_URL = os.environ.get("WATCHPARTY_NTFY_URL", "").rstrip("/")
-NTFY_TOKEN = os.environ.get("WATCHPARTY_NTFY_TOKEN", "")
-NTFY_TOPIC = os.environ.get("WATCHPARTY_NTFY_TOPIC", "watchparty")
+# party copies without reading logs. Off unless /admin has an ntfy server (config ntfyUrl: its base
+# URL; JSON publish, the topic in the body), read at each notice. Originals never book the slot, so
+# they send nothing. Fire and forget: a slow or dead ntfy never touches a slot response.
 COPY_AGAIN_S = 900  # a booking this soon after the same copy's last one ended is a restart
 COPY_OUTCOMES = ("done", "stopped", "failed")  # what a current overlay says when it frees the slot
 
 
-async def ntfy_publish(title, message, priority, tags):
+async def ntfy_publish(cfg, title, message, priority, tags):
+    """One notice to the settings' ntfy server: its HTTP status, or None (none set, or it failed)."""
+    url, token = cfg.get("ntfyUrl") or "", cfg.get("ntfyToken") or ""
+    if not url:
+        return None
     timeout = aiohttp.ClientTimeout(total=10)
-    headers = {"Authorization": "Bearer " + NTFY_TOKEN} if NTFY_TOKEN else {}
-    body = {"topic": NTFY_TOPIC, "title": title, "message": message, "priority": priority, "tags": tags}
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    topic = cfg.get("ntfyTopic") or "watchparty"
+    body = {"topic": topic, "title": title, "message": message, "priority": priority, "tags": tags}
     try:
         async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.post(NTFY_URL, json=body, headers=headers) as r:
+            async with s.post(url, json=body, headers=headers) as r:
                 if r.status >= 300:
                     log.warning("ntfy publish refused: HTTP %d", r.status)
                 return r.status
@@ -234,6 +236,14 @@ def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=N
 
 def _copy_notify(app, event, lease, now, **kw):
     send = app["copy_notify"]
+    if send is ntfy_publish:  # (the default: to the ntfy server /admin names, when it names one)
+        if not app["config"].get("ntfyUrl"):
+            return
+        cfg = app["config"]
+
+        def send(*note):
+            return ntfy_publish(cfg, *note)
+
     note = send and copy_notice(event, lease, now - lease["since"], **kw)
     if not note:
         return
@@ -525,12 +535,10 @@ async def _copy_slot_ctx(app):
 # browser asks for the very same conversion (the URL Jellyfin gave them, minus its per-viewer ids:
 # same item, file, track, codecs, bitrate cap) downloads the file from here -- while it's still being
 # fetched, too. Once it's all here, Jellyfin's encoding is stopped (its own copy deleted) and the slot
-# is free for the next conversion. Kept up to WATCHPARTY_COPY_CACHE_GB (least recently used first,
-# never one being read), and WATCHPARTY_COPY_CACHE_DAYS unread at most; 0 GB turns it off (then each
+# is free for the next conversion. Kept up to config copyCacheGb (least recently used first,
+# never one being read), and copyCacheDays unread at most; 0 GB turns it off (then each
 # tab fetches from Jellyfin as before). Bytes only: who may have them is asked per viewer, with their
 # own Jellyfin token. Originals (/Items/{id}/Download) are never cached: they come down as they are.
-COPY_CACHE_GB = float(os.environ.get("WATCHPARTY_COPY_CACHE_GB", "40") or 0)
-COPY_CACHE_DAYS = float(os.environ.get("WATCHPARTY_COPY_CACHE_DAYS", "30") or 0)
 COPY_CACHE_RESERVE = 20e9  # bytes the disk keeps free after Jellyfin's file AND ours
 COPY_TICKET_TTL_S = 6 * 3600
 COPY_TICKETS_MAX = 512
@@ -624,7 +632,7 @@ class CopyCache:
 
     def __init__(self, path, cap_bytes, max_age_s=None, reserve=None):
         self.dir, self.cap, self.reserve = path, cap_bytes, reserve
-        self.max_age = COPY_CACHE_DAYS * 86400 if max_age_s is None else max_age_s
+        self.max_age = 30 * 86400 if max_age_s is None else max_age_s
         self.entries, self.tickets, self.closing = {}, {}, False
         self.refused = {}  # key -> monotonic time its refusal stands until
 

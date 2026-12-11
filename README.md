@@ -33,51 +33,78 @@ VPN or reverse proxy, not on a public port
 
 Settings are at `/admin`, for **Jellyfin's administrators** and nobody else (the server asks
 Jellyfin, so there is nothing to set up): signed in on the homepage as one, you are in with one
-click; otherwise the page asks you to sign in with Jellyfin. `WATCHPARTY_ADMIN_PASSWORD` is
-only for a server run with `WATCHPARTY_JELLYFIN_AUTH=off`, where there is no Jellyfin to ask.
+click; otherwise the page asks you to sign in with Jellyfin. An admin password is only for a
+server with Jellyfin sign-in turned off, where there is no Jellyfin to ask.
 
 State lives in the `watchparty-config` named volume. For a host directory instead, put
 `WATCHPARTY_DATA=./data` in `.env` and `mkdir data && chown 1000:1000 data` (the container runs as
 uid 1000; not needed on Docker Desktop / OrbStack). Other compose-only settings in `.env`:
-`WATCHPARTY_HOST_PORT` (default `8770`) and `TZ` (log timestamps). Jellyfin is expected at
-`http://host.docker.internal:8096` (`WATCHPARTY_JELLYFIN_URL`).
+`WATCHPARTY_HOST_PORT` (default `8770`) and `TZ` (log timestamps). Everything else is a setting
+in `/admin` ([Settings](#settings)). The server finds Jellyfin by itself: at the address you give
+in `/admin`, or, where the container can't reach that one (a tailnet name often can't be resolved
+in Docker), at `http://host.docker.internal:8096` if the Jellyfin there is the same server.
 
 **Wire numbers in telemetry (macOS + Tailscale, optional, off in Docker):** what the wire carried to
 each viewer, as `net` rows in `telemetry.jsonl` (docs/telemetry.md). Mount
 `~/Library/Group Containers/<team>.io.tailscale.ipn.macos` read-only at `/tailscale` in a
-`docker-compose.override.yml` and set `WATCHPARTY_NET_SAMPLER=on`. That directory is another app's
-data: macOS will ask (or silently refuse) to let your Docker runtime read it, so grant it at the Mac.
+`docker-compose.override.yml` and tick **Wire numbers from Tailscale** in `/admin` → **Advanced**. That
+directory is another app's data: macOS will ask (or silently refuse) to let your Docker runtime read
+it, so grant it at the Mac. Where Tailscale is elsewhere, `config.json` says so (below).
 
-## Environment
+## Settings
 
-| Variable | Default | Notes |
+Every setting but ffmpeg's and Tailscale's whereabouts (below) is in `/admin` and kept in
+`config.json` in the state volume; they apply as soon as they are saved. The server reads no
+environment variables of its own. Passwords, tokens and secrets are never shown back: `/admin` says
+only whether one is set, and a new one replaces it (an empty field with **Clear** removes it). The
+admin password is kept only as a hash.
+
+Three things are command-line flags instead, since they are needed before the settings can be
+read (the Docker image sets all three):
+
+| Flag | Default | Docker image |
 | --- | --- | --- |
-| `WATCHPARTY_PORT` | `8770` | |
-| `WATCHPARTY_HOST` | `127.0.0.1` | The Docker image sets `0.0.0.0`. |
-| `WATCHPARTY_CONFIG` | `./config.json` next to the server script | The Docker image sets `/config/config.json`. |
-| `WATCHPARTY_PROFILES` | `profiles.json` beside `WATCHPARTY_CONFIG` | Per-user nickname + color. The Docker image sets `/config/profiles.json`. |
-| `WATCHPARTY_ADMIN_PASSWORD` | empty | Used only with `WATCHPARTY_JELLYFIN_AUTH=off`, where it is the way into `/admin` (empty then disables admin: `/admin` returns 503). Otherwise `/admin` is for Jellyfin's administrators and this is ignored (the server says so in its log at start). |
-| `WATCHPARTY_EMOTE_POLL_SEC` | `1200` | Seconds between 7TV emote-set refreshes. |
-| `WATCHPARTY_TELEMETRY` | `telemetry.jsonl` beside `WATCHPARTY_CONFIG` | Playback telemetry sink (stall / sample / net / play / copy / copyevent / copies / storage / page / jserror rows). |
-| `WATCHPARTY_LOG` | `watchparty.log` beside `WATCHPARTY_CONFIG` | The server's log, also kept in this file (20 MB, 5 old ones kept) so a deploy, which recreates the container and `docker logs` with it, keeps it. Empty: `docker logs` only. |
-| `WATCHPARTY_JELLYFIN_URL` | `http://127.0.0.1:8096` (compose: `http://host.docker.internal:8096`) | Where the server verifies Jellyfin tokens: who each chat socket is, and who is an administrator (`/admin`). |
-| `WATCHPARTY_JELLYFIN_AUTH` | `on` | `off` trusts the user name each browser asserts instead of verifying its Jellyfin sign-in (for a server that can't reach Jellyfin's API; see Security). |
-| `WATCHPARTY_TAILSCALE_BIN` | macOS app CLI path | `tailscale` binary for the wire sampler; unset/absent = no wire numbers, everything else works. |
-| `WATCHPARTY_NET_SAMPLER` | `on` (compose: `off`) | `off` disables the wire sampler entirely. |
-| `WATCHPARTY_TS_PROOF_GLOB` | macOS Group Containers path (compose: `/tailscale/sameuserproof-*`) | Where to find Tailscale's LocalAPI `sameuserproof-<port>-<token>` file. |
-| `WATCHPARTY_TS_LOCALAPI_HOST` | `127.0.0.1` (compose: `host.docker.internal`) | Host the LocalAPI is reached at from this process. |
-| `WATCHPARTY_NTFY_URL` | empty | An [ntfy](https://ntfy.sh) server's base URL (e.g. `http://host.docker.internal:2586`) for party-copy notices; empty = none. |
-| `WATCHPARTY_NTFY_TOKEN` | empty | Bearer token for that server (one allowed to publish to the topic). |
-| `WATCHPARTY_NTFY_TOPIC` | `watchparty` | Topic the notices go to. |
-| `WATCHPARTY_FFMPEG` | `ffmpeg` | ffmpeg for the party room's subtitle sync (the Docker image includes it, and ffsubsync); not found (or `none`) = no sync. |
-| `WATCHPARTY_COPY_CACHE_GB` | `40` | Disk for the copy cache (converted party copies, kept in `copies/` beside the config, least recently read first). `0` = off: each viewer's tab fetches its own conversion from Jellyfin. |
-| `WATCHPARTY_COPY_CACHE_DAYS` | `30` | A cached conversion nobody read for this long is deleted (`0` = only the size limit). |
-| `WATCHPARTY_HISTORY` | `history.json` beside `WATCHPARTY_CONFIG` | Chat history and each party room's state, kept across restarts. |
-| `WATCHPARTY_TURN_KEY_ID`, `WATCHPARTY_TURN_KEY_TOKEN` | empty | Optional: a Cloudflare Realtime TURN key and its API token, a relay for the networks where a call can't connect directly (see [A relay for strict networks](#a-relay-for-strict-networks-optional)). Wins over the next two. |
-| `WATCHPARTY_ICE_URLS` | empty | Optional: `turn:` / `turns:` URLs of your own TURN server (and any more `stun:` ones), comma-separated. The STUN server every call uses is set in `/admin`, not here. |
-| `WATCHPARTY_TURN_SECRET` | empty | The shared secret of your own TURN server (coturn `static-auth-secret`), for the `turn:` URLs above. |
-| `WATCHPARTY_TURN_TTL` | `86400` | Seconds a TURN credential lasts (at least 600). |
-| `WATCHPARTY_CLIENT_IP_HEADER` | `X-Forwarded-For` | The header with the viewer's address (its last entry), for logs and telemetry rows. `CF-Connecting-IP` behind Cloudflare. |
+| `--config PATH` | `config.json` next to the server script | `/config/config.json` |
+| `--host ADDR` | `127.0.0.1` | `0.0.0.0` |
+| `--port N` | `8770` | `8770` |
+
+Beside `config.json` the server keeps `profiles.json` (each person's name and color),
+`history.json` (chat, and each party room's state), `telemetry.jsonl` (playback telemetry rows),
+`watchparty.log` (its log, 20 MB with 5 old ones kept, so a deploy that recreates the container
+keeps it) and `copies/` (the copy cache).
+
+A few settings are only in `config.json`, read at start: things the server runs, reads a token from
+or sends one to, so `/admin`, which every Jellyfin administrator can open, only shows ffmpeg's and
+refuses a change to any of them.
+
+- `"ffmpeg"`: the command or path of the ffmpeg it runs for the subtitle timing check (the Docker
+  image has it; empty: no check).
+- `"tailscaleBin"`, `"tailscaleProofGlob"`, `"tailscaleApiHost"`: where the Tailscale for the wire
+  numbers is, when not in the usual place (empty: the macOS app's, or in a container the proof at
+  `/tailscale/sameuserproof-*` and the LocalAPI at `host.docker.internal`).
+
+A setting in `config.json` that fails its check (a hand edit) is at its default, and the log says
+which; the others are kept.
+
+**Locked out of `/admin`** (Jellyfin can't be reached, or no administrator can sign in): stop the
+server and in `config.json` set `"jellyfinAuth": false` and `"adminPassword": "a new one"`. The
+server hashes a password typed there at its next start; sign in to `/admin` with it, set Jellyfin
+right, and turn Jellyfin sign-in back on. A Jellyfin reinstalled from scratch is a new server to
+this one (it pins Jellyfin's server Id, so that no other Jellyfin can answer for it): save its
+address again in `/admin`, or empty `"jellyfinId"` in `config.json`.
+
+**Upgrading from a version before 2026-12-11:** these were environment variables
+(`WATCHPARTY_*`), and the server no longer reads them. Set the ones you had once in `/admin`:
+`WATCHPARTY_JELLYFIN_URL` is the Jellyfin page's **Address this server uses** (needed only if the
+server can't find Jellyfin by itself), `WATCHPARTY_JELLYFIN_AUTH` and `WATCHPARTY_ADMIN_PASSWORD`
+are on the same page, `WATCHPARTY_NTFY_*` are on **Notifications**, `WATCHPARTY_TURN_*` and
+`WATCHPARTY_ICE_URLS` under **Calls → Relay (TURN)**, `WATCHPARTY_COPY_CACHE_*` on **Party rooms**,
+`WATCHPARTY_EMOTE_POLL_SEC` on **Chat** (now in minutes), `WATCHPARTY_CLIENT_IP_HEADER` on
+**Advanced**, `WATCHPARTY_NET_SAMPLER` is **Advanced → Wire numbers from Tailscale**, and
+`WATCHPARTY_FFMPEG` and `WATCHPARTY_TAILSCALE_BIN` / `_TS_PROOF_GLOB` / `_TS_LOCALAPI_HOST` are
+`"ffmpeg"` and `"tailscaleBin"` / `"tailscaleProofGlob"` / `"tailscaleApiHost"` in `config.json`. One still set is named in the
+log at start. The files that had their own variables (`WATCHPARTY_PROFILES`,
+`WATCHPARTY_HISTORY`, `WATCHPARTY_TELEMETRY`, `WATCHPARTY_LOG`) are always beside `config.json`.
 
 ## Upgrading from the Jellyfin-page overlay
 
@@ -91,8 +118,8 @@ server until it is reloaded.
 ## Configure (`/admin`)
 
 The page has the permissions of Jellyfin's own dashboard: Jellyfin's administrators get in, and
-nobody else. An administrator finds a **Server settings** link to it in the homepage's side panel
-and at the bottom of the chat's Settings, and is in with that one click: the page uses the Jellyfin
+nobody else. An administrator finds a **Server settings** link to it in the side panel (the menu,
+on the homepage and in a room) and at the end of Settings, and is in with that one click: the page uses the Jellyfin
 sign-in the browser already has on this site. A browser without one gets a sign-in page like
 Jellyfin's own: a Jellyfin administrator's name and password (the server checks them with Jellyfin
 and does not keep them), or **Use Quick Connect** once party rooms have their Jellyfin address (on
@@ -105,22 +132,46 @@ server refuses is shown under its own field.
 - **Dashboard**: what is set up (rooms on or off, party copies, emotes, how calls connect), and the
   **Calls** tables: who is in a call now and the calls so far.
 - **General**: the **server name**.
+- **Jellyfin**:
+  - **Jellyfin address**: Jellyfin as viewers' browsers reach it. Party rooms and the homepage are
+    off until it's set. Jellyfin must have **Quick Connect** on and allow cross-origin requests (its
+    default). On saving, your browser checks that it reaches Jellyfin there and the server notes
+    that Jellyfin's id; the server then uses the same address, or, if it can't reach it (in Docker),
+    finds the same Jellyfin at `http://host.docker.internal:8096` or `http://127.0.0.1:8096`. The
+    page says which address it uses. **Address this server uses** (folded) sets that one instead,
+    for a Jellyfin that is somewhere else to the server. A save that would leave the server unable
+    to reach Jellyfin, so that nobody could sign in, is refused.
+  - **Sign in with Jellyfin** (on by default; turned off only in `config.json`, see
+    [Security](#security)), and the **Admin password**, the way into `/admin` while it is off.
 - **Party rooms**:
-  - **Jellyfin address**: Jellyfin as viewers' browsers reach it. Rooms are off until it's set.
-    Jellyfin must have **Quick Connect** on and allow cross-origin requests (its default).
   - **Keep an empty room for** (default 240 minutes; named rooms stay until deleted).
   - **Allow party copies**: on or off for everyone (downloads ahead in party rooms).
+  - **Copy cache**: the disk for converted party copies (default 40 GB, least recently read go
+    first; `0` = off, and each viewer's tab then fetches its own conversion from Jellyfin), and
+    **Delete a cached copy unread for** (default 30 days; `0` = only the size limit).
 - **Chat**:
   - **Reactions** (the emoji under each message) and **Messages kept per room**.
   - **7TV emotes**: an ordered list of set ids (`global` for 7TV's own), first wins on a name
     clash; party rooms may pick their own in Edit room. **Refresh emotes** fetches now; the status
-    line says whether the server reaches 7tv.io.
+    line says whether the server reaches 7tv.io. **Check 7TV every** (default 20
+    minutes).
 - **Calls**:
   - **STUN servers**, one per line: how two callers' browsers find a way to each other. A public
     one is built in (`stun:stun.cloudflare.com:3478`); empty = none, and calls then connect on a
     tailnet or a LAN only.
   - **Measure a relay through this server during calls**: off by default; see
     [Should calls go through the server?](#should-calls-go-through-the-server-the-relay-probe)
+  - **Relay (TURN)**: optional; see [A relay for strict networks](#a-relay-for-strict-networks-optional).
+- **Notifications**: an [ntfy](https://ntfy.sh) server's address (as this server reaches it, e.g.
+  `http://host.docker.internal:2586`), topic (default `watchparty`) and access token, for a message
+  per party copy this server converts. Empty address: none.
+- **Advanced**:
+  - **Viewer address header**: the header with each viewer's address, its last entry (default
+    `X-Forwarded-For`; `CF-Connecting-IP` behind a Cloudflare Tunnel), for the logs, telemetry
+    rows and the sign-in lock.
+  - **ffmpeg**: shown only (set in `config.json`, above).
+  - **Wire numbers from Tailscale**: Tailscale's byte counts per viewer beside the players' telemetry
+    (off; [above](#quickstart-docker)).
 
 ## Exposing it (tailnet, reverse proxy, Cloudflare Tunnel)
 
@@ -135,20 +186,21 @@ or installed, for calls either:
 | Party rooms, homepage, Quick Connect | HTTPS. The room's browser also talks to Jellyfin directly (the address in `/admin`), so Jellyfin must be reachable the same way. |
 | Party copies, subtitles | HTTPS (the server sends headers at once and streams). Check your tunnel's terms on video, below. |
 | Calls | Signaling rides the chat WebSocket. Sound and picture go browser to browser, not through this server or your tunnel, so they work the same behind all of them (below). |
-| Wire numbers in telemetry | Tailscale only; leave `WATCHPARTY_NET_SAMPLER` off. |
+| Wire numbers in telemetry | Tailscale only; leave **Wire numbers from Tailscale** off. |
 
 - **Give it its own hostname.** The server's routes are at `/`, so a proxy serving a sub-path must strip
   the prefix (Tailscale Serve's `--set-path` does; Cloudflare Tunnel's path rules don't).
-- **Keep `WATCHPARTY_JELLYFIN_AUTH=on` in public.** Then everything that acts or reads something
+- **Keep Jellyfin sign-in on in public** (`/admin` → Jellyfin). Then everything that acts or reads something
   private needs a Jellyfin sign-in; open to anyone are only the web files, the room page,
   `/config.json`, `/emotes.json`, `/healthz` and the write-only, rate-limited `/telemetry`.
 - **`/admin` on a public hostname** is one more place where a Jellyfin password can be tried, as
   Jellyfin's own sign-in page is: each try is passed on to Jellyfin, so a limit on failed sign-ins
   set there counts it too. Wrong sign-ins also lock out the address they come from here (taken from
-  `WATCHPARTY_CLIENT_IP_HEADER`, so set that to a header your proxy sets itself); someone already
+  **Viewer address header** in `/admin` → Advanced, so set that to a header your proxy sets
+  itself); someone already
   signed in is not turned away by such a lock.
 - **Cloudflare Tunnel:** put Access (or any login) on `/admin` only, since on the whole hostname it
-  stands between viewers and their rooms. Set `WATCHPARTY_CLIENT_IP_HEADER=CF-Connecting-IP`. Turn
+  stands between viewers and their rooms. Set **Viewer address header** to `CF-Connecting-IP`. Turn
   Rocket Loader off and make sure the `.js` files aren't cached (`cf-cache-status` not `HIT`).
   Cloudflare's terms limit serving video through its CDN on Free/Pro/Business plans; party copies
   are multi-GB video, so turn **Party copies** off in `/admin` or read the terms first.
@@ -168,18 +220,18 @@ Most pairs connect directly and need nothing here. A pair needs a relay (TURN) o
 path exists between them: both behind strict NATs, or a network that blocks UDP (some offices,
 campuses and phone carriers). Without one that pair stays on "Connecting…"; everyone else in the
 call is unaffected, and two people on the same tailnet never need one. If it happens to someone in
-your group, set one of these; the server then hands each signed-in caller the relay's address and
+your group, set one of these in `/admin` → Calls → **Relay (TURN)**; the server then hands each signed-in caller the relay's address and
 short-lived credentials in the call join:
 
 | Relay | Set | Notes |
 | --- | --- | --- |
-| Cloudflare Realtime TURN | `WATCHPARTY_TURN_KEY_ID`, `WATCHPARTY_TURN_KEY_TOKEN` (a TURN key, created in the Cloudflare dashboard or its API) | Nothing to host. The server asks Cloudflare for credentials per caller (cached while more than half their `WATCHPARTY_TURN_TTL` is left). Billed by the GB relayed; see Cloudflare's pricing for the free allowance. |
-| Your own TURN server (e.g. coturn with `use-auth-secret`) | `WATCHPARTY_ICE_URLS` (e.g. `turn:turn.example.com:3478,turns:turn.example.com:5349`), `WATCHPARTY_TURN_SECRET` (its `static-auth-secret`) | REST credentials made here (`<expiry>:<user>`, HMAC-SHA1). It needs ports of its own open to the internet; a tunnel can't carry them. |
+| Cloudflare Realtime TURN | **Cloudflare TURN key ID** and **API token** (a TURN key, created in the Cloudflare dashboard or its API) | Nothing to host. The server asks Cloudflare for credentials per caller (cached while more than half their lifetime, **A credential lasts**, is left). Billed by the GB relayed; see Cloudflare's pricing for the free allowance. Wins over a server of your own. |
+| Your own TURN server (e.g. coturn with `use-auth-secret`) | **Your own TURN server** (its addresses, one per line, e.g. `turn:turn.example.com:3478` and `turns:turn.example.com:5349`) and **Its shared secret** (its `static-auth-secret`) | REST credentials made here (`<expiry>:<user>`, HMAC-SHA1). It needs ports of its own open to the internet; a tunnel can't carry them. |
 
 A failed request to Cloudflare never fails the join: that call goes without the relay, and the
 server asks again a minute later (`/admin` shows the last error). `callstats` rows record which
-kind of path each pair took (`cand=relay` when through TURN). With `WATCHPARTY_JELLYFIN_AUTH=off`
-relay credentials are never handed out.
+kind of path each pair took (`cand=relay` when through TURN). With Jellyfin sign-in off relay
+credentials are never handed out.
 
 ### Should calls go through the server? (the relay probe)
 
@@ -215,9 +267,12 @@ call itself; leave it off when you aren't measuring.
   asks Jellyfin `/Users/Me` and pins that account to the socket, whatever name the hello claims. No
   token, a rejected one, or Jellyfin unreachable: the hello is refused. Verdicts are cached a minute by
   token hash; tokens are never logged or stored. People sharing a Jellyfin login are one identity.
-- `WATCHPARTY_JELLYFIN_AUTH=off` trusts the name each browser asserts instead: anyone can then pose as
-  anyone (nickname, color, call slot). Only for a server that can't reach Jellyfin's API, on a private
-  network.
+- Jellyfin sign-in turned off (`"jellyfinAuth": false` in `config.json` on the server, never from
+  `/admin`, which can only turn it back on) trusts the name each browser asserts instead: anyone can
+  then pose as anyone (nickname, color, call slot). Only for a server that can't reach Jellyfin's
+  API, on a private network.
+- A token or secret kept in `/admin` goes only to the address it was saved with: a save that changes
+  the ntfy server, or your own TURN server, needs it typed again (or cleared).
 - `/admin` is for whoever Jellyfin calls an administrator. A browser signs in to it with the Jellyfin
   token it already holds for this site (the homepage's Quick Connect sign-in, which the sign-in
   page's **Use Quick Connect** also goes through), or with a name and password typed into `/admin`'s

@@ -6,7 +6,36 @@
 (function () {
   // the modules load their siblings from beside themselves: ../../web, as room.html's base is its own
   if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web', location.href).href;
+  // The room's Settings sheet (room-home.js), as much of it as the overlay sees: the slot its parts go in,
+  // opened at a part (the last one asked for: window.__wpSettingsPart) with its wp-settings event, and
+  // closeSettings() for a page to close it (the real one closes by its own ✕, Escape or Back).
+  var sheet = null;
+  function slot() {
+    if (!sheet) {
+      sheet = document.createElement('aside');
+      sheet.id = 'wp-settings';
+      sheet.hidden = true;
+      sheet.style.cssText =
+        'position:fixed;left:0;top:0;bottom:0;width:420px;overflow:auto;padding:0 16px;z-index:2147483062;background:#16161c';
+      document.body.appendChild(sheet);
+    }
+    return sheet;
+  }
+  function showSettings(up, part) {
+    slot().hidden = !up;
+    document.body.classList.toggle('wp-settings-open', up);
+    if (up) window.__wpSettingsPart = part;
+    window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open: up } }));
+  }
   window.__wpHost = {
+    settingsSlot: slot,
+    openSettings: function (part) {
+      showSettings(true, part);
+    },
+    settingsChanged: function () {},
+    closeSettings: function () {
+      showSettings(false);
+    },
     group: function () {
       return 'room:harness1';
     },

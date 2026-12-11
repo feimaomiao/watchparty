@@ -45,8 +45,8 @@
   <h2 id="start">Getting in</h2>
   <ul>
     <li><b>Sign in once per browser</b> with Jellyfin's Quick Connect: the page shows a code; in Jellyfin open your
-      profile → <b>Quick Connect</b> and enter it. <b>Sign out</b> (in the home page's side panel, and at the
-      bottom of a room's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings) forgets this browser's sign-in.</li>
+      profile → <b>Quick Connect</b> and enter it. <b>Sign out</b> (in the side panel, below) forgets this
+      browser's sign-in.</li>
     <li><b>The home page</b> fits on one screen. The room with people in it (else the one used last) is shown
       large with <b>Join</b>, and every room you can join is a card along the bottom, with who's in it and
       what's on: click a card to go straight in. Point at a card to see that room above. With more rooms than
@@ -54,9 +54,13 @@
       <span class="material-icons wp-mi" aria-hidden="true">chevron_right</span>, the arrow keys or a swipe
       show the next ones. A room's link opens it directly.</li>
     <li><b>The menu</b> (<span class="material-icons wp-mi" aria-hidden="true">menu</span> at the top left of the
-      home page) opens a side panel: <b>Rooms</b>, <b>Settings</b> and <b>Sign out</b>.</li>
-    <li><b>Your name and color</b> in the chat: <b>Settings</b> in that panel. They follow your account to any
-      device, and a change shows at once in a room you have open.</li>
+      home page and of every room) opens a side panel: your name, <b>Rooms</b>, <b>Settings</b>, <b>Server
+      settings</b> (for Jellyfin administrators) and <b>Sign out</b>.</li>
+    <li><b>Settings</b> has everything you can set, in one place. <b>You</b>: your name and color in the chat,
+      which follow your account to any device (a change shows at once in a room you have open). In a room, also
+      <b>This room</b> (the same for everyone in it), then this browser's own: <b>Downloads</b>, <b>Chat</b>,
+      <b>Call</b> and <b>Devices</b>. <b>Server</b> is for Jellyfin administrators. The buttons under its title
+      jump to each part.</li>
     <li>Desktop Chrome or Edge works best. Watch Party needs its HTTPS address.</li>
   </ul>
 
@@ -111,18 +115,17 @@
     each show is and how much storage is used.</p>
   <ul>
     <li><b>Download now</b> (in Shows) starts the next missing episode at once, at full speed.</li>
-    <li><b>Download settings</b>, at the bottom of Shows, opens the three you change most. <b>Episodes ahead</b>
-      (default 2): the next episodes of each of the room's shows download whenever you aren't streaming.
-      <b>Also while streaming</b> (on by default) downloads alongside a stream when it can spare the connection.
-      <b>Storage for copies</b> (10 GB by default) is this browser's limit for all rooms together.</li>
+    <li><b>Download settings</b> (<span class="material-icons wp-mi" aria-hidden="true">settings</span> at the bottom of Shows) opens <b>Settings → Downloads</b>, in two
+      groups. <i>For this room</i>: <b>Streaming only</b> (no downloads for you here), quality (<i>Smaller</i>, about
+      5 Mbps, by default), whether your copy plays, <b>Episodes ahead</b> (default 2: the next episodes of each of
+      the room's shows download whenever you aren't streaming) and <b>Also while streaming</b> (on by default:
+      downloads alongside a stream when it can spare the connection). <i>For every room</i>: the storage limit (10
+      GB by default, for all rooms together), where copies are saved, and what happens to a copy once you've
+      watched it.</li>
     <li><b>Movies</b> come <b>in parts</b> by default: as much as fits ahead of the room, played parts deleted.
       Choose <b>Whole movie</b> (per movie, in Shows) to keep all of it.</li>
-    <li><b>Copies…</b> (in Shows, or <b>Manage…</b> in <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings) opens <b>Party copies</b>. Its <b>Copies</b>
-      tab lists what this browser holds, each with a delete button; watched episodes delete themselves 10
-      minutes after. Its <b>Settings</b> tab has everything else, in two groups. <i>In this room</i>:
-      <b>Streaming only</b> (no downloads for you here), quality (<i>Smaller</i>, about 5 Mbps, by default),
-      whether your copy plays, and episodes ahead. <i>In this browser, for every room</i>: the storage limit,
-      where copies are saved, and what happens to a copy once you've watched it.</li>
+    <li><b>Copies…</b> (in Shows) opens <b>Party copies</b>: what this browser holds, each with a delete button;
+      watched episodes delete themselves 10 minutes after. Its <b>Download settings</b> link goes to Settings.</li>
     <li>In a call, downloads ahead are slowed so they don't squeeze the call.</li>
   </ul>
   <p class="wp-dim">Your settings for a room are kept by this browser for that room only. The sign-in, volume and
@@ -130,15 +133,14 @@
 
   <h2 id="chat">Chat</h2>
   <ul>
-    <li><b>Your name and color:</b> <span class="material-icons wp-mi" aria-hidden="true">settings</span> <b>Settings</b> in the chat (its <b>General</b> tab), <b>Settings</b> on the home page, or the
-      commands <code>/nickname &lt;name&gt;</code> and <code>/color &lt;name or #hex&gt;</code> (no argument resets).
-      All three are the same setting, and it follows your account to any device.</li>
+    <li><b>Your name and color:</b> <b>Settings → You</b>, or the commands <code>/nickname &lt;name&gt;</code> and
+      <code>/color &lt;name or #hex&gt;</code> (no argument resets). Both are the same setting, and it follows your
+      account to any device.</li>
     <li><b>This guide</b> is the <span class="material-icons wp-mi" aria-hidden="true">help_outline</span> at the
-      top of the home page and of every room, <b>How it works</b> at the bottom of the chat's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings, and
-      <code>/help</code> in the chat.</li>
-    <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings</b> has three tabs. <b>General</b>: your name and color, the chat's layout, what shows
-      over the video, and when the buttons hide. <b>Call</b> and <b>Devices</b> are under
-      <a href="#call">Calls</a>. It opens on the tab you left it on.</li>
+      top of the home page and of every room, and <code>/help</code> in the chat.</li>
+    <li><span class="material-icons wp-mi" aria-hidden="true">settings</span> in the chat's buttons opens <b>Settings → Chat</b>: the chat's layout, what shows over the
+      video, and when the buttons hide (during a call it opens at <b>Call</b>). <b>Call</b> and <b>Devices</b> are
+      under <a href="#call">Calls</a>.</li>
     <li><b>React</b> by hovering a message (<span class="material-icons wp-mi" aria-hidden="true">add_reaction</span>); <span class="material-icons wp-mi" aria-hidden="true">reply</span> replies to it (click the quote to jump to the original).</li>
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
       (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can pick its own 7TV sets in Edit
@@ -156,7 +158,7 @@
       the movie leaks into your mic. With headphones, turning <i>Echo cancellation</i> off gives cleaner sound.</li>
     <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings → Call</b>: how the call's video sits (sidebar or floating, speaker or everyone) and call
       photos; during a call also each person's volume (0–200%) and mute, and video and audio quality (what you
-      send, the most you receive). Settings open here the first time you open them in a call.</li>
+      send, the most you receive). The chat's <span class="material-icons wp-mi" aria-hidden="true">settings</span> opens Settings here during a call.</li>
     <li><b><span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings → Devices</b>: which microphone, camera and speaker, and the microphone's processing (voice
       isolation, noise suppression, echo cancellation). <b>Test mic</b> shows your level before you join.</li>
     <li><b>Pure call</b> (<span class="material-icons wp-mi" aria-hidden="true">crop_free</span>): the call takes the main screen at up to 1080p, for everyone in the call, and pauses
@@ -186,15 +188,17 @@
 
   <h2 id="host">For whoever hosts it</h2>
   <ul>
-    <li><b>Server settings</b> are for Jellyfin administrators: the link is in the home page's side panel and
-      at the bottom of the chat's <span class="material-icons wp-mi" aria-hidden="true">settings</span> Settings (only administrators see it), and it opens
+    <li><b>Server settings</b> are for Jellyfin administrators: the link is in the side panel (the
+      <span class="material-icons wp-mi" aria-hidden="true">menu</span> menu) and at the end of Settings, which only administrators see, and it opens
       with the sign-in you already have here. A browser that isn't signed in to this site is asked to sign in as a
       Jellyfin administrator: name and password, or Quick Connect.</li>
     <li>They are laid out like Jellyfin's own dashboard, a page per subject. <b>Dashboard</b>: what is set up,
-      and the calls so far. <b>General</b>: the server's name. <b>Party rooms</b>: Jellyfin's address, how long an empty room is kept, party copies.
-      <b>Chat</b>: reactions, history, 7TV emote sets. <b>Calls</b>: the STUN server (a relay for strict
-      networks is set up beside the server). <b>Save</b> saves every page at once; a dot in the menu marks a
-      page with unsaved changes. Setting the server up is in its README.</li>
+      and the calls so far. <b>General</b>: the server's name. <b>Jellyfin</b>: its address and who signs in.
+      <b>Party rooms</b>: how long an empty room is kept, party copies and their cache. <b>Chat</b>: reactions,
+      history, 7TV emote sets. <b>Calls</b>: the STUN server and a relay (TURN) for strict networks.
+      <b>Notifications</b>: an ntfy server told about each party copy. <b>Advanced</b>: the proxy's address header
+      and wire numbers. <b>Save</b> saves every page at once; a dot in the menu marks a page with unsaved changes.
+      Setting the server up is in its README.</li>
   </ul>
 </div>
 </body></html>

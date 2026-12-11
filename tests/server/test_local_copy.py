@@ -304,7 +304,12 @@ def test_copy_slot_works_when_ntfy_is_down():
 
 
 def test_no_notices_without_ntfy_configured():
-    assert create_app(default_cfg(), scratch_path(), "")["copy_notify"] is None
+    # the default sends to the ntfy server /admin names, read at each notice: none named, none sent
+    app = create_app(default_cfg(), scratch_path(), "")
+    assert app["copy_notify"] is copies.ntfy_publish and not app["config"]["ntfyUrl"]
+    lease = {"user": "alice", "name": "Dune", "since": 0, "auto": False}
+    copies._copy_notify(app, "taken", lease, 5)
+    assert not app["copy_tasks"]
 
 
 async def _who(token):
@@ -315,7 +320,7 @@ async def _nop(*a):
     return 204
 
 
-def test_ntfy_publish_wire_format(monkeypatch):
+def test_ntfy_publish_wire_format():
     from aiohttp import web
 
     async def scenario():
@@ -328,12 +333,11 @@ def test_ntfy_publish_wire_format(monkeypatch):
         app = web.Application()
         app.add_routes([web.post("/", root)])
         runner, base = await serve(app)
-        monkeypatch.setattr(copies, "NTFY_URL", base)
-        monkeypatch.setattr(copies, "NTFY_TOKEN", "tk_secret")
-        monkeypatch.setattr(copies, "NTFY_TOPIC", "server-watchparty")
-        assert await copies.ntfy_publish("alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
-        monkeypatch.setattr(copies, "NTFY_URL", "http://127.0.0.1:9")  # nothing listens: no raise
-        assert await copies.ntfy_publish("t", "m", 3, []) is None
+        cfg = dict(default_cfg(), ntfyUrl=base, ntfyToken="tk_secret", ntfyTopic="server-watchparty")
+        assert await copies.ntfy_publish(cfg, "alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
+        cfg["ntfyUrl"] = "http://127.0.0.1:9"  # nothing listens: no raise
+        assert await copies.ntfy_publish(cfg, "t", "m", 3, []) is None
+        assert await copies.ntfy_publish(default_cfg(), "t", "m", 3, []) is None  # (none set: nothing sent)
         await runner.cleanup()
         assert got == [
             (

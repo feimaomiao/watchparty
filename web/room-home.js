@@ -62,7 +62,7 @@
       });
     }
     var access = opt.access ? accessPicker(init) : null,
-      settings = roomSettings(init.meta);
+      settings = opt.settings === false ? null : roomSettings(init.meta); // (a room's own: in its Settings)
     var foot = document.createElement('div');
     foot.className = 'wp-ed-foot';
     if (opt.onDelete) {
@@ -83,10 +83,12 @@
           return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null };
         })
       };
-      var set = settings.get();
-      v.dropPause = set.dropPause;
-      v.duck = set.duck;
-      v.emoteSets = set.emoteSets;
+      if (settings) {
+        var set = settings.get();
+        v.dropPause = set.dropPause;
+        v.duck = set.duck;
+        v.emoteSets = set.emoteSets;
+      }
       if (access) {
         var a = access.get();
         v.access = a.access;
@@ -104,7 +106,7 @@
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    var extras = [settings.el].concat(access ? [access.el] : []);
+    var extras = (settings ? [settings.el] : []).concat(access ? [access.el] : []);
     if (opt.fold) {
       // (the homepage: a first room needs a name and a show; the rest has good defaults)
       var more = document.createElement('details'),
@@ -525,6 +527,7 @@
     $('wp-roomname').textContent = n;
     if (n) document.title = n + ' · ' + R.appName;
     R.renderInfo(); // (an empty room's lobby says its name)
+    renderRoomSet(); // (Settings, if it is up: what someone else set)
   }
   // The editor's dialog (#wp-edit): Edit room in a room, New room on the homepage. Escape is Cancel (a
   // search field with text in it is emptied first, the browser's own); nothing else on the page hears
@@ -556,8 +559,7 @@
     R.toggleShows(false);
     showEdit('Edit room', '', closeRoomEdit);
     var mine = !R.roomMeta.by || R.roomMeta.by === R.me; // its creator (or nobody's: an unnamed room)
-    var opened = R.roomShows().slice(),
-      openedMeta = R.roomMeta; // what this dialog started from
+    var opened = R.roomShows().slice(); // what this dialog started from
     makeEditor(
       $('wp-editor'),
       {
@@ -570,6 +572,7 @@
       {
         action: 'Save',
         onCancel: closeRoomEdit,
+        settings: false,
         access: mine,
         onDelete: !mine
           ? null
@@ -600,8 +603,6 @@
             meta.access = v.access;
             meta.allowed = v.allowed;
           }
-          var set = R.settingsEdit(openedMeta, v);
-          for (var k in set) meta[k] = set[k];
           send(meta);
           closeRoomEdit();
         }
@@ -610,43 +611,102 @@
     $('wp-editor').querySelector('.wp-ed-name').focus();
   }
 
-  // -- the homepage (watchparty's own address, no room in it): the rooms to join, New room, and a side
-  // panel (opened by the menu button, as Jellyfin's is) with you, Rooms, Settings and Sign out --
-  var homeItems = {};
-  function startHome() {
-    document.body.classList.add('wp-home-mode');
-    $('wp-home').hidden = false;
+  // -- the side panel and Settings, on the homepage and in a room: the menu button (the homepage's, or the
+  // room's top bar's) opens the panel, as Jellyfin's is, with you, Rooms, Settings, the server's settings
+  // for a Jellyfin administrator, and Sign out. Settings is a sheet from the same edge, at #settings (so
+  // Back closes it and a reload keeps it) --
+  var inRoom = false;
+  function navBtn() {
+    return $(inRoom ? 'wp-room-navbtn' : 'wp-navbtn');
+  }
+  function startNav(room) {
+    inRoom = !!room;
     $('wp-home-signout').addEventListener('click', signOut);
     $('wp-nav-admin').href = BASE + '/admin';
+    $('wp-set-admin').href = BASE + '/admin';
     startProfile();
-    $('wp-navbtn').addEventListener('click', function () {
+    navBtn().addEventListener('click', function () {
       toggleNav();
     });
     $('wp-navscrim').addEventListener('click', function () {
       toggleNav(false);
+      go('');
     });
+    // Rooms: the homepage's own view, or from a room, the homepage
     $('wp-nav-rooms').addEventListener('click', function () {
-      go('rooms');
+      if (inRoom) location.href = BASE + '/';
+      else go('');
     });
     $('wp-nav-settings').addEventListener('click', function () {
       go('settings');
     });
     $('wp-me').addEventListener('click', function () {
-      go('settings');
+      go('settings', 'you');
     });
     $('wp-nav-admin').addEventListener('click', function () {
       toggleNav(false);
     });
-    $('wp-newroom').addEventListener('click', openCreate);
-    // Escape: out of the side panel (out of New room first: showEdit's own listener, which keeps the key)
+    $('wp-settings-back').addEventListener('click', function () {
+      go('');
+      toggleNav(true);
+      $('wp-nav-settings').focus(); // (where it came from)
+    });
+    $('wp-settings-close').addEventListener('click', function () {
+      go('');
+    });
+    // Settings keeps its keys: what is typed there never reaches the room's own shortcuts (Space, m, s…)
+    $('wp-settings').addEventListener('keydown', function (e) {
+      // (a field's own Escape, which puts back what it had, keeps Settings up: it says so by preventDefault)
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented) {
+        e.preventDefault();
+        go('');
+      }
+      e.stopPropagation();
+    });
+    $('wp-set-body').addEventListener('scroll', markJump, { passive: true });
+    // Escape: out of the side panel (out of New room / Edit room first: showEdit's own listener, which
+    // keeps the key)
+    // (Settings' own keys stop at it: this is Escape with the focus elsewhere, after a click on its text)
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && $('wp-edit').hidden) toggleNav(false);
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || !$('wp-edit').hidden) return;
+      if (!settingsUp() && !navOpen()) return;
+      e.stopImmediatePropagation(); // (in a room, Escape would also leave the room's home)
+      if (settingsUp()) go('');
+      else toggleNav(false);
     });
     window.addEventListener('popstate', function () {
+      if (stepping) {
+        stepping = false; // (go's own step back over the entry Settings added: the page is as it should be)
+        showView();
+        return;
+      }
       toggleNav(false);
       showView();
     });
+    // a reload keeps history's state: the entry before this one is the page as it was, not one to go
+    // back to (it would load the page again), so Settings closes by putting the address right instead
+    if (history.state && history.state.wpSettings) history.replaceState(null, '', location.href);
+    if (inRoom) {
+      $('wp-set-room').hidden = false;
+      $('wp-set-browser-h').hidden = false;
+      isAdmin().then(showAdmin);
+    }
     showView(true);
+  }
+  function showAdmin(on) {
+    $('wp-nav-admin').hidden = !on; // (a Jellyfin administrator: the way to /admin)
+    $('wp-set-server').hidden = !on;
+    settingsChanged();
+  }
+
+  // -- the homepage (watchparty's own address, no room in it): the rooms to join and New room --
+  var homeItems = {};
+  function startHome() {
+    document.body.classList.add('wp-home-mode');
+    $('wp-home').hidden = false;
+    $('wp-home').setAttribute('data-view', 'rooms');
+    startNav(false);
+    $('wp-newroom').addEventListener('click', openCreate);
     var gone = new URLSearchParams(location.search).get('deleted');
     if (gone !== null) {
       var note = document.createElement('p');
@@ -659,47 +719,197 @@
   }
   // The side panel: closed, it is off the page's edge (room.css) and inert, so out of the tab order at once.
   function navOpen() {
-    return $('wp-home').classList.contains('wp-nav-open');
+    return $('wp-nav').classList.contains('wp-nav-in');
   }
   function toggleNav(open) {
     open = typeof open === 'boolean' ? open : !navOpen();
     if (open === navOpen()) return;
-    $('wp-home').classList.toggle('wp-nav-open', open);
+    document.body.classList.toggle('wp-nav-open', open || settingsUp());
+    $('wp-nav').classList.toggle('wp-nav-in', open);
     $('wp-nav').inert = !open;
-    $('wp-navbtn').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) $(shownView === 'settings' ? 'wp-nav-settings' : 'wp-nav-rooms').focus();
-    else if ($('wp-nav').contains(document.activeElement)) $('wp-navbtn').focus();
+    navBtn().setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open)
+      $(inRoom ? 'wp-nav-settings' : 'wp-nav-rooms').focus(); // (the homepage's view that is up: its rooms)
+    else if ($('wp-nav').contains(document.activeElement)) navBtn().focus();
   }
-  // The homepage's two views: the rooms, and Settings at #settings (so Back and a reload keep the place).
+  function settingsUp() {
+    return !$('wp-settings').hidden;
+  }
+  // #settings or not: the sheet up or down. The page under it stays as it is (the homepage's rooms, the
+  // room and its picture), dimmed by the side panel's scrim.
   var shownView = null;
   function showView(first) {
-    var v = location.hash === '#settings' ? 'settings' : 'rooms';
+    var v = location.hash === '#settings' ? 'settings' : '';
     if (v === shownView) return;
     if (shownView === 'settings') commitNick(); // (leaving is leaving the field)
     shownView = v;
-    $('wp-home').setAttribute('data-view', v);
-    $('wp-roomlist').hidden = v !== 'rooms';
-    $('wp-settings').hidden = v !== 'settings';
-    [
-      ['wp-nav-rooms', 'rooms'],
-      ['wp-nav-settings', 'settings']
-    ].forEach(function (x) {
-      if (x[1] === v) $(x[0]).setAttribute('aria-current', 'page');
-      else $(x[0]).removeAttribute('aria-current');
-    });
-    document.title = (v === 'settings' ? 'Settings · ' : '') + R.appName;
-    // (a room's chat, or another browser, may have changed the name and color since; at the page's start
-    // startProfile has just asked)
-    if (v === 'settings' && !first) loadProfile();
-    if (v === 'rooms') layoutRail(); // (drawn while Settings was up, the row had no width to measure)
-    window.scrollTo(0, 0);
+    var up = v === 'settings';
+    $('wp-settings').hidden = !up;
+    behind(up);
+    document.body.classList.toggle('wp-nav-open', up || navOpen());
+    document.body.classList.toggle('wp-settings-open', up);
+    if (up) $('wp-nav-settings').setAttribute('aria-current', 'page');
+    else $('wp-nav-settings').removeAttribute('aria-current');
+    if (inRoom) $('wp-nav-rooms').removeAttribute('aria-current');
+    else if (up) $('wp-nav-rooms').removeAttribute('aria-current');
+    else $('wp-nav-rooms').setAttribute('aria-current', 'page');
+    if (!inRoom) document.title = (up ? 'Settings · ' : '') + R.appName;
+    if (up) {
+      // (a room's chat, or another browser, may have changed the name and color since; at the page's start
+      // startProfile has just asked)
+      if (!first) loadProfile();
+      if (inRoom) renderRoomSet(true);
+      if (inRoom) renderDownloads();
+      jumpBar();
+      var to = wantPart && $('wp-set-' + wantPart);
+      wantPart = null;
+      jumpTo(to);
+      $('wp-settings-close').focus();
+    } else if ($('wp-settings').contains(document.activeElement)) navBtn().focus();
+    // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, their mic test stopped when not
+    try {
+      window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open: up } }));
+    } catch (e) {}
+    if (!inRoom && !up) layoutRail(); // (the row, measured while it's seen)
   }
-  function go(v) {
-    var hash = v === 'settings' ? '#settings' : '';
+  // While Settings is up, the page under it is out of reach of the keyboard too (the scrim keeps the mouse
+  // off it): what was not inert already is made so, and given back as it closes.
+  var madeInert = [];
+  function behind(up) {
+    madeInert.forEach(function (n) {
+      n.inert = false;
+    });
+    madeInert = [];
+    if (!up) return;
+    var keep = { 'wp-settings': 1, 'wp-navscrim': 1, 'wp-nav': 1, 'wp-edit': 1 }; // (Edit room opens from it)
+    [].forEach.call(document.body.children, function (n) {
+      if (keep[n.id] || n.inert || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(n.tagName)) return;
+      n.inert = true;
+      madeInert.push(n);
+    });
+  }
+  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices, server).
+  // Opening adds a step to the history (Back closes it). Closing puts the address back at once and then
+  // steps back over the one Settings added, so Back never opens it again.
+  var wantPart = null,
+    stepping = false;
+  function go(v, part) {
+    var open = v === 'settings';
     toggleNav(false);
-    if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
+    if (open && settingsUp()) {
+      if (part) jumpTo($('wp-set-' + part)); // (up already: only to the part asked for)
+      return;
+    }
+    wantPart = (open && part) || null;
+    if (open) history.pushState({ wpSettings: true }, '', location.pathname + location.search + '#settings');
+    else if (location.hash === '#settings') {
+      var ours = !!(history.state && history.state.wpSettings);
+      history.replaceState(null, '', location.pathname + location.search);
+      if (ours) {
+        stepping = true;
+        history.back(); // (to the entry Settings was opened from: the same address)
+      }
+    }
     showView();
   }
+  // The jump bar under the title: a button for each part there is, the one in view marked.
+  function parts() {
+    return [].filter.call($('wp-set-body').querySelectorAll('.wp-set-part[data-jump]'), function (p) {
+      return !p.hidden && !p.closest('[hidden]');
+    });
+  }
+  function jumpBar() {
+    var bar = $('wp-set-jump'),
+      want = parts(),
+      names = want
+        .map(function (p) {
+          return p.getAttribute('data-jump');
+        })
+        .join('|');
+    if (bar.getAttribute('data-parts') === names) return;
+    bar.setAttribute('data-parts', names);
+    bar.innerHTML = '';
+    bar.hidden = want.length < 2;
+    want.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = p.getAttribute('data-jump');
+      b.addEventListener('click', function () {
+        jumpTo(p);
+      });
+      b.setAttribute('data-for', p.id);
+      bar.appendChild(b);
+    });
+  }
+  // A part gone to (its button, or Settings opened at it) stays marked until the sheet scrolls elsewhere,
+  // even where it can't come up to the top (the last parts: the end is reached first).
+  var jumped = null;
+  function jumpTo(part) {
+    var body = $('wp-set-body');
+    body.scrollTop = part ? part.offsetTop - body.offsetTop : 0;
+    jumped = part ? { id: part.id, top: body.scrollTop } : null;
+    markJump();
+  }
+  function markJump() {
+    var body = $('wp-set-body'),
+      at = null;
+    parts().forEach(function (p) {
+      if (p.offsetTop - body.offsetTop <= body.scrollTop + 40) at = p.id;
+    });
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) {
+      var all = parts();
+      if (all.length) at = all[all.length - 1].id; // (scrolled to the end: the last part, however short)
+    }
+    if (jumped && Math.abs(body.scrollTop - jumped.top) < 2) at = jumped.id;
+    else jumped = null;
+    [].forEach.call($('wp-set-jump').children, function (b) {
+      if (b.getAttribute('data-for') === at) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    });
+  }
+  // In a room: Settings opened from elsewhere on the page (the chat's ⚙, the Shows panel's), at a part
+  function openSettings(part) {
+    go('settings', part);
+  }
+  // the chat overlay's parts go here (window.__wpHost.settingsSlot); a part added or taken away while
+  // Settings is up joins the jump bar (settingsChanged)
+  function settingsSlot() {
+    return $('wp-set-overlay');
+  }
+  function settingsChanged() {
+    if (!settingsUp()) return;
+    if (inRoom) renderDownloads(); // (local-copy.js may have come since Settings opened)
+    jumpBar();
+    markJump();
+  }
+
+  // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
+  // talk, emotes), each change sent at once as a room-meta frame with just what changed. Drawn again when
+  // the room's meta changes (renderRoomName), unless a field in it is being typed in.
+  function renderRoomSet(force) {
+    var box = $('wp-roomset');
+    if (!R.roomId || !R.roomMeta || (!force && !settingsUp())) return;
+    var f = document.activeElement;
+    if (!force && box.contains(f) && f.type === 'text') return;
+    var made = roomSettings(R.roomMeta);
+    box.innerHTML = '';
+    box.appendChild(made.el);
+    made.el.addEventListener('change', function () {
+      var set = R.settingsEdit(R.roomMeta, made.get()),
+        frame = { type: 'room-meta' };
+      if (!Object.keys(set).length) return;
+      for (var k in set) frame[k] = set[k];
+      send(frame);
+    });
+  }
+  // This browser's downloads (party copies: local-copy-dialog.js draws them), when this room has them
+  function renderDownloads() {
+    var lc = window.__wpLocalCopy,
+      on = !!(lc && lc.settingsInto);
+    $('wp-set-downloads').hidden = !on;
+    if (on) lc.settingsInto($('wp-dlsettings'));
+  }
+
   // New room: the room editor in its dialog. While it is up the page behind takes no clicks or keys.
   function openCreate() {
     if (!$('wp-edit').hidden) return;
@@ -739,7 +949,7 @@
   function loadRooms() {
     roomsApi('GET', '/rooms.json')
       .then(function (j) {
-        $('wp-nav-admin').hidden = j.admin !== true; // (a Jellyfin administrator: the way to /admin)
+        showAdmin(j.admin === true);
         var rooms = j.rooms || [],
           need = {};
         rooms.forEach(function (c) {
@@ -1331,7 +1541,6 @@
   }
   function startProfile() {
     $('wp-you').innerHTML =
-      '<div class="wp-set-sec">You</div>' +
       '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
       '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
@@ -1372,7 +1581,10 @@
         e.preventDefault();
         commitNick();
         nick.blur();
-      } else if (e.key === 'Escape') nick.value = me.nick; // (the name as it was)
+      } else if (e.key === 'Escape' && nick.value !== me.nick) {
+        nick.value = me.nick; // (the name as it was; Settings stays up until the next Escape)
+        e.preventDefault();
+      }
     });
     nick.addEventListener('change', commitNick);
     me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
@@ -1380,9 +1592,8 @@
     loadProfile();
   }
   // Is this viewer a Jellyfin administrator (the pages then link to /admin)? The server's word, in
-  // /rooms.json. The homepage hears it with every poll of the rooms (loadRooms). A room asks once, the
-  // first time its chat's Settings want to know (window.__wpHost.admin): a promise, and a question
-  // that failed is asked again the next time.
+  // /rooms.json. The homepage hears it with every poll of the rooms (loadRooms). A room asks once, as its
+  // side panel starts (startNav): a promise, and a question that failed is asked again the next time.
   var adminAsked = null;
   function isAdmin() {
     if (!adminAsked)
@@ -1402,5 +1613,11 @@
   R.openEdit = openEdit;
   R.renderRoomName = renderRoomName;
   R.startHome = startHome;
+  R.startRoomNav = function () {
+    startNav(true);
+  };
+  R.openSettings = openSettings;
+  R.settingsSlot = settingsSlot;
+  R.settingsChanged = settingsChanged;
   R.ready('home');
 })();

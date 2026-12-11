@@ -9,6 +9,7 @@ import hashlib
 import hmac
 
 import websockets
+from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from helpers import call_join, chat_ws, default_cfg, join, scratch_path, serve
 
@@ -208,13 +209,16 @@ def test_admin_page_says_what_direct_calls_get():
     asyncio.run(scenario())
 
 
-def test_client_ip_takes_the_configured_headers_last_entry(monkeypatch):
+def test_client_ip_takes_the_configured_headers_last_entry():
+    app = web.Application()
+    app["config"] = default_cfg()
+
     def ip(headers):
-        return wire.client_ip(make_mocked_request("GET", "/", headers=headers))
+        return wire.client_ip(make_mocked_request("GET", "/", headers=headers, app=app))
 
     assert ip({"X-Forwarded-For": "100.64.0.7"}) == "100.64.0.7"  # tailscale serve
     assert ip({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}) == "203.0.113.9"  # (the first is the client's word)
-    monkeypatch.setattr(wire, "CLIENT_IP_HEADER", "CF-Connecting-IP")
+    app["config"]["clientIpHeader"] = "CF-Connecting-IP"  # (/admin > Advanced)
     assert ip({"CF-Connecting-IP": "198.51.100.4", "X-Forwarded-For": "6.6.6.6"}) == "198.51.100.4"
     assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"  # (no line breaks in a log)
 
@@ -222,11 +226,21 @@ def test_client_ip_takes_the_configured_headers_last_entry(monkeypatch):
 def test_admin_says_when_turn_is_withheld():
     t = Turn(key_id="", key_token="", urls="", secret="")
     t.withheld = True
-    assert "NOT handed out" in t.status() and "JELLYFIN_AUTH is off" in t.status()
+    assert "NOT handed out" in t.status() and "Jellyfin sign-in is off" in t.status()
 
 
-def test_turn_env_defaults_are_off():
+def test_turn_defaults_are_off_and_the_settings_make_the_relay():
     # a plain install sets none of these: no relay, and the STUN server is /admin's
-    assert calls.TURN_TTL_S >= 600
-    assert Turn(key_id="", key_token="", urls="", secret="").status().startswith("No relay (TURN)")
-    assert default_cfg()["callStun"] == [BUILT_IN]
+    cfg = default_cfg()
+    assert calls.turn_from_config(cfg) is None and cfg["turnTtlS"] >= 600
+    assert Turn().status().startswith("No relay (TURN)")
+    assert cfg["callStun"] == [BUILT_IN]
+    cfg.update(turnUrls=["turn:t.example:3478"], turnSecret="s3cret", turnTtlS=3600)
+    t = calls.turn_from_config(cfg)
+    assert t.kind == "secret" and t.ttl == 3600 and not t.withheld
+    cfg.update(turnKeyId="kid", turnKeyToken="tok")
+    assert calls.turn_from_config(cfg).kind == "cloudflare"  # (wins over a server of your own)
+    # Jellyfin sign-in off: anyone could ask, so no credentials are handed out
+    cfg["jellyfinAuth"] = False
+    t = calls.turn_from_config(cfg)
+    assert t.withheld and t.kind is None and "NOT handed out" in t.status()

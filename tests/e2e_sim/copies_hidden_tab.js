@@ -14,7 +14,7 @@ const L = require('./lib');
 const nocache = process.argv[2] === 'nocache',
   port = +(process.env.WP_SIM_PORT || 8821);
 (async () => {
-  const srv = await L.startServer(port, null, nocache ? { WATCHPARTY_COPY_CACHE_GB: '0' } : {});
+  const srv = await L.startServer(port, null, nocache ? { copyCacheGb: 0 } : {});
   const brA = await L.Browser.launch({ headless: true }),
     brB = await L.Browser.launch({ headless: true });
   let bad = 1;

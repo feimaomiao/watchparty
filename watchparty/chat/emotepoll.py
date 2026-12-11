@@ -2,14 +2,13 @@
 
 import asyncio
 import logging
-import os
 import aiohttp
 from watchparty import config as cfgmod
 from watchparty.chat import emotes as emotesmod
 
 log = logging.getLogger("watchparty")
 
-EMOTE_POLL_SEC = int(os.environ.get("WATCHPARTY_EMOTE_POLL_SEC", "1200"))  # 20 min
+EMOTE_POLL_SEC = 1200  # 20 min: the default of config emotePollMin, which /admin sets
 EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a transient
 
 
@@ -103,17 +102,24 @@ def _next_poll_delay(app):
     set when ANY of up to 20 ids fails: the healthy sets keep resolving and emotes look
     fine, while the poll runs ~1440 times a day instead of 72.
 
-    min() with EMOTE_POLL_SEC also covers a second case: WATCHPARTY_EMOTE_POLL_SEC is an
-    operator-tunable env var (see README), so nothing stops it being set below
-    EMOTE_RETRY_SEC -- without the min() a failed cycle would then wait LONGER than a
-    healthy one, which is backwards. The exponent is clamped before shifting so a very long
-    outage can't build an astronomically large intermediate.
+    min() with the poll interval also covers a second case: config emotePollMin is the
+    operator's (/admin), so nothing stops it being set below EMOTE_RETRY_SEC -- without the
+    min() a failed cycle would then wait LONGER than a healthy one, which is backwards. The
+    exponent is clamped before shifting so a very long outage can't build an astronomically
+    large intermediate.
     """
+    every = poll_seconds(app["config"])
     cache = app["emotes"]
     if cache.last_error:
         streak = max(1, min(cache.fail_streak, 20))
-        return min(EMOTE_RETRY_SEC * (2 ** (streak - 1)), EMOTE_POLL_SEC)
-    return EMOTE_POLL_SEC
+        return min(EMOTE_RETRY_SEC * (2 ** (streak - 1)), every)
+    return every
+
+
+def poll_seconds(cfg):
+    """The settings' poll interval (config emotePollMin), in seconds."""
+    m = cfg.get("emotePollMin")
+    return int(m) * 60 if isinstance(m, int) and not isinstance(m, bool) and m > 0 else EMOTE_POLL_SEC
 
 
 async def _emote_poll_loop(app):

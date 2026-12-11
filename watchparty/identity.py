@@ -1,17 +1,16 @@
 """Who a Jellyfin token belongs to (the hello, the room list, copies), and whether it's an admin's."""
 
+import asyncio
 import hashlib
-import os
+import logging
 import re
 import time
 import aiohttp
 from watchparty.wire import _clean_field
 
-JELLYFIN_URL = os.environ.get("WATCHPARTY_JELLYFIN_URL", "http://127.0.0.1:8096").rstrip("/")
-# Who a chat socket is: the Jellyfin account its hello's access token belongs to (asked of Jellyfin
-# /Users/Me, cached per token), never the name the hello asserts. "off" trusts the hello's user
-# name instead -- the old soft-access model, for a server that can't reach Jellyfin's API.
-JELLYFIN_AUTH = os.environ.get("WATCHPARTY_JELLYFIN_AUTH", "on").strip().lower() not in ("0", "off", "false", "no")
+# Where this server reaches Jellyfin now: set by JellyfinFinder (below) from the settings, and read at
+# call time (tests set it). Who each chat socket is, and who is an administrator, are asked of it.
+JELLYFIN_URL = "http://127.0.0.1:8096"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's shape
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15
@@ -121,7 +120,7 @@ def refusal_status(why):
 class Identity:
     """Who a Jellyfin access token belongs to, for the hello and every HTTP route that acts for someone
     (the room list, the copies slot): `check` (jellyfin_whoami) asked once per token
-    and cached by the token's hash. check None trusts the name the caller claims (JELLYFIN_AUTH off)."""
+    and cached by the token's hash. check None trusts the name the caller claims (config jellyfinAuth off)."""
 
     def __init__(self, check):
         self.check = check
@@ -163,3 +162,121 @@ class Identity:
         if name is None:
             return None, "jellyfin"
         return (name, None) if name else (None, "auth")
+
+
+# ---- where this server reaches Jellyfin (one address in /admin serves the browsers and the server) ----
+# The settings hold the address viewers' browsers reach Jellyfin at (jellyfinPublicUrl). The server uses
+# that too when it can; in Docker it often can't (a tailnet name the container can't resolve), so it
+# looks where Jellyfin usually is from here -- on the Docker host, or on this machine -- and takes the
+# one that is the SAME Jellyfin: its server Id, as the admin's browser saw it (jellyfinId), when known.
+# jellyfinServerUrl, when set, is the only address tried.
+LOCAL_GUESSES = ("http://host.docker.internal:8096", "http://127.0.0.1:8096")
+JELLYFIN_CHECK_S = 60  # how often the address in use is checked (and looked for again if it went)
+log = logging.getLogger("watchparty")
+
+
+async def jellyfin_public_info(url):
+    """Jellyfin's own public answer at `url` (/System/Info/Public): {"id", "name", "version"}, or None
+    when nothing there answers as a Jellyfin."""
+    timeout = aiohttp.ClientTimeout(total=4)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.get(url.rstrip("/") + "/System/Info/Public", allow_redirects=False) as r:
+                if r.status != 200:
+                    return None
+                data = await r.json(content_type=None)
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("Id"), str):
+        return None
+    return {
+        "id": data["Id"].lower().replace("-", ""),
+        "name": _clean_field(str(data.get("ServerName") or ""), 64),
+        "version": _clean_field(str(data.get("Version") or ""), 32),
+    }
+
+
+def jellyfin_candidates(cfg):
+    """The addresses to try, in order: the one set for the server alone, else the browsers' and then
+    the usual places."""
+    own = cfg.get("jellyfinServerUrl") or ""
+    if own:
+        return [own]
+    pub = cfg.get("jellyfinPublicUrl") or ""
+    return ([pub] if pub else []) + [g for g in LOCAL_GUESSES if g != pub]
+
+
+async def find_jellyfin(cfg, info=jellyfin_public_info):
+    """-> {"url", "id", "name", "version", "how"} for the first address where the settings' Jellyfin
+    answers ("how": "set" = jellyfinServerUrl, "same" = the browsers' address, "found" = a usual
+    place), or {"url": None, "error"} when none does."""
+    want = cfg.get("jellyfinId") or ""
+    own, pub = cfg.get("jellyfinServerUrl") or "", cfg.get("jellyfinPublicUrl") or ""
+    tried = jellyfin_candidates(cfg)
+    answers = await asyncio.gather(*(info(u) for u in tried))
+    other = None
+    for url, got in zip(tried, answers, strict=True):
+        if got is None:
+            continue
+        if want and got["id"] != want:
+            other = other or (url, got)
+            continue
+        how = "set" if url == own else "same" if url == pub else "found"
+        return dict(got, url=url, how=how)
+    if other is not None:
+        return {
+            "url": None,
+            "error": "%s answers, but it is another Jellyfin (%s), not the one at %s"
+            % (other[0], other[1]["name"] or other[1]["id"], pub or "the address set"),
+        }
+    return {"url": None, "error": "no Jellyfin answers at " + ", ".join(tried)}
+
+
+class JellyfinFinder:
+    """Keeps identity.JELLYFIN_URL on the settings' Jellyfin: looked for at start and after each save in
+    /admin, then every JELLYFIN_CHECK_S again while it is not found or only found at a usual place (so
+    the address set wins back once it answers), else only when the one in use stops answering. `state`
+    is what /admin shows; `on_move()` runs when the address changes (the app forgets what the old one
+    said about whom)."""
+
+    def __init__(self, config, info=jellyfin_public_info, on_move=None):
+        self.config, self.info, self.on_move = config, info, on_move
+        self.state = {"url": None, "error": "not looked for yet"}
+
+    async def look(self):
+        global JELLYFIN_URL
+        found = await find_jellyfin(self.config, self.info)
+        was = self.state.get("url")
+        if found.get("url"):
+            JELLYFIN_URL = found["url"]
+            if found["url"] != was:
+                log.info("Jellyfin: %s (%s, %s)", found["url"], found["name"] or found["id"], found["how"])
+                if self.on_move is not None:
+                    self.on_move()
+        elif was or self.state.get("error") != found.get("error"):
+            log.warning("Jellyfin: not found (%s); nothing that asks it works until it is", found["error"])
+        self.state = dict(found, checked=time.time())
+        return found
+
+    async def run(self):
+        while True:
+            await asyncio.sleep(JELLYFIN_CHECK_S)
+            if self.state.get("how") in ("same", "set"):
+                if await self.info(self.state["url"]) is not None:
+                    continue  # (it answers: nothing to do; that it is the same one is checked on a change)
+            await self.look()  # not found, a usual place only, or it went (restarted elsewhere, or down)
+
+
+async def _jellyfin_ctx(app):
+    finder = app["jellyfin_finder"]
+    if finder is None:
+        yield
+        return
+    await finder.look()  # before the first request: a sign-in must not be asked of the wrong place
+    task = asyncio.ensure_future(finder.run())
+    yield
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass

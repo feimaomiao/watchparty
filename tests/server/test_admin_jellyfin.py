@@ -113,11 +113,11 @@ def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in():
 
 def test_without_jellyfin_sign_in_and_without_a_password_admin_is_off():
     async def scenario():
-        app = create_app(default_cfg(), scratch_path(), "")  # (WATCHPARTY_JELLYFIN_AUTH=off, no password)
+        app = create_app(default_cfg(), scratch_path(), "")  # (Jellyfin sign-in off, no password)
         runner, base = await serve(app)
         loop = asyncio.get_running_loop()
         st, _, body = await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_as("alice", "hunter2")))
-        assert st == 503 and "WATCHPARTY_ADMIN_PASSWORD" in body
+        assert st == 503 and "adminPassword" in body
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -508,7 +508,7 @@ def test_without_jellyfin_sign_in_the_page_asks_for_the_password_alone():
         app = create_app(default_cfg(), scratch_path(), "")
         runner, base = await serve(app)
         st, _, body, _ = await _session(base, body={"password": "x"})
-        assert st == 503 and "WATCHPARTY_ADMIN_PASSWORD" in json.loads(body)["error"]
+        assert st == 503 and "adminPassword" in json.loads(body)["error"]
         await runner.cleanup()
 
     asyncio.run(scenario())

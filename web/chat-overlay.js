@@ -990,9 +990,7 @@
     user: null,
     nick: '',
     color: '',
-    admin: false, // a Jellyfin administrator: Settings links to /admin (checkAdmin)
-    setTab: 'general', // the Settings tab shown (setTab)
-    setTabInCall: false, // Settings have opened during this call (its first opening shows the Call tab)
+    setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (ensureSettings)
     present: [],
     open: false,
     unread: 0,
@@ -1113,12 +1111,6 @@
       if (state.color) localStorage.setItem('wp_color', state.color);
       else localStorage.removeItem('wp_color');
     } catch (e) {}
-    state.nickAsked = null;
-    var sp = state.setPanel;
-    if (sp && sp.style.display !== 'none') {
-      profileNote(sp, '');
-      renderProfileControls(sp);
-    }
     if (!announce || !state.panel) return;
     if (state.nick !== prevNick) {
       addSystemLine(state.panel, state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
@@ -2511,7 +2503,6 @@
     for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
     O.placeStage();
     placeDock();
-    placeSettings();
   }
 
   // Floating chat: goes half see-through 8 s after the last activity unless hovered or typing
@@ -2766,7 +2757,7 @@
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
       '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false" data-wp-icon="emoji_emotions"></button>' +
-      '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false" data-wp-icon="settings"></button>' +
+      '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" data-wp-icon="settings"></button>' +
       '<span class="wp-call-chips" data-wp="callchips"></span>' +
       '<button type="button" class="wp-call-audio" data-wp="callaudio" data-wp-icon="volume_up" style="display:none">Enable call audio</button>' +
       '<span class="wp-call-note" data-wp="callnote"></span>' +
@@ -2783,10 +2774,8 @@
         var changed = side !== sidePref();
         if (changed) prefSet('wp_side', side);
         savePos('wp_dock_pos', d);
-        prefSet('wp_set_pos', ''); // settings: beside the dock again
         if (changed) O.relayout();
         placeDock();
-        placeSettings();
       });
     });
     document.body.appendChild(d);
@@ -2796,6 +2785,7 @@
     O.wireDock();
     wireDockHide(d);
     O.renderDock(state.callSnap);
+    renderSettings(); // (a reload at #settings: the sheet is up already, so its parts are drawn now)
     placeDock();
     return d;
   }
@@ -2836,7 +2826,6 @@
   }
   function dockBusy() {
     var d = state.dock,
-      s = state.setPanel,
       m = d && d.querySelector('[data-wp="callmenu"]');
     // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
     var f = d && d.contains(document.activeElement) && document.activeElement;
@@ -2849,7 +2838,7 @@
       d &&
       (d.classList.contains('wp-box--drag') ||
         f ||
-        (s && s.style.display !== 'none') ||
+        state.setOpen ||
         (m && !m.hidden) ||
         (state.callSnap && state.callSnap.audioBlocked))
     );
@@ -2863,10 +2852,7 @@
     // must not land on Leave, so for a moment only the chat button takes a click.
     if (shown && d.classList.contains('wp-dock--gone')) state.dockShownAt = Date.now();
     d.classList.toggle('wp-dock--gone', !shown);
-    if (d.offsetWidth !== state.dockW) {
-      placeDock();
-      placeSettings();
-    }
+    if (d.offsetWidth !== state.dockW) placeDock();
   }
   function wakeDock() {
     var now = Date.now();
@@ -2931,8 +2917,8 @@
     wakeDock();
   }
 
-  // ---- Settings > You: the same nickname / color as /nickname and /color ----
-  // The swatches are COLOR_NAMES' colors, once each (gray and grey are one).
+  // ---- the colors Settings > You offers (room-home.js's copy: test-room-logic checks they agree) ----
+  // COLOR_NAMES' colors, once each (gray and grey are one), so each is a name /color takes.
   function colorSwatches() {
     var out = [],
       seen = {};
@@ -2943,381 +2929,153 @@
     }
     return out;
   }
-  function profileNote(s, text) {
-    var n = s.querySelector('[data-wp="setmenote"]');
-    n.textContent = text || '';
-    n.style.display = text ? '' : 'none';
-  }
-  // Like /color: the server answers with a `profile` frame (dark colors lifted), which redraws this.
-  function pickColor(s, hex) {
-    if (hex === (state.color || '')) return;
-    if (!sendControl({ type: 'color', color: hex })) profileNote(s, 'Not connected: your color was not changed.');
-  }
-  function wireProfileControls(s) {
-    var box = s.querySelector('[data-wp="setcolors"]');
-    colorSwatches().forEach(function (c) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'wp-swatch';
-      b.style.background = c.hex;
-      b.setAttribute('data-hex', c.hex);
-      b.title = c.name;
-      b.setAttribute('aria-label', c.name);
-      b.addEventListener('click', function () {
-        pickColor(s, c.hex);
-      });
-      box.appendChild(b);
-    });
-    // any other color: the browser's own picker, under a rainbow swatch (its value once picked)
-    var own = document.createElement('label');
-    own.className = 'wp-swatch wp-swatch-own';
-    own.title = 'Any color';
-    own.innerHTML = '<input type="color" data-wp="setcolorown" aria-label="Any color">';
-    box.appendChild(own);
-    own.querySelector('input').addEventListener('change', function (e) {
-      var hex = parseColor(e.target.value);
-      if (hex) pickColor(s, hex);
-    });
-    s.querySelector('[data-wp="setcolor0"]').addEventListener('click', function () {
-      pickColor(s, '');
-    });
-    // saved on Enter or on leaving the field; asked once until the server answers
-    var nick = s.querySelector('[data-wp="setnick"]');
-    function commitNick() {
-      var n = cleanNick(nick.value);
-      nick.value = n;
-      if (n === (state.nick || '') || n === state.nickAsked) return;
-      if (sendControl({ type: 'nick', nick: n })) {
-        state.nickAsked = n;
-        return;
-      }
-      profileNote(s, 'Not connected: your name was not changed.');
-      nick.value = state.nick || '';
-    }
-    nick.addEventListener('keydown', function (e) {
-      if (e.isComposing || e.keyCode === 229) return; // the IME's own Enter / Escape
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitNick();
-        nick.blur();
-      } else if (e.key === 'Escape') nick.value = state.nick || ''; // (the panel then closes)
-    });
-    nick.addEventListener('change', commitNick);
-  }
-  function renderProfileControls(s) {
-    var nick = s.querySelector('[data-wp="setnick"]');
-    nick.placeholder = state.user ? String(state.user) : 'Your Jellyfin name';
-    if (document.activeElement !== nick) nick.value = state.nick || '';
-    var cur = validColor(state.color).toLowerCase(),
-      inPalette = false;
-    var bs = s.querySelectorAll('.wp-swatch[data-hex]');
-    for (var i = 0; i < bs.length; i++) {
-      var on = bs[i].getAttribute('data-hex') === cur;
-      if (on) inPalette = true;
-      bs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
-    }
-    var own = s.querySelector('.wp-swatch-own'),
-      ownIn = own.querySelector('input'),
-      mine = !!cur && !inPalette;
-    own.classList.toggle('wp-swatch--on', mine);
-    own.style.background = mine ? cur : '';
-    if (document.activeElement !== ownIn) ownIn.value = cur || '#5b9cff';
-    var me = s.querySelector('[data-wp="setme"]');
-    me.textContent = displayName(state.nick, state.user) || 'you'; // textContent — XSS-safe
-    me.style.color = cur || colorForUser(state.user);
-    s.querySelector('[data-wp="setcolor0"]').disabled = !cur;
-  }
 
-  // ---- settings panel (⚙ in the dock): every setting in one place, under three tabs ----
-  // General: you (name, color), how the chat sits, what shows over the video, these controls. Call: how
-  // its video sits and, in a call, its people and quality. Devices: microphone, camera, speaker. The
-  // panel keeps one size whichever is shown (chat-overlay.css), so the tabs never move under the mouse.
-  var SET_TABS = ['general', 'call', 'devices'];
-  function setTab(tab, focus) {
-    var s = state.setPanel;
-    state.setTab = SET_TABS.indexOf(tab) < 0 ? 'general' : tab;
-    if (!s) return;
-    var tabs = s.querySelectorAll('[data-tab]'),
-      panes = s.querySelectorAll('[data-pane]'),
-      i;
-    for (i = 0; i < tabs.length; i++) {
-      var on = tabs[i].getAttribute('data-tab') === state.setTab;
-      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
-      tabs[i].tabIndex = on ? 0 : -1;
-      if (on && focus) tabs[i].focus();
-    }
-    for (i = 0; i < panes.length; i++) panes[i].hidden = panes[i].getAttribute('data-pane') !== state.setTab;
+  // ---- Settings: the chat's own parts of the room's Settings sheet (room-home.js) ----
+  // Chat: how it sits, what shows over the video, when the dock's buttons hide. Call: how its video sits
+  // and, in a call, its people and quality. Devices: microphone, camera, speaker. They sit under the
+  // sheet's "This browser", after Downloads (window.__wpHost.settingsSlot), are drawn while the sheet is
+  // up (the wp-settings event), and the dock's ⚙ opens the sheet at one of them (openSettings). Your name
+  // and color are the sheet's own You.
+  function setPart(id, name, html) {
+    return (
+      '<section id="wp-set-' +
+      id +
+      '" class="wp-set-part wp-ovset" data-jump="' +
+      name +
+      '" aria-labelledby="wp-set-' +
+      id +
+      '-h"><h4 id="wp-set-' +
+      id +
+      '-h">' +
+      name +
+      '</h4>' +
+      html +
+      '</section>'
+    );
   }
   function ensureSettings() {
-    if (state.setPanel && document.body.contains(state.setPanel)) return state.setPanel;
+    if (state.setPanel) return state.setPanel;
     var s = document.createElement('div');
     s.className = 'wp-setpanel';
     s.setAttribute('data-wp', 'laymenu');
-    s.style.display = 'none';
     s.innerHTML =
-      // three tabs (setTab): what is yours and how the chat sits; the call; its microphone, camera and speaker
-      '<div class="wp-set-tabs" role="tablist" aria-label="Settings" data-wp="settabs">' +
-      '<button type="button" role="tab" data-tab="general" id="wp-set-tab-general" aria-controls="wp-set-pane-general">General</button>' +
-      '<button type="button" role="tab" data-tab="call" id="wp-set-tab-call" aria-controls="wp-set-pane-call">Call</button>' +
-      '<button type="button" role="tab" data-tab="devices" id="wp-set-tab-devices" aria-controls="wp-set-pane-devices">Devices</button></div>' +
-      // ---- General ----
-      '<div class="wp-set-pane" role="tabpanel" data-pane="general" id="wp-set-pane-general" aria-labelledby="wp-set-tab-general">' +
-      '<div class="wp-set-sec">You</div>' +
-      '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
-      '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
-      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
-      '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
-      '<button type="button" class="wp-cb wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="setmenote" style="display:none"></div>' +
-      '<div class="wp-set-sec">Chat</div>' +
-      '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
-      '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
-      '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-      '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background</span>' +
-      '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Floating chat background opacity when idle">' +
-      '<output data-wp="layalphaval"></output></label>' +
-      '<div class="wp-set-sec">Over the video</div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
-      '<div class="wp-set-sec">Hide these controls</div>' +
-      '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide these controls" data-wp="setdockhide">' +
-      '<button type="button" role="radio" data-mode="0" title="Always show the full controls">Never</button>' +
-      '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
-      '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
-      '<div data-wp="setcopysec" style="display:none"><div class="wp-set-sec">Party copies</div>' +
-      '<div class="wp-set-row"><span class="wp-set-note" data-wp="setcopynote"></span>' +
-      '<button type="button" class="wp-cb wp-set-btn" data-wp="setcopies">Manage…</button></div></div>' +
-      '</div>' +
-      // ---- Call: how its video sits, and (in a call) its people and its quality ----
-      '<div class="wp-set-pane" role="tabpanel" data-pane="call" id="wp-set-pane-call" aria-labelledby="wp-set-tab-call" hidden>' +
-      '<div class="wp-set-sec">Video</div>' +
-      '<div class="wp-lay-seg" role="radiogroup" aria-label="Video layout" data-wp="setvideo">' +
-      '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
-      '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-      '<div class="wp-set-note">The sidebar sits on the side the chat button is on: drag the button across to switch.</div>' +
-      '<div class="wp-lay-seg" role="radiogroup" aria-label="Video view" data-wp="setview">' +
-      '<button type="button" role="radio" data-mode="speaker" title="Whoever is talking large, the others in a strip">Speaker</button>' +
-      '<button type="button" role="radio" data-mode="everyone" title="A picture per person">Everyone</button></div>' +
-      '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown</span>' +
-      '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown"></select></div>' +
-      '<div class="wp-set-note">With more people than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
-      '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call — the call fills everyone\'s screen, up to 1080p</label>' +
-      '<div class="wp-set-note">For everyone in the call (also the dock\'s Pure call button). Turning it on pauses whatever is playing.</div></div>' +
-      '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
-      '<div class="wp-call-q" data-wp="callqpanel">' +
-      '<div class="wp-set-sec">Call quality</div>' +
-      '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
-      '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
-      '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
-      '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (the movie may drop quality or pause to buffer)</option></select></div>' +
-      '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>' +
-      '<div class="wp-set-sec">Call photos</div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="setphotos"> Allow call photos</label>' +
-      '<div class="wp-set-note" data-wp="photonote"></div>' +
-      '<div class="wp-set-note">Like FaceTime photos: the other person\'s browser takes the photo with their camera at its best quality. ' +
-      'Works only when everyone in the call has this on, and you always see when someone takes yours.</div>' +
-      '</div>' +
-      // ---- Devices: what the call hears and sees you with, and plays through ----
-      '<div class="wp-set-pane" role="tabpanel" data-pane="devices" id="wp-set-pane-devices" aria-labelledby="wp-set-tab-devices" hidden>' +
-      '<div class="wp-set-sec">Microphone</div>' +
-      '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>' +
-      '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +
-      '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></div>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="micnote"></div>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation (turn off with headphones)</label>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
-      '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise, quiet between words)</label>' +
-      '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
-      '<div class="wp-set-sec">Camera</div>' +
-      '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
-      '<div data-wp="spksec"><div class="wp-set-sec">Speaker</div>' +
-      '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
-      '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
-      '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
-      '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
-      '<div class="wp-set-note" data-wp="devnote"></div>' +
-      '</div>' +
-      // under every tab: the viewers' guide (web/help.html), this server's /admin for a Jellyfin
-      // administrator, and signing out
-      '<div class="wp-set-foot">' +
-      '<a data-wp="sethelp" target="_blank" rel="noopener" title="The guide to Watch Party: rooms, downloads, chat and calls (a new tab)">How it works</a>' +
-      '<span data-wp="setadminsec" style="display:none">' +
-      '<a data-wp="setadmin" target="_blank" rel="noopener" ' +
-      'title="This watch party server\'s own settings, for Jellyfin administrators (a new tab)">Server settings</a></span>' +
-      '<button type="button" class="wp-set-out" data-wp="setsignout" style="display:none" ' +
-      'title="Forget this browser\'s Jellyfin sign-in">Sign out</button>' +
-      '</div>';
-    s.querySelector('[data-wp="sethelp"]').href = BASE + '/help.html';
-    s.querySelector('[data-wp="setadmin"]').href = BASE + '/admin';
-    // the tabs: a click, or the arrow keys along them
-    var tabs = s.querySelector('[data-wp="settabs"]');
-    tabs.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-tab]');
-      if (b) setTab(b.getAttribute('data-tab'));
-    });
-    tabs.addEventListener('keydown', function (e) {
-      var step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (!step) return;
-      e.preventDefault();
-      setTab(SET_TABS[(SET_TABS.indexOf(state.setTab) + step + SET_TABS.length) % SET_TABS.length], true);
-    });
-    s.querySelector('[data-wp="setsignout"]').addEventListener('click', function () {
-      if (host().signOut) host().signOut();
-    });
-    contain(s, '.wp-setpanel');
-    s.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') toggleSettings(false);
-    });
-    // dragged from anywhere but its controls and a tab's scrollbar; it stays where it's left (wp_set_pos)
-    // until the dock is moved, which brings it back beside the dock
-    s.addEventListener('pointerdown', function (e) {
-      if (
-        e.button !== 0 ||
-        (e.target.closest && e.target.closest(NO_DRAG)) ||
-        (e.target.classList && e.target.classList.contains('wp-set-pane') && e.offsetX >= e.target.clientWidth)
-      )
-        return;
-      dragBox(e, s, { view: wholeView }, function (q) {
-        // (the whole window, as placeSettings)
-        var fr = floatFrac(q.left, q.top, q.width, q.height, window.innerWidth, window.innerHeight, 0);
-        prefSet('wp_set_pos', fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4));
-      });
-    });
-    wireProfileControls(s);
-    document.body.appendChild(s);
+      setPart(
+        'chat',
+        'Chat',
+        '<div class="wp-set-sec">Layout</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
+          '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
+          '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
+          '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background</span>' +
+          '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Floating chat background opacity when idle">' +
+          '<output data-wp="layalphaval"></output></label>' +
+          '<div class="wp-set-sec">Over the video</div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
+          '<div class="wp-set-sec">Hide the buttons</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide the buttons" data-wp="setdockhide">' +
+          '<button type="button" role="radio" data-mode="0" title="Always show the chat and call buttons">Never</button>' +
+          '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
+          '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>'
+      ) +
+      // how its video sits, and (in a call) its people and its quality
+      setPart(
+        'call',
+        'Call',
+        '<div class="wp-set-sec">Video</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Video layout" data-wp="setvideo">' +
+          '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
+          '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
+          '<div class="wp-set-note">The sidebar sits on the side the chat button is on: drag the button across to switch.</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Video view" data-wp="setview">' +
+          '<button type="button" role="radio" data-mode="speaker" title="Whoever is talking large, the others in a strip">Speaker</button>' +
+          '<button type="button" role="radio" data-mode="everyone" title="A picture per person">Everyone</button></div>' +
+          '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown</span>' +
+          '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown"></select></div>' +
+          '<div class="wp-set-note">With more people than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
+          '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call — the call fills everyone\'s screen, up to 1080p</label>' +
+          '<div class="wp-set-note">For everyone in the call (also the dock\'s Pure call button). Turning it on pauses whatever is playing.</div></div>' +
+          '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
+          '<div class="wp-call-q" data-wp="callqpanel">' +
+          '<div class="wp-set-sec">Call quality</div>' +
+          '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
+          '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
+          '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
+          '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (the movie may drop quality or pause to buffer)</option></select></div>' +
+          '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>' +
+          '<div class="wp-set-sec">Call photos</div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setphotos"> Allow call photos</label>' +
+          '<div class="wp-set-note" data-wp="photonote"></div>' +
+          '<div class="wp-set-note">Like FaceTime photos: the other person\'s browser takes the photo with their camera at its best quality. ' +
+          'Works only when everyone in the call has this on, and you always see when someone takes yours.</div>'
+      ) +
+      // what the call hears and sees you with, and plays through
+      setPart(
+        'devices',
+        'Devices',
+        '<div class="wp-set-sec">Microphone</div>' +
+          '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>' +
+          '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +
+          '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></div>' +
+          '<div class="wp-set-note wp-set-warn" data-wp="micnote"></div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation (turn off with headphones)</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise, quiet between words)</label>' +
+          '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
+          '<div class="wp-set-sec">Camera</div>' +
+          '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
+          '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
+          '<div data-wp="spksec"><div class="wp-set-sec">Speaker</div>' +
+          '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
+          '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
+          '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
+          '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
+          '<div class="wp-set-note" data-wp="devnote"></div>'
+      );
+    var slot = null;
+    try {
+      slot = host().settingsSlot ? host().settingsSlot() : null;
+    } catch (e) {}
+    if (slot) slot.appendChild(s);
     state.setPanel = s;
-    // a click anywhere else closes it (the dock's ⚙ toggles it itself); registered once
-    if (!state.setOutside)
-      document.addEventListener('mousedown', function (e) {
-        var sp = state.setPanel,
-          dk = state.dock;
-        if (!sp || sp.style.display === 'none') return;
-        if (sp.contains(e.target) || (dk && dk.contains(e.target))) return;
-        toggleSettings(false);
-      });
-    state.setOutside = true;
+    // up already (a reload at #settings): its wp-settings came before this listened
+    state.setOpen = document.body.classList.contains('wp-settings-open');
+    window.addEventListener('wp-settings', function (e) {
+      var up = !!(e.detail && e.detail.open);
+      if (up === state.setOpen) return;
+      state.setOpen = up;
+      if (up)
+        O.refreshDevices(); // (plugged in or out since)
+      else {
+        O.stopMicTest(); // no mic held, or measured, for parts no one sees
+        O.stopMicMeter();
+      }
+      renderSettings();
+      renderDockLook();
+    });
+    try {
+      if (host().settingsChanged) host().settingsChanged(); // (the jump bar, if the sheet is up)
+    } catch (e) {}
     return s;
   }
-  // Where the viewer dragged it, else next to the dock, never over it (its ⚙ must stay clickable
-  // to close): above or below it when there's room, else beside it (on the side facing the
-  // middle), clamped to the window.
-  function placeSettings() {
-    var s = state.setPanel,
-      d = state.dock;
-    if (!s || !d || s.style.display === 'none' || s.classList.contains('wp-box--drag')) return;
-    var pos = savedPos('wp_set_pos');
-    if (pos) {
-      var at = floatPlace(pos[0], pos[1], s.offsetWidth, s.offsetHeight, window.innerWidth, window.innerHeight, 0);
-      s.style.left = at.left + 'px';
-      s.style.top = at.top + 'px';
-      return;
-    }
-    var r = d.getBoundingClientRect(),
-      M = FLOAT_MARGIN,
-      G = 8,
-      vw = window.innerWidth,
-      vh = window.innerHeight;
-    var w = s.offsetWidth,
-      h = s.offsetHeight,
-      left,
-      top;
-    var above = r.top - G - M >= h,
-      below = vh - r.bottom - G - M >= h;
-    if (above || below) {
-      left = Math.min(vw - w - M, Math.max(M, r.right - w));
-      top = above && (r.top > vh / 2 || !below) ? r.top - h - G : r.bottom + G;
-    } else {
-      left = r.left + r.width / 2 > vw / 2 ? r.left - w - G : r.right + G;
-      left = Math.min(vw - w - M, Math.max(M, left));
-      top = Math.min(vh - h - M, Math.max(M, r.bottom - h));
-    }
-    // Never over the floating chat: the Background slider's effect must stay visible (the chat's
-    // default spot is right under the dock). Beside the chat instead, on whichever side fits.
-    var p = state.panel;
-    if (p && document.body.classList.contains('wp-chat-float')) {
-      var c = p.getBoundingClientRect();
-      if (left < c.right && left + w > c.left && top < c.bottom && top + h > c.top) {
-        var toLeft = c.left - G - w,
-          toRight = c.right + G;
-        if (toLeft >= M && (r.left + r.width / 2 > vw / 2 || toRight + w > vw - M)) left = toLeft;
-        else if (toRight + w <= vw - M) left = toRight;
-      }
-    }
-    s.style.left = left + 'px';
-    s.style.top = top + 'px';
-  }
-  // Settings > Server: the way to this server's /admin, shown to a Jellyfin administrator only (that
-  // page asks for an administrator's sign-in itself: this only spares everyone else a link that
-  // leads nowhere). Looked up each time the panel opens: the watchparty server's word, as on its
-  // homepage (room-home.js isAdmin asks /rooms.json).
-  function adminNow() {
-    // -> true / false, or a promise of it
-    var no = function () {
-      return false;
-    };
+  // The dock's ⚙: the sheet, at the call's part in a call (its people, its quality), else at the chat's
+  function openSettings() {
+    O.toggleCallMenu(false);
+    if (state.tray) O.toggleTray(false);
     try {
-      var h = host();
-      if (h.admin)
-        return h.admin().then(function (yes) {
-          return yes === true;
-        }, no);
+      host().openSettings(state.callSnap && state.callSnap.inCall ? 'call' : 'chat');
     } catch (e) {}
-    return false;
   }
-  function checkAdmin() {
-    var now = adminNow();
-    if (typeof now === 'boolean') {
-      state.admin = now;
-      return;
-    }
-    now.then(function (yes) {
-      if (yes === state.admin) return;
-      state.admin = yes;
-      renderSettings(); // (the panel is a row taller or shorter: placed again, clear of the dock)
-      placeSettings();
-    });
-  }
-  function toggleSettings(force) {
-    var s = state.setPanel;
-    if (!s) return;
-    var open = typeof force === 'boolean' ? force : s.style.display === 'none';
-    if (open) {
-      O.toggleCallMenu(false);
-      if (state.tray) O.toggleTray(false);
-    }
-    s.style.display = open ? '' : 'none';
-    if (open) {
-      // the tab it was left on; the first time it opens in a call, the call's (its people, its quality)
-      var inCallNow = !!(state.callSnap && state.callSnap.inCall);
-      if (inCallNow && !state.setTabInCall) state.setTab = 'call';
-      state.setTabInCall = inCallNow;
-      setTab(state.setTab);
-      O.refreshDevices();
-      checkAdmin();
-      renderSettings();
-      placeSettings();
-    } else {
-      O.stopMicTest();
-      O.stopMicMeter();
-      renderSettings();
-    }
-    renderDockLook();
-  }
-  // Mirrors the prefs into the panel whenever the layout is applied (in or out of a call).
+  // Mirrors the prefs into the parts whenever the layout is applied (in or out of a call), while the
+  // sheet is up.
   function renderSettings() {
     var s = state.setPanel,
       btn = state.dock && state.dock.querySelector('[data-wp="settings"]');
     if (!s || !btn) return;
-    var open = s.style.display !== 'none';
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.classList.toggle('wp-cb--on', open);
-    if (!open) return;
-    renderProfileControls(s);
-    s.querySelector('[data-wp="setadminsec"]').style.display = state.admin ? '' : 'none';
-    s.querySelector('[data-wp="setsignout"]').style.display = host().signOut ? '' : 'none';
+    btn.classList.toggle('wp-cb--on', !!state.setOpen);
+    if (!state.setOpen) return;
     var prefs = layoutPrefs(),
       inCall = !!(state.callSnap && state.callSnap.inCall);
     var seg = function (name, cur) {
@@ -3328,11 +3086,6 @@
     seg('setdockhide', String(dockIdleMs() / 1000));
     s.querySelector('[data-wp="setfxstk"]').checked = O.fxPref('wp_fx_stickers');
     s.querySelector('[data-wp="setfxtoast"]').checked = O.fxPref('wp_fx_toasts');
-    // party copies (local-copy.js): only when the server allows them
-    var lc = window.__wpLocalCopy,
-      lcOn = !!(lc && lc.enabled());
-    s.querySelector('[data-wp="setcopysec"]').style.display = lcOn ? '' : 'none';
-    if (lcOn) s.querySelector('[data-wp="setcopynote"]').textContent = lc.summary();
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
     seg('setview', prefs.view);
@@ -3391,11 +3144,6 @@
           : null;
     if (live && (!O.meter || O.meter.track !== live)) O.startMicMeter(live);
     else if (!live && O.meter) O.stopMicMeter();
-    // rows come and go (slider, call quality): re-place so it never grows over the dock
-    if (s.offsetHeight !== state.setH) {
-      state.setH = s.offsetHeight;
-      placeSettings();
-    }
   }
 
   // ---- WS lifecycle ----
@@ -3869,7 +3617,6 @@
   O.photoFileName = photoFileName;
   O.pickedName = pickedName;
   O.placeDock = placeDock;
-  O.placeSettings = placeSettings;
   O.prefGet = prefGet;
   O.prefSet = prefSet;
   O.renderBadge = renderBadge;
@@ -3890,7 +3637,7 @@
   O.tileTrouble = tileTrouble;
   O.toastDurationMs = toastDurationMs;
   O.toastShouldShow = toastShouldShow;
-  O.toggleSettings = toggleSettings;
+  O.openSettings = openSettings;
   O.tokenizeEmotes = tokenizeEmotes;
   O.validColor = validColor;
   O.wakeChat = wakeChat;

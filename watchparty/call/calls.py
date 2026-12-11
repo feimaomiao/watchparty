@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
 import time
 
@@ -43,12 +42,7 @@ PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-pho
 # relays the pairs that still can't meet. Each caller gets the servers in call-ok:
 # - STUN from /admin (config callStun; a public one by default, so a call connects the same behind
 #   Tailscale Serve, a reverse proxy or a Cloudflare Tunnel with nothing set up)
-# - TURN from the environment, for signed-in callers only (below); optional
-TURN_KEY_ID = os.environ.get("WATCHPARTY_TURN_KEY_ID", "")  # Cloudflare Realtime TURN key id
-TURN_KEY_TOKEN = os.environ.get("WATCHPARTY_TURN_KEY_TOKEN", "")  # ... and that key's API token
-ICE_URLS = os.environ.get("WATCHPARTY_ICE_URLS", "")  # stun:/turn:/turns: URLs, comma-separated
-TURN_SECRET = os.environ.get("WATCHPARTY_TURN_SECRET", "")  # coturn's static-auth-secret (TURN REST)
-TURN_TTL_S = int(os.environ.get("WATCHPARTY_TURN_TTL", "86400"))  # what a credential lasts
+# - TURN from /admin too (config turn*), for signed-in callers only (below); optional
 CF_TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/%s/credentials/generate-ice-servers"
 TURN_MINT_TIMEOUT_S = 3  # a call-join waits on it (one join at a time per room)
 TURN_RETRY_S = 60  # after a failed mint, joins go without TURN this long before asking again
@@ -117,15 +111,13 @@ async def cloudflare_mint(key_id, key_token, ttl):
 
 
 class Turn:
-    """The ICE servers the environment adds to the STUN servers from /admin: Cloudflare Realtime TURN
+    """The ICE servers a relay adds to the STUN servers (config turn*): Cloudflare Realtime TURN
     (key id + token: minted per caller by Cloudflare's API), a TURN server of your own (URLs + shared
     secret: minted here), or more STUN (URLs alone). Credentials are cached per user while more than
     half their life is left. A failed mint never fails the join: the call goes without TURN. Never
     logged, never in telemetry."""
 
-    def __init__(
-        self, key_id=TURN_KEY_ID, key_token=TURN_KEY_TOKEN, urls=ICE_URLS, secret=TURN_SECRET, ttl=TURN_TTL_S, mint=None
-    ):
+    def __init__(self, key_id="", key_token="", urls=(), secret="", ttl=86400, mint=None):
         if isinstance(urls, str):
             urls = urls.split(",")
         self.urls = [u.strip() for u in urls if u.strip() and _ICE_URL_RE.match(u.strip())]
@@ -140,7 +132,7 @@ class Turn:
             self.kind = "stun"
         else:
             self.kind = None
-        self.withheld = False  # TURN set up but not handed out (make_app: Jellyfin auth off)
+        self.withheld = False  # TURN set up but not handed out (turn_from_config: Jellyfin sign-in off)
         self._cache = {}  # user -> (ice servers, wall-clock expiry)
         self._fail_until = 0.0
         self.last_error = ""
@@ -186,7 +178,7 @@ class Turn:
         """The relay half of /admin's line about how calls connect."""
         now = time.time() if now is None else now
         if self.withheld:
-            return "TURN is set up but NOT handed out: WATCHPARTY_JELLYFIN_AUTH is off, so anyone could ask for it."
+            return "TURN is set up but NOT handed out: Jellyfin sign-in is off, so anyone could ask for it."
         if self.kind in (None, "stun"):
             return NO_TURN
         if self.kind == "secret":
@@ -202,8 +194,27 @@ class Turn:
 
 NO_TURN = (
     "No relay (TURN): a pair that can't reach each other directly (some office, campus and phone networks) "
-    "won't connect unless both are on a tailnet. Optional: WATCHPARTY_TURN_* (README: A relay for strict networks)."
+    "won't connect unless both are on a tailnet. Optional: a relay below (README: A relay for strict networks)."
 )
+
+
+def turn_from_config(cfg, mint=None):
+    """The relay the settings describe (config turn*), or None when there is none. With Jellyfin
+    sign-in off it is withheld (only its STUN URLs are handed out): Cloudflare's own advice is
+    credentials for a signed-in user only, and with sign-in off anyone who reaches the socket says who
+    they are, so TURN would be a free relay for the internet."""
+    turn = Turn(
+        key_id=cfg.get("turnKeyId", ""),
+        key_token=cfg.get("turnKeyToken", ""),
+        urls=cfg.get("turnUrls", []),
+        secret=cfg.get("turnSecret", ""),
+        ttl=cfg.get("turnTtlS", 86400),
+        mint=mint,
+    )
+    if turn.configured and turn.kind != "stun" and not cfg.get("jellyfinAuth", True):
+        turn = Turn(urls=[u for u in turn.urls if u.startswith("stun:")], mint=mint)
+        turn.withheld = True
+    return turn if turn.configured or turn.withheld else None
 
 
 def ice_status(config, turn):

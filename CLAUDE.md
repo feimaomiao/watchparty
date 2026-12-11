@@ -55,9 +55,12 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
   `WP_SMOKE_TOKEN`.
 
 Run the server locally with `.venv/bin/python watchparty_server.py` (the launcher; the code is the
-`watchparty/` package). Config comes from env vars
-(README → Environment). `WATCHPARTY_JELLYFIN_AUTH=off` makes the server trust the `user` name in
-each hello, so it runs without a Jellyfin.
+`watchparty/` package) and `--config <dir>/config.json` (also `--host`, `--port`). Every setting
+is a `config.json` key edited in `/admin` (`config.py` validates them; README → Settings); the
+server reads no env vars of its own. `{"jellyfinAuth": false, "adminPassword": "…"}` makes it trust
+the `user` name in each hello, so it runs without a Jellyfin. The server finds its own route to
+Jellyfin (`identity.JellyfinFinder`: `jellyfinServerUrl`, else `jellyfinPublicUrl`, else the local
+guesses, matched by Jellyfin's server Id) and sets `identity.JELLYFIN_URL`.
 
 ## Before every commit: lint, format, test
 
@@ -115,11 +118,12 @@ subsync; shared ones at the package root), imported as
   (`admin.py`: for Jellyfin's administrators only. A browser gets a session cookie from
   `/admin/session`, for the Jellyfin token it has on this site (`identity.check_admin_token`) or a
   name + password typed into the sign-in page (`identity.jellyfin_admin_login`); a script sends
-  those as HTTP Basic. `WATCHPARTY_ADMIN_PASSWORD` counts only with `WATCHPARTY_JELLYFIN_AUTH=off`). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
-  `stickers.py` holds the sticker rules, `settings.py` the env paths (`beside_config()` for state
+  those as HTTP Basic. The `adminPassword` setting, a scrypt hash, counts only with `jellyfinAuth`
+  off. A save applies live (`admin.apply_settings`); secrets are write-only). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
+  `stickers.py` holds the sticker rules, `settings.py` the command-line paths (`parse_args`, `beside_config()` for state
   files), `assets.py` the served web files (`WEB_ASSETS`, `web_build()`).
 - `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
-  `HistoryStore` persist JSON beside `WATCHPARTY_CONFIG`, written with `jsonfile.write_json`
+  `HistoryStore` persist JSON beside `config.json`, written with `jsonfile.write_json`
   (atomic).
 - A value tests monkeypatch is read through its home module at call time (`identity.JELLYFIN_URL`,
   `settings.WEB_DIR`, `wire.now_ms()`), never `from x import`ed by value.

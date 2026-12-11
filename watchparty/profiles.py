@@ -1,7 +1,7 @@
 """Per-user profiles (nickname + color), persisted beside config.json.
 
 The store is keyed on the user a chat socket is: its Jellyfin account, verified at join (or,
-with WATCHPARTY_JELLYFIN_AUTH=off, the name the client asserts -- see README Security). A
+with config jellyfinAuth off, the name the client asserts -- see README Security). A
 profile is display state, never a permission.
 """
 

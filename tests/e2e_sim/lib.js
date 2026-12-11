@@ -90,28 +90,28 @@ async function clearPlayed(tokens) {
     }
   }
 }
-// the real server out of ROOT, on `port`; jfPublic = the address browsers use for Jellyfin
-async function startServer(port, jfPublic, env) {
+// the real server out of ROOT, on `port`; jfPublic = the address browsers use for Jellyfin; cfg = more
+// settings for its config.json (e.g. { copyCacheGb: 0 })
+async function startServer(port, jfPublic, cfg) {
   const root = ROOT;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-sim-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jellyfinPublicUrl: jfPublic || JF }));
-  const proc = spawn(PY, [path.join(root, 'watchparty_server.py')], {
-    cwd: root,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.assign(
-      {},
-      process.env,
-      {
-        WATCHPARTY_PORT: String(port),
-        WATCHPARTY_CONFIG: path.join(dir, 'config.json'),
-        WATCHPARTY_JELLYFIN_URL: JF,
-        WATCHPARTY_NET_SAMPLER: 'off',
-        WATCHPARTY_FFMPEG: 'none',
-        WATCHPARTY_EMOTE_POLL_SEC: '999999'
-      },
-      env || {}
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify(
+      Object.assign(
+        { jellyfinPublicUrl: jfPublic || JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 },
+        cfg || {}
+      )
     )
-  });
+  );
+  const proc = spawn(
+    PY,
+    [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],
+    {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe']
+    }
+  );
   const lines = [];
   const take = d =>
     String(d)

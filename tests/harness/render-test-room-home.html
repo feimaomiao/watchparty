@@ -12,19 +12,34 @@
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
     <button id="wp-newroom" class="wp-primary" type="button">New room</button>
   </header>
-  <div id="wp-navscrim"></div>
-  <nav id="wp-nav" aria-label="Menu" inert>
-    <button id="wp-me" class="wp-nav-item" type="button"><span class="material-icons">person</span><b id="wp-mename"></b></button>
-    <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
-    <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
-    <a id="wp-nav-admin" class="wp-nav-item" target="_blank" rel="noopener" hidden><span>Server settings</span></a>
-    <button id="wp-home-signout" class="wp-nav-item" type="button">Sign out</button>
-  </nav>
   <main class="wp-home-main">
     <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
-    <section id="wp-settings" hidden><h2>Settings</h2><div id="wp-you"></div></section>
   </main>
 </div>
+<div id="wp-navscrim"></div>
+<nav id="wp-nav" aria-label="Menu" inert>
+  <button id="wp-me" class="wp-nav-item" type="button"><span class="material-icons">person</span><b id="wp-mename"></b></button>
+  <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
+  <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
+  <a id="wp-nav-admin" class="wp-nav-item" hidden><span>Server settings</span></a>
+  <button id="wp-home-signout" class="wp-nav-item" type="button">Sign out</button>
+</nav>
+<aside id="wp-settings" aria-labelledby="wp-settings-h" hidden>
+  <header class="wp-sheet-top">
+    <button id="wp-settings-back" class="wp-icon" type="button" aria-label="Back to the menu">back</button>
+    <h2 id="wp-settings-h">Settings</h2><span class="wp-sp"></span>
+    <button id="wp-settings-close" class="wp-icon" type="button" aria-label="Close Settings">close</button>
+  </header>
+  <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+  <div id="wp-set-body">
+    <section id="wp-set-you" class="wp-set-part" data-jump="You"><h3>You</h3><div id="wp-you"></div></section>
+    <section id="wp-set-room" class="wp-set-part" data-jump="This room" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
+    <h3 class="wp-set-group" id="wp-set-browser-h" hidden>This browser</h3>
+    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" hidden><h4>Downloads</h4><div id="wp-dlsettings"></div></section>
+    <div id="wp-set-overlay"></div>
+    <section id="wp-set-server" class="wp-set-part" data-jump="Server" hidden><h3>Server</h3><a id="wp-set-admin" class="wp-set-link">Server settings</a></section>
+  </div>
+</aside>
 <div id="wp-edit" hidden>
   <div class="wp-edit-box"><h2 id="wp-edit-title">Edit room</h2><p id="wp-edit-note" class="wp-dim" hidden></p><div id="wp-editor"></div></div>
 </div>
@@ -162,15 +177,17 @@
     var q = function (name) { return el('wp-you').querySelector('[data-wp="' + name + '"]'); };
     var sw = function (name) { return el('wp-you').querySelector('.wp-swatch[title="' + name + '"]'); };
     var shown = function (e) { return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-    var navOpen = function () { return el('wp-home').classList.contains('wp-nav-open') && el('wp-navbtn').getAttribute('aria-expanded') === 'true' && !el('wp-nav').inert; };
-    var navShut = function () { return !el('wp-home').classList.contains('wp-nav-open') && el('wp-navbtn').getAttribute('aria-expanded') === 'false' && el('wp-nav').inert; };
-    var view = function () { return (shown(el('wp-roomlist')) ? 'rooms' : '') + (shown(el('wp-settings')) ? 'settings' : ''); };
+    var navOpen = function () { return el('wp-nav').classList.contains('wp-nav-in') && el('wp-navbtn').getAttribute('aria-expanded') === 'true' && !el('wp-nav').inert; };
+    var navShut = function () { return !el('wp-nav').classList.contains('wp-nav-in') && el('wp-navbtn').getAttribute('aria-expanded') === 'false' && el('wp-nav').inert; };
+    // Settings is a sheet over the rooms (which stay drawn under it, behind the side panel's scrim)
+    var view = function () { return shown(el('wp-settings')) ? (shown(el('wp-roomlist')) ? 'settings' : 'settings without the rooms') : shown(el('wp-roomlist')) ? 'rooms' : ''; };
+    var scrim = function () { return getComputedStyle(el('wp-navscrim')).pointerEvents === 'auto'; };
     var current = function (id) { return el(id).getAttribute('aria-current') === 'page'; };
     var rgb = function (e) { return e.style.color.replace(/\s/g, ''); };
     var posts = function () { return srv.calls.filter(function (x) { return x.method === 'POST'; }).map(function (x) { return x.body; }); };
     var lastPost = function () { var p = posts(); return JSON.stringify(p[p.length - 1]); };
     var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
-    var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); };
+    var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }; // (as a real key is)
     function ck(name, cond, got) { if (!cond) fails.push(name + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
@@ -198,7 +215,10 @@
         ck('a click beside the panel closes it', navShut());
         el('wp-navbtn').click();
         el('wp-nav-settings').click();
-        ck('Settings: the page\'s other view, the panel closed', view() === 'settings' && navShut() && current('wp-nav-settings') && !current('wp-nav-rooms') && location.hash === '#settings', [view(), location.hash]);
+        var sh = el('wp-settings').getBoundingClientRect();
+        ck('Settings: a sheet from the left edge over the rooms, the panel closed', view() === 'settings' && navShut() && current('wp-nav-settings') && !current('wp-nav-rooms') &&
+          location.hash === '#settings' && sh.left === 0 && sh.height >= innerHeight - 1 && sh.width >= 300 && scrim() && document.activeElement === el('wp-settings-close'), [view(), location.hash, sh.width]);
+        ck('Settings: on the homepage, only you (the jump bar needs two parts)', el('wp-set-jump').hidden && el('wp-set-room').hidden && el('wp-set-downloads').hidden && el('wp-set-server').hidden);
         ck('Settings: opening asks again', srv.calls.length === 2 && srv.calls[1].method === 'GET');
       },
       function () {
@@ -251,10 +271,10 @@
           el('wp-mename').children.length === 0 && q('setme').children.length === 0 && window.__xss === undefined);
         ck('you: a save that works clears the note', !shown(q('setmenote')));
         q('setnick').focus(); q('setnick').value = 'Mistake'; key(q('setnick'), 'Escape');
-        ck('you: Escape puts the name back, and stays on Settings', q('setnick').value === evil && view() === 'settings' && posts().length === n, q('setnick').value);
+        ck('you: Escape in the field puts the name back, and stays on Settings', q('setnick').value === evil && view() === 'settings' && posts().length === n, q('setnick').value);
         q('setnick').value = 'Ally';                               // typed, the field not left yet
-        el('wp-navbtn').click();
-        ck('the panel opens on the view that is up', navOpen() && document.activeElement === el('wp-nav-settings'), document.activeElement.id);
+        el('wp-settings-back').click();
+        ck('Settings\' back arrow: the panel, on Settings', navOpen() && document.activeElement === el('wp-nav-settings') && view() === 'rooms', [document.activeElement.id, view()]);
         el('wp-nav-rooms').click();
         ck('Rooms: back to the rooms, the panel closed', view() === 'rooms' && navShut() && current('wp-nav-rooms') && location.hash === '', [view(), location.hash]);
         ck('you: leaving Settings saves a name still in the field', lastPost() === '{"nick":"Ally"}', lastPost());
@@ -264,6 +284,7 @@
         el('wp-navbtn').click();
         el('wp-me').click();
         ck('you: the name in the panel leads to Settings', view() === 'settings' && navShut(), view());
+        key(el('wp-settings-close'), 'k');                         // (a key in Settings stays there)
         sw('teal').click();                                        // ...after a save made meanwhile
       },
       function () { ck('you: the save is drawn', sw('teal').getAttribute('aria-pressed') === 'true'); },
@@ -271,7 +292,7 @@
         ck('you: an answer from before the save is dropped', sw('teal').getAttribute('aria-pressed') === 'true' && el('wp-mename').textContent === 'Ally', el('wp-mename').textContent);
         srv.slowGet = 0;
         history.back();                                            // (the browser's Back: the rooms again)
-        // a room's question (window.__wpHost.admin -> R.isAdmin): one request, asked again only after a failure
+        // a room's question (R.isAdmin, as its side panel starts): one request, asked again only after a failure
         asked0 = srv.roomsAsked; srv.roomsDown = true;
         H.isAdmin().then(function (v) { got.a1 = v; });
       } },
@@ -289,8 +310,9 @@
       },
       { wait: 15500, fn: function () {                             // the homepage's next poll of the rooms
         var a = el('wp-nav-admin');
-        ck('admin: an administrator finds Server settings in the panel', navOpen() && shown(a) && /Server settings/.test(a.textContent) && a.getAttribute('href') === '/admin' &&
-          a.target === '_blank' && a.rel === 'noopener', [shown(a), a.getAttribute('href'), a.target, a.rel]);
+        ck('admin: an administrator finds Server settings in the panel, opened in this tab', navOpen() && shown(a) && /Server settings/.test(a.textContent) && a.getAttribute('href') === '/admin' &&
+          !a.target, [shown(a), a.getAttribute('href'), a.target]);
+        ck('admin: ...and at the foot of Settings', !el('wp-set-server').hidden && el('wp-set-admin').getAttribute('href') === '/admin' && !el('wp-set-admin').target);
         var n = el('wp-nav').getBoundingClientRect(), r = a.getBoundingClientRect();
         ck('admin: ...a row of its own there', r.width > 0 && r.left >= n.left && r.right <= n.right && r.top >= el('wp-nav-settings').getBoundingClientRect().bottom, [r.left, r.top, r.right]);
         // New room: the room editor in its dialog, from the button at the top
@@ -358,7 +380,8 @@
         srv.rooms[1].people = ['Dan'];
       } },
       { wait: 15500, fn: function () {
-        el('wp-navbtn').click(); el('wp-nav-rooms').click();
+        key(el('wp-settings-close'), 'Escape');                    // (Escape closes Settings)
+        ck('Escape closes Settings, the scrim with it', view() === 'rooms' && !scrim() && location.hash === '', [view(), location.hash]);
         var box = el('wp-roomlist'), on = Array.prototype.filter.call(box.querySelectorAll('.wp-card'), function (c) { return !c.closest('[inert]'); });
         ck('rooms: drawn while Settings was up, laid out on the way back (the same page, as many cards)', /Dan here/.test(box.innerText) &&
           on.length === got.per && box.querySelector('.wp-pager-pos').textContent.indexOf('2 / ') === 0, [on.length, got.per, box.querySelector('.wp-pager-pos').textContent]);

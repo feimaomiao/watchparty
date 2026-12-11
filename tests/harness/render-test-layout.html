@@ -72,8 +72,8 @@
     ptr(el, 'pointermove', to[0], to[1]);
     ptr(el, 'pointerup', to[0], to[1]);
   }
-  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
-  function tab(name) { $('.wp-setpanel [data-tab="' + name + '"]').click(); }    // General / Call / Devices
+  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
+  function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
   function checked(which, m) { return $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').getAttribute('aria-checked') === 'true'; }
   function bgA(p) { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; }
@@ -136,7 +136,7 @@
          JSON.stringify([c2.width, c2.height, c1.width, c1.height, capW]));
       window.dispatchEvent(new Event('resize'));
       ck('3 same place after a resize event', Math.abs(R(p).left - c2.left) <= 1 && Math.abs(R(p).top - c2.top) <= 1);
-      settings(true); tab('general');                // (opened in a call: it comes up on the Call tab)
+      settings(true);
       var al = $('[data-wp="layalpha"]');
       ck('3 slider shown with floating chat', vis($('[data-wp="layalpharow"]')));
       al.value = '20'; al.dispatchEvent(new Event('input', { bubbles: true }));
@@ -209,16 +209,8 @@
           emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
           ck('9 no call: floating chat stays, no column', has('wp-chat-float') && vis(p) && !has('wp-open'));
           ck('9 no call: no video anywhere', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && !vis($('.wp-camcol')));
-          // first launch: the floating chat at its default spot (right under the pill) — Settings must
-          // open beside it, not over it, or the Background slider looks dead
-          try { localStorage.removeItem('wp_chat_pos'); } catch (e) {}
-          window.dispatchEvent(new Event('resize'));
           settings(true);
-          var sr = R($('.wp-setpanel')), cq = R(p);
-          ck('9 settings open beside the default floating chat, not over it',
-             sr.right <= cq.left + 1 || sr.left >= cq.right - 1 || sr.bottom <= cq.top + 1 || sr.top >= cq.bottom - 1, JSON.stringify([sr, cq]));
           // a device list that lands while its dropdown is open must not rebuild the options under it
-          tab('devices');
           var dm = $('[data-wp="devmic"]'), T0 = T.state.call.devices;
           T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
           emit({});
@@ -233,29 +225,8 @@
           settings(false);
           mode('chat', 'sidebar');
           ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));
-          settings(true); tab('call');
-          ck('9 no call: settings open, call quality hidden', vis($('.wp-setpanel')) && !vis($('[data-wp="callqpanel"]')));
-          tab('general');
-          // settings drag from a heading (not from a control), reopen where left, until the dock moves
-          var sp = $('.wp-setpanel'), hd = $('.wp-set-sec', sp), s0 = R(sp), hr = R(hd), sdy = s0.top > innerHeight / 2 ? -40 : 40;
-          drag(sp, [hr.left + 5, hr.top + 3], [hr.left - 115, hr.top + 3 + sdy], hd);
-          var s1 = R(sp);
-          var wantTop = Math.min(innerHeight - s0.height - 8, Math.max(8, s0.top + sdy));     // (a tall panel can't move down)
-          ck('9 settings drag by a heading', Math.abs(s1.left - (s0.left - 120)) <= 2 && Math.abs(s1.top - wantTop) <= 2 && !!pref('wp_set_pos'),
-             JSON.stringify([s0.left, s0.top, s1.left, s1.top]));
-          var seg = $('[data-wp="setdockhide"] button', sp), sg = R(seg);
-          drag(sp, [sg.left + 5, sg.top + 5], [sg.left + 85, sg.top + 5], seg);
-          ck('9 a control doesn\'t drag the settings', Math.abs(R(sp).left - s1.left) <= 1);
-          settings(false); settings(true);
-          var s2 = R(sp);
-          ck('9 settings reopen where they were left', Math.abs(s2.left - s1.left) <= 2 && Math.abs(s2.top - s1.top) <= 2, JSON.stringify([s1.left, s1.top, s2.left, s2.top]));
-          settings(false);
-          var gr9 = R(grip);
-          drag(dock, [gr9.left + 3, gr9.top + 5], [gr9.left + 3, gr9.top + 25], grip);
           settings(true);
-          var s3 = R(sp), d3 = R(dock), gapX = Math.max(d3.left - s3.right, s3.left - d3.right), gapY = Math.max(d3.top - s3.bottom, s3.top - d3.bottom);
-          ck('9 moving the dock brings the settings back beside it', !pref('wp_set_pos') && Math.max(gapX, gapY) >= 0 && Math.max(gapX, gapY) <= 12,
-             JSON.stringify([s3.left, s3.top, d3.left, d3.top, gapX, gapY]));
+          ck('9 no call: settings open, call quality hidden', vis($('.wp-setpanel')) && !vis($('[data-wp="callqpanel"]')));
           settings(false);
           // the next call brings the video back where it was set
           mode('video', 'float');

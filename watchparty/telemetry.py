@@ -23,20 +23,38 @@ TELEMETRY_RATE_PER_MIN = 120  # global, all clients; excess -> 429
 # per-peer byte counters and append "net" records beside the client telemetry. Client
 # "sample" rows say what the player ingested; these say what the wire actually carried —
 # the two disagreeing localizes a stall to the client vs the path.
-TAILSCALE_BIN = os.environ.get("WATCHPARTY_TAILSCALE_BIN", "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+# Config netSampler turns it on (off by default: it needs Tailscale on this host), and the three
+# below say where Tailscale is: config tailscaleBin / tailscaleProofGlob / tailscaleApiHost, set only
+# in config.json; "" = the usual place (set_tailscale, at start). An unreachable tailscale just warns
+# once and emits no net rows.
+TAILSCALE_BIN = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 # macOS GUI variant: the CLI is useless from launchd (it insists on finding/launching the
 # GUI and prints "The Tailscale GUI failed to start" to STDOUT). The GUI publishes its
 # LocalAPI as 127.0.0.1:<port> + basic-auth token in this "sameuserproof" file instead —
 # re-globbed every pass because the GUI rewrites it (new port+token) on restart.
-TS_PROOF_GLOB = os.environ.get("WATCHPARTY_TS_PROOF_GLOB") or os.path.expanduser(
-    "~/Library/Group Containers/*.io.tailscale.ipn.macos/sameuserproof-*"
-)
+MAC_PROOF_GLOB = "~/Library/Group Containers/*.io.tailscale.ipn.macos/sameuserproof-*"
+TS_PROOF_GLOB = os.path.expanduser(MAC_PROOF_GLOB)
 # Where that LocalAPI is reachable FROM THIS PROCESS: loopback natively; from a container
 # on the Mac, the host alias (OrbStack/Docker Desktop: host.docker.internal).
-TS_LOCALAPI_HOST = os.environ.get("WATCHPARTY_TS_LOCALAPI_HOST", "127.0.0.1")
-# "off" skips the sampler entirely (no tailscale reachable, e.g. a container without the
-# proof mounted); left on, an unreachable tailscale just warns once and emits no net rows.
-NET_SAMPLER = os.environ.get("WATCHPARTY_NET_SAMPLER", "on").strip().lower() not in ("0", "off", "false", "no")
+TS_LOCALAPI_HOST = "127.0.0.1"
+
+
+def in_container():
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def set_tailscale(cfg, container=None):
+    """Where Tailscale is, from the settings: each "" is the usual place, natively (the macOS app) or in
+    a container (the proof bind-mounted at /tailscale, the LocalAPI on the Docker host)."""
+    global TAILSCALE_BIN, TS_PROOF_GLOB, TS_LOCALAPI_HOST
+    box = in_container() if container is None else container
+    TAILSCALE_BIN = cfg.get("tailscaleBin") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    TS_PROOF_GLOB = os.path.expanduser(
+        cfg.get("tailscaleProofGlob") or ("/tailscale/sameuserproof-*" if box else MAC_PROOF_GLOB)
+    )
+    TS_LOCALAPI_HOST = cfg.get("tailscaleApiHost") or ("host.docker.internal" if box else "127.0.0.1")
+
+
 NET_SAMPLE_S = 20
 NET_FLOOR_BYTES = 65536  # <64KB moved in a window = keepalive noise, skip
 NET_BASELINE_MAX_S = NET_SAMPLE_S * 3  # older baseline (idle gap) -> re-baseline, no emit
@@ -647,34 +665,40 @@ async def _run_tailscale_status():
             return await r.text()
 
 
+async def _net_pass(app, state):
+    """One pass of the sampler. Off (config netSampler, /admin -> Advanced, live) or idle: nothing is
+    asked of Tailscale. The baseline goes stale meanwhile and net_sample_once re-baselines on resume
+    instead of emitting a giant delta. "Busy" = a chat client connected (every room page has its
+    socket, a viewer alone too)."""
+    if not app["config"].get("netSampler"):
+        state["prev"] = None
+        return
+    if not any(r.clients for r in app["hub"].rooms.values()):
+        return
+    try:
+        await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
+        state["warned"] = False
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        if not state.get("warned"):
+            log.warning("net sampler pass failed (%s); retrying quietly", e)
+            state["warned"] = True
+
+
 async def _net_poll_loop(app):
     state = {"prev": None, "prev_t": 0.0}
-    warned = False
     while True:
         await asyncio.sleep(NET_SAMPLE_S)
-        # Idle: skip the subprocess entirely. The baseline goes stale while idle and
-        # net_sample_once re-baselines on resume instead of emitting a giant delta.
-        # "Busy" = a chat client connected (every room page has its socket, a viewer alone too).
-        if not any(r.clients for r in app["hub"].rooms.values()):
-            continue
-        try:
-            await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
-            warned = False
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            if not warned:
-                log.warning("net sampler pass failed (%s); retrying quietly", e)
-                warned = True
+        await _net_pass(app, state)
 
 
 async def _net_ctx(app):
     """Owns the wire-truth sampler task. Every environment probe happens inside the
     task's passes — nothing TCC-touchable may run at startup (see _zsh_proof_path)."""
-    if not NET_SAMPLER:
-        log.info("net sampler off (WATCHPARTY_NET_SAMPLER); no wire-truth rows")
-        yield
-        return
+    set_tailscale(app["config"])
+    if not app["config"].get("netSampler"):
+        log.info("net sampler off (/admin -> Advanced: Wire numbers); no wire-truth rows until it is on")
     task = asyncio.create_task(_net_poll_loop(app))
     yield
     task.cancel()

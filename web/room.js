@@ -2056,29 +2056,10 @@
   }
 
   // the room's settings in their controls (at start, and once the room has answered: its own may have
-  // just been taken over, and a room opened without an id has one only then)
+  // just been taken over, and a room opened without an id has one only then). The download settings
+  // are in Settings (room-home.js), drawn from the prefs each time it opens.
   function showSettings() {
     $('wp-quality').value = pref('wp_room_bitrate', '0');
-    var lc = window.__wpLocalCopy;
-    $('wp-ahead').value = String(lc && lc.aheadSet ? lc.aheadSet() : R.aheadN()); // (the setting: ahead() is 0 until the room has answered)
-    $('wp-share').checked = pref('wp_lc_stream_share', 'on') !== 'off'; // (on by default: local-copy.js shareOn)
-    showBudget();
-  }
-  // Storage for copies: the whole browser's, every room's (the dialog or another tab may have changed it)
-  function showBudget() {
-    var bud = $('wp-budget'),
-      now = +pref('wp_lc_budget_gb', 10) || 10,
-      all = [2, 5, 10, 20, 40, 80, 160];
-    if (all.indexOf(now) < 0) all.push(now);
-    bud.innerHTML = '';
-    all
-      .sort(function (a, b) {
-        return a - b;
-      })
-      .forEach(function (g) {
-        bud.appendChild(new Option(g + ' GB', String(g)));
-      });
-    bud.value = String(now);
   }
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
@@ -2285,24 +2266,14 @@
     $('wp-mini').addEventListener('click', function () {
       R.leaveHome();
     });
-    var ah = $('wp-ahead');
-    [0, 1, 2, 3, 4, 5].forEach(function (n) {
-      ah.appendChild(new Option(n ? String(n) : 'Off', String(n)));
-    });
-    ah.addEventListener('change', function () {
-      setPref('wp_lc_ahead', ah.value);
-      R.refreshShows();
-    });
     $('wp-copies').addEventListener('click', function () {
       R.toggleShows(false); // (the dialog takes over: the panel would lie over it)
       if (window.__wpLocalCopy) window.__wpLocalCopy.open();
     });
-    var bud = $('wp-budget');
-    bud.addEventListener('change', function () {
-      var lc = window.__wpLocalCopy;
-      if (lc && lc.setBudget) lc.setBudget(bud.value);
-      else setPref('wp_lc_budget_gb', bud.value);
-      R.renderShows();
+    // this browser's download settings: Settings, at its Downloads
+    $('wp-dlsetbtn').addEventListener('click', function () {
+      R.toggleShows(false);
+      R.openSettings('downloads');
     });
     setInterval(R.sendCopyState, 15000); // how much of what's on this browser holds (the room's Shows panel)
     // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so
@@ -2325,10 +2296,6 @@
     setInterval(function () {
       if (!$('wp-shows').hidden) R.renderShows();
     }, 2000); // the badges move
-    var share = $('wp-share');
-    share.addEventListener('change', function () {
-      setPref('wp_lc_stream_share', share.checked ? 'on' : 'off');
-    });
     showSettings();
     var dl = $('wp-dl');
     dl.addEventListener('click', function () {
@@ -2433,6 +2400,7 @@
     });
     document.addEventListener('keydown', function (e) {
       if (!$('wp-edit').hidden) return; // (Edit room is up: its keys are its own)
+      if (document.body.classList.contains('wp-nav-open')) return; // (the menu or Settings: room-home.js's)
       if (e.key === 'Escape' && !e.isComposing && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
         // Escape closes an open panel first, from a field inside it too, and focus that was in the
         // panel goes back to the button that opens it (not lost to the page)
@@ -2520,6 +2488,7 @@
       freshRoom(R.roomId);
       history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
     }
+    R.startRoomNav(); // the menu (☰) and Settings, as the homepage has them
     window.__wpRoom = {
       _debug: {
         tl: function () {
@@ -2596,13 +2565,6 @@
       token: function () {
         return R.A && R.A.token;
       },
-      // a promise: is this viewer a Jellyfin administrator (the overlay's Settings then links to
-      // /admin)? The server's word, as on the homepage (room-home.js isAdmin)
-      admin: function () {
-        return R.isAdmin();
-      },
-      // forget this browser's Jellyfin sign-in (the overlay's Settings: Sign out, as the homepage's side panel)
-      signOut: signOut,
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },
@@ -2643,6 +2605,19 @@
       setStreamOnly: function (on) {
         copyPref(!!on);
         send({ type: 'copy-pref', streamOnly: !!on });
+      },
+      // Settings (room-home.js): where the overlay puts its own parts (Chat, Call, Devices), opening it
+      // at a part ('chat', 'call', 'devices', 'downloads', 'room', 'you'), and telling it that its parts
+      // changed (the jump bar follows). The page fires 'wp-settings' on window ({open}) as it opens and
+      // closes.
+      settingsSlot: function () {
+        return R.settingsSlot();
+      },
+      openSettings: function (part) {
+        R.openSettings(part);
+      },
+      settingsChanged: function () {
+        R.settingsChanged();
       },
       // where the call's cameras go while the room info view is up (its right half), else null; the
       // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
@@ -2698,6 +2673,7 @@
             R.copyCheck();
           });
         R.feedCopies();
+        R.settingsChanged(); // (Settings, if it's up, has downloads now)
       },
       function () {}
     );
@@ -2804,7 +2780,6 @@
   R.setPref = setPref;
   R.setPrefOf = setPrefOf;
   R.freshRoom = freshRoom;
-  R.showBudget = showBudget;
   R.showInfo = showInfo;
   R.mergeShows = mergeShows;
   R.signOut = signOut;

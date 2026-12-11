@@ -52,7 +52,8 @@
   function $$(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
   function vis(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     return !el.hidden && cs.display !== 'none' && r.width > 0 && r.height > 0; }
-  function settings(on) { var sp = $('.wp-setpanel'); if (vis(sp) !== on) $('[data-wp="settings"]').click(); }
+  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
+  function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
   function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   var NAMES = ['Bob', 'Cara', 'Dan', 'Eve', 'Fay'], streams = {};

@@ -128,18 +128,17 @@ const setPrefs = ctx =>
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-pieces-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jellyfinPublicUrl: JF }));
-  const srv = spawn(PY, [path.join(ROOT, 'watchparty_server.py')], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.assign({}, process.env, {
-      WATCHPARTY_PORT: '8799',
-      WATCHPARTY_CONFIG: path.join(dir, 'config.json'),
-      WATCHPARTY_JELLYFIN_URL: JF,
-      WATCHPARTY_NET_SAMPLER: 'off',
-      WATCHPARTY_FFMPEG: 'none',
-      WATCHPARTY_EMOTE_POLL_SEC: '999999'
-    })
-  });
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
+  );
+  const srv = spawn(
+    PY,
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
+    {
+      stdio: ['ignore', 'pipe', 'pipe']
+    }
+  );
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({

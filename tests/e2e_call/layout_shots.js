@@ -74,19 +74,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await A.screenshot({ path: `${OUT}/${name}.png` });
     console.log('shot', name);
   };
+  // the dock's gear opens the Settings sheet (servers.py's shell has one); its Close closes it
   const settings = async on => {
-    const open = await A.evaluate(() => {
-      const s = document.querySelector('.wp-setpanel');
-      return !!s && s.style.display !== 'none';
-    });
+    const open = await A.evaluate(() => !document.getElementById('wp-settings').hidden);
     if (open !== on) {
-      await A.click('.wp-dock [data-wp="settings"]');
+      await A.click(on ? '.wp-dock [data-wp="settings"]' : '#wp-settings-close');
       await sleep(250);
     }
   };
   const mode = async (which, m) => {
     await settings(true);
-    await A.click(`.wp-setpanel [data-tab="${which === 'chat' ? 'general' : 'call'}"]`); // the tab that holds it
     await A.click(`[data-wp="set${which}"] [data-mode="${m}"]`);
     await sleep(150);
     await settings(false);
