@@ -1,21 +1,35 @@
-"""The /admin page (password-gated, server-rendered HTML) and its JSON."""
+"""The /admin page (server-rendered HTML) and its JSON. Who gets in: a Jellyfin administrator, with
+their Jellyfin name and password (asked of Jellyfin, so it follows Jellyfin's own permissions), and
+anyone with WATCHPARTY_ADMIN_PASSWORD when that is set."""
 
+import asyncio
 import base64
+import hashlib
 import hmac
 import json
 import logging
+import os
 import time
 from collections import deque
 from aiohttp import web
 from watchparty import config as cfgmod
 from watchparty import wire
 
+from watchparty.call import calls as callsmod
 from watchparty.chat.emotepoll import refresh_emotes
 from watchparty.room.rooms import PAGE_HEADERS
 
 log = logging.getLogger("watchparty")
 
-# Wrong passwords, per address (wire.client_ip: behind a public tunnel a stranger's guesses must not
+# A Jellyfin sign-in that was verified is not asked of Jellyfin again while the page keeps using it
+# (the browser sends it with every request: Basic auth), so Jellyfin's activity log gets one line a
+# visit, not one a request. Unused for ADMIN_LOGIN_IDLE_S, or ADMIN_LOGIN_MAX_S old, it is asked
+# again: a changed password or a lost administrator role shows by then.
+ADMIN_LOGIN_IDLE_S = 900
+ADMIN_LOGIN_MAX_S = 12 * 3600
+ADMIN_LOGINS_MAX = 64
+
+# Wrong sign-ins, per address (wire.client_ip: behind a public tunnel a stranger's guesses must not
 # lock the owner out): the first ADMIN_FREE_TRIES are free, then each one locks that address for
 # twice as long (1 s, 2 s, 4 s ... ADMIN_LOCK_MAX_S). A lock turns away the right password too until
 # it ends (it can't be told apart: that's the point); a right one afterwards starts the count again,
@@ -43,13 +57,47 @@ def new_admin_fails():
     return {"by": {}, "all": deque(), "until": 0.0, "good": set()}
 
 
-def _admin_state(request):
-    pw = request.app["admin_pw"]
-    if not pw:
+def new_admin_logins():
+    """app["admin_logins"]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
+    password: [verified at, last used]}, pending: {hash: the check in flight}}. Never the credentials."""
+    return {"key": os.urandom(32), "ok": {}, "pending": {}}
+
+
+async def _jellyfin_login(app, name, word):
+    """A Jellyfin name + password at /admin: (verdict, fresh). verdict True / False / None (Jellyfin
+    can't be asked); fresh = Jellyfin was asked just now (a verified sign-in still in use isn't)."""
+    logins, now = app["admin_logins"], _now()
+    key = hmac.new(logins["key"], (name + "\0" + word).encode("utf-8"), hashlib.sha256).hexdigest()
+    hit = logins["ok"].get(key)
+    if hit is not None:
+        if now - hit[1] <= ADMIN_LOGIN_IDLE_S and now - hit[0] <= ADMIN_LOGIN_MAX_S:
+            hit[1] = now
+            return True, False
+        del logins["ok"][key]
+    task = logins["pending"].get(key)
+    if task is None:  # (a page load is several requests at once: one question to Jellyfin)
+        task = logins["pending"][key] = asyncio.ensure_future(app["admin_login"](name, word))
+        task.add_done_callback(lambda _t: logins["pending"].pop(key, None))
+    try:
+        verdict = await asyncio.shield(task)
+    except Exception:
+        return None, True
+    fresh = key not in logins["ok"]
+    if verdict is True and fresh:
+        if len(logins["ok"]) >= ADMIN_LOGINS_MAX:
+            logins["ok"].clear()
+        logins["ok"][key] = [now, now]
+    return (verdict if verdict is None else bool(verdict)), fresh
+
+
+async def _admin_state(request):
+    app = request.app
+    pw, login = app["admin_pw"], app["admin_login"]
+    if not pw and login is None:
         return "disabled"
     hdr = request.headers.get("Authorization", "")
     if hdr.startswith("Basic "):
-        state, now, ip = request.app["admin_fails"], _now(), wire.client_ip(request)
+        state, now, ip = app["admin_fails"], _now(), wire.client_ip(request)
         fails = state["by"].get(ip)
         if fails is not None and now < fails["until"]:
             return "locked"
@@ -57,11 +105,19 @@ def _admin_state(request):
             return "locked"
         try:
             supplied = base64.b64decode(hdr[6:]).decode("utf-8", "replace")
-            supplied = supplied.split(":", 1)[1] if ":" in supplied else supplied
         except Exception:
             supplied = ""
+        name, word = supplied.split(":", 1) if ":" in supplied else ("", supplied)
         # bytes: compare_digest raises TypeError on a str with non-ASCII characters
-        if hmac.compare_digest(supplied.encode("utf-8"), pw.encode("utf-8")):
+        ok = bool(pw) and hmac.compare_digest(word.encode("utf-8"), pw.encode("utf-8"))
+        if not ok and login is not None and name and word:
+            ok, fresh = await _jellyfin_login(app, name, word)
+            if ok is None:
+                return "unavailable"  # not a wrong sign-in: nothing is counted
+            if ok and fresh:
+                log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
+            fails = state["by"].get(ip)  # (other requests ran meanwhile)
+        if ok:
             state["by"].pop(ip, None)
             if len(state["good"]) < ADMIN_ADDRS_MAX:
                 state["good"].add(ip)
@@ -76,7 +132,7 @@ def _admin_state(request):
         if fails["n"] > ADMIN_FREE_TRIES:
             lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
             fails["until"] = now + lock
-            log.warning("admin: %d wrong passwords in a row from %s; locked for %d s", fails["n"], ip, lock)
+            log.warning("admin: %d wrong sign-ins in a row from %s; locked for %d s", fails["n"], ip, lock)
         recent = state["all"]
         recent.append(now)
         while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
@@ -111,43 +167,51 @@ def _lock_left(request):
     return max(f["until"] if f is not None else 0.0, state["until"]) - now
 
 
-def _admin_guard(request):
+def _who(app):
+    """Who may sign in, for the browser's prompt and the refusals."""
+    if app["admin_login"] is None:
+        return "the admin password"
+    return "a Jellyfin administrator's name and password" + (", or the admin password" if app["admin_pw"] else "")
+
+
+async def _admin_guard(request):
     """Return an error Response if not authorized, else None."""
-    state = _admin_state(request)
+    state = await _admin_state(request)
     if state == "disabled":
-        return web.Response(status=503, text="Admin disabled: set WATCHPARTY_ADMIN_PASSWORD to enable it.")
+        return web.Response(
+            status=503,
+            text="Admin disabled: with WATCHPARTY_JELLYFIN_AUTH off, set WATCHPARTY_ADMIN_PASSWORD to enable it.",
+        )
     if state == "locked":
         wait = max(1, int(_lock_left(request) + 0.999))
         return web.Response(
-            status=429, headers={"Retry-After": str(wait)}, text="Too many wrong passwords: try again in %d s." % wait
+            status=429, headers={"Retry-After": str(wait)}, text="Too many wrong sign-ins: try again in %d s." % wait
+        )
+    if state == "unavailable":
+        return web.Response(
+            status=503,
+            headers={"Retry-After": "5"},
+            text="Jellyfin can't be reached to check this sign-in. Try again in a moment.",
         )
     if state != "ok":
-        return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="watchparty"'}, text="Unauthorized")
+        who = _who(request.app)
+        return web.Response(
+            status=401,
+            headers={"WWW-Authenticate": 'Basic realm="watchparty: %s"' % who},
+            text="Sign in with %s." % who,
+        )
     return None
 
 
-def _turn_status(app):
-    turn = app.get("turn")
-    if turn is None:
-        return "no STUN or TURN set up, so they connect on a tailnet or LAN only (README: Exposing it)."
-    return turn.status()
-
-
 async def admin_get(request):
-    guard = _admin_guard(request)
+    guard = await _admin_guard(request)
     if guard is not None:
         return guard
-    sfu = request.app["sfu"]
-    if not sfu.configured:
-        st = "LiveKit is not set up on this server (WATCHPARTY_LIVEKIT_KEY / _SECRET) — calls stay direct."
-    else:
-        st = "LiveKit at %s: %s." % (
-            sfu.url,
-            "reachable" if await sfu.healthy() else "NOT reachable — calls fall back to direct",
-        )
     return web.Response(
         text=render_admin(
-            request.app["config"], request.app["emotes"], sfu_status=st, turn_status=_turn_status(request.app)
+            request.app["config"],
+            request.app["emotes"],
+            ice_status=callsmod.ice_status(request.app["config"], request.app["turn"]),
         ),
         content_type="text/html",
         headers=PAGE_HEADERS,
@@ -155,7 +219,7 @@ async def admin_get(request):
 
 
 async def admin_post(request):
-    guard = _admin_guard(request)
+    guard = await _admin_guard(request)
     if guard is not None:
         return guard
     # CSRF posture: aiohttp's request.json() ignores Content-Type, so without this check a
@@ -171,8 +235,10 @@ async def admin_post(request):
         return web.json_response({"error": "invalid JSON"}, status=400)
     # A form that predates a field (an admin tab left open across a deploy) omits its key; keep the
     # current value rather than let the defaults merge reset it.
-    if isinstance(data, dict) and "callSfu" not in data:  # the routing switch
-        data["callSfu"] = request.app["config"].get("callSfu", False)
+    if isinstance(data, dict) and "callStun" not in data:  # the calls' STUN servers
+        data["callStun"] = request.app["config"].get("callStun", cfgmod.DEFAULTS["callStun"])
+    if isinstance(data, dict) and "relayProbe" not in data:  # and the relay probe
+        data["relayProbe"] = request.app["config"].get("relayProbe", False)
     if isinstance(data, dict) and "partyCopies" not in data:  # and for party copies
         data["partyCopies"] = request.app["config"].get("partyCopies", True)
     if isinstance(data, dict) and "roomGraceMin" not in data:  # and for party rooms
@@ -208,7 +274,7 @@ async def admin_post(request):
 
 async def admin_calls_json(request):
     """The admin page's Calls section (fetched by the page every few seconds)."""
-    guard = _admin_guard(request)
+    guard = await _admin_guard(request)
     if guard is not None:
         return guard
     hub = request.app["hub"]
@@ -219,7 +285,7 @@ async def admin_refresh_emotes(request):
     """Poll 7TV now. Live viewers get the new map over the WebSocket if it changed --
     this is the manual escape hatch for "I just added an emote and don't want to wait
     for the poll"."""
-    guard = _admin_guard(request)
+    guard = await _admin_guard(request)
     if guard is not None:
         return guard
     if request.content_type != "application/json":  # the same CSRF barrier as admin_post
@@ -286,6 +352,9 @@ _ADMIN_CALLS = r"""
  function dur(s){s=Math.round(s);return s<60?s+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.round(s%3600/60)+' min';}
  function when(t){return new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
  function ms(v,warn,bad){return v==null?null:{t:v+' ms',c:v>=bad?'bad':v>=warn?'warn':''};}
+ // the relay probe (relayprobe.py): this viewer's round trip through the server, typical / worst 1%, and the longest silence
+ function relay(r){if(r.relayP50==null)return null;var g=r.relayGapMs||0;
+   return {t:r.relayP50+' / '+r.relayP99+' ms'+(g>=300?' · gap '+g+' ms':''),c:g>=1000||r.relayP99>=400?'bad':g>=300||r.relayP99>=150?'warn':''};}
  function skew(v){if(v==null)return null;var a=Math.abs(v);return {t:a<20?'in sync':'voice '+a+' ms '+(v>0?'ahead':'behind'),c:a>=400?'bad':a>=150?'warn':''};}
  function people(p){return Object.keys(p).map(function(u){var q=p[u],x=u+(q.cam?' 📷':'');
    if(q.reconnects)x+=' ↻'+q.reconnects; if(q.drops)x+=' ✕'+q.drops; return x;}).join(', ');}
@@ -298,8 +367,8 @@ _ADMIN_CALLS = r"""
      box.appendChild(el('p','Call running '+dur(s.durationS)+' · peak '+s.peak+' · joins '+s.joins+' · reconnects '+s.reconnects+' · drops '+s.drops+(s.afterRestart?' · started right after a server restart':''),''));
      box.appendChild(table(['Person','Camera','Mic','State'],s.roster.map(function(m){
        return [m.nick?m.nick+' ('+m.user+')':m.user,m.cam?'on':'off',m.mic?'on':{t:'muted',c:'warn'},m.grace?{t:'reconnecting',c:'warn'}:{t:'connected',c:'ok'}];})));
-     if(s.pairs.length)box.appendChild(table(['From → to','Call RTT','Chat RTT','In','Out','Loss','Jitter','Lip sync','Receiving','Sending','Path','Layout','Voice iso','Updated'],
-       s.pairs.map(function(r){return [r.user+' → '+r.peer,ms(r.rttMs,150,400),ms(r.chatRttMs,150,400),
+     if(s.pairs.length)box.appendChild(table(['From → to','Call RTT','Chat RTT','Relay probe','In','Out','Loss','Jitter','Lip sync','Receiving','Sending','Path','Layout','Voice iso','Updated'],
+       s.pairs.map(function(r){return [r.user+' → '+r.peer,ms(r.rttMs,150,400),ms(r.chatRttMs,150,400),relay(r),
          r.inKbps!=null?r.inKbps+' kbps':null,r.outKbps!=null?r.outKbps+' kbps':null,
          r.lossPct!=null?{t:r.lossPct+'%',c:r.lossPct>=5?'bad':r.lossPct>=1?'warn':''}:null,
          r.jitterMs!=null?r.jitterMs+' ms':null,skew(r.avSkewMs),r.inH?r.inH+'p'+(r.inFps?' @'+Math.round(r.inFps):''):'—',
@@ -329,7 +398,7 @@ _ADMIN_CALLS = r"""
 """
 
 
-def render_admin(cfg, cache, sfu_status="", turn_status=""):
+def render_admin(cfg, cache, ice_status=""):
     return """<!doctype html><html><head><meta charset="utf-8"><title>Watch Party — Admin</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -341,8 +410,10 @@ def render_admin(cfg, cache, sfu_status="", turn_status=""):
  button{{margin-top:18px;padding:9px 16px;border:0;border-radius:6px;background:#3b82f6;color:#fff;cursor:pointer;font:inherit}}
  #preview span{{font-size:22px;margin-right:4px}} #msg{{margin-top:12px}}
  .snip{{background:#111;border:1px solid #333;border-radius:6px;padding:8px;display:block;white-space:pre-wrap;word-break:break-all}}
+ .top{{margin:-8px 0 0;font-size:13px}} .top a{{color:#9cc2ff}}
 </style></head><body>
 <h1>Watch Party — Admin</h1>
+<p class="top"><a href="./">Home page</a> · <a href="help.html" target="_blank" rel="noopener">The viewers' guide</a> (what the people watching see: rooms, downloads, chat, calls)</p>
 <form id="adminForm">
 <label>Instance name</label><input id="instanceName" type="text" value="{name}">
 <label>Reaction emoji (space-separated)</label><input id="reactionSet" type="text" value="{reactions}">
@@ -355,10 +426,11 @@ def render_admin(cfg, cache, sfu_status="", turn_status=""):
 <div style="font-size:12px;opacity:.7;margin-top:6px">{status}</div>
 <div id="refreshMsg" style="margin-top:8px"></div>
 <label>History size (messages kept per room)</label><input id="historySize" type="number" min="1" max="500" value="{history}">
-<label>Call routing</label>
-<div class="row"><input id="callSfu" type="checkbox" {sfu_checked}><span>Route calls through this server (LiveKit) — each person uploads once; falls back to direct calls on any trouble</span></div>
-<div style="font-size:12px;opacity:.7;margin-top:6px">{sfu_status}</div>
-<div style="font-size:12px;opacity:.7;margin-top:6px">Direct calls: {turn_status}</div>
+<label>Calls: STUN servers (one per line, up to 4; empty = none)</label>
+<textarea id="callStun" rows="2" placeholder="stun:stun.cloudflare.com:3478">{call_stun}</textarea>
+<div style="font-size:12px;opacity:.7;margin-top:6px">Calls go browser to browser; this server only introduces the callers. A STUN server tells each caller's browser its public address, so two people behind home routers can connect; it carries no sound or picture. With none, calls connect on a tailnet or a LAN only, and nothing outside is contacted.</div>
+<div style="font-size:12px;opacity:.7;margin-top:6px">{ice_status}</div>
+<div class="row" style="margin-top:10px"><input id="relayProbe" type="checkbox" {probe_checked}><span>Measure a relay through this server during calls — each caller's page also sends voice-sized test packets through this server (about 64 kbps each way) and reports how late they come back, beside the call's own numbers (Calls below, <code>relay*</code> in telemetry)</span></div>
 <label>Party copies</label>
 <div class="row"><input id="partyCopies" type="checkbox" {copies_checked}><span>In party rooms, let viewers download a movie ahead and play their copy instead of streaming it; Jellyfin's own pages always stream (desktop Chrome/Edge over HTTPS; uses each viewer's Jellyfin download permission)</span></div>
 <div style="font-size:12px;opacity:.7;margin-top:6px">Most movies need converting for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (a 4K movie is 50–80 GB), so only one conversion runs at a time; the copy is deleted when that download ends.</div>
@@ -390,7 +462,8 @@ def render_admin(cfg, cache, sfu_status="", turn_status=""):
      reactionSet:$('reactionSet').value.trim().split(/\\s+/).filter(Boolean),
      sevenTv:{{enabled:$('sevenEnabled').checked,setIds:$('sevenSetIds').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean)}},
      historySize:parseInt($('historySize').value,10),
-     callSfu:$('callSfu').checked,
+     callStun:$('callStun').value.split('\\n').map(function(s){{return s.trim();}}).filter(Boolean),
+     relayProbe:$('relayProbe').checked,
      partyCopies:$('partyCopies').checked,
      roomGraceMin:parseInt($('roomGraceMin').value,10),
      jellyfinPublicUrl:$('jellyfinPublicUrl').value.trim()}};
@@ -412,9 +485,9 @@ def render_admin(cfg, cache, sfu_status="", turn_status=""):
         seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
         history=int(cfg["historySize"]),
         status=_esc(_emote_status(cache)),
-        sfu_checked=("checked" if cfg.get("callSfu") else ""),
-        sfu_status=_esc(sfu_status),
-        turn_status=_esc(turn_status),
+        call_stun=_esc("\n".join(cfg.get("callStun", []))),
+        ice_status=_esc(ice_status),
+        probe_checked=("checked" if cfg.get("relayProbe") else ""),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),

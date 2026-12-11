@@ -1,6 +1,7 @@
-"""STUN/TURN for direct calls off a tailnet (calls.Turn, README "Exposing it"): what each caller is
-handed in call-ok (Cloudflare Realtime TURN, a shared-secret TURN server, STUN only, or nothing),
-the per-user cache, a failed mint never failing the join, and the client-IP header rule."""
+"""How two callers find each other (README "Calls"): the STUN servers from /admin (config callStun,
+one built in) and what the environment adds (calls.Turn: Cloudflare Realtime TURN, a shared-secret
+TURN server, more STUN). What each caller is handed in call-ok, the per-user cache, a failed mint
+never failing the join, and the client-IP header rule."""
 
 import asyncio
 import base64
@@ -17,6 +18,7 @@ from watchparty.call import calls
 from watchparty.call.calls import Turn, clean_ice_servers, shared_secret_ice
 
 A, B = "call-aaaa1111", "call-bbbb2222"
+BUILT_IN = "stun:stun.cloudflare.com:3478"
 CF_ANSWER = {
     "iceServers": [
         {"urls": ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"]},
@@ -111,8 +113,10 @@ def test_a_failed_mint_gives_no_ice_and_is_not_retried_for_a_minute():
     asyncio.run(scenario())
 
 
-async def _start(turn):
-    app = create_app(default_cfg(), scratch_path(), "pw", turn=turn, telemetry_path=scratch_path("telemetry.jsonl"))
+async def _start(turn, **cfg):
+    app = create_app(
+        dict(default_cfg(), **cfg), scratch_path(), "pw", turn=turn, telemetry_path=scratch_path("telemetry.jsonl")
+    )
     runner, base = await serve(app)
     return runner, base
 
@@ -126,8 +130,10 @@ def test_call_ok_carries_each_callers_own_credentials():
             await join(b, "G", "Bob")
             ok_a = await call_join(a, A)
             ok_b = await call_join(b, B)
-            assert ok_a["ice"][1]["username"].endswith(":Alice")
-            assert ok_b["ice"][1]["username"].endswith(":Bob")
+            # /admin's STUN first, then the environment's (its STUN, its TURN with this caller's credentials)
+            assert [s["urls"] for s in ok_a["ice"]] == [[BUILT_IN], ["stun:t.example:3478"], ["turn:t.example:3478"]]
+            assert ok_a["ice"][2]["username"].endswith(":Alice")
+            assert ok_b["ice"][2]["username"].endswith(":Bob")
             again = await call_join(a, A)  # asking again (a reconnect) gets them too
             assert again["ice"] == ok_a["ice"]
         await runner.cleanup()
@@ -142,7 +148,31 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
             async with websockets.connect(chat_ws(base)) as a:
                 await join(a, "G", "Alice")
                 ok = await call_join(a, A)
-                assert ok["type"] == "call-ok" and "ice" not in ok
+                assert ok["type"] == "call-ok" and ok["ice"] == [{"urls": [BUILT_IN]}]  # a plain install
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_the_stun_list_is_admins_and_an_empty_one_means_none():
+    async def scenario():
+        for stun, turn, want in (
+            ([], None, None),  # emptied in /admin: a tailnet or a LAN only, and no server is contacted
+            (["stun:mine.example:3478"], None, [{"urls": ["stun:mine.example:3478"]}]),
+            # one the environment also names is handed out once
+            (
+                ["stun:s.example:3478", BUILT_IN],
+                Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""),
+                [{"urls": [BUILT_IN]}, {"urls": ["stun:s.example:3478"]}],
+            ),
+            # (a config.json edited by hand: only stun: URLs leave the server)
+            (["turn:x.example", "stun:ok.example", 7, "stun:bad host"], None, [{"urls": ["stun:ok.example"]}]),
+        ):
+            runner, base = await _start(turn, callStun=stun)
+            async with websockets.connect(chat_ws(base)) as a:
+                await join(a, "G", "Alice")
+                ok = await call_join(a, A)
+                assert ok["type"] == "call-ok" and ok.get("ice") == want
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -154,13 +184,25 @@ def test_admin_page_says_what_direct_calls_get():
 
         loop = asyncio.get_running_loop()
         auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
-        for turn, want in (
-            (None, "no STUN or TURN set up"),
-            (Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""), "STUN only (stun:s.example:3478)"),
+        for turn, stun, wants in (
+            (None, [BUILT_IN], ["Callers find each other through %s." % BUILT_IN, "No relay (TURN)"]),
+            (None, [], ["No STUN server: calls connect on a tailnet or a LAN only.", "No relay (TURN)"]),
+            (
+                Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""),
+                [BUILT_IN],
+                ["through %s, stun:s.example:3478." % BUILT_IN, "No relay (TURN)"],
+            ),
+            (
+                Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s"),
+                [BUILT_IN],
+                ["Relay: your TURN server (turn:t.example:3478)."],
+            ),
         ):
-            runner, base = await _start(turn)
+            runner, base = await _start(turn, callStun=stun)
             status, _, body = await loop.run_in_executor(None, http, base + "/admin", None, auth)
-            assert status == 200 and want in body
+            assert status == 200
+            for want in wants:
+                assert want in body
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -184,6 +226,7 @@ def test_admin_says_when_turn_is_withheld():
 
 
 def test_turn_env_defaults_are_off():
-    # a plain install sets none of these: direct calls stay as they were (no STUN contacted)
+    # a plain install sets none of these: no relay, and the STUN server is /admin's
     assert calls.TURN_TTL_S >= 600
-    assert Turn(key_id="", key_token="", urls="", secret="").status().startswith("No STUN/TURN")
+    assert Turn(key_id="", key_token="", urls="", secret="").status().startswith("No relay (TURN)")
+    assert default_cfg()["callStun"] == [BUILT_IN]

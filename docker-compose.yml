@@ -15,9 +15,11 @@ services:
       # Linux needs this for host.docker.internal; Docker Desktop / OrbStack provide it.
       - "host.docker.internal:host-gateway"
     environment:
+      # /admin opens for a Jellyfin administrator's own sign-in. A password here is a second way
+      # in (user "admin"), and the only one with WATCHPARTY_JELLYFIN_AUTH=off.
       WATCHPARTY_ADMIN_PASSWORD: "${WATCHPARTY_ADMIN_PASSWORD:-}"
-      # Jellyfin on the Docker host: who each chat socket is (its sign-in), and the /live.json
-      # admin check. WATCHPARTY_JELLYFIN_AUTH=off (in .env) trusts the browser's user name instead.
+      # Jellyfin on the Docker host: who each chat socket is (its sign-in), and who is an
+      # administrator. WATCHPARTY_JELLYFIN_AUTH=off (in .env) trusts the browser's user name instead.
       WATCHPARTY_JELLYFIN_URL: "${WATCHPARTY_JELLYFIN_URL:-http://host.docker.internal:8096}"
       WATCHPARTY_JELLYFIN_AUTH: "${WATCHPARTY_JELLYFIN_AUTH:-on}"
       # Wire-truth sampler (tailscale per-peer bytes). Off by default in the container:
@@ -25,13 +27,10 @@ services:
       WATCHPARTY_NET_SAMPLER: "${WATCHPARTY_NET_SAMPLER:-off}"
       WATCHPARTY_TS_LOCALAPI_HOST: "${WATCHPARTY_TS_LOCALAPI_HOST:-host.docker.internal}"
       WATCHPARTY_TS_PROOF_GLOB: "${WATCHPARTY_TS_PROOF_GLOB:-/tailscale/sameuserproof-*}"
-      # Calls routed through LiveKit on the Docker host (admin switch "Call routing"). Key/secret
-      # in .env; without them calls are always direct (peer-to-peer).
-      WATCHPARTY_LIVEKIT_URL: "${WATCHPARTY_LIVEKIT_URL:-http://host.docker.internal:7880}"
-      WATCHPARTY_LIVEKIT_KEY: "${WATCHPARTY_LIVEKIT_KEY:-}"
-      WATCHPARTY_LIVEKIT_SECRET: "${WATCHPARTY_LIVEKIT_SECRET:-}"
-      # STUN/TURN for direct calls off a tailnet (README "Exposing it"): Cloudflare Realtime TURN
-      # (key id + token), or your own TURN server (URLs + shared secret), or STUN URLs alone.
+      # Optional, and most setups need none of it: calls go browser to browser and find their way
+      # with the STUN server set in /admin. A TURN relay for the few networks where that fails
+      # (README "Calls"): Cloudflare Realtime TURN (key id + token), or your own TURN server
+      # (URLs + shared secret).
       WATCHPARTY_TURN_KEY_ID: "${WATCHPARTY_TURN_KEY_ID:-}"
       WATCHPARTY_TURN_KEY_TOKEN: "${WATCHPARTY_TURN_KEY_TOKEN:-}"
       WATCHPARTY_ICE_URLS: "${WATCHPARTY_ICE_URLS:-}"

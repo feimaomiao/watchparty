@@ -1753,11 +1753,10 @@
       });
     }, 0);
   }
-  // Video plainly arriving (track unmuted, frames decoding) — mesh only: SFU keeps the last
-  // inTier after a camera unpublishes. Telemetry for "the roster says camera off but its
-  // picture is arriving" (one candidate for 2026-10-05 22:25, no cameras on screen).
-  function videoArriving(pr, mode) {
-    return mode === 'mesh' && !!(pr && pr.flowing && pr.inTier && pr.inTier.fps > 0);
+  // Video plainly arriving (track unmuted, frames decoding). Telemetry for "the roster says
+  // camera off but its picture is arriving" (one candidate for 2026-10-05 22:25, no cameras on screen).
+  function videoArriving(pr) {
+    return !!(pr && pr.flowing && pr.inTier && pr.inTier.fps > 0);
   }
   // ---- camera watchdog: a tile that should be showing a live picture, but isn't ----
   // Every POLL_MS in a call: each remote tile with a live camera is checked on screen (attached,
@@ -1804,7 +1803,7 @@
     for (var id in snap.peers) {
       if (!own(snap.peers, id)) continue;
       var pr = snap.peers[id];
-      if (!pr.remoteCam && videoArriving(pr, snap.mode)) reportTileHeal(id, ['roster-cam'], nowMs);
+      if (!pr.remoteCam && videoArriving(pr)) reportTileHeal(id, ['roster-cam'], nowMs);
       if (!pr.hasVideo || pr.state !== 'connected' || !(pr.inTier && pr.inTier.fps > 0)) continue;
       var t = state.call.callTiles && state.call.callTiles[id];
       if (!t) continue; // outside this viewer's rotation: by choice

@@ -514,7 +514,7 @@
     return { n: n, healAt: healAt, heal: false };
   }
 
-  // Opus DTX for mesh audio (the SFU path sets dtx itself): `usedtx=1` in the Opus fmtp of the
+  // Opus DTX for the call's audio: `usedtx=1` in the Opus fmtp of the
   // description this side SENDS asks the other side's encoder to stop sending in silence (a call is
   // mostly silent: everyone listens to the movie; the voice gate already outputs near-silence).
   // It's a receive preference, so only this side -- which judges lip sync knowing it (sampleStats)
@@ -706,9 +706,9 @@
   window.__wpCallStarted = true;
 
   // ---- browser half ----
-  // Two parts of this file load only when first needed, sharing window.__wpCallApp (C): call-sfu.js
-  // (routed through LiveKit) once a call can be routed, call-photos.js at the first photo. part(name)
-  // loads one once (beside this file); the core calls in through C, guarded where it must stay in step.
+  // One part of this file loads only when first needed, sharing window.__wpCallApp (C):
+  // call-photos.js at the first photo. part(name) loads one once (beside this file); the core calls
+  // in through C, guarded where it must stay in step.
   var C = (window.__wpCallApp = {});
   var SELF_DIR = ((document.currentScript && document.currentScript.src) || '').replace(/[^\/]*$/, '');
   var partLoads = {};
@@ -732,18 +732,6 @@
     }); // (a later call tries again)
     return partLoads[name];
   }
-  // the server routes the call: LiveKit, once its part is in -- unless the call stopped or moved on meanwhile
-  function startSfu(info) {
-    var gen = S.lkGen;
-    part('sfu').then(
-      function () {
-        if (gen === S.lkGen && S.inCall && S.mode === 'sfu' && !S.lk) C.sfuStart(info);
-      },
-      function (e) {
-        if (gen === S.lkGen) sfuLost('load: ' + e.message, false);
-      }
-    );
-  }
   var GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
   var CONNECT_MS = 20000; // a pair that never reached "connected" is rebuilt after this
   var RESTART_QUIET_MS = 5000; // an offerer's fresh, still-connecting pc ignores restart requests
@@ -758,9 +746,6 @@
   var PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
   var MIC_RETRY_MS = 5000; // how often a mic that's gone is asked for again
   var PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
-  var SFU_CONNECT_MS = 8000; // LiveKit signaling + first media path, else the room goes mesh
-  var SFU_STATS_MS = 5000;
-  var SFU_RECONNECT_MS = 10000; // LiveKit's own reconnecting this long -> give up on it (fresh token / fall back)
 
   function lsGet(k) {
     try {
@@ -879,12 +864,8 @@
     avWatch: dict(),
     audioBlocked: false,
     forceId: null,
-    // 'mesh' | 'sfu' once the server has said (call-ok / call-state); null while joining
-    mode: null,
-    lk: null,
-    lkGen: 0,
-    sfuAvail: false,
-    lkRetry: 0,
+    // the server has answered this join (call-ok): pairs may be made. false while joining
+    admitted: false,
     pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
     // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
@@ -926,10 +907,6 @@
     return track(kind);
   }
   function setAudioSend() {
-    if (S.mode === 'sfu') {
-      if (C.sfuPublish) C.sfuPublish();
-      return;
-    }
     var t = sendTrack('audio');
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
@@ -955,12 +932,12 @@
   function micOn() {
     return S.mic && !S.micGone;
   }
-  function joinFrame(mode) {
-    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: micOn(), sfu: true, photos: S.photos };
-    // a resume (mode given) also says whether the call was in pure mode: after a server restart
-    // the first one back restores it, as it restores the routing mode
-    if (mode !== undefined) {
-      f.mode = mode;
+  function joinFrame(resume) {
+    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: micOn(), photos: S.photos };
+    // a resume also says whether the call was in pure mode: after a server restart the first one
+    // back restores it
+    if (resume) {
+      f.resume = true;
       f.pure = !!S.roomPure.on;
     }
     return f;
@@ -989,7 +966,7 @@
       var vt = p.remote.getVideoTracks()[0];
       peers[id] = {
         stream: p.remote,
-        state: p.sfu ? p.state : p.pc.connectionState,
+        state: p.pc.connectionState,
         name: p.nick || p.user || '',
         user: p.user || '',
         hasVideo: !!(p.remoteCam && vt && !vt.muted),
@@ -1017,7 +994,6 @@
       room: S.room,
       members: S.members.slice(),
       roster: { seq: S.roster.seq, live: S.roster.live },
-      mode: S.mode,
       audioBlocked: S.audioBlocked,
       local: {
         stream: S.local,
@@ -1091,11 +1067,9 @@
 
   function incoming(id, kind, g, data) {
     if (!S.inCall || typeof id !== 'string' || id === S.id) return;
-    // Only the server changes the mode (call-ok / call-state). Peer signaling that arrives while
-    // the server hasn't said yet waits (a mesh room's members offer as soon as we're on the
-    // roster); in a routed room it's stale and dropped.
-    if (S.mode === 'sfu') return;
-    if (S.mode === null) {
+    // Peer signaling that arrives before the server has answered our join waits (the call's
+    // members offer as soon as we're on the roster).
+    if (!S.admitted) {
       if (S.pendingRtc.length < 200) S.pendingRtc.push([id, kind, g, data]);
       return;
     }
@@ -1378,18 +1352,16 @@
     log('close peer', id, why);
     delete S.peers[id];
     S.closedAt[id] = Date.now();
-    if (!peer.sfu) {
-      try {
-        peer.ctl.onclose = null;
-        peer.ctl.close();
-      } catch (e) {}
-      try {
-        if (peer.photoCh) peer.photoCh.close();
-      } catch (e) {}
-      try {
-        peer.pc.close();
-      } catch (e) {}
-    }
+    try {
+      peer.ctl.onclose = null;
+      peer.ctl.close();
+    } catch (e) {}
+    try {
+      if (peer.photoCh) peer.photoCh.close();
+    } catch (e) {}
+    try {
+      peer.pc.close();
+    } catch (e) {}
     boostOff(peer);
     if (peer.audioEl) {
       try {
@@ -1466,11 +1438,7 @@
       reacquireMic().then(null, function () {});
     }
     boostCheck(now);
-    if (S.mode === 'sfu') {
-      if (C.sfuTick) C.sfuTick(now);
-      return;
-    }
-    if (S.mode !== 'mesh') return;
+    if (!S.admitted) return;
     var id;
     // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
     // mis-ordered message can't pin a link low for the rest of the night.
@@ -1663,7 +1631,6 @@
     data.ec = !!S.proc.ec;
     data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
-    data.mode = S.mode || 'mesh';
     // the camera's real height (a camera another page also holds can't be raised: capH says 1080, this 720)
     var cvt = track('video'),
       ch = 0;
@@ -1677,7 +1644,16 @@
       var ctx = S.context && S.context();
       for (var k in ctx) if (own(ctx, k)) data[k] = ctx[k];
     } catch (e) {}
-    wsSend({ type: 'call-stats', data: data });
+    if (!C.relayTake) {
+      wsSend({ type: 'call-stats', data: data });
+      return;
+    }
+    // the relay probe runs (call-relayprobe.js): its numbers for these same 30 s ride this row
+    // (asked of its Worker, so the row leaves a moment later)
+    C.relayTake(function (relay) {
+      for (var rk in relay) if (own(relay, rk)) data[rk] = relay[rk];
+      if (S.inCall) wsSend({ type: 'call-stats', data: data });
+    });
   }
   // Errors the call code would otherwise swallow, as call-events (at most one per message a
   // minute; the server rate-limits too).
@@ -2131,10 +2107,10 @@
       return false;
     }
   }
-  // The voice's level: the RTP audio level of its receiver (mesh: the transceiver's; routed: p.rx,
-  // call-sfu.js). A level that isn't there reads as silent, and so does a frozen one (DUCK says why).
+  // The voice's level: the RTP audio level of its transceiver's receiver. A level that isn't there
+  // reads as silent, and so does a frozen one (DUCK says why).
   function peerDb(peer, now) {
-    var rx = peer.sfu ? peer.rx : peer.tx && peer.tx.audio && peer.tx.audio.receiver,
+    var rx = peer.tx && peer.tx.audio && peer.tx.audio.receiver,
       s = null;
     try {
       s = rx && rx.getSynchronizationSources()[0];
@@ -2409,59 +2385,16 @@
     else stopVoiceIso(false);
   }
 
-  function sfuStop() {
-    S.lkGen++;
-    var lk = S.lk;
-    S.lk = null;
-    if (lk) clearTimeout(lk.rcTimer);
-    if (lk && lk.room) {
-      try {
-        lk.room.disconnect(false);
-      } catch (e) {}
-    } // false: keep OUR tracks
-    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].sfu) closePeer(id, 'sfu stop');
-  }
-  // LiveKit dropped us or never let us in. Only the SERVER changes the room's mode, so:
-  //  - lost after having been connected (phone locked, a Wi-Fi blip, LiveKit restarted): ask for
-  //    a fresh token and try once more (resending call-join returns call-ok with one; a lost
-  //    chat socket does the same on its own when it comes back);
-  //  - never connected, or the retry failed too: tell the server, which moves the whole room to
-  //    the mesh and says so in call-state (sfuToMesh runs from there).
-  // While this plays out we stay 'sfu' with nobody shown, never half on the mesh.
-  function sfuLost(reason, wasConnected) {
-    if (S.mode !== 'sfu' || !S.inCall) return;
-    log('sfu lost', reason);
-    sfuStop();
-    emit();
-    if (wasConnected && S.lkRetry < 1) {
-      S.lkRetry++;
-      wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: ('retrying: ' + reason).slice(0, 180) } });
-      wsSend(joinFrame('sfu'));
-      return;
-    }
-    wsSend({ type: 'call-sfu-fail', reason: String(reason).slice(0, 180) });
-    wsSend({ type: 'call-event', data: { ev: 'sfu-fail', detail: String(reason).slice(0, 180) } });
-    // if that report is lost (chat socket down too), the resume call-join on reconnect gets a
-    // call-ok: routed -> a fresh attempt; the room fell back meanwhile -> mesh
-  }
   // New credentials (a later call-ok: a rejoin, a reconnect): the pairs already up take them for
   // their next ICE restart. A browser that refuses the change keeps the ones it has.
   function noteIce(ice) {
     serverIce = ice;
     for (var k in S.peers) {
-      if (!own(S.peers, k) || !S.peers[k].pc || S.peers[k].sfu) continue;
+      if (!own(S.peers, k) || !S.peers[k].pc) continue;
       try {
         S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce));
       } catch (e) {}
     }
-  }
-  function sfuToMesh(why) {
-    if (S.mode !== 'sfu') return;
-    log('to mesh', why);
-    sfuStop();
-    S.mode = 'mesh';
-    S.closedAt = dict();
-    onRoster(S.members);
   }
   // ---- roster ----
   function setPhotos(on) {
@@ -2476,7 +2409,7 @@
   function onRoster(members, from) {
     S.members = members || [];
     if (from) S.roster = { seq: S.roster.seq + 1, live: from === 'state' };
-    if (!S.inCall || S.mode !== 'mesh') {
+    if (!S.inCall || !S.admitted) {
       emit();
       return;
     }
@@ -2519,13 +2452,10 @@
       // (a member keeps its pure mode here: a restarted server knows none, and the resume below brings it back)
       if (f.call && (!S.inCall || f.call.pure)) notePure(f.call);
       if (f.call) onRoster(f.call.members, 'joined');
-      // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
-      if (f.call) S.sfuAvail = !!f.call.sfu;
-      if (S.inCall) wsSend(joinFrame(S.mode));
+      // resume: back into the roster with the same id (and the call's pure mode, see joinFrame)
+      if (S.inCall) wsSend(joinFrame(true));
       emit();
     } else if (f.type === 'call-state') {
-      if (f.sfu !== undefined) S.sfuAvail = !!f.sfu;
-      if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
       notePure(f, true);
       onRoster(f.members, 'state');
     } else if (f.type === 'call-ok') {
@@ -2535,21 +2465,13 @@
         S.joining = null;
         j.resolve();
       }
-      if (f.mode === 'sfu' && f.sfu) {
-        S.pendingRtc = [];
-        // a routed room has no browser-to-browser pairs: drop any (e.g. from before a fall-back)
-        for (var k in S.peers) if (own(S.peers, k) && !S.peers[k].sfu) closePeer(k, 'room is routed');
-        S.mode = 'sfu';
-        if (!S.lk) startSfu(f.sfu); // else already routed/connecting: LiveKit refreshes its own token
-      } else {
-        if (S.mode === 'sfu') sfuToMesh('server said mesh');
-        S.mode = 'mesh';
-        for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
-        onRoster(S.members);
-        var q = S.pendingRtc;
-        S.pendingRtc = [];
-        for (var n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
-      }
+      S.admitted = true;
+      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
+      onRoster(S.members);
+      var q = S.pendingRtc;
+      S.pendingRtc = [];
+      for (var n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
+      if (f.probe) relayProbe(f.probe);
       emit();
     } else if (f.type === 'call-error') {
       var wasJoining = S.joining;
@@ -2627,10 +2549,9 @@
         S.room = S.lastRoom;
         S.closedAt = dict();
         S.avWatch = dict();
-        S.mode = null;
+        S.admitted = false;
         S.duck.onMs = S.duck.allMs = 0;
         S.pendingRtc = [];
-        S.lkRetry = 0;
         if (viAc)
           startVoiceIso(viAc); // raw mic goes out until it's running
         else if (S.vi.want) viOnGesture();
@@ -2639,12 +2560,6 @@
           S.joining = { resolve: resolve, reject: reject };
         });
         wsSend(joinFrame());
-        if (S.sfuAvail)
-          part('sfu')
-            .then(function () {
-              return C.loadLk();
-            })
-            .then(null, function () {}); // routing is on: warm the SDK while the server decides
         onRoster(S.members);
         return p;
       });
@@ -2656,12 +2571,24 @@
     return w;
   }
 
+  // The relay probe (call-relayprobe.js): while /admin has it on, call-ok offers it, and my page
+  // also times voice-sized packets through the server and back; the numbers ride my stats rows.
+  function relayProbe(p) {
+    part('relayprobe').then(
+      function () {
+        if (S.inCall) C.relayStart(p);
+      },
+      function (e) {
+        log('relay probe', e);
+      }
+    );
+  }
   function teardown(tellServer) {
+    if (C.relayStop) C.relayStop();
     S.joinGen++;
     S.camGen++;
     S.joinWait = null;
     S.camWait = null; // a pending join / camera won't land
-    sfuStop();
     for (var id in S.peers)
       if (own(S.peers, id)) {
         ctlSend(S.peers[id], { t: 'bye' });
@@ -2677,7 +2604,7 @@
     S.cam = false;
     S.room = null;
     S.audioBlocked = false;
-    S.mode = null;
+    S.admitted = false;
     S.pendingRtc = [];
     S.dispPx = null;
     S.fullAt = null;
@@ -2706,10 +2633,6 @@
   }
 
   function setVideoTrack(t) {
-    if (S.mode === 'sfu') {
-      if (C.sfuPublish) C.sfuPublish();
-      return;
-    }
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
       var tr = S.peers[id].tx.video;
@@ -2807,9 +2730,7 @@
       if (!own(S.peers, id)) continue;
       S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure || S.free));
     }
-    if (S.mode === 'sfu') {
-      if (C.sfuApplySubs) C.sfuApplySubs(Date.now(), false);
-    } else sendDownCaps();
+    sendDownCaps();
   }
   // Pure call on/off for THIS viewer (the overlay owns the setting), or the link free or not
   // (tick): moves the receive ceiling between 720p and 1080p and re-asks everyone with the sizes
@@ -2888,37 +2809,20 @@
   });
 
   // what the parts use of the core
-  C.AUDIO = AUDIO;
-  C.MOVIE_V = MOVIE_V;
   C.PHOTO_MAX = PHOTO_MAX;
   C.PHOTO_PART = PHOTO_PART;
   C.PHOTO_WAIT_MS = PHOTO_WAIT_MS;
   C.S = S;
-  C.SFU_CONNECT_MS = SFU_CONNECT_MS;
-  C.SFU_RECONNECT_MS = SFU_RECONNECT_MS;
-  C.SFU_STATS_MS = SFU_STATS_MS;
   C.STILL = STILL;
-  C.VIDEO = VIDEO;
-  C.capsIdx = capsIdx;
-  C.closePeer = closePeer;
-  C.collectStats = collectStats;
   C.emit = emit;
-  C.initialAdapt = initialAdapt;
   C.log = log;
-  C.maybeReport = maybeReport;
   C.memberOf = memberOf;
   C.newCallId = newCallId;
-  C.nextTier = nextTier;
-  C.noteAv = noteAv;
   C.own = own;
   C.photoSize = photoSize;
   C.photosAllOn = photosAllOn;
-  C.playAudio = playAudio;
   C.reapplyVideo = reapplyVideo;
   C.reportError = reportError;
-  C.sendTrack = sendTrack;
-  C.sfuLost = sfuLost;
-  C.shedOrder = shedOrder;
   C.sizeConstraints = sizeConstraints;
   C.stillPick = stillPick;
   C.track = track;

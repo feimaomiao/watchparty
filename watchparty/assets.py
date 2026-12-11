@@ -20,8 +20,8 @@ WEB_ASSETS = (
     "dash-live.js",
     "abr-lite.js",
     "call.js",
-    "call-sfu.js",
     "call-photos.js",
+    "call-relayprobe.js",
     "local-copy.js",
     "local-copy-dialog.js",
     "local-copy-roll.js",
@@ -29,9 +29,6 @@ WEB_ASSETS = (
     "rnnoise-worklet.js",
     "rnnoise.wasm",
     "rnnoise_simd.wasm",
-    # calls routed through LiveKit (vendored SDK, loaded on Join; see web/livekit-NOTICE.txt)
-    "livekit-client.umd.js",
-    "livekit-NOTICE.txt",
     # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
     "room.html",
     "room.js",

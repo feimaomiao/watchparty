@@ -1,4 +1,4 @@
-"""Voice/video calls: the server only introduces peers and relays signaling (mesh), or routes to the SFU."""
+"""Voice/video calls: the server introduces peers and relays their signaling; media goes browser to browser."""
 
 import asyncio
 import base64
@@ -12,7 +12,7 @@ import time
 
 import aiohttp
 
-from watchparty.call.sfu import SFU_PATH
+from watchparty.call.relayprobe import PROBE_PATH
 from watchparty.wire import _clean_field, _display_name
 
 log = logging.getLogger("watchparty")
@@ -37,12 +37,13 @@ PHOTO_EVERY_S = 2  # one request per photographer this often
 PHOTO_OPEN_MAX = 2  # open requests per photographer
 PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-photo-no")
 
-# ---- STUN/TURN for direct (mesh) calls off a tailnet (README "Exposing it") ----
-# On a tailnet two browsers reach each other's own addresses, so a mesh call needs no ICE servers.
-# Across the internet most pairs sit behind NATs: STUN finds each one's public address, TURN relays
-# the pairs that still can't meet. Each signed-in caller gets them in call-ok. Nothing set = none,
-# as before (a tailnet install never contacts a STUN server). LiveKit is left alone: livekit-client
-# drops the servers LiveKit sends whenever the page gives its own (rtcConfig.iceServers).
+# ---- STUN/TURN: how two browsers find a path to each other (README "Exposing it") ----
+# On a tailnet or a LAN two browsers reach each other's own addresses. Across the internet most sit
+# behind NATs: STUN tells each one its public address, which is enough for most pairs, and TURN
+# relays the pairs that still can't meet. Each caller gets the servers in call-ok:
+# - STUN from /admin (config callStun; a public one by default, so a call connects the same behind
+#   Tailscale Serve, a reverse proxy or a Cloudflare Tunnel with nothing set up)
+# - TURN from the environment, for signed-in callers only (below); optional
 TURN_KEY_ID = os.environ.get("WATCHPARTY_TURN_KEY_ID", "")  # Cloudflare Realtime TURN key id
 TURN_KEY_TOKEN = os.environ.get("WATCHPARTY_TURN_KEY_TOKEN", "")  # ... and that key's API token
 ICE_URLS = os.environ.get("WATCHPARTY_ICE_URLS", "")  # stun:/turn:/turns: URLs, comma-separated
@@ -52,6 +53,13 @@ CF_TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/%s/credentials/gener
 TURN_MINT_TIMEOUT_S = 3  # a call-join waits on it (one join at a time per room)
 TURN_RETRY_S = 60  # after a failed mint, joins go without TURN this long before asking again
 _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
+
+
+def clean_stun(v):
+    """config callStun as handed out: its stun: URLs (validated on save; a hand-made config isn't)."""
+    if not isinstance(v, list):
+        return []
+    return [u for u in v if isinstance(u, str) and u.startswith("stun:") and _ICE_URL_RE.match(u)][:4]
 
 
 def clean_ice_servers(v):
@@ -109,10 +117,11 @@ async def cloudflare_mint(key_id, key_token, ttl):
 
 
 class Turn:
-    """Who gets which ICE servers: Cloudflare Realtime TURN (key id + token: minted per caller by
-    Cloudflare's API), a TURN server of your own (URLs + shared secret: minted here), or STUN only
-    (URLs alone). Credentials are cached per user while more than half their life is left. A failed
-    mint never fails the join: the call goes without TURN. Never logged, never in telemetry."""
+    """The ICE servers the environment adds to the STUN servers from /admin: Cloudflare Realtime TURN
+    (key id + token: minted per caller by Cloudflare's API), a TURN server of your own (URLs + shared
+    secret: minted here), or more STUN (URLs alone). Credentials are cached per user while more than
+    half their life is left. A failed mint never fails the join: the call goes without TURN. Never
+    logged, never in telemetry."""
 
     def __init__(
         self, key_id=TURN_KEY_ID, key_token=TURN_KEY_TOKEN, urls=ICE_URLS, secret=TURN_SECRET, ttl=TURN_TTL_S, mint=None
@@ -174,29 +183,44 @@ class Turn:
         return servers
 
     def status(self, now=None):
-        """One line for /admin."""
+        """The relay half of /admin's line about how calls connect."""
         now = time.time() if now is None else now
         if self.withheld:
-            return (
-                "TURN is set up but NOT handed out: WATCHPARTY_JELLYFIN_AUTH is off, so anyone could ask for it%s."
-                % ("; STUN only" if self.kind == "stun" else "")
-            )
-        if self.kind is None:
-            return "No STUN/TURN set up (WATCHPARTY_TURN_KEY_ID / WATCHPARTY_ICE_URLS): direct calls work on a tailnet or LAN only."
-        if self.kind == "stun":
-            return "STUN only (%s): most direct calls across the internet connect, some won't." % ", ".join(self.urls)
+            return "TURN is set up but NOT handed out: WATCHPARTY_JELLYFIN_AUTH is off, so anyone could ask for it."
+        if self.kind in (None, "stun"):
+            return NO_TURN
         if self.kind == "secret":
-            return "TURN with a shared secret: %s." % ", ".join(u for u in self.urls if not u.startswith("stun:"))
+            return "Relay: your TURN server (%s)." % ", ".join(u for u in self.urls if not u.startswith("stun:"))
         if self.last_error and now < self._fail_until:
-            return "Cloudflare TURN: last request FAILED (%s); calls go without TURN until it works." % self.last_error
+            return "Relay: Cloudflare TURN, last request FAILED (%s); calls go without it until it works." % (
+                self.last_error
+            )
         if self.last_ok:
-            return "Cloudflare TURN: credentials last issued %d min ago." % ((now - self.last_ok) // 60)
-        return "Cloudflare TURN: set up, no call has asked yet."
+            return "Relay: Cloudflare TURN, credentials last issued %d min ago." % ((now - self.last_ok) // 60)
+        return "Relay: Cloudflare TURN, set up; no call has asked yet."
+
+
+NO_TURN = (
+    "No relay (TURN): a pair that can't reach each other directly (some office, campus and phone networks) "
+    "won't connect unless both are on a tailnet. Optional: WATCHPARTY_TURN_* (README: A relay for strict networks)."
+)
+
+
+def ice_status(config, turn):
+    """One line for /admin: how callers find each other (STUN) and what relays them when they can't."""
+    stun = clean_stun(config.get("callStun"))
+    if turn is not None:
+        stun = stun + [u for u in turn.urls if u.startswith("stun:") and u not in stun]
+    if stun:
+        how = "Callers find each other through %s." % ", ".join(stun)
+    else:
+        how = "No STUN server: calls connect on a tailnet or a LAN only."
+    return how + " " + (turn.status() if turn is not None else NO_TURN)
 
 
 class CallRelay:
-    """The call half of the hub (review S2): who's in each room's call, its routing (mesh or the SFU),
-    the photo relay, the grace a dropped member keeps. The hub routes the frames here and keeps the
+    """The call half of the hub (review S2): who's in each room's call, the signaling and photo
+    relays, the grace a dropped member keeps. The hub routes the frames here and keeps the
     sockets, the rooms and the broadcasts (self.hub)."""
 
     def __init__(self, hub):
@@ -221,12 +245,9 @@ class CallRelay:
             )
         return {
             "members": members,
-            "mode": room.call_mode or "mesh",
             "pure": room.call_pure,
             "pureBy": room.call_pure_by,
             "purePaused": room.call_pure_paused,
-            # routing is on here: clients warm the SDK on Join only then
-            "sfu": bool(self.hub.config.get("callSfu") and self.hub.sfu is not None and self.hub.sfu.configured),
         }
 
     async def send_state(self, room):
@@ -264,12 +285,6 @@ class CallRelay:
                 self.hub.calllog.left(room.group, gone["user"] if gone else rec["user"], len(room.call))
                 await self.send_state(room)
             return
-        if mtype == "call-sfu-fail":
-            # A member can't use the SFU (media unreachable, SDK failed, LiveKit gone): the whole
-            # room moves to the mesh -- one person who can't reach it is enough, it's their path.
-            if mine is not None and room.call_mode == "sfu":
-                await self.fallback(room, rec["user"], m.get("reason"))
-            return
         if mtype == "call-pure":
             # pure call on/off for everyone in the call (only a member may switch it); paused =
             # whether the switcher's page paused the group's playback (said in everyone's notice)
@@ -305,10 +320,6 @@ class CallRelay:
             await self.hub._send(ws, json.dumps({"type": "call-error", "reason": "bad-id"}))
             return
         if mine == cid:  # already in with this id
-            # A routed member asking again (its LiveKit connection was lost): if LiveKit itself is
-            # gone, move the room to the mesh now instead of letting everyone time out.
-            if room.call_mode == "sfu" and m.get("mode") == "sfu" and not await self.hub.sfu.healthy():
-                await self.fallback(room, rec["user"], "LiveKit unreachable")
             await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
             return
         existing = room.call.get(cid)
@@ -317,12 +328,13 @@ class CallRelay:
             return
         switched = mine is not None
         # a resume into an empty call (the server restarted) brings the call's pure mode back
-        resumed_pure = not room.call and m.get("mode") is not None and m.get("pure") is True
+        # ("mode": how a tab from before 2026-12-10 marks its resume)
+        resuming = m.get("resume") is True or m.get("mode") is not None
+        resumed_pure = not room.call and resuming and m.get("pure") is True
         if resumed_pure:
             room.call_pure, room.call_pure_by, room.call_pure_paused = True, "", False
         if switched:  # this tab switched ids: one entry per tab
             room.call.pop(mine, None)
-        fell_back = await self.pick_mode(room, m, rec["user"], existing is not None)
         cam, mic, photos = bool(m.get("cam")), bool(m.get("mic", True)), bool(m.get("photos"))
         if existing is not None:
             # Takeover by the same user (reconnect, in grace or with the old socket not yet
@@ -350,10 +362,6 @@ class CallRelay:
             self.hub.calllog.pure(room.group, rec["user"], True, why="resume")  # (after the session's start row)
         await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
         await self.send_state(room)
-        if fell_back:
-            self.hub.calllog.client_event(
-                None, room.group, rec["user"], {"ev": "sfu-fallback", "detail": "joined without SFU support"}
-            )
 
     @staticmethod
     def photos_all_on(room):
@@ -457,53 +465,24 @@ class CallRelay:
         await self.hub._send(req["ws"], json.dumps(out))
 
     async def ok(self, room, cid, rec):
-        ok = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid), "mode": room.call_mode or "mesh"}
-        # every call-ok, whatever the mode: a routed room can fall back to the mesh at any time
-        turn = self.hub.turn
-        ice = await turn.ice(rec["user"]) if turn is not None else None
+        ok = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid)}
+        ice = await self.ice(rec["user"])
         if ice:
             ok["ice"] = ice
-        if room.call_mode == "sfu":
-            ok["sfu"] = {
-                "path": SFU_PATH,
-                "token": self.hub.sfu.token(cid, _display_name(rec), "wp-" + str(room.group)),
-            }
+        probe = self.hub.probe
+        if probe is not None and self.hub.config.get("relayProbe"):
+            # the relay probe (relayprobe.py): this caller's page may open its socket
+            ok["probe"] = {"path": PROBE_PATH, "ticket": probe.ticket(rec["user"])}
         return ok
 
-    async def pick_mode(self, room, m, user, takeover):
-        """Set room.call_mode for a join. The FIRST member decides (SFU when switched on, set up,
-        healthy and the client can do it; after a server restart the rejoining client's own
-        mode is kept, so a room that already fell back stays on the mesh). A later member who
-        can't do SFU moves the room to the mesh. Returns True when this join caused that."""
-        can = m.get("sfu") is True
-        if not room.call or room.call_mode is None:
-            hint = m.get("mode")
-            use = (
-                can
-                and hint != "mesh"
-                and self.hub.sfu is not None
-                and bool(self.hub.config.get("callSfu"))
-                and await self.hub.sfu.healthy()
-            )
-            # several first joins can race through the health check (everyone resuming after a
-            # restart): the first to finish decides, the others follow it
-            if room.call_mode is None:
-                room.call_mode = "sfu" if use else "mesh"
-            if room.call_mode == "sfu" and not can:
-                room.call_mode = "mesh"
-                return True
-            return False
-        if room.call_mode == "sfu" and not can and not takeover:
-            room.call_mode = "mesh"
-            return True
-        return False
-
-    async def fallback(self, room, user, reason):
-        room.call_mode = "mesh"
-        self.hub.calllog.client_event(
-            None, room.group, user, {"ev": "sfu-fallback", "detail": str(reason or "client report")[:200]}
-        )
-        await self.send_state(room)
+    async def ice(self, user):
+        """The ICE servers this caller's pairs use: the STUN servers from /admin (config callStun),
+        then what the environment adds (Turn: more STUN, TURN credentials for this caller)."""
+        turn = self.hub.turn
+        more = (await turn.ice(user) if turn is not None else None) or []
+        have = {u for s in more for u in s["urls"]}
+        stun = [u for u in clean_stun(self.hub.config.get("callStun")) if u not in have]
+        return ([{"urls": stun}] if stun else []) + more
 
     async def disconnect(self, room, ws):
         """The chat socket went away. Media may still be flowing peer-to-peer, so the member

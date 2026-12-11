@@ -1,4 +1,5 @@
-/* Party room: the room editor (Create a room, Edit room) and the homepage.
+/* Party room: the room editor (Create a room, Edit room) and the homepage (its rooms, and the viewer's
+ * own name and color).
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
@@ -580,6 +581,7 @@
     $('wp-home').hidden = false;
     document.title = R.appName;
     $('wp-home-signout').addEventListener('click', signOut);
+    startProfile();
     $('wp-joinform').addEventListener('submit', function (e) {
       e.preventDefault();
       var id = roomIdFromLink($('wp-joinlink').value);
@@ -617,6 +619,7 @@
   function loadRooms() {
     roomsApi('GET', '/rooms.json')
       .then(function (j) {
+        meQ('setadmin').hidden = j.admin !== true; // (a Jellyfin administrator: the way to /admin)
         var rooms = j.rooms || [],
           need = {};
         rooms.forEach(function (c) {
@@ -877,6 +880,187 @@
     return f.el;
   }
 
+  // -- you (the top of the homepage): the viewer's name in its color; a click opens their name and
+  // color for the chat. It is the chat overlay's Settings > You (chat-overlay.js wireProfileControls:
+  // the same classes, hooks and behaviour), saved over HTTP because this page has no chat socket
+  // (rooms.py /profile). What's drawn is always the server's answer: it cuts names and lifts dark
+  // colors, so what is seen here is what everyone sees. A Jellyfin administrator also finds the way
+  // to this server's /admin there. --
+  var me = { user: '', nick: '', color: '', nickAsked: null, seq: 0 };
+  function meQ(name) {
+    return $('wp-mepop').querySelector('[data-wp="' + name + '"]');
+  }
+  function meNote(text) {
+    var n = meQ('setmenote');
+    n.textContent = text || '';
+    n.hidden = !text;
+  }
+  function gotProfile(p) {
+    me.user = String((p && p.user) || me.user);
+    me.nick = String((p && p.nick) || '');
+    me.color = R.validColor(p && p.color).toLowerCase();
+    me.nickAsked = null;
+    meNote('');
+    renderProfile();
+  }
+  // (an answer that a later request overtook is dropped: it may be from before that one's change)
+  function loadProfile() {
+    var seq = ++me.seq;
+    roomsApi('GET', '/profile').then(
+      function (p) {
+        if (seq === me.seq) gotProfile(p);
+      },
+      function () {} // (the account's name stays shown; opening the editor asks again)
+    );
+  }
+  function saveProfile(change, what) {
+    me.seq++;
+    roomsApi('POST', '/profile', change).then(gotProfile, function (e) {
+      if (e && e.code === 'auth') return roomsFailed(e); // (the sign-in ran out: as the rooms' poll takes it)
+      me.nickAsked = null;
+      if ('nick' in change) meQ('setnick').value = me.nick;
+      meNote("Can't reach the server: your " + what + ' was not changed.');
+    });
+  }
+  function pickColor(hex) {
+    if (hex !== me.color) saveProfile({ color: hex }, 'color');
+  }
+  // saved on Enter or on leaving the field; asked once until the server answers
+  function commitNick() {
+    var nick = meQ('setnick'),
+      n = R.cleanNick(nick.value);
+    nick.value = n;
+    if (n === me.nick || n === me.nickAsked) return;
+    me.nickAsked = n;
+    saveProfile({ nick: n }, 'name');
+  }
+  function renderProfile() {
+    var pop = $('wp-mepop'),
+      shown = R.displayName(me.nick, me.user),
+      hue = me.color || R.colorForUser(me.user);
+    $('wp-mename').textContent = shown || 'You'; // textContent: a name is never markup
+    $('wp-mename').style.color = hue;
+    var nick = meQ('setnick');
+    nick.placeholder = me.user || 'Your Jellyfin name';
+    if (document.activeElement !== nick) nick.value = me.nick;
+    var inPalette = false,
+      bs = pop.querySelectorAll('.wp-swatch[data-hex]');
+    for (var i = 0; i < bs.length; i++) {
+      var on = bs[i].getAttribute('data-hex') === me.color;
+      if (on) inPalette = true;
+      bs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var own = pop.querySelector('.wp-swatch-own'),
+      ownIn = own.querySelector('input'),
+      mine = !!me.color && !inPalette;
+    own.classList.toggle('wp-swatch--on', mine);
+    own.style.background = mine ? me.color : '';
+    if (document.activeElement !== ownIn) ownIn.value = me.color || '#5b9cff';
+    meQ('setme').textContent = shown || 'you';
+    meQ('setme').style.color = hue;
+    meQ('setcolor0').disabled = !me.color;
+  }
+  function toggleProfile(open) {
+    var pop = $('wp-mepop');
+    open = typeof open === 'boolean' ? open : pop.hidden;
+    if (open === !pop.hidden) return;
+    if (!open) commitNick(); // (closing is leaving the field)
+    pop.hidden = !open;
+    $('wp-mebtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) loadProfile(); // (a room's chat, or another browser, may have changed it since)
+  }
+  function startProfile() {
+    var box = $('wp-me');
+    box.innerHTML =
+      '<button type="button" id="wp-mebtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="wp-mepop" ' +
+      'title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span>' +
+      '<b id="wp-mename"></b></button>' +
+      '<div id="wp-mepop" role="dialog" aria-label="Your name and color in the chat" hidden>' +
+      '<div class="wp-set-sec">You</div>' +
+      '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
+      '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
+      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
+      '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
+      '<button type="button" class="wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
+      '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>' +
+      '<a class="wp-me-admin" data-wp="setadmin" target="_blank" rel="noopener" hidden ' +
+      'title="This server\'s own settings, for Jellyfin administrators (a new tab)">' +
+      '<span class="material-icons" aria-hidden="true">settings</span><span>Server settings</span>' +
+      '<span class="material-icons" aria-hidden="true">open_in_new</span></a></div>';
+    meQ('setadmin').href = BASE + '/admin';
+    var colors = meQ('setcolors');
+    R.colorSwatches().forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wp-swatch';
+      b.style.background = c.hex;
+      b.setAttribute('data-hex', c.hex);
+      b.title = c.name;
+      b.setAttribute('aria-label', c.name);
+      b.addEventListener('click', function () {
+        pickColor(c.hex);
+      });
+      colors.appendChild(b);
+    });
+    // any other color: the browser's own picker, under a rainbow swatch (its value once picked)
+    var own = document.createElement('label');
+    own.className = 'wp-swatch wp-swatch-own';
+    own.title = 'Any color';
+    own.innerHTML = '<input type="color" data-wp="setcolorown" aria-label="Any color">';
+    colors.appendChild(own);
+    own.querySelector('input').addEventListener('change', function (e) {
+      var hex = R.validColor(e.target.value).toLowerCase();
+      if (hex) pickColor(hex);
+    });
+    meQ('setcolor0').addEventListener('click', function () {
+      pickColor('');
+    });
+    var nick = meQ('setnick');
+    nick.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return; // the IME's own Enter / Escape
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitNick();
+        nick.blur();
+      } else if (e.key === 'Escape') nick.value = me.nick; // (the editor then closes)
+    });
+    nick.addEventListener('change', commitNick);
+    $('wp-mebtn').addEventListener('click', function () {
+      toggleProfile();
+    });
+    box.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || $('wp-mepop').hidden) return;
+      toggleProfile(false);
+      $('wp-mebtn').focus();
+    });
+    document.addEventListener('mousedown', function (e) {
+      if (!box.contains(e.target)) toggleProfile(false);
+    });
+    me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
+    renderProfile();
+    box.hidden = false;
+    loadProfile();
+  }
+  // Is this viewer a Jellyfin administrator (the pages then link to /admin)? The server's word, in
+  // /rooms.json. The homepage hears it with every poll of the rooms (loadRooms). A room asks once, the
+  // first time its chat's Settings want to know (window.__wpHost.admin): a promise, and a question
+  // that failed is asked again the next time.
+  var adminAsked = null;
+  function isAdmin() {
+    if (!adminAsked)
+      adminAsked = roomsApi('GET', '/rooms.json').then(
+        function (j) {
+          return j.admin === true;
+        },
+        function () {
+          adminAsked = null;
+          return false;
+        }
+      );
+    return adminAsked;
+  }
+
+  R.isAdmin = isAdmin;
   R.openEdit = openEdit;
   R.renderRoomName = renderRoomName;
   R.startHome = startHome;

@@ -15,17 +15,17 @@
     function ck(n, c) { if (!c) fails.push(n); }
     function peer(id, user) {
       return { id: id, user: user, audioEl: document.createElement('audio'), remote: new MediaStream(),
-               applied: { v: 0, a: 0 }, pc: { connectionState: 'connected' }, tx: {}, sfu: false };
+               applied: { v: 0, a: 0 }, pc: { connectionState: 'connected' }, tx: {} };
     }
     function attempt(name, fn) { try { fn(); } catch (e) { fails.push(name + ' threw ' + (e && e.name)); } }
     if (!C) { document.title = 'CALLPROTO_FAIL: call.js did not load'; return; }
     var snaps = 0;
     C.on(function () { snaps++; });
-    S.inCall = true; S.mode = 'mesh';
+    S.inCall = true; S.admitted = true;
     S.peers['cbob-0001'] = peer('cbob-0001', 'Bob');
     S.peers['cctor-0001'] = peer('cctor-0001', 'constructor');
     S.peers['ccara-0001'] = peer('ccara-0001', 'Cara');
-    S.peers.hasOwnProperty = peer('hasOwnProperty', 'Mallory');      // an SFU identity
+    S.peers.hasOwnProperty = peer('hasOwnProperty', 'Mallory');      // an id no server would accept
     S.members = [{ id: 'cbob-0001', user: 'Bob' }, { id: 'cctor-0001', user: 'constructor' },
                  { id: 'ccara-0001', user: 'Cara' }, { id: 'hasOwnProperty', user: 'Mallory' },
                  { id: 'toString', user: 'valueOf' }];

@@ -60,6 +60,18 @@ harness stubs one side):
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
 More manual checks, for what no harness can fake:
+- `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
+  the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
+  beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
+  a half; the same ports as `e2e_call.js`.
+- `.venv/bin/python tests/e2e_syncplay/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
+  against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
+  gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
+  sign-in, and the check leaves no session or device behind in Jellyfin.
+- `node tests/e2e_room/home_profile.js`: the homepage's name and color, and the Server settings link,
+  against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
+  needed): saved by the server and drawn from its answer, heard at once by a room open in another
+  tab, and the link there for the administrator only. Under a minute.
 - `node tests/e2e_syncplay/rejoin.js`: the SyncPlay rejoin against the **real** jellyfin-web and
   a real Jellyfin, a throwaway one from `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its
   header). One of two signed-in Chromes reaches Jellyfin through a proxy the test cuts: a blip,
@@ -107,7 +119,7 @@ watchparty/                     # the server (aiohttp)
   profiles.py                   # per-user nickname/color store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
-  admin.py                      # /admin (password-gated)
+  admin.py                      # /admin (a Jellyfin administrator's sign-in, or the admin password)
   telemetry.py                  # telemetry sink, live view (/live.json), RTT, the tailscale sampler
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
@@ -115,7 +127,7 @@ watchparty/                     # the server (aiohttp)
     emotes.py, emotepoll.py     # 7TV set fetch/merge/hash + EmoteCache; the poll
   call/
     calls.py                    # call signaling relay (CallRelay)
-    sfu.py                      # calls routed through LiveKit: tokens, the /sfu proxy
+    relayprobe.py               # the relay probe: test packets through this server, timed by callers' pages
     calltel.py                  # call telemetry (the admin Calls section)
   room/
     rooms.py                    # party rooms' lifecycle + HTTP (PartyRooms, /rooms, the room page)
@@ -134,7 +146,7 @@ web/                            # what the browser loads; nothing else lives her
   abr-lite.js                   # client-side adaptive bitrate on top of jellyfin-web (needs __jfPM)
   dash-live.js                  # Jellyfin admin dashboard "Delivery" widget (reads /live.json)
   call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-  call-sfu.js, call-photos.js   # its parts, loaded when needed: a call routed through LiveKit; call photos
+  call-photos.js, call-relayprobe.js   # its parts, loaded when needed: call photos; the relay probe
   local-copy.js                 # party copies: download ahead, play the copy (PlaybackInfo rewrite, OPFS/folder store)
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders (party rooms)
@@ -142,7 +154,6 @@ web/                            # what the browser loads; nothing else lives her
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
-  livekit-client.umd.js         # vendored LiveKit SDK (livekit-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
   libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)

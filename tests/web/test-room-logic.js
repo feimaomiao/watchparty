@@ -3303,3 +3303,87 @@ function finish() {
   );
   eq('wheel: copy agrees with chat-overlay.js', run(ov.wheelSteps, evs), run(r.wheelSteps, evs));
 }
+
+// ---- the homepage's name and color editor: copies of chat-overlay.js's (its Settings > You) ----
+{
+  const ov = require('../../web/chat-overlay.js');
+  const grin = String.fromCodePoint(0x1f600);
+  eq("you: the colors offered are the overlay's, in its order", r.colorSwatches(), ov.colorSwatches());
+  eq(
+    'you: 15 colors, each a lowercase #rrggbb with a name',
+    [r.colorSwatches().length, r.colorSwatches().every(c => /^#[0-9a-f]{6}$/.test(c.hex) && /^[a-z]+$/.test(c.name))],
+    [15, true]
+  );
+  const names = [
+    'Ally',
+    '  spaced  ',
+    'new\nline',
+    'tab\there',
+    String.fromCharCode(127) + 'del',
+    'x'.repeat(100),
+    grin.repeat(70),
+    'a'.repeat(63) + grin + grin,
+    '',
+    null,
+    undefined,
+    7
+  ];
+  eq(
+    'you: a name loses control characters and outer spaces, and is cut at 64 characters (never mid-emoji)',
+    names.map(r.cleanNick),
+    [
+      'Ally',
+      'spaced',
+      'newline',
+      'tabhere',
+      'del',
+      'x'.repeat(64),
+      grin.repeat(64),
+      'a'.repeat(63) + grin,
+      '',
+      '',
+      '',
+      '7'
+    ]
+  );
+  eq('you: cleanNick copy agrees with chat-overlay.js', names.map(r.cleanNick), names.map(ov.cleanNick));
+  const colors = ['#ff00aa', '#FF00AA', '#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5];
+  eq('you: validColor copy agrees with chat-overlay.js', colors.map(r.validColor), colors.map(ov.validColor));
+  eq('you: only a #rrggbb is a color', colors.map(r.validColor), [
+    '#ff00aa',
+    '#FF00AA',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    ''
+  ]);
+  const pairs = [
+    ['Bob', 'alice'],
+    ['', 'alice'],
+    ['   ', 'alice'],
+    [null, 'alice'],
+    ['Bob', ''],
+    [undefined, undefined]
+  ];
+  eq(
+    'you: displayName copy agrees with chat-overlay.js',
+    pairs.map(p => r.displayName(p[0], p[1])),
+    pairs.map(p => ov.displayName(p[0], p[1]))
+  );
+  eq(
+    "you: the name shown is the nickname, else the account's",
+    pairs.map(p => r.displayName(p[0], p[1])),
+    ['Bob', 'alice', 'alice', 'alice', 'Bob', '']
+  );
+  const users = ['alice', 'Bob', '', null, 'a much longer account name ' + grin];
+  eq('you: colorForUser copy agrees with chat-overlay.js', users.map(r.colorForUser), users.map(ov.colorForUser));
+  eq(
+    'you: no color picked is a hue from the account name',
+    /^hsl\(\d+, 70%, 66%\)$/.test(r.colorForUser('alice')),
+    true
+  );
+}
