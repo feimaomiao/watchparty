@@ -1677,6 +1677,7 @@
     if (!d) return;
     var view = callButtonView(snap),
       inCall = !!(snap && snap.inCall);
+    if (!inCall) state.setTabInCall = false; // the call ended: Settings open on Call again in the next one
     var btn = callEl(p, 'callbtn');
     btn.hidden = view.state === 'hidden' || inCall;
     btn.dataset.state = view.state;

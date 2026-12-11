@@ -2058,10 +2058,13 @@
     $('wp-off').hidden = true;
     // with nothing on there are no sound or subtitle tracks to pick: a line says so (Quality, a setting
     // of this browser's, stays)
+    // (a picker with nothing in it is left out by itself: a movie with no sound track keeps its subtitles)
     function avEmpty() {
-      var none = !R.P || !$('wp-audio').options.length;
-      $('wp-avnone').hidden = !none;
-      $('wp-audio').parentNode.hidden = $('wp-sub').parentNode.hidden = none;
+      var noAudio = !R.P || !$('wp-audio').options.length,
+        noSub = !R.P || !$('wp-sub').options.length;
+      $('wp-avnone').hidden = !(noAudio && noSub);
+      $('wp-audio').parentNode.hidden = noAudio;
+      $('wp-sub').parentNode.hidden = noSub;
     }
     R.avEmpty = avEmpty;
     $('wp-avbtn').addEventListener('click', function (e) {
@@ -2070,11 +2073,17 @@
       avEmpty();
       wake();
     });
-    document.addEventListener('click', function (e) {
-      // a click elsewhere closes the popover, and the Shows panel
-      if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
-      if (!$('wp-shows').hidden && !$('wp-upwrap').contains(e.target)) R.toggleShows(false);
-    });
+    // A click elsewhere closes the popover, and the Shows panel. On the way DOWN (capture), before the
+    // clicked thing's own handler runs: one that opens the panel from outside it (the download chip
+    // in the bar, + Movie in the search results) then opens it after this, instead of being undone.
+    document.addEventListener(
+      'click',
+      function (e) {
+        if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
+        if (!$('wp-shows').hidden && !$('wp-upwrap').contains(e.target)) R.toggleShows(false);
+      },
+      true
+    );
     // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
     var IDLE_MS = 3000,
       idleT = null;
@@ -2381,14 +2390,18 @@
       }, 250);
     });
     document.addEventListener('keydown', function (e) {
-      if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
       if (!$('wp-edit').hidden) return; // (Edit room is up: its keys are its own)
-      if (e.key === 'Escape' && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
-        // Escape closes an open panel first
+      if (e.key === 'Escape' && !e.isComposing && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
+        // Escape closes an open panel first, from a field inside it too, and focus that was in the
+        // panel goes back to the button that opens it (not lost to the page)
+        var at = document.activeElement,
+          back = $('wp-shows').contains(at) ? $('wp-showsbtn') : $('wp-avpop').contains(at) ? $('wp-avbtn') : null;
         R.toggleShows(false);
         $('wp-avpop').hidden = true;
+        if (back) back.focus();
         return;
       }
+      if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
       if (e.key === ' ' || e.key === 'k') {
         e.preventDefault();
         R.togglePlay();

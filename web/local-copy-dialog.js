@@ -84,6 +84,17 @@
       ['keydown', 'keyup', 'keypress'].forEach(function (k) {
         LC.dlg.addEventListener(k, function (e) {
           if (k === 'keydown' && e.key === 'Escape') close();
+          else if (
+            k === 'keydown' &&
+            (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+            e.target.getAttribute &&
+            e.target.getAttribute('role') === 'tab'
+          ) {
+            // the two tabs: an arrow goes to the other one, and focus with it
+            showTab(dlgTab === 'copies' ? 'settings' : 'copies');
+            var nt = LC.dlg && LC.dlg.querySelector('[data-focus="tab-' + dlgTab + '"]');
+            if (nt) nt.focus();
+          }
           e.stopPropagation();
         });
       });
@@ -109,18 +120,20 @@
       LC.dlg = null;
     }
   }
+  function showTab(tab) {
+    dlgTab = tab === 'settings' ? 'settings' : 'copies';
+    renderManager();
+    var box = LC.dlg && LC.dlg.querySelector('.wp-lc-dlg');
+    if (box) box.scrollTop = 0;
+  }
   function onClick(e) {
     var b = e.target.closest('[data-lc]');
     if (!b) return;
     var a = b.getAttribute('data-lc'),
       id = b.getAttribute('data-id');
     if (a === 'close') close();
-    else if (a === 'tab') {
-      dlgTab = b.getAttribute('data-tab') === 'settings' ? 'settings' : 'copies';
-      renderManager();
-      var box = LC.dlg && LC.dlg.querySelector('.wp-lc-dlg');
-      if (box) box.scrollTop = 0;
-    } else if (a === 'download') download(id);
+    else if (a === 'tab') showTab(b.getAttribute('data-tab'));
+    else if (a === 'download') download(id);
     else if (a === 'stop') stop();
     else if (a === 'delete') remove(id);
     else if (a === 'delroll') LC.removeRoll(id).then(emit, emit);
@@ -270,25 +283,45 @@
     how.target = '_blank';
     how.rel = 'noopener';
     if (st.note) box.appendChild(el('div', 'wp-lc-note' + (/failed/.test(st.note) ? ' wp-lc-warn' : ''), st.note));
+    // The copies folder lost its permission (the browser asks again after a restart): the way back is
+    // here, over both tabs. The pop-up that says so sends people to this dialog, whatever tab it shows
+    // and whether or not this room is Streaming only.
+    if (st.idxErr === 'permission') {
+      var perm = box.appendChild(
+        el('div', 'wp-lc-note wp-lc-warn wp-lc-perm', 'The copies folder needs permission again. ')
+      );
+      var al = perm.appendChild(el('button', 'wp-lc-b wp-lc-pri', 'Allow access to the folder'));
+      al.setAttribute('data-lc', 'allow');
+      al.setAttribute('data-focus', 'allow');
+    }
 
     var tabs = box.appendChild(el('div', 'wp-lc-tabs'));
     tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'Party copies');
     [
       ['copies', 'Copies'],
       ['settings', 'Settings']
     ].forEach(function (t) {
-      var b = tabs.appendChild(el('button', null, t[1]));
+      var b = tabs.appendChild(el('button', null, t[1])),
+        on = dlgTab === t[0];
       b.type = 'button';
+      b.id = 'wp-lc-tab-' + t[0];
       b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', dlgTab === t[0] ? 'true' : 'false');
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute('aria-controls', 'wp-lc-panel');
+      b.tabIndex = on ? 0 : -1; // (one stop for Tab; the arrows move between the two)
       b.setAttribute('data-lc', 'tab');
       b.setAttribute('data-tab', t[0]);
       b.setAttribute('data-focus', 'tab-' + t[0]);
     });
+    var panel = box.appendChild(el('div', 'wp-lc-panel'));
+    panel.id = 'wp-lc-panel';
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', 'wp-lc-tab-' + dlgTab);
 
     var so = streamOnly();
-    if (dlgTab === 'settings') renderSettingsTab(box, so);
-    else renderCopiesTab(box, so);
+    if (dlgTab === 'settings') renderSettingsTab(panel, so);
+    else renderCopiesTab(panel, so);
     if (was && looks(was) === looks(box)) return;
     LC.dlg.innerHTML = '';
     LC.dlg.appendChild(box);
@@ -591,11 +624,7 @@
       pk.setAttribute('data-lc', 'pick');
       pk.style.marginLeft = '8px';
     }
-    if (st.idxErr === 'permission') {
-      var al = box.appendChild(el('button', 'wp-lc-b wp-lc-pri', 'Allow access to the folder'));
-      al.setAttribute('data-lc', 'allow');
-    }
-    box.appendChild(el('div', 'wp-lc-note', freeText()));
+    box.appendChild(el('div', 'wp-lc-note', freeText())); // (its permission, when lost: asked for at the dialog's top)
 
     box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
     radio(

@@ -4820,7 +4820,7 @@
       '.wp-lc-tabs button{font:inherit;font-weight:600;color:var(--wp-dim,#a9abb2);background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;padding:8px 16px;cursor:pointer}' +
       '.wp-lc-tabs button:hover{color:var(--wp-text,#e8e8e8);background:rgba(255,255,255,.05)}' +
       '.wp-lc-tabs button[aria-selected="true"]{color:var(--wp-text,#e8e8e8);border-bottom-color:var(--wp-accent,#00a4dc)}' +
-      '.wp-lc-h{font-weight:600;font-size:15px;margin:20px 0 2px;padding-top:16px;border-top:1px solid var(--wp-line,#3a3b3f)}.wp-lc-tabs+.wp-lc-h{border-top:0;padding-top:0;margin-top:16px}' +
+      '.wp-lc-h{font-weight:600;font-size:15px;margin:20px 0 2px;padding-top:16px;border-top:1px solid var(--wp-line,#3a3b3f)}.wp-lc-panel>.wp-lc-h:first-child{border-top:0;padding-top:0;margin-top:16px}.wp-lc-perm{margin-top:10px}.wp-lc-perm .wp-lc-b{margin-left:6px}' +
       '.wp-lc-link{color:var(--wp-accent,#00a4dc);white-space:nowrap}' +
       '.wp-lc-dlg :focus-visible{outline:2px solid var(--wp-accent,#00a4dc);outline-offset:2px}' +
       '.wp-lc-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wp-dim,#9a9ca3);margin:16px 0 6px}' +

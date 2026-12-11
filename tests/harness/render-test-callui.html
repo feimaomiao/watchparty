@@ -330,10 +330,19 @@
       });
 
       // ---- 15 leave ----
+      openSettings(true); tab('devices'); openSettings(false);   // (opened in this call, left on Devices)
       $('[data-wp="callleave"]').click();
       ck('15 leave -> leave()', calls.leave === 1);
       emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
       ck('15 after leave: sections gone, controls hidden', !vis(area) && $$('.wp-tile').length === 0 && !vis($('[data-wp="dkcall"]')));
+      // the next call, with Settings not opened in between: they open on Call again ("the first time" is per call)
+      var gone = { inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } };
+      emit({ inCall: true, id: 'me', members: mem(1), peers: { p0: peer('Bob', { hasVideo: false, remoteCam: false }) } });
+      openSettings(true);
+      ck('15 the next call: settings open on the Call tab again, not where the last call left them',
+         $('[data-tab="call"]').getAttribute('aria-selected') === 'true', $('[data-tab][aria-selected="true"]').getAttribute('data-tab'));
+      openSettings(false);
+      emit(gone);
       openSettings(true); tab('call');
       ck('15 no call: settings open, quality hidden', settingsOpen() && !vis($('[data-wp="callqpanel"]')) && vis($('[data-wp="setvideo"]')));
       openSettings(false);

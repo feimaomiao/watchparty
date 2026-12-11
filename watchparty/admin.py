@@ -424,13 +424,13 @@ input:focus,textarea:focus{border-color:var(--accent)}
  font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--body);margin-bottom:.6em}
 #preview{font-size:22px;letter-spacing:4px;min-height:1.4em;margin-top:.3em}
 /* the calls' tables */
-#calls table{border-collapse:collapse;width:100%;font-size:13px}
-#calls th,#calls td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
-#calls tr:last-child td{border-bottom:0}
-#calls th{color:var(--dim);font-weight:500}
-#calls .scroll{overflow-x:auto;background:var(--paper);border-radius:4px;margin:6px 0 14px}
-#calls p{margin:6px 0 14px}
-#calls .muted{color:var(--dim)} #calls .bad{color:var(--bad)} #calls .ok{color:var(--ok)} #calls .warn{color:var(--warn)}
+#callsNow table{border-collapse:collapse;width:100%;font-size:13px}
+#callsNow th,#callsNow td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
+#callsNow tr:last-child td{border-bottom:0}
+#callsNow th{color:var(--dim);font-weight:500}
+#callsNow .scroll{overflow-x:auto;background:var(--paper);border-radius:4px;margin:6px 0 14px}
+#callsNow p{margin:6px 0 14px}
+#callsNow .muted{color:var(--dim)} #callsNow .bad{color:var(--bad)} #callsNow .ok{color:var(--ok)} #callsNow .warn{color:var(--warn)}
 /* saved: Jellyfin's toast */
 #toast{position:fixed;left:16px;bottom:16px;z-index:50;background:#303030;color:#fff;padding:1em 1.5em;border-radius:.15em;
  box-shadow:0 4px 12px rgba(0,0,0,.5);transform:translateY(200%);visibility:hidden;
@@ -438,8 +438,8 @@ input:focus,textarea:focus{border-color:var(--accent)}
 #toast.on{transform:none;visibility:visible;transition:transform .3s ease-out}
 #scrim{display:none}
 @media (max-width:840px){
- .drawer{transform:translateX(-100%);transition:transform .2s ease-out;box-shadow:0 0 24px rgba(0,0,0,.6)}
- body.nav-open .drawer{transform:none}
+ .drawer{transform:translateX(-100%);visibility:hidden;transition:transform .2s ease-out,visibility 0s .2s;box-shadow:0 0 24px rgba(0,0,0,.6)}
+ body.nav-open .drawer{transform:none;visibility:visible;transition:transform .2s ease-out}
  body.nav-open #scrim{display:block;position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.5)}
  .bar,main{margin-left:0}
  main{padding:0 16px 64px}
@@ -453,10 +453,10 @@ input:focus,textarea:focus{border-color:var(--accent)}
 # the data goes in with textContent (nicknames are user-controlled).
 _ADMIN_CALLS = r"""
 <h2>Calls</h2>
-<div id="calls"><span class="muted">Loading…</span></div>
+<div id="callsNow"><span class="muted">Loading…</span></div>
 <script>
 (function(){
- var box=document.getElementById('calls');
+ var box=document.getElementById('callsNow');
  function el(tag,text,cls){var e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(cls)e.className=cls;return e;}
  function table(head,rows){var w=el('div',null,'scroll'),t=el('table'),tr=el('tr');
    head.forEach(function(h){var th=el('th',h);th.scope='col';tr.appendChild(th);});t.appendChild(tr);
@@ -545,6 +545,12 @@ _ADMIN_JS = r"""
      jellyfinPublicUrl:FIELDS.jellyfinPublicUrl.get()};
  }
  // ---- pages ----
+ // the drawer over a narrow page: shut with focus inside it (a link was picked), focus goes to its button
+ function nav(open){
+   var had=!open&&document.body.classList.contains('nav-open')&&$('drawer').contains(document.activeElement);
+   document.body.classList.toggle('nav-open',!!open); $('menu').setAttribute('aria-expanded',open?'true':'false');
+   if(had)$('menu').focus();
+ }
  var shown=null;
  function show(){
    var want=location.hash.slice(1); if(PAGES.indexOf(want)<0)want='dashboard';
@@ -554,15 +560,15 @@ _ADMIN_JS = r"""
      var a=$('nav-'+p); if(p===want)a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
    });
    document.title=TITLES[want]+' · '+document.body.getAttribute('data-name')+' server';
-   document.body.classList.remove('nav-open'); $('menu').setAttribute('aria-expanded','false');
+   nav(false);
    window.scrollTo(0,0);
  }
  window.addEventListener('hashchange',show); show();
- $('menu').addEventListener('click',function(){
-   var on=document.body.classList.toggle('nav-open'); this.setAttribute('aria-expanded',on?'true':'false');
+ $('menu').addEventListener('click',function(){nav(!document.body.classList.contains('nav-open'));});
+ $('scrim').addEventListener('click',function(){nav(false);});
+ document.addEventListener('keydown',function(e){
+   if(e.key==='Escape'&&document.body.classList.contains('nav-open')){nav(false);$('menu').focus();}
  });
- $('scrim').addEventListener('click',function(){document.body.classList.remove('nav-open');$('menu').setAttribute('aria-expanded','false');});
- document.addEventListener('keydown',function(e){if(e.key==='Escape')document.body.classList.remove('nav-open');});
  // ---- what is saved, and what isn't yet ----
  var saved=payload();
  function same(a,b){return JSON.stringify(a)===JSON.stringify(b);}
@@ -696,7 +702,7 @@ _ADMIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><tit
  </dl>
  {calls}
 </section>
-<form id="adminForm" novalidate>
+<form id="adminForm" novalidate autocomplete="off">
 <section class="page" id="page-general" hidden>
  <h1>General</h1>
  <div class="field"><label for="instanceName">Server name</label><input id="instanceName" type="text" maxlength="64" value="{name}" aria-describedby="instanceNameDesc instanceNameErr">
