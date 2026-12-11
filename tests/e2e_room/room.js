@@ -1506,8 +1506,9 @@ async function signIn(page, token, url) {
     const gone = await until(
       () =>
         E.evaluate(() => {
-          const t = document.getElementById('wp-roomlist').innerText;
-          return !/Movie Saturdays/.test(t) && !/Looking/.test(t) ? t : null;
+          const box = document.getElementById('wp-roomlist'),
+            t = box.innerText; // (.wp-hero-wait: not drawn yet)
+          return !box.querySelector('.wp-hero-wait') && !/Movie Saturdays/.test(t) ? t : null;
         }),
       15000
     );
@@ -1556,8 +1557,8 @@ async function signIn(page, token, url) {
     const bobList = await until(
       () =>
         F.evaluate(() => {
-          const t = document.getElementById('wp-roomlist').innerText;
-          return /Looking/.test(t) ? null : t;
+          const box = document.getElementById('wp-roomlist');
+          return box.querySelector('.wp-hero-wait') ? null : box.innerText;
         }),
       15000
     );

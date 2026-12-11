@@ -26,17 +26,16 @@
 <div id="wp-home" hidden>
   <header class="wp-home-top">
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
+    <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Paste a room link" aria-label="A room link" autocomplete="off"><button type="submit">Join</button></form>
     <button id="wp-home-signout" class="wp-icon" type="button" title="Sign out: forget this browser's Jellyfin sign-in" aria-label="Sign out"><span class="material-icons">logout</span></button>
   </header>
   <main class="wp-home-main">
-    <section class="wp-home-rooms">
-      <h2>Rooms</h2>
-      <div id="wp-roomlist"><p class="wp-dim">Looking for rooms…</p></div>
-      <form id="wp-joinform"><input id="wp-joinlink" type="text" placeholder="Or paste a room link" autocomplete="off"><button type="submit">Join</button></form>
-    </section>
+    <!-- room-home.js renderRooms: the first room (people in it first, else the latest used) over its show's
+         picture, the rest as tiles under it; with no rooms, a first room to start from your Next Up -->
+    <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
     <section class="wp-home-new">
       <h2>New room</h2>
-      <p class="wp-dim">Its shows and movies download ahead for everyone in it. A named room stays until deleted.</p>
+      <p class="wp-dim">Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.</p>
       <div id="wp-create"></div>
     </section>
   </main>
@@ -143,7 +142,7 @@
 </div>
 <div id="wp-signin" hidden>
   <h2>Sign in with Jellyfin</h2>
-  <p>Open Jellyfin, go to your profile → <b>Quick Connect</b>, and enter this code:</p>
+  <p>In Jellyfin, open your profile → <b>Quick Connect</b>, and enter this code:</p>
   <div id="wp-code">······</div>
   <p id="wp-signin-note"></p>
 </div>

@@ -1036,6 +1036,32 @@ eq(
   'alice here · on Airplane!'
 );
 eq('card: empty', r.cardLine({ people: [], item: null, active: 1000 }, items, 1000 + 7200), 'Empty · used 2 h ago');
+eq(
+  'hero: two here, watching',
+  r.heroLines({ people: ['alice', 'bob'], item: 'm1', phase: 'playing', active: 0 }, items, 100),
+  { live: true, who: 'alice and bob are here', on: 'Watching Airplane!' }
+);
+eq(
+  'hero: three here, paused',
+  r.heroLines({ people: ['a', 'b', 'c'], item: 'm1', phase: 'paused', active: 0 }, items, 100).who,
+  'a, b and c are here'
+);
+eq('hero: one here, paused', r.heroLines({ people: ['alice'], item: 'm1', phase: 'paused', active: 0 }, items, 100), {
+  live: true,
+  who: 'alice is here',
+  on: 'Paused on Airplane!'
+});
+eq('hero: empty', r.heroLines({ people: [], item: 'm1', phase: 'paused', active: 1000 }, items, 1000 + 7200), {
+  live: false,
+  who: 'Nobody in it right now. Last used 2 h ago.',
+  on: 'Left off at Airplane!'
+});
+eq(
+  'hero: waiting for someone',
+  r.heroLines({ people: ['a'], item: 'm1', phase: 'waiting', active: 0 }, items, 1).on,
+  'Starting Airplane!'
+);
+eq('hero: nothing on', r.heroLines({ people: [], item: null, active: 1000 }, items, 1000).on, '');
 
 // ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
 const sampleEp = {
