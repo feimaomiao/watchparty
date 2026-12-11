@@ -52,8 +52,8 @@ data: macOS will ask (or silently refuse) to let your Docker runtime read it, so
 
 ## Settings
 
-Every setting is in `/admin` (below) and kept in `config.json` in the state volume; most apply as
-soon as they are saved. The server reads no environment variables of its own besides the
+Every setting but ffmpeg's (below) is in `/admin` and kept in `config.json` in the state volume;
+they apply as soon as they are saved. The server reads no environment variables of its own besides the
 dashboard's wire numbers above. Passwords, tokens and secrets are never shown back: `/admin` says
 only whether one is set, and a new one replaces it (an empty field with **Clear** removes it). The
 admin password is kept only as a hash.
@@ -72,10 +72,19 @@ Beside `config.json` the server keeps `profiles.json` (each person's name and co
 `watchparty.log` (its log, 20 MB with 5 old ones kept, so a deploy that recreates the container
 keeps it) and `copies/` (the copy cache).
 
+One setting is only in `config.json`: `"ffmpeg"`, the command or path of the ffmpeg it runs for
+the subtitle timing check (the Docker image has it; empty: no check), read at start. It is a program the server runs, so `/admin`, which every Jellyfin administrator can open,
+only shows it.
+
+A setting in `config.json` that fails its check (a hand edit) is at its default, and the log says
+which; the others are kept.
+
 **Locked out of `/admin`** (Jellyfin can't be reached, or no administrator can sign in): stop the
 server and in `config.json` set `"jellyfinAuth": false` and `"adminPassword": "a new one"`. The
 server hashes a password typed there at its next start; sign in to `/admin` with it, set Jellyfin
-right, and turn Jellyfin sign-in back on.
+right, and turn Jellyfin sign-in back on. A Jellyfin reinstalled from scratch is a new server to
+this one (it pins Jellyfin's server Id, so that no other Jellyfin can answer for it): save its
+address again in `/admin`, or empty `"jellyfinId"` in `config.json`.
 
 **Upgrading from a version before 2026-12-11:** these were environment variables
 (`WATCHPARTY_*`), and the server no longer reads them. Set the ones you had once in `/admin`:
@@ -84,8 +93,8 @@ server can't find Jellyfin by itself), `WATCHPARTY_JELLYFIN_AUTH` and `WATCHPART
 are on the same page, `WATCHPARTY_NTFY_*` are on **Notifications**, `WATCHPARTY_TURN_*` and
 `WATCHPARTY_ICE_URLS` under **Calls → Relay (TURN)**, `WATCHPARTY_COPY_CACHE_*` on **Party rooms**,
 `WATCHPARTY_EMOTE_POLL_SEC` on **Chat** (now in minutes), `WATCHPARTY_CLIENT_IP_HEADER` on
-**Advanced**, and `WATCHPARTY_FFMPEG` is `"ffmpeg"` in `config.json` (shown on Advanced, set only
-there). The files that had their own variables (`WATCHPARTY_PROFILES`,
+**Advanced**, and `WATCHPARTY_FFMPEG` is `"ffmpeg"` in `config.json`. One still set is named in the
+log at start. The files that had their own variables (`WATCHPARTY_PROFILES`,
 `WATCHPARTY_HISTORY`, `WATCHPARTY_TELEMETRY`, `WATCHPARTY_LOG`) are always beside `config.json`.
 
 ## Upgrading from the Jellyfin-page overlay
@@ -149,10 +158,9 @@ server refuses is shown under its own field.
   per party copy this server converts. Empty address: none.
 - **Advanced**:
   - **Viewer address header**: the header with each viewer's address, its last entry (default
-    `X-Forwarded-For`; `CF-Connecting-IP` behind a Cloudflare Tunnel), for the logs, `/live.json`
-    and the sign-in lock.
-  - **ffmpeg**: the command or path, for party copies' live audio and the subtitle timing check
-    (the Docker image has it); empty: neither. Used from the server's next start.
+    `X-Forwarded-For`; `CF-Connecting-IP` behind a Cloudflare Tunnel), for the logs, telemetry
+    rows and the sign-in lock.
+  - **ffmpeg**: shown only (set in `config.json`, above).
 
 ## Exposing it (tailnet, reverse proxy, Cloudflare Tunnel)
 

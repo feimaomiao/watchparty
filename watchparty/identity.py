@@ -233,17 +233,15 @@ async def find_jellyfin(cfg, info=jellyfin_public_info):
 
 
 class JellyfinFinder:
-    """Keeps identity.JELLYFIN_URL on the settings' Jellyfin: looked for at start, after each save in
-    /admin (`wake`), and again whenever the one in use stops answering (checked every JELLYFIN_CHECK_S).
-    `state` is what /admin shows."""
+    """Keeps identity.JELLYFIN_URL on the settings' Jellyfin: looked for at start and after each save in
+    /admin, then every JELLYFIN_CHECK_S again while it is not found or only found at a usual place (so
+    the address set wins back once it answers), else only when the one in use stops answering. `state`
+    is what /admin shows; `on_move()` runs when the address changes (the app forgets what the old one
+    said about whom)."""
 
-    def __init__(self, config, info=jellyfin_public_info):
-        self.config, self.info = config, info
+    def __init__(self, config, info=jellyfin_public_info, on_move=None):
+        self.config, self.info, self.on_move = config, info, on_move
         self.state = {"url": None, "error": "not looked for yet"}
-        self._wake = asyncio.Event()
-
-    def wake(self):
-        self._wake.set()
 
     async def look(self):
         global JELLYFIN_URL
@@ -253,6 +251,8 @@ class JellyfinFinder:
             JELLYFIN_URL = found["url"]
             if found["url"] != was:
                 log.info("Jellyfin: %s (%s, %s)", found["url"], found["name"] or found["id"], found["how"])
+                if self.on_move is not None:
+                    self.on_move()
         elif was or self.state.get("error") != found.get("error"):
             log.warning("Jellyfin: not found (%s); nothing that asks it works until it is", found["error"])
         self.state = dict(found, checked=time.time())
@@ -260,15 +260,11 @@ class JellyfinFinder:
 
     async def run(self):
         while True:
-            if not self.state.get("url") or self._wake.is_set():
-                self._wake.clear()
-                await self.look()
-            elif await self.info(self.state["url"]) is None:
-                await self.look()  # it went: look again (Jellyfin restarted elsewhere, or is down)
-            try:
-                await asyncio.wait_for(self._wake.wait(), JELLYFIN_CHECK_S)
-            except asyncio.TimeoutError:
-                pass
+            await asyncio.sleep(JELLYFIN_CHECK_S)
+            if self.state.get("how") in ("same", "set"):
+                if await self.info(self.state["url"]) is not None:
+                    continue  # (it answers: nothing to do; that it is the same one is checked on a change)
+            await self.look()  # not found, a usual place only, or it went (restarted elsewhere, or down)
 
 
 async def _jellyfin_ctx(app):

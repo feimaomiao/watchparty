@@ -2,8 +2,11 @@
 
 import copy
 import json
+import logging
 import re
 from watchparty.jsonfile import write_json
+
+log = logging.getLogger("watchparty")
 
 DEFAULTS = {
     "instanceName": "Watch Party",
@@ -34,7 +37,7 @@ DEFAULTS = {
     # ---- party copies ----
     "copyCacheGb": 40,  # disk for converted copies (copies/ beside this file); 0 = no cache
     "copyCacheDays": 30,  # a cached copy nobody read for this long is deleted; 0 = the size limit only
-    "ffmpeg": "ffmpeg",  # for live audio and the subtitle check; "" = none
+    "ffmpeg": "ffmpeg",  # for the subtitle check; "" = none
     # an ntfy server to tell about each party copy (copies.py ntfy_publish); "" = no notices
     "ntfyUrl": "",
     "ntfyToken": "",
@@ -58,6 +61,7 @@ _STUN_URL_RE = re.compile(r"^stun:[^\s,]{1,200}$")
 _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
 _JELLYFIN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API token or a secret
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a Cloudflare key's id (it goes into an API path)
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -190,8 +194,8 @@ def validate_config(data):
         return None, "ntfyTopic must be 1-64 letters, digits, - or _"
     cfg["ntfyTopic"] = cfg["ntfyTopic"].strip()
     kid = cfg["turnKeyId"]
-    if not isinstance(kid, str) or (kid.strip() and not _TOKENISH_RE.match(kid.strip())):
-        return None, "turnKeyId must be empty or one word, up to 512 chars"
+    if not isinstance(kid, str) or (kid.strip() and not _KEY_ID_RE.match(kid.strip())):
+        return None, "turnKeyId must be empty or a key id (letters, digits, - and _)"
     cfg["turnKeyId"] = kid.strip()
     tu = cfg["turnUrls"]
     if isinstance(tu, str):  # (a hand-written config may give them comma-separated)
@@ -232,14 +236,29 @@ def public_subset(cfg):
 
 
 def load_config(path):
-    """Load + validate; always returns a complete config. Missing/invalid -> defaults."""
+    """Load + validate; always returns a complete config. No file, or not JSON: the defaults. A setting
+    that fails its check is at its default (and logged); the others are kept, so one bad hand edit
+    can't take the admin password, Jellyfin sign-in being off or Jellyfin's Id with it."""
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
-    except (FileNotFoundError, ValueError, OSError):
+    except FileNotFoundError:
         raw = {}
-    cfg, err = validate_config(raw)
-    return cfg if err is None else copy.deepcopy(DEFAULTS)
+    except (ValueError, OSError) as e:
+        log.warning("config: %s can't be read (%s); running with the defaults", path, e)
+        raw = {}
+    raw = dict(raw) if isinstance(raw, dict) else {}
+    for _ in range(len(DEFAULTS) + 1):
+        cfg, err = validate_config(raw)
+        if err is None:
+            return cfg
+        key = re.match(r"[A-Za-z]*", err).group(0)  # (every message starts with its setting's name)
+        if key not in raw:
+            break
+        log.warning("config: %s; %s is at its default until it is fixed or saved in /admin", err, key)
+        del raw[key]
+    log.warning("config: %s; running with the defaults", err)
+    return copy.deepcopy(DEFAULTS)
 
 
 def save_config(path, cfg):

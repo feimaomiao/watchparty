@@ -121,9 +121,13 @@ def test_no_module_reads_the_environment():
             if f.endswith(".py"):
                 text = open(os.path.join(dirpath, f), encoding="utf-8").read()
                 for word in ("os.environ", "getenv("):
-                    # (the wire sampler's Tailscale settings move once its rework lands: telemetry.py)
-                    if word in text and f != "telemetry.py":
+                    # (the wire sampler's Tailscale settings move once its rework lands: telemetry.py;
+                    # settings.py only names the old variables still set, in the log at start)
+                    if word in text and f not in ("telemetry.py", "settings.py"):
                         raise AssertionError("%s reads the environment (%s)" % (f, word))
+    assert "os.environ" not in open(os.path.join(root, "settings.py")).read().replace("os.environ.get(k)]", ""), (
+        "settings.py reads the environment beyond naming the old variables"
+    )
 
 
 # ---- /admin: secrets, saves, the lockout guards ----
@@ -280,3 +284,114 @@ def test_the_finder_follows_jellyfin_and_admin_says_where():
             identity.JELLYFIN_URL = keep
 
     asyncio.run(scenario())
+
+
+# ---- review fixes (2026-12-11) ----
+
+
+def test_a_bad_setting_in_config_json_is_at_its_default_and_the_rest_is_kept():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "config.json")
+        hashed = admin.hash_password("kept")
+        json.dump(
+            {"instanceName": "Friday", "turnTtlS": 5, "jellyfinAuth": False, "adminPassword": hashed}, open(path, "w")
+        )
+        cfg = cfgmod.load_config(path)
+        assert (cfg["instanceName"], cfg["jellyfinAuth"], cfg["adminPassword"]) == ("Friday", False, hashed)
+        assert cfg["turnTtlS"] == 86400
+        open(path, "w").write("{not json")
+        assert cfgmod.load_config(path) == cfgmod.DEFAULTS
+
+
+def test_a_turn_key_id_is_only_an_id():
+    assert cfgmod.validate_config({"turnKeyId": "ab12-CD_34"})[1] is None
+    for bad in ("abc/../keys", "a?b", "a#b", "a b"):
+        assert cfgmod.validate_config({"turnKeyId": bad})[1].startswith("turnKeyId")
+
+
+def test_a_password_that_is_no_text_and_ffmpeg_are_refused():
+    async def scenario():
+        app, runner, base = await _app()
+        loop = asyncio.get_running_loop()
+        raw = lambda body: loop.run_in_executor(
+            None,
+            lambda: http(
+                base + "/admin",
+                data=body.encode(),
+                method="POST",
+                headers={"Content-Type": "application/json", **_basic("pw")},
+            ),
+        )
+        assert (await raw('{"jellyfinAuth": false, "adminPassword": "\\ud800"}'))[0] == 400
+        assert app["config"]["jellyfinAuth"] is True
+        # ffmpeg: a program this server runs, so never from the page (the same value sent back is fine)
+        st, _, out = await raw('{"ffmpeg": "/tmp/anything"}')
+        assert st == 400 and "config.json" in out and app["config"]["ffmpeg"] == "ffmpeg"
+        assert (await raw('{"ffmpeg": "ffmpeg", "instanceName": "Friday"}'))[0] == 200
+        page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
+        assert 'id="ffmpeg" type="text" readonly' in page and "ffmpeg:{page" not in page
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_new_password_ends_the_other_sessions_and_a_new_way_in_ends_them_all():
+    async def scenario():
+        cfg = dict(default_cfg(), jellyfinAuth=False, adminPassword=admin.hash_password("pw"))
+        app, runner, base = await _app(cfg=cfg)
+        mine, theirs = admin._session_open(app, "password"), admin._session_open(app, "password")
+        loop = asyncio.get_running_loop()
+        post = lambda body, sid: loop.run_in_executor(
+            None,
+            lambda: http(
+                base + "/admin",
+                data=json.dumps(body).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json", "Cookie": admin.ADMIN_COOKIE + "=" + sid},
+            ),
+        )
+        assert (await post({"instanceName": "Friday"}, theirs))[0] == 200  # (nothing about the way in)
+        assert admin._session_live(app, mine) and admin._session_live(app, theirs)
+        assert (await post({"adminPassword": "a new one"}, mine))[0] == 200
+        assert admin._session_live(app, mine) and not admin._session_live(app, theirs)
+        assert (await post({"jellyfinAuth": True}, mine))[0] == 200
+        assert not admin._session_live(app, mine) and app["admin_sessions"] == {}
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_the_finder_wins_back_the_address_set_and_forgets_what_the_old_one_said(monkeypatch):
+    async def scenario():
+        keep = identity.JELLYFIN_URL
+        moved = []
+        try:
+            pub = "https://jf.example.ts.net"
+            answers = {"http://127.0.0.1:8096": JF_ID}
+            cfg = dict(default_cfg(), jellyfinPublicUrl=pub, jellyfinId=JF_ID)
+            finder = identity.JellyfinFinder(cfg, _fake(answers), on_move=lambda: moved.append(1))
+            await finder.look()
+            assert finder.state["how"] == "found" and moved == [1]
+            monkeypatch.setattr(identity, "JELLYFIN_CHECK_S", 0.01)
+            answers[pub] = JF_ID  # (the address set answers again: it wins over the usual place)
+            task = asyncio.ensure_future(finder.run())
+            await asyncio.sleep(0.1)
+            task.cancel()
+            assert (identity.JELLYFIN_URL, finder.state["how"]) == (pub, "same") and moved == [1, 1]
+            # an app wires it to forget the old Jellyfin's verdicts
+            app = create_app(cfg, scratch_path(), "pw", jellyfin_finder=finder, admin_login=lambda n, w: None)
+            app["admin_cache"]["k"] = 1
+            app["hub"].ident._cache["k"] = ("someone", 0)
+            finder.on_move()
+            assert app["admin_cache"] == {} and app["hub"].ident._cache == {}
+        finally:
+            identity.JELLYFIN_URL = keep
+
+    asyncio.run(scenario())
+
+
+def test_an_old_environment_variable_still_set_is_only_named(monkeypatch):
+    monkeypatch.setenv("WATCHPARTY_NTFY_URL", "http://ntfy.example")
+    monkeypatch.setenv("WATCHPARTY_NET_SAMPLER", "off")  # (still read, by the wire sampler)
+    monkeypatch.delenv("WATCHPARTY_TURN_SECRET", raising=False)
+    assert settings.old_env_set() == ["WATCHPARTY_NTFY_URL"]

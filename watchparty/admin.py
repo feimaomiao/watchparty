@@ -531,11 +531,20 @@ _JELLYFIN_KEYS = ("jellyfinPublicUrl", "jellyfinServerUrl", "jellyfinId", "jelly
 _TURN_KEYS = ("turnKeyId", "turnKeyToken", "turnUrls", "turnSecret", "turnTtlS", "jellyfinAuth")
 
 
-def apply_settings(app, before):
+def apply_settings(app, before, saver=""):
     """What a save changes at once, beyond the config dict everyone reads at call time: who signs in
-    (and how /admin is entered), the calls' relay, the copy cache's limits, where Jellyfin is."""
+    (and how /admin is entered), the calls' relay, the copy cache's limits, where Jellyfin is.
+    `saver`: the session cookie of whoever saved (theirs survives a new password; nothing else does)."""
     cfg, hub = app["config"], app["hub"]
     changed = {k for k in cfgmod.DEFAULTS if cfg.get(k) != before.get(k)}
+    sessions = app["admin_sessions"]
+    if "jellyfinAuth" in changed:
+        sessions.clear()  # the other way in now: every session came in by the one that's gone
+    elif "adminPassword" in changed and not cfg["jellyfinAuth"]:
+        mine = sessions.get(_session_key(saver)) if saver and len(saver) <= 128 else None
+        sessions.clear()  # a password that someone else may know is no way in any more
+        if mine is not None:
+            sessions[_session_key(saver)] = mine
     if changed & {"jellyfinAuth", "adminPassword"}:
         whoami, login = app["auth"]["jellyfin"]
         on = cfg["jellyfinAuth"]
@@ -578,10 +587,24 @@ async def admin_post(request):
     data.pop("emoteRev", None)  # (the server's own count)
     word = data.get("adminPassword")
     if isinstance(word, str) and word:
-        if len(word) > 1024:
-            return web.json_response({"error": "adminPassword must be up to 1024 chars"}, status=400)
+        try:
+            word.encode("utf-8")
+        except UnicodeEncodeError:
+            word = None  # (a lone surrogate: JSON lets one through)
+        if word is None or len(word) > 1024:
+            return web.json_response({"error": "adminPassword must be text, up to 1024 chars"}, status=400)
         data["adminPassword"] = hash_password(word)
+    async with app["admin_save_lock"]:
+        return await _save(request, app, data)
+
+
+async def _save(request, app, data):
+    """admin_post, under the save lock: what the current settings become with `data` over them."""
     before = app["config"]
+    if "ffmpeg" in data and data["ffmpeg"] != before.get("ffmpeg"):
+        # a program this server runs: set in config.json by whoever runs the server, not from a page
+        # every Jellyfin administrator opens (Jellyfin took its own ffmpeg path off its dashboard so)
+        return web.json_response({"error": "ffmpeg is set in config.json on the server, not here"}, status=400)
     cfg, err = cfgmod.validate_config(cfgmod.overlay(before, data))
     if err:
         return web.json_response({"error": err}, status=400)
@@ -621,7 +644,7 @@ async def admin_post(request):
     before = dict(before)
     app["config"].clear()
     app["config"].update(cfg)  # live apply (Hub holds the same dict)
-    apply_settings(app, before)
+    apply_settings(app, before, saver=request.cookies.get(ADMIN_COOKIE, ""))
     finder = app["jellyfin_finder"]
     if finder is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
         await finder.look()
@@ -750,6 +773,7 @@ input[type=text],input[type=url],input[type=number],input[type=password],textare
  color:var(--body);background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
 textarea{resize:vertical;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:100%}
 input:focus,textarea:focus{border-color:var(--accent)}
+input[readonly]{background:transparent;border-color:var(--field);color:var(--dim)}
 [aria-invalid="true"]{border-color:var(--bad)!important}
 .desc{color:var(--dim);margin-top:.25em}
 .desc+.desc{margin-top:.6em}
@@ -921,8 +945,7 @@ _ADMIN_JS = r"""
    ntfyUrl:{page:'notify',el:'ntfyUrl',label:'ntfy server',get:text('ntfyUrl')},
    ntfyTopic:{page:'notify',el:'ntfyTopic',label:'Topic',get:text('ntfyTopic')},
    ntfyToken:{page:'notify',el:'ntfyToken',label:'Access token',secret:true},
-   clientIpHeader:{page:'advanced',el:'clientIpHeader',label:'Viewer address header',get:text('clientIpHeader')},
-   ffmpeg:{page:'advanced',el:'ffmpeg',label:'ffmpeg',get:text('ffmpeg')}
+   clientIpHeader:{page:'advanced',el:'clientIpHeader',label:'Viewer address header',get:text('clientIpHeader')}
  };
  // A secret is never shown back: its field is empty, "Saved" beside it while one is kept. It is sent
  // only when typed (a new one) or cleared (""); left alone, the server keeps what it has.
@@ -1047,7 +1070,7 @@ _ADMIN_JS = r"""
        return j.Id.toLowerCase().replace(/-/g,'');},
        function(e){clearTimeout(t);
        c.className='note bad'; c.textContent="This browser can't reach Jellyfin there ("+(e&&e.name==='AbortError'?'no answer':(e&&e.message)||'blocked')+"): viewers' browsers need to.";
-       return '';});
+       return null;});  // (the Id saved stays: an address no browser checked can't take it away)
  }
  function save(){
    var btns=document.querySelectorAll('.save'),body=payload();
@@ -1055,7 +1078,7 @@ _ADMIN_JS = r"""
    [].forEach.call(btns,function(b){b.disabled=true;});
    var ask=body.jellyfinPublicUrl!==saved.jellyfinPublicUrl?jellyfinFromHere(body.jellyfinPublicUrl):Promise.resolve(null);
    ask.then(function(id){
-     if(id!==null)body.jellyfinId=id;  // (null: the address didn't change, its Id stays)
+     if(id!==null)body.jellyfinId=id;  // (null: the address didn't change, or this browser can't say: its Id stays)
      return __wpAdminFetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    })
      .then(function(r){if(r.status===401)return {out:true};
@@ -1384,8 +1407,8 @@ _ADMIN_HTML = (
  <h1>Advanced</h1>
  <div class="field"><label for="clientIpHeader">Viewer address header</label><input id="clientIpHeader" type="text" autocomplete="off" spellcheck="false" value="{ip_header}" aria-describedby="clientIpHeaderDesc clientIpHeaderErr">
   <div class="desc" id="clientIpHeaderDesc">The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel.</div><div class="err" id="clientIpHeaderErr" role="alert"></div></div>
- <div class="field"><label for="ffmpeg">ffmpeg</label><input id="ffmpeg" type="text" autocomplete="off" spellcheck="false" value="{ffmpeg}" aria-describedby="ffmpegDesc ffmpegErr">
-  <div class="desc" id="ffmpegDesc">For another sound track beside a party copy, and the subtitle timing check (the Docker image has it). A command name or a path; empty: neither is offered. Used from the server's next start.</div><div class="err" id="ffmpegErr" role="alert"></div></div>
+ <div class="field"><label for="ffmpeg">ffmpeg</label><input id="ffmpeg" type="text" readonly value="{ffmpeg}" placeholder="None" aria-describedby="ffmpegDesc">
+  <div class="desc" id="ffmpegDesc">For the subtitle timing check in party rooms (the Docker image has it). A program this server runs, so not set from this page: <code>"ffmpeg"</code> in config.json on the server (a command name or a path; empty: no check), read when the server starts.</div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
 </form>

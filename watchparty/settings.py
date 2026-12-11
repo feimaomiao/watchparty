@@ -1,6 +1,7 @@
 """Where things are: the port, the web files, and the runtime state beside config.json. Set from the
 command line (watchparty_server.py --config / --host / --port, `parse_args`); everything else the
-server is told is a setting in config.json, edited in /admin. No environment variable is read."""
+server is told is a setting in config.json, edited in /admin. No environment variable is read (an old
+one still set is only named in the log at start: OLD_ENV)."""
 
 import argparse
 import os
@@ -35,6 +36,41 @@ def _paths():
 
 
 _paths()
+
+
+# Environment variables the server read before 2026-12-11, each now a setting in /admin (README → Settings).
+# Nothing reads them: one still set is only named in the log at start, so an upgrade that left it in a
+# compose file or a service definition doesn't fail silently.
+OLD_ENV = (
+    "WATCHPARTY_PORT",
+    "WATCHPARTY_HOST",
+    "WATCHPARTY_CONFIG",
+    "WATCHPARTY_PROFILES",
+    "WATCHPARTY_HISTORY",
+    "WATCHPARTY_TELEMETRY",
+    "WATCHPARTY_LOG",
+    "WATCHPARTY_ADMIN_PASSWORD",
+    "WATCHPARTY_JELLYFIN_URL",
+    "WATCHPARTY_JELLYFIN_AUTH",
+    "WATCHPARTY_EMOTE_POLL_SEC",
+    "WATCHPARTY_NTFY_URL",
+    "WATCHPARTY_NTFY_TOKEN",
+    "WATCHPARTY_NTFY_TOPIC",
+    "WATCHPARTY_FFMPEG",
+    "WATCHPARTY_COPY_CACHE_GB",
+    "WATCHPARTY_COPY_CACHE_DAYS",
+    "WATCHPARTY_TURN_KEY_ID",
+    "WATCHPARTY_TURN_KEY_TOKEN",
+    "WATCHPARTY_ICE_URLS",
+    "WATCHPARTY_TURN_SECRET",
+    "WATCHPARTY_TURN_TTL",
+    "WATCHPARTY_CLIENT_IP_HEADER",
+)
+
+
+def old_env_set():
+    """The OLD_ENV names that are set and not empty (their values are never looked at)."""
+    return [k for k in OLD_ENV if os.environ.get(k)]
 
 
 def parse_args(argv=None):

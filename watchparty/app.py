@@ -1,5 +1,6 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
 
+import asyncio
 import json
 import logging
 import logging.handlers
@@ -232,6 +233,16 @@ def create_app(
         history=HistoryStore(history_path),
         identify=identity_check,
     )
+    if jellyfin_finder is not None:
+        # another address may be another Jellyfin (with no Id to check): what the old one said about
+        # who is who, and who is an administrator, is forgotten
+        def _jellyfin_moved():
+            app["hub"].ident._cache.clear()
+            app["admin_cache"].clear()
+
+        jellyfin_finder.on_move = _jellyfin_moved
+    # /admin's saves, one at a time: each reads the settings, may wait on Jellyfin, then writes them
+    app["admin_save_lock"] = asyncio.Lock()
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
     # error later). Mutating this dict's
@@ -312,12 +323,10 @@ def make_app():
         try:
             with open(settings.CONFIG_PATH, encoding="utf-8") as f:
                 _, err = cfgmod.validate_config(json.load(f))
-            if err:
-                log.warning("config.json rejected (%s); running with defaults until fixed/saved", err)
+            if err:  # (load_config has said which setting is at its default)
                 config_on_disk_ok = False
         except Exception:
-            log.warning("config.json unreadable/invalid JSON; running with defaults until fixed/saved")
-            config_on_disk_ok = False
+            config_on_disk_ok = False  # (and load_config has said so)
     if cfg["adminPassword"] and not cfg["adminPassword"].startswith("scrypt$"):
         # a password typed into config.json by hand: kept hashed from now on
         cfg["adminPassword"] = hash_password(cfg["adminPassword"])
@@ -366,6 +375,9 @@ def main(argv=None):
     app = make_app()
     cfg = app["config"]
     auth = cfg["jellyfinAuth"]
+    old = settings.old_env_set()
+    if old:
+        log.warning("not read any more, set in /admin instead (README → Settings): %s", ", ".join(old))
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
     log.info(
