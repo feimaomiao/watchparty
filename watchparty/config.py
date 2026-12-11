@@ -30,7 +30,7 @@ DEFAULTS = {
     "jellyfinServerUrl": "",  # optional: where this server reaches Jellyfin, when it can't find it
     "jellyfinId": "",  # Jellyfin's server Id, as the admin's browser saw it at jellyfinPublicUrl
     # Off: each chat socket's own user name is trusted and /admin takes adminPassword instead (README
-    # Security). adminPassword is kept hashed (admin.hash_password); a plain one typed into this file
+    # Security). Turned off only in this file: /admin can only turn it on (admin._save). adminPassword is kept hashed (admin.hash_password); a plain one typed into this file
     # is hashed at the next start.
     "jellyfinAuth": True,
     "adminPassword": "",

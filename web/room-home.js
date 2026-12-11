@@ -666,16 +666,26 @@
     $('wp-set-body').addEventListener('scroll', markJump, { passive: true });
     // Escape: out of the side panel (out of New room / Edit room first: showEdit's own listener, which
     // keeps the key)
+    // (Settings' own keys stop at it: this is Escape with the focus elsewhere, after a click on its text)
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && $('wp-edit').hidden && navOpen()) {
-        e.stopImmediatePropagation(); // (in a room, Escape would also leave the room's home)
-        toggleNav(false);
-      }
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || !$('wp-edit').hidden) return;
+      if (!settingsUp() && !navOpen()) return;
+      e.stopImmediatePropagation(); // (in a room, Escape would also leave the room's home)
+      if (settingsUp()) go('');
+      else toggleNav(false);
     });
     window.addEventListener('popstate', function () {
+      if (stepping) {
+        stepping = false; // (go's own step back over the entry Settings added: the page is as it should be)
+        showView();
+        return;
+      }
       toggleNav(false);
       showView();
     });
+    // a reload keeps history's state: the entry before this one is the page as it was, not one to go
+    // back to (it would load the page again), so Settings closes by putting the address right instead
+    if (history.state && history.state.wpSettings) history.replaceState(null, '', location.href);
     if (inRoom) {
       $('wp-set-room').hidden = false;
       $('wp-set-browser-h').hidden = false;
@@ -735,6 +745,7 @@
     shownView = v;
     var up = v === 'settings';
     $('wp-settings').hidden = !up;
+    behind(up);
     document.body.classList.toggle('wp-nav-open', up || navOpen());
     document.body.classList.toggle('wp-settings-open', up);
     if (up) $('wp-nav-settings').setAttribute('aria-current', 'page');
@@ -761,15 +772,43 @@
     } catch (e) {}
     if (!inRoom && !up) layoutRail(); // (the row, measured while it's seen)
   }
-  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices, server)
-  var wantPart = null;
+  // While Settings is up, the page under it is out of reach of the keyboard too (the scrim keeps the mouse
+  // off it): what was not inert already is made so, and given back as it closes.
+  var madeInert = [];
+  function behind(up) {
+    madeInert.forEach(function (n) {
+      n.inert = false;
+    });
+    madeInert = [];
+    if (!up) return;
+    var keep = { 'wp-settings': 1, 'wp-navscrim': 1, 'wp-nav': 1, 'wp-edit': 1 }; // (Edit room opens from it)
+    [].forEach.call(document.body.children, function (n) {
+      if (keep[n.id] || n.inert || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(n.tagName)) return;
+      n.inert = true;
+      madeInert.push(n);
+    });
+  }
+  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices, server).
+  // Opening adds a step to the history (Back closes it). Closing puts the address back at once and then
+  // steps back over the one Settings added, so Back never opens it again.
+  var wantPart = null,
+    stepping = false;
   function go(v, part) {
-    var hash = v === 'settings' ? '#settings' : '';
-    wantPart = part || null;
+    var open = v === 'settings';
     toggleNav(false);
-    if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
-    else if (part && hash) {
-      shownView = null; // (up already: to the part asked for)
+    if (open && settingsUp()) {
+      if (part) jumpTo($('wp-set-' + part)); // (up already: only to the part asked for)
+      return;
+    }
+    wantPart = (open && part) || null;
+    if (open) history.pushState({ wpSettings: true }, '', location.pathname + location.search + '#settings');
+    else if (location.hash === '#settings') {
+      var ours = !!(history.state && history.state.wpSettings);
+      history.replaceState(null, '', location.pathname + location.search);
+      if (ours) {
+        stepping = true;
+        history.back(); // (to the entry Settings was opened from: the same address)
+      }
     }
     showView();
   }

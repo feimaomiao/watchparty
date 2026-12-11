@@ -141,8 +141,8 @@ server refuses is shown under its own field.
     page says which address it uses. **Address this server uses** (folded) sets that one instead,
     for a Jellyfin that is somewhere else to the server. A save that would leave the server unable
     to reach Jellyfin, so that nobody could sign in, is refused.
-  - **Sign in with Jellyfin** (on by default; see [Security](#security)), and the **Admin password**,
-    the way into `/admin` while it is off.
+  - **Sign in with Jellyfin** (on by default; turned off only in `config.json`, see
+    [Security](#security)), and the **Admin password**, the way into `/admin` while it is off.
 - **Party rooms**:
   - **Keep an empty room for** (default 240 minutes; named rooms stay until deleted).
   - **Allow party copies**: on or off for everyone (downloads ahead in party rooms).
@@ -267,9 +267,12 @@ call itself; leave it off when you aren't measuring.
   asks Jellyfin `/Users/Me` and pins that account to the socket, whatever name the hello claims. No
   token, a rejected one, or Jellyfin unreachable: the hello is refused. Verdicts are cached a minute by
   token hash; tokens are never logged or stored. People sharing a Jellyfin login are one identity.
-- Jellyfin sign-in turned off (`/admin` → Jellyfin) trusts the name each browser asserts instead: anyone can then pose as
-  anyone (nickname, color, call slot). Only for a server that can't reach Jellyfin's API, on a private
-  network.
+- Jellyfin sign-in turned off (`"jellyfinAuth": false` in `config.json` on the server, never from
+  `/admin`, which can only turn it back on) trusts the name each browser asserts instead: anyone can
+  then pose as anyone (nickname, color, call slot). Only for a server that can't reach Jellyfin's
+  API, on a private network.
+- A token or secret kept in `/admin` goes only to the address it was saved with: a save that changes
+  the ntfy server, or your own TURN server, needs it typed again (or cleared).
 - `/admin` is for whoever Jellyfin calls an administrator. A browser signs in to it with the Jellyfin
   token it already holds for this site (the homepage's Quick Connect sign-in, which the sign-in
   page's **Use Quick Connect** also goes through), or with a name and password typed into `/admin`'s

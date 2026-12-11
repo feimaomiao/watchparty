@@ -607,9 +607,21 @@ async def _save(request, app, data):
             # the server, not from a page every Jellyfin administrator opens (Jellyfin took its own ffmpeg
             # path off its dashboard so)
             return web.json_response({"error": "%s is set in config.json on the server, not here" % k}, status=400)
+    if before.get("jellyfinAuth") and data.get("jellyfinAuth", True) is False:
+        # trusting every name is for a server with no Jellyfin to ask, set where FILE_ONLY's are (and
+        # how /admin is entered when locked out); this page can only turn Jellyfin sign-in back on
+        return web.json_response(
+            {"error": "jellyfinAuth is turned off in config.json on the server, not here"}, status=400
+        )
     cfg, err = cfgmod.validate_config(cfgmod.overlay(before, data))
     if err:
         return web.json_response({"error": err}, status=400)
+    for secret, where in (("ntfyToken", "ntfyUrl"), ("turnSecret", "turnUrls")):
+        if cfg[secret] and secret not in data and cfg[where] != before.get(where):
+            # a secret kept from before goes only where it went before: whoever moves it types it again
+            return web.json_response(
+                {"error": "%s must be typed again (or cleared): it was saved for the old address" % secret}, status=400
+            )
     # Nothing that would lock everyone out of this page: sign-in off needs a password to come in by,
     # and on, this server must find the Jellyfin it asks.
     if not cfg["jellyfinAuth"] and not cfg["adminPassword"]:
@@ -1337,8 +1349,8 @@ _ADMIN_HTML = (
   <div class="desc" id="jellyfinServerUrlDesc">Only when it can't find Jellyfin by itself: Jellyfin on another machine, or on another port. Empty: the address above, else Jellyfin on the Docker host (host.docker.internal:8096) or on this machine (127.0.0.1:8096).</div><div class="err" id="jellyfinServerUrlErr" role="alert"></div></div>
  </details>
  <h2>Sign-in</h2>
- <div class="check"><label><input id="jellyfinAuth" type="checkbox" {auth_checked} aria-describedby="jellyfinAuthDesc">Sign in with Jellyfin</label>
-  <div class="desc" id="jellyfinAuthDesc">Everyone is who their Jellyfin sign-in says, and this page is for Jellyfin's administrators. Off: anyone who reaches this server says who they are, and this page takes the admin password below instead. Only for a server that can't ask Jellyfin.</div></div>
+ <div class="check"><label><input id="jellyfinAuth" type="checkbox" {auth_checked} aria-describedby="jellyfinAuthDesc jellyfinAuthErr">Sign in with Jellyfin</label>
+  <div class="desc" id="jellyfinAuthDesc">Everyone is who their Jellyfin sign-in says, and this page is for Jellyfin's administrators. Off: anyone who reaches this server says who they are, and this page takes the admin password below instead. Only for a server that can't ask Jellyfin, so it is turned off in config.json on the server (<code>"jellyfinAuth": false</code>), never here; here it can only be turned back on.</div><div class="err" id="jellyfinAuthErr" role="alert"></div></div>
  <div class="field"><label for="adminPassword">Admin password</label><div class="secret"><input id="adminPassword" type="password" autocomplete="new-password" data-kept="{pw_kept}" aria-describedby="adminPasswordDesc adminPasswordErr"><button class="btn plain clr" type="button" data-for="adminPassword">Clear</button></div>
   <div class="desc" id="adminPasswordDesc">The way into this page while Jellyfin sign-in is off; not used while it's on.</div><div class="err" id="adminPasswordErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
@@ -1444,7 +1456,7 @@ def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
         jf_server=_esc(cfg.get("jellyfinServerUrl", "")),
         jf_server_open=" open" if cfg.get("jellyfinServerUrl") else "",
         jellyfin_status=_esc(jellyfin_status),
-        auth_checked="checked" if cfg.get("jellyfinAuth", True) else "",
+        auth_checked="checked disabled" if cfg.get("jellyfinAuth", True) else "",
         pw_kept="1" if cfg.get("adminPassword") else "",
         cache_gb=_esc(_num(cfg.get("copyCacheGb", 40))),
         cache_days=_esc(_num(cfg.get("copyCacheDays", 30))),

@@ -160,19 +160,42 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out():
             assert (await post({"turnSecret": ""}))[0] == 200
             assert app["config"]["turnSecret"] == "" and app["config"]["ntfyToken"] == "tk_s3cret"
             assert json.load(open(path))["ntfyToken"] == "tk_s3cret"
+            # a kept secret goes only where it went: a new address needs it typed again (or cleared)
+            st, out = await post({"ntfyUrl": "http://elsewhere.example"})
+            assert st == 400 and out["error"].startswith("ntfyToken")
+            assert app["config"]["ntfyUrl"] == "http://ntfy.example"
+            assert (await post({"ntfyUrl": "http://elsewhere.example", "ntfyToken": "tk_new"}))[0] == 200
+            assert (await post({"ntfyUrl": "", "ntfyToken": ""}))[0] == 200
+            assert (await post({"turnUrls": ["turn:a.example:3478"], "turnSecret": "c2"}))[0] == 200
+            st, out = await post({"turnUrls": ["turn:b.example:3478"]})
+            assert st == 400 and out["error"].startswith("turnSecret")
+            assert app["config"]["turnUrls"] == ["turn:a.example:3478"]
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_sign_in_off_needs_a_password_and_the_password_is_kept_hashed():
+def test_sign_in_is_turned_off_only_in_the_file_and_the_password_is_kept_hashed():
     async def scenario():
         app, runner, base = await _app()
         loop = asyncio.get_running_loop()
         post = lambda body, pw="pw": loop.run_in_executor(None, lambda: _post(base, body, pw))
-        st, out = await post({"jellyfinAuth": False})
-        assert st == 400 and out["error"].startswith("adminPassword") and app["config"]["jellyfinAuth"] is True
-        assert (await post({"jellyfinAuth": False, "adminPassword": "new pass word"}))[0] == 200
+        page = lambda: loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))[2])
+        # off trusts every name: never from the page every Jellyfin administrator opens
+        for body in ({"jellyfinAuth": False}, {"jellyfinAuth": False, "adminPassword": "new pass word"}):
+            st, out = await post(body)
+            assert st == 400 and out["error"].startswith("jellyfinAuth") and "config.json" in out["error"]
+            assert app["config"]["jellyfinAuth"] is True
+        assert 'id="jellyfinAuth" type="checkbox" checked disabled' in await page()
+        await runner.cleanup()
+        # set off in the file: the page changes the password (kept hashed), never to none
+        app, runner, base = await _app(
+            cfg=dict(default_cfg(), jellyfinAuth=False, adminPassword=admin.hash_password("pw"))
+        )
+        assert 'id="jellyfinAuth" type="checkbox"  aria' in await page()  # (it can be turned back on)
+        st, out = await post({"adminPassword": ""})
+        assert st == 400 and out["error"].startswith("adminPassword")
+        assert (await post({"adminPassword": "new pass word"}))[0] == 200
         stored = app["config"]["adminPassword"]
         assert stored.startswith("scrypt$") and "new pass word" not in stored
         assert admin.password_ok(stored, "new pass word") and not admin.password_ok(stored, "pw")

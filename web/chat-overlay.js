@@ -2785,6 +2785,7 @@
     O.wireDock();
     wireDockHide(d);
     O.renderDock(state.callSnap);
+    renderSettings(); // (a reload at #settings: the sheet is up already, so its parts are drawn now)
     placeDock();
     return d;
   }
