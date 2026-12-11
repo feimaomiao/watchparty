@@ -472,7 +472,8 @@ _ADMIN_CALLS = r"""
    return {t:r.relayP50+' / '+r.relayP99+' ms'+(g>=300?' · gap '+g+' ms':''),c:g>=1000||r.relayP99>=400?'bad':g>=300||r.relayP99>=150?'warn':''};}
  function skew(v){if(v==null)return null;var a=Math.abs(v);return {t:a<20?'in sync':'voice '+a+' ms '+(v>0?'ahead':'behind'),c:a>=400?'bad':a>=150?'warn':''};}
  function people(p){return Object.keys(p).map(function(u){var q=p[u],x=u+(q.cam?' (camera)':'');
-   if(q.reconnects)x+=' ↻'+q.reconnects; if(q.drops)x+=' ✕'+q.drops; return x;}).join(', ');}
+   if(q.reconnects)x+=' · '+q.reconnects+(q.reconnects===1?' reconnect':' reconnects');
+   if(q.drops)x+=' · '+q.drops+(q.drops===1?' drop':' drops'); return x;}).join(', ');}
  function render(j){
    box.textContent='';
    if(j.writeFailing)box.appendChild(el('p','telemetry.jsonl is not writable: history will not survive a restart.','bad'));

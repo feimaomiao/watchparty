@@ -133,7 +133,7 @@
     return out;
   }
   function newMsgLabel(n) {
-    return n + ' new message' + (n === 1 ? '' : 's') + ' ↓';
+    return n + ' new message' + (n === 1 ? '' : 's');
   }
   function reactionView(users, me) {
     var list = Array.isArray(users) ? users : [];
@@ -877,7 +877,7 @@
   // photos = call.js snapshot.photos {mine, allOn, off: other people with it off} (or null).
   function photoStatus(photos, inCall, mine) {
     if (!inCall || !photos) return mine ? 'On. Photos work once everyone in the call has this on.' : '';
-    if (photos.allOn) return 'On for everyone — hover a camera and press 📸.';
+    if (photos.allOn) return 'On for everyone: hover a camera and press its photo button.';
     var off = (photos.off || []).slice(0, 6).join(', ') + ((photos.off || []).length > 6 ? '…' : '');
     if (!photos.mine) return 'Off for you' + (off ? ' (also off: ' + off + ')' : '') + '.';
     return off ? 'Waiting for: ' + off + '.' : 'Needs at least two people in the call.';
@@ -2018,7 +2018,11 @@
     var secs = Math.round(Math.abs(due)),
       why = due > 0 ? 'behind' : 'ahead';
     spdReport('resync', why, Math.abs(due) * 1000);
-    notice('⏱ You were ' + secs + ' s ' + (due > 0 ? 'behind' : 'ahead of') + ' the group: getting back in step.');
+    notice(
+      'You were ' + secs + ' s ' + (due > 0 ? 'behind' : 'ahead of') + ' the group: getting back in step.',
+      null,
+      'timer'
+    );
   }
   setInterval(spdTick, SPD.tickMs);
 
@@ -2310,7 +2314,8 @@
     }
     return box;
   }
-  function notice(text, key) {
+  // icon: a Material icon's name, drawn before the text (chat-overlay.css [data-wp-icon]); none: no icon
+  function notice(text, key, icon) {
     text = sysDisplayText(text);
     if (!text) return null;
     var n =
@@ -2319,7 +2324,7 @@
             return x.key === key;
           })[0]
         : null;
-    noticeLog(!!n, key != null ? key : 'n' + (noticeSeq + 1), text);
+    noticeLog(!!n, key != null ? key : 'n' + (noticeSeq + 1), text, icon || '');
     if (!n) {
       n = { key: key != null ? key : 'n' + ++noticeSeq, el: document.createElement('div'), timer: null };
       n.el.className = 'wp-notice';
@@ -2328,6 +2333,7 @@
       while (notices.length > NOTICE_MAX) dropNotice(notices[0]);
     }
     n.el.textContent = text; // textContent — XSS-safe
+    setIcon(n.el, icon || '');
     clearTimeout(n.timer);
     n.timer = setTimeout(function () {
       n.el.classList.add('wp-notice-out');
@@ -2338,18 +2344,28 @@
     return n.key;
   }
   // the harnesses' record (they run on compressed time: a pop-up may be gone before they look):
-  // __WATCHPARTY_TEST__.notices = [{key, text}], a fold updating its notice's entry
-  function noticeLog(fold, key, text) {
+  // __WATCHPARTY_TEST__.notices = [{key, text, icon}], a fold updating its notice's entry
+  function noticeLog(fold, key, text, icon) {
     var T = window.__WATCHPARTY_TEST__;
     if (!T) return;
     var log = (T.notices = T.notices || []);
     for (var i = log.length - 1; fold && i >= 0; i--)
       if (log[i].key === key) {
         log[i].text = text;
+        log[i].icon = icon;
         return;
       }
-    log.push({ key: key, text: text });
+    log.push({ key: key, text: text, icon: icon });
     if (log.length > 200) log.shift(); // (the hook object exists in production too)
+  }
+  // An element's icon, by name: a Material Icons ligature the stylesheet draws from the attribute
+  // (before the element's text, or after it), so the text itself stays plain. '' takes it off.
+  // Written only on a change: the renders that call this run about once a second.
+  function setIcon(el, name, after) {
+    var attr = after ? 'data-wp-icon-after' : 'data-wp-icon';
+    if (!el || (el.getAttribute(attr) || '') === (name || '')) return;
+    if (name) el.setAttribute(attr, name);
+    else el.removeAttribute(attr);
   }
   function dropNotice(n) {
     clearTimeout(n.timer);
@@ -2800,7 +2816,7 @@
       '<div class="wp-head">' +
       '<span class="wp-title">Watch Party</span>' +
       '<span class="wp-status" data-wp="status"></span>' +
-      '<button class="wp-close" data-wp="close" aria-label="Close chat">×</button></div>' +
+      '<button class="wp-close" data-wp="close" aria-label="Close chat" title="Close chat" data-wp-icon="close"></button></div>' +
       // Sidebar video: one section per camera. The call controls and settings live in the dock.
       '<div class="wp-call" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
@@ -2815,7 +2831,7 @@
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
       'placeholder="Message…" maxlength="2000" aria-label="Message"></textarea>' +
-      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes">😀</button>' +
+      '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes" data-wp-icon="mood"></button>' +
       '</div></form>';
     document.body.appendChild(p);
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
@@ -3019,6 +3035,7 @@
     var bar = p && p.querySelector('[data-wp="newbar"]');
     if (!bar) return;
     bar.textContent = newMsgLabel(state.newInPanel);
+    setIcon(bar, 'arrow_downward', true);
     bar.style.display = '';
   }
   function jumpToLatest(p) {
@@ -3125,7 +3142,7 @@
     var x = document.createElement('button');
     x.type = 'button';
     x.className = 'wp-reply-x';
-    x.textContent = '×';
+    x.setAttribute('data-wp-icon', 'close');
     x.title = 'Cancel reply';
     x.setAttribute('aria-label', 'Cancel reply');
     x.addEventListener('click', function (e) {
@@ -3398,7 +3415,7 @@
     var add = document.createElement('button');
     add.type = 'button';
     add.className = 'wp-react-add';
-    add.textContent = '+';
+    add.setAttribute('data-wp-icon', 'add_reaction');
     add.title = 'React';
     add.setAttribute('aria-label', 'Add reaction');
     add.addEventListener('click', function (e) {
@@ -3409,7 +3426,7 @@
     var rep = document.createElement('button');
     rep.type = 'button';
     rep.className = 'wp-reply-add';
-    rep.textContent = '↩';
+    rep.setAttribute('data-wp-icon', 'reply');
     rep.title = 'Reply';
     rep.setAttribute('aria-label', 'Reply');
     rep.addEventListener('click', function (e) {
@@ -3907,26 +3924,26 @@
     d.setAttribute('aria-label', 'Watch Party controls');
     d.innerHTML =
       // Chat | Call | Settings (the chat button goes in first, see ensureButton)
-      '<span class="wp-dk-grip" aria-hidden="true" title="Drag to move">⋮⋮</span>' +
+      '<span class="wp-dk-grip" aria-hidden="true" title="Drag to move" data-wp-icon="drag_indicator"></span>' +
       '<span class="wp-dk-sep" data-wp="sepcall" aria-hidden="true"></span>' +
       '<span class="wp-dk-seg" data-wp="callseg">' +
-      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-state="hidden" aria-haspopup="menu" aria-expanded="false" hidden></button>' +
+      '<button type="button" class="wp-callbtn" data-wp="callbtn" data-wp-icon="call" data-state="hidden" aria-haspopup="menu" aria-expanded="false" hidden></button>' +
       '<span class="wp-dk-incall" data-wp="dkcall" hidden>' +
-      '<button type="button" class="wp-cb" data-wp="callmic" title="Mute" aria-label="Mute">🎙</button>' +
-      '<button type="button" class="wp-cb" data-wp="callcam" title="Camera" aria-label="Camera">📷</button>' +
-      '<button type="button" class="wp-cb" data-wp="callpure" title="Pure call: the call fills the screen" aria-label="Pure call" aria-pressed="false">⛶</button>' +
-      '<button type="button" class="wp-cb" data-wp="callpop" title="Video in a new tab" aria-label="Video in a new tab" aria-pressed="false">↗</button>' +
+      '<button type="button" class="wp-cb" data-wp="callmic" data-wp-icon="mic" title="Mute" aria-label="Mute"></button>' +
+      '<button type="button" class="wp-cb" data-wp="callcam" data-wp-icon="videocam_off" title="Camera" aria-label="Camera"></button>' +
+      '<button type="button" class="wp-cb" data-wp="callpure" title="Pure call: the call fills the screen" aria-label="Pure call" aria-pressed="false" data-wp-icon="crop_free"></button>' +
+      '<button type="button" class="wp-cb" data-wp="callpop" title="Video in a new tab" aria-label="Video in a new tab" aria-pressed="false" data-wp-icon="open_in_new"></button>' +
       '<button type="button" class="wp-cb wp-call-leave" data-wp="callleave">Leave</button></span></span>' +
       '<span class="wp-dk-sep" aria-hidden="true"></span>' +
-      '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false">😀</button>' +
-      '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false">⚙</button>' +
+      '<button type="button" class="wp-cb wp-dk-stk" data-wp="stickbtn" title="Stickers: drag an emote onto the movie" aria-label="Stickers" aria-expanded="false" data-wp-icon="emoji_emotions"></button>' +
+      '<button type="button" class="wp-cb wp-dk-set" data-wp="settings" title="Settings" aria-label="Settings" aria-expanded="false" data-wp-icon="settings"></button>' +
       '<span class="wp-call-chips" data-wp="callchips"></span>' +
-      '<button type="button" class="wp-call-audio" data-wp="callaudio" style="display:none">🔈 Enable call audio</button>' +
+      '<button type="button" class="wp-call-audio" data-wp="callaudio" data-wp-icon="volume_up" style="display:none">Enable call audio</button>' +
       '<span class="wp-call-note" data-wp="callnote"></span>' +
       // Call -> voice or video
       '<div class="wp-callmenu" data-wp="callmenu" role="menu" hidden>' +
-      '<button type="button" role="menuitem" data-wp="callbtnvoice">🎙 Voice only</button>' +
-      '<button type="button" role="menuitem" data-wp="callbtncam">📹 Video</button></div>';
+      '<button type="button" role="menuitem" data-wp="callbtnvoice" data-wp-icon="mic">Voice only</button>' +
+      '<button type="button" role="menuitem" data-wp="callbtncam" data-wp-icon="videocam">Video</button></div>';
     contain(d);
     d.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG))) return;
@@ -4330,7 +4347,7 @@
       '<div class="wp-set-note">With more people than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
       '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
       '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call — the call fills everyone\'s screen, up to 1080p</label>' +
-      '<div class="wp-set-note">For everyone in the call (also the ⛶ button). Turning it on pauses whatever is playing.</div></div>' +
+      '<div class="wp-set-note">For everyone in the call (also the dock\'s Pure call button). Turning it on pauses whatever is playing.</div></div>' +
       '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
       '<div class="wp-call-q" data-wp="callqpanel">' +
       '<div class="wp-set-sec">Call quality</div>' +
@@ -4957,7 +4974,8 @@
     var who = m.nick || m.user;
     clearTimeout(sub.noteT[m.user]); // one line once they stop dragging, not one per step
     sub.noteT[m.user] = setTimeout(function () {
-      if (state.subOffsets[item] === v) notice('💬 ' + who + ' set the subtitle offset to ' + subOffsetText(v));
+      if (state.subOffsets[item] === v)
+        notice(who + ' set the subtitle offset to ' + subOffsetText(v), null, 'subtitles');
     }, SUB_NOTE_MS);
   }
 
@@ -5507,6 +5525,7 @@
   O.STICKER_S_STEP = STICKER_S_STEP;
   O.addSystemLine = addSystemLine;
   O.notice = notice;
+  O.setIcon = setIcon;
   O.allGrid = allGrid;
   O.api = api;
   O.appendTokens = appendTokens;

@@ -190,7 +190,8 @@
           // ---- 8 drag the pill (by its grip) to the left half: the sidebar docks on the left ----
           mode('chat', 'sidebar');
           var grip = $('.wp-dk-grip', dock), wasOpen = T.state.open, br = R(grip);
-          drag(dock, [br.left + 3, br.top + 5], [30, br.top + 5], grip);
+          // (to the screen's edge: in this small window the pill may already sit near the left of the movie)
+          drag(dock, [br.left + 3, br.top + 5], [0, br.top + 5], grip);
           ck('8 dragging the pill is not a click (chat not toggled)', T.state.open === wasOpen);
           ck('8 side stored as left', pref('wp_side') === 'left' && has('wp-side-left'));
           pr = R(p);

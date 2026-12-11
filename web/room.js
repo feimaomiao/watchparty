@@ -897,44 +897,54 @@
   // key: the same person's same action at the same spot is one line, whatever the start gate does
   // around it. needsTitle: a load/next names the item, once its title is known.
   function timelineNote(tl, me, title) {
-    if (!tl || !tl.item) return { key: '', text: null };
+    if (!tl || !tl.item) return { key: '', text: null, icon: '' };
     var key = [tl.item, tl.why, tl.by, tl.pos].join('|'),
       mine = tl.by === me;
     var who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
     var text = null,
+      icon = '', // the pop-up's Material icon (chat-overlay.js notice)
       needsTitle = false;
     switch (tl.why) {
       case 'load':
         needsTitle = true;
-        text = title ? '🎬 ' + who + ' put on ' + title : null;
+        icon = 'movie';
+        text = title ? who + ' put on ' + title : null;
         break;
       case 'next':
         needsTitle = true;
-        text = title ? '🎬 Next up: ' + title : null;
+        icon = 'movie';
+        text = title ? 'Next up: ' + title : null;
         break;
       case 'play':
-        text = '▶ ' + who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it');
+        icon = 'play_arrow';
+        text = who + (tl.pos > 1 ? ' resumed at ' + fmtTime(tl.pos) : ' started it');
         break;
       case 'pause':
-        text = '⏸ ' + who + ' paused at ' + fmtTime(tl.pos);
+        icon = 'pause';
+        text = who + ' paused at ' + fmtTime(tl.pos);
         break;
       case 'seek':
-        text = '⏩ ' + who + ' jumped to ' + fmtTime(tl.pos);
+        icon = 'fast_forward';
+        text = who + ' jumped to ' + fmtTime(tl.pos);
         break;
       case 'buffering':
-        text = '⏳ Waiting for ' + (mine ? 'you' : who) + ' (buffering)';
+        icon = 'hourglass_empty';
+        text = 'Waiting for ' + (mine ? 'you' : who) + ' (buffering)';
         break;
       case 'dropped':
-        text = '📡 ' + who + ' dropped';
+        icon = 'wifi_off';
+        text = who + ' dropped';
         break;
       case 'recon':
-        text = '📡 ' + who + ' came back behind: lining up at ' + fmtTime(tl.pos);
+        icon = 'wifi';
+        text = who + ' came back behind: lining up at ' + fmtTime(tl.pos);
         break;
       case 'ended':
-        text = '■ Finished';
+        icon = 'stop';
+        text = 'Finished';
         break;
     }
-    return { key: key, text: text, needsTitle: needsTitle };
+    return { key: key, text: text, icon: icon, needsTitle: needsTitle };
   }
   function itemTitle(it) {
     if (!it) return '';
@@ -1902,8 +1912,9 @@
         if ((R.roomMeta.name || '') !== oldName)
           R.notice(
             R.roomMeta.name
-              ? '✏️ ' + who + ' named the room "' + R.roomMeta.name + '"'
-              : '✏️ ' + who + " took the room's name off (it goes once empty for a while)"
+              ? who + ' named the room "' + R.roomMeta.name + '"'
+              : who + " took the room's name off (it goes once empty for a while)",
+            'edit'
           );
       } else if (m.type === 'room-deleted') {
         ws.onclose = null;
@@ -1918,9 +1929,9 @@
         if (m.key) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
         else delete R.subfiles[m.item];
         R.notice(
-          '💬 ' +
-            (m.user === R.me ? 'You' : m.nick || m.user) +
-            (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were')
+          (m.user === R.me ? 'You' : m.nick || m.user) +
+            (m.key ? ' synced the subtitles to the sound' : ' put the subtitles back as they were'),
+          'subtitles'
         );
         if (R.P && R.P.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
       } else if (m.type === 'error' && m.reason === 'room-deleted') {

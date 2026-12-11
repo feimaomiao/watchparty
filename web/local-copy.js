@@ -1875,7 +1875,10 @@
           },
           function () {}
         );
-        toast(tr ? '▶ Your copy, with ' + trackName(tr) + ' live from the server' : '▶ Playing your downloaded copy');
+        toast(
+          tr ? 'Your copy, with ' + trackName(tr) + ' live from the server' : 'Playing your downloaded copy',
+          'play_arrow'
+        );
         emit();
         scheduleNext(rec.itemId);
         if (tr) liveArm(rec, tr, url);
@@ -4811,7 +4814,7 @@
       '.wp-lc-back{position:fixed;inset:0;z-index:2147483100;background:rgba(5,5,8,.7);display:flex;align-items:center;justify-content:center;font:14px/1.45 var(--wp-sans,system-ui,-apple-system,sans-serif);accent-color:var(--wp-accent,#00a4dc);color-scheme:dark}' +
       '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5)}' +
       '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.wp-lc-head b{font:600 18px var(--wp-serif,inherit)}' +
-      '.wp-lc-x{background:none;border:0;color:var(--wp-dim,#aaa);font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}.wp-lc-x:hover{color:var(--wp-text,#fff)}' +
+      '.wp-lc-x{background:none;border:0;color:var(--wp-dim,#aaa);font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}.wp-lc-x:hover{color:var(--wp-text,#fff)}.wp-lc-x .material-icons{display:block;font-size:20px}' +
       // its two tabs, and the heading over each group of settings (whose they are)
       '.wp-lc-tabs{display:flex;gap:4px;margin:14px 0 0;border-bottom:1px solid var(--wp-line,#3a3b3f)}' +
       '.wp-lc-tabs button{font:inherit;font-weight:600;color:var(--wp-dim,#a9abb2);background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;padding:8px 16px;cursor:pointer}' +
@@ -4847,11 +4850,11 @@
     document.head.appendChild(s);
   }
   var toastT = null;
-  function toast(msg) {
+  function toast(msg, icon) {
     // the overlay's pop-up stack when it's there (read now: it may load after this), so the
     // party's notices and this one stack instead of covering each other; else a box of our own
     if (window.__wpNotice) {
-      window.__wpNotice.show(msg, 'lc');
+      window.__wpNotice.show(msg, 'lc', icon);
       return;
     }
     ensureStyles();

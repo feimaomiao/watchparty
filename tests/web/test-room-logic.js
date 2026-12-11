@@ -908,32 +908,37 @@ eq(
 );
 
 // ---- chat lines for the room's timeline ----
+// (a note is plain text and the name of the Material icon its pop-up shows: never an emoji)
 const n = (o, me, title) => r.timelineNote(tl(o), me || 'alice', title);
-eq('note: pause', n({ why: 'pause' }).text, '⏸ Bob paused at 12:34');
-eq('note: my own', n({ why: 'pause', by: 'alice', byNick: 'Ali' }).text, '⏸ You paused at 12:34');
-eq('note: seek', n({ why: 'seek', pos: 90 }).text, '⏩ Bob jumped to 1:30');
+const ni = (o, me, title) => [n(o, me, title).icon, n(o, me, title).text];
+eq('note: pause', ni({ why: 'pause' }), ['pause', 'Bob paused at 12:34']);
+eq('note: my own', n({ why: 'pause', by: 'alice', byNick: 'Ali' }).text, 'You paused at 12:34');
+eq('note: seek', ni({ why: 'seek', pos: 90 }), ['fast_forward', 'Bob jumped to 1:30']);
 eq(
   'note: play from the top / resume',
-  [n({ why: 'play', pos: 0 }).text, n({ why: 'play' }).text],
-  ['▶ Bob started it', '▶ Bob resumed at 12:34']
+  [n({ why: 'play', pos: 0 }).text, n({ why: 'play' }).text, n({ why: 'play' }).icon],
+  ['Bob started it', 'Bob resumed at 12:34', 'play_arrow']
 );
 eq(
   'note: buffering',
-  [n({ why: 'buffering' }).text, n({ why: 'buffering', by: 'alice' }).text],
-  ['⏳ Waiting for Bob (buffering)', '⏳ Waiting for you (buffering)']
+  [n({ why: 'buffering' }).text, n({ why: 'buffering', by: 'alice' }).text, n({ why: 'buffering' }).icon],
+  ['Waiting for Bob (buffering)', 'Waiting for you (buffering)', 'hourglass_empty']
 );
 eq(
   'note: a load waits for its title',
   [n({ why: 'load' }).text, n({ why: 'load' }).needsTitle, n({ why: 'load' }, 'alice', 'Airplane!').text],
-  [null, true, '🎬 Bob put on Airplane!']
+  [null, true, 'Bob put on Airplane!']
 );
-eq('note: next', n({ why: 'next' }, 'alice', 'Show — S1E2 Two').text, '🎬 Next up: Show — S1E2 Two');
+eq('note: next', ni({ why: 'next' }, 'alice', 'Show — S1E2 Two'), ['movie', 'Next up: Show — S1E2 Two']);
 eq(
   'note: the gate around one action is one line (same key)',
   n({ why: 'play', phase: 'starting' }).key,
   n({ why: 'play', phase: 'playing' }).key
 );
-eq('note: a returner behind lines up', n({ why: 'recon', pos: 90 }).text, '📡 Bob came back behind: lining up at 1:30');
+eq('note: a returner behind lines up', ni({ why: 'recon', pos: 90 }), [
+  'wifi',
+  'Bob came back behind: lining up at 1:30'
+]);
 eq(
   'note: nothing for resume / nothing loaded',
   [n({ why: 'resume' }).text, r.timelineNote({ item: null }, 'a').text],
@@ -2036,8 +2041,9 @@ eq(
     r.statusLine(Object.assign({}, held, { why: 'buffering' }), 'alice'),
     'Waiting for Bob (buffering)…'
   );
-  eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, '📡 Bob dropped');
-  eq('timelineNote: yours too', r.timelineNote(held, 'bob', '').text, '📡 You dropped');
+  eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, 'Bob dropped');
+  eq('timelineNote: its icon', r.timelineNote(held, 'alice', '').icon, 'wifi_off');
+  eq('timelineNote: yours too', r.timelineNote(held, 'bob', '').text, 'You dropped');
 }
 
 // ---- the duck: how far down, and the room's setting ----

@@ -603,11 +603,11 @@ async function signIn(page, token, url) {
     if (!(await state(A)).paused) await A.click('#wp-pp');
     const noticeText = p =>
       p.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(n => n.text).join('\n'));
-    const line = await until(async () => /⏸ wp-alice paused at \d/.test(await noticeText(B)), 8000);
-    ck('6e B gets the notice "⏸ wp-alice paused at …"', !!line, (await noticeText(B)).slice(-300));
+    const line = await until(async () => /wp-alice paused at \d/.test(await noticeText(B)), 8000);
+    ck('6e B gets the notice "wp-alice paused at …"', !!line, (await noticeText(B)).slice(-300));
     ck(
-      '6e A\'s own notice says "⏸ You paused at …"',
-      /⏸ You paused at \d/.test(await noticeText(A)),
+      '6e A\'s own notice says "You paused at …"',
+      /You paused at \d/.test(await noticeText(A)),
       (await noticeText(A)).slice(-300)
     );
     await A.click('#wp-pp');

@@ -305,7 +305,8 @@
         }
         if (R.leftItem && R.TL && R.TL.item === id) R.settleLeft(it); // (the item before: past its line, another show)
         if (R.noteWaiting && R.noteWaiting.item === id) {
-          R.notice(timelineNote(R.noteWaiting, R.me, itemTitle(it)).text);
+          var late = timelineNote(R.noteWaiting, R.me, itemTitle(it));
+          R.notice(late.text, late.icon);
           R.noteWaiting = null;
         }
         document.title = it.Name + ' · ' + R.appName;

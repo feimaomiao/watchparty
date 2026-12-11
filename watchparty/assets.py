@@ -51,7 +51,7 @@ WEB_ASSETS = (
     "libpgs.js",
     "libpgs.worker.js",
     "libpgs-NOTICE.txt",
-    # the overlay's icon font, which jellyfin-web provides and the room page doesn't
+    # the icon font: the room page's (room.css) and the overlay's own on every page (chat-overlay.css)
     "material-icons.woff2",
     "material-icons-NOTICE.txt",
 )

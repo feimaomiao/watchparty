@@ -253,14 +253,16 @@ const portTaken = port =>
   );
   // who joins (12-10): a pop-up for the others, never one about yourself
   const said = p =>
-    p.evaluate(() => ((window.__WATCHPARTY_TEST__ || {}).notices || []).map(x => x.text).filter(t => /^📞/.test(t)));
+    p.evaluate(() =>
+      ((window.__WATCHPARTY_TEST__ || {}).notices || []).filter(x => /^call/.test(x.icon || '')).map(x => x.text)
+    );
   const saidA = await said(A),
     saidB = await said(B);
-  ck('call pop-ups: Bob is told Alice started the call', saidB.includes('📞 Alice started a call'), saidB);
-  ck('call pop-ups: Alice is told Bob joined', saidA.includes('📞 Bob joined the call'), saidA);
+  ck('call pop-ups: Bob is told Alice started the call', saidB.includes('Alice started a call'), saidB);
+  ck('call pop-ups: Alice is told Bob joined', saidA.includes('Bob joined the call'), saidA);
   ck(
     'call pop-ups: nobody is told about themselves',
-    !saidA.some(t => /^📞 Alice /.test(t)) && !saidB.some(t => /^📞 Bob /.test(t)),
+    !saidA.some(t => /^Alice /.test(t)) && !saidB.some(t => /^Bob /.test(t)),
     [saidA, saidB]
   );
   // an ordinary call never raises a camera past 720p: not even for a moment while new links start
@@ -713,7 +715,9 @@ const portTaken = port =>
     );
     ck(
       'rotation: A offers the hidden one in a "+1" chip',
-      (await A.$eval('[data-wp="camsmore"]', b => b.textContent).catch(() => '')) === '+1 📹'
+      (await A.$eval('[data-wp="camsmore"]', b => b.textContent + ' ' + b.getAttribute('data-wp-icon-after')).catch(
+        () => ''
+      )) === '+1 videocam'
     );
     await setMax('0');
     for (let i = 0; i < 20; i++) {

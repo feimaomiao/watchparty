@@ -256,7 +256,8 @@
     if (m.replyTo) {
       var q = document.createElement('div');
       q.className = 'wp-toast-re';
-      q.textContent = '↩ ' + displayName(m.replyTo.nick, m.replyTo.user);
+      q.setAttribute('data-wp-icon', 'reply');
+      q.textContent = displayName(m.replyTo.nick, m.replyTo.user);
       t.appendChild(q);
     }
     var body = document.createElement('div');

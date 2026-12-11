@@ -254,7 +254,8 @@
     box.setAttribute('aria-label', 'Party copies');
     var head = box.appendChild(el('div', 'wp-lc-head'));
     head.appendChild(el('b', null, 'Party copies'));
-    var x = head.appendChild(el('button', 'wp-lc-x', '×'));
+    var x = head.appendChild(el('button', 'wp-lc-x'));
+    x.appendChild(el('span', 'material-icons', 'close')).setAttribute('aria-hidden', 'true'); // (the page's icon font)
     x.setAttribute('data-lc', 'close');
     x.setAttribute('aria-label', 'Close');
     var intro = box.appendChild(

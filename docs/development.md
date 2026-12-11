@@ -157,7 +157,7 @@ web/                            # what the browser loads; nothing else lives her
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
   libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
-  material-icons.woff2          # vendored icon font for the overlay inside the room (material-icons-NOTICE.txt)
+  material-icons.woff2          # vendored icon font: the room page's, and the overlay's on every page (material-icons-NOTICE.txt)
 tests/
   server/                       # pytest: test_*.py, helpers.py (shared plumbing), fake_ffmpeg.py
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
