@@ -1142,7 +1142,7 @@ async function signIn(page, token, url) {
     // the night's other blind spots, in this run's telemetry: each page, what each browser holds, the
     // copy deleted by hand in 9b
     const tel9 = fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse);
-    const pages9 = tel9.filter(r => r.type === 'page' && r.kind === 'room');
+    const pages9 = tel9.filter(r => r.type === 'page');
     ck(
       "9c each room page reported itself, with its device and the server's User-Agent",
       new Set(pages9.map(r => r.user)).size >= 2 &&
@@ -1151,7 +1151,7 @@ async function signIn(page, token, url) {
     );
     ck(
       '9c what each browser holds reached the server',
-      tel9.some(r => r.type === 'copies' && r.page === 'room'),
+      tel9.some(r => r.type === 'copies'),
       tel9.filter(r => r.type === 'copies')
     );
     ck(

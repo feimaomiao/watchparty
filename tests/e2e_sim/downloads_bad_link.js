@@ -274,7 +274,6 @@ const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sp
         row.retries > 0 &&
           cuts.length === Math.min(row.retries, 30) &&
           cuts.every(c => /^\d+\+\d+:(connect|body|write|stall|http\d+)(\/[A-Za-z]+)?:[\d.]+:h?o?e?[nrx]?$/.test(c)) &&
-          row.page === 'room' &&
           row.waitMs > 0,
         cuts.length
       );

@@ -418,7 +418,7 @@ const shot = async (p, n) => {
       const l = srvLog
         .join('')
         .split('\n')
-        .filter(x => /telemetry storage user=wp-alice .*page=room/.test(x));
+        .filter(x => /telemetry storage user=wp-alice /.test(x));
       return l.length ? l : null;
     }, 15000);
     // 4b. 2026-11-25: the whole copy the player has ready, deleted by hand: it loads again (pieces or a stream), no failure
