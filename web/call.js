@@ -859,6 +859,9 @@
     headphones: false,
     displayV: MOVIE_V, // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [],
+    // how the roster last came (the overlay's join / leave pop-ups): seq counts the server's rosters,
+    // live = a change as it happened (call-state), not the state found on (re)connect (joined)
+    roster: { seq: 0, live: false },
     // a getUserMedia still being asked (join / camera on): the gen it must still match when the
     // browser answers -- a leave or camera-off meanwhile bumps it (review 2026-10-10 #6)
     joinGen: 0,
@@ -1013,6 +1016,7 @@
       id: S.id,
       room: S.room,
       members: S.members.slice(),
+      roster: { seq: S.roster.seq, live: S.roster.live },
       mode: S.mode,
       audioBlocked: S.audioBlocked,
       local: {
@@ -2467,8 +2471,11 @@
     emit();
   }
 
-  function onRoster(members) {
+  // from: 'state' (call-state: a change as it happened) or 'joined' (the roster found on a
+  // (re)connect); none = the same roster gone over again
+  function onRoster(members, from) {
     S.members = members || [];
+    if (from) S.roster = { seq: S.roster.seq + 1, live: from === 'state' };
     if (!S.inCall || S.mode !== 'mesh') {
       emit();
       return;
@@ -2511,7 +2518,7 @@
       S.members = [];
       // (a member keeps its pure mode here: a restarted server knows none, and the resume below brings it back)
       if (f.call && (!S.inCall || f.call.pure)) notePure(f.call);
-      if (f.call) onRoster(f.call.members);
+      if (f.call) onRoster(f.call.members, 'joined');
       // resume: say which mode we're in, so a rebuilt room keeps it (a fallen-back call stays mesh)
       if (f.call) S.sfuAvail = !!f.call.sfu;
       if (S.inCall) wsSend(joinFrame(S.mode));
@@ -2520,7 +2527,7 @@
       if (f.sfu !== undefined) S.sfuAvail = !!f.sfu;
       if (S.inCall && S.mode === 'sfu' && f.mode === 'mesh') sfuToMesh('room fell back');
       notePure(f, true);
-      onRoster(f.members);
+      onRoster(f.members, 'state');
     } else if (f.type === 'call-ok') {
       if (Array.isArray(f.ice)) noteIce(f.ice);
       if (S.joining) {

@@ -11,6 +11,7 @@
     applyChatAlpha = O.applyChatAlpha,
     applyLayout = O.applyLayout,
     callButtonView = O.callButtonView,
+    callRoster = O.callRoster,
     camPicks = O.camPicks,
     clearDivider = O.clearDivider,
     clearNewbar = O.clearNewbar,
@@ -37,6 +38,7 @@
     renderDockLook = O.renderDockLook,
     renderSettings = O.renderSettings,
     room = O.room,
+    rosterStep = O.rosterStep,
     rotateCams = O.rotateCams,
     savePos = O.savePos,
     savedPos = O.savedPos,
@@ -221,8 +223,48 @@
       state.call.pop = state.call.popStage = null;
       w = null;
       popGone();
+      reportPop('closed how=gone');
     }
     return w;
+  }
+  // The video tab opened or closed, for the logs (`call pop`): pure call or not, and once a closed
+  // tab's pictures had a moment to come home, where each one is (2026-12-10: after a closed tab in
+  // pure call the cameras showed at the side, and no test could make them).
+  function reportPop(what) {
+    var c = window.__wpCall;
+    if (!c || !c.reportEvent) return;
+    var head = what + ' pure=' + (currentLayout().pure ? 'on' : 'off');
+    if (what === 'open') return c.reportEvent({ ev: 'pop', detail: head });
+    setTimeout(function () {
+      var at = dict(),
+        self = '-',
+        list = [],
+        k;
+      for (k in state.call.callTiles || {}) {
+        if (!own(state.call.callTiles, k)) continue;
+        var el = state.call.callTiles[k].el,
+          p = el.parentNode,
+          name = !p ? 'none' : el.ownerDocument !== document ? 'away' : p.getAttribute('data-wp') || p.className || '?';
+        if (k === SELF) self = name;
+        else at[name] = (at[name] || 0) + 1;
+      }
+      for (k in at) if (own(at, k)) list.push(k + ':' + at[k]);
+      c.reportEvent({
+        ev: 'pop',
+        detail:
+          head +
+          ' now=' +
+          (currentLayout().pure ? 'on' : 'off') +
+          ' cams=' +
+          (list.join(',') || '-') +
+          ' self=' +
+          self +
+          ' popped=' +
+          (state.call.pop ? 1 : 0) +
+          ' hidden=' +
+          (document.hidden ? 1 : 0)
+      });
+    }, 1500);
   }
   // The video tab went: the boosted voices get a fresh sound path (call.js soundAgain, 2026-11-10).
   function popGone() {
@@ -238,6 +280,7 @@
     if (popWin()) {
       closePop();
       relayout();
+      reportPop('closed how=button');
       return;
     }
     var w = null;
@@ -293,10 +336,12 @@
       if (e.target !== d || state.call.pop !== w) return;
       state.call.pop = state.call.popStage = null;
       setTimeout(relayout, 0); // the tiles come home
+      reportPop('closed how=tab');
     });
     state.call.pop = w;
     state.call.popStage = stg;
     relayout();
+    reportPop('open');
   }
   // Pictures in the video tab move and resize like the Floating windows (dragBox): the spot is
   // kept per person (self / peer:<user>, as fractions of that window, the width as a share of
@@ -1083,6 +1128,80 @@
         : '📺 ' + rp.by + ' ended pure call'
     );
   }
+  // Who joins and leaves the call: a pop-up for everyone in the room, in the call or not (user,
+  // 12-10). The roster as first found (a page load, another group) is taken silently. A leave waits,
+  // and whoever is back by then never went: LEAVE_SURE_MS for someone who left the roster outright
+  // (Leave, or a reload, which joins again in seconds), DROP_SURE_MS for someone the server held as
+  // dropped first (grace) -- bob's dropped sockets came back 6-72 s after that, mostly 17-40
+  // (11-18..12-10), with the call itself up all along. In the call, a leave also waits while our
+  // own link to them is still connected; a restarted server rebuilds the call one resume at a time.
+  var LEAVE_SURE_MS = 10000,
+    DROP_SURE_MS = 45000;
+  function linkedTo(user) {
+    var c = window.__wpCall,
+      snap = c && c.snapshot ? c.snapshot() : null;
+    for (var id in (snap && snap.inCall && snap.peers) || {})
+      if (own(snap.peers, id) && snap.peers[id].user === user && snap.peers[id].state === 'connected') return true;
+    return false;
+  }
+  function noteRoster(snap) {
+    var ro = snap && snap.roster;
+    if (!ro || !ro.seq) return; // no roster from the server yet
+    var R = state.call.roster,
+      group = state.groupId || '',
+      now = callRoster(snap.members, snap.id, state.user),
+      held = dict(),
+      i;
+    for (i = 0; i < (snap.members || []).length; i++) {
+      var m = snap.members[i];
+      if (m && m.user && m.grace) held[m.user] = true;
+    }
+    if (!R || R.group !== group) {
+      if (R) for (var g in R.gone) if (own(R.gone, g)) clearTimeout(R.gone[g]);
+      state.call.roster = {
+        group: group,
+        seq: ro.seq,
+        seen: rosterStep(dict(), now, false).seen,
+        held: held,
+        gone: dict()
+      };
+      return;
+    }
+    if (ro.seq === R.seq) return; // the same roster (a render for something else)
+    R.seq = ro.seq;
+    var step = rosterStep(R.seen, now, ro.live),
+      others = 0,
+      k;
+    for (k in now) if (own(now, k)) others++;
+    step.joined.forEach(function (u, i) {
+      if (R.gone[u]) {
+        clearTimeout(R.gone[u]); // back in time: never gone
+        delete R.gone[u];
+        return;
+      }
+      // the first one into an empty call (as this viewer, outside it, sees it) started it
+      var started = i === 0 && !snap.inCall && others === step.joined.length;
+      notice('📞 ' + now[u] + (started ? ' started a call' : ' joined the call'), 'callwho:' + u);
+    });
+    step.left.forEach(function (u) {
+      var name = R.seen[u],
+        wait = R.held[u] ? DROP_SURE_MS : LEAVE_SURE_MS;
+      function sure() {
+        if (state.call.roster !== R) return;
+        if (linkedTo(u)) {
+          R.gone[u] = setTimeout(sure, LEAVE_SURE_MS); // still talking to us: not gone yet
+          return;
+        }
+        delete R.gone[u];
+        notice('📞 ' + name + ' left the call', 'callwho:' + u);
+      }
+      clearTimeout(R.gone[u]);
+      R.gone[u] = setTimeout(sure, wait);
+    });
+    for (k in held) if (own(held, k)) R.held[k] = true;
+    for (k in now) if (own(now, k) && !held[k]) delete R.held[k];
+    R.seen = step.seen;
+  }
   // A boosted voice the boost check gave back to its element (call.js boostCheck): say so once.
   function noteSoundFallback(snap) {
     var names = [];
@@ -1670,6 +1789,18 @@
       nowMs = Date.now(),
       floatMode = lay.videoMode === 'float' || lay.pure || !!popW;
     renderStageNote();
+    // pure call and no video tab: every camera shown belongs on the stage. 2026-12-10, after a closed
+    // video tab, they were at the side instead (never reproduced): say where one is, and lay out again.
+    if (lay.pure && !popW) {
+      for (var sk in state.call.callTiles) {
+        if (!own(state.call.callTiles, sk) || sk === SELF || state.call.callTiles[sk].pip) continue;
+        var sp = state.call.callTiles[sk].el.parentNode;
+        if (sp && sp === state.call.stage) continue;
+        reportTileHeal(sk, ['off-stage:' + (!sp ? 'none' : sp.getAttribute('data-wp') || sp.className || '?')], nowMs);
+        relayout();
+        break;
+      }
+    }
     for (var id in snap.peers) {
       if (!own(snap.peers, id)) continue;
       var pr = snap.peers[id];
@@ -1762,6 +1893,7 @@
   function renderCall(snap) {
     state.callSnap = snap;
     notePureSwitch(snap);
+    noteRoster(snap);
     noteMicGone(snap);
     noteSoundFallback(snap);
     maybeRejoin(snap);

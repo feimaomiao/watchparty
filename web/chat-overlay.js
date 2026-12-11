@@ -945,6 +945,34 @@
     if (n > 0) return { state: 'live', text: 'Join · ' + n, title: n + ' in the call — join', disabled: false };
     return { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false };
   }
+  // The call's people for the join / leave pop-ups (user, 12-10): Jellyfin user -> the name shown,
+  // without this viewer (by call id, and by name: their own join is their own click).
+  function callRoster(members, selfId, selfUser) {
+    var out = dict();
+    for (var i = 0; i < (members || []).length; i++) {
+      var m = members[i];
+      if (!m || !m.user || m.id === selfId || (selfUser && m.user === selfUser)) continue;
+      out[m.user] = m.nick || m.user;
+    }
+    return out;
+  }
+  // One roster step: who joined and who left since `seen`. Only a live roster (a change as it
+  // happened) counts. The one found on a (re)connect is merged in silently and drops no one: after a
+  // server restart the call is rebuilt one resume at a time, and a later live roster settles who went.
+  function rosterStep(seen, now, live) {
+    var next = dict(),
+      joined = [],
+      left = [],
+      k;
+    for (k in now) if (own(now, k)) next[k] = now[k];
+    if (!live) {
+      for (k in seen) if (own(seen, k) && !own(next, k)) next[k] = seen[k];
+      return { seen: next, joined: joined, left: left };
+    }
+    for (k in now) if (own(now, k) && !own(seen, k)) joined.push(k);
+    for (k in seen) if (own(seen, k) && !own(now, k)) left.push(k);
+    return { seen: next, joined: joined.sort(), left: left.sort() };
+  }
 
   // --- Host theme adoption ---------------------------------------------------------------
   // Jellyfin themes (the built-ins, Finimalism, ElegantFin, JellySkin, …) agree on no variable
@@ -1218,6 +1246,8 @@
       rotateCams: rotateCams,
       speakerCols: speakerCols,
       callButtonView: callButtonView,
+      callRoster: callRoster,
+      rosterStep: rosterStep,
       stageRects: stageRects,
       moviePlaying: moviePlaying,
       photoFileName: photoFileName,
@@ -5353,6 +5383,8 @@
   O.applyChatAlpha = applyChatAlpha;
   O.applyLayout = applyLayout;
   O.callButtonView = callButtonView;
+  O.callRoster = callRoster;
+  O.rosterStep = rosterStep;
   O.camPicks = camPicks;
   O.clearDivider = clearDivider;
   O.clearNewbar = clearNewbar;

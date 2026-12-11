@@ -216,8 +216,34 @@
           ck('7 out', !!popDoc());
           emit({ inCall: false, peers: {}, members: [] });
           ck('7 call over: tab closed, no tiles', !popDoc() && $$('.wp-tile', document).length === 0 && !has('wp-callpop'));
-        } catch (e) { fails.push('C threw: ' + e.message); }
-        done();
+
+          // ---- 8 pure call, out to the tab, the viewer closes it: back on this page's stage ----
+          call();
+          $('[data-wp="callpure"]').click();
+          btn.click();
+          ck('8 out during pure', remoteTiles(popDoc()).length === 3 && has('wp-pure'));
+          var f8 = frames[frames.length - 1];
+          f8.parentNode.removeChild(f8);
+        } catch (e) { fails.push('C threw: ' + e.message); done(); return; }
+        setTimeout(function () {
+          try {
+            var stg8 = $('.wp-stage[data-wp="stage"]');
+            ck('8 closed: still pure, no tab', has('wp-pure') && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false');
+            ck('8 the stage is shown over this page', vis(stg8), stg8 && (stg8.style.cssText + ' | ' + getComputedStyle(stg8).display));
+            var t8 = stg8 ? remoteTiles(stg8) : [];
+            ck('8 every camera on the stage, shown', t8.length === 3 && t8.every(vis) && t8.every(function (t) { return t.classList.contains('wp-tile--staged'); }),
+               t8.length + ' ' + t8.map(function (t) { return t.className + '|' + rs4(R(t)); }).join(' / '));
+            ck('8 nothing in the sidebar', remoteTiles(p).length === 0, remoteTiles(p).length);
+            ck('8 pictures apart', apart(t8.map(R)), t8.map(function (t) { return rs4(R(t)); }).join(' / '));
+            // 8b however a camera ends up off the stage in pure call, the watchdog puts it back
+            p.appendChild(t8[0]);
+            ck('8b (a camera moved off the stage by hand)', remoteTiles(stg8).length === 2);
+            T().checkTiles();
+            ck('8b the watchdog puts it back on the stage', remoteTiles(stg8).length === 3 && remoteTiles(p).length === 0,
+               remoteTiles(stg8).length + '/' + remoteTiles(p).length);
+          } catch (e) { fails.push('D threw: ' + e.message); }
+          done();
+        }, 200);
       }, 200);
     }, 300);
   }, 5000);
