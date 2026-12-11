@@ -578,6 +578,8 @@
           return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
         });
     }
+    // any other folder (a season, a collection: an old Watch together link) is nothing the room can load
+    if (it.IsFolder) return Promise.reject(err('folder', 'pick an episode or a movie'));
     return Promise.resolve(it);
   }
   function startItem(id0, resume) {
