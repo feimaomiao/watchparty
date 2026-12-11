@@ -686,6 +686,7 @@
   function showAdmin(on) {
     $('wp-nav-admin').hidden = !on; // (a Jellyfin administrator: the way to /admin)
     $('wp-set-server').hidden = !on;
+    settingsChanged();
   }
 
   // -- the homepage (watchparty's own address, no room in it): the rooms to join and New room --
@@ -828,10 +829,10 @@
     return $('wp-set-overlay');
   }
   function settingsChanged() {
-    if (settingsUp()) {
-      jumpBar();
-      markJump();
-    }
+    if (!settingsUp()) return;
+    if (inRoom) renderDownloads(); // (local-copy.js may have come since Settings opened)
+    jumpBar();
+    markJump();
   }
 
   // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
