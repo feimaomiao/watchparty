@@ -338,34 +338,111 @@ body.wp-open #wp-room { width: calc(100vw - var(--wp-w)); }
 body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 
 /* ---- sign-in (Quick Connect): opaque, above everything the overlay puts up ---- */
-#wp-signin { position: fixed; inset: 0; z-index: 2147483200; background: var(--bg); display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center; padding: 16px; }
+#wp-signin { position: fixed; inset: 0; z-index: 2147483200; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; padding: 16px;
+  background: radial-gradient(ellipse at 50% 38%, var(--wp-elev) 0%, var(--bg) 66%); }
 #wp-signin[hidden] { display: none; }
-#wp-signin h2 { font: 600 22px var(--wp-serif); }
-#wp-code { font: 600 44px/1.2 ui-monospace, monospace; letter-spacing: .3em; margin: 16px 0; color: var(--accent); font-variant-numeric: tabular-nums; }
-#wp-signin-note { color: var(--dim); max-width: 34em; }
+#wp-signin h2 { margin: 0 0 10px; font: 600 clamp(30px, 4vw, 44px)/1.1 var(--wp-serif); letter-spacing: -.01em; }
+#wp-signin > p:first-of-type { margin: 0; font: 400 18px/1.5 var(--wp-serif); color: rgba(233, 233, 239, .86); }
+#wp-code { font: 600 clamp(40px, 7vw, 60px)/1.2 ui-monospace, monospace; letter-spacing: .3em; margin: 22px 0 26px; padding-left: .3em; color: var(--accent);
+  font-variant-numeric: tabular-nums; }
+#wp-signin-note { display: flex; flex-direction: column; align-items: center; gap: 18px; max-width: 30em; margin: 0; color: var(--dim); font-size: 13px; line-height: 1.5; }
 #wp-signin-note a { color: inherit; }
+#wp-signin-note a.wp-signin-go { padding: 10px 24px; border: 1px solid var(--accent); border-radius: 6px; color: var(--wp-on-accent);
+  font: 600 15px/1.2 var(--wp-sans); text-decoration: none; }
+#wp-signin-note a.wp-signin-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
 
-/* ---- the homepage (no room id) and the room editor (New room / Edit room) ---- */
+/* ---- the homepage (no room id) and the room editor (New room / Edit room) ----
+   The homepage opens like the room it leads into (the room info view above): the first room, people in
+   it first, over its show's backdrop with its name in the serif and one Join; the other rooms as tiles
+   under it. With no rooms, the same picture invites a first one (from the viewer's Next Up). The header
+   floats on the picture; New room sits quietly below, its extras folded away. */
 body.wp-home-mode #wp-room { display: none; }
-#wp-home { min-height: 100vh; }
+#wp-home { --wp-gut: clamp(16px, 5vw, 72px); position: relative; min-height: 100vh; padding-bottom: 64px; }
+#wp-home, #wp-edit { color-scheme: dark; accent-color: var(--accent); }
 #wp-home[hidden], #wp-edit[hidden] { display: none; }
-.wp-home-top { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.wp-home-top h1 { margin: 0; font: 600 22px var(--wp-serif); }
-/* the rooms are the main job (getting back into yours); a new room is the side task */
-.wp-home-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; padding: 16px; max-width: 1200px; margin: 0 auto; align-items: start; }
-@media (max-width: 760px) { .wp-home-main { grid-template-columns: 1fr; } }
-.wp-home-main section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-.wp-home-main h2 { margin: 0 0 8px; font: 600 17px var(--wp-serif); }
-.wp-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; background: var(--wp-bg-2); }
-.wp-card:hover { border-color: rgba(var(--wp-accent-rgb), .45); }
-.wp-card-b { flex: 1; min-width: 0; }
-.wp-card-b b { display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px/1.3 var(--wp-serif); }
-.wp-card-b b .material-icons { font-size: 16px; color: var(--dim); }
-.wp-card-b span { display: block; color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wp-card-b span.wp-live { color: var(--wp-live); }
-#wp-joinform { display: flex; gap: 6px; margin-top: 10px; }
-#wp-joinform input { flex: 1; }
+.wp-home-top { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 14px var(--wp-gut); }
+.wp-home-top h1 { margin: 0; font: 600 20px/1.2 var(--wp-serif); text-shadow: 0 1px 12px rgba(0, 0, 0, .5); }
+.wp-home-top button, .wp-home-top input { background: rgba(var(--wp-base-rgb), .62); border-color: rgba(255, 255, 255, .14); }
+#wp-joinform { display: flex; gap: 6px; }
+#wp-joinform input { flex: 1; width: 15rem; min-width: 0; }
+.wp-home-gone { position: absolute; z-index: 2; top: 58px; left: var(--wp-gut); margin: 0; padding: 6px 10px; border-radius: 6px;
+  background: rgba(var(--wp-base-rgb), .82); }
+
+/* the picture: a room's (or the invitation's) backdrop, darkened toward the lower left and the top */
+.wp-hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: min(74vh, 680px);
+  box-sizing: border-box; padding: 96px var(--wp-gut) clamp(32px, 6vh, 64px); overflow: hidden; isolation: isolate; }
+.wp-hero-wait { background: radial-gradient(ellipse at 30% 40%, var(--wp-elev) 0%, var(--wp-deep) 72%); }
+.wp-hero-art { position: absolute; inset: 0; z-index: -2; background: center 28% / cover no-repeat; }
+.wp-hero-art.wp-noart { background: radial-gradient(ellipse at 70% 30%, var(--wp-elev-2) 0%, var(--wp-deep) 70%); }
+/* (the fade into the page is the top layer, so the picture's foot meets the page with no seam) */
+.wp-hero-scrim { position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 55%),
+              linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
+              linear-gradient(90deg, rgba(var(--wp-base-rgb), .9) 0%, rgba(var(--wp-base-rgb), .7) 32%, rgba(var(--wp-base-rgb), .12) 66%, rgba(var(--wp-base-rgb), 0) 84%); }
+.wp-hero-plain { min-height: min(56vh, 520px); }
+.wp-hero-body { max-width: 46rem; }
+.wp-hero-invite .wp-hero-body { max-width: none; }
+.wp-hero-invite .wp-hero-body > :not(.wp-tiles) { max-width: 38rem; }
+.wp-hero-title { display: flex; align-items: center; gap: .18em; margin: 0; font: 600 clamp(40px, 6.6vw, 92px)/1 var(--wp-serif);
+  letter-spacing: -.018em; text-wrap: balance; text-shadow: 0 2px 28px rgba(0, 0, 0, .45); overflow-wrap: anywhere; }
+.wp-hero-title .material-icons { font-size: .42em; color: var(--dim); }
+.wp-hero-who { display: flex; align-items: center; gap: 9px; margin: 18px 0 0; font-size: 16px; color: var(--dim); }
+.wp-hero-live .wp-hero-who { color: var(--wp-live); }
+.wp-hero-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--wp-live); box-shadow: 0 0 0 4px rgba(110, 231, 168, .18); }
+.wp-hero-on { margin: 6px 0 0; font: 400 clamp(18px, 1.6vw, 22px)/1.3 var(--wp-serif); }
+.wp-hero-shows { margin: 6px 0 0; color: var(--dim); }
+.wp-hero-lede { margin: 18px 0 0; font: 400 clamp(17px, 1.5vw, 20px)/1.5 var(--wp-serif); color: rgba(233, 233, 239, .86); }
+a.wp-hero-go, button.wp-hero-go { display: inline-block; margin-top: 24px; padding: 11px 30px; border: 1px solid var(--accent); border-radius: 6px;
+  font: 600 16px/1.2 var(--wp-sans); text-decoration: none; }
+a.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
+
+/* the first drawing only (renderRooms): the picture settles, then the words come up */
+@media (prefers-reduced-motion: no-preference) {
+  .wp-enter .wp-hero-art { animation: wp-hero-art 2.2s cubic-bezier(.2, .7, .2, 1) both; }
+  .wp-enter .wp-hero-body { animation: wp-hero-body .8s .35s cubic-bezier(.2, .7, .2, 1) both; }
+}
+@keyframes wp-hero-art { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes wp-hero-body { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* tiles: the other rooms (a grid under the picture), or the invitation's picks (a row that scrolls) */
+.wp-tiles-h { margin: 8px var(--wp-gut) 14px; font: 600 18px/1.3 var(--wp-serif); }
+.wp-hero .wp-tiles-h { margin: 34px 0 12px; font-size: 16px; }
+.wp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 22px 18px; margin: 0 var(--wp-gut); }
+.wp-tiles-pick { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 196px; gap: 14px;
+  overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
+.wp-tile { display: grid; gap: 3px; min-width: 0; color: inherit; text-decoration: none; }
+.wp-tile-pic { display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; border-radius: 6px; background: var(--wp-raised) center / cover no-repeat;
+  box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s ease, filter .15s ease; }
+.wp-tile-pic.wp-noart { display: grid; place-items: center; }
+.wp-tile-pic.wp-noart::after { content: "movie"; font: 28px/1 "Material Icons"; color: var(--wp-faint); }
+.wp-tile:hover .wp-tile-pic { box-shadow: 0 0 0 2px rgba(var(--wp-accent-rgb), .55); filter: brightness(1.08); }
+.wp-tile:focus-visible { outline: none; }
+.wp-tile:focus-visible .wp-tile-pic { box-shadow: 0 0 0 2px var(--accent); }
+.wp-tile-name { display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/1.3 var(--wp-serif); }
+.wp-tile-name .material-icons { font-size: 15px; color: var(--dim); }
+.wp-tile-line { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-tile-line.wp-live { color: var(--wp-live); }
+
+/* New room: a column under the rooms, lined up with the words above */
+.wp-home-new { max-width: 40rem; margin: 56px var(--wp-gut) 0; }
+.wp-home-new h2 { margin: 0 0 6px; font: 600 22px/1.3 var(--wp-serif); }
+.wp-home-new > .wp-dim { max-width: 36rem; margin-bottom: 16px; line-height: 1.5; }
+.wp-ed-more { margin: 14px 0 0; border-top: 1px solid var(--line); }
+.wp-ed-more > summary { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 12px 0 4px; cursor: pointer; list-style: none; }
+.wp-ed-more > summary::-webkit-details-marker { display: none; }
+.wp-ed-more > summary::before { content: "expand_more"; grid-row: 1 / 3; align-self: start; font: 20px/1 "Material Icons"; color: var(--dim); transform: rotate(-90deg);
+  transition: transform .15s ease; }
+.wp-ed-more[open] > summary::before { transform: none; }
+.wp-ed-more > summary span { grid-column: 2; color: var(--dim); font-size: 13px; }
+.wp-ed-more > summary:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 640px) {
+  #wp-joinform { order: 3; flex: 1 0 100%; }
+  .wp-hero { min-height: 68vh; padding-top: 120px; }
+  .wp-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 12px; }
+  .wp-tiles-pick { grid-template-columns: none; grid-auto-columns: 160px; }
+}
 .wp-ed-name { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
 /* a show: its name (with ↑ ✕), then season and episode on a line of their own */
 .wp-ed-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }

@@ -1174,6 +1174,27 @@
       return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
     return 'Empty · used ' + ago(nowS - card.active) + (on ? ' · was on ' + on : '');
   }
+  var HERO_DOING = {
+    playing: 'Watching ',
+    paused: 'Paused on ',
+    loading: 'Starting ',
+    starting: 'Starting ',
+    waiting: 'Starting '
+  };
+  // the homepage's featured room (room-home.js renderRooms), in sentences: who's in it, and what's on
+  function heroLines(card, items, nowS) {
+    var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '',
+      ppl = card.people,
+      live = ppl.length > 0;
+    var names = ppl.length > 1 ? ppl.slice(0, -1).join(', ') + ' and ' + ppl[ppl.length - 1] : ppl[0];
+    return {
+      live: live,
+      who: live
+        ? names + (ppl.length > 1 ? ' are here' : ' is here')
+        : 'Nobody in it right now. Last used ' + ago(nowS - card.active) + '.',
+      on: on ? (!live ? 'Left off at ' : HERO_DOING[card.phase] || 'On ') + on : ''
+    };
+  }
 
   // Edit room's Save: what this dialog changed from `opened`, applied to the room's list as it is now
   // (it was moved on or added to while the dialog stood open, and Save writes the whole list).
@@ -1219,6 +1240,7 @@
     roomIdFromLink: roomIdFromLink,
     ago: ago,
     cardLine: cardLine,
+    heroLines: heroLines,
     copyFeed: copyFeed,
     movieLine: movieLine,
     copyGate: copyGate,
@@ -1625,14 +1647,18 @@
       .then(function (qc) {
         $('wp-code').textContent = qc.Code;
         note.innerHTML = '';
-        note.appendChild(document.createTextNode('This browser gets its own sign-in (Jellyfin → Devices lists it). '));
         var a = document.createElement('a');
         a.href = R.JF + '/web/#/quickconnect';
         a.target = '_blank';
         a.rel = 'noopener';
-        a.textContent = 'Open Quick Connect';
-        a.style.color = 'inherit';
+        a.className = 'wp-primary wp-signin-go';
+        a.textContent = 'Open Quick Connect in Jellyfin';
         note.appendChild(a);
+        note.appendChild(
+          document.createTextNode(
+            'This page carries on by itself once you enter the code. This browser gets its own sign-in (Jellyfin → Devices lists it).'
+          )
+        );
         var t0 = Date.now();
         (function poll() {
           jf('/QuickConnect/Connect?secret=' + encodeURIComponent(qc.Secret))
@@ -2607,6 +2633,7 @@
   R.authHeader = authHeader;
   R.bufferAhead = bufferAhead;
   R.cardLine = cardLine;
+  R.heroLines = heroLines;
   R.clamp = clamp;
   R.copyBadge = copyBadge;
   R.cuesAt = cuesAt;
@@ -2626,6 +2653,7 @@
   R.err = err;
   R.fmtTime = fmtTime;
   R.itemTitle = itemTitle;
+  R.ago = ago;
   R.jf = jf;
   R.loadScriptOnce = loadScriptOnce;
   R.msg = msg;

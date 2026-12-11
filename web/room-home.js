@@ -24,7 +24,8 @@
     name.className = 'wp-ed-name';
     name.maxLength = 60;
     name.value = init.name || '';
-    name.placeholder = 'Room name, e.g. Friday Movie Night (a named room stays until someone deletes it)';
+    name.placeholder = 'Room name, e.g. Friday Movie Night';
+    name.setAttribute('aria-label', 'Room name (a named room stays until someone deletes it)');
     var list = document.createElement('div'),
       rows = [];
     var find = document.createElement('div');
@@ -91,7 +92,22 @@
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    [name, list, note, find, settings.el].concat(access ? [access.el] : [], [foot]).forEach(function (el) {
+    var extras = [settings.el].concat(access ? [access.el] : []);
+    if (opt.fold) {
+      // (the homepage: a first room needs a name and a show; the rest has good defaults)
+      var more = document.createElement('details'),
+        sum = document.createElement('summary');
+      more.className = 'wp-ed-more';
+      sum.innerHTML = '<b>More options</b><span></span>';
+      sum.lastChild.textContent =
+        'Pausing when someone drops, the sound while you talk, emotes' + (access ? ', who can join' : '');
+      more.appendChild(sum);
+      extras.forEach(function (el) {
+        more.appendChild(el);
+      });
+      extras = [more];
+    }
+    [name, list, note, find].concat(extras, [foot]).forEach(function (el) {
       box.appendChild(el);
     });
     // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
@@ -576,6 +592,7 @@
       {
         action: 'Create room',
         access: true,
+        fold: true,
         onSave: function (v, whole) {
           return roomsApi('POST', '/rooms', v).then(function (r) {
             R.freshRoom(r.id);
@@ -590,7 +607,7 @@
     var gone = new URLSearchParams(location.search).get('deleted');
     if (gone !== null) {
       var note = document.createElement('p');
-      note.className = 'wp-dim';
+      note.className = 'wp-dim wp-home-gone';
       note.textContent = 'The room you were in was deleted' + (gone ? ' by ' + gone : '') + '.';
       $('wp-roomlist').parentNode.insertBefore(note, $('wp-roomlist'));
     }
@@ -631,54 +648,203 @@
           location.reload();
           return;
         }
-        $('wp-roomlist').textContent = "Can't load the rooms right now.";
+        drawnSig = null;
+        var f = heroFrame(null);
+        f.body.appendChild(el('p', 'wp-hero-lede', "Can't load the rooms right now. Trying again…"));
+        $('wp-roomlist').innerHTML = '';
+        $('wp-roomlist').appendChild(f.el);
       });
+  }
+  // The room list: the first room (people in it first, else the latest used: rooms.py's order) over its
+  // show's picture, the rest as tiles. Drawn again only when something shown changed (the poll is every
+  // 15 s: the picture would flicker and the opening fade replay), and the fade is the first drawing's only.
+  var drawnSig = null,
+    drawnOnce = false;
+  function homeArt(c) {
+    var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
+    return R.infoArt(homeItems[k]);
+  }
+  function art(el, ref, w) {
+    var u = R.imageUrl(R.JF, ref, w);
+    if (u) el.style.backgroundImage = 'url("' + u + '")';
+    else el.classList.add('wp-noart');
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function roomHref(c) {
+    return BASE + '/room/' + c.id;
   }
   function renderRooms(rooms) {
     var box = $('wp-roomlist'),
       now = Date.now() / 1000;
+    var sig = JSON.stringify([
+      Math.floor(now / 60), // ("used 3 min ago")
+      rooms.map(function (c) {
+        return [c.id, c.name, c.access, c.people, c.item, c.phase, c.shows, c.active];
+      }),
+      rooms.length ? 0 : suggest.items
+    ]);
+    if (!rooms.length && suggest.items === null) return askSuggestions(); // (drawn once they're in)
+    if (sig === drawnSig) return;
+    drawnSig = sig;
     box.innerHTML = '';
-    if (!rooms.length) {
-      box.innerHTML = '<p class="wp-dim">No rooms yet: create one.</p>';
-      return;
+    if (!rooms.length) box.appendChild(inviteHero());
+    else {
+      box.appendChild(roomHero(rooms[0], now));
+      if (rooms.length > 1) {
+        box.appendChild(el('h2', 'wp-tiles-h', 'Other rooms'));
+        var tiles = el('div', 'wp-tiles');
+        rooms.slice(1).forEach(function (c) {
+          tiles.appendChild(roomTile(c, now));
+        });
+        box.appendChild(tiles);
+      }
     }
-    rooms.forEach(function (c) {
-      var card = document.createElement('div'),
-        b = document.createElement('div'),
-        t = document.createElement('b'),
-        l1 = document.createElement('span');
-      card.className = 'wp-card';
-      b.className = 'wp-card-b';
-      if (c.access === 'list') {
-        var lock = document.createElement('span');
-        lock.className = 'material-icons';
-        lock.textContent = 'lock';
-        t.appendChild(lock);
-        t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
-      }
-      t.appendChild(document.createTextNode(c.name || 'Unnamed room'));
-      l1.textContent = cardLine(c, homeItems, now);
-      if (c.people.length) l1.classList.add('wp-live');
-      b.appendChild(t);
-      b.appendChild(l1);
-      if (c.shows.length) {
-        var l2 = document.createElement('span');
-        l2.textContent = c.shows
-          .map(function (x) {
-            var k = x.series || x.movie;
-            return homeItems[k] ? homeItems[k].Name : '…';
-          })
-          .join(' · ');
-        b.appendChild(l2);
-      }
-      card.appendChild(b);
-      var join = R.mkBtn('Join', 'Go into ' + (c.name || 'this room'), function () {
-        location.href = BASE + '/room/' + c.id;
+    if (!drawnOnce) box.firstChild.classList.add('wp-enter');
+    drawnOnce = true;
+  }
+  function heroFrame(ref) {
+    var h = el('div', 'wp-hero'),
+      a = el('div', 'wp-hero-art');
+    art(a, ref, 1920);
+    if (a.classList.contains('wp-noart')) h.classList.add('wp-hero-plain');
+    h.appendChild(a);
+    h.appendChild(el('div', 'wp-hero-scrim'));
+    var body = el('div', 'wp-hero-body');
+    h.appendChild(body);
+    return { el: h, body: body };
+  }
+  function roomTitle(c, cls) {
+    var t = el(cls === 'wp-hero-title' ? 'h2' : 'b', cls);
+    if (c.access === 'list') {
+      var lock = el('span', 'material-icons', 'lock');
+      lock.setAttribute('aria-label', 'Invite-only');
+      t.appendChild(lock);
+      t.title = 'Invite-only: ' + [c.by].concat(c.allowed).join(', ');
+    }
+    t.appendChild(document.createTextNode(c.name || 'Unnamed room'));
+    return t;
+  }
+  function showNames(c) {
+    return c.shows
+      .map(function (x) {
+        var k = x.series || x.movie;
+        return homeItems[k] ? homeItems[k].Name : '';
+      })
+      .filter(Boolean);
+  }
+  function roomHero(c, now) {
+    var f = heroFrame(homeArt(c).backdrop),
+      ln = R.heroLines(c, homeItems, now),
+      names = showNames(c);
+    if (ln.live) f.el.classList.add('wp-hero-live');
+    f.body.appendChild(roomTitle(c, 'wp-hero-title'));
+    var who = el('p', 'wp-hero-who', ln.who);
+    if (ln.live) who.insertBefore(el('span', 'wp-hero-dot'), who.firstChild);
+    f.body.appendChild(who);
+    if (ln.on) f.body.appendChild(el('p', 'wp-hero-on', ln.on));
+    if (names.length > (c.item ? 1 : 0))
+      f.body.appendChild(el('p', 'wp-hero-shows', (names.length > 1 ? 'Shows: ' : 'Show: ') + names.join(', ')));
+    var go = el('a', 'wp-primary wp-hero-go', 'Join');
+    go.href = roomHref(c);
+    go.title = 'Go into ' + (c.name || 'this room');
+    f.body.appendChild(go);
+    return f.el;
+  }
+  function roomTile(c, now) {
+    var a = el('a', 'wp-tile'),
+      pic = el('span', 'wp-tile-pic'),
+      ref = homeArt(c);
+    a.href = roomHref(c);
+    art(pic, ref.thumb || ref.backdrop, 640);
+    a.appendChild(pic);
+    a.appendChild(roomTitle(c, 'wp-tile-name'));
+    var l1 = el('span', 'wp-tile-line', cardLine(c, homeItems, now));
+    if (c.people.length) l1.classList.add('wp-live');
+    a.appendChild(l1);
+    return a;
+  }
+
+  // No rooms yet (a first visit, mostly): what a room is, and a first one from this viewer's Jellyfin
+  // Next Up (else what's new there), one click each: a room link with ?item=, as Watch together makes.
+  var suggest = { asked: false, items: null, heading: '' };
+  function askSuggestions() {
+    if (suggest.asked) return;
+    suggest.asked = true;
+    var u = R.A.user;
+    jf('/Shows/NextUp?userId=' + u + '&Limit=6')
+      .then(function (r) {
+        if ((r.Items || []).length) return { items: r.Items, heading: 'Start one from your Next Up' };
+        return jf(
+          '/Items?userId=' +
+            u +
+            '&SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Series,Movie&Recursive=true&Limit=6'
+        ).then(function (j) {
+          return { items: j.Items || [], heading: 'Start one with something new in Jellyfin' };
+        });
+      })
+      .then(
+        function (s) {
+          suggest.items = s.items.slice(0, 6);
+          suggest.heading = s.heading;
+          loadRooms();
+        },
+        function () {
+          suggest.items = [];
+          loadRooms();
+        }
+      );
+  }
+  function inviteHero() {
+    var its = suggest.items || [],
+      f = heroFrame(its.length ? R.infoArt(its[0]).backdrop : null);
+    f.el.classList.add('wp-hero-invite');
+    f.body.appendChild(el('h2', 'wp-hero-title', 'Start a room'));
+    f.body.appendChild(
+      el(
+        'p',
+        'wp-hero-lede',
+        "Everyone in a room sees the same moment of the same show, with chat and a call beside the picture. Send its link to whoever you're watching with."
+      )
+    );
+    if (!its.length) {
+      var set = el('button', 'wp-primary wp-hero-go', 'Set up a room');
+      set.type = 'button';
+      set.addEventListener('click', function () {
+        var n = document.querySelector('#wp-create .wp-ed-name');
+        n.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        n.focus({ preventScroll: true });
       });
-      join.className = c.people.length ? 'wp-primary' : '';
-      card.appendChild(join);
-      box.appendChild(card);
+      f.body.appendChild(set);
+      return f.el;
+    }
+    f.body.appendChild(el('h3', 'wp-tiles-h', suggest.heading));
+    var tiles = el('div', 'wp-tiles wp-tiles-pick');
+    its.forEach(function (it) {
+      var a = el('a', 'wp-tile'),
+        pic = el('span', 'wp-tile-pic'),
+        ref = R.infoArt(it),
+        ep = it.Type === 'Episode';
+      a.href = BASE + '/room?item=' + encodeURIComponent(it.Id);
+      a.title = 'Start a room with ' + (ep ? it.SeriesName + ', ' + it.Name : it.Name);
+      art(pic, ref.thumb || ref.backdrop, 640);
+      a.appendChild(pic);
+      a.appendChild(el('b', 'wp-tile-name', ep ? it.SeriesName : it.Name));
+      a.appendChild(
+        el(
+          'span',
+          'wp-tile-line',
+          ep ? 'S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name : it.ProductionYear || ''
+        )
+      );
+      tiles.appendChild(a);
     });
+    f.body.appendChild(tiles);
+    return f.el;
   }
 
   R.openEdit = openEdit;
