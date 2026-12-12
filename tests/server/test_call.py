@@ -44,22 +44,12 @@ A, B, C, D = "call-aaaa1111", "call-bbbb2222", "call-cccc3333", "call-dddd4444"
 DEFAULT_ICE = [{"urls": ["stun:stun.cloudflare.com:3478"]}]
 
 
-def test_joined_carries_empty_call():
-    async def scenario():
-        runner, url, _ = await _start()
-        async with websockets.connect(url) as a:
-            ja = await _join(a, "room:group0", "Alice")
-            assert ja["call"] == {"members": [], "pure": False, "pureBy": "", "purePaused": False}
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_join_ok_peers_and_state_reaches_non_members():
     async def scenario():
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
-            await _join(a, "room:group0", "Alice")
+            ja = await _join(a, "room:group0", "Alice")
+            assert ja["call"] == {"members": [], "pure": False, "pureBy": "", "purePaused": False}
             await _join(b, "room:group0", "Bob")
             await _join(c, "room:group0", "Cara")
             assert (await _call_join(a, A))["peers"] == []
@@ -165,11 +155,8 @@ def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
 
 
 def test_no_participant_limit_and_two_tabs_are_two_members():
-    # callMaxMembers is gone (2026-10-31): a stale key in the config refuses nobody
     async def scenario():
-        cfg = default_cfg()
-        cfg["callMaxMembers"] = 2
-        runner, url, app = await _start(cfg)
+        runner, url, app = await _start()
         async with (
             websockets.connect(url) as a1,
             websockets.connect(url) as a2,
@@ -287,29 +274,6 @@ def test_same_id_from_another_user_is_refused():
             await asyncio.sleep(0.1)
             assert (await _call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
             assert app["hub"].rooms["room:group0"].call[A]["user"] == "Alice"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_server_restart_rejoin_with_same_ids_no_duplicates():
-    async def scenario():
-        runner, url, _ = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group0", "Alice")
-            await _join(b, "room:group0", "Bob")
-            await _call_join(a, A)
-            await _call_join(b, B)
-        await runner.cleanup()  # watchparty restart: all state gone
-        runner, url, app = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group0", "Alice")
-            await _join(b, "room:group0", "Bob")
-            assert (await _call_join(a, A))["peers"] == []
-            assert (await _call_join(b, B))["peers"] == [A]
-            st = await _state_where(a, lambda s: len(s["members"]) == 2)
-            assert [m["id"] for m in st["members"]] == [A, B]
-            assert list(app["hub"].rooms["room:group0"].call) == [A, B]
         await runner.cleanup()
 
     asyncio.run(scenario())

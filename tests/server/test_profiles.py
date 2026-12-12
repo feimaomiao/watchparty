@@ -18,14 +18,6 @@ def test_round_trip_nick_and_color():
         assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0"}
 
 
-def test_empty_values_clear_the_entry():
-    with tempfile.TemporaryDirectory() as d:
-        s = p.ProfileStore(_path(d)).load()
-        s.set_nick("alice", "Ali")
-        s.set_nick("alice", "")
-        assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == ""
-
-
 def test_missing_file_is_not_an_error():
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
@@ -101,28 +93,23 @@ def test_memory_only_store_never_writes():
     assert s.get("alice")["nick"] == "Ali"  # works in RAM, writes nowhere
 
 
-def test_has_is_false_for_unknown_user_and_for_a_touch_only_record():
+def test_has_is_true_only_for_a_field_once_set_even_when_reset_to_empty():
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
-        assert s.has("alice", "nick") is False
-        assert s.has("alice", "color") is False
+        assert s.has("alice", "nick") is False and s.has("alice", "color") is False
         s.touch("alice")  # creates a record, but sets neither field
-        assert s.has("alice", "nick") is False
-        assert s.has("alice", "color") is False
-
-
-def test_has_is_true_after_set_nick_even_when_reset_to_empty():
-    with tempfile.TemporaryDirectory() as d:
-        s = p.ProfileStore(_path(d)).load()
+        assert s.has("alice", "nick") is False and s.has("alice", "color") is False
         s.set_nick("alice", "Ali")
         assert s.has("alice", "nick") is True
         s.set_nick("alice", "")  # a deliberate reset is still a known field, not "unset"
         assert s.has("alice", "nick") is True
 
 
-def test_reset_to_empty_survives_a_reload():
+def test_a_reset_to_empty_survives_a_reload():
     with tempfile.TemporaryDirectory() as d:
-        p.ProfileStore(_path(d)).load().set_nick("alice", "")
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        s.set_nick("alice", "")
         again = p.ProfileStore(_path(d)).load()
         assert again.has("alice", "nick") is True
         assert again.get("alice")["nick"] == ""

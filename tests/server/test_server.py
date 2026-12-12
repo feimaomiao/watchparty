@@ -876,6 +876,13 @@ def test_a_group_id_that_is_not_a_room_id_is_refused_whole():
             "room:" + "g" * 100000,
             "\n\t",
             "room:Group1",
+            "room:",
+            "room:AB",
+            "room:../x",
+            "room:NOT_AN_ID",
+            "room:" + "a" * 40,
+            "G",
+            "0f8fad5b-d9cb-469f-a165-70867728950e",  # a Jellyfin SyncPlay group's (the old jellyfin-web overlay's hello)
         ):
             async with websockets.connect(url) as a:
                 await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": bad}))

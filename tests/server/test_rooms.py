@@ -264,8 +264,8 @@ def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
 # ---- review fixes (2026-10-31) ----
 
 
-def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
-    """R5: a tab reconnecting after the delete re-made the room; R4: hello took any room: id."""
+def test_a_deleted_rooms_id_is_refused_for_a_while():
+    """R5: a tab reconnecting after the delete re-made the room."""
 
     async def scenario():
         runner, base, app = await _start()
@@ -277,14 +277,9 @@ def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
             )["id"]
             assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "alice"})).status == 204
         ws_url = chat_ws(base)
-        for group, reason in (
-            ("room:" + rid, "room-deleted"),
-            ("room:NOT_AN_ID", "bad-hello"),
-            ("room:" + "a" * 40, "bad-hello"),
-        ):
-            async with websockets.connect(ws_url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": group, "user": "alice"}))
-                assert (await _recv_type(a, "error"))["reason"] == reason, group
+        async with websockets.connect(ws_url) as a:  # (a bad id: test_server's group id test)
+            await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
+            assert (await _recv_type(a, "error"))["reason"] == "room-deleted"
         assert "room:" + rid not in app["hub"].rooms
         await runner.cleanup()
 

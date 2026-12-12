@@ -33,7 +33,7 @@ async def _send(ws, **frame):
     await ws.send(json.dumps(frame))
 
 
-def test_a_room_joins_with_its_timeline_and_anything_but_a_room_is_refused():
+def test_a_room_joins_with_its_timeline_and_the_servers_clock():
     async def scenario():
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
@@ -43,12 +43,7 @@ def test_a_room_joins_with_its_timeline_and_anything_but_a_room_is_refused():
             await _send(a, type="clock", c=123.5)
             got = await _recv_type(a, "clock")
             assert got["c"] == 123.5 and abs(got["s"] - time.time() * 1000) < 5000
-        # a Jellyfin SyncPlay group's id (the old jellyfin-web overlay's hello), or a room id of the wrong form
-        for group in ("0f8fad5b-d9cb-469f-a165-70867728950e", "room:", "room:AB", "room:../x", "G"):
-            async with websockets.connect(url) as b:
-                await b.send(json.dumps({"type": "hello", "groupId": group, "user": "bob", "player": True}))
-                assert (await _recv_type(b, "error"))["reason"] == "bad-hello"
-        assert list(app["hub"].rooms) == [ROOM]
+        # (anything but a room id is refused: test_server.test_a_group_id_that_is_not_a_room_id_is_refused_whole)
         await runner.cleanup()
 
     asyncio.run(scenario())
