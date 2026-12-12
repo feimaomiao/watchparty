@@ -36,7 +36,7 @@ PHOTO_EVERY_S = 2  # one request per photographer this often
 PHOTO_OPEN_MAX = 2  # open requests per photographer
 PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-photo-no")
 
-# ---- STUN/TURN: how two browsers find a path to each other (README "Exposing it") ----
+# ---- STUN/TURN: how two browsers find a path to each other (README "Self-hosting") ----
 # On a tailnet or a LAN two browsers reach each other's own addresses. Across the internet most sit
 # behind NATs: STUN tells each one its public address, which is enough for most pairs, and TURN
 # relays the pairs that still can't meet. Each caller gets the servers in call-ok:

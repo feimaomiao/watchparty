@@ -53,7 +53,7 @@ DEFAULTS = {
     "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
     "emotePollMin": 20,  # minutes between 7TV refreshes
     # wire numbers (telemetry.py's net sampler): Tailscale's per-peer byte counters beside the players'
-    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, README).
+    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, docs/telemetry.md).
     "netSampler": False,
     # where that Tailscale is, set only in this file (FILE_ONLY): the program this server runs, the file
     # it reads the LocalAPI's token from, the host it sends that token to. "" = the usual place,

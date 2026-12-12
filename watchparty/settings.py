@@ -38,7 +38,7 @@ def _paths():
 _paths()
 
 
-# Environment variables the server read before 2026-12-11, each now a setting in /admin (README → Settings).
+# Environment variables the server read before 2026-12-11, each now a setting in /admin.
 # Nothing reads them: one still set is only named in the log at start, so an upgrade that left it in a
 # compose file or a service definition doesn't fail silently.
 OLD_ENV = (

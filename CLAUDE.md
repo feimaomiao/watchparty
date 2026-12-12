@@ -9,7 +9,7 @@ Jellyfin (aiohttp server on :8770, Docker). Jellyfin is the library, the streams
 nothing is injected into jellyfin-web (that mode was removed 2026-12-11).
 Standalone repo since 2026-10-10 (previously nested at `~/ops/watchparty`).
 Durable project knowledge (incidents, gotchas, what's deployed) lives in this project's
-auto-memory (`MEMORY.md`). Docs: `README.md` is for the host (setup, env vars, `/admin`, exposing it,
+auto-memory (`MEMORY.md`). Docs: `README.md` is for the host (features, setup, self-hosting, settings,
 security); `web/help.html` (served at `/help.html`, linked from the homepage and rooms) is the viewers'
 guide, so a user-visible feature change updates it; `docs/telemetry.md` holds telemetry rows, log
 lines and server internals; `docs/development.md` the test layers and the file layout.

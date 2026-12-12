@@ -957,9 +957,9 @@ _ADMIN_JS = r"""
    turnUrls:{page:'calls',el:'turnUrls',label:'Your own TURN server',get:function(){return lines('turnUrls');}},
    turnSecret:{page:'calls',el:'turnSecret',label:'Its shared secret',secret:true},
    turnTtlS:{page:'calls',el:'turnTtlS',label:'A credential lasts',get:function(){return parseInt($('turnTtlS').value,10);}},
+   turnForce:{page:'calls',el:'turnForce',label:'Always use the relay',get:function(){return $('turnForce').checked;}},
    ntfyUrl:{page:'notify',el:'ntfyUrl',label:'ntfy server',get:text('ntfyUrl')},
    ntfyTopic:{page:'notify',el:'ntfyTopic',label:'Topic',get:text('ntfyTopic')},
-   turnForce:{page:'calls',el:'turnForce',label:'Always use the relay',get:function(){return $('turnForce').checked;}},
    ntfyToken:{page:'notify',el:'ntfyToken',label:'Access token',secret:true},
    clientIpHeader:{page:'advanced',el:'clientIpHeader',label:'Viewer address header',get:text('clientIpHeader')}
  };
@@ -1407,10 +1407,10 @@ _ADMIN_HTML = (
  <div class="field"><label for="turnSecret">Its shared secret</label><div class="secret"><input id="turnSecret" type="password" autocomplete="off" data-kept="{turn_secret_kept}" aria-describedby="turnSecretDesc turnSecretErr"><button class="btn plain clr" type="button" data-for="turnSecret">Clear</button></div>
   <div class="desc" id="turnSecretDesc">coturn's <code>static-auth-secret</code>: each caller gets credentials made from it.</div><div class="err" id="turnSecretErr" role="alert"></div></div>
  <div class="field"><label for="turnTtlS">A credential lasts (seconds)</label><input id="turnTtlS" type="number" min="600" max="604800" value="{turn_ttl}" aria-describedby="turnTtlSErr"><div class="err" id="turnTtlSErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
  <div class="check"><label><input id="turnForce" type="checkbox" {force_checked} aria-describedby="turnForceDesc">Always use the relay</label>
   <div class="desc" id="turnForceDesc">Every call goes through the relay above, never browser to browser, so callers never learn each other's addresses. It adds the trip to the relay and back, and all of every call's video crosses the relay's link. Only while a relay is handed out: without one, calls connect directly. A call already going keeps its path until its people leave and join again.</div></div>
+ <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
+</section>
 <section class="page" id="page-notify" hidden>
  <h1>Notifications</h1>
  <p class="lede">A message to an <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> server for each party copy this server converts (started, ready, stopped, failed, or its tab went quiet), so whoever runs it sees them without reading logs.</p>
@@ -1469,9 +1469,9 @@ def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
         turn_urls=_esc("\n".join(cfg.get("turnUrls", []))),
         turn_secret_kept="1" if cfg.get("turnSecret") else "",
         turn_ttl=int(cfg.get("turnTtlS", 86400)),
+        force_checked=("checked" if cfg.get("turnForce") else ""),
         ntfy_url=_esc(cfg.get("ntfyUrl", "")),
         ntfy_topic=_esc(cfg.get("ntfyTopic", "watchparty")),
-        force_checked=("checked" if cfg.get("turnForce") else ""),
         ntfy_token_kept="1" if cfg.get("ntfyToken") else "",
         ip_header=_esc(cfg.get("clientIpHeader", "X-Forwarded-For")),
         ffmpeg=_esc(cfg.get("ffmpeg", "ffmpeg")),

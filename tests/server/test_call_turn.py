@@ -1,4 +1,4 @@
-"""How two callers find each other (README "Calls"): the STUN servers from /admin (config callStun,
+"""How two callers find each other (README "A relay for strict networks"): the STUN servers from /admin (config callStun,
 one built in) and what the environment adds (calls.Turn: Cloudflare Realtime TURN, a shared-secret
 TURN server, more STUN). What each caller is handed in call-ok, the per-user cache, a failed mint
 never failing the join, and the client-IP header rule."""

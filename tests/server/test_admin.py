@@ -647,7 +647,7 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
 
 
 def test_a_lock_on_one_address_never_holds_another(monkeypatch):
-    """Behind a public tunnel a stranger's guesses lock only the stranger (README: Exposing it)."""
+    """Behind a public tunnel a stranger's guesses lock only the stranger (README: Self-hosting)."""
     from watchparty import admin
 
     clock = [1000.0]
