@@ -13,33 +13,9 @@
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); } catch (e) {}
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
 
-  window.__wpCallStarted = true;
-  var listeners = [], lastHeights = null;
-  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {},
-    setDisplayHeight: function () {}, setDisplayHeights: function (m) { lastHeights = m; }
-  };
-  function fakeStream() {
-    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
-    return c.captureStream(5);
-  }
+  var lastHeights = null;
+  var SNAP = callStub({}, { setDisplayHeights: function (m) { lastHeights = m; } });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
 <script src="../../web/chat-overlay.js"></script>

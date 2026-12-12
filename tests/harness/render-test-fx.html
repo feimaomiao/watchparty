@@ -21,16 +21,7 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
   try { localStorage.clear(); } catch (e) {}
-  window.__wpSocket = null;
-  function FakeWebSocket(url) {
-    this.url = url; this.readyState = 0; this.sent = [];
-    window.__wpSocket = this;
-    var self = this;
-    setTimeout(function () { self.readyState = 1; if (self.onopen) self.onopen({}); }, 0);
-  }
-  FakeWebSocket.prototype.send = function (d) { this.sent.push(d); };
-  FakeWebSocket.prototype.close = function () { this.readyState = 3; if (this.onclose) this.onclose({}); };
-  window.WebSocket = FakeWebSocket;
+  fakeSocket();
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>

@@ -450,7 +450,7 @@
     box.place = function () {
       if (el.classList.contains('wp-box--drag') || !el.parentNode) return;
       var v = floatView(),
-        pos = savedPos(prefKey) || (o.legacy && o.legacy());
+        pos = savedPos(prefKey);
       var w = floatWidth((pos && pos[2]) || o.width || 320, v.w);
       el.style.width = w + 'px';
       var h = el.offsetHeight || Math.round((w * 9) / 16);
@@ -465,20 +465,13 @@
   }
   var SELF = '__self';
   // Window for a tile. People stack down the right of the movie (top-right first); your own
-  // camera starts bottom-left. The first person inherits the v16 Theater floater's spot.
+  // camera starts bottom-left.
   function tileBox(key, t, index) {
     state.boxes = state.boxes || {};
     var bx = state.boxes[key];
     if (bx) return bx;
     var persist = key === SELF ? 'self' : 'peer:' + (t.user || key);
     bx = state.boxes[key] = makeBox(persist, {
-      legacy:
-        index === 0 && key !== SELF
-          ? function () {
-              var p = savedPos('wp_float_pos');
-              return p ? [p[0], p[1], prefGet('wp_float_w', '320')] : null;
-            }
-          : null,
       defaultAt: function (w, h, v) {
         var M = FLOAT_MARGIN;
         if (key === SELF) return { left: v.x0 + 16, top: Math.max(M, v.h - h - 110) };
@@ -2250,12 +2243,6 @@
     callQueue.push(m);
     if (callQueue.length > 16) callQueue.shift();
   }
-  // A group switch ends the call (a reconnect does not — call.js
-  // keeps the call across a new `joined` for the same room).
-  function callLeave(why) {
-    var C = callBridge();
-    if (C) C.leave(why);
-  }
   // A Leave click, described for the call telemetry: a real mouse (trusted, detail > 0, where),
   // or a script/keyboard (detail 0) -- then the stack names who clicked it.
   function leaveWhy(e) {
@@ -2292,7 +2279,6 @@
 
   O.CALL_FRAMES = CALL_FRAMES;
   O.callBridge = callBridge;
-  O.callLeave = callLeave;
   O.callReattach = callReattach;
   O.chatButtonClick = chatButtonClick;
   O.checkTiles = checkTiles;

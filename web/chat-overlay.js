@@ -2369,11 +2369,8 @@
     } catch (e) {}
   }
   function layoutPrefs() {
-    var cm = prefGet('wp_chat_mode', null),
-      vm = prefGet('wp_video_mode', null);
-    // carried over from the v16 settings: the floating-chat switch and the Theater layout
-    if (cm === null) cm = prefGet('wp_chatfloat', '0') !== '0' ? 'float' : 'sidebar';
-    if (vm === null) vm = prefGet('wp_layout', 'sidebar') === 'theater' ? 'float' : 'sidebar';
+    var cm = prefGet('wp_chat_mode', 'sidebar'),
+      vm = prefGet('wp_video_mode', 'sidebar');
     var mx = Number(prefGet('wp_cam_max', '4'));
     return {
       chatMode: cm,
@@ -3302,24 +3299,6 @@
     };
   }
 
-  function disconnect() {
-    O.clearStickers();
-    state.typingActive = false;
-    if (state.typingTimer) {
-      clearTimeout(state.typingTimer);
-      state.typingTimer = null;
-    }
-    renderTyping([]); // onclose is unhooked below: "X is typing" would ride into the next room
-    state.groupId = null;
-    if (state.ws) {
-      try {
-        state.ws.onopen = state.ws.onmessage = state.ws.onerror = state.ws.onclose = null;
-        state.ws.close();
-      } catch (x) {}
-      state.ws = null;
-    }
-  }
-
   // ---- main poll loop ----
   // The room page's group is the party, always.
   function tick() {
@@ -3331,10 +3310,8 @@
         ensureButton();
         O.callBridge(); // subscribes the call UI once call.js has loaded
         refreshNowPlaying();
-        if (state.groupId !== h.group()) {
-          if (state.groupId) O.callLeave('group switch');
-          disconnect();
-          state.groupId = h.group();
+        if (!state.groupId) {
+          state.groupId = h.group(); // the page's one room, for its life
           connect();
         }
       })

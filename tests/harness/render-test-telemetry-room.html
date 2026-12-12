@@ -1,8 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="virtual-time-budget" content="30000">
 <title>TELROOM_PENDING</title>
 <!-- Harness for stall-telemetry.js on the party room page (its __wpHost): identity, the 'wp-tel'
-     events, startup traces and a movie in pieces, against a fake <video>. Loaded the way room.js
+     events, startup traces, a movie in pieces, and the stall records themselves (one per stall, its
+     fields, a seek's stamp), against a fake <video>. Loaded the way room.js
      loads it, a script element added later, with __WATCHPARTY_BASE '' (the room at the root of its
      origin): the rows go to this origin's /telemetry. Resource Timing is stubbed (a real request
      from file:// may give no entry, and a room trace's PlaybackInfo mark would be missing for
@@ -171,8 +173,44 @@
       stage.appendChild(w);
       setTimeout(function () {
         ck('a swapped element binds on the tick', w.dataset.wpTelHooked === '1');
-        done();
+        var h = window.__wpPlayHealth;
+        ck('health idle shape', h.playing === false && h.stalled === false && h.stalledAt === 0 && typeof h.ahead === 'number');
+        setTimeout(function () { step6(w); }, 1600);   // (past MIN_GAP_MS)
       }, 1200);
+    }
+    function step6(w) {
+      // a plain stall: one well-formed record when it ends
+      var n = rows('stall').length;
+      fake(w, 'currentSrc', 'http://jf/Videos/x/stream.mp4?api_key=SECRET');
+      fire(w, 'waiting');
+      var hs = window.__wpPlayHealth;
+      ck('health marks the stall at once', hs.stalled === true && hs.stalledAt > 0);
+      ck('a plain stall is classified, not as a seek', typeof hs.stallKind === 'string' && hs.stallKind !== '' && hs.stallKind !== 'seek');
+      setTimeout(function () {
+        fire(w, 'playing');
+        var r = last('stall');
+        ck('health clears the stall on playing', window.__wpPlayHealth.stalled === false && window.__wpPlayHealth.stalledAt === hs.stalledAt);
+        ck('one record after recovery', rows('stall').length === n + 1);
+        ck('its fields', r.recovered === true && typeof r.durationMs === 'number' && r.durationMs >= 0 &&
+           typeof r.aheadAtStall === 'number' && typeof r.hint === 'string' && r.hint.length > 0 && r.sinceSeekMs === null);
+        ck('src carries no query string', String(r.src || '').indexOf('?') === -1);
+        // a stall right after a seek is stamped with it
+        fire(w, 'seeking');
+        fire(w, 'waiting');
+        setTimeout(function () {
+          fire(w, 'playing');
+          ck('sinceSeekMs stamped', rows('stall').length === n + 2 && typeof last('stall').sinceSeekMs === 'number' && last('stall').sinceSeekMs <= 5000);
+          ck('health stallKind is seek after a seek', window.__wpPlayHealth.stallKind === 'seek');
+          // a second waiting while a stall is open is the same stall
+          fire(w, 'waiting');
+          fire(w, 'waiting');
+          setTimeout(function () {
+            fire(w, 'playing');
+            ck('nested waiting folded into one record', rows('stall').length === n + 3);
+            done();
+          }, 2000);
+        }, 2000);
+      }, 500);
     }
   })();
 </script>

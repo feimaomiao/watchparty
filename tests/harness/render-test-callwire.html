@@ -3,23 +3,12 @@
 <title>CALLWIRE_PENDING</title>
 <link rel="stylesheet" href="../../web/chat-overlay.css"></head>
 <body>
-<!-- The overlay <-> call.js seam (plan Task 7): call frames on the chat socket reach call.js,
-     call.js's sends go out on the chat socket, and the page's host moving to another room calls
-     __wpCall.leave(). Real chat-overlay.js + real call.js; the socket is a scriptable stub.
+<!-- The overlay <-> call.js seam: call frames on the chat socket reach call.js, and call.js's sends
+     go out on the chat socket. Real chat-overlay.js + real call.js; the socket is a scriptable stub.
      Title: CALLWIRE_OK / CALLWIRE_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script>
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.__wpSocket = null;
-  function FakeWebSocket(url) {
-    this.url = url; this.readyState = 0; this.sent = []; window.__wpSocket = this;
-    var self = this;
-    setTimeout(function () { self.readyState = 1; if (self.onopen) self.onopen({}); }, 0);
-  }
-  FakeWebSocket.prototype.send = function (d) { this.sent.push(d); };
-  FakeWebSocket.prototype.close = function () { this.readyState = 3; if (this.onclose) this.onclose({}); };
-  window.WebSocket = FakeWebSocket;
+  fakeSocket();
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>
@@ -60,21 +49,7 @@
         // chat frames still go to the chat, not only to call.js
         deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
         ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));
-        // the host moves to another room -> __wpCall.leave(), and the chat says hello there
-        var leaves = 0, orig = C.leave, sock0 = window.__wpSocket;
-        C.leave = function () { leaves++; return orig.apply(C, arguments); };
-        S.inCall = true; C.setCaps(C.snapshot().caps);    // in a call (the overlay sees it on emit)
-        setTimeout(function () {         // > POLL_MS: the overlay's ticks, in the same room
-          ck('the same room: the call stays', leaves === 0 && window.__wpSocket === sock0);
-          window.__wpHost.group = function () { return 'room:harness2'; };
-          setTimeout(function () {
-            ck('another room: __wpCall.leave()', leaves >= 1);
-            var hello = window.__wpSocket !== sock0 && window.__wpSocket.sent[0] && JSON.parse(window.__wpSocket.sent[0]);
-            ck('... and a hello to the new room', !!hello && hello.type === 'hello' && hello.groupId === 'room:harness2');
-            C.leave = orig;
-            done();
-          }, 5000);
-        }, 5000);
+        done();
       }, 1500);
     }, 1000);
     function done() { document.title = fails.length ? 'CALLWIRE_FAIL: ' + fails.join('; ') : 'CALLWIRE_OK'; }

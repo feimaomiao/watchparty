@@ -15,8 +15,6 @@
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
   // the movie: "playing" until something pauses it
   var movie = document.getElementById('movie'), moviePaused = false, localPauses = 0;
   Object.defineProperty(movie, 'paused', { get: function () { return moviePaused; } });
@@ -24,30 +22,15 @@
   movie.pause = function () { localPauses++; moviePaused = true; };
   var hostPauses = 0;
   window.__wpHost.pause = function () { hostPauses++; };
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
   var downloads = [], opened = [];
   HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push(this.download); };
   window.open = function (u) { opened.push(u); return null; };
 
-  window.__wpCallStarted = true;
-  var listeners = [], photoListeners = [], calls = { setPure: [], setRoomPure: [], setPhotos: [], takePhoto: [], events: [], heights: [] };
-  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } }, peers: {},
-               photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
+  var photoListeners = [], calls = { setPure: [], setRoomPure: [], setPhotos: [], takePhoto: [], events: [], heights: [] };
   var nextPhoto = null;
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {},
-    setDisplayHeight: function () {}, setDisplayHeights: function (m) { calls.heights.push(m); },
+  var SNAP = callStub({ caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } },
+                       photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } }, {
+    setDisplayHeights: function (m) { calls.heights.push(m); },
     reportEvent: function (d) { calls.events.push(d.ev + ':' + (d.detail || '')); },
     setPure: function (on) { calls.setPure.push(on); },
     // the server's answer to a switch: a call-state with the call's new mode, by me
@@ -55,12 +38,7 @@
     setPhotos: function (on) { calls.setPhotos.push(on); SNAP.photos = { mine: on, allOn: SNAP.photos.allOn, off: SNAP.photos.off }; emit({}); },
     takePhoto: function (id) { calls.takePhoto.push(id); return nextPhoto; },
     onPhoto: function (fn) { photoListeners.push(fn); return function () {}; }
-  };
-  function fakeStream() {
-    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
-    return c.captureStream(5);
-  }
+  });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
   // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
   var fakePip = null;

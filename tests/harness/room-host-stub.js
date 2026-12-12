@@ -3,6 +3,121 @@
 // page loads this first. Each module reads the host at call time, so a page changes what its test
 // needs on window.__wpHost afterwards: token(), nowItem(), pause(), admin()... Not a harness itself
 // (run-tests.sh runs render-*.html).
+// No server here: the socket is a dead one (fakeSocket() makes a scriptable one), fetch answers {} and
+// beacons go nowhere; a page replaces any of these after loading this. Also for the pages, as globals:
+// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), and uncaught (errors thrown in a
+// handler, which never reach a page's checks).
+var uncaught = [];
+window.addEventListener('error', function (e) {
+  uncaught.push(e.message);
+});
+function DeadSocket() {
+  this.readyState = 0;
+}
+DeadSocket.prototype.send = DeadSocket.prototype.close = function () {};
+window.WebSocket = DeadSocket;
+window.fetch = function () {
+  return Promise.resolve({
+    ok: true,
+    json: function () {
+      return Promise.resolve({});
+    }
+  });
+};
+navigator.sendBeacon = function () {
+  return true;
+};
+// A scriptable chat socket (window.__wpSocket): open on the next tick, every send() kept in .sent; a
+// page delivers frames through its onmessage.
+function fakeSocket() {
+  window.__wpSocket = null;
+  function FakeWebSocket(url) {
+    var self = this;
+    this.url = url;
+    this.readyState = 0;
+    this.sent = [];
+    window.__wpSocket = this;
+    setTimeout(function () {
+      self.readyState = 1;
+      if (self.onopen) self.onopen({});
+    }, 0);
+  }
+  FakeWebSocket.prototype.send = function (d) {
+    this.sent.push(d);
+  };
+  FakeWebSocket.prototype.close = function () {
+    this.readyState = 3;
+    if (this.onclose) this.onclose({});
+  };
+  window.WebSocket = FakeWebSocket;
+}
+// A scriptable window.__wpCall (the real call.js, if loaded, sees __wpCallStarted and stays inert): its
+// snapshot is the defaults with `snap` over them, every method a no-op unless `methods` has it; emit(patch)
+// changes the snapshot and tells the listeners. Returns the snapshot.
+var emit;
+function callStub(snap, methods) {
+  var S = {
+      inCall: false,
+      id: null,
+      members: [],
+      audioBlocked: false,
+      pressure: 0,
+      local: { stream: null, mic: true, cam: false, headphones: false },
+      caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } },
+      peers: {}
+    },
+    listeners = [],
+    k;
+  for (k in snap || {}) S[k] = snap[k];
+  emit = function (patch) {
+    for (var k in patch) S[k] = patch[k];
+    listeners.forEach(function (f) {
+      f(S);
+    });
+  };
+  function none() {}
+  var C = {
+    snapshot: function () {
+      return S;
+    },
+    on: function (fn) {
+      listeners.push(fn);
+      fn(S);
+      return none;
+    },
+    join: function () {
+      return Promise.resolve();
+    },
+    setCam: function () {
+      return Promise.resolve();
+    },
+    takePhoto: function () {
+      return null;
+    },
+    onPhoto: function () {
+      return none;
+    }
+  };
+  'attach onFrame leave setMic setCaps setHeadphones resumeAudio setDisplayHeight setDisplayHeights reportEvent setPure setRoomPure setPhotos'
+    .split(' ')
+    .forEach(function (m) {
+      C[m] = none;
+    });
+  for (k in methods || {}) C[k] = methods[k];
+  window.__wpCallStarted = true;
+  window.__wpCall = C;
+  return S;
+}
+// a camera: a canvas's stream
+function fakeStream() {
+  var c = document.createElement('canvas');
+  c.width = 320;
+  c.height = 180;
+  var g = c.getContext('2d');
+  g.fillStyle = '#48c';
+  g.fillRect(0, 0, 320, 180);
+  return c.captureStream(5);
+}
 (function () {
   // the modules load their siblings from beside themselves: ../../web, as room.html's base is its own
   if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web', location.href).href;
