@@ -713,7 +713,7 @@ eq(
     [h.sharePace(null, 1e6, P), h.sharePace(3e6, null, P)],
     [5e5, 5e5]
   );
-  // bob's numbers: 24-min episodes (1452 s), a 600 s bank, a 500 MB copy; mid starts with ~1300 s left
+  // a viewer's numbers: 24-min episodes (1452 s), a 600 s bank, a 500 MB copy; mid starts with ~1300 s left
   const o = (tail, mid) => ({ capS: 600, startS: 400, calmS: 60, tailBps: tail, midBps: mid });
   const mb = x => (x === null ? null : Math.round(x / 1e6));
   // at 3 Mbps (mid at the 0.5 Mbps floor): this item's tail 225 MB + mid 40 MB = 265 MB before E(n+1);
@@ -1684,12 +1684,12 @@ function fakeDir() {
       __wpHost: {
         streamOnly: () => page.so,
         group: () => null,
-        user: () => 'bob',
+        user: () => 'carol',
         apiClient: () => ({
           accessToken: () => 'tok',
           getCurrentUserId: () => 'u',
           deviceId: () => 'd',
-          _currentUser: { Name: 'bob' },
+          _currentUser: { Name: 'carol' },
           getItem: (u, id) => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' })
         })
       }
@@ -2044,7 +2044,7 @@ function fakeDir() {
     const rows = () => posts.filter(x => x.type === 'storage').map(x => [x.reason, x.quotaMb, x.usedMb, x.user]);
     await LC.storageReport('start');
     await LC.storageReport('used');
-    eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'bob']]);
+    eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'carol']]);
     est.usage = 1.2e9;
     await LC.storageReport('used');
     page.skew += 2 * 3600000;
@@ -2052,9 +2052,9 @@ function fakeDir() {
     await LC.storageReport('full');
     await LC.storageReport('full');
     eq('storage: it moved; an hour on; full (once a minute)', rows().slice(1), [
-      ['used', 10000, 1200, 'bob'],
-      ['used', 10000, 1200, 'bob'],
-      ['full', 10000, 1200, 'bob']
+      ['used', 10000, 1200, 'carol'],
+      ['used', 10000, 1200, 'carol'],
+      ['full', 10000, 1200, 'carol']
     ]);
     delete page.nav.storage.estimate;
     // a movie taken as a whole copy from its pieces plays its parts under their own names
@@ -2095,7 +2095,7 @@ function fakeDir() {
     posts.length = 0;
     await LC.removeMany([id]);
     await settle();
-    eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, false, 'bob']]);
+    eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, false, 'carol']]);
     fresh(copy({ name: 'Show A S2E4', bytes: 1e6 }));
     st.idx.copies['b'.repeat(32)] = copy({ itemId: 'b'.repeat(32), bytes: 2e6 });
     posts.length = 0;

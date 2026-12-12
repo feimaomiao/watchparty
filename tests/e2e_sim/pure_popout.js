@@ -2,9 +2,9 @@
 // a tab in the same window: the room tab really is hidden while it's in front), and when that tab
 // was closed the cameras came back to the side, not to the pure-call stage, while the call was
 // still in pure call (the ⛶ button showed on; off + on brought the stage back).
-//   alice and bob in a video call in a room, alice floating chat + video (as alice had them); then
+//   alice and bob in a video call in a room, alice floating chat + video (as one viewer had them); then
 //   order "pop-first" (what the log shows: ↗ at 14:55:44, ⛶ at 14:55:47), "pure-first", or "night"
-//   (pop-first, then bob presses play during pure call, as bob did at 14:57:27): the tab
+//   (pop-first, then bob presses play during pure call, as a viewer did at 14:57:27): the tab
 //   closed, alice's cameras must be on the stage over the room.
 //   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]      (lib.js has the setup)
 const L = require('./lib');

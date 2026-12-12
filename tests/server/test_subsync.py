@@ -14,7 +14,7 @@ ITEM, MS = "fcf3c324f4291930596c5898f52c4779", "fcf3c324f4291930596c5898f52c4779
 ROOM = "room:k3x9q2m7pa"
 SRT = b"1\n00:00:09,955 --> 00:00:11,590\nBut before I learned\n"
 
-# what ffsubsync 0.5.1 printed on server (Show B S01E04 against its pre-sync subtitle), rich's columns and all
+# what ffsubsync 0.5.1 printed for Show B S01E04 against its pre-sync subtitle, rich's columns and all
 LOG = """[21:43:20] INFO     extracting speech segments from reference     ffsubsync.py:298
            INFO     offset seconds: -46.580                     ffsubsync.py:256
            INFO     framerate scale factor: 1.000               ffsubsync.py:257

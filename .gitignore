@@ -20,3 +20,4 @@ skills-lock.json
 .claude/settings.local.json
 .ruff_cache/
 .pytest_cache/
+CLAUDE.local.md

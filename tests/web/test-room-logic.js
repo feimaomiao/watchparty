@@ -2854,7 +2854,7 @@ const noCopyHere = (why, extra) =>
     );
   }
   // ---- the sound picked is the sound heard (production 2026-11-10, Show A S2 in the room "Show A / Show B") ----
-  // A Jellyfin as 10.11 measured on server: the pick counts only with MediaSourceId (else the account's
+  // A Jellyfin as 10.11 measured: the pick counts only with MediaSourceId (else the account's
   // remembered track comes back), and with the room's profile only the first track plays as is.
   {
     const v = { Index: 0, Type: 'Video', Codec: 'hevc' };

@@ -1,5 +1,5 @@
 // End-to-end: the party room (spec `git show 9272cfa:docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`).
-// REAL watchparty (watchparty_server.py on :8798, its own origin, like svc:example) serving
+// REAL watchparty (watchparty_server.py on :8798, its own origin, as in production) serving
 // web/room.html, and the REAL throwaway Jellyfin 10.11 (throwaway_jellyfin.sh) on :18096 — another
 // origin, so every Jellyfin call, stream, segment and subtitle crosses origins like production.
 // Two headless Chromes (separate profiles): wp-alice (A) and wp-bob (B), each signing in with Quick

@@ -1048,10 +1048,7 @@ eq(
     c.pureLine('alice', c.sendLimit(2, 4, 4), c.askLimit(2, 4), 720),
     c.pureLine('bob', c.sendLimit(4, 2, 4), c.askLimit(4, 4), 720)
   ],
-  [
-    'with alice: send=med/my-setting ask=med/my-setting cam=720',
-    'with bob: send=med/they-ask ask=full/none cam=720'
-  ]
+  ['with alice: send=med/my-setting ask=med/my-setting cam=720', 'with bob: send=med/they-ask ask=full/none cam=720']
 );
 {
   const H = c.PURE_LOG_HOLD_MS,

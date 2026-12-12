@@ -3447,7 +3447,7 @@
     s.async = true;
     (document.head || document.documentElement).appendChild(s);
   }
-  // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: bob's room
+  // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: a viewer's room
   // in a second browser profile had no copies, and nothing said it was another browser) ----
   function telPost(row) {
     var body = JSON.stringify(row);

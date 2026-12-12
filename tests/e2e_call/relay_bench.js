@@ -1,13 +1,14 @@
-// Direct (browser to browser) vs relayed (through a TURN server on server) — the same 2-person call
-// measured both ways between this laptop and server. Manual, needs:
-//   * server: Playwright's Chromium in ~/wpbench-tmp (npm i playwright; npx playwright install chromium)
-//     — NOT Brave: a managed policy pins Brave to a VPN proxy — and a TURN server
-//     (coturn) listening on server's tailnet address, user "wpbench", password in $TURN_PW.
-//   Pages load over loopback on BOTH machines (server's through ssh reverse tunnels), so each is a
-//   secure context without flags and nothing is exposed on the LAN/tailnet; the MEDIA path is
+// Direct (browser to browser) vs relayed (through a TURN server) — the same 2-person call measured
+// both ways between this machine and a second one reached over ssh. Manual, needs:
+//   * the second machine ($BENCH_SSH, an ssh destination): Playwright's Chromium in ~/wpbench-tmp
+//     (npm i playwright; npx playwright install chromium) and node on its PATH for a non-interactive ssh command
+//   * a TURN server (coturn) at $TURN_HOST, user "wpbench", password in $TURN_PW (on the second
+//     machine, if its CPU column should mean anything)
+//   Pages load over loopback on BOTH machines (the second's through ssh reverse tunnels), so each is a
+//   secure context without flags and nothing is exposed on the network; the MEDIA path is
 //   whatever ICE picks between the two machines (direct) or the TURN server (relay).
 // Both callers are pinned to 720p (the display-sized cap would otherwise throttle the comparison).
-// Usage (repo root): TURN_HOST=<server tailnet ip> TURN_PW=... node tests/e2e_call/relay_bench.js [seconds]
+// Usage (repo root): BENCH_SSH=user@host TURN_HOST=<ip> TURN_PW=... node tests/e2e_call/relay_bench.js [seconds]
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'),
@@ -16,10 +17,11 @@ const ROOT = path.join(__dirname, '..', '..');
 const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
 const SRV = path.join(__dirname, 'servers.py');
 const TURN = process.env.TURN_HOST,
-  PW = process.env.TURN_PW;
+  PW = process.env.TURN_PW,
+  REMOTE = process.env.BENCH_SSH;
 const MEASURE_S = +(process.argv[2] || 45);
-if (!TURN || !PW) {
-  console.error('need TURN_HOST, TURN_PW');
+if (!TURN || !PW || !REMOTE) {
+  console.error('need BENCH_SSH, TURN_HOST, TURN_PW');
   process.exit(2);
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -31,12 +33,12 @@ const ARGS = [
 ];
 
 function startRemoteBrowser() {
-  // launchServer on server (loopback there), reached through an ssh tunnel
+  // launchServer on the second machine (loopback there), reached through an ssh tunnel
   const js =
     "const {chromium}=require('playwright');chromium.launchServer({headless:true,host:'127.0.0.1',port:9333,args:" +
     JSON.stringify(ARGS) +
     "}).then(s=>console.log('WS '+s.wsEndpoint()))";
-  // -L: drive server's browser from here; -R: server's "localhost:8810/8797" are this laptop's test servers
+  // -L: drive its browser from here; -R: its "localhost:8810/8797" are this machine's test servers
   const p = spawn(
     'ssh',
     [
@@ -48,8 +50,8 @@ function startRemoteBrowser() {
       '8810:127.0.0.1:8810',
       '-R',
       '8797:127.0.0.1:8797',
-      'user@server',
-      'cd ~/wpbench-tmp && PATH=/opt/homebrew/bin:$PATH exec node -e ' + JSON.stringify(js)
+      REMOTE,
+      'cd ~/wpbench-tmp && exec node -e ' + JSON.stringify(js)
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
@@ -68,9 +70,7 @@ function startRemoteBrowser() {
 }
 function turnCpu() {
   try {
-    return +execFileSync('ssh', ['user@server', 'ps -o %cpu= -p $(pgrep -f bin/turnserver | head -1)'])
-      .toString()
-      .trim();
+    return +execFileSync('ssh', [REMOTE, 'ps -o %cpu= -p $(pgrep -f bin/turnserver | head -1)']).toString().trim();
   } catch (e) {
     return null;
   }
@@ -165,8 +165,8 @@ async function run(mode, local, remote) {
   } catch (e) {
     // show why: ICE states and every candidate each side gathered/received
     for (const [n, p] of [
-      ['laptop', A],
-      ['server', B]
+      ['local', A],
+      ['remote', B]
     ])
       console.log(
         n,
@@ -277,7 +277,7 @@ async function run(mode, local, remote) {
       const line = s =>
         `${s.path} ${s.net} rtt ${f(s.rttMs, 1)}ms jit ${f(s.jitterMs, 1)}ms loss ${f(s.lossPct, 2)}% in ${f(s.inKbps)}k out ${f(s.outKbps)}k avail ${f(s.availKbps)}k ${f(s.h)}p@${f(s.fps)} freezes ${s.freezes}/${f(s.freezeS, 1)}s drop ${s.dropped} conceal ${f(s.concealedPct, 2)}% lim ${s.limit}`;
       console.log(
-        `${mode.padEnd(6)} connect ${r.connectMs} ms${r.turnCpu != null ? ' | relay cpu ' + r.turnCpu + '%' : ''}\n  laptop<-server: ${line(r.A)}\n  server<-laptop: ${line(r.B)}`
+        `${mode.padEnd(6)} connect ${r.connectMs} ms${r.turnCpu != null ? ' | relay cpu ' + r.turnCpu + '%' : ''}\n  local<-remote: ${line(r.A)}\n  remote<-local: ${line(r.B)}`
       );
     }
   } finally {

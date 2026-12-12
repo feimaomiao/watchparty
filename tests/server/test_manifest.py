@@ -3,16 +3,31 @@
 - web/ holds the served files (assets.WEB_ASSETS) and nothing else but their NOTICE files, so the
   Dockerfile can copy and pre-compress it whole
 - the Dockerfile copies the whole server package and its launcher
-- with the ops repo checked out beside it (~/ops): its deploy list carries every server
-  module and every web file, and what it verifies is on it."""
+- when a deploy file list is named (git config watchparty.deployConf, or WP_DEPLOY_CONF): it carries
+  every server module and every web file, and what it verifies is on it."""
 
 import os
 import re
+import subprocess
+
 import pytest
 from watchparty import assets
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-DEPLOY_CONF = os.path.expanduser("~/deploy-files.conf")
+
+
+def _deploy_conf():
+    """The host's own deploy file list, if this clone names one (it is never in the repo)."""
+    path = os.environ.get("WP_DEPLOY_CONF", "")
+    if not path:
+        got = subprocess.run(
+            ["git", "-C", ROOT, "config", "--get", "watchparty.deployConf"], capture_output=True, text=True
+        )
+        path = got.stdout.strip()
+    return os.path.expanduser(path) if path else ""
+
+
+DEPLOY_CONF = _deploy_conf()
 COMPRESSED = (".js", ".css", ".html", ".wasm")  # what the Dockerfile's gzip line takes from web/
 
 
@@ -59,13 +74,13 @@ def deploy_list(name):
     return m.group(1) if m else ""
 
 
-@pytest.mark.skipif(not os.path.exists(DEPLOY_CONF), reason="the ops repo (~/ops) isn't here")
+@pytest.mark.skipif(not DEPLOY_CONF or not os.path.exists(DEPLOY_CONF), reason="no deploy file list named")
 def test_the_deploy_list_carries_every_module_and_web_file():
     files = set(deploy_list("FILES").split())
-    need = {"Dockerfile", "requirements.txt"} | server_files() | {"web/" + n for n in web_files()}
+    need = {"Dockerfile", "pyproject.toml", "uv.lock"} | server_files() | {"web/" + n for n in web_files()}
     missing = sorted(need - files)
-    assert not missing, "not on deploy-files.conf FILES (the container would crash-loop or 404): %s" % missing
+    assert not missing, "not on the deploy list's FILES (the container would crash-loop or 404): %s" % missing
     gone = sorted(f for f in files if not os.path.exists(os.path.join(ROOT, f)))
-    assert not gone, "on deploy-files.conf FILES but not in the repo (the deploy would refuse): %s" % gone
+    assert not gone, "on the deploy list's FILES but not in the repo (the deploy would refuse): %s" % gone
     verified = re.findall(r'"([^"|]+)\|', deploy_list("VERIFY_PAIRS"))
     assert set(verified) <= files, "verified but not deployed: %s" % sorted(set(verified) - files)

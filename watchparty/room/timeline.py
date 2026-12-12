@@ -27,7 +27,7 @@ hub.py decides, and a room can turn it off) holds the room as `waiting`, why "dr
 are back or someone presses play (spec 2026-11-06). A closed tab looks the same. A page that gave
 up (tl-player off) is not a drop.
 
-A socket that died without a goodbye while the room plays (2026-11-10: bob's room socket went
+A socket that died without a goodbye while the room plays (2026-11-10: a viewer's room socket went
 silent six times in four minutes while their downloaded copy, their call and every HTTP request
 carried on) first gets DROP_GRACE_S (hub.py's call, `grace` to leave): the room plays on, and
 grace_over holds it as above only if they aren't back by then. Their page's hello says where its player

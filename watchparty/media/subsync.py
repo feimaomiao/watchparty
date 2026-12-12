@@ -26,9 +26,9 @@ log = logging.getLogger("watchparty")
 # The room asks once a subtitle has played a while (web/room-player.js). ffmpeg reads the original
 # through Jellyfin (/Items/{id}/Download with the viewer's own token) and writes
 # the picked track as 16 kHz mono WAV (in an mkv the whole file is read: 37 s for a 3.6 GB 2160p
-# episode on server, 14-20 s for a 1080p one); ffsubsync lines the subtitle up with the speech in
+# episode on the test host, 14-20 s for a 1080p one); ffsubsync lines the subtitle up with the speech in
 # it (~2 s) and writes the result. Measured against the library sweep's speech-checked offsets
-# (~/subsync-audit on server): Show B S01E04 -46.58 s for -46.80, Show A S01E05 on its Japanese track
+# (an audit of real episodes): Show B S01E04 -46.58 s for -46.80, Show A S01E05 on its Japanese track
 # -15.64 for -15.64 -- but Show A S01E02 -9.59 x0.999 for -7.11 x0.993, so it's offered, never applied
 # by itself. Always aligned from Jellyfin's SRT of the subtitle: the same subtitle as ASS came out
 # +60 x0.96 (the cap: nonsense), and an answer at the cap is refused. An ASS subtitle's synced file
@@ -439,7 +439,7 @@ async def subsync_file(request):
 # fetched all of it again on every load of the item (each start, reload, Retry, track change).
 # Show A S2's 17 MB ASS (see SUB_MAX_BYTES) gzips to ~2.1 MB. Each request still goes to Jellyfin
 # with the viewer's own token (Jellyfin decides who may read it; it answers from its own extracted
-# copy in ~20 ms on server); only the compression is kept, by content hash, for SUBS_GZ_KEEP files.
+# copy in ~20 ms); only the compression is kept, by content hash, for SUBS_GZ_KEEP files.
 SUBS_FMTS = ("ass",)
 SUBS_GZ_KEEP = 6
 _SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
@@ -474,7 +474,7 @@ async def _sub_response(request, src, body):
 async def subs_file(request):
     """GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track
     from Jellyfin, gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin
-    itself serves subtitle streams to any token (checked on server 2026-11-11). Jellyfin's 401/403/404
+    itself serves subtitle streams to any token (checked 2026-11-11). Jellyfin's 401/403/404
     come back as they are."""
     mi = request.match_info
     item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")

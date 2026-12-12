@@ -19,7 +19,7 @@
  *
  * "Smaller" (the default quality, wp_lc_quality): the same request with a bitrate cap and a width
  * limit, so Jellyfin re-encodes anything well over the cap to 1080p at ~5 Mbps (its VideoToolbox
- * HEVC on server, ~7x real time; HDR comes out SDR). Measured 2026-10-18 (VMAF on five films):
+ * HEVC on the test host, ~7x real time; HDR comes out SDR). Measured 2026-10-18 (VMAF on five films):
  * 96-97 on most, 93-95 on grainy ones, ~4.4 GB for two hours instead of the original's ~19 GB.
  *
  * Copies are kept in 32 MiB parts (each committed when full — a stop or a closed tab loses at
@@ -726,7 +726,7 @@
   // A deadline that counts only time the tab is in front: onLate() once `ms` run out while it is.
   // Chrome doesn't load media in a hidden tab that hasn't played any, so the copy check's <video>
   // never answered in a background tab and every check failed as 'probe' though the copy was whole
-  // (2026-11-08, bob's room tab). A tab that has played answers hidden too, so the check
+  // (2026-11-08, a viewer's room tab). A tab that has played answers hidden too, so the check
   // starts at once either way; run out while hidden -> onWait() (once), then a fresh `ms` from the
   // moment the tab is shown. -> cancel(). tm: { set, clear } (tests).
   function visibleDeadline(doc, ms, onLate, onWait, tm) {
@@ -803,11 +803,11 @@
 
   // -- downloading ahead while streaming (wp_lc_stream_share, on by default) --
   // When the stream can spare the connection, judged by the stream's own bank rather than a speed
-  // test: bob's measured pipe swung 1.2-10 Mbps within minutes (2026-10-29) while the stream
+  // test: one viewer's measured pipe swung 1.2-10 Mbps within minutes (2026-10-29) while the stream
   // needed 0.7-1.5. Two windows:
   //  tail: the stream holds the rest of the item, so hls.js loads nothing more: full speed. With
   //        the room player's 600 s bank, the last ~10 min of each episode (2026-10-29: every
-  //        long quiet stretch in bob's samples was this -- pos + ahead = the runtime).
+  //        long quiet stretch in that viewer's samples was this -- pos + ahead = the runtime).
   //  mid:  a deep bank: starts at startS, stops under stopS, or once the bank keeps falling (mid-item hls.js
   //        tops it up to ~600 s, so a steady fall means the stream isn't keeping up); paced.
   // s: {ahead, toEnd (s of the item past the bank), calmMs (since the stream last started, stalled
@@ -830,7 +830,7 @@
   // tail (the last capS s -- the deepest bank seen -- at tailBps) and, if a bank that deep reaches
   // the mid window's start, what's left of the item less the calm, at midBps. Counting the whole
   // time left at the pipe instead had the download chase the next episode and never finish one
-  // (bob's numbers: ~355 MB arrives in a 24-min episode, a copy is 430-740 MB).
+  // (one viewer's numbers: ~355 MB arrives in a 24-min episode, a copy is 430-740 MB).
   // -> budgets[k], for runs[k] (null: tailBps unknown -- try it)
   function shareBudget(leftS, runs, o) {
     if (!(o.tailBps > 0))
@@ -1206,7 +1206,7 @@
   }
   // also while streaming, when the stream can spare it (wp_lc_stream_share, on by default since
   // 2026-11-14; shareTick). Off, a viewer who streamed one episode only got the next during pauses,
-  // so streamed that one too and never caught up (bob, Show A S2E9/E10: each copy cut by the play).
+  // so streamed that one too and never caught up (a viewer, Show A S2E9/E10: each copy cut by the play).
   // room.js reads the same pref for its checkbox: keep the default the same there.
   function shareOn() {
     return pref('wp_lc_stream_share', 'on') !== 'off';
@@ -2887,7 +2887,7 @@
     return bps > 0 ? Math.round(bps / 1000) : null;
   }
   // One row per download run (/telemetry, type copy), so a failure in a viewer's browser reaches the
-  // server with its reason (2026-11-09: bob's left no trace; Jellyfin logs only that one began).
+  // server with its reason (2026-11-09: a viewer's left no trace; Jellyfin logs only that one began).
   function copyReport(job, plan, outcome, e) {
     var rec = job.rec,
       mb = function (b) {
@@ -3242,7 +3242,7 @@
   // restarts the wait. The mark and when it was last on screen are saved in the index, so a tab
   // closed at the end of the night deletes it at its next start, and a reload mid-episode (back on
   // screen in seconds) keeps it. Marked or unmarked by hand too, from the copies list.
-  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 on server)
+  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
   var WATCH_TICK_MS = 1500,
     GRACE_MS = 10 * 60000,
     SEEN_EVERY_MS = 60000,
@@ -3312,7 +3312,7 @@
     return (st.watch && st.watch.id === itemId) || (itemId === st.playing && now - (st.playingAt || 0) < SERVED_MS);
   }
   // What the party rooms this viewer may join are on (/copies/rooms, every ROOMS_EVERY_MS): a watched
-  // copy of one stays (2026-11-26: a room left on an episode bob had watched; their copy of it
+  // copy of one stays (2026-11-26: a room left on an episode a viewer had watched; their copy of it
   // went from another room's page at the next start, then the room streamed it). The sweep waits
   // for the first answer, at most ROOMS_WAIT_MS: a room's own player asks for its copy only after
   // Jellyfin's PlaybackInfo, which can come after the sweep's first tick.

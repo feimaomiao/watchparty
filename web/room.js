@@ -117,7 +117,7 @@
   // nothing on); show: the room's show for left.series. Only while the show is still at that episode
   // (a rewatch of an older one leaves the show alone), and not when the next one is of the same show
   // (that load moves the show to itself).
-  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 on server)
+  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
   function leftShow(left, now, show) {
     if (
       !left ||

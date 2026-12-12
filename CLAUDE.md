@@ -7,7 +7,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Party rooms for Jellyfin: a synced player with chat + voice/video call, a standalone app beside
 Jellyfin (aiohttp server on :8770, Docker). Jellyfin is the library, the streams and the sign-in;
 nothing is injected into jellyfin-web (that mode was removed 2026-12-11).
-Standalone repo since 2026-10-10 (previously nested at `~/ops/watchparty`).
 Durable project knowledge (incidents, gotchas, what's deployed) lives in this project's
 auto-memory (`MEMORY.md`). Docs: `README.md` is for the host (features, setup, self-hosting, settings,
 security); `web/help.html` (served at `/help.html`, linked from the homepage and rooms) is the viewers'
@@ -154,9 +153,19 @@ Some pure helpers are copied into several modules on purpose, because each modul
 own. The Node tests check that the copies agree, so when you change one, change them all.
 
 **Adding a served web file**: put it in `web/`, add it to `WEB_ASSETS` in `watchparty/assets.py`
-(the server only serves files on that list) and to the deploy `FILES=` list (+ `VERIFY_PAIRS`).
+(the server only serves files on that list) and to your deploy's file list, if it has one.
 The Dockerfile copies `web/` and the `watchparty/` package whole and pre-compresses every
 `.js/.css/.html/.wasm` in `web/`, so it needs no edit; a new **Python** module only has to go on
-the deploy `FILES=` list (a new folder needs its `__init__.py` there too). Nothing but served
+that deploy list (a new folder needs its `__init__.py` there too). Nothing but served
 files and their NOTICEs may live in `web/`. `tests/server/test_manifest.py` checks all of this
 (it fails until they agree).
+
+## Deploying
+
+How this copy is deployed is the host's own and stays out of the repo: put it in
+`CLAUDE.local.md` (gitignored, loaded beside this file). The image is the `Dockerfile`; a deploy
+that copies files rather than the whole checkout must carry `Dockerfile`, `pyproject.toml`,
+`uv.lock`, `watchparty_server.py`, the `watchparty/` package and `web/`, or the container
+crash-loops. `tests/server/test_manifest.py` checks such a file list (a bash `FILES=(...)` and
+`VERIFY_PAIRS=(...)`) when `git config watchparty.deployConf <path>` (or `WP_DEPLOY_CONF`) names it.
+A room tab open across a deploy offers a reload (its build differs from the server's).

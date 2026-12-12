@@ -336,7 +336,7 @@ async def copies_slot_get(request):
 
 async def copies_rooms_post(request):
     """What the party rooms this viewer may join are on: {token} -> {ok, items: [item id]}. A browser
-    keeps a watched copy of one of these (web/local-copy.js sweepWatched; 2026-11-26: bob's copy
+    keeps a watched copy of one of these (web/local-copy.js sweepWatched; 2026-11-26: a viewer's copy
     of the episode a room was still on was deleted from another room's page, then streamed)."""
     data, bad = await read_json_object(request, COPY_SLOT_BODY_MAX)
     if bad:

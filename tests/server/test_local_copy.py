@@ -333,7 +333,7 @@ def test_ntfy_publish_wire_format():
         app = web.Application()
         app.add_routes([web.post("/", root)])
         runner, base = await serve(app)
-        cfg = dict(default_cfg(), ntfyUrl=base, ntfyToken="tk_secret", ntfyTopic="server-watchparty")
+        cfg = dict(default_cfg(), ntfyUrl=base, ntfyToken="tk_secret", ntfyTopic="watchparty")
         assert await copies.ntfy_publish(cfg, "alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
         cfg["ntfyUrl"] = "http://127.0.0.1:9"  # nothing listens: no raise
         assert await copies.ntfy_publish(cfg, "t", "m", 3, []) is None
@@ -344,7 +344,7 @@ def test_ntfy_publish_wire_format():
                 "/",
                 "Bearer tk_secret",
                 {
-                    "topic": "server-watchparty",
+                    "topic": "watchparty",
                     "title": "alice started a party copy",
                     "message": "Dune",
                     "priority": 2,

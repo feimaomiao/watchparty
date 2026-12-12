@@ -3,13 +3,13 @@
 # jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 of the docker host,
 # generated test movies (three 10-minute ones and a 1-minute one) and a five-episode show, and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
-# Run it ON the docker host as a file: the laptop's own docker (WP_SPTEST_PLATFORM=linux/arm64;
-# what tests/e2e_room/room.js wants, see there), or server's (scp it there, then ssh user@server bash
+# Run it ON the docker host as a file: this machine's own docker (WP_SPTEST_PLATFORM=linux/arm64;
+# what tests/e2e_room/room.js wants, see there), or another host's (scp it there, then ssh <host> bash
 # wp-sptest.sh; NOT `bash -s < file`: docker run would eat the rest of the script from stdin),
-# then tunnel 18096 to the laptop. Nothing outside $DIR and the container "wp-sptest" is touched.
-# On an Apple M4 host whose VM advertises SME the arm64 image died with SIGILL (exit 132)
+# then tunnel 18096 back here. Nothing outside $DIR and the container "wp-sptest" is touched.
+# On an Apple M4 host whose Linux VM advertises SME the arm64 image died with SIGILL (exit 132)
 # at random moments, later at every start, with .NET's hardware intrinsics off too (2026-10-11):
-# it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
+# there it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
 # images are made for the movies either: nothing a test needs.
 #   up   (default)  create and configure it        down  remove the container and $DIR
 set -eu

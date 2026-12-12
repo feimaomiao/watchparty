@@ -28,7 +28,7 @@ TELEMETRY_RATE_PER_MIN = 120  # global, all clients; excess -> 429
 # in config.json; "" = the usual place (set_tailscale, at start). An unreachable tailscale just warns
 # once and emits no net rows.
 TAILSCALE_BIN = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-# macOS GUI variant: the CLI is useless from launchd (it insists on finding/launching the
+# macOS GUI variant: the CLI is useless from a launchd agent (it insists on finding/launching the
 # GUI and prints "The Tailscale GUI failed to start" to STDOUT). The GUI publishes its
 # LocalAPI as 127.0.0.1:<port> + basic-auth token in this "sameuserproof" file instead —
 # re-globbed every pass because the GUI rewrites it (new port+token) on restart.
@@ -339,10 +339,10 @@ def parse_proof_name(name):
 
 
 async def _zsh_proof_path():
-    """First sameuserproof path or None — listed via zsh, NOT a python glob: on a Mac
-    zsh (not python) holds the Full Disk Access grant, and a launchd agent
-    globbing ~/Library/Group Containers directly wedges on a TCC prompt. That took the
-    whole server down on 08-26 (startup blocked before serving).
+    """First sameuserproof path or None — listed via zsh, NOT a python glob: on a Mac where
+    zsh (not python) holds the Full Disk Access grant, a launchd agent globbing
+    ~/Library/Group Containers directly wedges on a TCC prompt. That once held the whole
+    server's start (2026-08-26: blocked before it served anything).
     Absent zsh (Linux/Docker — no TCC in there; access to a bind-mounted proof dir is
     decided host-side) it falls back to a python glob; on timeout it returns None."""
     try:
@@ -630,8 +630,8 @@ async def telemetry_post(request):
 
 async def _run_tailscale_status():
     # CLI first: it works on plain-tailscaled hosts (Linux/Docker) and — on macOS — from
-    # a launchd agent whose job root is /bin/zsh (TCC `responsible=` inherits zsh's FDA;
-    # such an agent wraps python in zsh). It
+    # a launchd agent whose job root is /bin/zsh (TCC `responsible=` inherits zsh's Full Disk
+    # Access, so such an agent wraps python in zsh). It
     # reports errors on STDOUT, so gate on the payload looking like JSON.
     cli_err = None
     try:

@@ -183,7 +183,7 @@
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
     // DirectPlay (a plain <video src>) paces its own download: a byte-sized read-ahead that a
     // high-bitrate scene shrinks to a few seconds while ingest reads 0.75-1.0x — healthy, and it
-    // held alice's calls at 360p ~40% of the time (telemetry 2026-09-30: healthy DirectPlay sat
+    // held one viewer's calls at 360p ~40% of the time (telemetry 2026-09-30: healthy DirectPlay sat
     // < 5 s ahead 67 times, < 2 s twice). There only a nearly-dry, still-draining buffer counts.
     if (h.srcKind === 'progressive') return h.ahead < 2 && h.ingestRate < 1.0 ? 2 : 0;
     if (h.ingestRate < 1.0) return h.ahead < 60 ? 2 : h.ahead < 120 ? 1 : 0;
@@ -623,8 +623,8 @@
   }
 
   // ---- the boost check: a voice past 100% plays through Web Audio, with its element muted ----
-  // alice 2026-11-10 (Windows Chrome 157, USB headphones, bob at 200%): after the video tab,
-  // back, then pure call, bob went silent until a reload, while their voice still arrived.
+  // 2026-11-10 (Windows Chrome 157, USB headphones, the other caller at 200%): after the video tab,
+  // back, then pure call, the other caller went silent until a reload, while their voice still arrived.
   // Not reproduced on macOS (fake or real output): the cause is unknown, so this watches what is
   // heard. Each tick (~1 s): the boost context's clock should move with the wall clock, and while
   // the sender's RTP level says voice (BOOST.voiceDb, past the jitter buffer by ~24 ms: see DUCK)

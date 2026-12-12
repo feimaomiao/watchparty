@@ -178,6 +178,4 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
 docs/                           # design notes and plans
-scripts/spikes/                 # one-off measurements kept for reference
-deploy/macos/                   # native macOS: the LaunchAgent that keeps the server running
 ```

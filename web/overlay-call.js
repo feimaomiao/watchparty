@@ -1114,7 +1114,7 @@
   // 12-10). The roster as first found (a page load, another group) is taken silently. A leave waits,
   // and whoever is back by then never went: LEAVE_SURE_MS for someone who left the roster outright
   // (Leave, or a reload, which joins again in seconds), DROP_SURE_MS for someone the server held as
-  // dropped first (grace) -- bob's dropped sockets came back 6-72 s after that, mostly 17-40
+  // dropped first (grace) -- one viewer's dropped sockets came back 6-72 s after that, mostly 17-40
   // (11-18..12-10), with the call itself up all along. In the call, a leave also waits while our
   // own link to them is still connected; a restarted server rebuilds the call one resume at a time.
   var LEAVE_SURE_MS = 10000,
