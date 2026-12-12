@@ -1,0 +1,68 @@
+# pre-commit (https://pre-commit.com): every commit and every merge, on what is staged. Set up once
+# per clone (worktrees share it): .venv/bin/pre-commit install
+# CI runs the same hooks over every file (.github/workflows/ci.yml), the tests hook aside.
+#
+# The fixers (whitespace, final newline, ruff, prettier) fix the files in place and fail the
+# commit: look at the change, stage it, commit again. Versions: `pre-commit autoupdate` for
+# pre-commit-hooks; ruff's rev and prettier's version follow uv.lock and package-lock.json
+# (tests/server/test_precommit.py fails until they agree).
+default_install_hook_types: [pre-commit, pre-merge-commit]
+minimum_pre_commit_version: "4.4.0" # language: unsupported
+
+# Vendored files stay byte for byte as upstream ships them (rnnoise-NOTICE.txt pins
+# rnnoise-worklet.js's sha256; libass-wasm-NOTICE.txt carries upstream's license text as shipped):
+# no whitespace, newline or format fixes: the `&vendored` exclude below (first on trailing-whitespace,
+# then `*vendored`). .prettierignore lists the same JS.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: &vendored >-
+          ^web/(hls\.min\.js|subtitles-octopus(-worker)?\.js|libpgs(\.worker)?\.js|rnnoise-worklet\.js|libass-wasm-NOTICE\.txt)$
+      - id: end-of-file-fixer
+        exclude: *vendored
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: *vendored
+      - id: fix-byte-order-marker
+        exclude: *vendored
+      - id: check-merge-conflict
+        args: [--assume-in-merge] # on every commit, not only while merging
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-xml
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+      - id: check-case-conflict
+      - id: check-added-large-files
+        args: [--maxkb=4096, --enforce-all] # above the largest vendored file (~2.2 MB wasm)
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.13 # = ruff in uv.lock
+    hooks:
+      - id: ruff-check # ruff.toml
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: prettier
+        name: prettier
+        language: node
+        additional_dependencies: [prettier@3.9.8] # = prettier in package-lock.json
+        entry: prettier --write --log-level warn # .prettierrc.json, .prettierignore
+        files: \.(js|mjs|cjs)$
+        exclude: *vendored
+
+      # the type check and the fast tests (ty + pytest + the Node unit tests), skipped when only docs
+      # change; the browser harnesses run in ./run-tests.sh and CI
+      - id: run-tests
+        name: ./run-tests.sh --no-browser
+        language: unsupported
+        entry: ./run-tests.sh --no-browser
+        pass_filenames: false
+        require_serial: true
+        exclude: \.md$|^docs/|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$
