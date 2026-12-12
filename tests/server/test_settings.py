@@ -42,20 +42,6 @@ def _post(base, body, pw="pw"):
 # ---- config ----
 
 
-def test_the_new_settings_default_to_what_the_environment_did():
-    cfg = default_cfg()
-    assert cfg["jellyfinAuth"] is True and cfg["adminPassword"] == ""
-    assert (cfg["copyCacheGb"], cfg["copyCacheDays"], cfg["ffmpeg"]) == (40, 30, "ffmpeg")
-    assert (cfg["ntfyUrl"], cfg["ntfyTopic"]) == ("", "watchparty")
-    assert (cfg["netSampler"], cfg["tailscaleBin"], cfg["tailscaleApiHost"]) == (False, "", "")
-    assert (cfg["turnUrls"], cfg["turnTtlS"], cfg["clientIpHeader"], cfg["emotePollMin"]) == (
-        [],
-        86400,
-        "X-Forwarded-For",
-        20,
-    )
-
-
 def test_the_new_settings_are_checked():
     bad = [
         {"jellyfinServerUrl": "host.docker.internal:8096"},

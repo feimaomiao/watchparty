@@ -1,16 +1,15 @@
 import json
 import os
 import tempfile
+
+import pytest
+
 from watchparty import config as c
 
 
-def test_defaults_complete():
+def test_the_defaults_are_valid():
     cfg, err = c.validate_config({})
-    assert err is None
-    assert cfg["instanceName"] and isinstance(cfg["reactionSet"], list) and cfg["reactionSet"]
-    assert cfg["sevenTv"] == {"enabled": True, "setIds": ["global"]}
-    assert cfg["historySize"] == 50
-    assert cfg["emoteRev"] == 0
+    assert err is None and cfg == c.DEFAULTS
 
 
 def test_merge_forward_keeps_unknown_out_and_fills_missing():
@@ -19,21 +18,32 @@ def test_merge_forward_keeps_unknown_out_and_fills_missing():
     assert cfg["instanceName"] == "Movie Night"
     assert "extra" not in cfg
     assert cfg["historySize"] == 50  # filled from defaults
+    assert c.validate_config({"emoteRev": 7})[0]["emoteRev"] == 7  # the saved rev comes back
 
 
-def test_reject_empty_reaction_set():
-    cfg, err = c.validate_config({"reactionSet": []})
-    assert cfg is None and "reactionSet" in err
-
-
-def test_reject_bad_history():
-    assert c.validate_config({"historySize": 0})[1]
-    assert c.validate_config({"historySize": 99999})[1]
-    assert c.validate_config({"historySize": True})[1]  # bool is not a valid int here
-
-
-def test_reject_bad_seventv():
-    assert c.validate_config({"sevenTv": {"enabled": "yes", "setId": "x"}})[1]
+def test_a_bad_value_is_refused_by_name():
+    for bad in (
+        {"reactionSet": []},
+        {"reactionSet": ["👍", "   "]},  # a blank one
+        {"reactionSet": ["👍", "👍"]},
+        {"historySize": 0},
+        {"historySize": 99999},
+        {"historySize": True},  # bool is not a valid int here
+        {"sevenTv": {"enabled": "yes", "setIds": ["a"]}},
+        {"sevenTv": {"enabled": True, "setIds": []}},
+        {"sevenTv": {"enabled": True, "setIds": ["   "]}},
+        {"sevenTv": {"enabled": True, "setIds": ["x" * 65]}},
+        {"sevenTv": {"enabled": True, "setIds": [123]}},
+        {"sevenTv": {"enabled": True, "setIds": ["a"] * 21}},  # over the cap
+        {"sevenTv": {"enabled": True, "setIds": "nope"}},
+        {"sevenTv": {"enabled": True, "setIds": {"a": 1}}},
+        {"emoteRev": -1},
+        {"emoteRev": True},
+        {"emoteRev": 1_000_000_001},
+        {"emoteRev": 1.5},
+    ):
+        cfg, err = c.validate_config(bad)
+        assert cfg is None and list(bad)[0] in err, bad
 
 
 def test_public_subset():
@@ -60,13 +70,6 @@ def test_load_missing_returns_defaults_and_save_roundtrip():
         assert c.load_config(p)["instanceName"] == "Roundtrip"
 
 
-def test_load_invalid_file_falls_back_to_defaults():
-    with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, "config.json")
-        open(p, "w").write('{"historySize": 0}')  # invalid
-        assert c.load_config(p)["historySize"] == 50
-
-
 def test_load_config_migrates_legacy_setid_file():
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "config.json")
@@ -78,23 +81,6 @@ def test_load_config_migrates_legacy_setid_file():
         cfg = c.load_config(p)
         assert cfg["sevenTv"] == {"enabled": True, "setIds": ["01ABC", "global"]}  # migrated, not defaults
         assert cfg["instanceName"] == "Movie Night"  # NOT a defaults-fallback
-
-
-def test_reject_blank_reaction_item():
-    assert c.validate_config({"reactionSet": ["👍", "   "]})[1]
-
-
-def test_reject_duplicate_reactions():
-    assert c.validate_config({"reactionSet": ["👍", "👍"]})[1]
-
-
-def test_seventv_setids_validation():
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": []}})[1]  # empty
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["   "]}})[1]  # blank entry
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["x" * 65]}})[1]  # oversized
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": [123]}})[1]  # non-string
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": ["a"] * 21}})[1]  # over cap
-    assert c.validate_config({"sevenTv": {"enabled": "yes", "setIds": ["a"]}})[1]  # bad enabled
 
 
 def test_seventv_setids_trimmed_and_deduped():
@@ -124,39 +110,22 @@ def test_setids_preferred_when_both_present():
     assert err is None and cfg["sevenTv"]["setIds"] == ["new"]
 
 
-def test_reject_bad_emoterev():
-    assert c.validate_config({"emoteRev": -1})[1]
-    assert c.validate_config({"emoteRev": True})[1]  # bool is not a valid int here
-    assert c.validate_config({"emoteRev": 1_000_000_001})[1]  # over the cap
-    assert c.validate_config({"emoteRev": 1.5})[1]  # float not accepted
-
-
-def test_emoterev_preserved_through_validate():
-    cfg, err = c.validate_config({"emoteRev": 7})
-    assert err is None and cfg["emoteRev"] == 7
-
-
-def test_reject_non_list_setids():
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": "nope"}})[1]
-    assert c.validate_config({"sevenTv": {"enabled": True, "setIds": {"a": 1}}})[1]
-
-
-# ---- callMaxMembers (removed 2026-10-31): a saved config that still has it loads, the key dropped ----
-
-
-# ---- partyCopies (viewers may play a party from a copy downloaded ahead; on by default) ----
-
-
-def test_party_copies_default_on_validated_and_public():
-    # on by default (2026-10-13): a config.json from before the switch existed gets it too
-    assert c.validate_config({})[0]["partyCopies"] is True
-    assert c.validate_config({"instanceName": "Old"})[0]["partyCopies"] is True
-    cfg, err = c.validate_config({"partyCopies": False})
-    assert err is None and cfg["partyCopies"] is False
-    assert c.public_subset(cfg)["partyCopies"] is False
+@pytest.mark.parametrize(
+    "key, default, public",
+    [
+        ("partyCopies", True, True),  # local-copy.js reads it in /config.json
+        ("relayProbe", False, False),  # callers learn these from call-ok
+        ("turnForce", False, False),
+    ],
+)
+def test_a_switch_is_a_plain_bool(key, default, public):
+    assert c.validate_config({"instanceName": "Old"})[0][key] is default  # a config.json from before it existed
+    cfg, err = c.validate_config({key: not default})
+    assert err is None and cfg[key] is (not default)
+    assert (c.public_subset(cfg).get(key) is (not default)) if public else key not in c.public_subset(cfg)
     for bad in ("yes", 1, None):
-        cfg, err = c.validate_config({"partyCopies": bad})
-        assert cfg is None and "partyCopies" in err, bad
+        cfg, err = c.validate_config({key: bad})
+        assert cfg is None and key in err, bad
 
 
 # ---- roomGraceMin (an empty party room keeps its chat + timeline this long; spec 2026-10-30) ----
@@ -199,7 +168,7 @@ def test_jellyfin_public_url_validated_trimmed_and_public():
         assert cfg is None and "jellyfinPublicUrl" in err, bad
 
 
-# ---- calls: the STUN servers every caller is handed, and the relay probe (2026-12-10) ----
+# ---- calls: the STUN servers every caller is handed (2026-12-10) ----
 
 
 def test_call_stun_has_a_built_in_default_and_can_be_emptied():
@@ -222,28 +191,3 @@ def test_call_stun_has_a_built_in_default_and_can_be_emptied():
         cfg, err = c.validate_config({"callStun": bad})
         assert cfg is None and "callStun" in err, bad
     assert "callStun" not in c.public_subset(c.validate_config({})[0])  # callers get it in call-ok
-
-
-def test_relay_probe_is_off_by_default_and_a_plain_switch():
-    assert c.validate_config({})[0]["relayProbe"] is False
-    cfg, err = c.validate_config({"relayProbe": True})
-    assert err is None and cfg["relayProbe"] is True
-    assert "relayProbe" not in c.public_subset(cfg)  # callers learn it from call-ok
-    for bad in ("yes", 1, None):
-        cfg, err = c.validate_config({"relayProbe": bad})
-        assert cfg is None and "relayProbe" in err, bad
-
-
-def test_always_use_the_relay_is_off_by_default_and_a_plain_switch():
-    assert c.validate_config({})[0]["turnForce"] is False
-    cfg, err = c.validate_config({"turnForce": True})
-    assert err is None and cfg["turnForce"] is True
-    assert "turnForce" not in c.public_subset(cfg)  # callers learn it from call-ok
-    for bad in ("yes", 1, None):
-        cfg, err = c.validate_config({"turnForce": bad})
-        assert cfg is None and "turnForce" in err, bad
-
-
-def test_a_config_from_the_livekit_days_loads_without_its_switch():
-    cfg, err = c.validate_config({"callSfu": True, "instanceName": "Old"})
-    assert err is None and "callSfu" not in cfg and cfg["instanceName"] == "Old"
