@@ -11,6 +11,13 @@ function eq(name, got, want) {
     console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   } else console.log(`ok  ${name}`);
 }
+// async: an await that never settles would end the run early and quietly; that is a failure too
+let reachedEnd = false;
+process.on('exit', () => {
+  if (reachedEnd) return;
+  console.error(`ended before the last test (${failures} failure(s) so far)`);
+  process.exitCode = 1;
+});
 // two blocks run async (room-sync's up next, room-player's loads): the last one out reports
 let finishing = 2;
 function finish() {
@@ -19,6 +26,7 @@ function finish() {
     console.error(failures + ' failure(s)');
     process.exit(1);
   }
+  reachedEnd = true;
   console.log('all room helper tests passed');
 }
 const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i][1] });

@@ -11,6 +11,13 @@ function eq(name, got, want) {
     console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   } else console.log(`ok  ${name}`);
 }
+// async: an await that never settles would end the run early and quietly; that is a failure too
+let reachedEnd = false;
+process.on('exit', () => {
+  if (reachedEnd) return;
+  console.error(`ended before the last test (${failures} failure(s) so far)`);
+  process.exitCode = 1;
+});
 
 // the fixture is shaped like Jellyfin's conversion (frag_keyframe+empty_moov+delay_moov): 8 fragments of 1 s
 const body = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'frag.mp4'));
@@ -345,5 +352,6 @@ const code = p =>
     console.error(failures + ' FAILED');
     process.exit(1);
   }
+  reachedEnd = true;
   console.log('all roll logic tests passed');
 })();

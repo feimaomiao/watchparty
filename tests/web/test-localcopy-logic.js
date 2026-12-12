@@ -9,6 +9,13 @@ function eq(name, got, want) {
     console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   } else console.log(`ok  ${name}`);
 }
+// async: an await that never settles would end the run early and quietly; that is a failure too
+let reachedEnd = false;
+process.on('exit', () => {
+  if (reachedEnd) return;
+  console.error(`ended before the last test (${failures} failure(s) so far)`);
+  process.exitCode = 1;
+});
 const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.stringify(info) : ''), !!c, true);
 
 // ---- heldSummary: what a browser holds, for its `copies` row (2026-11-11) ----
@@ -1937,5 +1944,6 @@ function fakeDir() {
     console.error(failures + ' FAILED');
     process.exit(1);
   }
+  reachedEnd = true;
   console.log('all local-copy logic tests passed');
 })();

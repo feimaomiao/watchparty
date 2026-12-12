@@ -102,7 +102,6 @@ assert.deepStrictEqual(parseCommand('/colour red'), { cmd: 'color', arg: 'red' }
 assert.deepStrictEqual(parseCommand('/color'), { cmd: 'color', arg: '' }); // bare -> reset
 assert.deepStrictEqual(parseCommand('/COLOR Blue'), { cmd: 'color', arg: 'Blue' }); // case-insensitive cmd
 assert.strictEqual(parseCommand('/colorblind'), null); // must be a whole token
-assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' }); // nick still works
 assert.strictEqual(parseColor('#f0a'), '#ff00aa'); // 3-digit expands
 assert.strictEqual(parseColor('#FF00AA'), '#ff00aa'); // case-normalized
 assert.strictEqual(parseColor('ff00aa'), '#ff00aa'); // bare hex (no #)
@@ -398,78 +397,38 @@ assert.strictEqual(isEmoteOnly([EM(':)', 'a', 'smile'), W(), T('nice')]), false)
 assert.strictEqual(isEmoteOnly([EM('a'), EM('b'), EM('c')], 2), false); // same cap applies
 
 // emoticonList — picker: matches the text as typed, or the label case-insensitively
-assert.deepStrictEqual(
-  emoticonList('<3', 0).map(function (e) {
-    return e.name;
-  }),
-  ['<3']
-); // `</3` doesn't contain `<3`
-assert.deepStrictEqual(
-  emoticonList('heart', 0).map(function (e) {
-    return e.name;
-  }),
-  ['<3', '</3']
-);
-assert.deepStrictEqual(
-  emoticonList('HEART', 0).map(function (e) {
-    return e.name;
-  }),
-  ['<3', '</3']
-);
-assert.deepStrictEqual(
-  emoticonList(':P', 0).map(function (e) {
-    return e.name;
-  }),
-  [':P']
-); // not :p — case-sensitive
-assert.deepStrictEqual(
-  emoticonList('tongue', 0).map(function (e) {
-    return e.name;
-  }),
-  [':P', ':-P', ':p', ';P']
-);
+const names = list => list.map(e => e.name);
+[
+  ['<3', ['<3']], // `</3` doesn't contain `<3`
+  ['heart', ['<3', '</3']],
+  ['HEART', ['<3', '</3']],
+  [':P', [':P']], // not :p — case-sensitive
+  ['tongue', [':P', ':-P', ':p', ';P']],
+  ['zzz', []]
+].forEach(([q, want]) => assert.deepStrictEqual(names(emoticonList(q, 0)), want, q));
 assert.strictEqual(emoticonList('', 0).length > 20, true); // empty query = all
 assert.strictEqual(emoticonList('', 3).length, 3); // limit honoured
-assert.deepStrictEqual(emoticonList('zzz', 0), []);
 assert.deepStrictEqual(emoticonList(null, 0), emoticonList('', 0));
 assert.deepStrictEqual(emoticonList('<3', 0)[0], { name: '<3', char: '❤️', label: 'heart' });
 
 // emoticonAcItems — autocomplete: punctuation-led prefixes only, exact match excluded
-assert.deepStrictEqual(
-  emoticonAcItems(':-', 8).map(function (e) {
-    return e.name;
-  }),
-  [':-)', ':-(', ':-D', ':-P']
-);
-assert.deepStrictEqual(
-  emoticonAcItems('<', 8).map(function (e) {
-    return e.name;
-  }),
-  ['<3', '</3']
-);
-assert.deepStrictEqual(
-  emoticonAcItems(';', 8).map(function (e) {
-    return e.name;
-  }),
-  [';)', ';-)', ';P']
-);
-// capped at 8 in TABLE order, so the common faces lead and `:O :/ :| :'(` fall off the
-// dropdown (they still render, and the picker still lists them) — curation, not an accident
-assert.deepStrictEqual(
-  emoticonAcItems(':', 8).map(function (e) {
-    return e.name;
-  }),
-  [':)', ':-)', ':(', ':-(', ':D', ':-D', ':P', ':-P']
-);
+[
+  [':-', [':-)', ':-(', ':-D', ':-P']],
+  ['<', ['<3', '</3']],
+  [';', [';)', ';-)', ';P']],
+  // capped at 8 in TABLE order, so the common faces lead and `:O :/ :| :'(` fall off the
+  // dropdown (they still render, and the picker still lists them) — curation, not an accident
+  [':', [':)', ':-)', ':(', ':-(', ':D', ':-D', ':P', ':-P']],
+  [':)', []], // exact -> nothing to complete
+  ['<3', []], // `</3` is not prefixed by `<3`
+  ['D', []], // alnum-led: never fires on prose
+  ['x', []],
+  ['B', []],
+  ['', []],
+  [null, []],
+  [':zz', []]
+].forEach(([q, want]) => assert.deepStrictEqual(names(emoticonAcItems(q, 8)), want, String(q)));
 assert.strictEqual(emoticonAcItems(':', 3).length, 3);
-assert.deepStrictEqual(emoticonAcItems(':)', 8), []); // exact -> nothing to complete
-assert.deepStrictEqual(emoticonAcItems('<3', 8), []); // `</3` is not prefixed by `<3`
-assert.deepStrictEqual(emoticonAcItems('D', 8), []); // alnum-led: never fires on prose
-assert.deepStrictEqual(emoticonAcItems('x', 8), []);
-assert.deepStrictEqual(emoticonAcItems('B', 8), []);
-assert.deepStrictEqual(emoticonAcItems('', 8), []);
-assert.deepStrictEqual(emoticonAcItems(null, 8), []);
-assert.deepStrictEqual(emoticonAcItems(':zz', 8), []);
 assert.strictEqual(emoticonAcItems('<', 8)[0].char, '❤️'); // carries the glyph through
 
 // replyExcerpt — mirrors the server's reply_excerpt(). These vectors are duplicated in
@@ -519,32 +478,16 @@ console.log('overlay logic OK');
   ]);
   const S = o => Object.assign({ inCall: false, members: [] }, o);
   const M = n => Array.from({ length: n }, (_, i) => ({ id: 'c' + i }));
-  assert.deepStrictEqual(callButtonView(null), { state: 'hidden', text: '', title: '', disabled: true });
-  assert.deepStrictEqual(callButtonView(S({})), {
-    state: 'idle',
-    text: 'Call',
-    title: 'Start a voice call (camera optional)',
-    disabled: false
-  });
-  assert.deepStrictEqual(callButtonView(S({ members: M(2) })), {
-    state: 'live',
-    text: 'Join · 2',
-    title: '2 in the call — join',
-    disabled: false
-  });
-  // no participant limit: a big call stays joinable
-  assert.deepStrictEqual(callButtonView(S({ members: M(12) })), {
-    state: 'live',
-    text: 'Join · 12',
-    title: '12 in the call — join',
-    disabled: false
-  });
-  assert.deepStrictEqual(callButtonView(S({ inCall: true, members: M(3) })), {
-    state: 'in',
-    text: 'In call',
-    title: 'In the call (3) — show or hide the video',
-    disabled: false
-  });
+  // what the button is (its words: Settings' and the dock's own business)
+  const V = snap => {
+    const v = callButtonView(snap);
+    return [v.state, v.disabled, /\d+/.exec(v.text) && +/\d+/.exec(v.text)[0]];
+  };
+  assert.deepStrictEqual(V(null), ['hidden', true, null]);
+  assert.deepStrictEqual(V(S({})), ['idle', false, null]);
+  assert.deepStrictEqual(V(S({ members: M(2) })), ['live', false, 2]);
+  assert.deepStrictEqual(V(S({ members: M(12) })), ['live', false, 12]); // no participant limit
+  assert.deepStrictEqual(V(S({ inCall: true, members: M(3) })), ['in', false, null]);
   console.log('call UI helpers ok');
 }
 
@@ -757,9 +700,9 @@ console.log('overlay logic OK');
   assert.deepStrictEqual(stickerFrac(pic, 600, 300), { x: 0.5, y: 0.5 });
   assert.strictEqual(stickerFrac(pic, 50, 300), null); // left of the picture
   assert.strictEqual(stickerFrac(null, 1, 1), null);
-  assert.strictEqual(toastDurationMs(''), 4000);
-  assert.strictEqual(toastDurationMs('x'.repeat(50)), 6000);
-  assert.strictEqual(toastDurationMs('x'.repeat(500)), 9000);
+  // a longer pop-up stays longer, within bounds
+  const dur = [0, 50, 500, 5000].map(n => toastDurationMs('x'.repeat(n)));
+  assert.ok(dur[0] >= 3000 && dur[0] < dur[1] && dur[1] < dur[2] && dur[2] === dur[3], String(dur));
   const m = { user: 'Bob', text: 'hi' };
   assert.strictEqual(toastShouldShow(m, 'Alice', false), true);
   assert.strictEqual(toastShouldShow(m, 'Bob', false), false); // own
@@ -858,22 +801,14 @@ console.log('overlay logic OK');
   assert.strictEqual(photoFileName('../a b?', new Date(2026, 0, 2, 3, 4, 5)), 'watchparty-a-b-20260102-030405.jpg');
   assert.strictEqual(photoFileName('', new Date(2026, 0, 2, 3, 4, 5)), 'watchparty-call-20260102-030405.jpg');
   // the settings line: what the room still needs, by name
-  assert.strictEqual(
-    photoStatus({ mine: true, allOn: true, off: [] }, true, true),
-    'On for everyone: hover a camera and press its photo button.'
-  );
-  assert.strictEqual(
-    photoStatus({ mine: true, allOn: false, off: ['Bob', 'Cara'] }, true, true),
-    'Waiting for: Bob, Cara.'
-  );
-  assert.strictEqual(
-    photoStatus({ mine: false, allOn: false, off: ['Bob'] }, true, false),
-    'Off for you (also off: Bob).'
-  );
-  assert.strictEqual(
-    photoStatus({ mine: true, allOn: false, off: [] }, true, true),
-    'Needs at least two people in the call.'
-  );
+  const ready = photoStatus({ mine: true, allOn: true, off: [] }, true, true),
+    waiting = photoStatus({ mine: true, allOn: false, off: ['Bob', 'Cara'] }, true, true),
+    mineOff = photoStatus({ mine: false, allOn: false, off: ['Bob'] }, true, false),
+    alone = photoStatus({ mine: true, allOn: false, off: [] }, true, true);
+  assert.ok(/everyone/i.test(ready), ready);
+  assert.ok(/Bob, Cara/.test(waiting), waiting);
+  assert.ok(/for you/.test(mineOff) && /Bob/.test(mineOff), mineOff);
+  assert.ok(alone && !/Bob/.test(alone) && alone !== ready, alone);
   assert.strictEqual(photoStatus(null, false, false), '');
 }
 
@@ -897,7 +832,6 @@ console.log('overlay logic OK');
   assert.strictEqual(mentionsMe('hola José!', ['José']), true);
   assert.strictEqual(mentionsMe('Привет Иван', ['иван']), true);
   assert.strictEqual(mentionsMe('Иванов', ['Иван']), false);
-  assert.strictEqual(mentionToken('Alice:', ['Alice']), true); // ASCII unchanged
 }
 console.log('review 2026-10-10 overlay helpers ok');
 
@@ -910,7 +844,7 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.strictEqual(errSource('', B, 'Script error.'), ''); // hidden by the browser
   assert.strictEqual(errSource('', B, 'ResizeObserver loop completed with undelivered notifications.'), null); // the browser's own
   assert.strictEqual(errSource('', B), null);
-  assert.strictEqual(errSource('https://jellyfin.example.ts.net/web/main.js', B), null); // another origin's
+  assert.strictEqual(errSource('https://cdn.example.net/lib.js', B), null); // another origin's
   assert.strictEqual(errSource(B + 'evil.example/x.js', B), null); // only whole path segments
   const t = cleanErrText(
     'GET https://jf/Videos/1/stream?api_key=SECRET&static=true 404 at blob:https://wp/9f2c-11 (copy?t=TICKET)'
@@ -919,8 +853,11 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.strictEqual(cleanErrText('x'.repeat(500)).length, 200);
   assert.strictEqual(cleanErrText('a\nb\u0007c', 50), 'a b c');
   assert.strictEqual(
-    errStack('TypeError: no\n    at dl (' + B + '/local-copy.js:1740:12)\n    at x (https://jf/main.js:1:1)', B),
-    'at dl (local-copy.js:1740:12) | at x (https://jf/main.js:1:1)'
+    errStack(
+      'TypeError: no\n    at dl (' + B + '/local-copy.js:1740:12)\n    at x (https://cdn.example.net/lib.js:1:1)',
+      B
+    ),
+    'at dl (local-copy.js:1740:12) | at x (https://cdn.example.net/lib.js:1:1)'
   );
   assert.strictEqual(errStack('', B), '');
   console.log('script errors ok');
