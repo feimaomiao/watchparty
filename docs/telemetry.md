@@ -8,10 +8,8 @@ Operator reference, moved out of the README on 2026-12-10. The viewers' guide is
 The party room page loads `stall-telemetry.js`. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
-in-page HTTP round-trip probe to this server, the page's device id). With **Wire numbers from
-Tailscale** on (`/admin` → Advanced, config `netSampler`; off by default), while anyone is watching
-the server also snapshots Tailscale's per-peer byte counters every 20 s (`net` rows: what the wire
-actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+in-page HTTP round-trip probe to this server, the page's device id). Everything lands in
+`telemetry.jsonl` as JSONL.
 
 Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
@@ -149,15 +147,6 @@ The **Relay probe** column of the Calls table on `/admin`'s Dashboard shows it p
 the direct call's round trip. A call between two people through the server would take about one's
 `relayP50` plus the other's: compare that with the pair's `rttMs`. The probe changes nothing about
 the call itself.
-
-## Wire numbers from Tailscale (Docker on macOS)
-
-Mount `~/Library/Group Containers/<team>.io.tailscale.ipn.macos` read-only at `/tailscale` in a
-`docker-compose.override.yml` and tick **Wire numbers from Tailscale** in `/admin` → Advanced.
-macOS asks (or silently refuses) to let the Docker runtime read another app's data, so grant it at
-the Mac. Where Tailscale is elsewhere, set `tailscaleBin`, `tailscaleProofGlob` and
-`tailscaleApiHost` in `config.json` (empty: the macOS app's, or in a container the proof at
-`/tailscale/sameuserproof-*` and the LocalAPI at `host.docker.internal`).
 
 ## Emote sets on the server
 

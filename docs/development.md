@@ -162,7 +162,7 @@ watchparty/                     # the server (aiohttp)
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
-  telemetry.py                  # telemetry sink, the chat socket's RTT, the tailscale sampler
+  telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
     stickers.py                 # sticker rules (the server owns the board)

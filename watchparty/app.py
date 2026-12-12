@@ -54,7 +54,7 @@ from watchparty.assets import WEB_ASSETS, web_asset, web_build
 from watchparty.room.rooms import profile_get, profile_post, room_page, rooms_create, rooms_delete, rooms_json
 from watchparty.room import timeline as tlmod
 from watchparty import settings
-from watchparty.telemetry import _net_ctx, telemetry_post
+from watchparty.telemetry import telemetry_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
@@ -271,7 +271,6 @@ def create_app(
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
     app.cleanup_ctx.append(_history_ctx)
-    app.cleanup_ctx.append(_net_ctx)
     app.cleanup_ctx.append(_copy_slot_ctx)
     app.cleanup_ctx.append(_copy_cache_ctx)
     app.on_shutdown.append(_close_sockets)

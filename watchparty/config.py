@@ -54,20 +54,11 @@ DEFAULTS: dict[str, Any] = {
     # ---- the server ----
     "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
     "emotePollMin": 20,  # minutes between 7TV refreshes
-    # wire numbers (telemetry.py's net sampler): Tailscale's per-peer byte counters beside the players'
-    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, docs/telemetry.md).
-    "netSampler": False,
-    # where that Tailscale is, set only in this file (FILE_ONLY): the program this server runs, the file
-    # it reads the LocalAPI's token from, the host it sends that token to. "" = the usual place,
-    # natively (macOS) or in a container (telemetry.set_tailscale).
-    "tailscaleBin": "",
-    "tailscaleProofGlob": "",
-    "tailscaleApiHost": "",
 }
 
 # Set only in config.json, by whoever runs the server, never from /admin (which every Jellyfin
-# administrator opens): a program the server runs, a file it reads a token from, a host it sends one to.
-FILE_ONLY = ("ffmpeg", "tailscaleBin", "tailscaleProofGlob", "tailscaleApiHost")
+# administrator opens): a program the server runs.
+FILE_ONLY = ("ffmpeg",)
 
 # Never shown back by /admin, never in /config.json: a form that leaves one out keeps it.
 SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret")
@@ -80,7 +71,6 @@ _TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API
 _KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a Cloudflare key's id (it goes into an API path)
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_API_HOST_RE = re.compile(r"^[A-Za-z0-9.:\[\]-]{0,253}$")  # a host name or an IPv4/IPv6 address, or ""
 
 
 def _url_or_empty(v, max_len=200):
@@ -189,17 +179,6 @@ def validate_config(data):
     if not isinstance(ff, str) or len(ff) > 256 or any(c in ff for c in "\r\n\t\0"):
         return None, "ffmpeg must be a command name or path, up to 256 chars (empty: none)"
     cfg["ffmpeg"] = ff.strip()
-    if not isinstance(cfg["netSampler"], bool):
-        return None, "netSampler must be true or false"
-    for k in ("tailscaleBin", "tailscaleProofGlob"):
-        v = cfg[k]
-        if not isinstance(v, str) or len(v) > 256 or re.search(r"[\x00-\x1f\x7f]", v):
-            return None, "%s must be a path, up to 256 chars (empty: the usual place)" % k
-        cfg[k] = v.strip()
-    th = cfg["tailscaleApiHost"]
-    if not isinstance(th, str) or not _API_HOST_RE.match(th.strip()):
-        return None, "tailscaleApiHost must be a host name or address (empty: the usual one)"
-    cfg["tailscaleApiHost"] = th.strip()
     if not isinstance(cfg["ntfyTopic"], str) or not _TOPIC_RE.match(cfg["ntfyTopic"].strip()):
         return None, "ntfyTopic must be 1-64 letters, digits, - or _"
     cfg["ntfyTopic"] = cfg["ntfyTopic"].strip()

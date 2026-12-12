@@ -21,6 +21,20 @@ def test_merge_forward_keeps_unknown_out_and_fills_missing():
     assert c.validate_config({"emoteRev": 7})[0]["emoteRev"] == 7  # the saved rev comes back
 
 
+def test_a_file_with_settings_since_removed_loads_without_them():
+    # the Tailscale wire sampler's settings (removed 2026-12-12) stay in a config.json until its next save
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "config.json")
+        old = {"instanceName": "Movie Night", "netSampler": False, "tailscaleBin": "", "tailscaleApiHost": "x"}
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(dict(old, tailscaleProofGlob=""), f)
+        cfg = c.load_config(p)
+        assert cfg["instanceName"] == "Movie Night"  # kept, not a defaults fallback
+        assert not [k for k in cfg if k == "netSampler" or k.startswith("tailscale")]
+        c.save_config(p, cfg)
+        assert "netSampler" not in json.load(open(p))
+
+
 def test_a_bad_value_is_refused_by_name():
     for bad in (
         {"reactionSet": []},
