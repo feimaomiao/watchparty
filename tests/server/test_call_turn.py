@@ -185,11 +185,21 @@ def test_has_relay_needs_a_turn_url_with_credentials():
     assert not calls.has_relay(None) and not calls.has_relay([])
 
 
-def test_admin_says_whether_every_call_goes_through_the_relay():
-    cfg = dict(default_cfg(), turnForce=True)
+def test_admin_says_how_calls_connect():
+    # (the page shows this line: test_settings.test_a_save_changes_the_relay_and_the_copy_cache_at_once)
+    stun_too = Turn(key_id="", key_token="", urls="stun:s.example:3478", secret="")
     mine = Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s")
-    assert "Every call goes through it" in calls.ice_status(cfg, mine)
-    assert "no relay to use: calls connect directly" in calls.ice_status(cfg, None)
+    for turn, stun, wants in (
+        (None, [BUILT_IN], ["Callers find each other through %s." % BUILT_IN, "No relay (TURN)"]),
+        (None, [], ["No STUN server: calls connect on a tailnet or a LAN only.", "No relay (TURN)"]),
+        (stun_too, [BUILT_IN], ["through %s, stun:s.example:3478." % BUILT_IN, "No relay (TURN)"]),
+        (mine, [BUILT_IN], ["Relay: your TURN server (turn:t.example:3478)."]),
+    ):
+        status = calls.ice_status(dict(default_cfg(), callStun=stun), turn)
+        assert all(want in status for want in wants), status
+    force = dict(default_cfg(), turnForce=True)
+    assert "Every call goes through it" in calls.ice_status(force, mine)
+    assert "no relay to use: calls connect directly" in calls.ice_status(force, None)
     assert "Always use the relay" not in calls.ice_status(default_cfg(), mine)
 
 
@@ -212,36 +222,6 @@ def test_the_stun_list_is_admins_and_an_empty_one_means_none():
                 await join(a, "room:group0", "Alice")
                 ok = await call_join(a, A)
                 assert ok["type"] == "call-ok" and ok.get("ice") == want
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_admin_page_says_what_direct_calls_get():
-    async def scenario():
-        from helpers import http
-
-        loop = asyncio.get_running_loop()
-        auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
-        for turn, stun, wants in (
-            (None, [BUILT_IN], ["Callers find each other through %s." % BUILT_IN, "No relay (TURN)"]),
-            (None, [], ["No STUN server: calls connect on a tailnet or a LAN only.", "No relay (TURN)"]),
-            (
-                Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""),
-                [BUILT_IN],
-                ["through %s, stun:s.example:3478." % BUILT_IN, "No relay (TURN)"],
-            ),
-            (
-                Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s"),
-                [BUILT_IN],
-                ["Relay: your TURN server (turn:t.example:3478)."],
-            ),
-        ):
-            runner, base = await _start(turn, callStun=stun)
-            status, _, body = await loop.run_in_executor(None, http, base + "/admin", None, auth)
-            assert status == 200
-            for want in wants:
-                assert want in body
             await runner.cleanup()
 
     asyncio.run(scenario())
