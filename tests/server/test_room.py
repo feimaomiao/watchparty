@@ -4,7 +4,6 @@ import asyncio
 import base64
 import json
 import time
-import urllib.request
 import aiohttp
 import pytest
 import websockets
@@ -840,7 +839,7 @@ def test_an_empty_room_waits_room_grace_min():
     asyncio.run(scenario())
 
 
-def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
+def test_the_room_page_is_served_at_room_and_room_id():
     async def scenario():
         runner, url, _ = await _start()
         base = url[:-3].replace("ws://", "http://", 1)
@@ -852,28 +851,6 @@ def test_the_room_page_is_served_at_room_and_room_id_with_its_files():
             assert hdrs["Cache-Control"] == "no-cache"
         for bad in ("/room/AB", "/room/x", "/room/..%2Fadmin", "/room/k3x9q2m7pa/extra"):
             assert (await get(bad))[0] == 404, bad
-        for f in (
-            "room.js",
-            "room-sync.js",
-            "room-shows.js",
-            "room-home.js",
-            "room-player.js",
-            "room.css",
-            "hls.min.js",
-            "subtitles-octopus.js",
-            "subtitles-octopus-worker.js",
-            "subtitles-octopus-worker.wasm",
-            "libass-default.woff2",
-            "libpgs.js",
-            "libpgs.worker.js",
-            "hls-NOTICE.txt",
-            "libass-wasm-NOTICE.txt",
-            "libpgs-NOTICE.txt",
-            "material-icons.woff2",
-            "material-icons-NOTICE.txt",
-        ):
-            st = await loop.run_in_executor(None, lambda f=f: urllib.request.urlopen(base + "/" + f).status)
-            assert st == 200, f
         await runner.cleanup()
 
     asyncio.run(scenario())

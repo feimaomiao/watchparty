@@ -249,20 +249,6 @@ def test_unwritable_sink_still_204_and_warns_once(caplog):
     asyncio.run(scenario())
 
 
-def test_the_script_is_served_no_cache():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            runner, base = await _start(os.path.join(d, "t.jsonl"))
-            async with aiohttp.ClientSession() as s:
-                r = await s.get(base + "/stall-telemetry.js")
-                assert r.status == 200 and "no-cache" in r.headers.get("Cache-Control", "")
-                body = await r.text()
-                assert "bufferAhead" in body
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- sample records (continuous delivery telemetry) ----
 
 SAMPLE = {

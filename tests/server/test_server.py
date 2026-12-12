@@ -4,6 +4,7 @@ import logging
 import os
 import tempfile
 from watchparty import assets
+import aiohttp
 import pytest
 import websockets
 from watchparty import config as cfgmod
@@ -239,16 +240,26 @@ def test_web_build_follows_the_served_bytes(tmp_path):
     assert assets.web_build(("a.js", "missing.js"), str(tmp_path)) != b1
 
 
-def test_overlay_css_is_served_no_cache():
-    async def scenario():
-        runner, wsurl = await _start(cfgmod.validate_config({})[0])
-        import urllib.request
+def test_every_web_file_is_served_as_it_is_on_disk_no_cache_same_origin():
+    # The server serves web/ from an allowlist (assets.WEB_ASSETS; test_manifest pins it to web/) and
+    # every browser harness loads the files from file://, so only this notices a file the server won't serve.
+    from watchparty.room.rooms import PAGE_HEADERS
 
+    async def scenario():
+        runner, wsurl = await _start()
         base = wsurl.replace("ws://", "http://").rsplit("/ws", 1)[0]
-        loop = asyncio.get_running_loop()
-        resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/chat-overlay.css"))
-        assert "Access-Control-Allow-Origin" not in resp.headers
-        assert resp.headers.get("Cache-Control") == "no-cache"
+        async with aiohttp.ClientSession() as s:
+            for name in assets.WEB_ASSETS:
+                r = await s.get(base + "/" + name)
+                assert r.status == 200, name
+                assert r.headers.get("Cache-Control") == "no-cache", name
+                assert "Access-Control-Allow-Origin" not in r.headers, name  # same-origin only
+                if name.endswith(".html"):  # a page: no framing by other sites
+                    assert all(r.headers.get(k) == v for k, v in PAGE_HEADERS.items()), name
+                with open(os.path.join(settings.WEB_DIR, name), "rb") as f:
+                    assert await r.read() == f.read(), name
+            r = await s.get(base + "/")  # the homepage is the room page
+            assert r.status == 200 and "<title>Watch Party</title>" in await r.text()
         await runner.cleanup()
 
     asyncio.run(scenario())

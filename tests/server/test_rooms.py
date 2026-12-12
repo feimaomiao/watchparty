@@ -205,17 +205,6 @@ def test_a_named_room_survives_a_restart_and_unnaming_it_lets_it_go(monkeypatch)
     asyncio.run(scenario())
 
 
-def test_the_homepage_is_the_room_page():
-    async def scenario():
-        runner, base, _ = await _start()
-        async with aiohttp.ClientSession() as s:
-            r = await s.get(base + "/")
-            assert r.status == 200 and "<title>Watch Party</title>" in await r.text()
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- who can join (user 10-31: chosen at creation; only the creator changes it) ----
 
 

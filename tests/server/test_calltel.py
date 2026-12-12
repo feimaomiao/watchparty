@@ -332,26 +332,6 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
 
 
-def test_voice_isolation_files_are_served():
-    import os
-
-    async def scenario():
-        runner, base, url, app = await _start()
-        loop = asyncio.get_running_loop()
-        import urllib.request
-
-        for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
-            r = await loop.run_in_executor(None, lambda name=name: urllib.request.urlopen(base + "/" + name))
-            assert r.status == 200, name
-            assert "no-cache" in r.headers.get("Cache-Control", ""), name
-        body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
-        here = os.path.join(os.path.dirname(__file__), "..", "..", "web", "rnnoise_simd.wasm")
-        assert body == open(here, "rb").read() and body[:4] == b"\0asm"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkeypatch):
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
