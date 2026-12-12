@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pre-commit: whitespace, lint, format and the fast tests, run on exactly what is staged.
+# Pre-commit: whitespace, file hygiene, lint, format and the fast tests, run on exactly what is staged.
 # Enable once per clone: git config core.hooksPath .githooks
 #
 # The staged tree is copied to a temp dir and checked there, so unstaged edits (yours or a
@@ -15,12 +15,19 @@ pick() { for c in "$@"; do [ -x "$c" ] && { echo "$c"; return; }; done; command 
 PY=$(pick "$root/.venv/bin/python" "$common/.venv/bin/python" python3)
 RUFF=$(pick "$root/.venv/bin/ruff" "$common/.venv/bin/ruff" ruff)
 PRETTIER=$(pick "$root/node_modules/.bin/prettier" "$common/node_modules/.bin/prettier" prettier)
+HYGIENE=$(pick "$root/.venv/bin/check-yaml" "$common/.venv/bin/check-yaml" check-yaml)
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -n "$staged" ] || exit 0
 
 # 1. whitespace errors and leftover conflict markers in the staged lines
 git diff --cached --check || fail=1
+
+# what the hygiene scripts' own git calls read, once the hook is in the copy: this commit's index
+# (git hands the hook a path that may be relative to the top of the checkout)
+gitdir=$(git rev-parse --absolute-git-dir)
+index=${GIT_INDEX_FILE:-$gitdir/index}
+case $index in /*) ;; *) index=$root/$index ;; esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wp-precommit.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -30,7 +37,17 @@ cd "$tmp" || exit 1
 py=$(printf '%s\n' "$staged" | grep -E '\.py$')
 js=$(printf '%s\n' "$staged" | grep -E '\.(js|mjs|cjs)$')
 
-# 2. Python: ruff lint + format check (ruff.toml)
+# 2. file hygiene from pre-commit-hooks (.githooks/hygiene.sh, the staged copy of it): whitespace,
+# final newlines, conflict markers, config syntax, private keys, large files. Its fixers only change
+# this copy, so they act as checks.
+if [ -z "$HYGIENE" ]; then echo "pre-commit: pre-commit-hooks not found (uv sync)"; fail=1
+elif [ -x .githooks/hygiene.sh ]; then
+  printf '%s\n' "$staged" | tr '\n' '\0' |
+    xargs -0 env GIT_DIR="$gitdir" GIT_WORK_TREE="$tmp" GIT_INDEX_FILE="$index" HOOKS_BIN="$(dirname "$HYGIENE")" \
+      ./.githooks/hygiene.sh || fail=1
+fi
+
+# 3. Python: ruff lint + format check (ruff.toml)
 if [ -n "$py" ]; then
   if [ -z "$RUFF" ]; then echo "pre-commit: ruff not found (uv sync)"; fail=1
   else
@@ -40,7 +57,7 @@ if [ -n "$py" ]; then
   fi
 fi
 
-# 3. JavaScript: prettier check (.prettierrc.json; .prettierignore skips the vendored libraries)
+# 4. JavaScript: prettier check (.prettierrc.json; .prettierignore skips the vendored libraries)
 if [ -n "$js" ]; then
   if [ -z "$PRETTIER" ]; then echo "pre-commit: prettier not found (npm install)"; fail=1
   else
@@ -49,7 +66,7 @@ if [ -n "$js" ]; then
   fi
 fi
 
-# 4. the type check (ty, pyproject.toml) and the fast tests (pytest + the Node unit tests), unless only
+# 5. the type check (ty, pyproject.toml) and the fast tests (pytest + the Node unit tests), unless only
 # docs changed. The copy is not a git repo, so the deploy file list this clone names (if any) is passed on.
 if printf '%s\n' "$staged" | grep -qvE '\.md$|^docs/|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$'; then
   if [ $fail = 0 ]; then

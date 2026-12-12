@@ -78,14 +78,16 @@ guesses, matched by Jellyfin's server Id) and sets `identity.JELLYFIN_URL`.
 
 Every commit and every merge (`.githooks/pre-merge-commit` runs the same script) goes through
 `.githooks/pre-commit`, which checks the staged content (a copy of the
-index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, `ruff check` +
+index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, file hygiene
+(`.githooks/hygiene.sh`: pre-commit-hooks' checks, the package not the framework; it keeps its own
+vendored-file list in step with `.prettierignore`), `ruff check` +
 `ruff format --check` on staged `.py` (`ruff.toml`, line length 120), `prettier --check` on staged
 `.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (ty + pytest + Node; skipped for
 docs-only commits).
 In a worktree it uses the main checkout's `.venv` / `node_modules`.
 
 - Never commit with `--no-verify`, and never weaken `ruff.toml` / `.prettierrc.json` /
-  `.prettierignore` or add a `# noqa` to get a commit through: fix the code. A rule that is
+  `.prettierignore` / `hygiene.sh`'s vendored list or add a `# noqa` to get a commit through: fix the code. A rule that is
   genuinely wrong for this code gets changed in its own commit that says why.
 - Format before staging: `.venv/bin/ruff format <files>` and `npx prettier --write <files>`;
   `.venv/bin/ruff check --fix` for the safe lint fixes.

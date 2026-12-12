@@ -44,13 +44,11 @@ jobs:
       - name: Node dev dependencies (package-lock.json)
         run: npm ci
 
-      # the lines this pull request changes, as the hook checks the staged ones (vendored files
-      # keep their upstream's trailing whitespace, so the whole tree is not checked)
-      - name: Whitespace and conflict markers
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth=200 origin "${{ github.base_ref }}" "+$GITHUB_SHA"
-          git diff --check "origin/${{ github.base_ref }}...$GITHUB_SHA"
+      # the hook's file hygiene (pre-commit-hooks, .githooks/hygiene.sh) over every tracked file:
+      # whitespace, final newlines, conflict markers, config syntax, private keys, large files
+      # (vendored files keep their upstream's whitespace: the script skips them for those checks)
+      - name: File hygiene (pre-commit-hooks)
+        run: git ls-files -z | xargs -0 .githooks/hygiene.sh --all
 
       - name: Lint and format (ruff, prettier)
         run: |
