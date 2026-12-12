@@ -377,7 +377,7 @@ def main(argv=None):
     auth = cfg["jellyfinAuth"]
     old = settings.old_env_set()
     if old:
-        log.warning("not read any more, set in /admin instead (README → Settings): %s", ", ".join(old))
+        log.warning("not read any more, set in /admin (or config.json) instead: %s", ", ".join(old))
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
     log.info(

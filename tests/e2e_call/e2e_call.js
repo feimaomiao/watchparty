@@ -7,7 +7,10 @@
 //   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
 //   address: Chrome's host sockets can't reach one on 127.0.0.1), every page drops the remote
 //   candidates that aren't relayed, so each pair can only connect through it, and checks it did.
+//   + WP_E2E_TURN_FORCE=1: the server's "Always use the relay" (config turnForce) instead of that
+//   filter, so the setting alone must send each pair through the relay.
 const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
+const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
 const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
@@ -57,7 +60,7 @@ async function open(browser, user, i) {
       localStorage.setItem('wp_dock_hide', '0');
     } catch (e) {}
   });
-  if (RELAY_ONLY)
+  if (RELAY_ONLY && !FORCED)
     // On one machine a host pair connects in milliseconds and Chrome stops gathering before it
     // asks TURN: take the other side's relayed candidates only, so the pair has to go through it.
     await ctx.addInitScript(() => {
@@ -221,6 +224,21 @@ const portTaken = port =>
         paths.length === want && paths.every(x => x && x.includes('relay')),
         paths
       );
+      if (FORCED) {
+        const policy = await A.evaluate(() =>
+          Object.values(__wpCall._debug.peers()).map(pr => pr.pc.getConfiguration().iceTransportPolicy)
+        );
+        ck(
+          "turn force: each of Alice's pairs is relay-only",
+          policy.length === want && policy.every(x => x === 'relay'),
+          policy
+        );
+        ck(
+          'turn force: both ends of each pair are relayed (no direct candidate offered)',
+          paths.every(x => x === 'relay/relay'),
+          paths
+        );
+      }
     }
   }
   const selfTop = await A.evaluate(() => {

@@ -234,6 +234,16 @@ def test_relay_probe_is_off_by_default_and_a_plain_switch():
         assert cfg is None and "relayProbe" in err, bad
 
 
+def test_always_use_the_relay_is_off_by_default_and_a_plain_switch():
+    assert c.validate_config({})[0]["turnForce"] is False
+    cfg, err = c.validate_config({"turnForce": True})
+    assert err is None and cfg["turnForce"] is True
+    assert "turnForce" not in c.public_subset(cfg)  # callers learn it from call-ok
+    for bad in ("yes", 1, None):
+        cfg, err = c.validate_config({"turnForce": bad})
+        assert cfg is None and "turnForce" in err, bad
+
+
 def test_a_config_from_the_livekit_days_loads_without_its_switch():
     cfg, err = c.validate_config({"callSfu": True, "instanceName": "Old"})
     assert err is None and "callSfu" not in cfg and cfg["instanceName"] == "Old"

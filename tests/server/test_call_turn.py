@@ -1,4 +1,4 @@
-"""How two callers find each other (README "Calls"): the STUN servers from /admin (config callStun,
+"""How two callers find each other (README "A relay for strict networks"): the STUN servers from /admin (config callStun,
 one built in) and what the environment adds (calls.Turn: Cloudflare Realtime TURN, a shared-secret
 TURN server, more STUN). What each caller is handed in call-ok, the per-user cache, a failed mint
 never failing the join, and the client-IP header rule."""
@@ -153,6 +153,44 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
             await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_always_use_the_relay_forces_only_when_a_relay_is_handed_out():
+    async def scenario():
+        mine = Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s3cret")
+        failing = Turn(key_id="k", key_token="t", urls="", secret="", mint=_mint([OSError("down")])[0])
+        stun_only = Turn(key_id="", key_token="", urls="stun:s.example:3478", secret="")
+        for turn, force, want in (
+            (mine, True, True),
+            (mine, False, None),  # off (the default): direct first, the relay a fallback
+            (None, True, None),  # no relay: a forced pair could never connect
+            (failing, True, None),  # Cloudflare down: this join goes without the relay, so unforced
+            (stun_only, True, None),
+        ):
+            runner, base = await _start(turn, turnForce=force)
+            async with websockets.connect(chat_ws(base)) as a:
+                await join(a, "room:group0", "Alice")
+                ok = await call_join(a, A)
+                assert ok.get("relay") is want, (turn and turn.kind, force, ok)
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_has_relay_needs_a_turn_url_with_credentials():
+    assert calls.has_relay(shared_secret_ice(["turn:t.example:3478"], "s", "a", 600, 0))
+    assert calls.has_relay(CF_ANSWER["iceServers"])
+    assert not calls.has_relay([{"urls": [BUILT_IN]}])
+    assert not calls.has_relay([{"urls": ["turn:t.example:3478"]}])  # (no credentials: Chrome refuses it)
+    assert not calls.has_relay(None) and not calls.has_relay([])
+
+
+def test_admin_says_whether_every_call_goes_through_the_relay():
+    cfg = dict(default_cfg(), turnForce=True)
+    mine = Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s")
+    assert "Every call goes through it" in calls.ice_status(cfg, mine)
+    assert "no relay to use: calls connect directly" in calls.ice_status(cfg, None)
+    assert "Always use the relay" not in calls.ice_status(default_cfg(), mine)
 
 
 def test_the_stun_list_is_admins_and_an_empty_one_means_none():

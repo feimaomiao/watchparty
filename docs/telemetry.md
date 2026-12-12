@@ -104,6 +104,38 @@ automatic pong, the median of the last 6 pings ± the mean change between consec
 *Delivery* widget on Jellyfin's own admin dashboard, `/live.json`; it went with the jellyfin-web
 pages.)
 
+## The relay probe
+
+**Measure a relay through this server during calls** (`/admin` → Calls, config `relayProbe`, off by
+default) answers whether calls could go through this server instead of browser to browser. Its
+HTTPS address carries only HTTP and WebSockets (so do a Cloudflare Tunnel hostname and Tailscale
+Serve), so a relayed call would ride TCP, where one lost packet holds back everything behind it; a
+direct call rides UDP and skips it. While it is on, each caller's page also sends voice-sized test
+packets (160 bytes every 20 ms, about 64 kbps each way) over a WebSocket to `/probe/ws`, which
+echoes them. Every 30 s the page sums up how they came back on its `callstats` rows:
+
+| Field | Meaning |
+| --- | --- |
+| `relayP50`, `relayP95`, `relayP99`, `relayMax` | The round trip to this server and back, in ms: the typical packet, the worst 5%, the worst 1%, the worst one. |
+| `relayGapMs` | The longest wait between two packets coming back. 20 is perfect; 1000 or more is a voice cutting out. |
+| `relayLate` | Packets that took 150 ms longer than the typical one: a voice would have skipped them. |
+| `relayLost`, `relayReopens` | Packets that never came back, and how often the socket went silent for 2 s and was opened again. |
+| `relayN` | Packets that came back in those 30 s (1500 when none is missing). |
+
+The **Relay probe** column of the Calls table on `/admin`'s Dashboard shows it per person next to
+the direct call's round trip. A call between two people through the server would take about one's
+`relayP50` plus the other's: compare that with the pair's `rttMs`. The probe changes nothing about
+the call itself.
+
+## Wire numbers from Tailscale (Docker on macOS)
+
+Mount `~/Library/Group Containers/<team>.io.tailscale.ipn.macos` read-only at `/tailscale` in a
+`docker-compose.override.yml` and tick **Wire numbers from Tailscale** in `/admin` → Advanced.
+macOS asks (or silently refuses) to let the Docker runtime read another app's data, so grant it at
+the Mac. Where Tailscale is elsewhere, set `tailscaleBin`, `tailscaleProofGlob` and
+`tailscaleApiHost` in `config.json` (empty: the macOS app's, or in a container the proof at
+`/tailscale/sameuserproof-*` and the LocalAPI at `host.docker.internal`).
+
 ## Emote sets on the server
 
 Changes apply live; no server restart needed. Reaction-set changes reach clients the next time

@@ -48,11 +48,12 @@ DEFAULTS = {
     "turnUrls": [],  # turn:/turns: (and more stun:) URLs of a TURN server of your own
     "turnSecret": "",  # ... and its shared secret (coturn static-auth-secret)
     "turnTtlS": 86400,  # what a TURN credential lasts
+    "turnForce": False,  # every call through the relay (when one is handed out), never direct
     # ---- the server ----
     "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
     "emotePollMin": 20,  # minutes between 7TV refreshes
     # wire numbers (telemetry.py's net sampler): Tailscale's per-peer byte counters beside the players'
-    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, README).
+    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, docs/telemetry.md).
     "netSampler": False,
     # where that Tailscale is, set only in this file (FILE_ONLY): the program this server runs, the file
     # it reads the LocalAPI's token from, the host it sends that token to. "" = the usual place,
@@ -172,6 +173,8 @@ def validate_config(data):
     cfg["callStun"] = list(dict.fromkeys(cs))  # (the same one twice is one)
     if not isinstance(cfg["relayProbe"], bool):
         return None, "relayProbe must be true or false"
+    if not isinstance(cfg["turnForce"], bool):
+        return None, "turnForce must be true or false"
     if not isinstance(cfg["partyCopies"], bool):
         return None, "partyCopies must be true or false"
     for k in ("jellyfinPublicUrl", "jellyfinServerUrl", "ntfyUrl"):

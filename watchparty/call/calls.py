@@ -36,7 +36,7 @@ PHOTO_EVERY_S = 2  # one request per photographer this often
 PHOTO_OPEN_MAX = 2  # open requests per photographer
 PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-photo-no")
 
-# ---- STUN/TURN: how two browsers find a path to each other (README "Exposing it") ----
+# ---- STUN/TURN: how two browsers find a path to each other (README "Self-hosting") ----
 # On a tailnet or a LAN two browsers reach each other's own addresses. Across the internet most sit
 # behind NATs: STUN tells each one its public address, which is enough for most pairs, and TURN
 # relays the pairs that still can't meet. Each caller gets the servers in call-ok:
@@ -198,6 +198,15 @@ NO_TURN = (
 )
 
 
+def has_relay(ice):
+    """Whether these ICE servers include a TURN server with credentials: what "Always use the relay"
+    (config turnForce) needs, since a pair told to use only a relay it doesn't have never connects."""
+    return any(
+        s.get("username") and s.get("credential") and any(not u.startswith("stun:") for u in s.get("urls", []))
+        for s in ice or []
+    )
+
+
 def turn_from_config(cfg, mint=None):
     """The relay the settings describe (config turn*), or None when there is none. With Jellyfin
     sign-in off it is withheld (only its STUN URLs are handed out): Cloudflare's own advice is
@@ -226,7 +235,13 @@ def ice_status(config, turn):
         how = "Callers find each other through %s." % ", ".join(stun)
     else:
         how = "No STUN server: calls connect on a tailnet or a LAN only."
-    return how + " " + (turn.status() if turn is not None else NO_TURN)
+    out = how + " " + (turn.status() if turn is not None else NO_TURN)
+    if config.get("turnForce"):
+        if turn is not None and turn.kind in ("secret", "cloudflare"):
+            out += " Every call goes through it (Always use the relay): callers never see each other's addresses."
+        else:
+            out += " Always use the relay is on, but there is no relay to use: calls connect directly."
+    return out
 
 
 class CallRelay:
@@ -480,6 +495,8 @@ class CallRelay:
         ice = await self.ice(rec["user"])
         if ice:
             ok["ice"] = ice
+            if self.hub.config.get("turnForce") and has_relay(ice):
+                ok["relay"] = True  # relayed pairs only (call.js rtcConfig): never forced without a relay
         probe = self.hub.probe
         if probe is not None and self.hub.config.get("relayProbe"):
             # the relay probe (relayprobe.py): this caller's page may open its socket
