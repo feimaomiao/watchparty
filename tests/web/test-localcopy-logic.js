@@ -1940,10 +1940,10 @@ function fakeDir() {
       ]
     );
   }
+  reachedEnd = true;
   if (failures) {
     console.error(failures + ' FAILED');
     process.exit(1);
   }
-  reachedEnd = true;
   console.log('all local-copy logic tests passed');
 })();

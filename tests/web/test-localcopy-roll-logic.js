@@ -348,10 +348,10 @@ const code = p =>
     [(await h.quietRead('u', null, 80, trickle)).byteLength, Date.now() - t0 >= 120],
     [4, true]
   );
+  reachedEnd = true;
   if (failures) {
     console.error(failures + ' FAILED');
     process.exit(1);
   }
-  reachedEnd = true;
   console.log('all roll logic tests passed');
 })();

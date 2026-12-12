@@ -221,15 +221,13 @@ eq('lower id offers', [c.isOfferer('c1abc', 'c2abc'), c.isOfferer('c2abc', 'c1ab
 eq('polite = lower id', [c.isPolite('c1abc', 'c2abc'), c.isPolite('c2abc', 'c1abc')], [true, false]);
 
 // ---- sigRoute: the data channel only while the pair is CONNECTED ----
-eq('route connected+open -> ctl', c.sigRoute('open', 'connected'), 'ctl');
-eq(
-  'route open but ICE disconnected -> ws (the channel can report open on a dead path)',
-  c.sigRoute('open', 'disconnected'),
-  'ws'
-);
-eq('route open but failed -> ws', c.sigRoute('open', 'failed'), 'ws');
-eq('route connecting -> ws', c.sigRoute('connecting', 'new'), 'ws');
-eq('route no channel -> ws', c.sigRoute(undefined, 'connected'), 'ws');
+[
+  ['open', 'connected', 'ctl'],
+  ['open', 'disconnected', 'ws'], // the channel can report open on a dead path
+  ['open', 'failed', 'ws'],
+  ['connecting', 'new', 'ws'],
+  [undefined, 'connected', 'ws']
+].forEach(([dc, ice, want]) => eq(`route: channel ${dc}, ICE ${ice} -> ${want}`, c.sigRoute(dc, ice), want));
 
 // ---- parseCaps / capsIdx ----
 const DEF = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
@@ -648,21 +646,16 @@ eq(
 
 // ---- rejoinPlan: a reload rejoins the same room within 2 min ----
 const RJ = 5e6;
-eq('rejoin: same room, 10 s later, camera on', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 10000 }, 'g1', RJ), {
-  cam: true
-});
-eq('rejoin: voice only stays voice only', c.rejoinPlan({ room: 'g1', cam: false, t: RJ - 1000 }, 'g1', RJ), {
-  cam: false
-});
-eq('rejoin: another room -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 1000 }, 'g2', RJ), null);
-eq('rejoin: over 2 min -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 121000 }, 'g1', RJ), null);
-eq('rejoin: mark from the future (clock change) -> no', c.rejoinPlan({ room: 'g1', t: RJ + 5000 }, 'g1', RJ), null);
-eq(
-  'rejoin: no mark / no room -> no',
-  [c.rejoinPlan(null, 'g1', RJ), c.rejoinPlan({ room: 'g1', t: RJ }, null, RJ)],
-  [null, null]
-);
-eq('rejoin: malformed mark -> no', c.rejoinPlan({ room: 'g1', t: 'x' }, 'g1', RJ), null);
+[
+  ['same room, 10 s later, camera on', { room: 'g1', cam: true, t: RJ - 10000 }, 'g1', { cam: true }],
+  ['voice only stays voice only', { room: 'g1', cam: false, t: RJ - 1000 }, 'g1', { cam: false }],
+  ['another room', { room: 'g1', cam: true, t: RJ - 1000 }, 'g2', null],
+  ['over 2 min', { room: 'g1', cam: true, t: RJ - 121000 }, 'g1', null],
+  ['mark from the future (clock change)', { room: 'g1', t: RJ + 5000 }, 'g1', null],
+  ['no mark', null, 'g1', null],
+  ['no room', { room: 'g1', t: RJ }, null, null],
+  ['malformed mark', { room: 'g1', t: 'x' }, 'g1', null]
+].forEach(([name, mark, room, want]) => eq(`rejoin: ${name}`, c.rejoinPlan(mark, room, RJ), want));
 
 // ---- withDtx: Opus DTX asked for in the description this side sends ----
 const SDP = [

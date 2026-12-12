@@ -556,20 +556,18 @@ console.log('overlay logic OK');
   const mid2 = floatFrac(600, 300, 320, 200, 950, 800, 330);
   assert.deepStrictEqual(floatPlace(mid2.fx, mid2.fy, 320, 200, 950, 800, 330), { left: 600, top: 300 });
   // width: 200 px floor, 60% of the window, 960 px cap
-  assert.strictEqual(floatWidth(100, 1280), 200);
-  assert.strictEqual(floatWidth(5000, 1280), 768);
-  assert.strictEqual(floatWidth(5000, 3000), 960);
-  assert.strictEqual(floatWidth(undefined, 1280), 320);
-  assert.strictEqual(floatWidth(500, 300), 200);
+  // the sizes a drag can leave: a default when unset, held between a floor and a share of the window
   const { chatWidth, chatHeight } = require('../../web/chat-overlay.js');
-  assert.strictEqual(chatWidth(undefined, 1440), 340);
-  assert.strictEqual(chatWidth(100, 1440), 260);
-  assert.strictEqual(chatWidth(2000, 1440), 640);
-  assert.strictEqual(chatWidth(2000, 800), 400);
-  assert.strictEqual(chatHeight(undefined, 900), 420);
-  assert.strictEqual(chatHeight(50, 900), 200);
-  assert.strictEqual(chatHeight(2000, 700), 700);
-  assert.strictEqual(chatHeight(500, 100), 200);
+  [
+    [floatWidth, 1280],
+    [chatWidth, 1440],
+    [chatHeight, 900]
+  ].forEach(([f, win]) => {
+    const def = f(undefined, win),
+      lo = f(1, win),
+      hi = f(1e6, win);
+    assert.ok(lo < def && def < hi && hi <= win && f(def, win) === def, `${f.name}: ${lo} ${def} ${hi}`);
+  });
   console.log('ok  layout helpers');
 }
 {

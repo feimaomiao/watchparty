@@ -22,11 +22,11 @@ process.on('exit', () => {
 let finishing = 2;
 function finish() {
   if (--finishing) return;
+  reachedEnd = true;
   if (failures) {
     console.error(failures + ' failure(s)');
     process.exit(1);
   }
-  reachedEnd = true;
   console.log('all room helper tests passed');
 }
 const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i][1] });
