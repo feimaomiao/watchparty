@@ -706,10 +706,6 @@
     }
     return null;
   }
-  // (a "hide video" dock button used to set wp_call_video=0; it's gone, so drop the leftover)
-  try {
-    localStorage.removeItem('wp_call_video');
-  } catch (e) {}
   function attachStream(v, stream) {
     if (v.srcObject !== stream) v.srcObject = stream || null;
     if (stream && v.paused) {
@@ -1391,7 +1387,7 @@
       proc: {
         ns: stored('wp_mic_ns', '1') !== '0',
         agc: stored('wp_mic_agc', '1') !== '0',
-        ec: stored('wp_mic_ec', null) !== null ? stored('wp_mic_ec', '1') !== '0' : stored('wp_call_hp', '0') !== '1'
+        ec: stored('wp_mic_ec', '1') !== '0'
       }
     };
   }
@@ -2155,28 +2151,14 @@
   function reportDisplaySize() {
     var C = window.__wpCall,
       snap = state.callSnap;
-    if (!C || !C.setDisplayHeight || !snap || !snap.inCall) return;
-    var max = 0;
-    if (C.setDisplayHeights) {
-      var per = {};
-      for (var pk in state.call.callTiles) {
-        if (!state.call.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
-        var pt = state.call.callTiles[pk];
-        per[pk] = pt.pip ? Infinity : Math.max(1, tileHeight(pt));
-      }
-      C.setDisplayHeights(per);
-      return;
+    if (!C || !C.setDisplayHeights || !snap || !snap.inCall) return;
+    var per = {};
+    for (var pk in state.call.callTiles) {
+      if (!state.call.callTiles.hasOwnProperty(pk) || pk === SELF) continue;
+      var pt = state.call.callTiles[pk];
+      per[pk] = pt.pip ? Infinity : Math.max(1, tileHeight(pt));
     }
-    for (var k in state.call.callTiles) {
-      if (!state.call.callTiles.hasOwnProperty(k) || k === SELF) continue;
-      var t = state.call.callTiles[k];
-      if (t.pip) {
-        max = Infinity;
-        break;
-      }
-      max = Math.max(max, tileHeight(t)); // hidden (display:none): 0
-    }
-    C.setDisplayHeight(max);
+    C.setDisplayHeights(per);
   }
 
   // ---- call.js bridge (voice/video; own lifecycle in call.js) ----

@@ -261,7 +261,7 @@
   }
 
   var DEFAULT_CAPS = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
-  var CAPS_VER = 2; // saved since 'full' exists; before it, 'high' was the top on offer
+  // saved caps (or Settings' choice, as JSON), validated field by field
   function parseCaps(json) {
     var raw = null;
     try {
@@ -270,25 +270,17 @@
       raw = null;
     }
     var out = { up: {}, down: {} };
-    var dirs = ['up', 'down'],
-      old = !(raw && typeof raw === 'object' && raw.ver === CAPS_VER);
+    var dirs = ['up', 'down'];
     for (var i = 0; i < dirs.length; i++) {
       var d = dirs[i],
         src = raw && typeof raw === 'object' && raw[d] && typeof raw[d] === 'object' ? raw[d] : {};
       out[d].v = tierIndex('v', src.v) >= 0 ? src.v : DEFAULT_CAPS[d].v;
-      // a 'high' picked before 1080p existed meant "the most there is", not "720p, no more"
-      if (old && out[d].v === 'high') out[d].v = 'full';
       out[d].a = tierIndex('a', src.a) >= 0 ? src.a : DEFAULT_CAPS[d].a;
     }
     return out;
   }
   function capsJson(caps) {
-    return JSON.stringify({ ver: CAPS_VER, up: caps.up, down: caps.down });
-  }
-  // A choice made in Settings now (no version on it): validated, but never a legacy one -- read
-  // as legacy, every 'high' (720p) was "migrated" to 'full' (1080p).
-  function capsFromUi(caps) {
-    return parseCaps(capsJson(caps || {}));
+    return JSON.stringify({ up: caps.up, down: caps.down });
   }
 
   // The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
@@ -689,7 +681,6 @@
     sigRoute: sigRoute,
     parseCaps: parseCaps,
     capsJson: capsJson,
-    capsFromUi: capsFromUi,
     capsIdx: capsIdx,
     rejoinPlan: rejoinPlan,
     captureTarget: captureTarget,
@@ -824,11 +815,11 @@
     boostStalled: false, // a boost context's clock stopped (boostCheck): the next click makes a new one
     micGone: false,
     micRetryAt: 0, // the mic stopped and none came back: tick keeps trying
-    // the browser's own mic processing; echo cancellation off = the old "Headphones" setting
+    // the browser's own mic processing (echo cancellation off: for headphones)
     proc: {
       ns: lsGet('wp_mic_ns') !== '0',
       agc: lsGet('wp_mic_agc') !== '0',
-      ec: lsGet('wp_mic_ec') !== null ? lsGet('wp_mic_ec') !== '0' : lsGet('wp_call_hp') !== '1'
+      ec: lsGet('wp_mic_ec') !== '0'
     },
     // per-person playback on THIS side only, by user name: { user: { v: 0..1, m: muted } }
     vol: parseVol(lsGet('wp_call_vol')),
@@ -855,8 +846,6 @@
     photoReq: {},
     photoBusy: false,
     photoListeners: [],
-    headphones: false,
-    displayV: MOVIE_V, // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [],
     // how the roster last came (the overlay's join / leave pop-ups): seq counts the server's rosters,
     // live = a change as it happened (call-state), not the state found on (re)connect (joined)
@@ -882,7 +871,7 @@
     admitted: false,
     pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
-    // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
+    // `track` (processed) is what peers get and the raw mic stays for mute/meter
     vi: {
       want: lsGet('wp_voiceiso') === '1',
       state: 'off',
@@ -898,7 +887,6 @@
     duck: { timer: null, st: { armMs: 0, holdMs: 0, depth: 0 }, at: 0, sent: 0, onMs: 0, allMs: 0 }
   };
 
-  S.headphones = !S.proc.ec;
   function parseVol(json) {
     var out = dict(),
       o = null;
@@ -1005,7 +993,6 @@
     return {
       inCall: S.inCall,
       id: S.id,
-      room: S.room,
       members: S.members.slice(),
       roster: { seq: S.roster.seq, live: S.roster.live },
       audioBlocked: S.audioBlocked,
@@ -1015,7 +1002,6 @@
         micGone: S.micGone,
         cam: S.cam,
         camPending: !!S.camWait,
-        headphones: S.headphones,
         voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
         dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
         devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
@@ -1216,7 +1202,7 @@
       badSince: null,
       inTier: null,
       level: 0,
-      displayV: S.displayV,
+      displayV: MOVIE_V, // (until the overlay reports how big their picture is: setDisplayHeights)
       sentDown: null,
       gen: newCallId(),
       remoteGen: null,
@@ -1625,7 +1611,6 @@
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
     data.pressure = S.myPressure;
-    data.hp = !!S.headphones;
     data.cam = !!S.cam;
     data.mic = !!S.mic;
     // which limit holds this link's video tier (0 off .. 3 high): what I send (tierV) =
@@ -1842,8 +1827,6 @@
         lsSet('wp_mic_' + k, S.proc[k] ? '1' : '0');
       }
     });
-    S.headphones = !S.proc.ec;
-    lsSet('wp_call_hp', S.headphones ? '1' : '0');
     // Chrome accepts applyConstraints for these and changes nothing (checked 2026-09-28):
     // they only take effect on a freshly opened mic.
     if (S.inCall) return reacquireMic(true).then(null, function () {});
@@ -2495,7 +2478,6 @@
   // pure call is the whole call's mode (user, 10-10): kept by the server, in every call-state
   // live: from a call-state (a switch just happened), not a joined (the state as found)
   function notePure(v, live) {
-    if (!v || v.pure === undefined) return; // an older server: never pure
     S.roomPure = { on: !!v.pure, by: String(v.pureBy || ''), paused: !!v.purePaused, live: !!live };
   }
   // Switch it for everyone in the call; paused = this page just paused the group's playback.
@@ -2697,7 +2679,7 @@
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
   function downCaps(peer) {
     var d = capsIdx(S.caps).down;
-    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV, receiveCeil(S.pure || S.free)), a: d.a };
+    return { v: Math.min(d.v, peer.displayV, receiveCeil(S.pure || S.free)), a: d.a };
   }
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
@@ -2711,16 +2693,8 @@
       ctlSend(peer, { t: 'caps', down: down });
     }
   }
-  // Old form: one height for everybody (the biggest remote picture; 0 = none showing keeps the
-  // smallest live tier).
-  function setDisplayHeight(devicePx) {
-    var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure || S.free));
-    S.displayV = v;
-    for (var id in S.peers) if (own(S.peers, id)) S.peers[id].displayV = v;
-    sendDownCaps();
-  }
   // Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
-  // map aren't on this screen. New peers start at S.displayV until the next report.
+  // map aren't on this screen. New peers start at MOVIE_V until the next report.
   function setDisplayHeights(map) {
     map = map || {};
     S.dispPx = map;
@@ -2771,18 +2745,13 @@
 
   function setCaps(caps) {
     var was = capsText(S.caps);
-    S.caps = capsFromUi(caps);
+    S.caps = parseCaps(capsJson(caps || {}));
     lsSet('wp_call_caps', capsJson(S.caps));
     if (capsText(S.caps) !== was)
       wsSend({ type: 'call-event', data: { ev: 'caps', detail: capsText(S.caps) + ' was ' + was } });
     sendDownCaps();
     tick();
     emit();
-  }
-
-  // the old "Headphones (echo cancellation off)" setting, kept as an alias
-  function setHeadphones(on) {
-    return setMicProcessing({ ec: !on });
   }
 
   function on(fn) {
@@ -2832,7 +2801,6 @@
     setCam: setCam,
     setCaps: setCaps,
     setPrio: setPrio,
-    setHeadphones: setHeadphones,
     on: on,
     // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
     // and reports its own events (join outcomes) through the same pipe
@@ -2845,7 +2813,6 @@
     setMicProcessing: setMicProcessing,
     setPeerVolume: setPeerVolume,
     testSpeaker: testSpeaker,
-    setDisplayHeight: setDisplayHeight,
     setDisplayHeights: setDisplayHeights,
     setPure: setPure,
     setRoomPure: setRoomPure,

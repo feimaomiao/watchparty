@@ -62,7 +62,7 @@ function callStub(snap, methods) {
       members: [],
       audioBlocked: false,
       pressure: 0,
-      local: { stream: null, mic: true, cam: false, headphones: false },
+      local: { stream: null, mic: true, cam: false },
       caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } },
       peers: {}
     },
@@ -98,7 +98,7 @@ function callStub(snap, methods) {
       return none;
     }
   };
-  'attach onFrame leave setMic setCaps setHeadphones resumeAudio setDisplayHeight setDisplayHeights reportEvent setPure setRoomPure setPhotos'
+  'attach onFrame leave setMic setCaps resumeAudio setDisplayHeights reportEvent setPure setRoomPure setPhotos'
     .split(' ')
     .forEach(function (m) {
       C[m] = none;

@@ -244,26 +244,17 @@ eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"
   up: { v: 'full', a: 24000 },
   down: { v: 'med', a: 64000 }
 });
-// 'high' saved before 1080p existed was "the most there is"; saved since (ver 2) it means 720p
+// 'High 720p' saved stays 720p (review 2026-10-10)
 eq(
-  'parseCaps: an old saved high = the top',
-  c.parseCaps('{"up":{"v":"high","a":32000},"down":{"v":"high","a":64000}}'),
-  { up: { v: 'full', a: 32000 }, down: { v: 'full', a: 64000 } }
-);
-eq(
-  'parseCaps: a new saved high stays 720p',
+  'parseCaps: a saved high stays 720p',
   c.parseCaps(c.capsJson({ up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } })),
   { up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } }
 );
-eq('capsJson carries the version', JSON.parse(c.capsJson(DEF)).ver, 2);
-// Settings hands over a choice with no version on it: 'High 720p' must stay 720p (review 2026-10-10)
 eq(
-  'capsFromUi: a high picked in Settings stays 720p',
-  c.capsFromUi({ up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } }),
-  { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } }
+  'parseCaps: a choice from Settings is validated too',
+  c.parseCaps(c.capsJson({ up: { v: 'ultra' }, down: null })),
+  DEF
 );
-eq('capsFromUi: still validated', c.capsFromUi({ up: { v: 'ultra' }, down: null }), DEF);
-eq('capsFromUi: nothing -> defaults', c.capsFromUi(undefined), DEF);
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), {
   up: { v: 1, a: 0 },
   down: { v: 2, a: 2 }
@@ -851,7 +842,7 @@ eq(
 }
 eq(
   'caps as text',
-  c.capsText(c.parseCaps('{"up":{"v":"med","a":64000},"down":{"v":"full","a":32000},"ver":2}')),
+  c.capsText(c.parseCaps('{"up":{"v":"med","a":64000},"down":{"v":"full","a":32000}}')),
   'up=med/64k down=full/32k'
 );
 

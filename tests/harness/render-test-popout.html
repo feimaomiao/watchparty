@@ -66,7 +66,7 @@
     }
     STREAMS.me = STREAMS.me || fakeStream();
     emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'bob' }, { id: 'p1', user: 'cara' }, { id: 'p2', user: 'dan' }, { id: 'me', user: 'alice' }],
-           local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers });
+           local: { stream: STREAMS.me, mic: true, cam: true }, peers: peers });
   }
   function popDoc() { var f = frames[frames.length - 1]; return f && f.parentNode ? f.contentDocument : null; }
   // a pointer drag on el (in the tab: its own PointerEvent), from its point (fx, fy) by (dx, dy)

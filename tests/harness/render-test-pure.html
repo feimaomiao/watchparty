@@ -76,7 +76,7 @@
     for (var i = 0; i < 3; i++) { peers['p' + i] = peer(i, cams); if (STREAMS['p' + i]) peers['p' + i].stream = STREAMS['p' + i]; else STREAMS['p' + i] = peers['p' + i].stream; }
     STREAMS.me = STREAMS.me || fakeStream();
     emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'bob' }, { id: 'p1', user: 'cara' }, { id: 'p2', user: 'dan' }, { id: 'me', user: 'alice' }],
-           local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers,
+           local: { stream: STREAMS.me, mic: true, cam: true }, peers: peers,
            photos: photos || { mine: false, allOn: false, off: ['Bob', 'Cara', 'Dan'] } });
   }
   // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
