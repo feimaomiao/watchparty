@@ -133,38 +133,16 @@ async def _msg_id(ws):
     return m["id"], m
 
 
-def test_message_has_id_and_empty_reactions():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            mid, m = await _msg_id(a)
-            assert mid and m["reactions"] == {}
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_joined_advertises_reaction_set():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            joined = await _join(a, "room:group1", "Alice")
-            assert joined["reactionSet"] == REACTIONS
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_reaction_broadcasts_and_toggles():
+    # (a late joiner gets the reactions with the history: test_history.test_history_survives_a_restart)
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group1", "Alice")
+            assert (await _join(a, "room:group1", "Alice"))["reactionSet"] == REACTIONS
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            mid, _ = await _msg_id(a)
+            mid, m = await _msg_id(a)
+            assert mid and m["reactions"] == {}
             await _recv_type(b, "msg")
             await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
             r = await _recv_type(a, "react")
@@ -187,24 +165,6 @@ def test_unknown_emoji_ignored():
             await a.send(json.dumps({"type": "react", "id": mid, "emoji": "💩"}))
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(_recv_type(a, "react"), timeout=0.5)
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_reactions_replayed_to_late_joiner():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            mid, _ = await _msg_id(a)
-            await a.send(json.dumps({"type": "react", "id": mid, "emoji": "🔥"}))
-            await _recv_type(a, "react")
-            async with websockets.connect(url) as b:
-                joined = await _join(b, "room:group1", "Bob")
-                entry = [e for e in joined["history"] if e["id"] == mid][0]
-                assert entry["reactions"] == {"🔥": ["Alice"]}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -265,60 +225,30 @@ def test_every_web_file_is_served_as_it_is_on_disk_no_cache_same_origin():
     asyncio.run(scenario())
 
 
-def test_nick_is_display_only_and_user_pinned():
+def test_a_message_carries_its_place_in_the_video_and_its_name_from_the_server():
+    # Spoof guard: identity is pinned, so a client cannot dress one message up as someone else's
+    # user, name or color; the server's profile says both.
     async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await a.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "Alice", "nick": "Ally"}))
-            await _recv_type(a, "joined")
-            await _join(b, "room:group1", "Bob")
-            # client tries to forge user="Eve" and a louder display nick on the message itself
-            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Admin", "user": "Eve"}))
-            got = await _recv_type(b, "msg")
-            assert got["user"] == "Alice"  # identity pinned, not spoofable
-            assert got["nick"] == "Ally"  # display nick comes from the profile, not the payload
-        await runner.cleanup()
+        from watchparty import profiles as profmod
 
-    asyncio.run(scenario())
-
-
-def test_pos_and_item_roundtrip():
-    async def scenario():
-        runner, url = await _start()
+        store = profmod.ProfileStore(None).load()
+        store.set_nick("Alice", "Ali")
+        store.set_color("Alice", "#7fd1c0")
+        runner, url = await _start(profiles=store)
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
-            await a.send(json.dumps({"type": "msg", "text": "x", "pos": 755, "item": "S01E02"}))
+            bad = {"nick": "Admin", "user": "Eve", "color": "#ff0000"}
+            await a.send(json.dumps(dict(bad, type="msg", text="hi", pos=755, item="S01E02")))
             got = await _recv_type(b, "msg")
+            assert (got["user"], got["nick"], got["color"]) == ("Alice", "Ali", "#7fd1c0")
             assert got["pos"] == 755 and got["item"] == "S01E02"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_fields_default_when_absent():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "x"}))
-            got = await _recv_type(a, "msg")
-            assert got["nick"] == "" and got["pos"] is None and got["item"] == ""
-            assert got["color"] == ""
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_pos_out_of_range_dropped():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "x", "pos": -3}))
-            assert (await _recv_type(a, "msg"))["pos"] is None
-            await a.send(json.dumps({"type": "msg", "text": "y", "pos": 999999}))
-            assert (await _recv_type(a, "msg"))["pos"] is None
+            await b.send(json.dumps({"type": "msg", "text": "x"}))  # no profile, no place
+            got = await _recv_type(b, "msg")
+            assert (got["nick"], got["color"], got["pos"], got["item"]) == ("", "", None, "")
+            for pos in (-3, 999999):  # out of range: dropped (the rest: test_coerce_pos)
+                await b.send(json.dumps({"type": "msg", "text": "x", "pos": pos}))
+                assert (await _recv_type(b, "msg"))["pos"] is None
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -351,21 +281,6 @@ def test_present_uses_display_names():
     asyncio.run(scenario())
 
 
-def test_nick_control_updates_present_live():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group1", "alice")
-            await _join(b, "room:group1", "Bob")
-            await _recv_type(a, "present")  # drain the present caused by Bob joining
-            await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
-            p = await _recv_type(b, "present")
-            assert "Ally" in p["users"] and "alice" not in p["users"]
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_nick_control_cannot_change_other_users():
     async def scenario():
         runner, url = await _start()
@@ -392,21 +307,21 @@ def test_normalize_color():
     assert _normalize_color(None) == ""
 
 
-def test_color_roundtrip_and_floor():
-    # Color now arrives on its own control frame instead of riding every message.
+def test_a_color_frame_is_lifted_to_the_floor_stored_echoed_and_on_the_next_message():
+    # #222222 is below the legibility floor: the client must learn the lightened value, not the one it typed
     async def scenario():
-        runner, url = await _start()
+        from watchparty import profiles as profmod
+
+        store = profmod.ProfileStore(None).load()
+        runner, url = await _start(profiles=store)
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
-            await a.send(json.dumps({"type": "color", "color": "#ff4d4d"}))
-            await _recv_type(a, "profile")
-            await a.send(json.dumps({"type": "msg", "text": "x"}))
-            assert (await _recv_type(b, "msg"))["color"] == "#ff4d4d"
             await a.send(json.dumps({"type": "color", "color": "#222222"}))
-            await _recv_type(a, "profile")
+            assert (await _recv_type(a, "profile"))["color"] == "#737373"
+            assert store.get("Alice")["color"] == "#737373"
             await a.send(json.dumps({"type": "msg", "text": "y"}))
-            assert (await _recv_type(b, "msg"))["color"] == "#737373"  # lifted to the floor
+            assert (await _recv_type(b, "msg"))["color"] == "#737373"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -431,38 +346,7 @@ def test_color_absent_or_invalid_is_blank():
     asyncio.run(scenario())
 
 
-def test_typing_names_the_sender():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group1", "Alice")
-            await _join(b, "room:group1", "Bob")
-            await a.send(json.dumps({"type": "typing", "state": True}))
-            t = await _recv_type(b, "typing")
-            assert t["users"] == [{"user": "Alice", "name": "Alice"}]
-            await a.send(json.dumps({"type": "typing", "state": False}))
-            assert (await _recv_type(b, "typing"))["users"] == []
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_typing_name_not_client_claimed():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group1", "Alice")
-            await _join(b, "room:group1", "Bob")
-            # client tries to forge identity/name in the typing frame
-            await a.send(json.dumps({"type": "typing", "state": True, "user": "Eve", "name": "Eve"}))
-            t = await _recv_type(b, "typing")
-            assert t["users"] == [{"user": "Alice", "name": "Alice"}]
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_typing_cleared_on_disconnect():
+def test_typing_names_the_sender_and_clears_on_stop_and_on_disconnect():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as b:
@@ -470,47 +354,16 @@ def test_typing_cleared_on_disconnect():
             a = await websockets.connect(url)
             await _join(a, "room:group1", "Alice")
             await _recv_type(b, "present")  # Alice joined
+            # the name is the server's: a forged user/name in the frame is ignored
+            await a.send(json.dumps({"type": "typing", "state": True, "user": "Eve", "name": "Eve"}))
+            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            await a.send(json.dumps({"type": "typing", "state": False}))
+            assert (await _recv_type(b, "typing"))["users"] == []
             await a.send(json.dumps({"type": "typing", "state": True}))
             assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.close()
             # disconnect re-broadcasts presence AND clears typing
             assert (await _recv_type(b, "typing"))["users"] == []
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_nick_remembered_across_rejoin_by_identity():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await a.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Bob"}))
-            j1 = await _recv_type(a, "joined")
-            assert j1["nick"] == "Bob"
-        # rejoin from a fresh browser: empty nick in hello -> server restores Bob
-        async with websockets.connect(url) as a2:
-            await a2.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": ""}))
-            j2 = await _recv_type(a2, "joined")
-            assert j2["nick"] == "Bob"
-            assert "Bob" in j2["present"]
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_nick_reset_clears_remembered():
-    async def scenario():
-        runner, url = await _start()
-        async with websockets.connect(url) as a:
-            await a.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Bob"}))
-            await _recv_type(a, "joined")
-            await a.send(json.dumps({"type": "nick", "nick": ""}))  # explicit reset
-            await _recv_type(a, "present")
-        async with websockets.connect(url) as a2:
-            await a2.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": ""}))
-            j = await _recv_type(a2, "joined")
-            assert j["nick"] == ""
-            assert "alice" in j["present"]  # falls back to username
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -675,107 +528,42 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
             settings.CONFIG_PATH = orig_path
 
 
-def test_successful_refresh_computes_long_poll_delay():
-    async def scenario():
-        from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_POLL_SEC
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = default_cfg()
-            app = create_app(
-                cfg,
-                os.path.join(d, "config.json"),
-                "",
-                emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}),
-            )
-            runner, _, _ = await _start_app(app)
-            await refresh_emotes(app)
-            assert app["emotes"].last_error is None
-            assert _next_poll_delay(app) == EMOTE_POLL_SEC
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_disabled_seven_tv_computes_long_poll_delay_not_short():
-    # EmoteCache.refresh's disabled branch clears last_error but never sets last_ok -- so the
-    # delay must key on last_error, not last_ok, or turning 7TV off in the admin page would
-    # poll uselessly every EMOTE_RETRY_SEC for the rest of the process's life.
-    async def scenario():
-        from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_POLL_SEC
-
-        async def fail(set_id):
-            raise AssertionError("must not fetch while sevenTv.enabled is False")
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = cfgmod.validate_config({"sevenTv": {"enabled": False, "setIds": ["global"]}})[0]
-            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
-            runner, _, _ = await _start_app(app)
-            await refresh_emotes(app)
-            assert app["emotes"].last_ok is None  # never set while disabled
-            assert app["emotes"].last_error is None  # cleared by the disabled branch
-            assert _next_poll_delay(app) == EMOTE_POLL_SEC
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_retry_delay_backs_off_exponentially_and_caps_at_poll_interval():
+def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_off():
     # A PERMANENTLY bad set id (a typo pasted into /admin, or a set deleted upstream) keeps
     # last_error set forever. Without backoff that pinned the loop at EMOTE_RETRY_SEC
     # indefinitely -- ~1440 requests/day to 7tv.io instead of 72 -- while emotes still
     # worked, so nothing looked wrong. Repeated failures must decay to the normal cadence.
-    async def scenario():
-        from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
+    from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_RETRY_SEC, EMOTE_POLL_SEC
 
-        async def fail(set_id):
+    down = {"on": True}
+
+    async def flaky(set_id):
+        if down["on"]:
             raise RuntimeError("no such emote set")
+        return [emote_entry("KEKW", "k")]
 
-        with tempfile.TemporaryDirectory() as d:
-            cfg = default_cfg()
-            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=fail)
-            runner, _, _ = await _start_app(app)
-            cache = app["emotes"]
+    async def fail(set_id):
+        raise AssertionError("must not fetch while sevenTv.enabled is False")
 
-            await refresh_emotes(app)  # streak 1
-            assert cache.last_error is not None
-            assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
-            assert _next_poll_delay(app) == EMOTE_RETRY_SEC
-            await refresh_emotes(app)  # streak 2
-            assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 2
-            await refresh_emotes(app)  # streak 3
-            assert _next_poll_delay(app) == EMOTE_RETRY_SEC * 4
-
-            cache.fail_streak = 500  # a set broken for a long time
-            assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_recovered_refresh_returns_to_the_long_poll_delay():
-    # Backoff must not be sticky: once a cycle is clean again the loop returns to EMOTE_POLL_SEC.
     async def scenario():
-        from watchparty.chat.emotepoll import _next_poll_delay, EMOTE_POLL_SEC
-
-        broken = {"on": True}
-
-        async def flaky(set_id):
-            if broken["on"]:
-                raise RuntimeError("down")
-            return [{"name": "KEKW", "id": "k", "flags": 0, "data": {"flags": 0}}]
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = default_cfg()
-            app = create_app(cfg, os.path.join(d, "config.json"), "", emote_fetcher=flaky)
-            runner, _, _ = await _start_app(app)
+        app = create_app(default_cfg(), scratch_path(), "", emote_fetcher=flaky)
+        assert EMOTE_RETRY_SEC < EMOTE_POLL_SEC
+        for times in (1, 2, 4):
             await refresh_emotes(app)
-            await refresh_emotes(app)
-            assert app["emotes"].fail_streak == 2
-            broken["on"] = False
-            await refresh_emotes(app)
-            assert app["emotes"].fail_streak == 0
-            assert _next_poll_delay(app) == EMOTE_POLL_SEC
-            await runner.cleanup()
+            assert _next_poll_delay(app) == EMOTE_RETRY_SEC * times
+        app["emotes"].fail_streak = 500  # a set broken for a long time
+        assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
+        down["on"] = False  # not sticky: a clean cycle is back on the long delay
+        await refresh_emotes(app)
+        assert app["emotes"].last_error is None and _next_poll_delay(app) == EMOTE_POLL_SEC
+
+        # 7TV turned off: the disabled branch clears last_error but never sets last_ok, so the
+        # delay keys on last_error, or turning 7TV off would poll every EMOTE_RETRY_SEC forever
+        off = cfgmod.validate_config({"sevenTv": {"enabled": False, "setIds": ["global"]}})[0]
+        app = create_app(off, scratch_path(), "", emote_fetcher=fail)
+        await refresh_emotes(app)
+        assert app["emotes"].last_ok is None and app["emotes"].last_error is None
+        assert _next_poll_delay(app) == EMOTE_POLL_SEC
 
     asyncio.run(scenario())
 
@@ -841,7 +629,7 @@ def test_nick_reset_survives_a_stale_seed_from_another_tab():
             async with websockets.connect(url) as b:
                 await b.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Ali"}))
                 j = await _recv_type(b, "joined")
-                assert j["nick"] == ""
+                assert j["nick"] == "" and "alice" in j["present"]  # falls back to the user name
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -871,25 +659,6 @@ def test_migration_still_adopts_a_seed_for_a_field_never_set():
     asyncio.run(scenario())
 
 
-def test_color_frame_is_normalized_stored_and_echoed():
-    # #000010 is below the legibility floor, so the server lightens it -- and the client
-    # must learn the lightened value, not the one it typed.
-    async def scenario():
-        from watchparty import profiles as profmod
-
-        store = profmod.ProfileStore(None).load()
-        runner, url = await _start(profiles=store)
-        async with websockets.connect(url) as a:
-            await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "color", "color": "#000010"}))
-            prof = await _recv_type(a, "profile")
-            assert prof["color"] != "#000010" and prof["color"].startswith("#")
-            assert store.get("Alice")["color"] == prof["color"]
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_profile_frame_reaches_every_tab_of_the_same_user():
     async def scenario():
         from watchparty import profiles as profmod
@@ -903,27 +672,6 @@ def test_profile_frame_reaches_every_tab_of_the_same_user():
             assert (await _recv_type(b, "profile"))["nick"] == "Ali"
             with pytest.raises(asyncio.TimeoutError):  # Bob gets `present`, not `profile`
                 await asyncio.wait_for(_recv_type(c, "profile"), timeout=0.5)
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_message_nick_and_color_come_from_the_server_not_the_payload():
-    # Spoof guard: identity is pinned, so a client cannot dress one message up as someone
-    # else's name or color.
-    async def scenario():
-        from watchparty import profiles as profmod
-
-        store = profmod.ProfileStore(None).load()
-        store.set_nick("Alice", "Ali")
-        store.set_color("Alice", "#7fd1c0")
-        runner, url = await _start(profiles=store)
-        async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group1", "Alice")
-            await _join(b, "room:group1", "Bob")
-            await a.send(json.dumps({"type": "msg", "text": "hi", "nick": "Admin", "color": "#ff0000"}))
-            got = await _recv_type(b, "msg")
-            assert got["nick"] == "Ali" and got["color"] == "#7fd1c0"
         await runner.cleanup()
 
     asyncio.run(scenario())

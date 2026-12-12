@@ -33,20 +33,12 @@ def test_build_map_skips_ids_that_are_not_plain_7tv_ids():
     assert sorted(m) == ["HEX", "OK"]
 
 
-def test_build_map_zero_width_active_emote_bit():
-    assert emotes.build_emote_map([_emote("RainTime", "r", flags=1)])["RainTime"]["zw"] is True
-
-
-def test_build_map_zero_width_emote_data_bit():
-    assert emotes.build_emote_map([_emote("PETPET", "p", dflags=256)])["PETPET"]["zw"] is True
-
-
-def test_build_map_zero_width_both_bits():
-    assert emotes.build_emote_map([_emote("SteerR", "s", flags=1, dflags=256)])["SteerR"]["zw"] is True
-
-
-def test_build_map_not_zero_width_when_neither_bit():
-    assert emotes.build_emote_map([_emote("KEKW", "k")])["KEKW"]["zw"] is False
+@pytest.mark.parametrize(
+    "flags, dflags, zw",
+    [(1, 0, True), (0, 256, True), (1, 256, True), (0, 0, False)],  # the active emote's bit, the emote data's
+)
+def test_build_map_zero_width_bits(flags, dflags, zw):
+    assert emotes.build_emote_map([_emote("E", "e", flags=flags, dflags=dflags)])["E"]["zw"] is zw
 
 
 def test_build_map_skips_incomplete_and_junk_entries():
@@ -139,11 +131,13 @@ def test_refresh_seeded_rev_keeps_counting_from_there():
 def test_refresh_falls_back_to_last_good_on_failure():
     c = emotes.EmoteCache()
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
+    first_ok = c.last_ok
     changed = asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("7tv down")}), ["s1"]))
     assert changed is False  # map identical -> no bump
     assert list(c.merged) == ["KEKW"]  # NOT blanked
     assert c.rev == 1
     assert "7tv down" in c.last_error
+    assert c.last_ok == first_ok
 
 
 def test_refresh_partial_failure_keeps_healthy_set_and_falls_back_on_broken_one():
@@ -154,14 +148,6 @@ def test_refresh_partial_failure_keeps_healthy_set_and_falls_back_on_broken_one(
     )
     assert sorted(c.merged) == ["A", "B", "C"]  # s2's B survives from last-known-good
     assert c.last_error is not None
-
-
-def test_refresh_never_updates_last_ok_on_failure():
-    c = emotes.EmoteCache()
-    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
-    first_ok = c.last_ok
-    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("x")}), ["s1"]))
-    assert c.last_ok == first_ok
 
 
 def test_refresh_first_call_all_failing_yields_empty_not_crash():
@@ -187,16 +173,17 @@ def test_refresh_disabled_empties_map_without_fetching():
     assert c.merged == {}
 
 
-def test_refresh_disabled_clears_a_stale_error():
+def test_refresh_disabled_clears_a_stale_error_and_the_fail_streak():
     c = emotes.EmoteCache()
     asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("boom")}), ["s1"]))
-    assert c.last_error is not None
+    assert c.last_error is not None and c.fail_streak == 1
 
     async def explode(set_id):
         raise AssertionError("must not fetch when disabled")
 
     asyncio.run(c.refresh(explode, ["s1"], enabled=False))
     assert c.last_error is None  # admin status must not show a stale error when off
+    assert c.fail_streak == 0
 
 
 def test_refresh_prunes_dropped_set_ids():
@@ -205,13 +192,6 @@ def test_refresh_prunes_dropped_set_ids():
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
     assert list(c.per_set) == ["s1"]
     assert list(c.merged) == ["A"]
-
-
-def test_snapshot_shape():
-    c = emotes.EmoteCache()
-    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
-    snap = c.snapshot()
-    assert snap["rev"] == 1 and "A" in snap["emotes"]
 
 
 # ---- http_fetcher (review fix: must raise, never silently return None/non-list) ----
@@ -341,17 +321,6 @@ def test_fail_streak_resets_after_a_clean_cycle():
     assert c.fail_streak == 0
 
 
-def test_fail_streak_resets_when_disabled():
-    c = emotes.EmoteCache()
-    asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("x")}), ["s1"]))
-
-    async def explode(set_id):
-        raise AssertionError("must not fetch when disabled")
-
-    asyncio.run(c.refresh(explode, ["s1"], enabled=False))
-    assert c.fail_streak == 0
-
-
 # ---- party rooms' own sets (Edit room) ----
 
 
@@ -376,6 +345,7 @@ def test_room_sets_get_their_own_map_and_others_the_default():
     merged, h, rev = c.view("room:aaaaaa")
     assert list(merged) == ["Room", "KEKW"] and rev == int(h[:7], 16) + 1
     assert c.view("room:bbbbbb") == (c.merged, c.hash, c.rev)
+    assert c.snapshot() == {"rev": c.rev, "emotes": c.merged} and "KEKW" in c.merged
     assert c.snapshot("room:aaaaaa") == {"rev": rev, "emotes": merged}
     assert asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]})) == []  # unchanged: no news
 
