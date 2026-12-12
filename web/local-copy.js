@@ -252,24 +252,18 @@
     };
     return true;
   }
-  // a media source's audio tracks: Jellyfin's index, language, label, and pos = the track's place
-  // among the FILE's audio streams (ffmpeg -map 0:a:<pos>). Jellyfin numbers an external
-  // subtitle first (production Show A: Index 0), so its Index is not ffmpeg's.
+  // a media source's audio tracks: Jellyfin's index, language, label
   function audioTracks(ms) {
-    var pos = 0;
     return streamsOf(ms, 'Audio').map(function (s) {
-      var t = {
+      return {
         index: s.Index,
         lang: s.Language || '',
         title: s.DisplayTitle || s.Title || s.Language || 'Track ' + s.Index,
         codec: s.Codec || '',
         channels: s.Channels || 2,
         isDefault: !!s.IsDefault,
-        external: !!s.IsExternal,
-        pos: s.IsExternal ? -1 : pos
+        external: !!s.IsExternal
       };
-      if (!s.IsExternal) pos++;
-      return t;
     });
   }
   // the track a remembered language picks (the first in it), or null

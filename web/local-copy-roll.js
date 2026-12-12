@@ -1,4 +1,4 @@
-/* Party copies: movies in pieces (spec `git show 9272cfa:docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`).
+/* Party copies: movies in pieces.
  * A part of local-copy.js (its header says what party copies are), which loads it beside itself the
  * first time a party room plays or lists a movie; they share window.__wpLocalCopyApp (LC). ES5 only.
  *

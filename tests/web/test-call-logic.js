@@ -1072,17 +1072,29 @@ eq(
 // ---- ICE servers for a mesh pair ----
 {
   const turn = [{ urls: ['turn:t.example:3478'], username: 'u', credential: 'p' }];
-  const hook = { iceServers: [], iceTransportPolicy: 'relay' };
-  eq('ice: none from the server = no servers (tailnet)', c.rtcConfig(undefined, null), { iceServers: [] });
-  eq("ice: the server's STUN/TURN", c.rtcConfig(undefined, turn), { iceServers: turn });
-  eq('ice: the test hook wins', c.rtcConfig(hook, turn), hook);
-  eq('ice: a malformed server answer = none', c.rtcConfig(null, { urls: 'x' }), { iceServers: [] });
-  eq('ice: relay only (Always use the relay)', c.rtcConfig(undefined, turn, true), {
+  eq('ice: none from the server = no servers (tailnet)', c.rtcConfig(null), { iceServers: [] });
+  eq("ice: the server's STUN/TURN", c.rtcConfig(turn), { iceServers: turn });
+  eq('ice: a malformed server answer = none', c.rtcConfig({ urls: 'x' }), { iceServers: [] });
+  eq('ice: relay only (Always use the relay)', c.rtcConfig(turn, true), {
     iceServers: turn,
     iceTransportPolicy: 'relay'
   });
-  eq('ice: relay only with no servers = not forced', c.rtcConfig(undefined, null, true), { iceServers: [] });
-  eq('ice: the test hook wins over relay only', c.rtcConfig(hook, turn, true), hook);
+  eq('ice: relay only with no servers = not forced', c.rtcConfig(null, true), { iceServers: [] });
+}
+
+// ---- the boosted voice's soft clipper: a copy of room.js clipCurve (the movie's volume boost) ----
+{
+  const room = require('../../web/room.js');
+  [
+    [2, 4097],
+    [1.5, 101]
+  ].forEach(([max, n]) =>
+    eq(
+      `softClipCurve copies agree, max ${max}`,
+      Array.from(c.softClipCurve(max, n)),
+      Array.from(room.clipCurve(max, n))
+    )
+  );
 }
 
 if (failures) {

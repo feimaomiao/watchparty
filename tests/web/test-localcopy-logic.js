@@ -905,12 +905,9 @@ eq(
   };
   const tr = h.audioTracks(S1E4);
   eq(
-    "audioTracks: Jellyfin index -> the file's audio position (ffmpeg 0:a:n), past an external subtitle",
-    tr.map(t => [t.index, t.lang, t.pos]),
-    [
-      [2, 'eng', 0],
-      [3, 'jpn', 1]
-    ]
+    'audioTracks: the audio streams, past an external subtitle',
+    tr.map(t => t.index + ' ' + t.lang),
+    ['2 eng', '3 jpn']
   );
   eq('pickAudio: a remembered language picks its track', h.pickAudio(tr, 'jpn'), 3);
   eq('pickAudio: a language the episode lacks picks nothing (the server decides)', h.pickAudio(tr, 'fre'), null);
@@ -931,11 +928,6 @@ eq(
       { Index: 1, Type: 'Audio', Language: 'jpn' }
     ]
   });
-  eq(
-    'audioTracks: an external audio file has no place in the file',
-    ext.map(t => t.pos),
-    [-1, 0]
-  );
   eq('pickAudio: never an external track', h.pickAudio(ext, 'eng'), null);
 }
 

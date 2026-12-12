@@ -594,11 +594,6 @@ eq(
     [2, 3, 4, 5, 9].map(i => r.audioPos(showB, i)),
     [0, 1, -1, 2, -1]
   );
-  eq(
-    'sync: audioPos copy agrees with local-copy.js',
-    [2, 3, 4, 5].map(i => r.audioPos(showB, i)),
-    lc.audioTracks(showB).map(t => t.pos)
-  );
   // the sign: ffsubsync's file (moved by x) shows what the original shows with the room's offset
   const srt = '﻿1\r\n00:00:10,000 --> 00:00:12,000\r\nHello\r\n\r\n2\r\n00:01:00,500 --> 00:01:02,000\r\nThere\r\n';
   const orig = r.parseVtt(srt);

@@ -7,9 +7,7 @@
  * Quality: each link's sender runs at min(my upload cap, the peer's download cap, adaptation).
  * Adaptation reads the MOVIE's health (window.__wpPlayHealth from stall-telemetry.js) and gives
  * way before the movie has to: camera first, audio keeps a 24 kbps floor. It never pauses, seeks
- * or touches the movie's quality.
- *
- * Spec: `git show 9272cfa:docs/superpowers/specs/2026-09-27-watchparty-call-design.md`. ES5 only. */
+ * or touches the movie's quality. ES5 only. */
 (function () {
   'use strict';
 
@@ -610,13 +608,11 @@
   }
 
   // ---- ICE servers for a direct (mesh) pair ----
-  // The test hook first (tests/e2e_call/relay_bench.js forces a relayed pair), then what the server
-  // handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
+  // What the server handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
   // tailnet each browser's own addresses are enough (spike 1), and nothing contacts a STUN server.
   // relayOnly: the server's "Always use the relay" (call-ok relay, config turnForce; sent only with a
   // TURN server in the list): the browser offers relayed addresses only, so every pair goes through it.
-  function rtcConfig(hook, serverIce, relayOnly) {
-    if (hook) return hook;
+  function rtcConfig(serverIce, relayOnly) {
     var c = { iceServers: Array.isArray(serverIce) ? serverIce : [] };
     if (relayOnly && c.iceServers.length) c.iceTransportPolicy = 'relay';
     return c;
@@ -645,6 +641,18 @@
     else if (s.db >= B.voiceDb) quiet += dt; // voice coming in, nothing coming out
     var fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
     return { st: { stallMs: stall, quietMs: quiet }, fail: fail };
+  }
+
+  // A soft clipper's curve over its input domain ±1 (the voice scaled by 1/max): linear below 0.6,
+  // bounded by ±1. A copy of room.js clipCurve (test-call-logic.js checks they agree).
+  function softClipCurve(max, n) {
+    var c = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = ((i / (n - 1)) * 2 - 1) * max,
+        a = Math.abs(u);
+      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    return c;
   }
 
   var helpers = {
@@ -698,7 +706,8 @@
     duckStep: duckStep,
     BOOST: BOOST,
     boostVerdict: boostVerdict,
-    rtcConfig: rtcConfig
+    rtcConfig: rtcConfig,
+    softClipCurve: softClipCurve
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = helpers;
@@ -1185,7 +1194,7 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    var pc = new RTCPeerConnection(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
+    var pc = new RTCPeerConnection(rtcConfig(serverIce, serverRelay));
     var peer = {
       id: id,
       pc: pc,
@@ -1892,15 +1901,7 @@
     clipCurve = null;
   // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
   function softClip() {
-    if (clipCurve) return clipCurve;
-    var n = 4097,
-      c = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var u = ((i / (n - 1)) * 2 - 1) * VOL_MAX,
-        a = Math.abs(u);
-      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
-    }
-    return (clipCurve = c);
+    return clipCurve || (clipCurve = softClipCurve(VOL_MAX, 4097));
   }
   function boostContext() {
     if (boostCtx || !window.AudioContext) return boostCtx;
@@ -2396,7 +2397,7 @@
     for (var k in S.peers) {
       if (!own(S.peers, k) || !S.peers[k].pc) continue;
       try {
-        S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
+        S.peers[k].pc.setConfiguration(rtcConfig(serverIce, serverRelay));
       } catch (e) {}
     }
   }
