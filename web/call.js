@@ -613,9 +613,13 @@
   // The test hook first (tests/e2e_call/relay_bench.js forces a relayed pair), then what the server
   // handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
   // tailnet each browser's own addresses are enough (spike 1), and nothing contacts a STUN server.
-  function rtcConfig(hook, serverIce) {
+  // relayOnly: the server's "Always use the relay" (call-ok relay, config turnForce; sent only with a
+  // TURN server in the list): the browser offers relayed addresses only, so every pair goes through it.
+  function rtcConfig(hook, serverIce, relayOnly) {
     if (hook) return hook;
-    return { iceServers: Array.isArray(serverIce) ? serverIce : [] };
+    var c = { iceServers: Array.isArray(serverIce) ? serverIce : [] };
+    if (relayOnly && c.iceServers.length) c.iceTransportPolicy = 'relay';
+    return c;
   }
 
   // ---- the boost check: a voice past 100% plays through Web Audio, with its element muted ----
@@ -795,7 +799,8 @@
 
   // the server's STUN/TURN for mesh pairs (call-ok ice). Kept off S: snapshot() and callstats must
   // never carry TURN credentials.
-  var serverIce = null;
+  var serverIce = null,
+    serverRelay = false;
   var S = {
     send: null,
     id: null,
@@ -1180,7 +1185,7 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    var pc = new RTCPeerConnection(rtcConfig(window.__wpCallIce, serverIce));
+    var pc = new RTCPeerConnection(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
     var peer = {
       id: id,
       pc: pc,
@@ -2384,13 +2389,14 @@
   }
 
   // New credentials (a later call-ok: a rejoin, a reconnect): the pairs already up take them for
-  // their next ICE restart. A browser that refuses the change keeps the ones it has.
-  function noteIce(ice) {
+  // their next ICE restart, the relay-only switch too. A browser that refuses the change keeps the ones it has.
+  function noteIce(ice, relay) {
     serverIce = ice;
+    serverRelay = !!relay;
     for (var k in S.peers) {
       if (!own(S.peers, k) || !S.peers[k].pc) continue;
       try {
-        S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce));
+        S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
       } catch (e) {}
     }
   }
@@ -2450,7 +2456,7 @@
       notePure(f, true);
       onRoster(f.members, 'state');
     } else if (f.type === 'call-ok') {
-      if (Array.isArray(f.ice)) noteIce(f.ice);
+      noteIce(Array.isArray(f.ice) ? f.ice : null, f.relay === true); // (none now = none: a relay taken away)
       if (S.joining) {
         var j = S.joining;
         S.joining = null;

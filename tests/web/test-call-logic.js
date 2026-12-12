@@ -1080,6 +1080,12 @@ eq(
   eq("ice: the server's STUN/TURN", c.rtcConfig(undefined, turn), { iceServers: turn });
   eq('ice: the test hook wins', c.rtcConfig(hook, turn), hook);
   eq('ice: a malformed server answer = none', c.rtcConfig(null, { urls: 'x' }), { iceServers: [] });
+  eq('ice: relay only (Always use the relay)', c.rtcConfig(undefined, turn, true), {
+    iceServers: turn,
+    iceTransportPolicy: 'relay'
+  });
+  eq('ice: relay only with no servers = not forced', c.rtcConfig(undefined, null, true), { iceServers: [] });
+  eq('ice: the test hook wins over relay only', c.rtcConfig(hook, turn, true), hook);
 }
 
 if (failures) {

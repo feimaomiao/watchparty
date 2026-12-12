@@ -102,6 +102,8 @@ async def main():
                 # no STUN: the test's browsers are on one machine, and it must not need the internet
                 "callStun": [],
                 "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
+                # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.js checks the pairs)
+                "turnForce": os.environ.get("WP_E2E_TURN_FORCE") == "1",
                 "partyCopies": False,
             }
         )[0],
