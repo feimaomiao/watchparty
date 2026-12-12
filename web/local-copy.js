@@ -989,7 +989,7 @@
       out.rolls++;
       out.bytes += b;
       rows.push({
-        at: r.at || 0,
+        at: r.added || 0,
         s:
           String(r.name || '?')
             .slice(0, 24)

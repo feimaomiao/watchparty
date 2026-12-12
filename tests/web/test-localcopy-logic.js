@@ -42,7 +42,7 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
     c: ep('c', 9, { stale: true }),
     m: { itemId: 'm', name: 'Spirited Away: the film', dir: 'Spirited Away', bytes: 2e9, complete: true, added: 1 }
   };
-  const rolls = { r: { name: 'Dune; Part Two', init: 1e6, parts: { 0: 50e6, 1: 49e6 }, at: 20 } };
+  const rolls = { r: { name: 'Dune; Part Two', init: 1e6, parts: { 0: 50e6, 1: 49e6 }, added: 5 } };
   const s = h.heldSummary(copies, rolls);
   eq(
     'heldSummary: counts',
@@ -50,14 +50,14 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
     [4, 2, 1, 1, 1, 1, 3020]
   );
   eq(
-    'heldSummary: each copy, oldest first (a ; or : in a name is a space)',
+    'heldSummary: each copy and movie in pieces, oldest first (a ; or : in a name is a space)',
     s.held,
-    'Spirited Away  the film:d:2000;Northern Light S2E8:d:400:w;Northern Light S2E9:s:400;Northern Light S2E10:p:120;Dune  Part Two:r:100'
+    'Spirited Away  the film:d:2000;Dune  Part Two:r:100;Northern Light S2E8:d:400:w;Northern Light S2E9:s:400;Northern Light S2E10:p:120'
   );
   eq(
     'heldSummary: whole entries only, then how many more',
     h.heldSummary(copies, rolls, 60).held,
-    'Spirited Away  the film:d:2000;Northern Light S2E8:d:400:w;+3'
+    'Spirited Away  the film:d:2000;Dune  Part Two:r:100;+3'
   );
   eq('heldSummary: nothing held', h.heldSummary({}, undefined), {
     copies: 0,
