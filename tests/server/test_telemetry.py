@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import os
 import tempfile
 
@@ -176,6 +177,9 @@ def test_access_log_leaves_out_passing_health_checks(caplog):
     lines = [r.getMessage() for r in caplog.records if r.name == "aiohttp.access"]
     assert not any('"GET /healthz HTTP' in ln for ln in lines)
     assert any('"GET /config.json HTTP' in ln for ln in lines) and any("/healthz/nope" in ln for ln in lines)
+    # each line says how long the request took, after the bytes: `200 1234 0.001234s "referer"`
+    cfg_line = next(ln for ln in lines if '"GET /config.json HTTP' in ln)
+    assert re.search(r'HTTP/1\.1" 200 \d+ \d+\.\d{6}s "', cfg_line), cfg_line
 
 
 def test_post_accepts_beacon_content_type_and_writes_row():
@@ -578,6 +582,33 @@ def test_copyshare_is_stored_and_logged(caplog):
                 "reason=low mode=mid ahead=238 rate=1080kbps mb=61.5" in rec.getMessage()
                 for rec in caplog.records
             )
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_copyshare_start_logs_the_bank_depth(caplog):
+    """A start says how deep the stream's bank got and the start that let the download in (shareDepth)."""
+    start = dict(COPYSHARE, action="start", reason=None, peakS=327, startS=262)
+    del start["reason"]
+    rec, err = sanitize_telemetry(dict(start))
+    assert err is None and rec["peakS"] == 327 and rec["startS"] == 262
+
+    async def scenario():
+        with tempfile.TemporaryDirectory() as d:
+            runner, base = await _start(os.path.join(d, "t.jsonl"))
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(start))
+                    assert r.status == 204
+            assert any("mb=61.5 peak=327s start=262s" in r.getMessage() for r in caplog.records)
+            caplog.clear()
+            with caplog.at_level("INFO", logger="watchparty"):
+                async with aiohttp.ClientSession() as s:
+                    r = await s.post(base + "/telemetry", data=json.dumps(dict(start, startS=None)))
+                    assert r.status == 204
+            line = next(r.getMessage() for r in caplog.records if "telemetry copyshare" in r.getMessage())
+            assert line.endswith("mb=61.5 peak=327s"), line
             await runner.cleanup()
 
     asyncio.run(scenario())

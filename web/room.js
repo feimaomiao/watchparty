@@ -1524,6 +1524,27 @@
       auto: levelFor(usual, AUTO_COPY_MAX) || AUTO_COPY_MAX
     };
   }
+  // The connection a load's stream cap can be set from without a speed test first (room-player.js
+  // measureBitrate), bits/s; 0: test. The last 3 minutes' if any; else, with LINK_TRUST_N samples in
+  // the last LINK_FRESH_MS, their median or the usual, whichever is lower (the 30 days' usual alone
+  // could be another network's: a cap too low transcodes, one too high stalls). A test taken while a
+  // stream fills its bank would measure what the stream leaves over, so none is taken in the
+  // background: a viewer measured only by tests takes one again once those are that old.
+  var LINK_TRUST_N = 2,
+    LINK_FRESH_MS = 3 * 86400000;
+  function linkStandIn(list, now) {
+    var sum = linkSummary(list, now);
+    if (sum.now > 0) return sum.now;
+    var recent = (Array.isArray(list) ? list : [])
+      .filter(function (x) {
+        return x && x.bps > 0 && x.t > now - LINK_FRESH_MS && x.t <= now;
+      })
+      .map(function (x) {
+        return x.bps;
+      });
+    if (recent.length < LINK_TRUST_N) return 0;
+    return Math.round(Math.min(median(recent), sum.usual || Infinity));
+  }
   function fmtMbps(bps) {
     return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
   }
@@ -1562,6 +1583,7 @@
   helpers.levelFor = levelFor;
   helpers.linkAdd = linkAdd;
   helpers.linkSummary = linkSummary;
+  helpers.linkStandIn = linkStandIn;
   helpers.fmtMbps = fmtMbps;
   helpers.roomSetting = roomSetting;
   helpers.roomSettingGet = roomSettingGet;
@@ -1648,6 +1670,9 @@
   };
   R.link = function () {
     return linkSummary(linkList(), Date.now());
+  };
+  R.linkStandIn = function () {
+    return linkStandIn(linkList(), Date.now());
   };
   function setPrefOf(id, k, v) {
     try {

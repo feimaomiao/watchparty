@@ -821,8 +821,9 @@
   //  tail: the stream holds the rest of the item, so hls.js loads nothing more: full speed. With
   //        the room player's 600 s bank, the last ~10 min of each episode (2026-10-29: every
   //        long quiet stretch in that viewer's samples was this -- pos + ahead = the runtime).
-  //  mid:  a deep bank: starts at startS, stops under stopS, or once the bank keeps falling (mid-item hls.js
-  //        tops it up to ~600 s, so a steady fall means the stream isn't keeping up); paced.
+  //  mid:  a deep bank: starts at startS, stops under stopS (both scaled to the bank the player can hold:
+  //        shareDepth), or once the bank keeps falling (mid-item hls.js keeps it topped up, so a steady
+  //        fall means the stream isn't keeping up); paced.
   // s: {ahead, toEnd (s of the item past the bank), calmMs (since the stream last started, stalled
   // or seeked out of its bank), fall (s the bank lost over the last minute), sharing} -> {go, mode, why}
   function shareGate(s, p) {
@@ -831,6 +832,23 @@
     if (!(s.ahead >= (s.sharing ? p.stopS : p.startS))) return { go: false, why: s.sharing ? 'low' : 'thin' };
     if (s.fall > p.fallS) return { go: false, why: 'falling' };
     return { go: true, mode: 'mid' };
+  }
+  // The mid window's thresholds for the bank this player can actually hold. A stream's bank tops out
+  // below the 600 s hls.js is asked for (Chrome's MSE quota or the 200 MB byte cap: 327 and 378 s were
+  // the deepest seen; a direct play's is the browser's own), so a fixed startS of 400 s never opened
+  // (production 2026-11-19..12-11: 0 of 1171 transcoded-stream samples reached it; one copyshare
+  // spell in a month, a tail).
+  // Once the bank has stopped growing (no new high for plateauMs), its deepest is what it holds: start
+  // at startFrac of that, stop at stopS/startS of the start, never above startS/stopS, never a start
+  // under minStartS (a bank that small has nothing to spare). Growing again (a lower level fits more
+  // seconds in the byte cap; a VBR stretch), the last judged ones stand until it settles: going back
+  // to startS/stopS would stop a running download as 'low'. Before any: startS/stopS as set.
+  // peak: the deepest bank this item (s); flatMs: how long since it last rose; held: the last judged
+  // -> {startS, stopS}
+  function shareDepth(peak, flatMs, p, held) {
+    if (!(flatMs >= p.plateauMs) || !(peak > 0)) return held || { startS: p.startS, stopS: p.stopS };
+    var start = Math.min(p.startS, Math.max(p.minStartS, peak * p.startFrac));
+    return { startS: start, stopS: Math.min(p.stopS, (start * p.stopS) / p.startS) };
   }
   // the mid window's pace, bits/s: a share of the pipe less what the stream itself takes; the floor
   // while either is unknown (no estimate yet: the room's __wpHost.stream())
@@ -1061,6 +1079,7 @@
     CUTS_MAX: CUTS_MAX,
     downloadProfile: downloadProfile,
     shareGate: shareGate,
+    shareDepth: shareDepth,
     sharePace: sharePace,
     shareBudget: shareBudget,
     bufferAhead: bufferAhead,
@@ -2849,6 +2868,10 @@
     tailS: 3,
     startS: 400,
     stopS: 240,
+    minStartS: 120,
+    startFrac: 0.8,
+    plateauMs: 90000,
+    riseS: 2,
     fallS: 45,
     fallWindowMs: 60000,
     frac: 0.5,
@@ -2873,7 +2896,12 @@
     content: null,
     ahead: 0,
     left: 0,
-    peak: 0
+    peak: 0, // the deepest bank this item, s
+    peakMark: 0, // the bank when it was last seen rising (by riseS)
+    peakAt: 0, // when that was
+    peakItem: null, // the item they are of
+    held: null, // shareDepth's thresholds from the last plateau this item
+    depth: null // shareDepth's thresholds now
   };
   function shareParams() {
     // (test-sized by tests/e2e_room/room.js)
@@ -2886,6 +2914,9 @@
       tailS: SHARE.tailS,
       startS: n('wp_lc_share_start_s', SHARE.startS),
       stopS: n('wp_lc_share_stop_s', SHARE.stopS),
+      minStartS: SHARE.minStartS,
+      startFrac: SHARE.startFrac,
+      plateauMs: SHARE.plateauMs,
       fallS: SHARE.fallS,
       frac: SHARE.frac,
       floorBps: SHARE.floorBps,
@@ -3186,7 +3217,9 @@
         ahead: Math.round(share.ahead),
         rateKbps: share.mode === 'mid' ? kbps(share.rateBps) : 0,
         pipeKbps: kbps(share.pipe),
-        contentKbps: kbps(share.content)
+        contentKbps: kbps(share.content),
+        peakS: Math.round(share.peak),
+        startS: share.depth ? Math.round(share.depth.startS) : null
       });
     }
   }
@@ -3208,7 +3241,7 @@
     });
     var budget = shareBudget(share.left, runs, {
       capS: share.peak,
-      startS: P.startS,
+      startS: share.depth ? share.depth.startS : P.startS,
       calmS: P.calmMs / 1000,
       tailBps: peakBps * 8 || share.pipe,
       midBps: sharePace(share.pipe, share.content, P)
@@ -3239,7 +3272,19 @@
     share.hist.forEach(function (h) {
       if (h[1] > top) top = h[1];
     });
+    if (share.peakItem !== pid) {
+      share.peakItem = pid;
+      share.peak = share.peakMark = 0;
+      share.peakAt = now;
+      share.held = null;
+    }
+    if (a > share.peakMark + SHARE.riseS) {
+      share.peakMark = a; // still growing
+      share.peakAt = now;
+    }
     if (a > share.peak) share.peak = a; // the deepest bank this item: its tail's length
+    var depth = (share.depth = shareDepth(share.peak, now - share.peakAt, P, share.held));
+    if (now - share.peakAt >= P.plateauMs) share.held = depth;
     var g = shareGate(
       {
         ahead: a,
@@ -3248,7 +3293,7 @@
         fall: top - a,
         sharing: !!j
       },
-      P
+      { calmMs: P.calmMs, tailS: P.tailS, startS: depth.startS, stopS: depth.stopS, fallS: P.fallS }
     );
     var abr = null;
     try {

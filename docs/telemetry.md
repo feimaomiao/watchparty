@@ -17,7 +17,11 @@ Rows from a party room name the viewer and device the room signed in with. Its `
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
 never from a PlaybackInfo request, and a load into a paused room ends `paused` once it could play.
 A movie in pieces reads `srcKind: "pieces"`, with `hereS`: the unbroken seconds on disk past the
-playhead (120 once all that's left is there). The call reads the room player's health, so room
+playhead (120 once all that's left is there). Its `marks` time each request the load made, in ms from the start (`<name>_s`
+and `<name>_e`): `item` (the item's details) and `btest` (the speed test, the page's first load only, and
+none when the browser's measured connection stood in for it) come before `pbinfo` (PlaybackInfo), then
+`master`, `main` and `seg` (a stream's playlists and first piece) or `stream` (a direct one), and the
+video's own `vload`, `vmeta`, `vcan` and `vplay`. The call reads the room player's health, so room
 calls give way to a stalling movie, and reach 1080p when the movie plays from a copy, or
 from pieces with at least 120 s here, and nothing is downloading.
 
@@ -61,6 +65,16 @@ socket up itself) or connect (it never opened), how long the lost socket had bee
 the browser's close code, and `offline` or `hidden` if the page was. A socket this server closes
 for silence logs its age, pings, last pong, queue and write buffer first.
 
+Downloading ahead while streaming (*Also while streaming*) posts a `copyshare` row when a download
+alongside the stream starts and stops (logged as `telemetry copyshare`): its window (`mode`: `tail`, the
+stream holds the rest of the item; `mid`, a deep bank), the bank then (`ahead`), the pace, and why it
+stopped. A `mid` download starts once the stream's bank is deep enough, judged by the bank this player
+can actually hold: once the bank has stopped growing for 90 s, the start is 80% of the deepest it got,
+never over 400 s nor under 120 s, and it stops at 60% of that start; a bank growing again keeps
+those until it settles anew. A start row says both (`peakS`,
+`startS`, logged as `peak=` and `start=`). (Until 2026-12-11 the start was a fixed 400 s, which a
+stream's bank never reached: the deepest seen, 2026-11-19..12-11, were 327 and 378 s.)
+
 A copy row that ends `stopped` says what stopped it (`stopBy`): `user` (the copies dialog's Stop),
 `stream` (a stream started, which gets the bandwidth), `other-tab` (another tab streams), `share:<why>`
 (a download alongside the stream gave way), `stream-only`, `delete` (its copy was deleted) or `store`
@@ -97,6 +111,14 @@ The server logs a party room's own changes too: `timeline … op=… item=… po
 load, play, pause, seek, stall and end (where the room left an item: `from=<item>@<s>`), `shows …` for
 an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
 turns Streaming only on or off.
+
+## The server's access log
+
+Each request's line in `watchparty.log` says how long it took, in seconds, right after the bytes
+sent: `"GET /config.json HTTP/1.1" 200 1173 0.000812s "referer" "agent"`. The line is written when
+the response ends, so a WebSocket's (`/ws`, `/probe/ws`) is how long the socket was open and a
+`/copies/file` download's how long it ran. A `200 0` is an aborted response, not an empty one.
+Passing health checks aren't logged.
 
 ## Round trip
 
@@ -194,7 +216,10 @@ What each viewer sees is in the help page; this is what the server does.
   (`wp_link` in localStorage, every room's): a copy at full speed from the server's cache or an
   original as it is, a movie's part at full speed, and the stream's speed test against Jellyfin.
   Nothing held to a pace or waiting for a conversion counts. One sample per source per 5 minutes,
-  the last 30 within 30 days; "usual" is their median. Settings and the room bar's Quality show it
+  the last 30 within 30 days; "usual" is their median. A room page's stream cap comes from it too:
+  the last 3 minutes' if any, else, with two samples or more from the last 3 days, their median or
+  the usual, whichever is lower. Only otherwise does the page's first load take the 2 MB speed test
+  before PlaybackInfo. Settings and the room bar's Quality show it
   and mark the level that fits. Two stalls the connection caused (`network-starved`) within 3
   minutes of one item bring a pop-up, once per item, with the speed right now and a level that
   fits it.

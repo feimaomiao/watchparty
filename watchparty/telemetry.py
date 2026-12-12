@@ -157,6 +157,9 @@ _TEL_NUM = {
     # stays inside the 1e7 bound)
     "pipeKbps",
     "contentKbps",
+    # copyshare: the deepest bank this item and the start it set (local-copy.js shareDepth), s
+    "peakS",
+    "startS",
     # copyshare: the pace (0: unpaced) and what the spell brought down
     "rateKbps",
     "mb",
@@ -500,7 +503,7 @@ async def telemetry_post(request):
             state["warned"] = True
     if rec["type"] == "copyshare":
         log.info(
-            "telemetry copyshare user=%s item=%s action=%s reason=%s mode=%s ahead=%s rate=%skbps mb=%s",
+            "telemetry copyshare user=%s item=%s action=%s reason=%s mode=%s ahead=%s rate=%skbps mb=%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("action"),
@@ -509,6 +512,7 @@ async def telemetry_post(request):
             rec.get("ahead"),
             rec.get("rateKbps"),
             rec.get("mb"),
+            "".join(f" {k}={rec[f]}s" for k, f in (("peak", "peakS"), ("start", "startS")) if f in rec),
         )
     if rec["type"] == "play":
         log.info(

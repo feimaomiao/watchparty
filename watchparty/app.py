@@ -119,7 +119,16 @@ async def healthz(request):
 
 class AccessLog(AccessLogger):
     """aiohttp's access log minus the health checks that pass: the container's HEALTHCHECK and the
-    ops probes were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged."""
+    ops probes were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged.
+
+    Each line carries how long the request took, in seconds, after the bytes sent (`%Tf`; the line is
+    written when the response ends, so a WebSocket's is how long the socket was open and a download's
+    how long it ran). Before 2026-12-11 the log had no server-side timing at all."""
+
+    FORMAT = '%a %t "%r" %s %b %Tfs "%{Referer}i" "%{User-Agent}i"'
+
+    def __init__(self, logger, log_format=FORMAT):
+        super().__init__(logger, self.FORMAT)  # (whatever format the runner passes)
 
     def log(self, request, response, time):
         if request.path == "/healthz" and response.status == 200:
