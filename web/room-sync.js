@@ -629,7 +629,6 @@
   R.curPos = curPos;
   R.itemEnd = itemEnd;
   R.notice = notice;
-  R.nearEnd = nearEnd;
   R.onTimeline = onTimeline;
   R.onWaiting = onWaiting;
   R.seekRoom = seekRoom;

@@ -2663,9 +2663,6 @@
         shows: function () {
           return R.SHOWS;
         },
-        clock: function () {
-          return clock;
-        },
         player: function () {
           return R.P
             ? {
@@ -2944,8 +2941,6 @@
   R.playRow = playRow;
   R.leftShow = leftShow;
   R.healNext = healNext;
-  R.resumeAt = resumeAt;
-  R.resumeText = resumeText;
   R.epWhere = epWhere;
   R.$ = $;
   R.BASE = BASE;
