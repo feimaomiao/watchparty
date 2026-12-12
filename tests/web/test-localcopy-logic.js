@@ -719,6 +719,32 @@ eq(
     h.shareGate(s({ ahead: 0, toEnd: Infinity }), P),
     { go: false, why: 'thin' }
   );
+  // shareDepth: the thresholds for the bank the player holds (production: hls.js topped out ~325 s)
+  const D = Object.assign({}, P, { minStartS: 120, startFrac: 0.8, plateauMs: 90000 });
+  eq('shareDepth: still growing: startS/stopS as set', h.shareDepth(327, 89999, D), { startS: 400, stopS: 240 });
+  eq('shareDepth: nothing seen yet: as set', h.shareDepth(0, 1e6, D), { startS: 400, stopS: 240 });
+  const d327 = h.shareDepth(327, 90000, D);
+  eq(
+    'shareDepth: a bank flat at 327 s: start at 80% of it, stop at the same 0.6 of the start',
+    [Math.round(d327.startS * 10) / 10, Math.round(d327.stopS * 10) / 10],
+    [261.6, 157]
+  );
+  eq('shareDepth: ...which a bank at that depth opens', h.shareGate(s({ ahead: 320 }), Object.assign({}, P, d327)), {
+    go: true,
+    mode: 'mid'
+  });
+  eq('shareDepth: growing again after one: the judged ones stand', h.shareDepth(340, 5000, D, d327), d327);
+  eq('shareDepth: ...and a new plateau sets new ones', h.shareDepth(340, 90000, D, d327).startS, 272);
+  eq('shareDepth: a 600 s bank: never above startS/stopS', h.shareDepth(600, 1e6, D), { startS: 400, stopS: 240 });
+  eq('shareDepth: a shallow bank (100 s): the floor, which it never reaches', h.shareDepth(100, 1e6, D), {
+    startS: 120,
+    stopS: 72
+  });
+  eq(
+    'shareDepth: a test-sized startS (e2e prefs) stays as small',
+    h.shareDepth(300, 1e6, Object.assign({}, D, { startS: 20, stopS: 10 })),
+    { startS: 20, stopS: 10 }
+  );
   eq('sharePace: half the pipe less the stream', h.sharePace(3e6, 0.72e6, P), 0.78e6);
   eq('sharePace: a thin pipe: the floor', h.sharePace(1.2e6, 1e6, P), 5e5);
   eq('sharePace: a fat pipe: the cap', h.sharePace(100e6, 1e6, P), 1e7);

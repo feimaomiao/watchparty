@@ -3423,6 +3423,25 @@ function finish() {
   const slowLink = r.linkSummary([{ t, bps: 2.5e6, src: 'pieces' }], t + 3600e3);
   eq('linkSummary: a slow link, nothing right now', [slowLink.usual, slowLink.now, slowLink.auto], [2.5e6, 0, 2e6]);
   eq('linkSummary: nothing measured -> Auto 5 Mbps', r.linkSummary([], t).auto, 5e6);
+  // linkStandIn: a stream's cap without the speed test, from a connection measured lately
+  const day = 86400000;
+  eq('linkStandIn: one just now: that one', r.linkStandIn(l, t + 6 * 60000 + 1000), 10e6);
+  eq('linkStandIn: nothing just now, 3 lately: their median', r.linkStandIn(l, t + day), 8e6);
+  eq('linkStandIn: the samples over 3 days old: test', r.linkStandIn(l, t + 6 * 60000 + 3 * day), 0);
+  eq(
+    'linkStandIn: a single recent measurement: test',
+    r.linkStandIn([{ t, bps: 2.5e6, src: 'pieces' }], t + 3600e3),
+    0
+  );
+  eq('linkStandIn: nothing measured: test', r.linkStandIn([], t), 0);
+  // a laptop measured fast at home for weeks, then twice slow on another network yesterday
+  const home = [];
+  for (let i = 0; i < 28; i++) home.push({ t: t - (20 - i * 0.5) * day, bps: 50e6, src: 'copy' });
+  const away = home.concat([
+    { t: t - day, bps: 3e6, src: 'test' },
+    { t: t - day + 600000, bps: 3.2e6, src: 'test' }
+  ]);
+  eq("linkStandIn: the usual is another network's: the recent, lower", r.linkStandIn(away, t), 3.2e6);
   eq('fmtMbps', [r.fmtMbps(5e6), r.fmtMbps(2.4e6), r.fmtMbps(800e3)], ['5 Mbps', '2.4 Mbps', '800 kbps']);
   // the slow-night pop-up: 2026-11-20's two play stalls 17 s apart, within 3 minutes
   eq('slowDue: two stalls within 3 min', r.slowDue([t, t + 17000], t + 20000), true);

@@ -133,10 +133,26 @@
   // -- the player --
   var waitTimer = null,
     BITRATE_TEST_MS = 15000;
+  function bitrateOf(bps) {
+    return Math.round(clamp(bps * 0.7, 1.5e6, 1e9)); // 0.7: headroom
+  }
+  // The stream's cap, once per page. A 2 MB test before PlaybackInfo cost a remote viewer ~3 s of
+  // the page's first load (5 Mbps; production startup marks 2026-11..12: 4-6 s before PlaybackInfo,
+  // a copy's load too), so a connection this browser measured lately stands in for it (room.js
+  // linkStandIn: copies, pieces and earlier tests keep it fresh).
   function measureBitrate() {
     var forced = +pref('wp_room_bitrate', 0);
     if (forced > 0) return Promise.resolve((R.bitrate = forced));
     if (R.bitrate) return Promise.resolve(R.bitrate);
+    var known = R.linkStandIn();
+    if (known > 0) {
+      R.bitrate = bitrateOf(known);
+      R.qualityMenu();
+      return Promise.resolve(R.bitrate);
+    }
+    return bitrateTest();
+  }
+  function bitrateTest() {
     // (stopped after BITRATE_TEST_MS: a test that went quiet would hold the load, and one this slow
     // is under the lowest rate anyway -- that rate for this load only, measured again on the next)
     var t0 = performance.now(),
@@ -161,7 +177,7 @@
           var s = (performance.now() - t0) / 1000,
             bps = (b.byteLength * 8) / Math.max(0.05, s);
           if (b.byteLength >= size / 2) R.linkSample(bps, 'test'); // (the connection to the server: room.js)
-          R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9)); // 0.7: headroom
+          R.bitrate = bitrateOf(bps);
           R.qualityMenu();
           return R.bitrate;
         },

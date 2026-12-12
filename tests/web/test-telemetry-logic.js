@@ -176,7 +176,10 @@ eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
   ['/Videos/:id/stream', 'stream'],
   ['/Items/:id/Images/Primary', null],
   ['/telemetry', null],
-  ['/Users/:id/Items/:id', '']
+  ['/Users/:id/Items/:id', 'item'],
+  ['/jellyfin/Users/:id/Items/:id', 'item'],
+  ['/Users/:id/Items/:id/Similar', ''],
+  ['/Playback/BitrateTest', 'btest']
 ].forEach(([p, want]) => eq(`resMark ${p}`, t.resMark(p), want));
 eq('addMark: first occurrence wins', t.addMark(t.addMark({}, 'ready_e', 900.4), 'ready_e', 2000), { ready_e: 900 });
 eq('addMark: negative/NaN ignored', t.addMark(t.addMark({}, 'a', -1), 'b', NaN), {});
