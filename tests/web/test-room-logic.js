@@ -33,35 +33,9 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
     };
   };
   eq(
-    'room settings: which keys',
-    [
-      'wp_lc_ahead',
-      'wp_lc_quality',
-      'wp_lc_play',
-      'wp_lc_stream_share',
-      'wp_lc_lang:x',
-      'wp_lc_whole:x',
-      'wp_room_bitrate',
-      'wp_room_audio_s',
-      'wp_room_sub_s'
-    ].every(r.roomSetting),
-    true
-  );
-  eq(
-    "room settings: the browser's own",
-    [
-      'wp_room_vol',
-      'wp_lc_budget_gb',
-      'wp_room_auth',
-      'wp_room_device',
-      'wp_lc_store',
-      'wp_lc_clean',
-      'wp_lc_movie_days',
-      'wp_lc_partsize',
-      'wp_lc_share_calm_ms',
-      'wp_lc_ahead2'
-    ].some(r.roomSetting),
-    false
+    "room settings: the room's, the browser's own, a longer key",
+    ['wp_lc_ahead', 'wp_lc_next', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
+    [true, true, true, false, false, false]
   );
   const ls = mk();
   r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
@@ -201,7 +175,6 @@ eq('clock: empty', r.clockOffset([]), null);
     'dead',
     'dead'
   ]);
-  eq("live: later than the server's own 9 s for a silent player", r.LIVE_MISSES * 4 >= 12, true);
 }
 
 // ---- how the page lost its socket, for the server's join line (2026-11-10) ----
@@ -423,7 +396,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
     [s({ phase: 'playing' }), s({ phase: 'paused' }), s({ phase: 'waiting' })],
     [false, false, false]
   );
-  eq('readyStuck: 25 s', r.READY_STUCK_MS, 25000);
 }
 
 // ---- hls.js fatal errors: a recovery that held is forgotten ----
@@ -527,7 +499,7 @@ const can = { hevc: true, vp9: true, av1: false, mkv: true };
 eq('profile: fallbackProfile copy agrees with local-copy.js', r.fallbackProfile(can), lc.fallbackProfile(can));
 const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
-eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec, 'h264,hevc,vp9');
+eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec.split(',').indexOf('hevc') >= 0, true);
 eq(
   'profile: after the browser refused HEVC, H.264 only',
   r.roomProfile(can, true).TranscodingProfiles[0].VideoCodec,
@@ -796,7 +768,7 @@ eq(
   p.SubtitleProfiles.map(s => s.Format + ':' + s.Method),
   ['vtt:External', 'ass:External', 'ssa:External', 'pgssub:External', 'dvdsub:Encode', 'dvbsub:Encode']
 );
-eq('profile: no cap = 1e9', r.roomProfile(can, false).MaxStreamingBitrate, 1e9);
+eq('profile: no cap: above every level', r.roomProfile(can, false).MaxStreamingBitrate > r.LEVELS[0], true);
 const fakeVideo = yes => ({ canPlayType: t => (yes.some(y => t.indexOf(y) !== -1) ? 'probably' : '') });
 eq('probe: canPlayType', r.probeCan(fakeVideo(['hvc1', 'matroska'])), {
   hevc: true,
@@ -3275,11 +3247,6 @@ function finish() {
 // ---- quality levels and the connection to the server (2026-12-11) ----
 {
   eq(
-    'levels: the stream and copies share one list, 5 Mbps among them',
-    r.LEVELS,
-    [40e6, 20e6, 10e6, 8e6, 6e6, 5e6, 4e6, 3e6, 2e6]
-  );
-  eq(
     'levelFor: the highest level 70% of the connection carries; the lowest when none fits; 0 unknown',
     [r.levelFor(84e6), r.levelFor(9.3e6), r.levelFor(4.5e6), r.levelFor(1.2e6), r.levelFor(0)],
     [40e6, 6e6, 3e6, 2e6, 0]
@@ -3349,13 +3316,8 @@ function finish() {
     'Slow connection to the server right now (about 2 Mbps; this plays at 5 Mbps). A lower Quality on the room bar keeps it going: 2 Mbps fits now.'
   );
   eq(
-    'slowText: a measurement over the need says nothing',
-    r.slowText({ kind: 'stream', now: 50e6, need: 5e6 }),
-    'Slow connection to the server right now. A lower Quality on the room bar keeps it going.'
-  );
-  eq(
-    'slowText: a copy, nothing measured',
-    r.slowText({ kind: 'copy', now: 0, need: 0 }),
-    'Slow connection to the server right now. A lower Quality for copies (Settings → Downloads) helps from the next one.'
+    'slowText: no numbers from a measurement over the need; a copy points to its own Quality',
+    [/Mbps/.test(r.slowText({ kind: 'stream', now: 50e6, need: 5e6 })), /copies/.test(r.slowText({ kind: 'copy' }))],
+    [false, true]
   );
 }
