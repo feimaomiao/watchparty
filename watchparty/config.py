@@ -4,11 +4,13 @@ import copy
 import json
 import logging
 import re
+from typing import Any
+
 from watchparty.jsonfile import write_json
 
 log = logging.getLogger("watchparty")
 
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     "instanceName": "Watch Party",
     "reactionSet": ["👍", "❤️", "😂", "😮", "😢", "🔥"],
     "sevenTv": {"enabled": True, "setIds": ["global"]},
@@ -280,7 +282,8 @@ def load_config(path):
         cfg, err = validate_config(raw)
         if err is None:
             return cfg
-        key = re.match(r"[A-Za-z]*", err).group(0)  # (every message starts with its setting's name)
+        m = re.match(r"[A-Za-z]*", err)
+        key = m.group(0) if m else ""  # (every message starts with its setting's name)
         if key not in raw:
             break
         log.warning("config: %s; %s is at its default until it is fixed or saved in /admin", err, key)

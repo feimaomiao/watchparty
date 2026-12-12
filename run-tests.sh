@@ -1,14 +1,15 @@
 #!/bin/bash
-# Every automated check: pytest, the node helper tests, and the headless browser harnesses.
+# Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
 # Usage: ./run-tests.sh [--no-browser]
 set -u
 cd "$(dirname "$0")"
 fail=0
 skipped=
-# a worktree has no .venv of its own: use the main checkout's
+# the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
 PY=${PY:-.venv/bin/python}
 [ -x "$PY" ] || PY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../.venv/bin/python"
-[ -x "$PY" ] || PY=python3
+[ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
+"$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
 "$PY" -m pytest -q || fail=1
 for t in tests/web/test-*.js; do
   node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }

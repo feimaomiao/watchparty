@@ -1,4 +1,0 @@
--r requirements.txt
-pytest
-websockets
-ruff==0.14.13

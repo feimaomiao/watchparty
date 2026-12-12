@@ -32,7 +32,7 @@ js=$(printf '%s\n' "$staged" | grep -E '\.(js|mjs|cjs)$')
 
 # 2. Python: ruff lint + format check (ruff.toml)
 if [ -n "$py" ]; then
-  if [ -z "$RUFF" ]; then echo "pre-commit: ruff not found (.venv/bin/pip install -r requirements-dev.txt)"; fail=1
+  if [ -z "$RUFF" ]; then echo "pre-commit: ruff not found (uv sync)"; fail=1
   else
     # shellcheck disable=SC2086
     "$RUFF" check --no-cache --quiet $py || fail=1
@@ -49,11 +49,14 @@ if [ -n "$js" ]; then
   fi
 fi
 
-# 4. fast tests (pytest + the Node unit tests), unless only docs changed
+# 4. the type check (ty, pyproject.toml) and the fast tests (pytest + the Node unit tests), unless only
+# docs changed. The copy is not a git repo, so the deploy file list this clone names (if any) is passed on.
 if printf '%s\n' "$staged" | grep -qvE '\.md$|^docs/|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$'; then
   if [ $fail = 0 ]; then
-    echo "pre-commit: running the fast tests (./run-tests.sh --no-browser)…"
+    echo "pre-commit: running the type check and the fast tests (./run-tests.sh --no-browser)…"
+    deploy_conf=${WP_DEPLOY_CONF:-$(git -C "$root" config --get watchparty.deployConf)}
     out=$(env -u GIT_INDEX_FILE -u GIT_DIR -u GIT_WORK_TREE PY="$PY" PYTHONDONTWRITEBYTECODE=1 \
+          WP_DEPLOY_CONF="$deploy_conf" \
           ./run-tests.sh --no-browser 2>&1) \
       || { printf '%s\n' "$out" | tail -40; fail=1; }
   else

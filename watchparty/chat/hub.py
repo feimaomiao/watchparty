@@ -6,6 +6,8 @@ import logging
 import re
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable
+from typing import Any
 import aiohttp
 from aiohttp import web, WSMsgType
 from watchparty import config as cfgmod
@@ -322,7 +324,7 @@ class Hub:
         self.build = ""  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.calls = calls.CallRelay(self)  # call + photo frames (calls.py)
         # what each frame type does: every handler is (conn, frame, raw text)
-        self._frames = {
+        self._frames: dict[str, Callable[[Any, dict, str], Awaitable[Any]]] = {
             "msg": self._msg_frame,
             "react": self._react_frame,
             "nick": self._nick_frame,

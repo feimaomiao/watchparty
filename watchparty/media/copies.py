@@ -898,7 +898,8 @@ async def copies_file(request):
             stop = min(stop, ent.size)
         ent.rolled = time.time()
     try:
-        f = await loop.run_in_executor(None, open, ent.path if fill is None else ent.path + ".part", "rb")
+        name = ent.path if fill is None else ent.path + ".part"
+        f = await loop.run_in_executor(None, lambda: open(name, "rb"))
         if pos:
             await loop.run_in_executor(None, f.seek, pos)
     except OSError:

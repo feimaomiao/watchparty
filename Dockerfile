@@ -46,14 +46,20 @@ FROM python:3.13-slim
 WORKDIR /app
 # ffmpeg: the subtitle sync's (without it the room offers none: config.json subsync false)
 COPY --from=ffmpeg /build/ffmpeg /usr/local/bin/ffmpeg
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# The server's dependencies, exactly as uv.lock pins them, in /app/.venv (first on PATH), with the image's
+# Python (no download). uv itself is only in this build step's mount, not in the image.
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
+    PATH=/app/.venv/bin:$PATH
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=ghcr.io/astral-sh/uv:0.12.17,source=/uv,target=/bin/uv \
+    uv sync --frozen --no-dev --no-cache
 # ffsubsync for the party room's subtitle sync (subsync.py runs its command as a subprocess, never imports it;
 # the tests don't need it). Pinned to the set measured with it; all wheels or pure Python, no compiler.
 # --no-deps: ffsubsync asks for rich (+ pygments, markdown-it-py, mdurl: ~13 MB) but only tries it for a
 # coloured log, and chardet / charset_normalizer (~7 MB) only when faust-cchardet is missing; a sync was
 # checked to give the same answer without them (2026-11-12). Every package it does import is listed.
-RUN pip install --no-cache-dir --no-deps ffsubsync==0.5.1 numpy==2.5.4 webrtcvad-wheels==2.0.14.post1 auditok==0.1.5 \
+RUN --mount=from=ghcr.io/astral-sh/uv:0.12.17,source=/uv,target=/bin/uv \
+    uv pip install --python /app/.venv/bin/python --no-cache --no-deps ffsubsync==0.5.1 numpy==2.5.4 webrtcvad-wheels==2.0.14.post1 auditok==0.1.5 \
       pysubs2==1.9.1 srt==3.5.3 ffmpeg-python==0.2.0 faust-cchardet==3.2.0 \
       tqdm==4.70.1 typing_extensions==4.16.0 future==1.0.0 \
     && ffsubsync --version

@@ -1,8 +1,7 @@
 # Development
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
+uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
 npm install                               # Playwright + prettier (dev-only)
 git config core.hooksPath .githooks       # the pre-commit hook
 git config blame.ignoreRevsFile .git-blame-ignore-revs
@@ -10,11 +9,11 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 The pre-commit hook (`.githooks/pre-commit`) checks exactly what is staged: whitespace errors and
 conflict markers, `ruff check` + `ruff format --check` on Python (`ruff.toml`), `prettier --check` on
-JS (`.prettierrc.json`; `.prettierignore` keeps the vendored libraries byte-for-byte), then the fast
-tests (`./run-tests.sh --no-browser`, about 45 s; skipped when only docs change). To fix formatting:
+JS (`.prettierrc.json`; `.prettierignore` keeps the vendored libraries byte-for-byte), then the type
+check and the fast tests (`./run-tests.sh --no-browser`, about 45 s; skipped when only docs change). To fix formatting:
 `.venv/bin/ruff format .` and `npx prettier --write <files>`.
 
-Run everything (pytest, the Node helper tests, and the headless browser harnesses; exits
+Run everything (the type check, pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
 (`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
@@ -23,9 +22,11 @@ Without it they're reported as SKIPPED, never as passed:
 ./run-tests.sh
 ```
 
-The three layers, individually:
+The layers, individually:
 
-- **pytest** (`tests/server/`, config in `pytest.ini`) — server logic, config, profiles, emotes,
+- **ty** (`watchparty/` and the launcher, config `[tool.ty]` in `pyproject.toml`) — the type check.
+  `.venv/bin/ty check`.
+- **pytest** (`tests/server/`, config `[tool.pytest.ini_options]` in `pyproject.toml`) — server logic, config, profiles, emotes,
   telemetry, and the WebSocket wire protocol against a real server on port 0.
   `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
@@ -171,8 +172,9 @@ tests/
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see above)
-requirements.txt, requirements-dev.txt   # aiohttp; + pytest, websockets, ruff
-pytest.ini, package.json        # pytest config; dev-only Playwright for the harnesses, prettier
+pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, websockets, ruff, ty); pytest + ty config
+.python-version                 # 3.13, as in the Docker image
+package.json                    # dev-only: Playwright for the harnesses, prettier
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .githooks/pre-commit            # whitespace, lint, format and the fast tests on what is staged
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame

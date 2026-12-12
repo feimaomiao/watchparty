@@ -56,7 +56,7 @@ media server.
 | **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only, turn Rocket Loader off, and don't let `.js` be cached. Cloudflare's terms limit video on its CDN: turn party copies off, or read them first. |
 | **LAN or tailnet only, nothing outside** | Empty **STUN servers** in `/admin` → Calls: no outside server is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
-| **No Docker** | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then `.venv/bin/python watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. On macOS, `deploy/macos/` has a LaunchAgent (edit its example paths). |
+| **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd). |
 
 ### A relay for strict networks
 

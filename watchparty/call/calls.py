@@ -92,7 +92,7 @@ def shared_secret_ice(urls, secret, user, ttl, now):
     cred = base64.b64encode(hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest())
     stun = [u for u in urls if u.startswith("stun:")]
     turn = [u for u in urls if not u.startswith("stun:")]
-    out = [{"urls": stun}] if stun else []
+    out: list[dict[str, list[str] | str]] = [{"urls": stun}] if stun else []
     if turn:
         out.append({"urls": turn, "username": username, "credential": cred.decode("ascii")})
     return out

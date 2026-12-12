@@ -13,6 +13,11 @@ HOST = "127.0.0.1"  # the Docker image passes --host 0.0.0.0
 CONFIG_PATH = os.path.join(ROOT, "config.json")
 LOG_MAX_BYTES = 20 * 1024 * 1024
 LOG_KEEP = 5
+# the runtime state files, set by _paths() (again after --config moves config.json)
+PROFILES_PATH: str
+TELEMETRY_PATH: str
+LOG_PATH: str
+HISTORY_PATH: str
 
 
 def beside_config(name):

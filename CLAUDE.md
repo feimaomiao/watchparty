@@ -15,13 +15,20 @@ lines and server internals; `docs/development.md` the test layers and the file l
 
 ## Setup and tests
 
-    python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+    uv sync                          # .venv on Python 3.13 (.python-version) from uv.lock: aiohttp + the dev group
     npm install                      # dev-only: Playwright for the real-time harnesses / e2e, prettier
     git config core.hooksPath .githooks && git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+Python dependencies live in `pyproject.toml` (`dependencies` for the server, the `dev` group for
+pytest, websockets, ruff and ty) and are locked in `uv.lock`: add one with `uv add <pkg>` (or
+`uv add --dev <pkg>`) and commit both files. The Docker image installs from `uv.lock` too.
 
 `./run-tests.sh` runs every automated check (`--no-browser` skips the Chrome harnesses). Its
 layers, run one at a time:
 
+- **Type check** (ty, `[tool.ty]` in `pyproject.toml`): `.venv/bin/ty check` over `watchparty/`
+  and the launcher. Fix what it finds in the code; no blanket ignores (as with `# noqa`). A module
+  global that a function sets (`global X`) is declared with its type at module level.
 - **pytest** (`tests/server/`): `.venv/bin/pytest -q`, or one test with
   `.venv/bin/pytest tests/server/test_call.py -k name`. `tests/server/helpers.py` starts a real
   server on port 0 and holds the chat socket's shared steps (`join`, `recv_type`, `call_join`).
@@ -67,7 +74,8 @@ Every commit and every merge (`.githooks/pre-merge-commit` runs the same script)
 `.githooks/pre-commit`, which checks the staged content (a copy of the
 index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, `ruff check` +
 `ruff format --check` on staged `.py` (`ruff.toml`, line length 120), `prettier --check` on staged
-`.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (skipped for docs-only commits).
+`.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (ty + pytest + Node; skipped for
+docs-only commits).
 In a worktree it uses the main checkout's `.venv` / `node_modules`.
 
 - Never commit with `--no-verify`, and never weaken `ruff.toml` / `.prettierrc.json` /
