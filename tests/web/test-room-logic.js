@@ -11,6 +11,16 @@ function eq(name, got, want) {
     console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   } else console.log(`ok  ${name}`);
 }
+// two blocks run async (room-sync's up next, room-player's loads): the last one out reports
+let finishing = 2;
+function finish() {
+  if (--finishing) return;
+  if (failures) {
+    console.error(failures + ' failure(s)');
+    process.exit(1);
+  }
+  console.log('all room helper tests passed');
+}
 const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i][1] });
 
 // ---- a viewer's settings for a room are that room's only (2026-11-24) ----
@@ -94,41 +104,37 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
 {
   const L = r.movieLine,
     GB = 1073741824;
-  eq('movie: whole, here', L({ copy: { state: 'done' } }), 'The whole movie is downloaded here');
-  eq(
-    'movie: whole, as a file',
-    L({ copy: { state: 'downloading', pct: 40 }, how: 'original' }),
-    'Whole movie · 40% here · downloading'
-  );
-  eq(
-    'movie: whole, in pieces so far',
-    L({ want: true, copy: { state: 'none' }, roll: { held: 2 * GB, size: 4 * GB, fetching: true } }),
-    'Whole movie · 2.0 GB of 4.0 GB here · downloading'
-  );
-  eq(
-    "movie: whole doesn't fit",
-    L({ want: true, roll: { held: GB, need: 22 * GB, nofit: true } }),
-    'Whole movie needs 22.0 GB: more than Storage for copies leaves, so it comes in parts · 1.0 GB here'
-  );
-  eq(
-    'movie: in parts',
-    L({ roll: { held: GB, open: true, aheadS: 600 } }),
-    'In parts · 1.0 GB of it here, 10:00 ahead of the room'
-  );
-  eq(
-    'movie: plays as it is',
-    L({ how: 'original', copy: { state: 'none' } }),
-    'Plays as it is, so it downloads whole · not here yet'
-  );
-  eq(
-    'movie: nothing yet',
-    [L({}), L({ want: true }), L({ streamOnly: true })],
+  [
+    ['whole, here', { copy: { state: 'done' } }, 'The whole movie is downloaded here'],
     [
-      'In parts · not downloaded here yet',
-      'Whole movie · not downloaded here yet',
-      'Not downloaded here yet (Streaming only)'
-    ]
-  );
+      'whole, as a file',
+      { copy: { state: 'downloading', pct: 40 }, how: 'original' },
+      'Whole movie · 40% here · downloading'
+    ],
+    [
+      'whole, in pieces so far',
+      { want: true, copy: { state: 'none' }, roll: { held: 2 * GB, size: 4 * GB, fetching: true } },
+      'Whole movie · 2.0 GB of 4.0 GB here · downloading'
+    ],
+    [
+      "whole doesn't fit",
+      { want: true, roll: { held: GB, need: 22 * GB, nofit: true } },
+      'Whole movie needs 22.0 GB: more than Storage for copies leaves, so it comes in parts · 1.0 GB here'
+    ],
+    [
+      'in parts',
+      { roll: { held: GB, open: true, aheadS: 600 } },
+      'In parts · 1.0 GB of it here, 10:00 ahead of the room'
+    ],
+    [
+      'plays as it is',
+      { how: 'original', copy: { state: 'none' } },
+      'Plays as it is, so it downloads whole · not here yet'
+    ],
+    ['nothing yet', {}, 'In parts · not downloaded here yet'],
+    ['nothing yet, whole', { want: true }, 'Whole movie · not downloaded here yet'],
+    ['nothing yet, Streaming only', { streamOnly: true }, 'Not downloaded here yet (Streaming only)']
+  ].forEach(([name, o, want]) => eq('movie: ' + name, L(o), want));
 }
 
 // ---- the shared clock: the shortest round trip wins ----
@@ -611,42 +617,27 @@ const twoA = {
     { Index: 3, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }
   ]
 };
-eq('sound: direct play of E-AC3 is silent', r.directSoundOk(eac3, p), false);
-eq(
-  "sound: a file whose default track isn't its first: what it plays isn't known, so not direct",
-  r.directSoundOk(twoA, p),
-  false
-);
-eq(
-  'sound: direct play of AAC / Opus / no sound at all',
+const aud = codec => ({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: codec }] });
+[
+  ['direct play of E-AC3 is silent', eac3, false],
+  ["a file whose default track isn't its first: what it plays isn't known, so not direct", twoA, false],
+  ['direct play of AAC', aud('AAC'), true],
+  ['direct play of Opus', aud('opus'), true],
+  ['direct play of no sound at all', { MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }] }, true]
+].forEach(([name, ms, want]) => eq('sound: ' + name, r.directSoundOk(ms, p), want));
+const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
+  tu = q => withUrl(eac3, '/videos/x/master.m3u8?VideoCodec=h264&' + q + '&TranscodeReasons=AudioCodecNotSupported');
+[
+  ['a stream that makes AAC', tu('AudioCodec=aac&AudioStreamIndex=1'), true],
+  ['a stream that would copy the E-AC3', tu('AudioCodec=eac3,aac&AudioStreamIndex=1'), false],
+  ['a stream that would make E-AC3', tu('AudioCodec=eac3'), false],
   [
-    r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'AAC' }] }, p),
-    r.directSoundOk({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'opus' }] }, p),
-    r.directSoundOk({ MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }] }, p)
+    'copies a listed decodable source (AAC track 1 of twoA)',
+    withUrl(twoA, '/m.m3u8?AudioCodec=ac3%2Caac&AudioStreamIndex=1'),
+    true
   ],
-  [true, true, true]
-);
-const tu = q =>
-  Object.assign({}, eac3, {
-    TranscodingUrl: '/videos/x/master.m3u8?VideoCodec=h264&' + q + '&TranscodeReasons=AudioCodecNotSupported'
-  });
-eq('sound: a stream that makes AAC', r.streamSoundOk(tu('AudioCodec=aac&AudioStreamIndex=1'), p), true);
-eq(
-  'sound: a stream that would copy the E-AC3',
-  r.streamSoundOk(tu('AudioCodec=eac3,aac&AudioStreamIndex=1'), p),
-  false
-);
-eq('sound: a stream that would make E-AC3', r.streamSoundOk(tu('AudioCodec=eac3'), p), false);
-eq(
-  'sound: copies a listed decodable source (AAC track 1 of twoA)',
-  r.streamSoundOk(Object.assign({}, twoA, { TranscodingUrl: '/m.m3u8?AudioCodec=ac3%2Caac&AudioStreamIndex=1' }), p),
-  true
-);
-eq(
-  'sound: no AudioCodec in the URL: Jellyfin decides',
-  r.streamSoundOk(Object.assign({}, eac3, { TranscodingUrl: '/m.m3u8?x=1' }), p),
-  true
-);
+  ['no AudioCodec in the URL: Jellyfin decides', withUrl(eac3, '/m.m3u8?x=1'), true]
+].forEach(([name, ms, want]) => eq('sound: ' + name, r.streamSoundOk(ms, p), want));
 // ---- which track a direct-played file sounds like (production 2026-11-10: Show A S2 played Japanese under "English - Default") ----
 {
   const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
@@ -794,88 +785,55 @@ eq(
 eq('time', [r.fmtTime(0), r.fmtTime(65.9), r.fmtTime(3725), r.fmtTime(-3)], ['0:00', '1:05', '1:02:05', '0:00']);
 const tl = o =>
   Object.assign({ item: 'a'.repeat(32), pos: 754, phase: 'paused', by: 'bob', byNick: 'Bob', why: 'pause' }, o);
-eq('status: someone paused', r.statusLine(tl({}), 'alice'), 'Bob paused at 12:34');
-eq('status: you', r.statusLine(tl({}), 'bob'), 'You paused at 12:34');
-eq(
-  'status: buffering',
-  r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'alice'),
-  'Waiting for Bob (buffering)…'
-);
-eq(
-  'status: my own buffering',
-  r.statusLine(tl({ phase: 'waiting', why: 'buffering' }), 'bob'),
-  'Waiting for your player to catch up…'
-);
-eq('status: start gate', r.statusLine(tl({ phase: 'starting' }), 'alice'), 'Starting when everyone is ready…');
 const wf = (...u) => u.map(x => ({ user: x, name: x === 'cara' ? 'Cara' : x }));
-eq(
-  'status: start gate names who',
-  r.statusLine(tl({ phase: 'starting', waitingFor: wf('cara') }), 'alice'),
-  'Starting when Cara is ready…'
-);
-eq(
-  'status: start gate, me',
-  r.statusLine(tl({ phase: 'starting', waitingFor: wf('alice') }), 'alice'),
-  'Starting when your player is ready…'
-);
-eq(
-  'status: start gate, me and two',
-  r.statusLine(tl({ phase: 'starting', waitingFor: wf('bob', 'alice', 'cara') }), 'alice'),
-  'Starting when you, bob and Cara are ready…'
-);
-eq(
-  'status: loading names who',
-  r.statusLine(tl({ phase: 'loading', waitingFor: wf('bob', 'cara') }), 'alice'),
-  'Loading… waiting for bob and Cara.'
-);
-eq('status: loading, nobody listed', r.statusLine(tl({ phase: 'loading' }), 'alice'), 'Loading…');
-eq('status: moved', r.statusLine(tl({ why: 'seek', pos: 60 }), 'alice'), 'Bob moved to 1:00');
-eq('status: loaded paused', r.statusLine(tl({ why: 'load', by: 'alice' }), 'alice'), 'Paused at 12:34');
-eq('status: ended', r.statusLine(tl({ why: 'ended' }), 'alice'), 'Finished.');
-eq('status: playing says nothing', r.statusLine(tl({ phase: 'playing', why: 'play' }), 'alice'), '');
-eq(
-  'status: nothing loaded',
-  r.statusLine({ item: null, phase: 'idle' }, 'alice'),
-  'Nothing playing. Search above to start something.'
-);
+[
+  ['someone paused', {}, 'Bob paused at 12:34'],
+  ['you', {}, 'You paused at 12:34', 'bob'],
+  ['buffering', { phase: 'waiting', why: 'buffering' }, 'Waiting for Bob (buffering)…'],
+  ['my own buffering', { phase: 'waiting', why: 'buffering' }, 'Waiting for your player to catch up…', 'bob'],
+  ['start gate', { phase: 'starting' }, 'Starting when everyone is ready…'],
+  ['start gate names who', { phase: 'starting', waitingFor: wf('cara') }, 'Starting when Cara is ready…'],
+  ['start gate, me', { phase: 'starting', waitingFor: wf('alice') }, 'Starting when your player is ready…'],
+  [
+    'start gate, me and two',
+    { phase: 'starting', waitingFor: wf('bob', 'alice', 'cara') },
+    'Starting when you, bob and Cara are ready…'
+  ],
+  ['loading names who', { phase: 'loading', waitingFor: wf('bob', 'cara') }, 'Loading… waiting for bob and Cara.'],
+  ['loading, nobody listed', { phase: 'loading' }, 'Loading…'],
+  ['moved', { why: 'seek', pos: 60 }, 'Bob moved to 1:00'],
+  ['loaded paused', { why: 'load', by: 'alice' }, 'Paused at 12:34'],
+  ['ended', { why: 'ended' }, 'Finished.'],
+  ['playing says nothing', { phase: 'playing', why: 'play' }, ''],
+  ['nothing loaded', { item: null, phase: 'idle' }, 'Nothing playing. Search above to start something.']
+].forEach(([name, o, want, me = 'alice']) => eq('status: ' + name, r.statusLine(tl(o), me), want));
 
 // ---- chat lines for the room's timeline ----
 // (a note is plain text and the name of the Material icon its pop-up shows: never an emoji)
 const n = (o, me, title) => r.timelineNote(tl(o), me || 'alice', title);
 const ni = (o, me, title) => [n(o, me, title).icon, n(o, me, title).text];
-eq('note: pause', ni({ why: 'pause' }), ['pause', 'Bob paused at 12:34']);
-eq('note: my own', n({ why: 'pause', by: 'alice', byNick: 'Ali' }).text, 'You paused at 12:34');
-eq('note: seek', ni({ why: 'seek', pos: 90 }), ['fast_forward', 'Bob jumped to 1:30']);
-eq(
-  'note: play from the top / resume',
-  [n({ why: 'play', pos: 0 }).text, n({ why: 'play' }).text, n({ why: 'play' }).icon],
-  ['Bob started it', 'Bob resumed at 12:34', 'play_arrow']
-);
-eq(
-  'note: buffering',
-  [n({ why: 'buffering' }).text, n({ why: 'buffering', by: 'alice' }).text, n({ why: 'buffering' }).icon],
-  ['Waiting for Bob (buffering)', 'Waiting for you (buffering)', 'hourglass_empty']
-);
-eq(
-  'note: a load waits for its title',
-  [n({ why: 'load' }).text, n({ why: 'load' }).needsTitle, n({ why: 'load' }, 'alice', 'Airplane!').text],
-  [null, true, 'Bob put on Airplane!']
-);
-eq('note: next', ni({ why: 'next' }, 'alice', 'Show — S1E2 Two'), ['movie', 'Next up: Show — S1E2 Two']);
+[
+  ['pause', { why: 'pause' }, 'pause', 'Bob paused at 12:34'],
+  ['my own', { why: 'pause', by: 'alice', byNick: 'Ali' }, 'pause', 'You paused at 12:34'],
+  ['seek', { why: 'seek', pos: 90 }, 'fast_forward', 'Bob jumped to 1:30'],
+  ['play from the top', { why: 'play', pos: 0 }, 'play_arrow', 'Bob started it'],
+  ['resume', { why: 'play' }, 'play_arrow', 'Bob resumed at 12:34'],
+  ['buffering', { why: 'buffering' }, 'hourglass_empty', 'Waiting for Bob (buffering)'],
+  ['my own buffering', { why: 'buffering', by: 'alice' }, 'hourglass_empty', 'Waiting for you (buffering)'],
+  ['a load, its title in', { why: 'load' }, 'movie', 'Bob put on Airplane!', 'alice', 'Airplane!'],
+  ['next', { why: 'next' }, 'movie', 'Next up: Show — S1E2 Two', 'alice', 'Show — S1E2 Two'],
+  ['a returner behind lines up', { why: 'recon', pos: 90 }, 'wifi', 'Bob came back behind: lining up at 1:30'],
+  ['a drop', { phase: 'waiting', why: 'dropped' }, 'wifi_off', 'Bob dropped'],
+  ['my own drop', { phase: 'waiting', why: 'dropped' }, 'wifi_off', 'You dropped', 'bob'],
+  ['nothing for resume', { why: 'resume' }, '', null]
+].forEach(([name, o, icon, text, me, title]) => eq('note: ' + name, ni(o, me, title), [icon, text]));
+eq('note: a load waits for its title', [n({ why: 'load' }).text, n({ why: 'load' }).needsTitle], [null, true]);
 eq(
   'note: the gate around one action is one line (same key)',
   n({ why: 'play', phase: 'starting' }).key,
   n({ why: 'play', phase: 'playing' }).key
 );
-eq('note: a returner behind lines up', ni({ why: 'recon', pos: 90 }), [
-  'wifi',
-  'Bob came back behind: lining up at 1:30'
-]);
-eq(
-  'note: nothing for resume / nothing loaded',
-  [n({ why: 'resume' }).text, r.timelineNote({ item: null }, 'a').text],
-  [null, null]
-);
+eq('note: nothing loaded', r.timelineNote({ item: null }, 'a').text, null);
 eq(
   'title',
   [
@@ -944,44 +902,28 @@ eq(
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
-const items = { m1: { Type: 'Movie', Name: 'Airplane!' } };
-eq(
-  "card: people and what's on",
-  r.cardLine({ people: ['alice', 'bob'], item: 'm1', phase: 'playing', active: 0 }, items, 100),
-  'alice, bob here · watching Airplane!'
-);
-eq(
-  'card: paused',
-  r.cardLine({ people: ['alice'], item: 'm1', phase: 'paused', active: 0 }, items, 100),
-  'alice here · on Airplane!'
-);
-eq('card: empty', r.cardLine({ people: [], item: null, active: 1000 }, items, 1000 + 7200), 'Empty · used 2 h ago');
-eq(
-  'hero: two here, watching',
-  r.heroLines({ people: ['alice', 'bob'], item: 'm1', phase: 'playing', active: 0 }, items, 100),
-  { live: true, who: 'alice and bob are here', on: 'Watching Airplane!' }
-);
-eq(
-  'hero: three here, paused',
-  r.heroLines({ people: ['a', 'b', 'c'], item: 'm1', phase: 'paused', active: 0 }, items, 100).who,
-  'a, b and c are here'
-);
-eq('hero: one here, paused', r.heroLines({ people: ['alice'], item: 'm1', phase: 'paused', active: 0 }, items, 100), {
-  live: true,
-  who: 'alice is here',
-  on: 'Paused on Airplane!'
-});
-eq('hero: empty', r.heroLines({ people: [], item: 'm1', phase: 'paused', active: 1000 }, items, 1000 + 7200), {
-  live: false,
-  who: 'Nobody in it right now. Last used 2 h ago.',
-  on: 'Left off at Airplane!'
-});
-eq(
-  'hero: waiting for someone',
-  r.heroLines({ people: ['a'], item: 'm1', phase: 'waiting', active: 0 }, items, 1).on,
-  'Starting Airplane!'
-);
-eq('hero: nothing on', r.heroLines({ people: [], item: null, active: 1000 }, items, 1000).on, '');
+const items = { m1: { Type: 'Movie', Name: 'Airplane!' } },
+  room = (people, phase, active = 0, item = 'm1') => ({ people, item, phase, active });
+[
+  ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
+  ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
+  ['empty', room([], undefined, 1000, null), 8200, 'Empty · used 2 h ago']
+].forEach(([name, o, now, want]) => eq('card: ' + name, r.cardLine(o, items, now), want));
+[
+  ['two here, watching', room(['alice', 'bob'], 'playing'), 100, true, 'alice and bob are here', 'Watching Airplane!'],
+  ['three here, paused', room(['a', 'b', 'c'], 'paused'), 100, true, 'a, b and c are here', 'Paused on Airplane!'],
+  ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
+  [
+    'empty',
+    room([], 'paused', 1000),
+    8200,
+    false,
+    'Nobody in it right now. Last used 2 h ago.',
+    'Left off at Airplane!'
+  ],
+  ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
+  ['nothing on', room([], undefined, 1000, null), 1000, false, 'Nobody in it right now. Last used just now.', '']
+].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, r.heroLines(o, items, now), { live, who, on }));
 
 // ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
 const sampleEp = {
@@ -1041,33 +983,25 @@ eq(
   [r.runtimeText(14520830000), r.runtimeText(67200000000), r.runtimeText(72000000000), r.runtimeText(0)],
   ['24 min', '1 h 52 min', '2 h', '']
 );
-eq(
-  'meta: an episode',
-  r.infoMeta(sampleEp).map(x => x.t),
-  ['2017', 'TV-MA', '★ 8.4', '24 min', 'Animation, Action, Adventure']
-);
-eq(
-  "meta: an ended show's run, no runtime",
-  r.infoMeta({
-    Type: 'Series',
-    ProductionYear: 2013,
-    Status: 'Ended',
-    EndDate: '2022-04-04T07:00:00Z',
-    RunTimeTicks: 1e10
-  }),
-  [{ k: 'year', t: '2013–2022' }]
-);
-eq('meta: a show still going', r.infoMeta({ Type: 'Series', ProductionYear: 2022, Status: 'Continuing' }), [
-  { k: 'year', t: '2022–' }
+const meta = o => r.infoMeta(o).map(x => x.k + ' ' + x.t),
+  show = (y, o) => Object.assign({ Type: 'Series', ProductionYear: y }, o);
+eq('meta: an episode', meta(sampleEp), [
+  'year 2017',
+  'rating TV-MA',
+  'score ★ 8.4',
+  'runtime 24 min',
+  'genres Animation, Action, Adventure'
 ]);
 eq(
-  'meta: a one-year show',
-  r.infoMeta({ Type: 'Series', ProductionYear: 2019, Status: 'Ended', EndDate: '2019-12-01' }),
-  [{ k: 'year', t: '2019' }]
+  "meta: a show's run (ended, still going, one year; no runtime), a premiere date only",
+  [
+    meta(show(2013, { Status: 'Ended', EndDate: '2022-04-04T07:00:00Z', RunTimeTicks: 1e10 })),
+    meta(show(2022, { Status: 'Continuing' })),
+    meta(show(2019, { Status: 'Ended', EndDate: '2019-12-01' })),
+    meta({ Type: 'Movie', PremiereDate: '1980-07-02T00:00:00Z' })
+  ],
+  [['year 2013–2022'], ['year 2022–'], ['year 2019'], ['year 1980']]
 );
-eq('meta: a premiere date only', r.infoMeta({ Type: 'Movie', PremiereDate: '1980-07-02T00:00:00Z' }), [
-  { k: 'year', t: '1980' }
-]);
 eq(
   'episode place',
   [
@@ -1077,16 +1011,14 @@ eq(
   ],
   ['Season 2, episode 3', 'Special 2', '']
 );
-eq('here: alone', r.hereLine(['Alice'], 'Alice'), 'Just you here so far');
-eq('here: two', r.hereLine(['Alice', 'Bob'], 'Alice'), 'You and Bob are here');
-eq('here: three', r.hereLine(['Bob', 'Alice', 'Carol'], 'Alice'), 'You, Bob and Carol are here');
-eq('here: four', r.hereLine(['Alice', 'Bob', 'Carol', 'Dan'], 'Alice'), 'You, Bob, Carol and Dan are here');
-eq(
-  'here: a crowd',
-  r.hereLine(['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 'Alice'),
-  'You, Bob, Carol and 2 others are here'
-);
-eq('here: before the names come', r.hereLine([], 'Alice'), 'Just you here so far');
+[
+  [['Alice'], 'Just you here so far'],
+  [['Alice', 'Bob'], 'You and Bob are here'],
+  [['Bob', 'Alice', 'Carol'], 'You, Bob and Carol are here'],
+  [['Alice', 'Bob', 'Carol', 'Dan'], 'You, Bob, Carol and Dan are here'],
+  [['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 'You, Bob, Carol and 2 others are here'],
+  [[], 'Just you here so far']
+].forEach(([names, want]) => eq('here: ' + names.length + ' names', r.hereLine(names, 'Alice'), want));
 eq(
   'call line',
   [
@@ -1110,27 +1042,18 @@ eq(
   const S1 = { series: 's1', next: 'e1' },
     S2 = { series: 's2', next: 'x' },
     M = { movie: 'm' };
-  eq('mergeShows: added meanwhile survives a rename', r.mergeShows([S1], [S1], [S1, M]), [S1, M]);
-  eq('mergeShows: moved on meanwhile survives a rename', r.mergeShows([S1], [S1], [{ series: 's1', next: 'e2' }]), [
-    { series: 's1', next: 'e2' }
-  ]);
-  eq(
-    'mergeShows: a next changed here wins',
-    r.mergeShows([S1], [{ series: 's1', next: 'e9' }], [{ series: 's1', next: 'e2' }]),
-    [{ series: 's1', next: 'e9' }]
-  );
-  eq('mergeShows: taken off here stays off', r.mergeShows([S1, S2], [S2], [S1, S2]), [S2]);
-  eq('mergeShows: taken off meanwhile stays off', r.mergeShows([S1, S2], [S1, S2], [S2]), [S2]);
-  eq('mergeShows: added here', r.mergeShows([S1], [S1, M], [S1]), [S1, M]);
-  eq('mergeShows: order here wins', r.mergeShows([S1, S2], [S2, S1], [S1, S2]), [S2, S1]);
-  eq(
-    'mergeShows: a next nobody set',
-    r.mergeShows([{ series: 's1' }], [{ series: 's1', next: null }], [{ series: 's1', next: 'e1' }]),
-    [{ series: 's1', next: 'e1' }]
-  );
-  eq('mergeShows: a show id like a built-in', r.mergeShows([], [{ movie: 'constructor' }], []), [
-    { movie: 'constructor' }
-  ]);
+  const nx = next => ({ series: 's1', next });
+  [
+    ['added meanwhile survives a rename', [S1], [S1], [S1, M], [S1, M]],
+    ['moved on meanwhile survives a rename', [S1], [S1], [nx('e2')], [nx('e2')]],
+    ['a next changed here wins', [S1], [nx('e9')], [nx('e2')], [nx('e9')]],
+    ['taken off here stays off', [S1, S2], [S2], [S1, S2], [S2]],
+    ['taken off meanwhile stays off', [S1, S2], [S1, S2], [S2], [S2]],
+    ['added here', [S1], [S1, M], [S1], [S1, M]],
+    ['order here wins', [S1, S2], [S2, S1], [S1, S2], [S2, S1]],
+    ['a next nobody set', [{ series: 's1' }], [nx(null)], [nx('e1')], [nx('e1')]],
+    ['a show id like a built-in', [], [{ movie: 'constructor' }], [], [{ movie: 'constructor' }]]
+  ].forEach(([name, was, here, now, want]) => eq('mergeShows: ' + name, r.mergeShows(was, here, now), want));
 }
 
 // ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
@@ -1830,75 +1753,34 @@ eq(
 // ---- room settings (party.py's defaults, on the page) ----
 {
   eq(
-    'dropPauseOn: absent means on',
-    [r.dropPauseOn({}), r.dropPauseOn(null), r.dropPauseOn({ dropPause: true })],
-    [true, true, true]
+    'dropPauseOn: absent means on, stored only as false',
+    [{}, null, { dropPause: true }, { dropPause: false }].map(m => r.dropPauseOn(m)),
+    [true, true, true, false]
   );
-  eq('dropPauseOn: stored only as false', r.dropPauseOn({ dropPause: false }), false);
-  eq(
-    'duckSetting: absent means on at 12 dB',
-    [r.duckSetting({}), r.duckSetting(null), r.duckSetting(undefined)],
-    [
-      { on: true, db: 12 },
-      { on: true, db: 12 },
-      { on: true, db: 12 }
-    ]
-  );
-  eq('duckSetting: stored', r.duckSetting({ duck: { on: false, db: 20 } }), { on: false, db: 20 });
-  eq(
-    'duckSetting: clamped to 3..30',
-    [r.duckSetting({ duck: { on: true, db: 1 } }).db, r.duckSetting({ duck: { on: true, db: 99 } }).db],
-    [3, 30]
-  );
-  eq(
-    'duckSetting: junk',
-    [
-      r.duckSetting({ duck: 'x' }),
-      r.duckSetting({ duck: { db: 'x' } }),
-      r.duckSetting({ duck: { on: 0, db: NaN } }),
-      r.duckSetting({ duck: { on: true, db: 'x' } })
-    ],
-    [
-      { on: true, db: 12 },
-      { on: true, db: 12 },
-      { on: true, db: 12 },
-      { on: true, db: 12 }
-    ]
-  );
-  eq(
-    'settingsEdit: nothing changed sends nothing',
-    r.settingsEdit({}, { dropPause: true, duck: { on: true, db: 12 } }),
-    {}
-  );
-  eq(
-    'settingsEdit: only what the dialog changed',
-    r.settingsEdit({ dropPause: false }, { dropPause: true, duck: { on: true, db: 15 } }),
-    { dropPause: true, duck: { on: true, db: 15 } }
-  );
-  eq(
-    'settingsEdit: the duck on its own',
-    r.settingsEdit({ duck: { on: false, db: 20 } }, { dropPause: true, duck: { on: true, db: 20 } }),
-    { duck: { on: true, db: 20 } }
-  );
-  const same = { dropPause: true, duck: { on: true, db: 12 } };
-  eq(
-    'settingsEdit: emote sets unchanged (none either side) send nothing',
-    r.settingsEdit({}, Object.assign({ emoteSets: [] }, same)),
-    {}
-  );
-  eq(
-    'settingsEdit: emote sets unchanged',
-    r.settingsEdit({ emoteSets: ['a', 'b'] }, Object.assign({ emoteSets: ['a', 'b'] }, same)),
-    {}
-  );
-  eq(
-    'settingsEdit: emote sets reordered or cleared',
-    [
-      r.settingsEdit({ emoteSets: ['a', 'b'] }, Object.assign({ emoteSets: ['b', 'a'] }, same)),
-      r.settingsEdit({ emoteSets: ['a'] }, Object.assign({ emoteSets: [] }, same))
-    ],
-    [{ emoteSets: ['b', 'a'] }, { emoteSets: [] }]
-  );
+  const dk = (on, db) => ({ on, db }),
+    D = dk(true, 12);
+  [
+    ['absent means on at 12 dB', {}, D],
+    ['absent: null', null, D],
+    ['absent: undefined', undefined, D],
+    ['stored', { duck: { on: false, db: 20 } }, { on: false, db: 20 }],
+    ['clamped to 3', { duck: { on: true, db: 1 } }, { on: true, db: 3 }],
+    ['clamped to 30', { duck: { on: true, db: 99 } }, { on: true, db: 30 }],
+    ['junk', { duck: 'x' }, D],
+    ['junk db', { duck: { db: 'x' } }, D],
+    ['junk on and db', { duck: { on: 0, db: NaN } }, D],
+    ['junk db, on', { duck: { on: true, db: 'x' } }, D]
+  ].forEach(([name, m, want]) => eq('duckSetting: ' + name, r.duckSetting(m), want));
+  const dlg = o => Object.assign({ dropPause: true, duck: D }, o);
+  [
+    ['nothing changed sends nothing', {}, dlg(), {}],
+    ['only the changes', { dropPause: false }, dlg({ duck: dk(true, 15) }), { dropPause: true, duck: dk(true, 15) }],
+    ['the duck on its own', { duck: dk(false, 20) }, dlg({ duck: dk(true, 20) }), { duck: dk(true, 20) }],
+    ['emote sets unchanged (none either side) send nothing', {}, dlg({ emoteSets: [] }), {}],
+    ['emote sets unchanged', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['a', 'b'] }), {}],
+    ['emote sets reordered', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['b', 'a'] }), { emoteSets: ['b', 'a'] }],
+    ['emote sets cleared', { emoteSets: ['a'] }, dlg({ emoteSets: [] }), { emoteSets: [] }]
+  ].forEach(([name, saved, d, want]) => eq('settingsEdit: ' + name, r.settingsEdit(saved, d), want));
   eq(
     'parseEmoteSets: ids and 7tv links, spaces or commas, no repeats',
     r.parseEmoteSets(
@@ -1916,27 +1798,13 @@ eq(
 // ---- the Jellyfin key on a URL: Jellyfin's only ----
 {
   const JF = 'https://jf.example';
-  eq(
-    "keyedUrl: a path is Jellyfin's",
-    r.keyedUrl('/Videos/i/Subtitles/2/Stream.vtt', JF, 'tok'),
-    JF + '/Videos/i/Subtitles/2/Stream.vtt?api_key=tok'
-  );
-  eq(
-    "keyedUrl: Jellyfin's own URL, with a query",
-    r.keyedUrl(JF + '/Videos/i/x.vtt?a=1', JF, 'tok'),
-    JF + '/Videos/i/x.vtt?a=1&api_key=tok'
-  );
-  eq('keyedUrl: a key already on it', r.keyedUrl(JF + '/x?api_key=old', JF, 'tok'), JF + '/x?api_key=old');
-  eq(
-    'keyedUrl: another host gets no key',
-    r.keyedUrl('https://subs.example/x.vtt', JF, 'tok'),
-    'https://subs.example/x.vtt'
-  );
-  eq(
-    'keyedUrl: a look-alike host gets no key',
-    r.keyedUrl('https://jf.example.evil/x.vtt', JF, 'tok'),
-    'https://jf.example.evil/x.vtt'
-  );
+  [
+    ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?api_key=tok'],
+    ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&api_key=tok'],
+    ['a key already on it', JF + '/x?api_key=old', JF + '/x?api_key=old'],
+    ['another host gets no key', 'https://subs.example/x.vtt', 'https://subs.example/x.vtt'],
+    ['a look-alike host gets no key', 'https://jf.example.evil/x.vtt', 'https://jf.example.evil/x.vtt']
+  ].forEach(([name, u, want]) => eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want));
 }
 
 // ---- a viewer who dropped ----
@@ -1958,9 +1826,6 @@ eq(
     r.statusLine(Object.assign({}, held, { byNick: '' }), 'alice'),
     'Waiting for bob to come back…'
   );
-  eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, 'Bob dropped');
-  eq('timelineNote: its icon', r.timelineNote(held, 'alice', '').icon, 'wifi_off');
-  eq('timelineNote: yours too', r.timelineNote(held, 'bob', '').text, 'You dropped');
 }
 
 // ---- the duck: how far down, and the room's setting ----
@@ -2004,16 +1869,14 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 
 // ---- why a load asks for no copy, and what the row says it played ----
 {
-  eq('gate: asks', r.copyGate({}, true), '');
-  eq('gate: local-copy.js not here yet', r.copyGate({}, false), 'not-ready');
-  eq('gate: a burned-in subtitle', r.copyGate({ burn: 3 }, true), 'burned-subs');
-  eq('gate: subtitle 0 is a burn too', r.copyGate({ burn: 0 }, true), 'burned-subs');
-  eq(
-    'gate: a reload that says no copy keeps its why',
-    r.copyGate({ noCopy: true, why: 'copy-failed', burn: 2 }, true),
-    'copy-failed'
-  );
-  eq('gate: and never reads as a hit', r.copyGate({ noCopy: true }, true), 'error');
+  [
+    ['asks', {}, true, ''],
+    ['local-copy.js not here yet', {}, false, 'not-ready'],
+    ['a burned-in subtitle', { burn: 3 }, true, 'burned-subs'],
+    ['subtitle 0 is a burn too', { burn: 0 }, true, 'burned-subs'],
+    ['a reload that says no copy keeps its why', { noCopy: true, why: 'copy-failed', burn: 2 }, true, 'copy-failed'],
+    ['and never reads as a hit', { noCopy: true }, true, 'error']
+  ].forEach(([name, o, lcIn, want]) => eq('gate: ' + name, r.copyGate(o, lcIn), want));
   eq(
     "pieces: the roll's own track, or none asked for",
     [r.piecesSound(null, 1), r.piecesSound(-1, 1), r.piecesSound(1, 1), r.piecesSound(2, 1)],
@@ -2112,33 +1975,19 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     [true, false]
   );
   eq('playedSince: Played without a LastPlayedDate', r.playedSince(ep('a', true, null), 0), false);
-  const eps = [ep('e19', true, T), ep('s3e1', false, null), ep('s3e2', false, null)];
-  eq(
-    'healNext: played, no stamp (from before 11-12): the next one',
-    r.healNext(eps, { series: 'av', next: 'e19' }, 'showB8'),
-    { id: 's3e1' }
-  );
-  eq(
-    'healNext: played before it was picked (a rewatch): stays',
-    r.healNext(eps, { series: 'av', next: 'e19', nextAt: ms + 5000 }, null),
-    null
-  );
-  eq('healNext: played after it was set', r.healNext(eps, { series: 'av', next: 'e19', nextAt: ms - 60000 }, null), {
-    id: 's3e1'
-  });
-  eq('healNext: the room is on it now', r.healNext(eps, { series: 'av', next: 'e19' }, 'e19'), null);
-  eq('healNext: not played', r.healNext([ep('e8', false, null)], { series: 'showB', next: 'e8' }, null), null);
-  eq(
-    'healNext: two played: past both',
-    r.healNext([ep('a', true, T), ep('b', true, T), ep('c', false, null)], { next: 'a' }, null),
-    { id: 'c' }
-  );
-  eq(
-    'healNext: every one fetched played: the one after the last',
-    r.healNext([ep('a', true, T), ep('b', true, T)], { next: 'a' }, null),
-    { after: 'b' }
-  );
-  eq('healNext: a list from an older next', r.healNext(eps, { series: 'av', next: 'zz' }, null), null);
+  const eps = [ep('e19', true, T), ep('s3e1', false, null), ep('s3e2', false, null)],
+    av = o => Object.assign({ series: 'av', next: 'e19' }, o),
+    pl = (...ids) => ids.map(id => ep(id, true, T));
+  [
+    ['played, no stamp (from before 11-12): the next one', eps, av(), 'showB8', { id: 's3e1' }],
+    ['played before it was picked (a rewatch): stays', eps, av({ nextAt: ms + 5000 }), null, null],
+    ['played after it was set', eps, av({ nextAt: ms - 60000 }), null, { id: 's3e1' }],
+    ['the room is on it now', eps, av(), 'e19', null],
+    ['not played', [ep('e8', false, null)], { series: 'showB', next: 'e8' }, null, null],
+    ['two played: past both', pl('a', 'b').concat(ep('c', false, null)), { next: 'a' }, null, { id: 'c' }],
+    ['every one fetched played: the one after the last', pl('a', 'b'), { next: 'a' }, null, { after: 'b' }],
+    ['a list from an older next', eps, av({ next: 'zz' }), null, null]
+  ].forEach(([name, list, show, on, want]) => eq('healNext: ' + name, r.healNext(list, show, on), want));
   const tl = { item: 'e8', pos: 512.6, phase: 'paused' };
   eq(
     "resumeAt: the room's item: the room's place",
@@ -2174,22 +2023,18 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   const left = { item: 'e19', series: 'showA', pos: 2697, dur: 2797 };
   const show = { series: 'showA', next: 'e19' },
     showB = { Id: 'showB4', SeriesId: 'showB', Type: 'Episode' };
-  eq('leftShow: 96% then another show', r.leftShow(left, showB, show), true);
-  eq('leftShow: 96% then a movie', r.leftShow(left, { Id: 'm', Type: 'Movie' }, show), true);
-  eq('leftShow: 96% then nothing on', r.leftShow(left, null, show), true);
-  eq(
-    'leftShow: the same show next (that load moves it)',
-    r.leftShow(left, { Id: 'e20', SeriesId: 'showA' }, show),
-    false
-  );
-  eq('leftShow: short of the line', r.leftShow(Object.assign({}, left, { pos: 2500 }), showB, show), false);
-  eq('leftShow: exactly at it', r.leftShow(Object.assign({}, left, { pos: 2797 * 0.9 }), showB, show), true);
-  eq('leftShow: a rewatch of an older one', r.leftShow(left, showB, { series: 'showA', next: 'e21' }), false);
-  eq(
-    'leftShow: not a listed show, no length',
-    [r.leftShow(left, showB, null), r.leftShow(Object.assign({}, left, { dur: 0 }), showB, show)],
-    [false, false]
-  );
+  const at = o => Object.assign({}, left, o);
+  [
+    ['96% then another show', left, showB, show, true],
+    ['96% then a movie', left, { Id: 'm', Type: 'Movie' }, show, true],
+    ['96% then nothing on', left, null, show, true],
+    ['the same show next (that load moves it)', left, { Id: 'e20', SeriesId: 'showA' }, show, false],
+    ['short of the line', at({ pos: 2500 }), showB, show, false],
+    ['exactly at it', at({ pos: 2797 * 0.9 }), showB, show, true],
+    ['a rewatch of an older one', left, showB, { series: 'showA', next: 'e21' }, false],
+    ['not a listed show', left, showB, null, false],
+    ['no length', at({ dur: 0 }), showB, show, false]
+  ].forEach(([name, l, now, s, want]) => eq('leftShow: ' + name, r.leftShow(l, now, s), want));
 }
 
 // ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----
@@ -2888,7 +2733,7 @@ const noCopyHere = (why, extra) =>
     const fed = [],
       asked = [],
       loads = [];
-    const lc = {
+    const lcStub = {
       ahead: () => 2,
       setRoomList: l => fed.push(l),
       getItem: id => {
@@ -2921,7 +2766,7 @@ const noCopyHere = (why, extra) =>
       askItem() {}
     });
     const ctx = {
-      window: { __wpRoomApp: R, __wpLocalCopy: lc },
+      window: { __wpRoomApp: R, __wpLocalCopy: lcStub },
       console,
       Promise,
       document: {},
@@ -2967,82 +2812,53 @@ const noCopyHere = (why, extra) =>
     seg = (Type, a, b) => ({ Type, StartTicks: a * T, EndTicks: b * T }),
     END = 1452;
   const sample = [seg('Preview', 1420, 1452), seg('Intro', 0, 90), seg('Outro', 1330, 1419)];
-  const brief = l => l.map(x => [x.type, x.label, x.start, x.end]);
+  const brief = l => l.map(x => [x.type, x.label, x.start, x.end].join(' '));
   const segs = r.parseSegments(sample, END);
   eq('segments: sorted, Outro + Preview one span', brief(segs), [
-    ['Intro', 'Skip Intro', 0, 90],
-    ['Outro', 'Skip Credits', 1330, 1452]
+    'Intro Skip Intro 0 90',
+    'Outro Skip Credits 1330 1452'
   ]);
-  eq(
-    'segments: the kinds kept',
-    r
-      .parseSegments(
-        [seg('Commercial', 10, 40), seg('Unknown', 50, 60), seg('Recap', 100, 140), seg('constructor', 1, 9), null],
-        END
-      )
-      .map(x => x.type),
-    ['Recap']
-  );
-  eq(
-    'segments: inverted and short go',
-    r.parseSegments([seg('Intro', 90, 0), seg('Recap', 100, 101.9), seg('Preview', 200, 202)], END).map(x => x.start),
-    [200]
-  );
-  eq('segments: clamped to the end', brief(r.parseSegments([seg('Outro', 1400, 1500)], END)), [
-    ['Outro', 'Skip Credits', 1400, 1452]
-  ]);
-  eq('segments: clamped under 2 s goes', r.parseSegments([seg('Outro', 1451, 1500)], END), []);
-  eq(
-    'segments: bad ticks go',
-    r.parseSegments([{ Type: 'Intro' }, { Type: 'Intro', StartTicks: 'x', EndTicks: 50 }], END),
-    []
-  );
-  eq(
-    'segments: end unknown: nothing to clamp to',
-    r.parseSegments([seg('Intro', 0, 90)], 0).map(x => x.end),
-    [90]
-  );
-  eq('segments: nothing there', [r.parseSegments(null, END), r.parseSegments([], END)], [[], []]);
-  eq('merge: a 1 s gap', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 201, 260)], 300).length, 1);
-  eq('merge: exactly 2 s', r.parseSegments([seg('Outro', 100, 200), seg('Preview', 202, 260)], 300).length, 1);
-  eq('merge: a 3 s gap', brief(r.parseSegments([seg('Outro', 100, 200), seg('Preview', 203, 260)], 300)), [
-    ['Outro', 'Skip Credits', 100, 200],
-    ['Preview', 'Skip Preview', 203, 260]
-  ]);
+  const gap = s => [seg('Outro', 100, 200), seg('Preview', 200 + s, 260)];
+  [
+    [
+      'the kinds kept',
+      [seg('Commercial', 10, 40), seg('Unknown', 50, 60), seg('Recap', 100, 140), seg('constructor', 1, 9), null],
+      END,
+      ['Recap Skip Recap 100 140']
+    ],
+    [
+      'inverted and short go',
+      [seg('Intro', 90, 0), seg('Recap', 100, 101.9), seg('Preview', 200, 202)],
+      END,
+      ['Preview Skip Preview 200 202']
+    ],
+    ['clamped to the end', [seg('Outro', 1400, 1500)], END, ['Outro Skip Credits 1400 1452']],
+    ['clamped under 2 s goes', [seg('Outro', 1451, 1500)], END, []],
+    ['bad ticks go', [{ Type: 'Intro' }, { Type: 'Intro', StartTicks: 'x', EndTicks: 50 }], END, []],
+    ['end unknown: nothing to clamp to', [seg('Intro', 0, 90)], 0, ['Intro Skip Intro 0 90']],
+    ['nothing there', null, END, []],
+    ['an empty list', [], END, []],
+    ['merge: a 1 s gap', gap(1), 300, ['Outro Skip Credits 100 260']],
+    ['merge: exactly 2 s', gap(2), 300, ['Outro Skip Credits 100 260']],
+    ['merge: a 3 s gap', gap(3), 300, ['Outro Skip Credits 100 200', 'Preview Skip Preview 203 260']]
+  ].forEach(([name, l, end, want]) => eq('segments: ' + name, brief(r.parseSegments(l, end)), want));
 
-  eq('button: at the start of the intro', r.skipAction(segs, 0, END, true), {
-    label: 'Skip Intro',
-    act: 'seek',
-    to: 90
-  });
-  eq('button: at 89.9', r.skipAction(segs, 89.9, END, true).to, 90);
-  eq('button: at 90 it has gone (half-open)', r.skipAction(segs, 90, END, true), null);
-  eq('button: between the spans', r.skipAction(segs, 700, END, true), null);
-  eq('button: the tail, next queued, moves on', r.skipAction(segs, 1400, END, true), {
-    label: 'Skip Credits',
-    act: 'next',
-    to: END
-  });
-  eq('button: the tail, nothing queued, goes to the end', r.skipAction(segs, 1400, END, false), {
-    label: 'Skip Credits',
-    act: 'seek',
-    to: END
-  });
-  eq('button: with 2 s of the item left', r.skipAction(segs, 1450, END, true).act, 'next');
-  eq('button: under 2 s of the item left', r.skipAction(segs, 1450.1, END, true), null);
-  const early = r.parseSegments([seg('Outro', 1300, 1400)], END);
-  eq('button: an Outro with an epilogue after it seeks past it', r.skipAction(early, 1350, END, true), {
-    label: 'Skip Credits',
-    act: 'seek',
-    to: 1400
-  });
-  const longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END);
-  eq('button: an Intro never moves the room on', r.skipAction(longIntro, 1410, END, true), {
-    label: 'Skip Intro',
-    act: 'seek',
-    to: 1452
-  });
-  eq('button: end unknown', r.skipAction(segs, 10, 0, true), null);
+  const early = r.parseSegments([seg('Outro', 1300, 1400)], END),
+    longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END),
+    sk = (label, act, to) => ({ label, act, to });
+  [
+    ['at the start of the intro', segs, 0, END, true, sk('Skip Intro', 'seek', 90)],
+    ['at 89.9', segs, 89.9, END, true, sk('Skip Intro', 'seek', 90)],
+    ['at 90 it has gone (half-open)', segs, 90, END, true, null],
+    ['between the spans', segs, 700, END, true, null],
+    ['the tail, next queued, moves on', segs, 1400, END, true, sk('Skip Credits', 'next', END)],
+    ['the tail, nothing queued, goes to the end', segs, 1400, END, false, sk('Skip Credits', 'seek', END)],
+    ['with 2 s of the item left', segs, 1450, END, true, sk('Skip Credits', 'next', END)],
+    ['under 2 s of the item left', segs, 1450.1, END, true, null],
+    ['an Outro with an epilogue after it seeks past it', early, 1350, END, true, sk('Skip Credits', 'seek', 1400)],
+    ['an Intro never moves the room on', longIntro, 1410, END, true, sk('Skip Intro', 'seek', 1452)],
+    ['end unknown', segs, 10, 0, true, null]
+  ].forEach(([name, l, pos, end, queued, want]) => eq('button: ' + name, r.skipAction(l, pos, end, queued), want));
 
   eq('countdown: starts at the tail', r.upNextStart(segs, END), 1330);
   eq('countdown: deadline 15 s on', r.upNextDeadline(1330, END), 1345);
@@ -3079,72 +2895,35 @@ const noCopyHere = (why, extra) =>
   );
 
   const next = { Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Two' };
-  const armed = tl({ nextAt: 1345 });
-  eq('view: counts down', r.upNextView(armed, at(1332.5), END, next), {
-    text: 'Up next in 13',
-    title: 'S1E2 Two',
-    go: 'Play now',
-    cancel: true,
-    auto: false
+  const armed = tl({ nextAt: 1345 }),
+    A = o => tl(Object.assign({ nextAt: 1345 }, o)),
+    paused = A({ phase: 'paused', pos: 1338.2, why: 'pause' }),
+    ended = o => tl(Object.assign({ phase: 'paused', why: 'ended' }, o)),
+    view = (text, go, cancel) => ({ text, title: 'S1E2 Two', go, cancel, auto: false });
+  // [name, timeline, server time, the field looked at (null: all of it), want, the next item]
+  [
+    ['counts down', armed, at(1332.5), null, view('Up next in 13', 'Play now', true)],
+    ['a movie goes by its name', armed, at(1332.5), 'title', 'Film', { Type: 'Movie', Name: 'Film' }],
+    ['the title not in yet', armed, at(1332.5), 'title', '', null],
+    ['not armed', tl(), at(1335), null, null],
+    ['nothing queued', A({ queue: [] }), at(1335), null, null],
+    ['frozen while paused', paused, 1e6, 'text', 'Up next in 7'],
+    ['frozen while paused, later on', paused, 9e9, 'text', 'Up next in 7'],
+    ['frozen while buffering', A({ phase: 'waiting', pos: 1338.2, why: 'buffering' }), 9e9, 'text', 'Up next in 7'],
+    ['at zero says so', armed, at(1345), 'text', 'Up next'],
+    ['at zero: auto', armed, at(1345), 'auto', true],
+    ['not a moment early', armed, at(1344.9), 'auto', false],
+    ['auto while waiting (stuck there)', A({ phase: 'waiting', pos: 1345, why: 'buffering' }), 0, 'auto', true],
+    ['never past a viewer who dropped', A({ phase: 'waiting', pos: 1345, why: 'dropped' }), 0, 'auto', false],
+    ['paused at zero: no auto', A({ phase: 'paused', pos: 1345 }), 0, 'auto', false],
+    ['a deadline within 1 s of the end leaves it to tl-ended', tl({ nextAt: 1451.5 }), at(1451.6), 'auto', false],
+    ['exactly 1 s from it does not', tl({ nextAt: 1451 }), at(1451), 'auto', true],
+    ['the room stopped: Play next, no Cancel', ended({ pos: END }), 0, null, view('Up next', 'Play next', false)],
+    ['stopped with nothing queued', ended({ queue: [] }), 0, null, null]
+  ].forEach(([name, t, now, key, want, item = next]) => {
+    const v = r.upNextView(t, now, END, item);
+    eq('view: ' + name, v && key ? v[key] : v, want);
   });
-  eq(
-    'view: a movie goes by its name',
-    r.upNextView(armed, at(1332.5), END, { Type: 'Movie', Name: 'Film' }).title,
-    'Film'
-  );
-  eq('view: the title not in yet', r.upNextView(armed, at(1332.5), END, null).title, '');
-  eq('view: not armed', r.upNextView(tl(), at(1335), END, next), null);
-  eq('view: nothing queued', r.upNextView(tl({ nextAt: 1345, queue: [] }), at(1335), END, next), null);
-  const paused = tl({ nextAt: 1345, phase: 'paused', pos: 1338.2, why: 'pause' });
-  eq(
-    'view: frozen while paused',
-    [r.upNextView(paused, 1e6, END, next).text, r.upNextView(paused, 9e9, END, next).text],
-    ['Up next in 7', 'Up next in 7']
-  );
-  eq(
-    'view: frozen while someone buffers',
-    r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1338.2, why: 'buffering' }), 9e9, END, next).text,
-    'Up next in 7'
-  );
-  eq(
-    'view: at zero says auto',
-    [r.upNextView(armed, at(1345), END, next).text, r.upNextView(armed, at(1345), END, next).auto],
-    ['Up next', true]
-  );
-  eq('view: not a moment early', r.upNextView(armed, at(1344.9), END, next).auto, false);
-  eq(
-    'view: auto while waiting (stuck there)',
-    r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'buffering' }), 0, END, next).auto,
-    true
-  );
-  eq(
-    'view: never past a viewer who dropped',
-    r.upNextView(tl({ nextAt: 1345, phase: 'waiting', pos: 1345, why: 'dropped' }), 0, END, next).auto,
-    false
-  );
-  eq(
-    'view: paused at zero: no auto',
-    r.upNextView(tl({ nextAt: 1345, phase: 'paused', pos: 1345 }), 0, END, next).auto,
-    false
-  );
-  const close = tl({ nextAt: 1451.5 }),
-    close1 = tl({ nextAt: 1451 });
-  eq(
-    'view: a deadline within 1 s of the end leaves it to tl-ended',
-    r.upNextView(close, at(1451.6), END, next).auto,
-    false
-  );
-  eq('view: exactly 1 s from it does not', r.upNextView(close1, at(1451), END, next).auto, true);
-  eq(
-    'view: the room stopped: Play next, no Cancel',
-    r.upNextView(tl({ phase: 'paused', why: 'ended', pos: END }), 0, END, next),
-    { text: 'Up next', title: 'S1E2 Two', go: 'Play next', cancel: false, auto: false }
-  );
-  eq(
-    'view: stopped with nothing queued',
-    r.upNextView(tl({ phase: 'paused', why: 'ended', queue: [] }), 0, END, next),
-    null
-  );
   eq(
     'statusLine: who cancelled',
     r.statusLine(tl({ stay: 'Bob' }), 'alice'),
@@ -3155,17 +2934,6 @@ const noCopyHere = (why, extra) =>
     r.statusLine(tl({ why: 'next', by: 'bob', byNick: 'Bob' }), 'alice'),
     'Next up, started by Bob.'
   );
-}
-
-// (after the up-next block's async cases, the last to finish)
-var finishing = 2; // the two async blocks: the last one out reports
-function finish() {
-  if (--finishing) return;
-  if (failures) {
-    console.error(failures + ' failure(s)');
-    process.exit(1);
-  }
-  console.log('all room helper tests passed');
 }
 
 // ---- the wheel over a volume slider (a copy in chat-overlay.js) ----
