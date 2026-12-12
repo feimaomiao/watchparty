@@ -238,12 +238,12 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     kind: 'original',
     msId: 'M1',
     container: 'mkv',
-    audio: { index: 2, codec: 'opus', channels: 2, lang: 'eng', name: 'English' }
+    audio: { index: 2, codec: 'opus', channels: 2, lang: 'eng' }
   };
   eq(
     'fix own sound: an old MKV record is put right',
     [h.fixOwnSound(rec, mixed), rec.audio],
-    [true, { index: 1, codec: 'opus', channels: 2, lang: 'jpn', name: 'Japanese' }]
+    [true, { index: 1, codec: 'opus', channels: 2, lang: 'jpn' }]
   );
   eq('fix own sound: once', h.fixOwnSound(rec, mixed), false);
   const conv = { kind: 'convert', msId: 'm1', container: 'mp4', audio: { index: 2 } };
@@ -365,7 +365,6 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     sm.estimate,
     Math.round(((4616000 + 256000) / 8) * 600)
   );
-  eq('plan: capped HDR / DV is made SDR', sm.hdr, true);
   const sdr = h.planDownload(
     ID,
     {
@@ -375,11 +374,7 @@ const OPT = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpco
     },
     Object.assign({ cap }, OPT)
   );
-  eq(
-    'plan: capped, AAC stereo is copied; an SDR picture says nothing about HDR',
-    [sdr.audio.codec, sdr.audio.channels, sdr.hdr],
-    ['aac', 2, false]
-  );
+  eq('plan: capped, AAC stereo is copied', [sdr.audio.codec, sdr.audio.channels], ['aac', 2]);
   eq(
     'plan: capped, a copied track counts at its own bitrate',
     sdr.estimate,
@@ -498,14 +493,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
       extra
     );
   const mv = (id, name, bytes) => ({ itemId: id, name, type: 'Movie', bytes, dir: name + ' [' + id.slice(0, 8) + ']' });
-  // copies saved before records carried a type: only the folder says what they are
-  const oldEp = {
-    itemId: 'aaaa1111',
-    name: 'Show: The Return — Pilot',
-    bytes: 5,
-    dir: 'Show The Return - S01E01 - Pilot [aaaa1111]'
-  };
-  const oldMovie = { itemId: 'bbbb2222', name: 'Heat', bytes: 9, dir: 'Heat (1995) [bbbb2222]' };
   eq('copyMeta: an episode record', h.copyMeta(ep('c1', 'X', 1, 2, 'Two', 1)), {
     kind: 'episode',
     seriesId: 'sid-X',
@@ -514,20 +501,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     episode: 2,
     title: 'Two'
   });
-  eq('copyMeta: an old record, from its folder', h.copyMeta(oldEp), {
-    kind: 'episode',
-    seriesId: null,
-    series: 'Show The Return',
-    season: 1,
-    episode: 1,
-    title: 'Pilot'
-  });
-  eq('copyMeta: an old movie stays a movie', h.copyMeta(oldMovie).kind, 'movie');
-  eq(
-    'copyMeta: a movie named like an episode folder is still a movie when its record says so',
-    h.copyMeta(Object.assign(mv('m9', 'X', 1), { dir: 'X - S01E01 - Y [m9aaaaaa]' })).kind,
-    'movie'
-  );
   eq(
     'copyMeta: a non-episode type is a movie (never swept as an episode)',
     h.copyMeta({ type: 'Video', name: 'Home', dir: 'A - S01E01 - B [abcdef12]' }).kind,
@@ -537,8 +510,8 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     ep('c3', 'Show: The Return', 2, 1, 'Again', 30),
     mv('m1', 'Zodiac', 100),
     ep('c2', 'Show: The Return', 1, 3, 'Three', 20),
-    oldEp,
-    oldMovie,
+    ep('c1', 'Show: The Return', 1, 1, 'Pilot', 5),
+    mv('b2', 'Heat', 9),
     ep('d1', 'Andor', 1, 1, 'Kassa', 7)
   ]);
   eq(
@@ -547,7 +520,7 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     ['Heat', 'Zodiac']
   );
   eq(
-    'groupCopies: series by name, an old record joins its series by the folder-safe name',
+    'groupCopies: series by name',
     g.series.map(s => [s.name, s.count, s.bytes]),
     [
       ['Andor', 1, 7],
@@ -789,16 +762,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   eq('pickAudio: a remembered language picks its track', h.pickAudio(tr, 'jpn'), 3);
   eq('pickAudio: a language the episode lacks picks nothing (the server decides)', h.pickAudio(tr, 'fre'), null);
   eq('pickAudio: nothing remembered', h.pickAudio(tr, ''), null);
-  eq(
-    'trackName: the language in words, not a title that comes first',
-    [h.trackName(tr[1]), h.trackName({ title: 'Surround - English - Dolby Digital - 5.1', lang: 'eng' })],
-    ['Japanese', 'English']
-  );
-  eq(
-    "trackName: no language: the label's first part",
-    h.trackName({ title: 'Commentary - AAC - Stereo', lang: '' }),
-    'Commentary'
-  );
   const ext = h.audioTracks({
     MediaStreams: [
       { Index: 0, Type: 'Audio', Language: 'eng', IsExternal: true },
@@ -1257,7 +1220,10 @@ function fakeDir() {
       st: { enabled: true, idx: { rolls: {}, copies: {} } },
       streamOnly: () => false,
       toast() {},
-      usedBytes: () => 0
+      usedBytes: () => 0,
+      wantWhole: () => false,
+      roomStreaming: () => false,
+      storageReport() {}
     };
     // local-copy-roll.js loaded on an LC, on a stub page (over: the page's own, for one case)
     const rollSrc = require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8');
@@ -1487,6 +1453,7 @@ function fakeDir() {
       location: { href: 'http://x/', hash: '', pathname: '/room/x' },
       __wpNotice: { show() {} },
       __wpHost: {
+        roomSetting: () => false,
         streamOnly: () => page.so,
         group: () => null,
         user: () => 'carol',
@@ -1792,14 +1759,14 @@ function fakeDir() {
     };
     H.group = () => 'room:' + now;
     LC.setPref('wp_lc_ahead', '5');
-    lc.setBudget(40);
+    LC.setPref('wp_lc_budget_gb', '40');
     LC.setPref('wp_lc_quality', 'full');
     lc.setWhole(mv.Id, true);
-    eq("room A's", [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
+    eq("room A's", [LC.ahead(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
     now = 'B';
     eq(
       'room B has its own (the defaults); the storage is one for all',
-      [lc.aheadSet(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)],
+      [LC.ahead(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)],
       [2, 40, 'small', false]
     );
     eq(
@@ -1880,17 +1847,14 @@ function fakeDir() {
       ],
       [true, true]
     );
-    delete H.roomSetting;
+    H.roomSetting = () => false;
     LC.rollBusy = LC.rollFill = LC.rollFilled = null;
     // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
     fresh(copy());
     st.job = { itemId: id, ctrl: new AbortController() };
     LC.stop('stream');
-    LC.stop();
+    LC.stop('delete');
     eq('stop: the cause is kept, the first one', [st.job.stopBy, st.job.ctrl.signal.aborted], ['stream', true]);
-    st.job = { itemId: id, ctrl: new AbortController() };
-    LC.stop();
-    eq("stop: the copies dialog's Stop", st.job.stopBy, 'user');
     const settle = () => new Promise(d => setTimeout(d, 120));
     const events = () =>
       posts.filter(r => r.type === 'copyevent').map(r => [r.action, r.reason, r.itemId, r.mb, r.auto, r.user]);

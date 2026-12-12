@@ -55,41 +55,28 @@
     return JSON.parse(JSON.stringify(o));
   }
 
-  // A device profile (fallbackProfile's), with the HLS video target(s) swapped for ONE progressive mp4
-  // (same codecs), so the server answers "direct play" or gives a single-file conversion URL.
+  // fallbackProfile's device profile with its HLS target swapped for a progressive mp4 (same codecs),
+  // so the server answers "direct play" or gives a single-file conversion URL.
   // Context must stay Streaming: PlaybackInfo ignores Static transcoding profiles.
   // cap {bps, width} (capFor): Smaller; a codec profile with no codec applies the width to every
   // codec (production 2026-10-18: MaxWidth=1920 on the conversion URL, 4K sources included)
   function downloadProfile(profile, cap) {
-    var p = clone(profile || {}),
-      tps = p.TranscodingProfiles || [],
-      src = null,
-      i;
-    for (i = 0; i < tps.length; i++)
-      if (tps[i].Type === 'Video' && tps[i].Container === 'mp4') {
-        src = tps[i];
-        break;
+    var p = clone(profile),
+      src = p.TranscodingProfiles[0];
+    p.TranscodingProfiles = [
+      {
+        Container: 'mp4',
+        Type: 'Video',
+        Context: 'Streaming',
+        Protocol: 'http',
+        VideoCodec: src.VideoCodec,
+        AudioCodec: src.AudioCodec,
+        MaxAudioChannels: src.MaxAudioChannels
       }
-    for (i = 0; !src && i < tps.length; i++) if (tps[i].Type === 'Video') src = tps[i];
-    src = src || { VideoCodec: 'h264', AudioCodec: 'aac', MaxAudioChannels: '2' };
-    p.TranscodingProfiles = tps
-      .filter(function (t) {
-        return t.Type !== 'Video';
-      })
-      .concat([
-        {
-          Container: 'mp4',
-          Type: 'Video',
-          Context: 'Streaming',
-          Protocol: 'http',
-          VideoCodec: src.VideoCodec,
-          AudioCodec: src.AudioCodec,
-          MaxAudioChannels: src.MaxAudioChannels || '2'
-        }
-      ]);
+    ];
     p.MaxStreamingBitrate = p.MaxStaticBitrate = cap ? cap.bps : 1e9; // 1e9: never shrink the picture for bitrate
     if (cap)
-      p.CodecProfiles = (p.CodecProfiles || []).concat([
+      p.CodecProfiles = p.CodecProfiles.concat([
         {
           Type: 'Video',
           Conditions: [{ Condition: 'LessThanEqual', Property: 'Width', Value: String(cap.width), IsRequired: false }]
@@ -247,8 +234,7 @@
       index: t.Index,
       codec: t.Codec,
       channels: t.Channels || 2,
-      lang: t.Language || '',
-      name: trackName(byIndex(audioTracks(ms), t.Index))
+      lang: t.Language || ''
     };
     return true;
   }
@@ -276,15 +262,6 @@
     for (var i = 0; tracks && i < tracks.length; i++) if (tracks[i].index === index) return tracks[i];
     return null;
   }
-  // a track's short name: its language in words (jpn -> Japanese), else its label's first part
-  function trackName(t) {
-    if (!t) return '';
-    try {
-      var n = t.lang && t.lang !== 'und' && new Intl.DisplayNames(['en'], { type: 'language' }).of(t.lang);
-      if (n && n !== t.lang) return n;
-    } catch (e) {}
-    return String(t.title || '').split(' - ')[0] || t.lang;
-  }
   // a language a show's sound can be set to: a code, not "undetermined"
   function realLang(l) {
     return !!l && l !== 'und';
@@ -294,10 +271,10 @@
   // {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
   //  estimate (bytes or null), container, audio {index, codec, channels} (the one track the copy
   //  plays), reencode (picture re-encoded), cap (the Smaller cap it is re-encoded to, else null),
-  //  hdr (an HDR picture that cap makes SDR), reasons, msId, sourceSize, why}. opt.cap: capFor()'s.
+  //  msId, sourceSize}. opt.cap: capFor()'s.
   function planDownload(itemId, ms, opt) {
     opt = opt || {};
-    if (!ms) return { how: 'refuse', why: 'nosource' };
+    if (!ms) return { how: 'refuse' };
     var audios = streamsOf(ms, 'Audio'),
       video = streamsOf(ms, 'Video')[0] || null,
       a;
@@ -318,16 +295,14 @@
           audios.some(function (s) {
             return !s.IsExternal;
           }),
-        audios: audioTracks(ms),
         reencode: false,
         cap: null,
-        reasons: [],
         msId: ms.Id,
         sourceSize: ms.Size || null
       };
     }
     if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
-      return { how: 'refuse', why: 'noconvert', msId: ms.Id };
+      return { how: 'refuse', msId: ms.Id };
     }
     var q = query(ms.TranscodingUrl);
     var reasons = String(q.TranscodeReasons || '')
@@ -340,8 +315,6 @@
       return VIDEO_REASON.test(r) && !(r === 'VideoRangeTypeNotSupported' && fallback);
     });
     var cap = reencode && opt.cap ? opt.cap : null;
-    // VideoToolbox makes it SDR even for a browser that says it shows HDR (production 2026-10-18)
-    var hdr = !!cap && !!video && !!video.VideoRangeType && video.VideoRangeType !== 'SDR';
     var audioConv = reasons.some(function (r) {
       return /^Audio/.test(r);
     });
@@ -391,11 +364,8 @@
       estimate: estimate,
       container: 'mp4',
       audio: audio,
-      audios: audioTracks(ms),
       reencode: reencode,
       cap: cap,
-      hdr: hdr,
-      reasons: reasons,
       msId: ms.Id,
       sourceSize: ms.Size || null,
       dl: dl
@@ -433,10 +403,8 @@
     n = cleanName(n).slice(0, 110);
     return (n || 'Item') + ' [' + String(item.Id).slice(0, 8) + ']';
   }
-  // What a copy is: {kind: 'episode'|'movie', seriesId, series, season, episode, title}. Records
-  // from before 2026-10-19 carry no type: an episode's folder (dirName) still says it. Anything
-  // not recognisably an episode counts as a movie -- kept by default, never swept as an episode.
-  var EP_DIR_RE = /^(.+) - S(\d{2,})E(\d{2,}) - (.*) \[[0-9a-f]{8}\]$/;
+  // What a copy is: {kind: 'episode'|'movie', seriesId, series, season, episode, title}. Anything
+  // not an episode counts as a movie -- kept by default, never swept as an episode.
   function copyMeta(rec) {
     if (rec.type === 'Episode')
       return {
@@ -447,13 +415,9 @@
         episode: rec.episode || 0,
         title: rec.title || ''
       };
-    var m = !rec.type && EP_DIR_RE.exec(rec.dir || '');
-    return m
-      ? { kind: 'episode', seriesId: null, series: m[1], season: +m[2], episode: +m[3], title: m[4] }
-      : { kind: 'movie', title: rec.name || '' };
+    return { kind: 'movie', title: rec.name || '' };
   }
-  // The copies list: movies by name, then series by name -> seasons -> episodes in order. A series
-  // is its (folder-safe) name, so an old record (named only by its folder) joins its new ones.
+  // The copies list: movies by name, then series by name -> seasons -> episodes in order.
   function groupCopies(recs) {
     var movies = [],
       by = {};
@@ -465,7 +429,6 @@
       }
       var key = cleanName(m.series).toLowerCase();
       var g = by[key] || (by[key] = { key: key, name: m.series, bytes: 0, count: 0, seasons: {} });
-      if (rec.series) g.name = rec.series; // the record's own name over a folder's
       var s = g.seasons[m.season] || (g.seasons[m.season] = { season: m.season, bytes: 0, rows: [] });
       s.rows.push({ rec: rec, episode: m.episode, title: m.title });
       s.bytes += rec.bytes || 0;
@@ -1108,7 +1071,6 @@
     mergeIndex: mergeIndex,
     audioTracks: audioTracks,
     pickAudio: pickAudio,
-    trackName: trackName,
     byIndex: byIndex,
     PartSink: PartSink,
     PART: PART,
@@ -1152,7 +1114,7 @@
   // a party room's setting is that room's alone (room.js keeps it); anything else, this browser's
   function ofRoom(k) {
     var h = host();
-    return h.roomSetting && h.roomSetting(k) ? h : null;
+    return h.roomSetting(k) ? h : null;
   }
   function pref(k, d) {
     var h = ofRoom(k);
@@ -1182,12 +1144,11 @@
   // it's turned off; copies already saved stay listed. Each user's own choice for that party room
   // (room.js; not known until it has joined: nothing starts till then).
   function streamOnly() {
-    var h = host(),
-      v = h.streamOnly ? h.streamOnly() : false;
+    var v = host().streamOnly();
     return v === undefined || !!v;
   }
   function setStreamOnly(on) {
-    if (host().setStreamOnly) host().setStreamOnly(on); // (room.js calls prefChanged)
+    host().setStreamOnly(on); // (room.js calls prefChanged)
   }
   function prefChanged() {
     if (streamOnly()) {
@@ -1216,7 +1177,7 @@
   function quality() {
     return levelPick() === 0 ? 'full' : 'small';
   }
-  // episodes kept downloaded ahead (wp_lc_ahead 0-9; before 2026-10-19 wp_lc_next=off meant none).
+  // episodes kept downloaded ahead (wp_lc_ahead 0-9).
   // 2 by default since 2026-10-28: on a ~5 Mbps link one copy takes most of an episode to come down,
   // so with only the next one kept, any slow spell meant streaming it
   var AHEAD_DEFAULT = 2;
@@ -1226,7 +1187,7 @@
   function aheadSet() {
     // (the setting itself, for the dialog)
     var v = pref('wp_lc_ahead', '');
-    if (v === '') return pref('wp_lc_next', 'on') === 'off' ? 0 : AHEAD_DEFAULT;
+    if (v === '') return AHEAD_DEFAULT;
     var n = Math.floor(+v);
     return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
   }
@@ -1317,10 +1278,8 @@
       };
     return c && c.dir === mk('in pieces') ? mk('in pieces 2') : mk('in pieces');
   }
-  // watched movies: deleted after wp_lc_movie_days (0, the default: kept); wp_lc_movie_ms for tests
+  // watched movies: deleted after wp_lc_movie_days (0, the default: kept)
   function movieMs() {
-    var t = +pref('wp_lc_movie_ms', 0);
-    if (t > 0) return t;
     var d = +pref('wp_lc_movie_days', 0);
     return d > 0 ? d * 86400000 : 0;
   }
@@ -1343,8 +1302,7 @@
   // the connection to the server as this browser measured it (room.js linkSummary), or null
   function link() {
     try {
-      var h = host();
-      return h && h.link ? h.link() : null;
+      return host().link();
     } catch (e) {
       return null;
     }
@@ -1363,8 +1321,7 @@
   // A measurement of the connection (room.js linkSample), bits/s; only from what it alone held back
   function linkSample(bps, src) {
     try {
-      var h = host();
-      if (h && h.linkSample) h.linkSample(bps, src);
+      host().linkSample(bps, src);
     } catch (e) {}
   }
   // The party room this runs in (window.__wpHost: room.js sets it before loading this; read at call
@@ -1394,7 +1351,7 @@
     items: {}, // itemId → item (getItem's)
     playing: null, // itemId currently playing from a copy
     watch: null, // { id, url, max, dur, miss, episode } the copy on screen, how far it got
-    slot: null, // { at, v } the server's conversion slot as last seen (GET /copies/slot)
+    slot: null, // who holds the server's conversion slot, as its last refusal said (POST /copies/slot 409)
     note: '' // a one-off message for the manager
   };
   window.__WP_LC_TEST__ = { helpers: helpers, st: st };
@@ -1624,7 +1581,7 @@
     snapBase();
   }
   // Start-up cleanup, for records no tab is downloading (heldJobs: another tab's download is left
-  // alone entirely -- even a changed `active` would make this tab's next save overwrite its record).
+  // alone entirely -- any change to its record would make this tab's next save overwrite it).
   // A download that was running when its tab closed is a partial now; a conversion cut off that way
   // can't resume, so its parts go (and its file in the server's transcode cache). The folders are
   // listed BEFORE the locks are asked: a download starting meanwhile takes its lock before it makes
@@ -1661,14 +1618,10 @@
             var r = j.copies[k];
             used[r.dir] = true;
             if (held[k]) return;
-            if (r.active) {
-              delete r.active;
-              changed = true;
-            }
             var free = reloadFree(r);
             if (free) {
               changed = true;
-              slotCall(free).then(refreshSlot.bind(null, true), function () {});
+              slotCall(free).then(null, function () {});
             }
             if (r.dl)
               waitApi(function () {
@@ -1890,7 +1843,6 @@
           plan.ms0 = ms0;
           plan.resuming = resuming;
           plan.lang = lang;
-          if (plan.audio) plan.audio.name = trackName(byIndex(plan.audios, plan.audio.index));
           if (planCurrent(plan)) st.plans[itemId] = plan; // (not one the quality changed under)
           return plan;
         });
@@ -2006,7 +1958,7 @@
           return;
         }
         if (j.status === 409 && j.busy) {
-          st.slot = { at: Date.now(), v: j.busy };
+          st.slot = j.busy;
           var e = err('slot');
           e.busy = j.busy;
           throw e;
@@ -2034,27 +1986,7 @@
         outcome: outcome,
         why: why || '',
         bytes: job.rec ? job.rec.bytes : null
-      }).then(refreshSlot.bind(null, true), function () {});
-  }
-  // the server's slot as it is now (st.slot: who holds it, and with a plan whether the server already
-  // has that conversion: ready, no slot needed) -- fetched at most every 4 s unless forced
-  function refreshSlot(force, plan) {
-    var now = Date.now(),
-      src = plan && plan.how === 'convert' ? slotSrc(plan.url) : '';
-    if (!force && st.slot && now - st.slot.at < 4000 && st.slot.src === src) return;
-    st.slot = { at: now, v: st.slot ? st.slot.v : null, src: src };
-    fetch(BASE + '/copies/slot' + (src ? '?src=' + encodeURIComponent(src) : ''), { cache: 'no-store' })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(
-        function (v) {
-          var was = JSON.stringify(st.slot && st.slot.v);
-          st.slot = { at: Date.now(), v: v, src: src };
-          if (JSON.stringify(v) !== was) managerChanged();
-        },
-        function () {}
-      );
+      }).then(null, function () {});
   }
   function freeSpace() {
     if (storeKind() !== 'browser' || !navigator.storage || !navigator.storage.estimate) return resolved(null);
@@ -2083,11 +2015,7 @@
     var c = window.__wpCall,
       on = false;
     try {
-      if (c && c.inCall) on = !!c.inCall();
-      else {
-        var ms = document.querySelectorAll('video, audio');
-        for (var i = 0; i < ms.length && !on; i++) on = !!ms[i].srcObject;
-      }
+      on = !!(c && c.inCall()); // (no call.js yet: no call either)
     } catch (e) {}
     callSeen = { at: now, on: on };
     return on;
@@ -2603,7 +2531,6 @@
               msId: plan.msId,
               name: itemName(item),
               kind: plan.how,
-              reencode: plan.reencode,
               cap: plan.cap ? plan.cap.bps : 0,
               level: plan.quality === 'small' ? plan.bps : 0, // (smallBps: what it keeps)
               container: plan.container,
@@ -2628,7 +2555,6 @@
           rec.season = item.ParentIndexNumber || 0;
           rec.episode = item.IndexNumber || 0;
         }
-        rec.active = true;
         if (job.lease) rec.lease = job.lease;
         else delete rec.lease; // (reloadFree)
         job.rec = rec;
@@ -2721,7 +2647,6 @@
         releaseSlot(job, 'done'); // after verify, so "ready" means it plays
         rec.complete = true;
         rec.done = Date.now();
-        delete rec.active;
         delete rec.stale;
         if (!auto && st.idx.done[itemId] > 0) st.idx.done[itemId] = -Date.now(); // fetched by hand: ahead again
         st.job = null;
@@ -2736,7 +2661,6 @@
         if (code === 'stopped') releaseSlot(job, 'stopped');
         else releaseSlot(job, 'failed', explain(e));
         if (rec) {
-          delete rec.active;
           freeServerCopy(rec);
           // what can resume keeps its committed parts; a conversion straight from Jellyfin can't
           if (!canResume(rec) || code === 'short') {
@@ -2898,8 +2822,8 @@
     return {
       calmMs: n('wp_lc_share_calm_ms', SHARE.calmMs),
       tailS: SHARE.tailS,
-      startS: n('wp_lc_share_start_s', SHARE.startS),
-      stopS: n('wp_lc_share_stop_s', SHARE.stopS),
+      startS: SHARE.startS,
+      stopS: SHARE.stopS,
       minStartS: SHARE.minStartS,
       startFrac: SHARE.startFrac,
       plateauMs: SHARE.plateauMs,
@@ -2963,8 +2887,8 @@
   function shareReport(action, fields, type) {
     var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString() };
     try {
-      var a = api();
-      if (a && a._currentUser && a._currentUser.Name) rec.user = a._currentUser.Name;
+      var n = api()._currentUser.Name;
+      if (n) rec.user = n;
     } catch (e) {}
     for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
     var body = JSON.stringify(rec);
@@ -2994,7 +2918,7 @@
           item: rec ? rec.name : plan && plan.item ? itemName(plan.item) : '',
           itemId: job.itemId,
           how: plan ? plan.how : '',
-          source: job.file ? job.source || 'cache' : plan && plan.how === 'convert' ? 'jellyfin-direct' : 'jellyfin',
+          source: job.file ? job.source : plan && plan.how === 'convert' ? 'jellyfin-direct' : 'jellyfin',
           reason: e ? String(e.code || e.name || 'error') : null,
           detail: e ? explain(e) : null,
           mb: rec ? mb(rec.bytes) : null,
@@ -3016,7 +2940,7 @@
           hidden: !!document.hidden,
           startHidden: !!job.hidden0,
           serverCheck: !!job.serverCheck,
-          stopBy: outcome === 'stopped' ? job.stopBy || 'unknown' : null
+          stopBy: outcome === 'stopped' ? job.stopBy : null
         },
         'copy'
       );
@@ -3032,7 +2956,7 @@
     var a = api(),
       name = null;
     try {
-      name = a && a._currentUser && a._currentUser.Name;
+      name = a._currentUser.Name;
     } catch (e) {}
     if (name || (n || 0) >= 30) return fn();
     setTimeout(function () {
@@ -3088,7 +3012,7 @@
       a = api(),
       dev = null;
     try {
-      dev = a && a.deviceId ? a.deviceId() : null;
+      dev = a.deviceId();
     } catch (e) {}
     var sto = navigator.storage || {},
       mb = function (b) {
@@ -3170,7 +3094,7 @@
         var a = api(),
           dev = null;
         try {
-          dev = a && a.deviceId ? a.deviceId() : null;
+          dev = a.deviceId();
         } catch (e) {}
         row.reason = reason;
         row.deviceId = dev;
@@ -3362,15 +3286,6 @@
   function cleanOn() {
     return pref('wp_lc_clean', 'on') !== 'off';
   }
-  // the watched line and the grace period (tests only set wp_lc_watched_pct / wp_lc_grace_ms)
-  function watchedPct() {
-    var n = +pref('wp_lc_watched_pct', 0);
-    return n > 0 && n < 1 ? n : WATCHED_PCT;
-  }
-  function graceMs() {
-    var n = +pref('wp_lc_grace_ms', 0);
-    return n > 0 ? n : GRACE_MS;
-  }
   // the player showing this blob URL: a player may keep one <video> across episodes and the call
   // has <video> tiles of its own, so a copy is on screen exactly when some video plays its URL
   function videoOn(url) {
@@ -3390,7 +3305,7 @@
         w.miss = 0;
         if (v.currentTime > w.max) w.max = v.currentTime;
         if (v.duration > 0 && isFinite(v.duration)) w.dur = v.duration;
-        if (rec && !rec.watched && (w.episode ? cleanOn() : true) && watchedEnough(w.max, w.dur, watchedPct())) {
+        if (rec && !rec.watched && (w.episode ? cleanOn() : true) && watchedEnough(w.max, w.dur, WATCHED_PCT)) {
           rec.watched = rec.seen = now;
           saveIndex();
           emit();
@@ -3461,7 +3376,7 @@
     if (!st.idx) return;
     askRooms(now);
     if (roomsOn.items === null && now - roomsOn.since < ROOMS_WAIT_MS) return;
-    var o = { clean: cleanOn(), graceMs: graceMs(), movieMs: movieMs(), roomItems: roomsOn.items };
+    var o = { clean: cleanOn(), graceMs: GRACE_MS, movieMs: movieMs(), roomItems: roomsOn.items };
     Object.keys(st.idx.copies).forEach(function (k) {
       var r = st.idx.copies[k];
       if (dropping[k] || onScreen(k, now)) return;
@@ -3567,12 +3482,12 @@
     if (e && e.name === 'QuotaExceededError') return 'out of storage space.';
     return (e && (e.message || e.code)) || 'unknown error';
   }
-  // why: who stopped it, for its copy row (stopBy): the copies dialog's Stop (user, the default), a
-  // stream starting (stream), another tab streaming (other-tab), the share giving way (share:<why>),
-  // Streaming only turned on (stream-only), its copy deleted (delete), the store switched (store)
+  // why: who stopped it, for its copy row (stopBy): a stream starting (stream), the share giving way
+  // (share:<why>), Streaming only turned on (stream-only), its copy deleted (delete), the store
+  // switched (store). The first one counts.
   function stop(why) {
     if (!st.job) return;
-    if (!st.job.stopBy) st.job.stopBy = typeof why === 'string' && why ? why.slice(0, 24) : 'user';
+    if (!st.job.stopBy) st.job.stopBy = String(why).slice(0, 24);
     st.job.ctrl.abort();
   }
   // Delete copies (one, a season, a series): the store's root once (a folder store may ask for
@@ -3730,19 +3645,13 @@
       '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5)}' +
       '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.wp-lc-head b{font:600 18px var(--wp-serif,inherit)}' +
       '.wp-lc-x{background:none;border:0;color:var(--wp-dim,#aaa);font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}.wp-lc-x:hover{color:var(--wp-text,#fff)}.wp-lc-x .material-icons{display:block;font-size:20px}' +
-      // its two tabs, and the heading over each group of settings (whose they are)
-      '.wp-lc-tabs{display:flex;gap:4px;margin:14px 0 0;border-bottom:1px solid var(--wp-line,#3a3b3f)}' +
-      '.wp-lc-tabs button{font:inherit;font-weight:600;color:var(--wp-dim,#a9abb2);background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;padding:8px 16px;cursor:pointer}' +
-      '.wp-lc-tabs button:hover{color:var(--wp-text,#e8e8e8);background:rgba(255,255,255,.05)}' +
-      '.wp-lc-tabs button[aria-selected="true"]{color:var(--wp-text,#e8e8e8);border-bottom-color:var(--wp-accent,#00a4dc)}' +
-      '.wp-lc-h{font-weight:600;font-size:15px;margin:20px 0 2px;padding-top:16px;border-top:1px solid var(--wp-line,#3a3b3f)}.wp-lc-panel>.wp-lc-h:first-child{border-top:0;padding-top:0;margin-top:16px}.wp-lc-perm{margin-top:10px}.wp-lc-perm .wp-lc-b{margin-left:6px}' +
+      // the heading over each group of settings (whose they are)
+      '.wp-lc-h{font-weight:600;font-size:15px;margin:20px 0 2px;padding-top:16px;border-top:1px solid var(--wp-line,#3a3b3f)}.wp-lc-perm{margin-top:10px}.wp-lc-perm .wp-lc-b{margin-left:6px}' +
       '.wp-lc-link{color:var(--wp-accent,#00a4dc);white-space:nowrap}' +
       '.wp-lc-dlg :focus-visible{outline:2px solid var(--wp-accent,#00a4dc);outline-offset:2px}' +
       '.wp-lc-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wp-dim,#9a9ca3);margin:16px 0 6px}' +
-      '.wp-lc-card{background:var(--wp-elev,#2a2b2f);border-radius:9px;padding:12px 14px}.wp-lc-name{font-weight:600;margin-bottom:4px}' +
-      '.wp-lc-note{font-size:12.5px;color:var(--wp-dim,#a9abb2);margin-top:4px}.wp-lc-warn{color:#f5b04c}.wp-lc-ok{color:#5fd38d}' +
-      '.wp-lc-bar{height:6px;background:var(--wp-elev-2,#3a3b3f);border-radius:3px;overflow:hidden;margin:8px 0 4px}.wp-lc-bar i{display:block;height:100%;background:var(--wp-accent,#00a4dc);width:0}' +
-      '.wp-lc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}' +
+      '.wp-lc-card{background:var(--wp-elev,#2a2b2f);border-radius:9px;padding:12px 14px}' +
+      '.wp-lc-note{font-size:12.5px;color:var(--wp-dim,#a9abb2);margin-top:4px}.wp-lc-warn{color:#f5b04c}' +
       '.wp-lc-b{background:var(--wp-raised-hi,#3a3b3f);color:var(--wp-text,#eee);border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit}.wp-lc-b:hover{filter:brightness(1.25)}' +
       '.wp-lc-b.wp-lc-pri{background:var(--wp-accent,#00a4dc);color:var(--wp-on-accent,#fff);font-weight:600}.wp-lc-b.wp-lc-pri:hover{filter:brightness(1.08)}.wp-lc-b:disabled{opacity:.5;cursor:default;filter:none}' +
       '.wp-lc-opt{display:flex;gap:8px;align-items:flex-start;margin:5px 0;cursor:pointer}.wp-lc-opt input{margin-top:3px}' +
@@ -3991,8 +3900,7 @@
       .then(
         function (r) {
           if (r === 'slot' && !streamOnly()) {
-            st.note =
-              'Waiting for the server: ' + slotText(st.slot && st.slot.v) + ' Download now starts it by itself.';
+            st.note = 'Waiting for the server: ' + slotText(st.slot) + ' Download now starts it by itself.';
             if (!room.waited) toast(st.note); // (once a wait, not every retry)
             room.waited = true;
             room.waitT = setTimeout(function () {
@@ -4030,16 +3938,12 @@
     return { state: 'partial', pct: want ? Math.min(99, Math.floor((have / want) * 100)) : null };
   }
 
-  // for the dock's settings panel (chat-overlay.js)
-  // what the dialog uses of the core
+  // what the parts (local-copy-dialog.js, local-copy-roll.js) use of the core
   LC.SHARE = SHARE;
   LC.ahead = ahead;
-  LC.aheadSet = aheadSet;
-  LC.byIndex = byIndex;
   LC.cleanOn = cleanOn;
   LC.copiesTotal = copiesTotal;
   LC.copyMeta = copyMeta;
-  LC.download = download;
   LC.el = el;
   LC.emit = emit;
   LC.ensureStyles = ensureStyles;
@@ -4049,31 +3953,23 @@
   LC.folderHandle = folderHandle;
   LC.freeSpace = freeSpace;
   LC.getItem = getItem;
-  LC.graceMs = graceMs;
+  LC.GRACE_MS = GRACE_MS;
   LC.groupCopies = groupCopies;
   LC.idbDo = idbDo;
-  LC.jobProgress = jobProgress;
-  LC.langKey = langKey;
   LC.loadIndex = loadIndex;
   LC.markWatched = markWatched;
   LC.movieMs = movieMs;
   LC.onScreen = onScreen;
-  LC.planCurrent = planCurrent;
   LC.playCopies = playCopies;
   LC.pref = pref;
   LC.quality = quality;
-  LC.realLang = realLang;
   LC.recState = recState;
-  LC.refreshSlot = refreshSlot;
   LC.remove = remove;
   LC.removeMany = removeMany;
   LC.revoke = revoke;
   LC.setPref = setPref;
   LC.share = share;
   LC.shareOn = shareOn;
-  LC.slotSrc = slotSrc;
-  LC.slotText = slotText;
-  LC.smallBps = smallBps;
   LC.levelPick = levelPick;
   LC.autoLevel = autoBps;
   LC.link = link;
@@ -4095,7 +3991,6 @@
   LC.resolved = resolved;
   LC.rollDir = rollDir;
   LC.removeRoll = removeRoll;
-  LC.rollHeld = rollHeld;
   LC.root = root;
   LC.saveIndex = saveIndex;
   LC.toast = toast;
@@ -4113,8 +4008,7 @@
   LC.storeKind = storeKind;
   LC.streamOnly = streamOnly;
   LC.supports = supports;
-  LC.trackName = trackName;
-  LC.watchedPct = watchedPct;
+  LC.WATCHED_PCT = WATCHED_PCT;
 
   window.__wpLocalCopy = {
     enabled: function () {
@@ -4127,7 +4021,6 @@
     },
     isCopyUrl: isCopyUrl, // stall-telemetry.js: a copy, not hls.js's MediaSource
     ahead: ahead, // episodes of each show kept ahead (the room's Shows panel)
-    aheadSet: aheadSet, // the setting behind it (ahead() is 0 while streaming only)
     streamOnly: streamOnly, // nothing downloads here (the dialog sets it)
     prefChanged: prefChanged, // room.js: this user's choice for the room came in
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
@@ -4219,13 +4112,6 @@
     budget: budget,
     budgetSet: budgetSet,
     usedBytes: usedBytes,
-    setBudget: function (gb) {
-      var g = +gb;
-      if (g > 0) {
-        setPref('wp_lc_budget_gb', String(g));
-        budgetChanged();
-      }
-    },
     // What the room's player plays of this item: {url (of a whole copy here, else null), why (the
     // `reason` of its play row, when there's none), pct (how much of a copy is here, or null)}.
     // ms: the item's PlaybackInfo source; audio: the sound the player was asked for, if any.

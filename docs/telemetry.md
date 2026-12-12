@@ -74,10 +74,9 @@ never over 400 s nor under 120 s, and it stops at 60% of that start; a bank grow
 those until it settles anew. A start row says both (`peakS`,
 `startS`, logged as `peak=` and `start=`).
 
-A copy row that ends `stopped` says what stopped it (`stopBy`): `user` (the copies dialog's Stop),
-`stream` (a stream started, which gets the bandwidth), `other-tab` (another tab streams), `share:<why>`
-(a download alongside the stream gave way), `stream-only`, `delete` (its copy was deleted) or `store`
-(the copies' store was switched).
+A copy row that ends `stopped` says what stopped it (`stopBy`): `stream` (a stream started, which gets
+the bandwidth), `share:<why>` (a download alongside the stream gave way), `stream-only`, `delete` (its
+copy was deleted) or `store` (the copies' store was switched).
 
 Every change to the copies a browser holds posts a `copyevent` row (logged as `telemetry copyevent`):
 `action` deleted, not-deleted (with the error in `detail`), watched, unwatched, cleaned, or saved (a

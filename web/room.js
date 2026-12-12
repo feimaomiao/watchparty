@@ -1398,7 +1398,7 @@
   var SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
   var ROOM_SETTING =
-    /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
   function roomSetting(k) {
     return ROOM_SETTING.test(k);
   }

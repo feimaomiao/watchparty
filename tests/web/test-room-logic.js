@@ -52,8 +52,8 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
   };
   eq(
     "room settings: the room's, the browser's own, a longer key",
-    ['wp_lc_ahead', 'wp_lc_next', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
-    [true, true, true, false, false, false]
+    ['wp_lc_ahead', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
+    [true, true, false, false, false]
   );
   const ls = mk();
   r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
