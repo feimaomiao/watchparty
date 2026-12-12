@@ -17,8 +17,8 @@
 //   8. Whole movie at Smaller, a room's default quality: a re-encode, coming in as it converts
 //   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
 // Manual, not in run-tests.sh. Run on the laptop's docker:
-//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
-//   node tests/e2e_room/room_downloads.js;   afterwards: bash tests/e2e_syncplay/throwaway_jellyfin.sh down
+//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_jellyfin/throwaway_jellyfin.sh
+//   node tests/e2e_room/room_downloads.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');

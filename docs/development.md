@@ -81,7 +81,7 @@ More manual checks, for what no harness can fake:
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
   a half; the same ports as `e2e_call.js`.
-- `.venv/bin/python tests/e2e_syncplay/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
+- `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
   sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
@@ -91,8 +91,8 @@ More manual checks, for what no harness can fake:
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
-- `tests/e2e_syncplay/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  checks run against. (The folder's name is from when it also drove jellyfin-web, removed 2026-12-11.)
+- `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
+  checks run against.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
@@ -100,6 +100,11 @@ More manual checks, for what no harness can fake:
   downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
   seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
   link. `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
+- `node tests/e2e_room/room.js`: the party room end to end on the throwaway Jellyfin (two viewers, its
+  header lists the steps); `show_switch.js` the room's shows from the main screen; `audio_tracks.js`
+  the sound picked is the sound heard.
+- `node tests/e2e_call/devices_check.js`: call device settings in a real 2-person call with Chrome's
+  fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
   a second viewer from the server's cache, the per-person panel, a listed movie downloaded ahead.
@@ -108,11 +113,7 @@ More manual checks, for what no harness can fake:
   rooms' settings stay apart.
 - `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
-  words survive. `tests/e2e_call/voiceiso_check.js` runs voice isolation in a real call.
-- `node tests/e2e_call/lipsync_check.js`: how much later voice isolation makes a person's voice
-  play against their picture, in a real 2-person call (a flash and a spoken "ba" on one clock,
-  voice isolation toggled on and off). The browser can't lip-sync that delay away: it happens
-  before the audio reaches WebRTC. About 2.5 minutes; `LS_WINDOWS=20` for 10.
+  words survive.
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
@@ -155,7 +156,7 @@ watchparty_server.py            # the launcher: `python watchparty_server.py`
 watchparty/                     # the server (aiohttp)
   app.py                        # create_app wires everything below; make_app (production), main, logging
   assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
-  settings.py                   # env: port, web folder, the state files beside config.json
+  settings.py                   # command line: port, web folder, the state files beside config.json
   config.py                     # config.json: defaults, validation, load/save
   profiles.py                   # per-user nickname/color store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
@@ -209,7 +210,7 @@ tests/
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
-  e2e_syncplay/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
+  e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see above)
@@ -220,5 +221,5 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
-docs/                           # design notes and plans
+docs/                           # development and telemetry notes
 ```

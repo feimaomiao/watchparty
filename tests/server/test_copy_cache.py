@@ -434,7 +434,7 @@ def test_a_movie_read_in_pieces_lately_is_not_evicted(monkeypatch):
     assert "a" * 32 in cache.entries and "b" * 32 not in cache.entries
 
 
-# ---- a conversion that ended short is never stored (implicit-state-machines #14) ----
+# ---- a conversion that ended short is never stored ----
 
 
 def _frag_body():

@@ -54,7 +54,7 @@ async function open(browser, user, i) {
       this.muted = true;
       return play.apply(this, arguments);
     };
-    // the dock auto-hides 3 s after the mouse stops (977bffe) and a headless mouse never moves:
+    // the dock auto-hides 3 s after the mouse stops (6c01c4e) and a headless mouse never moves:
     // "never hide" keeps the Call/camera buttons clickable
     try {
       localStorage.setItem('wp_dock_hide', '0');

@@ -1695,7 +1695,7 @@ function fakeDir() {
     eq('roomOrder: no episodes', h.roomOrder([], [{ Id: 'm' }], wanted), 'movies');
     eq('roomOrder: nothing', h.roomOrder([{ Id: 'done' }], [], wanted), '');
   }
-  // ---- the real local-copy.js on a stub page: copyFor (implicit-state-machines #17), roomTick ----
+  // ---- the real local-copy.js on a stub page: copyFor, roomTick ----
   {
     const vm = require('vm');
     const bare = name => Object.assign(new Error(name), { name });
