@@ -166,7 +166,7 @@ class ProfileStore:
             # backslashreplace: a lone surrogate used to raise, on every later save
             write_json(
                 self.path,
-                {"version": 1, "profiles": self.profiles},
+                {"profiles": self.profiles},
                 mkdir=True,
                 errors="backslashreplace",
                 indent=2,

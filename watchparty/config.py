@@ -258,8 +258,6 @@ def public_subset(cfg):
     """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
     return {
         "instanceName": cfg["instanceName"],
-        "sevenTv": {"enabled": cfg["sevenTv"]["enabled"], "setIds": list(cfg["sevenTv"]["setIds"])},
-        "emoteRev": cfg["emoteRev"],
         "partyCopies": cfg["partyCopies"],
         "jellyfinPublicUrl": cfg["jellyfinPublicUrl"],
     }

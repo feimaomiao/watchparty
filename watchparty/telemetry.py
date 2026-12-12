@@ -125,10 +125,8 @@ _TEL_STR = {
     # "name:state:MB[:w];…" (state d done, p partial, s stale, r a movie in pieces; w watched)
     "store": 8,
     "held": 1500,
-    # page: the web build it started on, the User-Agent (set by the server from the request,
-    # never the client's word)
+    # page: the web build it started on (its User-Agent is the server's, from the request: below)
     "build": 16,
-    "ua": 200,
     # jserror: the message, the script's file name, and the first stack lines (query strings stripped)
     "msg": 200,
     "file": 40,
@@ -225,7 +223,7 @@ _TEL_BOOL = (
     "paced",  # copy: held to a pace for some of it (a call, or alongside a stream)
     # copies: the browser promised to keep this origin's storage (navigator.storage.persisted)
     "persisted",
-    # page: party copies on in this browser, this viewer streams only (in this room / account)
+    # page: party copies on in this browser, this viewer streams only in this room
     "copiesOn",
     "streamOnly",
 )
@@ -489,7 +487,6 @@ async def telemetry_post(request):
         return web.Response(status=400, text=err or "invalid")
     times.append(now)
     rec["sv_ts"] = int(now)
-    rec.pop("ua", None)  # (the server's to say, below)
     if rec["type"] == "page":
         rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
     # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header

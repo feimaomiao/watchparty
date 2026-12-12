@@ -20,7 +20,7 @@ from helpers import (
     chat_ws,
     until_mark,
 )
-from watchparty.wire import _coerce_pos, _normalize_color, toggle_reaction
+from watchparty.wire import _normalize_color, toggle_reaction
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
 from watchparty import settings
@@ -173,7 +173,6 @@ def test_config_json_public_subset():
         assert "Access-Control-Allow-Origin" not in resp.headers
         assert resp.headers.get("Cache-Control") == "no-cache"
         assert body["instanceName"] == "Movie Night"
-        assert body["sevenTv"] == {"enabled": True, "setIds": ["global"]}
         assert "reactionSet" not in body
         assert body["build"] == assets.web_build() and len(body["build"]) == 12
         await runner.cleanup()
@@ -214,7 +213,7 @@ def test_every_web_file_is_served_as_it_is_on_disk_no_cache_same_origin():
     asyncio.run(scenario())
 
 
-def test_a_message_carries_its_place_in_the_video_and_its_name_from_the_server():
+def test_a_message_carries_its_episode_and_its_name_from_the_server():
     # Spoof guard: identity is pinned, so a client cannot dress one message up as someone else's
     # user, name or color; the server's profile says both.
     async def scenario():
@@ -228,31 +227,16 @@ def test_a_message_carries_its_place_in_the_video_and_its_name_from_the_server()
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             bad = {"nick": "Admin", "user": "Eve", "color": "#ff0000"}
-            await a.send(json.dumps(dict(bad, type="msg", text="hi", pos=755, item="S01E02")))
+            await a.send(json.dumps(dict(bad, type="msg", text="hi", item="S01E02")))
             got = await _recv_type(b, "msg")
             assert (got["user"], got["nick"], got["color"]) == ("Alice", "Ali", "#7fd1c0")
-            assert got["pos"] == 755 and got["item"] == "S01E02"
-            await b.send(json.dumps({"type": "msg", "text": "x"}))  # no profile, no place
+            assert got["item"] == "S01E02"
+            await b.send(json.dumps({"type": "msg", "text": "x"}))  # no profile, no episode
             got = await _recv_type(b, "msg")
-            assert (got["nick"], got["color"], got["pos"], got["item"]) == ("", "", None, "")
-            for pos in (-3, 999999):  # out of range: dropped (the rest: test_coerce_pos)
-                await b.send(json.dumps({"type": "msg", "text": "x", "pos": pos}))
-                assert (await _recv_type(b, "msg"))["pos"] is None
+            assert (got["nick"], got["color"], got["item"]) == ("", "", "")
         await runner.cleanup()
 
     asyncio.run(scenario())
-
-
-def test_coerce_pos():
-    assert _coerce_pos(755) == 755
-    assert _coerce_pos("755") == 755
-    assert _coerce_pos(12.7) == 12
-    assert _coerce_pos(0) == 0
-    assert _coerce_pos(360000) == 360000
-    assert _coerce_pos(None) is None
-    assert _coerce_pos(-1) is None
-    assert _coerce_pos(360001) is None
-    assert _coerce_pos("abc") is None
 
 
 def test_present_uses_display_names():
@@ -887,11 +871,6 @@ def test_absurd_numbers_never_close_the_senders_socket():
         big = "1" + "0" * 400
         async with websockets.connect(url) as a:
             await _join(a, "room:group1", "Alice")
-            await a.send('{"type":"msg","text":"still here","pos":' + big + "}")
-            got = await _recv_type(a, "msg")
-            assert got["text"] == "still here" and got["pos"] is None
-            await a.send('{"type":"msg","text":"inf too","pos":1e400}')
-            assert (await _recv_type(a, "msg"))["text"] == "inf too"
             await a.send('{"type":"sticker","e":"\\ud83d\\ude42","s":1,"x":' + big + ',"y":0.5}')
             st = await _recv_type(a, "sticker")
             assert st["x"] == 0.5 and st["y"] == 0.5

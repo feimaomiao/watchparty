@@ -45,8 +45,8 @@ def test_create_list_rename_and_delete_a_room(caplog):
             rid = (await r.json())["id"]
             assert rooms._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
             listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
-            assert [(x["id"], x["name"], x["by"], x["kept"], x["shows"], x["people"]) for x in listed] == [
-                (rid, "Movie nights", "alice", True, [{"series": S1, "next": E1, "by": "alice"}], [])
+            assert [(x["id"], x["name"], x["by"], x["shows"], x["people"]) for x in listed] == [
+                (rid, "Movie nights", "alice", [{"series": S1, "next": E1, "by": "alice"}], [])
             ]
             room = app["hub"].rooms["room:" + rid]
             assert room.expire is None  # named: kept, no wipe timer

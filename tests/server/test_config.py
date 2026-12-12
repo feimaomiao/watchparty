@@ -51,12 +51,10 @@ def test_public_subset():
     pub = c.public_subset(cfg)
     assert pub == {
         "instanceName": "X",
-        "sevenTv": {"enabled": True, "setIds": ["global"]},
-        "emoteRev": 0,
         "partyCopies": True,
         "jellyfinPublicUrl": "",
     }
-    assert "reactionSet" not in pub  # reactions arrive via the joined frame
+    assert "reactionSet" not in pub  # reactions arrive via the joined frame, emotes from /emotes.json
 
 
 def test_load_missing_returns_defaults_and_save_roundtrip():

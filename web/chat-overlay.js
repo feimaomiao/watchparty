@@ -1062,13 +1062,6 @@
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; // cap ~5 lines, then scroll
   }
-  function currentVideoPos() {
-    try {
-      var v = movieVideo();
-      if (v && isFinite(v.currentTime)) return Math.floor(v.currentTime);
-    } catch (e) {}
-    return null;
-  }
   function currentMediaTitle() {
     try {
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
@@ -1323,7 +1316,6 @@
       var payload = {
         type: 'msg',
         text: text,
-        pos: currentVideoPos(),
         item: formatEpisode(state.nowPlaying) || currentMediaTitle()
       };
       if (state.replyTo) payload.replyTo = state.replyTo.id;

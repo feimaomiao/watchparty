@@ -211,7 +211,7 @@ def test_a_drop_holds_the_room_where_it_had_reached():
     t = dropped()
     assert (t.phase, t.why, t.by, t.by_nick) == ("waiting", "dropped", "bob", "Bob")
     assert t.pos == 61.0 and t.waiters == {"drop:bob"}
-    assert t.wire()["paused"] is True
+    assert t.wire()["phase"] == "waiting"
 
 
 def test_a_drop_while_starting_holds_too_and_forgets_who_was_ready():

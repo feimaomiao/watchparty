@@ -123,8 +123,6 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             assert "setA" in calls  # a changed list is fetched at once
             assert app["config"]["emoteRev"] == 1  # preserved, not reset
             assert app["config"]["sevenTv"] == seven and json.load(open(p))["sevenTv"] == seven
-            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
-            assert pub["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
             await runner.cleanup()
@@ -161,8 +159,6 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
             assert app["config"]["emoteRev"] == 2 and json.load(open(path))["emoteRev"] == 2
-            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
-            assert pub["emoteRev"] == 2
             await runner.cleanup()
 
     asyncio.run(scenario())

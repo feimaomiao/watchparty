@@ -94,7 +94,7 @@ _STATS_ENUM = {
     # the camera's codec as sent (call.js preferCodec, 2026-10-31)
     "codec": {"vp8", "vp9", "av1", "h264", "h265"},
 }
-_STATS_BOOL = ("self", "hp", "cam", "mic", "ns", "ec", "agc", "pure", "free")
+_STATS_BOOL = ("self", "cam", "mic", "ns", "ec", "agc", "pure", "free")
 _EVENT_KINDS = {
     "join-ok",
     "join-fallback",
@@ -363,10 +363,10 @@ class CallLog:
             pairs.sort(key=lambda r: (r["user"], r["peer"]))
             live.append(dict(_session_out(s, now), roster=(rosters or {}).get(g, []), pairs=pairs))
         done = [_session_out(s, now) for s in reversed(self.done)]
-        # layouts people used: each user's most recent report
+        # layouts people used: each user's most recent report, counted
         layouts = {}
         for r in self.stats:
-            layouts[r["user"]] = {k: r.get(k) for k in ("chat", "video", "self", "voiceIso", "hp") if k in r}
+            layouts[r["user"]] = {k: r.get(k) for k in ("chat", "video") if k in r}
         usage = {}
         for lay in layouts.values():
             key = "chat %s · video %s" % (lay.get("chat", "?"), lay.get("video", "?"))
@@ -376,7 +376,6 @@ class CallLog:
             "live": live,
             "recent": done,
             "events": list(reversed(self.events))[:50],
-            "layouts": layouts,
             "layoutUsage": usage,
             "writeFailing": self.warned,
         }

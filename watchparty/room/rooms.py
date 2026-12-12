@@ -190,15 +190,12 @@ class PartyRooms:
             "id": rid,
             "name": p.meta.get("name", ""),
             "by": p.meta.get("by", ""),
-            "kept": p.kept,
             "access": p.meta.get("access", "anyone"),
             "allowed": list(p.meta.get("allowed", [])),
             "people": self.hub._present(room),
             "item": tl.item,
             "phase": tl.phase,
-            "pos": tl.position(wire.now_ms()),
             "shows": [dict(x) for x in p.shows],
-            "chat": len(room.history),
             "active": int(room.active_at),
         }
 

@@ -36,7 +36,6 @@ from watchparty.wire import (
     _ITEM_ID_RE,
     _clean_field,
     _clean_text,
-    _coerce_pos,
     _display_name,
     _normalize_color,
     _restore_entry,
@@ -909,7 +908,7 @@ class Hub:
         text = _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
             return
-        # item is display-only and sanitized; pos is clamped. user, nick and color
+        # item is display-only and sanitized. user, nick and color
         # are NEVER read from the payload -- identity stays pinned to the profile.
         item = _clean_field(m.get("item"), 120)
         rec = c.rec or {}
@@ -918,7 +917,6 @@ class Hub:
             "user": user,
             "text": text,
             "nick": rec.get("nick", ""),
-            "pos": _coerce_pos(m.get("pos")),
             "item": item,
             "color": rec.get("color", ""),
             "replyTo": reply_wire(room, m.get("replyTo")),
