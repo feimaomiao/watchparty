@@ -739,6 +739,7 @@ class CopyCache:
         t0 = time.monotonic()
         try:
             f = await loop.run_in_executor(None, lambda: open(tmp, "wb", buffering=0))
+            fill.poke()  # (a reader that came before the .part existed waits for it: _open_copy)
             ix = ent.index
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=COPY_FILL_READ_S)
             async with aiohttp.ClientSession(timeout=timeout) as s:
@@ -815,6 +816,28 @@ def _unlink(path):
         os.remove(path)
     except OSError:
         pass
+
+
+async def _open_copy(ent, fill, loop):
+    """The copy's file for a reader: its .part while the server still fetches it, else the whole one.
+    A reader can come before the fetch has made the .part (that open runs in a thread), or while the
+    .part becomes the whole file: it waits for the fetch's next step instead of a 404 (seen on Linux,
+    2026-12-11: CI's first run). A fetch that failed, or 30 s without the file, raises OSError."""
+    if fill is None:
+        return await loop.run_in_executor(None, open, ent.path, "rb")
+    deadline = loop.time() + 30
+    while True:
+        ev = fill.changed  # (taken before the try: a step between the try and the wait is not missed)
+        name = ent.path if fill.done else ent.path + ".part"
+        try:
+            return await loop.run_in_executor(None, open, name, "rb")
+        except FileNotFoundError:
+            if fill.error or loop.time() >= deadline:
+                raise
+        try:
+            await asyncio.wait_for(ev.wait(), max(0.05, deadline - loop.time()))
+        except asyncio.TimeoutError:
+            pass
 
 
 def _finish_copy(tmp, path, meta_path, meta):
@@ -898,8 +921,7 @@ async def copies_file(request):
             stop = min(stop, ent.size)
         ent.rolled = time.time()
     try:
-        name = ent.path if fill is None else ent.path + ".part"
-        f = await loop.run_in_executor(None, lambda: open(name, "rb"))
+        f = await _open_copy(ent, fill, loop)
         if pos:
             await loop.run_in_executor(None, f.seek, pos)
     except OSError:

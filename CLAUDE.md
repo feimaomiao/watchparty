@@ -60,6 +60,12 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 - `tests/deploy_smoke.py`: runs after a deploy, against the live server. It needs
   `WP_SMOKE_TOKEN`.
 
+**CI** (`.github/workflows/ci.yml`, `docs/development.md` → CI): every pull request and push to main
+runs the lint, `./run-tests.sh` (browser harnesses included, on Linux) and a `docker build`; a
+skipped layer fails it. A green push to main is deployed by a self-hosted runner (label
+`watchparty-deploy`, the host's own `WATCHPARTY_DEPLOY` command) while the repository variable
+`DEPLOY_ON_MAIN` is `true`: pushing to main deploys, so run the manual checks above first.
+
 Run the server locally with `.venv/bin/python watchparty_server.py` (the launcher; the code is the
 `watchparty/` package) and `--config <dir>/config.json` (also `--host`, `--port`). Every setting
 is a `config.json` key edited in `/admin` (`config.py` validates them; README → Settings); the

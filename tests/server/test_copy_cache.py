@@ -714,3 +714,41 @@ def test_one_account_cant_push_everyone_elses_copy_tickets_out(monkeypatch):
         mallory = [c.ticket("k", "mallory", 0) for _ in range(10)]
         assert bob in c.tickets  # (a plain first-in-first-out would have dropped it)
         assert [k for k, t in c.tickets.items() if t["user"] == "mallory"] == mallory[-2:]
+
+
+def test_a_reader_waits_for_the_part_to_exist_and_follows_it_to_the_whole_file():
+    # the race CI's first Linux run found: /copies/file came before the fetch's thread had made the
+    # .part (a 404), or while the .part became the whole file
+    async def scenario():
+        d = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+        ent = copies.CopyEntry("k", os.path.join(d, "k.mp4"))
+        fill = ent.fill = copies.CopyFill("k", "/src", "alice", "tok", "lease", "dl")
+        loop = asyncio.get_running_loop()
+        early = asyncio.ensure_future(copies._open_copy(ent, fill, loop))
+        await asyncio.sleep(0.05)
+        assert not early.done(), "no .part yet: the reader waits"
+        open(ent.path + ".part", "wb").write(b"part")
+        fill.poke()
+        f = await asyncio.wait_for(early, 2)
+        assert f.read() == b"part"
+        f.close()
+        # the .part renamed, the fill not yet marked done: the reader waits for done, then opens the whole
+        os.rename(ent.path + ".part", ent.path)
+        late = asyncio.ensure_future(copies._open_copy(ent, fill, loop))
+        await asyncio.sleep(0.05)
+        assert not late.done()
+        fill.done = True
+        fill.poke()
+        f = await asyncio.wait_for(late, 2)
+        assert f.read() == b"part"
+        f.close()
+        # a fetch that failed: no wait, a 404
+        os.unlink(ent.path)
+        fill.done, fill.error = False, "stopped"
+        try:
+            await copies._open_copy(ent, fill, loop)
+            raise AssertionError("expected FileNotFoundError")
+        except FileNotFoundError:
+            pass
+
+    asyncio.run(scenario())
