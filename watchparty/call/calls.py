@@ -118,8 +118,6 @@ class Turn:
     logged, never in telemetry."""
 
     def __init__(self, key_id="", key_token="", urls=(), secret="", ttl=86400, mint=None):
-        if isinstance(urls, str):
-            urls = urls.split(",")
         self.urls = [u.strip() for u in urls if u.strip() and _ICE_URL_RE.match(u.strip())]
         self.key_id, self.key_token, self.secret = key_id, key_token, secret
         self.ttl = max(600, int(ttl))
@@ -324,8 +322,7 @@ class CallRelay:
         if mtype == "call-media":
             if mine is not None:
                 room.call[mine]["cam"], room.call[mine]["mic"] = bool(m.get("cam")), bool(m.get("mic"))
-                if "photos" in m:  # older clients never send it: they stay off
-                    room.call[mine]["photos"] = bool(m.get("photos"))
+                room.call[mine]["photos"] = bool(m.get("photos"))
                 self.hub.calllog.media(
                     room.group, room.call[mine]["user"], room.call[mine]["cam"], room.call[mine]["mic"]
                 )
@@ -354,9 +351,7 @@ class CallRelay:
             return
         switched = mine is not None
         # a resume into an empty call (the server restarted) brings the call's pure mode back
-        # ("mode": how a tab from before 2026-12-10 marks its resume)
-        resuming = m.get("resume") is True or m.get("mode") is not None
-        resumed_pure = not room.call and resuming and m.get("pure") is True
+        resumed_pure = not room.call and m.get("resume") is True and m.get("pure") is True
         if resumed_pure:
             room.call_pure, room.call_pure_by, room.call_pure_paused = True, "", False
         if switched:  # this tab switched ids: one entry per tab

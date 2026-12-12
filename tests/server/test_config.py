@@ -68,44 +68,15 @@ def test_load_missing_returns_defaults_and_save_roundtrip():
         assert c.load_config(p)["instanceName"] == "Roundtrip"
 
 
-def test_load_config_migrates_legacy_setid_file():
-    with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, "config.json")
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(
-                {"instanceName": "Movie Night", "sevenTv": {"enabled": True, "setId": "01ABC", "includeGlobal": True}},
-                f,
-            )
-        cfg = c.load_config(p)
-        assert cfg["sevenTv"] == {"enabled": True, "setIds": ["01ABC", "global"]}  # migrated, not defaults
-        assert cfg["instanceName"] == "Movie Night"  # NOT a defaults-fallback
-
-
 def test_seventv_setids_trimmed_and_deduped():
     cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setIds": ["  A ", "B", "A"]}})
     assert err is None and cfg["sevenTv"]["setIds"] == ["A", "B"]  # trimmed + first-wins dedup
 
 
-def test_migrate_legacy_setid_with_includeglobal():
-    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "01ABC", "includeGlobal": True}})
-    assert err is None and cfg["sevenTv"] == {"enabled": True, "setIds": ["01ABC", "global"]}
-
-
-def test_migrate_legacy_setid_without_includeglobal():
-    cfg, err = c.validate_config({"sevenTv": {"enabled": False, "setId": "01ABC", "includeGlobal": False}})
-    assert err is None and cfg["sevenTv"] == {"enabled": False, "setIds": ["01ABC"]}
-
-
-def test_migrate_legacy_global_setid_dedupes():
-    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setId": "global", "includeGlobal": True}})
-    assert err is None and cfg["sevenTv"]["setIds"] == ["global"]
-
-
-def test_setids_preferred_when_both_present():
-    cfg, err = c.validate_config(
-        {"sevenTv": {"enabled": True, "setIds": ["new"], "setId": "old", "includeGlobal": True}}
-    )
-    assert err is None and cfg["sevenTv"]["setIds"] == ["new"]
+def test_seventv_keeps_only_its_two_keys():
+    cfg, err = c.validate_config({"sevenTv": {"enabled": True, "setIds": ["new"], "setId": "old"}})
+    assert err is None and cfg["sevenTv"] == {"enabled": True, "setIds": ["new"]}
+    assert c.validate_config({"sevenTv": {"setId": "old"}})[1].startswith("sevenTv")  # not {enabled, setIds}
 
 
 @pytest.mark.parametrize(

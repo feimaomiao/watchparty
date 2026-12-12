@@ -91,7 +91,7 @@ async def main():
         turn = calls.Turn(
             key_id="",
             key_token="",
-            urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479"),
+            urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479").split(","),
             secret=os.environ.get("WP_E2E_TURN_SECRET", "e2e-secret"),
         )
     app = create_app(

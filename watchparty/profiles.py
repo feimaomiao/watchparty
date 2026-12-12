@@ -40,8 +40,6 @@ def _clean(rec):
         if not isinstance(color, str) or (color and not _HEX.match(color)):
             return None
         out["color"] = color
-    # (a "streamOnly" key, the account-wide Streaming only of the jellyfin-web pages until
-    # 2026-12-11, is left behind: a party room keeps each member's own choice)
     return out
 
 
@@ -123,27 +121,25 @@ class ProfileStore:
             rec = self.profiles[user] = {"seen": int(time.time())}
         return rec
 
-    def set_nick(self, user, nick, save=True):
-        """save=False leaves the write to the caller's next save()/flush() (the server
-        debounces them); setting the value a record already has writes nothing."""
-        self._set(user, "nick", str(nick or "")[:NICK_MAX], save)
+    def set_nick(self, user, nick):
+        """Like set_color and touch, writes nothing: the next save() does (the server debounces
+        them). Setting the value a record already has doesn't even mark it changed."""
+        self._set(user, "nick", str(nick or "")[:NICK_MAX])
 
-    def set_color(self, user, color, save=True):
+    def set_color(self, user, color):
         c = str(color or "")
-        self._set(user, "color", c if _HEX.match(c) else "", save)
+        self._set(user, "color", c if _HEX.match(c) else "")
 
-    def _set(self, user, field, value, save):
+    def _set(self, user, field, value):
         rec = self._rec(user)
         if field in rec and rec[field] == value:
             return
         rec[field] = value
         self._dirty = True
-        if save:
-            self.save()
 
     def touch(self, user):
         """Mark this user seen. Marks dirty but does NOT write -- joins (and reconnect
-        storms) must not turn into a disk write each. Persisted by the next save/flush."""
+        storms) must not turn into a disk write each. Persisted by the next save."""
         self._rec(user)["seen"] = int(time.time())
         self._dirty = True
 
@@ -178,6 +174,3 @@ class ProfileStore:
         self._dirty = False
         self.last_error = ""
         return True
-
-    def flush(self):
-        return self.save()

@@ -99,31 +99,11 @@ def _num(v, lo, hi, integer=True):
     return v if lo <= v <= hi else None
 
 
-def _migrate_seventv(src):
-    """Normalize a sevenTv config to {enabled, setIds}. Accepts the new {setIds} shape and the
-    legacy {setId, includeGlobal} shape. Non-dict input is passed through so validate rejects it."""
-    if not isinstance(src, dict):
-        return src
-    out = {"enabled": src.get("enabled", DEFAULTS["sevenTv"]["enabled"])}
-    if "setIds" in src:
-        out["setIds"] = src["setIds"]  # pass through; validate_config type-checks the value
-    elif "setId" in src:
-        sid = src["setId"]
-        out["setIds"] = [sid] + (["global"] if src.get("includeGlobal") and sid != "global" else [])
-    else:
-        out["setIds"] = list(DEFAULTS["sevenTv"]["setIds"])
-    return out
-
-
 def _merge_defaults(data):
     out = copy.deepcopy(DEFAULTS)
     if isinstance(data, dict):
         for k in out:
-            if k not in data:
-                continue
-            if k == "sevenTv":
-                out[k] = _migrate_seventv(data[k])
-            else:
+            if k in data:
                 out[k] = data[k]
     return out
 
@@ -165,7 +145,7 @@ def validate_config(data):
     # cap on the raw submitted count (pre-dedup): 21 entries is rejected even if <=20 are unique
     if not (1 <= len(ids) <= 20):
         return None, "sevenTv.setIds must have 1-20 entries"
-    stv["setIds"] = clean
+    cfg["sevenTv"] = {"enabled": stv["enabled"], "setIds": clean}  # (nothing else rides along)
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"

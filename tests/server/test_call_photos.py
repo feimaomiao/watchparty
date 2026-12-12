@@ -49,10 +49,9 @@ def test_roster_carries_photos_and_call_media_changes_it():
         assert {m["user"]: m["photos"] for m in st["members"]} == {"Alice": True, "Bob": False}
         await b.send(json.dumps({"type": "call-media", "cam": True, "mic": True, "photos": True}))
         st = await _state_where(a, lambda s: all(m["photos"] for m in s["members"]))
-        # an old client's call-media (no photos field) leaves the setting alone
-        await b.send(json.dumps({"type": "call-media", "cam": False, "mic": True}))
+        await b.send(json.dumps({"type": "call-media", "cam": False, "mic": True, "photos": False}))
         st = await _state_where(a, lambda s: not s["members"][1]["cam"])
-        assert st["members"][1]["photos"] is True
+        assert st["members"][1]["photos"] is False
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
@@ -241,15 +240,13 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
             await _call_join(a, A, pure=True)
             st = await _state_where(b, lambda s: len(s["members"]) == 1)
             assert st["pure"] is False
-            # a resume into an empty call (what every client sends after a restart) restores it,
-            # silently: `resume` from today's pages, `mode` from a tab open since before 2026-12-10
-            for marker in ({"resume": True}, {"mode": "mesh"}):
-                await a.send(json.dumps({"type": "call-leave"}))
-                st = await _state_where(b, lambda s: not s["members"])
-                assert st["pure"] is False
-                await _call_join(a, A, pure=True, **marker)
-                st = await _state_where(b, lambda s: len(s["members"]) == 1)
-                assert (st["pure"], st["pureBy"]) == (True, "")
+            # a resume into an empty call (what every client sends after a restart) restores it, silently
+            await a.send(json.dumps({"type": "call-leave"}))
+            st = await _state_where(b, lambda s: not s["members"])
+            assert st["pure"] is False
+            await _call_join(a, A, pure=True, resume=True)
+            st = await _state_where(b, lambda s: len(s["members"]) == 1)
+            assert (st["pure"], st["pureBy"]) == (True, "")
         await runner.cleanup()
 
     asyncio.run(scenario())

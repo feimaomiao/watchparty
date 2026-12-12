@@ -945,13 +945,13 @@ class Hub:
     # socket, and POST /profile (rooms.py) from the homepage, which has no socket.
     def set_nick(self, user, nick):
         """As a client sent it -> no control characters, trimmed, at most 64; "" is their account name again."""
-        self.profiles.set_nick(user, _clean_field(nick, 64), save=False)
+        self.profiles.set_nick(user, _clean_field(nick, 64))
         self.save_profiles()
 
     def set_color(self, user, color):
         """As a client sent it -> #rrggbb, a dark one lifted until it reads on the dark panel; anything
         else is "", the default color again."""
-        self.profiles.set_color(user, _normalize_color(color), save=False)
+        self.profiles.set_color(user, _normalize_color(color))
         self.save_profiles()
 
     async def tell_profile(self, room, user, nick):
@@ -1062,11 +1062,11 @@ class Hub:
             # a stale seed (see profiles.has docstring).
             if not self.profiles.has(user, "nick") and seed_nick:
                 nick = seed_nick
-                self.profiles.set_nick(user, nick, save=False)
+                self.profiles.set_nick(user, nick)
                 self.save_profiles()
             if not self.profiles.has(user, "color") and seed_color:
                 color = seed_color
-                self.profiles.set_color(user, color, save=False)
+                self.profiles.set_color(user, color)
                 self.save_profiles()
             self.profiles.touch(user)
             room = self.room(group)
