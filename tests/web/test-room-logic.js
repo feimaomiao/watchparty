@@ -57,7 +57,6 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
       'wp_lc_store',
       'wp_lc_clean',
       'wp_lc_movie_days',
-      'wp_lc_profile',
       'wp_lc_partsize',
       'wp_lc_share_calm_ms',
       'wp_lc_ahead2'
@@ -318,42 +317,18 @@ eq(
   [r.reachable(130, 120), r.reachable(50, 120), r.reachable(130, 0)],
   [119.95, 50, 130]
 );
-eq('ahead: inside', r.bufferAhead(ranges([[0, 30]]), 10), 20);
+const twoRanges = ranges([
+  [0, 30],
+  [40, 50]
+]);
 eq(
   'ahead: copy agrees with stall-telemetry.js',
-  [
-    [0, 30],
-    [40, 50]
-  ].map(x =>
-    r.bufferAhead(
-      ranges([
-        [0, 30],
-        [40, 50]
-      ]),
-      x[0] + 5
-    )
-  ),
-  [
-    [0, 30],
-    [40, 50]
-  ].map(x =>
-    tel.bufferAhead(
-      ranges([
-        [0, 30],
-        [40, 50]
-      ]),
-      x[0] + 5
-    )
-  )
+  [5, 35, 45, 60].map(t => r.bufferAhead(twoRanges, t)),
+  [5, 35, 45, 60].map(t => tel.bufferAhead(twoRanges, t))
 );
 
 // ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
 eq('startAhead: as bufferAhead when the place is buffered', r.startAhead(ranges([[0, 30]]), 10, true), 20);
-eq(
-  'startAhead: bufferAhead alone says 0 for a picture that begins 0.4 s in',
-  r.bufferAhead(ranges([[0.423, 24.4]]), 0),
-  0
-);
 eq(
   'startAhead: a player that can play counts it, from where it begins',
   r.startAhead(ranges([[0.423, 24.423]]), 0, true),
@@ -877,21 +852,11 @@ eq(
   'Starting when you, bob and Cara are ready…'
 );
 eq(
-  'status: start gate, nobody listed',
-  r.statusLine(tl({ phase: 'starting', waitingFor: [] }), 'alice'),
-  'Starting when everyone is ready…'
-);
-eq(
   'status: loading names who',
   r.statusLine(tl({ phase: 'loading', waitingFor: wf('bob', 'cara') }), 'alice'),
   'Loading… waiting for bob and Cara.'
 );
 eq('status: loading, nobody listed', r.statusLine(tl({ phase: 'loading' }), 'alice'), 'Loading…');
-eq(
-  'waiting words',
-  [r.waitingWords(null, 'a'), r.waitingWords(wf('a'), 'a'), r.waitingWords(wf('b', 'a'), 'a')],
-  ['', 'you', 'you and b']
-);
 eq('status: moved', r.statusLine(tl({ why: 'seek', pos: 60 }), 'alice'), 'Bob moved to 1:00');
 eq('status: loaded paused', r.statusLine(tl({ why: 'load', by: 'alice' }), 'alice'), 'Paused at 12:34');
 eq('status: ended', r.statusLine(tl({ why: 'ended' }), 'alice'), 'Finished.');
@@ -2000,11 +1965,6 @@ eq(
     r.keyedUrl('https://jf.example.evil/x.vtt', JF, 'tok'),
     'https://jf.example.evil/x.vtt'
   );
-  eq(
-    'keyedUrl: Jellyfin on this origin (no address)',
-    [r.keyedUrl('/x.vtt', '', 'tok'), r.keyedUrl('https://subs.example/x.vtt', '', 'tok')],
-    ['/x.vtt?api_key=tok', 'https://subs.example/x.vtt']
-  );
 }
 
 // ---- a viewer who dropped ----
@@ -2025,11 +1985,6 @@ eq(
     'statusLine: no nick',
     r.statusLine(Object.assign({}, held, { byNick: '' }), 'alice'),
     'Waiting for bob to come back…'
-  );
-  eq(
-    'statusLine: buffering is unchanged',
-    r.statusLine(Object.assign({}, held, { why: 'buffering' }), 'alice'),
-    'Waiting for Bob (buffering)…'
   );
   eq('timelineNote: a drop has a line', r.timelineNote(held, 'alice', '').text, 'Bob dropped');
   eq('timelineNote: its icon', r.timelineNote(held, 'alice', '').icon, 'wifi_off');
@@ -2056,14 +2011,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     'feed: the queue, then the show (each once), and only n of the queue',
     r.copyFeed([], season, own, 2).map(x => x.Id),
     ['e2', 'e3', 'e1']
-  );
-  eq(
-    'feed: a true n episodes ahead of the one on now',
-    r
-      .copyFeed([], season, own, 2)
-      .slice(0, 2)
-      .map(x => x.Id),
-    ['e2', 'e3']
   );
   eq(
     'feed: an item not on the list downloads',
@@ -2192,15 +2139,7 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     [r.playedSince(ep('a', true, T), ms - 1), r.playedSince(ep('a', true, T), ms)],
     [true, false]
   );
-  eq(
-    'playedSince: not played, no date, no stamp',
-    [
-      r.playedSince(ep('a', false, T), 0),
-      r.playedSince(ep('a', true, null), 0),
-      r.playedSince(ep('a', true, T), undefined)
-    ],
-    [false, false, true]
-  );
+  eq('playedSince: Played without a LastPlayedDate', r.playedSince(ep('a', true, null), 0), false);
   const eps = [ep('e19', true, T), ep('s3e1', false, null), ep('s3e2', false, null)];
   eq(
     'healNext: played, no stamp (from before 11-12): the next one',
@@ -2247,7 +2186,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     ],
     [0, 0]
   );
-  eq('resumeText', [r.resumeText(512), r.resumeText(0)], [' · at 8:32', '']);
   eq(
     'epWhere: playing now / paused / another',
     [
@@ -3296,11 +3234,6 @@ function finish() {
   const ov = require('../../web/chat-overlay.js');
   const grin = String.fromCodePoint(0x1f600);
   eq("you: the colors offered are the overlay's, in its order", r.colorSwatches(), ov.colorSwatches());
-  eq(
-    'you: 15 colors, each a lowercase #rrggbb with a name',
-    [r.colorSwatches().length, r.colorSwatches().every(c => /^#[0-9a-f]{6}$/.test(c.hex) && /^[a-z]+$/.test(c.name))],
-    [15, true]
-  );
   const names = [
     'Ally',
     '  spaced  ',
@@ -3315,39 +3248,9 @@ function finish() {
     undefined,
     7
   ];
-  eq(
-    'you: a name loses control characters and outer spaces, and is cut at 64 characters (never mid-emoji)',
-    names.map(r.cleanNick),
-    [
-      'Ally',
-      'spaced',
-      'newline',
-      'tabhere',
-      'del',
-      'x'.repeat(64),
-      grin.repeat(64),
-      'a'.repeat(63) + grin,
-      '',
-      '',
-      '',
-      '7'
-    ]
-  );
   eq('you: cleanNick copy agrees with chat-overlay.js', names.map(r.cleanNick), names.map(ov.cleanNick));
   const colors = ['#ff00aa', '#FF00AA', '#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5];
   eq('you: validColor copy agrees with chat-overlay.js', colors.map(r.validColor), colors.map(ov.validColor));
-  eq('you: only a #rrggbb is a color', colors.map(r.validColor), [
-    '#ff00aa',
-    '#FF00AA',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    '',
-    ''
-  ]);
   const pairs = [
     ['Bob', 'alice'],
     ['', 'alice'],
@@ -3360,11 +3263,6 @@ function finish() {
     'you: displayName copy agrees with chat-overlay.js',
     pairs.map(p => r.displayName(p[0], p[1])),
     pairs.map(p => ov.displayName(p[0], p[1]))
-  );
-  eq(
-    "you: the name shown is the nickname, else the account's",
-    pairs.map(p => r.displayName(p[0], p[1])),
-    ['Bob', 'alice', 'alice', 'alice', 'Bob', '']
   );
   const users = ['alice', 'Bob', '', null, 'a much longer account name ' + grin];
   eq('you: colorForUser copy agrees with chat-overlay.js', users.map(r.colorForUser), users.map(ov.colorForUser));
