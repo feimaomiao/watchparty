@@ -412,7 +412,7 @@ class Hub:
         """Rooms from history.json, each armed to be wiped if nobody comes back to it."""
         for group, d in self.history.load().items():
             if not isinstance(d, dict) or not tlmod.is_room(group):
-                continue  # (a Jellyfin SyncPlay group's chat, from before 2026-12-11: no longer a room)
+                continue  # (only a party room's id is a room: anything else in the file is not one)
             r = self.room(str(group))
             for e in d.get("entries") if isinstance(d.get("entries"), list) else []:
                 ent = _restore_entry(e)
@@ -422,9 +422,8 @@ class Hub:
                 r._seq = max(int(d.get("seq") or 0), r._seq)
             except (TypeError, ValueError):
                 pass
-            # its own section (before 10-31 the same keys sat beside the chat): a bad chat costs
-            # the chat only, never the room
-            p = d["party"] if isinstance(d.get("party"), dict) else d
+            # its own section: a bad chat costs the chat only, never the room
+            p = d["party"] if isinstance(d.get("party"), dict) else {}
             r.party = PartyRoom.from_json(p)
             if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
                 r.active_at = float(p["active"])
@@ -680,18 +679,18 @@ class Hub:
 
     async def _shows_frame(self, c, m, raw):
         # the room's shows aren't playback: any member edits them, a page whose player failed too
-        # (review R2: a non-player's edits were dropped, so Edit room half-saved)
-        if c.rec is None:
+        # (review R2: a non-player's edits were dropped, so Edit room half-saved). add and next only: the
+        # whole list (removing, reordering) comes with Edit room's room-meta
+        op = m.get("op")
+        if c.rec is None or op not in ("add", "next"):
             return
         was = c.room.party.shows_wire()
-        if c.room.party.shows_edit(
-            m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows"), m.get("movie")
-        ):
+        if c.room.party.shows_edit(op, m.get("series"), m.get("next"), c.user, movie=m.get("movie")):
             log.info(
                 "shows group=%s by=%s op=%s %s",
                 c.room.group,
                 c.user,
-                m.get("op"),
+                op,
                 shows_note(was, c.room.party.shows_wire()),
             )
             await self.send_shows(c.room)
@@ -1036,8 +1035,7 @@ class Hub:
             hello = json.loads(first.data)
             if isinstance(hello, dict):
                 group = _clean_field(hello.get("groupId"), GROUP_ID_MAX)
-            # anything but a party room's id (an old jellyfin-web overlay's SyncPlay group, cached
-            # by a browser) is refused before anyone asks Jellyfin who the token is
+            # anything but a party room's id is refused before anyone asks Jellyfin who the token is
             if not isinstance(hello, dict) or hello.get("type") != "hello" or not tlmod.is_room(group):
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return

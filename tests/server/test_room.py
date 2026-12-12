@@ -558,7 +558,7 @@ def test_the_rooms_shows_go_to_everyone():
             await _send(a, type="shows", op="next", series=S1, next=E2)
             got = (await _recv_type(b, "shows"))["shows"][0]
             assert got["next"] == E2 and got["nextAt"] >= at1
-            await _send(a, type="shows", op="remove", series="9" * 32)  # a no-op: nobody hears of it
+            await _send(a, type="shows", op="next", series="9" * 32, next=E1)  # a no-op: nobody hears of it
             heard = await until_mark(b, a)
             assert not [f for f in heard if f["type"] in ("shows", "timeline")]  # (and it isn't playback)
         await runner.cleanup()
