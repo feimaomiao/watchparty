@@ -102,7 +102,20 @@
   // when resuming (a stopped original of it is kept: a capped plan would start over without it)
   function capFor(quality, sourceBps, bps, resuming) {
     if (quality !== 'small' || resuming || (sourceBps && sourceBps <= bps * SMALL_MIN_OVER)) return null;
-    return { bps: bps, width: SMALL_WIDTH };
+    return { bps: bps, width: levelWidth(bps) };
+  }
+  // the picture's width at a level: 1080p from 4 Mbps (SMALL_WIDTH), 720p below (a 2-3 Mbps 1080p looks
+  // worse than a 720p at the same rate), the source's own from 20 Mbps (a 4K movie stays 4K)
+  function levelWidth(bps) {
+    return bps >= 20e6 ? 3840 : bps >= 4e6 ? SMALL_WIDTH : 1280;
+  }
+  // wp_lc_quality (a room setting) -> 'auto' (the default), 0 (the original) or a level, bits/s. Before
+  // 2026-12-11 'small' (Smaller: 5 Mbps, then the default; now Auto, which is 5 Mbps on a link that
+  // carries it) and 'full' (the original).
+  function qualityPref(v) {
+    if (v === 'full' || v === '0') return 0;
+    var n = +v;
+    return n >= 1e5 ? n : 'auto';
   }
 
   // This browser's profile: what it can decode, per canPlayType. Keeps HEVC to the ranges a browser
@@ -1053,6 +1066,8 @@
     bufferAhead: bufferAhead,
     reloadFree: reloadFree,
     capFor: capFor,
+    levelWidth: levelWidth,
+    qualityPref: qualityPref,
     SMALL_BPS: SMALL_BPS,
     fmtRate: fmtRate,
     canResume: canResume,
@@ -1187,8 +1202,12 @@
     var n = +pref('wp_lc_partsize', 0);
     return n >= 1048576 ? n : PART;
   }
+  function levelPick() {
+    return qualityPref(pref('wp_lc_quality', 'auto'));
+  }
+  // 'full' (the original) or 'small' (a level: smallBps)
   function quality() {
-    return pref('wp_lc_quality', 'small') === 'full' ? 'full' : 'small';
+    return levelPick() === 0 ? 'full' : 'small';
   }
   // episodes kept downloaded ahead (wp_lc_ahead 0-9; before 2026-10-19 wp_lc_next=off meant none).
   // 2 by default since 2026-10-28: on a ~5 Mbps link one copy takes most of an episode to come down,
@@ -1298,10 +1317,48 @@
     var d = +pref('wp_lc_movie_days', 0);
     return d > 0 ? d * 86400000 : 0;
   }
-  // a lower Smaller cap for tests only (the throwaway's movies are ~1 Mbps)
-  function smallBps() {
+  // The level a capped copy of this item gets, bits/s: the one picked, else Auto's (room.js linkSummary:
+  // the highest the connection usually carries, at most 5 Mbps) -- except that an item with a copy or
+  // a movie in pieces begun keeps the level it began at: another level is another conversion, and
+  // its parts would be thrown away. wp_lc_cap: a lower one, for tests only (the throwaway's movies
+  // are ~1 Mbps).
+  function smallBps(itemId) {
     var n = +pref('wp_lc_cap', 0);
-    return n >= 1e5 ? n : SMALL_BPS;
+    if (n >= 1e5) return n;
+    var p = levelPick();
+    if (p !== 'auto') return p || SMALL_BPS; // (0, the original: no cap is used)
+    return keptLevel(itemId) || autoBps();
+  }
+  function autoBps() {
+    var lk = link();
+    return lk && lk.auto > 0 ? lk.auto : SMALL_BPS;
+  }
+  // the connection to the server as this browser measured it (room.js linkSummary), or null
+  function link() {
+    try {
+      var h = host();
+      return h && h.link ? h.link() : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  // the level a begun copy or movie in pieces of this item is at (0: none, or none recorded)
+  function keptLevel(itemId) {
+    var id = String(itemId || '').toLowerCase(),
+      idx = st.idx;
+    if (!id || !idx) return 0;
+    var r = idx.rolls && idx.rolls[id],
+      c = idx.copies && idx.copies[id];
+    if (r && (r.level || r.cap) > 0) return r.level || r.cap;
+    if (c && !c.complete && !c.stale && (c.level || c.cap) > 0) return c.level || c.cap;
+    return 0;
+  }
+  // A measurement of the connection (room.js linkSample), bits/s; only from what it alone held back
+  function linkSample(bps, src) {
+    try {
+      var h = host();
+      if (h && h.linkSample) h.linkSample(bps, src);
+    } catch (e) {}
   }
   // The party room this runs in (window.__wpHost: room.js sets it before loading this; read at call
   // time, see chat-overlay.js).
@@ -1775,7 +1832,7 @@
       )
         want = ms0.DefaultAudioStreamIndex;
       var resuming = resumable(itemId, ms0);
-      var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(), resuming);
+      var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(itemId), resuming);
       var ask = function (direct) {
         var body = {
           UserId: a.getCurrentUserId(),
@@ -1822,7 +1879,8 @@
           plan.item = item;
           plan.want = want;
           plan.quality = qual;
-          plan.bps = smallBps();
+          plan.bps = smallBps(itemId);
+          plan.auto = levelPick() === 'auto';
           plan.itemId = itemId;
           plan.ms0 = ms0;
           plan.resuming = resuming;
@@ -1843,7 +1901,7 @@
     return (
       plan.how === 'refuse' ||
       (plan.quality === quality() &&
-        plan.bps === smallBps() &&
+        plan.bps === smallBps(plan.itemId) &&
         plan.resuming === resumable(plan.itemId, plan.ms0) &&
         plan.lang === pref(langKey(plan.item), ''))
     );
@@ -2039,6 +2097,16 @@
     var mid = job.share && share.mode === 'mid' ? share.rateBps / 8 : 0;
     return call && mid ? Math.min(call, mid) : call || mid;
   }
+  // A download at full speed is a measurement of the connection (room.js linkSample), every LINK_FROM_MS
+  // at most, once its speed is over LINK_FROM_MS's worth of samples
+  var LINK_FROM_MS = 30000;
+  function linkFrom(job) {
+    var now = Date.now();
+    if (!job.linkOk || !(job.speed > 0) || now - (job.linkAt || job.t0 || now) < LINK_FROM_MS) return;
+    if (!job.samples || job.samples.length < 2 || now - job.samples[0][0] < 5000) return;
+    job.linkAt = now;
+    linkSample(job.speed * 8, 'copy');
+  }
   function pace(job, n) {
     if (job.share) job.shareBytes = (job.shareBytes || 0) + n;
     var lim = paceLimit(job);
@@ -2046,7 +2114,10 @@
       if (job.pace) {
         job.pace = null;
         job.samples = [];
-      } else if (job.speed > peakBps) peakBps = job.speed;
+      } else {
+        if (job.speed > peakBps) peakBps = job.speed;
+        linkFrom(job);
+      }
       return resolved();
     }
     var now = Date.now(),
@@ -2529,6 +2600,7 @@
               kind: plan.how,
               reencode: plan.reencode,
               cap: plan.cap ? plan.cap.bps : 0,
+              level: plan.quality === 'small' ? plan.bps : 0, // (smallBps: what it keeps)
               container: plan.container,
               audio: plan.audio,
               expected: plan.expected,
@@ -2556,6 +2628,9 @@
         else delete rec.lease; // (reloadFree)
         job.rec = rec;
         job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : serverUrl(plan.url);
+        // what only the connection holds back: a file all there on this server, or an original as it is
+        // (a conversion still being fetched or made comes at its pace: linkFrom)
+        job.linkOk = job.file ? job.source === 'cache' : plan.how === 'original';
         // from the server's cache, no encoding of Jellyfin's is this copy's to stop (the server stops its own)
         if (job.file) rec.dl = null;
         // an earlier copy of it in another folder (its name follows Jellyfin's metadata): gone too
@@ -2916,6 +2991,10 @@
           proto: job.proto || null,
           waitMs: job.waitMs || null,
           paced: !!job.paced,
+          // the level it came at (0: the original's), whether Auto picked it, and the connection then
+          levelKbps: plan ? (plan.quality === 'small' ? kbps(plan.bps) : 0) : null,
+          level: plan ? (plan.auto ? 'auto' : 'set') : null,
+          linkKbps: (link() || {}).usual ? kbps(link().usual) : null,
           auto: !!job.auto,
           hidden: !!document.hidden,
           startHidden: !!job.hidden0,
@@ -3123,7 +3202,7 @@
         run = (ep.RunTimeTicks || ms.RunTimeTicks || 0) / 1e7;
       var bps = ms.Bitrate || 0,
         rec = st.idx && st.idx.copies[String(ep.Id).toLowerCase()];
-      if (quality() === 'small' && bps > SMALL_BPS) bps = SMALL_BPS;
+      if (quality() === 'small' && bps > smallBps(ep.Id)) bps = smallBps(ep.Id);
       runs.push(run);
       need.push((run * bps) / 8 - (rec ? rec.bytes || 0 : 0));
     });
@@ -3964,6 +4043,11 @@
   LC.slotSrc = slotSrc;
   LC.slotText = slotText;
   LC.smallBps = smallBps;
+  LC.levelPick = levelPick;
+  LC.autoLevel = autoBps;
+  LC.link = link;
+  LC.linkSample = linkSample;
+  LC.host = host;
   LC.st = st;
   LC.stop = stop;
   LC.CALL_PACE = { max: CALL_PACE_MAX, share: CALL_PACE_SHARE };

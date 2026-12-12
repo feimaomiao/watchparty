@@ -183,6 +183,20 @@ const PROFILE = {
   );
   eq('fmtRate', [h.fmtRate(5e6), h.fmtRate(4.6e6), h.fmtRate(300000)], ['5 Mbps', '4.6 Mbps', '300 kbps']);
 }
+// ---- quality levels (2026-12-11): the picture's width per level, and the stored setting ----
+{
+  eq(
+    'levelWidth: 4K kept from 20 Mbps, 1080p from 4, 720p below',
+    [40e6, 20e6, 10e6, 5e6, 4e6, 3e6, 2e6].map(h.levelWidth),
+    [3840, 3840, 1920, 1920, 1920, 1280, 1280]
+  );
+  eq('capFor: a 2 Mbps level is 720p', h.capFor('small', 70e6, 2e6), { bps: 2e6, width: 1280 });
+  eq(
+    "qualityPref: Auto by default and for the old 'small'; 'full' and '0' the original; a level as is",
+    [undefined, '', 'auto', 'small', 'full', '0', '3000000', '40000000', 'junk'].map(h.qualityPref),
+    ['auto', 'auto', 'auto', 'auto', 0, 0, 3e6, 40e6, 'auto']
+  );
+}
 {
   const f = h.fallbackProfile({ hevc: true, mkv: false });
   ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));

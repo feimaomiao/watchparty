@@ -1132,7 +1132,8 @@
     if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
     return { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' }[p.method] || '';
   }
-  // p: the player; action: ok | timeout | stopped | failed; o: {ts, now (ms), user, deviceId, ahead, pct, call}
+  // p: the player; action: ok | timeout | stopped | failed; o: {ts, now (ms), user, deviceId, ahead, pct, call,
+  // link (bits/s, room.js linkSummary's usual), level (a stream's cap, bits/s)}
   function playRow(p, action, o) {
     return {
       type: 'play',
@@ -1160,6 +1161,9 @@
       sub: num(p.subNow),
       // a Jellyfin stream: how late hls.js put the picture, s (farSeek)
       ptsShift: num(p.ptsShift),
+      // the connection to the server as this browser usually measures it, and a stream's cap, kbps
+      linkKbps: o.link > 0 ? Math.round(o.link / 1000) : undefined,
+      levelKbps: o.level > 0 ? Math.round(o.level / 1000) : undefined,
       detail: p.failWhy || undefined
     }; // (what stopped a stream: room-player.js hlsWhy)
   }
@@ -1463,6 +1467,102 @@
     }
     return n > 0;
   }
+  // -- quality levels and the connection to the server (2026-12-11) --
+  // One list, bits/s, for the stream (the room bar's Quality) and for party copies (Settings).
+  // A level fits a connection that carries it with LINK_HEADROOM to spare (the stream's Auto keeps the
+  // same). Copies' Auto takes the highest that fits, never past AUTO_COPY_MAX: what a 1080p copy needs
+  // (VMAF 96-97 measured 2026-10-18), and more would fill the storage and the server's cache for nothing.
+  var LEVELS = [40e6, 20e6, 10e6, 8e6, 6e6, 5e6, 4e6, 3e6, 2e6],
+    LINK_HEADROOM = 0.7,
+    AUTO_COPY_MAX = 5e6;
+  // The connection, as this browser measured it: [{t, bps, src}] in localStorage (every room's), one
+  // sample per source per LINK_EVERY_MS (the latest), LINK_KEEP at most, none older than LINK_DAYS.
+  // Only what the connection held back counts: a download at a pace, or waiting for a conversion, says
+  // nothing about it (local-copy.js picks its samples).
+  var LINK_KEEP = 30,
+    LINK_DAYS = 30,
+    LINK_EVERY_MS = 5 * 60000,
+    LINK_NOW_MS = 3 * 60000;
+  // the highest level a connection of bps carries (none fits: the lowest), at most max; 0: bps unknown
+  function levelFor(bps, max) {
+    if (!(bps > 0)) return 0;
+    for (var i = 0; i < LEVELS.length; i++)
+      if (LEVELS[i] <= bps * LINK_HEADROOM && !(max > 0 && LEVELS[i] > max)) return LEVELS[i];
+    return LEVELS[LEVELS.length - 1];
+  }
+  function linkAdd(list, s) {
+    var out = (Array.isArray(list) ? list : []).filter(function (x) {
+      return x && x.bps > 0 && x.t > s.t - LINK_DAYS * 86400000 && !(x.src === s.src && s.t - x.t < LINK_EVERY_MS);
+    });
+    if (s.bps > 0) out.push({ t: s.t, bps: Math.round(s.bps), src: String(s.src || '') });
+    return out.slice(-LINK_KEEP);
+  }
+  // -> {usual (the median, bits/s; 0: nothing measured), now (the last LINK_NOW_MS's, 0: none), n,
+  //     fits (the level usual carries), auto (copies' Auto: AUTO_COPY_MAX while nothing is measured)}
+  function linkSummary(list, now) {
+    var ok = (Array.isArray(list) ? list : []).filter(function (x) {
+      return x && x.bps > 0 && x.t > now - LINK_DAYS * 86400000;
+    });
+    var bps = function (x) {
+        return x.bps;
+      },
+      usual = Math.round(median(ok.map(bps)) || 0),
+      cur = Math.round(
+        median(
+          ok
+            .filter(function (x) {
+              return x.t > now - LINK_NOW_MS;
+            })
+            .map(bps)
+        ) || 0
+      );
+    return {
+      usual: usual,
+      now: cur,
+      n: ok.length,
+      fits: levelFor(usual),
+      auto: levelFor(usual, AUTO_COPY_MAX) || AUTO_COPY_MAX
+    };
+  }
+  function fmtMbps(bps) {
+    return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
+  }
+  // A slow night (2026-11-20: a viewer's pieces came at a quarter of real time, then the stream
+  // stalled): SLOW_STALLS stalls the connection caused (stall-telemetry.js 'network-starved', not a
+  // start or a seek) within SLOW_WINDOW_MS of one item -> a pop-up, once per item, pointing at a lower
+  // level. stalls: their start times, ms.
+  var SLOW_STALLS = 2,
+    SLOW_WINDOW_MS = 3 * 60000;
+  function slowDue(stalls, now) {
+    return (
+      stalls.filter(function (t) {
+        return t > now - SLOW_WINDOW_MS;
+      }).length >= SLOW_STALLS
+    );
+  }
+  // o: {kind: 'stream' | 'copy', now (bits/s measured right now, 0: unknown), need (what it plays at, 0: unknown)}.
+  // The numbers only when they show it (a measurement over the need is from before the slow spell)
+  function slowText(o) {
+    var known = o.now > 0 && o.need > 0 && o.now < o.need;
+    var fits = known ? levelFor(o.now) : 0;
+    return (
+      'Slow connection to the server right now' +
+      (known ? ' (about ' + fmtMbps(o.now) + '; this plays at ' + fmtMbps(o.need) + ')' : '') +
+      '. ' +
+      (o.kind === 'stream'
+        ? 'A lower Quality on the room bar keeps it going' + (fits ? ': ' + fmtMbps(fits) + ' fits now.' : '.')
+        : 'A lower Quality for copies (Settings → Downloads) helps from the next one' +
+          (fits ? ': ' + fmtMbps(fits) + ' fits now.' : '.'))
+    );
+  }
+  helpers.slowDue = slowDue;
+  helpers.slowText = slowText;
+  helpers.LEVELS = LEVELS;
+  helpers.AUTO_COPY_MAX = AUTO_COPY_MAX;
+  helpers.levelFor = levelFor;
+  helpers.linkAdd = linkAdd;
+  helpers.linkSummary = linkSummary;
+  helpers.fmtMbps = fmtMbps;
   helpers.roomSetting = roomSetting;
   helpers.roomSettingGet = roomSettingGet;
   helpers.roomSettingPut = roomSettingPut;
@@ -1529,6 +1629,26 @@
       else localStorage.setItem(k, v);
     } catch (e) {}
   }
+  // the connection to the server (linkSummary): this browser's, every room's -- not a room setting
+  var LINK_KEY = 'wp_link';
+  function linkList() {
+    try {
+      var j = JSON.parse(localStorage.getItem(LINK_KEY) || '[]');
+      return Array.isArray(j) ? j : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  // a measurement, bits/s; src: 'copy' (a download), 'pieces' (a movie in pieces), 'test' (the stream's)
+  R.linkSample = function (bps, src) {
+    if (!(bps > 0)) return;
+    try {
+      localStorage.setItem(LINK_KEY, JSON.stringify(linkAdd(linkList(), { t: Date.now(), bps: bps, src: src })));
+    } catch (e) {}
+  };
+  R.link = function () {
+    return linkSummary(linkList(), Date.now());
+  };
   function setPrefOf(id, k, v) {
     try {
       roomSettingPut(localStorage, id, k, v, Date.now());
@@ -2059,8 +2179,40 @@
   // just been taken over, and a room opened without an id has one only then). The download settings
   // are in Settings (room-home.js), drawn from the prefs each time it opens.
   function showSettings() {
-    $('wp-quality').value = pref('wp_room_bitrate', '0');
+    R.qualityMenu();
   }
+  // The room bar's Quality (the stream's, this room's): the connection as measured first (a line that
+  // can't be picked), Auto with what it measured, and the level the connection usually carries marked.
+  // Built again only when what it says changes (a rebuild under an open menu would close it).
+  var qualityLook = '';
+  R.qualityMenu = function () {
+    var q = $('wp-quality');
+    if (!q) return;
+    var lk = R.link(),
+      set = pref('wp_room_bitrate', '0'),
+      auto = !(+set > 0) && R.bitrate > 0 && R.bitrate < 1e9 ? 'Auto (≈' + fmtMbps(R.bitrate) + ')' : 'Auto';
+    var opts = [['', lk.usual ? 'Your connection: usually ' + fmtMbps(lk.usual) : 'Your connection: not measured yet']]
+      .concat([['0', auto]])
+      .concat(
+        LEVELS.map(function (b) {
+          return [String(b), fmtMbps(b) + (b === lk.fits ? ' (recommended)' : '')];
+        })
+      );
+    var look = JSON.stringify(opts) + set;
+    if (look !== qualityLook) {
+      qualityLook = look;
+      q.textContent = '';
+      opts.forEach(function (o, i) {
+        var op = new Option(o[1], o[0]);
+        if (!i) op.disabled = true;
+        q.appendChild(op);
+      });
+    }
+    q.value = String(+set > 0 ? +set : 0);
+    q.parentNode.title =
+      'The most the stream may use, in this browser (Auto: what the connection carries)' +
+      (lk.usual ? '. Your connection to the server usually carries ' + fmtMbps(lk.usual) + '.' : '');
+  };
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
     $('wp-start').addEventListener('click', function () {
@@ -2207,19 +2359,8 @@
       });
     });
     var q = $('wp-quality');
-    [
-      ['0', 'Auto'],
-      ['40000000', '40 Mbps'],
-      ['20000000', '20 Mbps'],
-      ['10000000', '10 Mbps'],
-      ['8000000', '8 Mbps'],
-      ['6000000', '6 Mbps'],
-      ['4000000', '4 Mbps'],
-      ['3000000', '3 Mbps'],
-      ['2000000', '2 Mbps']
-    ].forEach(function (o) {
-      q.appendChild(new Option(o[1], o[0]));
-    });
+    R.qualityMenu();
+    q.addEventListener('focus', R.qualityMenu); // (what's measured may have changed since)
     q.addEventListener('change', function () {
       setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
       R.bitrate = null;
@@ -2640,7 +2781,17 @@
       duck: function (depth) {
         R.duckTo(depth);
       },
-      socket: openChannel // the overlay's socket: a channel on the room's own
+      socket: openChannel, // the overlay's socket: a channel on the room's own
+      // the connection to the server, as this browser measured it (linkSummary), and a new measurement
+      link: function () {
+        return R.link();
+      },
+      linkSample: function (bps, src) {
+        R.linkSample(bps, src);
+      },
+      levels: function () {
+        return LEVELS.slice();
+      }
     };
     var stream = {
       pipeBps: function () {
@@ -2682,6 +2833,38 @@
       if (ws && ws.readyState === 1) clockPing();
     }, 30000);
     setInterval(liveTick, LIVE_MS);
+    setInterval(slowTick, 2000);
+  }
+  // the slow-night pop-up (slowDue): stalls counted from the player's health (stall-telemetry.js)
+  var slow = { item: null, seen: 0, stalls: [], told: {} };
+  function slowTick() {
+    var h = window.__wpPlayHealth,
+      p = R.P,
+      host = window.__wpHost;
+    if (!h || !p || !window.__wpNotice) return;
+    if (slow.item !== p.item) slow = { item: p.item, seen: h.stalledAt || 0, stalls: [], told: slow.told };
+    if (h.stalledAt && h.stalledAt !== slow.seen) {
+      slow.seen = h.stalledAt;
+      if (h.stallKind === 'network-starved') slow.stalls.push(h.stalledAt);
+    }
+    var now = Date.now();
+    if (slow.told[p.item] || !slowDue(slow.stalls, now)) return;
+    slow.told[p.item] = true;
+    var o = { kind: p.copy ? 'copy' : 'stream', now: 0, need: 0 };
+    try {
+      if (p.copy) {
+        var lc = window.__wpLocalCopy,
+          st = lc && lc.rollStatus ? lc.rollStatus(p.item) : null,
+          secs = p.info && p.info.RunTimeTicks ? p.info.RunTimeTicks / 1e7 : 0;
+        o.now = R.link().now;
+        o.need = st && secs ? ((st.need || st.size || 0) * 8) / secs : 0;
+      } else {
+        var sm = host && host.stream ? host.stream() : null;
+        o.now = (sm && sm.pipeBps()) || 0;
+        o.need = (sm && sm.contentBps()) || (R.bitrate < 1e9 ? R.bitrate : 0) || 0;
+      }
+    } catch (e) {}
+    window.__wpNotice.show(slowText(o), 'slow', 'network_check');
   }
   function boot() {
     R.roomId = roomIdFrom(location.pathname);

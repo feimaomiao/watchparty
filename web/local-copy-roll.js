@@ -517,7 +517,8 @@
           init: 0,
           runTicks: s.item.RunTimeTicks || 0,
           added: Date.now(),
-          cap: s.plan.cap ? s.plan.cap.bps : 0
+          cap: s.plan.cap ? s.plan.cap.bps : 0,
+          level: s.plan.quality === 'small' ? s.plan.bps : 0 // (local-copy.js smallBps: what the movie keeps)
         };
         if (s.owner) {
           s.rec.used = Date.now();
@@ -1013,6 +1014,11 @@
           delete s.files[i];
           var rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
           s.link = rollLink(s.link, rate, job.paced, job.lim || 0);
+          // a part at full speed, already converted when asked for: the connection (room.js linkSample)
+          if (!job.paced && rate > 0 && Date.now() - (s.linkAt || 0) >= 30000) {
+            s.linkAt = Date.now();
+            LC.linkSample(rate * 8, 'pieces');
+          }
           s.lastPart = {
             i: i,
             bytes: job.got,

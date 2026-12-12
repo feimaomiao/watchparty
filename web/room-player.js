@@ -84,7 +84,9 @@
           ahead: aheadOf(p),
           pct: p.roll ? piecesPct(p) : p.pct,
           call: callOn(),
-          hidden: document.hidden
+          hidden: document.hidden,
+          link: R.link().usual,
+          level: !p.copy && R.bitrate > 0 && R.bitrate < 1e9 ? R.bitrate : 0
         })
       );
     } catch (e) {
@@ -158,7 +160,10 @@
           clearTimeout(t);
           var s = (performance.now() - t0) / 1000,
             bps = (b.byteLength * 8) / Math.max(0.05, s);
-          return (R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9))); // 0.7: headroom
+          if (b.byteLength >= size / 2) R.linkSample(bps, 'test'); // (the connection to the server: room.js)
+          R.bitrate = Math.round(clamp(bps * 0.7, 1.5e6, 1e9)); // 0.7: headroom
+          R.qualityMenu();
+          return R.bitrate;
         },
         function () {
           clearTimeout(t);
