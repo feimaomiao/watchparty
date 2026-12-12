@@ -50,13 +50,13 @@ The layers, individually:
   Several helpers are deliberately duplicated across modules (each loads standalone into the
   page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
-  driven by timers, the loaders. Each sets a stub `window.__wpHost` (the room page's contract)
-  before loading the modules, and `document.title` to `*_OK` or `*_FAIL`; the runner
-  loads them with headless Chrome (`CHROME=` overrides the binary). `--virtual-time-budget`
-  is required, not cosmetic: harnesses replay seconds of timers and `<video>` events, and virtual
-  time compresses them. `render-preview.html` also renders a
-  populated panel for screenshots (`--screenshot=`), and accepts `?picker=1` to open the
-  emote picker.
+  driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
+  room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
+  scriptable one) and `callStub()` for a scriptable `window.__wpCall`. Each sets `document.title` to
+  `*_OK` or `*_FAIL`; the runner loads them with headless Chrome (`CHROME=` overrides the binary).
+  `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
+  events, and virtual time compresses them. For a look at the chat panel, screenshot one
+  (`--screenshot=`), e.g. `render-test-reply.html`.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
@@ -202,7 +202,7 @@ tests/
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
-    room-host-stub.js           #   the stub window.__wpHost (a party room's contract) the pages load first
+    room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     run-realtime.js             #   Playwright runner for realtime-*.html

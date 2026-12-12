@@ -13,33 +13,18 @@ function ranges(pairs) {
   return { length: pairs.length, start: i => pairs[i][0], end: i => pairs[i][1] };
 }
 
+// buffered ranges written '0-10 20-40'
+const R = s => ranges(s ? s.split(' ').map(p => p.split('-').map(Number)) : []);
+
 // bufferAhead
-eq('ahead: inside range', t.bufferAhead(ranges([[0, 30]]), 10), 20);
-eq('ahead: at range end', t.bufferAhead(ranges([[0, 30]]), 30), 0);
-eq('ahead: no ranges', t.bufferAhead(ranges([]), 10), 0);
-eq(
-  'ahead: in a gap between ranges',
-  t.bufferAhead(
-    ranges([
-      [0, 10],
-      [20, 40]
-    ]),
-    15
-  ),
-  0
-);
-eq(
-  'ahead: second range wins',
-  t.bufferAhead(
-    ranges([
-      [0, 10],
-      [20, 40]
-    ]),
-    25
-  ),
-  15
-);
-eq('ahead: start-slack tolerance', t.bufferAhead(ranges([[10.2, 40]]), 10), 30);
+[
+  ['inside range', '0-30', 10, 20],
+  ['at range end', '0-30', 30, 0],
+  ['no ranges', '', 10, 0],
+  ['in a gap between ranges', '0-10 20-40', 15, 0],
+  ['second range wins', '0-10 20-40', 25, 15],
+  ['start-slack tolerance', '10.2-40', 10, 30]
+].forEach(([name, rs, at, want]) => eq(`ahead: ${name}`, t.bufferAhead(R(rs), at), want));
 eq(
   'ahead: throwing buffered -> 0',
   t.bufferAhead(
@@ -56,39 +41,25 @@ eq(
 );
 
 // ingestRate — pos+ahead is the buffered frontier, so playback advancing alone is rate 1.0
-eq(
-  'rate: keeping up exactly',
-  t.ingestRate([
-    { t: 0, pos: 0, ahead: 20 },
-    { t: 10000, pos: 10, ahead: 20 }
-  ]),
-  1
-);
-eq(
-  'rate: draining (half speed)',
-  t.ingestRate([
-    { t: 0, pos: 0, ahead: 20 },
-    { t: 10000, pos: 10, ahead: 15 }
-  ]),
-  0.5
-);
-eq(
-  'rate: banking ahead',
-  t.ingestRate([
-    { t: 0, pos: 0, ahead: 5 },
-    { t: 10000, pos: 10, ahead: 25 }
-  ]),
-  3
-);
-eq('rate: one sample -> null', t.ingestRate([{ t: 0, pos: 0, ahead: 5 }]), null);
-eq('rate: empty -> null', t.ingestRate([]), null);
-eq(
-  'rate: zero wall time -> null',
-  t.ingestRate([
-    { t: 5, pos: 0, ahead: 5 },
-    { t: 5, pos: 0, ahead: 5 }
-  ]),
-  null
+// [name, samples as 't pos ahead', rate]
+[
+  ['keeping up exactly', ['0 0 20', '10000 10 20'], 1],
+  ['draining (half speed)', ['0 0 20', '10000 10 15'], 0.5],
+  ['banking ahead', ['0 0 5', '10000 10 25'], 3],
+  ['one sample -> null', ['0 0 5'], null],
+  ['empty -> null', [], null],
+  ['zero wall time -> null', ['5 0 5', '5 0 5'], null]
+].forEach(([name, ss, want]) =>
+  eq(
+    `rate: ${name}`,
+    t.ingestRate(
+      ss.map(x => {
+        const [tt, pos, ahead] = x.split(' ').map(Number);
+        return { t: tt, pos, ahead };
+      })
+    ),
+    want
+  )
 );
 
 // classifyStall
@@ -113,7 +84,6 @@ eq('drate: zero wall time -> null', t.deltaRate(5000, 1, 5000, 2), null);
 
 // srcKind
 eq('kind: blob is MSE/hls.js', t.srcKind('blob:http://x/abc'), 'mse-hls');
-eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
 eq('kind: plain url is progressive', t.srcKind('http://x/v/stream.mp4'), 'progressive');
 eq('kind: empty is none', t.srcKind(''), 'none');
 eq(

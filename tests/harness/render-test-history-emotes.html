@@ -24,9 +24,6 @@
     return Promise.resolve({ ok: true, json: function () {
       return Promise.resolve({ instanceName: 'History Emotes Test' }); } });
   };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>

@@ -731,19 +731,6 @@ body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba
 .wp-person input { min-width: 0; accent-color: var(--wp-accent); }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }
 .wp-set-lbl { flex: 0 0 auto; color: var(--wp-dim); }
-/* Settings > You: name, color swatches (+ the browser's picker under the rainbow one), preview */
-.wp-set-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px; }
-.wp-swatch {
-  position: relative; flex: 0 0 auto; width: 20px; height: 20px; padding: 0; border-radius: 50%; cursor: pointer;
-  border: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25);
-}
-.wp-swatch:hover { transform: scale(1.12); }
-.wp-swatch[aria-pressed="true"], .wp-swatch.wp-swatch--on { box-shadow: 0 0 0 2px var(--wp-bg), 0 0 0 4px var(--wp-text); }
-.wp-swatch:focus-visible, .wp-swatch-own:focus-within { outline: 2px solid var(--wp-accent); outline-offset: 3px; }
-.wp-swatch-own { background: conic-gradient(#ff4d4d, #ffd93d, #4caf50, #33d6e0, #5b9cff, #b07cff, #ff5cc8, #ff4d4d); overflow: hidden; }
-.wp-swatch-own input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
-.wp-set-me { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wp-set-me b { font-weight: 650; }
 /* the sidebar changing sides jumps, it never slides across the screen */
 body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }
 

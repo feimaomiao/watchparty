@@ -57,9 +57,8 @@
 
   // A new item is still starting: a load began (traceAt, the room's 'trace')
   // or the element began loading a new src (loadAt), and it hasn't played SETTLE_MS since that
-  // load. Capped at MAX_MS so a real outage at startup still counts eventually. A <video> reused
-  // across episodes made the new item's first stall inherit the old item's ingest history and
-  // read as 'network-starved' (call.js then shed every camera at every episode change;
+  // load. Capped at MAX_MS so a real outage at startup still counts eventually: a new item's first
+  // stall is no network verdict (call.js shed every camera at every episode change before this;
   // telemetry 2026-10-05 22:51, 22:54, 23:16).
   var STARTUP_SETTLE_MS = 8000,
     STARTUP_MAX_MS = 60000;
@@ -84,7 +83,6 @@
   function srcKind(src, isCopy) {
     var s = String(src || '');
     if (s.indexOf('blob:') === 0) return isCopy && isCopy(s) ? 'copy' : 'mse-hls'; // else hls.js / MSE (transcode or remux)
-    if (/\.m3u8/.test(s)) return 'hls-native';
     if (s) return 'progressive'; // DirectPlay <video src=…>
     return 'none';
   }
@@ -109,7 +107,7 @@
 
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
-  // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
+  // the DOM; with floating video they sit in the floating .wp-float instead.
   // Identical copy in chat-overlay.js and stall-telemetry.js (test-telemetry-logic.js checks they agree).
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
@@ -248,10 +246,6 @@
     module.exports = helpers;
   }
   if (typeof window === 'undefined') return; // node import stops here
-  window.__WP_TELEMETRY_TEST__ = helpers;
-
-  if (window.__wpTelStarted) return;
-  window.__wpTelStarted = true;
 
   var SAMPLE_MS = 1000;
   var RING_MAX = 30; // ~30 s of pre-stall context
@@ -305,9 +299,7 @@
 
   function deviceId() {
     try {
-      var h = window.__wpHost,
-        a = h && h.apiClient();
-      if (a && typeof a.deviceId === 'function') return String(a.deviceId() || '').slice(0, 256);
+      return String(window.__wpHost.apiClient().deviceId() || '').slice(0, 256);
     } catch (e) {}
     return '';
   }

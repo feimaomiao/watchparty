@@ -7,45 +7,15 @@
 <!-- Harness for the per-viewer layouts: chat Sidebar/Floating and video Sidebar/Floating chosen
      independently (every combination), the camera column, chat off, the draggable chat button
      picking the sidebar's side (left/right), the floating chat (drag, resize, see-through
-     slider, fading while call.js keeps re-emitting), migration of the v16 settings, and life
+     slider, fading while call.js keeps re-emitting), and life
      outside a call. window.__wpCall is a scriptable stub, as in render-test-callui.html. Needs
      virtual time (the floating chat fades after 8 s). Title: LAYOUT_OK / LAYOUT_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script>
-  try {
-    localStorage.clear();
-    // v16 settings, to be carried over: Theater layout + the floating-chat switch
-    localStorage.setItem('wp_layout', 'theater'); localStorage.setItem('wp_chatfloat', '1');
-  } catch (e) {}
-  // an exception inside a click handler never reaches the checks below: collect them all
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
+  try { localStorage.clear(); } catch (e) {}
 
-  window.__wpCallStarted = true;
-  var listeners = [];
-  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {}
-  };
-  function fakeStream() {
-    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
-    return c.captureStream(5);
-  }
-  var playCalls = 0;
-  HTMLMediaElement.prototype.play = function () { playCalls++; return Promise.resolve(); };
+  var SNAP = callStub();
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>
@@ -75,11 +45,10 @@
   // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
   function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
-  function checked(which, m) { return $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').getAttribute('aria-checked') === 'true'; }
   function bgA(p) { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; }
   function inCall(cam) {
     emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'Bob' }, { id: 'me', user: 'Alice' }],
-           local: { stream: cam ? fakeStream() : null, mic: true, cam: !!cam, headphones: false },
+           local: { stream: cam ? fakeStream() : null, mic: true, cam: !!cam },
            peers: { p0: { stream: fakeStream(), state: 'connected', name: 'Bob', user: 'Bob', hasVideo: true,
                           remoteCam: true, remoteMic: true, level: 0 } } });
   }
@@ -88,14 +57,6 @@
     var T = window.__WATCHPARTY_TEST__, p = T.state.panel, area = $('[data-wp="call"]', p), btn = T.state.btn, dock = $('.wp-dock');
     if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise, see 11)
     try {
-      // ---- 0 v16 settings carried over ----
-      settings(true);
-      ck('0 floating chat carried over', checked('chat', 'float'));
-      ck('0 Theater carried over as floating video', checked('video', 'float'));
-      settings(false);
-      mode('chat', 'sidebar'); mode('video', 'sidebar');
-      ck('0 stored as the new keys', pref('wp_chat_mode') === 'sidebar' && pref('wp_video_mode') === 'sidebar');
-
       btn.click();                                           // open the chat
       inCall(true);
 
@@ -206,7 +167,7 @@
           ck('8 dragged back: right side again', pref('wp_side') === 'right' && !has('wp-side-left') && Math.abs(R($('.wp-camcol')).right - innerWidth) <= 1);
 
           // ---- 9 the call ends ----
-          emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
+          emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false } });
           ck('9 no call: floating chat stays, no column', has('wp-chat-float') && vis(p) && !has('wp-open'));
           ck('9 no call: no video anywhere', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && !vis($('.wp-camcol')));
           settings(true);

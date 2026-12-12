@@ -73,7 +73,7 @@ _TEL_STR = {
     "proto": 12,
     # sample: the connection the latency probe rode, n (a new one had to be opened) | r (reused)
     "probeConn": 2,
-    # copy: what stopped a run (user | stream | other-tab | share:<why> | stream-only | delete | store)
+    # copy: what stopped a run (stream | share:<why> | stream-only | delete | store)
     "stopBy": 24,
     # play: the language of the sound heard (`sound`)
     "soundLang": 8,

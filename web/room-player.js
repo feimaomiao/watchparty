@@ -26,7 +26,6 @@
     pref = R.pref,
     probeCan = R.probeCan,
     roomProfile = R.roomProfile,
-    sNow = R.sNow,
     send = R.send,
     setPref = R.setPref,
     streamSoundOk = R.streamSoundOk,
@@ -1421,7 +1420,6 @@
   R.applyOffset = applyOffset;
   R.applySync = applySync;
   R.applyVolume = applyVolume;
-  R.startTextSubs = startTextSubs;
   R.duckLease = duckLease;
   R.duckTo = duckTo;
   R.loadItem = loadItem;

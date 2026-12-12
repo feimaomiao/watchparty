@@ -427,7 +427,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 48px; }
 #wp-set-body [hidden] { display: none !important; }
 #wp-settings h3 { margin: 24px 0 10px; font: 600 18px/1.3 var(--wp-serif); }
-#wp-settings h4, #wp-settings .wp-set-h { margin: 20px 0 8px; font: 650 12px/1.3 var(--wp-sans); letter-spacing: .07em; text-transform: uppercase;
+#wp-settings h4 { margin: 20px 0 8px; font: 650 12px/1.3 var(--wp-sans); letter-spacing: .07em; text-transform: uppercase;
   color: var(--dim); }
 #wp-settings .wp-set-group { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); }
 .wp-set-lede { margin: -4px 0 12px; color: var(--dim); font-size: 13px; line-height: 1.45; }

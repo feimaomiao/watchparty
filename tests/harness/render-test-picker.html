@@ -31,9 +31,6 @@
     }
     return Promise.reject(new Error('unstubbed fetch: ' + u));
   };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>

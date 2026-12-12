@@ -5,7 +5,8 @@
 <script>
   // Regression harness for replies. Covers what Node cannot: the quote block's DOM shape
   // and one-line clamp, that a reply breaks an author block, that a reply to you pings,
-  // and that clicking a quote flashes its parent (or no-ops when the parent is gone).
+  // and that clicking a quote flashes its parent (or no-ops when the parent is gone). Then the
+  // "New messages" divider, and the column never scrolling sideways.
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
       return Promise.resolve({ ok: true, json: function () {
@@ -13,9 +14,6 @@
     }
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>
@@ -135,7 +133,30 @@
         labCS.textOverflow === 'ellipsis';
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-      ok = res.quotes === 3 && res.replyNotGrouped === true && res.pinged === true &&
+      // The "New messages" divider: none for history replayed while the panel is closed (a join's
+      // backlog), exactly one, above the first, for messages arriving live while it is closed.
+      T.state.open = false;
+      T.state.dividerShown = false;
+      T.state.lastMsgMeta = null;
+      T.state.emoteMap.WIDEBANNER = { url: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="32"><rect width="100%" height="100%" fill="#c0453f"/></svg>'), zw: false };
+      T.addMessage({ id: '20', user: 'eve', nick: 'Eve', text: 'replayed', ts: T0 + 100, reactions: {} }, true);
+      T.addMessage({ id: '21', user: 'eve', nick: 'Eve', text: 'replayed too', ts: T0 + 110, reactions: {} }, true);
+      res.replayDividers = document.querySelectorAll('.wp-divider').length;
+      T.addMessage({ id: '22', user: 'eve', nick: 'Eve', ts: T0 + 120, reactions: {},
+                     text: 'live: https://example.com/watch?v=abc123&list=PLAYLIST_WITH_A_VERY_LONG_ID_1234567890 WIDEBANNER' });
+      T.addMessage({ id: '23', user: 'eve', nick: 'Eve', text: 'WIDEBANNER WIDEBANNER WIDEBANNER', ts: T0 + 130, reactions: {} });
+      res.liveDividers = document.querySelectorAll('.wp-divider').length;
+      var afterDiv = document.querySelector('.wp-divider') && document.querySelector('.wp-divider').nextElementSibling;
+      res.firstUnreadNamed = !!afterDiv && afterDiv.className.indexOf('wp-msg--cont') === -1;
+      T.state.open = true;
+      // nothing in the column overflows sideways: long links, wide emotes, the quotes above
+      var box = document.querySelector('[data-wp="msgs"]'), panel = document.querySelector('.wp-panel');
+      res.noOverflow = !!box && box.clientWidth > 0 && box.scrollWidth <= box.clientWidth + 1 &&
+        panel.scrollWidth <= panel.clientWidth + 1;
+
+      ok = res.replayDividers === 0 && res.liveDividers === 1 && res.firstUnreadNamed === true && res.noOverflow === true &&
+           res.quotes === 3 && res.replyNotGrouped === true && res.pinged === true &&
            res.notPingedOnOthers === true && res.oneLine === true &&
            /the twist is coming up/.test(res.quoteText) &&
            res.replyButtons === 5 && res.quoteIsFirstChild === true &&

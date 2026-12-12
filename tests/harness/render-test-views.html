@@ -13,33 +13,9 @@
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); } catch (e) {}
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
 
-  window.__wpCallStarted = true;
-  var listeners = [], lastHeights = null;
-  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 64000 } }, peers: {} };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {},
-    setDisplayHeight: function () {}, setDisplayHeights: function (m) { lastHeights = m; }
-  };
-  function fakeStream() {
-    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
-    return c.captureStream(5);
-  }
+  var lastHeights = null;
+  var SNAP = callStub({}, { setDisplayHeights: function (m) { lastHeights = m; } });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
 <script src="../../web/chat-overlay.js"></script>
@@ -69,7 +45,7 @@
   }
   function inCall(levels) {
     emit({ inCall: true, id: 'me', members: NAMES.map(function (n, i) { return { id: 'p' + i, user: n }; }).concat([{ id: 'me', user: 'Alice' }]),
-           local: { stream: streams.me || (streams.me = fakeStream()), mic: true, cam: true, headphones: false },
+           local: { stream: streams.me || (streams.me = fakeStream()), mic: true, cam: true },
            peers: peers(levels) });
   }
   function names(root) { return $$('.wp-tile:not(.wp-tile--self) .wp-tile-name', root).map(function (e) { return e.textContent; }); }
@@ -161,7 +137,7 @@
         ck('9 a window per camera', $$('.wp-vbox').length === 6 && !$('.wp-vbox--speaker'), $$('.wp-vbox').length);
         ck('9 no large tile', !$('.wp-tile--large'));
         // ---- 10 call ends: no tiles, no chips ----
-        emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false, headphones: false } });
+        emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false } });
         ck('10 no call: nothing left', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && chipTexts().length === 0);
       } catch (e) { fails.push('threw (6-10): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); }
       done();
