@@ -3,6 +3,7 @@ socket's first steps (hello, a call join, waiting for a frame)."""
 
 import asyncio
 import atexit
+import itertools
 import json
 import tempfile
 import urllib.error
@@ -91,10 +92,15 @@ async def call_join(ws, cid, **extra):
             return m
 
 
-async def until_mark(ws, sender=None, text="mark"):
+_marks = itertools.count()
+
+
+async def until_mark(ws, sender=None):
     """Every frame `ws` gets before a chat message `sender` (default: ws itself) sends now. The server
     handles a socket's frames in order and sends each socket its frames in order, so whatever an
-    earlier frame made it send is in the list: "nothing came" needs no timeout."""
+    earlier frame made it send is in the list: "nothing came" needs no timeout. (The other sockets
+    in the room get the message too; each mark is its own text.)"""
+    text = "mark-%d" % next(_marks)
     await (sender or ws).send(json.dumps({"type": "msg", "text": text}))
     out = []
     while True:

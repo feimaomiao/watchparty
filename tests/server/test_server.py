@@ -5,7 +5,6 @@ import os
 import tempfile
 from watchparty import assets
 import aiohttp
-import pytest
 import websockets
 from watchparty import config as cfgmod
 from watchparty.chat import hub
@@ -19,6 +18,7 @@ from helpers import (
     join as _join,
     recv_type as _recv_type,
     chat_ws,
+    until_mark,
 )
 from watchparty.wire import _coerce_pos, _normalize_color, toggle_reaction
 from watchparty.app import create_app
@@ -54,17 +54,6 @@ def test_broadcast_within_room():
     asyncio.run(scenario())
 
 
-async def _heard(ws, seconds):
-    """Every frame the socket gets in the next `seconds` (a room sends its own timeline frames too)."""
-    out, end = [], asyncio.get_running_loop().time() + seconds
-    while True:
-        try:
-            left = end - asyncio.get_running_loop().time()
-            out.append(json.loads(await asyncio.wait_for(ws.recv(), timeout=max(left, 0.001))))
-        except asyncio.TimeoutError:
-            return out
-
-
 def test_rooms_are_isolated():
     async def scenario():
         runner, url = await _start()
@@ -72,7 +61,8 @@ def test_rooms_are_isolated():
             await _join(a, "room:group1", "Alice")
             await _join(c, "room:group2", "Carol")
             await a.send(json.dumps({"type": "msg", "text": "secret"}))
-            assert "secret" not in json.dumps(await _heard(c, 0.5))
+            await _recv_type(a, "msg")  # (sent to the whole room by now)
+            assert "secret" not in json.dumps(await until_mark(c))
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -163,8 +153,7 @@ def test_unknown_emoji_ignored():
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
             mid, _ = await _msg_id(a)
             await a.send(json.dumps({"type": "react", "id": mid, "emoji": "💩"}))
-            with pytest.raises(asyncio.TimeoutError):
-                await asyncio.wait_for(_recv_type(a, "react"), timeout=0.5)
+            assert not [m for m in await until_mark(a) if m["type"] == "react"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -420,7 +409,7 @@ def test_unchanged_refresh_broadcasts_nothing():
         async with websockets.connect(ws_url) as a:
             await _join(a, "room:group1", "Alice")
             assert await refresh_emotes(app) is False
-            assert not [m for m in await _heard(a, 0.3) if m["type"] == "emotes"]
+            assert not [m for m in await until_mark(a) if m["type"] == "emotes"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -670,8 +659,7 @@ def test_profile_frame_reaches_every_tab_of_the_same_user():
             await _join(c, "room:group1", "Bob")
             await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
             assert (await _recv_type(b, "profile"))["nick"] == "Ali"
-            with pytest.raises(asyncio.TimeoutError):  # Bob gets `present`, not `profile`
-                await asyncio.wait_for(_recv_type(c, "profile"), timeout=0.5)
+            assert not [m for m in await until_mark(c, a) if m["type"] == "profile"]  # Bob gets `present`
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -936,7 +924,7 @@ def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out():
 
 def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
     # Each frame used to rewrite all of profiles.json synchronously on the event loop.
-    monkeypatch.setattr(hub, "PROFILE_SAVE_DELAY_S", 0.5)
+    monkeypatch.setattr(hub, "PROFILE_SAVE_DELAY_S", 0.3)
 
     async def scenario():
         from watchparty import profiles as profmod
@@ -961,7 +949,7 @@ def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
                     await a.send(json.dumps({"type": "color", "color": "#%06x" % (0x808080 + i)}))
                 for _ in range(60):
                     await _recv_type(a, "profile")
-                await asyncio.sleep(0.9)
+                await asyncio.sleep(0.5)
                 assert 1 <= len(writes) <= 2, len(writes)
                 with open(path, encoding="utf-8") as f:
                     assert json.load(f)["profiles"]["Alice"]["nick"] == "n29"

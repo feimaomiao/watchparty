@@ -2,9 +2,8 @@
 
 import asyncio
 import json
-import pytest
 import websockets
-from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
+from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
 from watchparty.app import create_app
 from watchparty.wire import sub_offset
 from watchparty.chat import hub
@@ -59,8 +58,7 @@ def test_a_bad_offset_frame_goes_nowhere():
                 {"item": 7, "s": 1},
             ):
                 await a.send(json.dumps(dict(bad, type="suboffset")))
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(b, "suboffset", timeout=0.4)
+            assert not [f for f in await until_mark(b, a) if f["type"] == "suboffset"]
         await runner.cleanup()
 
     asyncio.run(scenario())

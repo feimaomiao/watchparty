@@ -510,8 +510,7 @@ def test_only_players_count_and_only_players_steer():
             await _join(a, "alice")
             await _join(chat, "carol", player=False)  # chat only: no player
             await _send(chat, type="tl-load", item=A)
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(a, "timeline", timeout=0.4)
+            assert not [f for f in await until_mark(a, chat) if f["type"] == "timeline"]
             await _send(a, type="tl-load", item=A)
             t = await _recv_type(chat, "timeline")  # she still sees it
             assert t["phase"] == "starting"
@@ -534,8 +533,7 @@ def test_a_player_that_gives_up_stops_holding_the_start_and_can_come_back():
             await _send(b, type="tl-player", on=False)  # Bob's player failed
             assert (await _recv_type(a, "timeline"))["phase"] == "playing"
             await _send(b, type="tl-cmd", op="pause")  # no longer steers either
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(a, "timeline", timeout=0.4)
+            assert not [f for f in await until_mark(a, b) if f["type"] == "timeline"]
             await _send(b, type="tl-player", on=True)  # Retry
             await _send(b, type="tl-cmd", op="pause")
             assert (await _recv_type(a, "timeline"))["phase"] == "paused"
@@ -744,8 +742,7 @@ def test_a_start_says_who_it_waits_for_and_a_viewers_second_tab_holds_nobody(cap
             t = await _recv_type(a, "timeline")
             assert t["phase"] == "playing" and t["waitingFor"] == []
             await _send(b2, type="tl-wait", rev=t["rev"], on=True)  # the duplicate "stalls"
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(a, "timeline", timeout=0.4)
+            assert not [f for f in await until_mark(a, b2) if f["type"] == "timeline"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -786,7 +783,7 @@ def _room_pos(t, now):
 
 
 def test_a_socket_dying_without_a_goodbye_plays_on_and_a_return_on_the_clock_changes_nothing(monkeypatch):
-    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.8)
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.3)
 
     async def scenario():
         runner, url, app = await _start()
@@ -795,16 +792,19 @@ def test_a_socket_dying_without_a_goodbye_plays_on_and_a_return_on_the_clock_cha
             b = await websockets.connect(url)
             await _join(b, "bob")
             t = await _playing(a, b)
-            b.transport.abort()  # no close frame: the link died
-            with pytest.raises(TimeoutError):
-                await _recv_type(a, "timeline", timeout=0.3)  # alice plays on
             tl = app["hub"].rooms[ROOM].party.timeline
+            b.transport.abort()  # no close frame: the link died
+            for _ in range(200):  # (until the server notices)
+                if tl.in_grace("bob"):
+                    break
+                await asyncio.sleep(0.01)
             assert tl.phase == "playing" and tl.rev == t["rev"] and tl.in_grace("bob")
+            assert not [f for f in await until_mark(a) if f["type"] == "timeline"]  # alice plays on
             async with websockets.connect(url) as b2:
                 now = wire.now_ms()
                 await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
-                with pytest.raises(TimeoutError):
-                    await _recv_type(a, "timeline", timeout=1.0)  # past the grace too: nothing ever stopped
+                await asyncio.sleep(0.4)  # past the grace too: nothing ever stopped
+                assert not [f for f in await until_mark(a) if f["type"] == "timeline"]
                 assert tl.phase == "playing" and tl.rev == t["rev"] and not tl.drops
         await runner.cleanup()
 
@@ -822,8 +822,12 @@ def test_a_return_inside_the_grace_behind_lines_everyone_up_there(monkeypatch):
             await _join(b, "bob")
             t = await _playing(a, b)
             await asyncio.sleep(0.3)
+            tl = app["hub"].rooms[ROOM].party.timeline
             b.transport.abort()
-            await asyncio.sleep(0.5)
+            for _ in range(200):  # (until the server notices)
+                if tl.in_grace("bob"):
+                    break
+                await asyncio.sleep(0.01)
             async with websockets.connect(url) as b2:
                 now = wire.now_ms()
                 behind = max(0.0, round(_room_pos(t, now) - 0.2 - timeline.RECON_SLACK_S, 3))

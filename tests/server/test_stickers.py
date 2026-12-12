@@ -2,9 +2,8 @@
 
 import asyncio
 import json
-import pytest
 import websockets
-from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
+from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
 from watchparty.chat.stickers import (
     STICKER_COOLDOWN_S,
     STICKER_TTL_S,
@@ -147,8 +146,7 @@ def test_bad_emote_refused_to_sender_only():
             await a.send(json.dumps({"type": "sticker", "e": "free text", "x": 0.5, "y": 0.5, "s": 1}))
             no = await _recv_type(a, "sticker-no")
             assert no["reason"] == "bad"
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(b, "sticker", timeout=0.4)
+            assert not [f for f in await until_mark(b, a) if f["type"] == "sticker"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -201,8 +199,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
                 assert [x["id"] for x in joined["stickers"]] == [sid]
                 assert joined["history"] == []
             await b.send(json.dumps({"type": "unsticker", "id": sid}))  # not Bob's
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(a, "unsticker", timeout=0.4)
+            assert not [f for f in await until_mark(a, b) if f["type"] == "unsticker"]
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
             assert (await _recv_type(b, "unsticker"))["id"] == sid
             assert app["hub"].rooms["room:group0"].stickers == []
