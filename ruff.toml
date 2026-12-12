@@ -1,4 +1,4 @@
-# Lint + format for every Python file (the .githooks/pre-commit hook checks staged ones).
+# Lint + format for every Python file (the pre-commit hooks, .pre-commit-config.yaml, run it on staged ones).
 line-length = 120
 target-version = "py313"   # the Dockerfile's python:3.13-slim
 

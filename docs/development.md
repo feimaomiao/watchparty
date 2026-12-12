@@ -3,21 +3,30 @@
 ```bash
 uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
 npm install                               # Playwright + prettier (dev-only)
-git config core.hooksPath .githooks       # the pre-commit hook
+.venv/bin/pre-commit install              # the commit hooks (.pre-commit-config.yaml); worktrees share them
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
-The pre-commit hook (`.githooks/pre-commit`) checks exactly what is staged: whitespace errors and
-conflict markers, file hygiene (`.githooks/hygiene.sh`: the checks of
-[pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks), the package in the dev group, run
-on the hook's copy of the staged tree, not through the pre-commit framework, which would stash
-unstaged edits and fix files in the checkout), `ruff check` + `ruff format --check` on Python (`ruff.toml`), `prettier --check` on
-JS (`.prettierrc.json`; `.prettierignore` keeps the vendored libraries byte-for-byte), then the type
-check and the fast tests (`./run-tests.sh --no-browser`, about 45 s; skipped when only docs change). To fix formatting:
-`.venv/bin/ruff format .` and `npx prettier --write <files>`; a hygiene fixer that fails names its fix
-(`.venv/bin/trailing-whitespace-fixer <files>`, `end-of-file-fixer`, `mixed-line-ending --fix=lf`).
-`hygiene.sh` keeps its own list of vendored files (no whitespace or final-newline checks): keep it in
-step with `.prettierignore`.
+The commit hooks are [pre-commit](https://pre-commit.com) (`.pre-commit-config.yaml`, in the dev
+group), on every commit and every merge, over what is staged: file hygiene from
+[pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks) (whitespace, final newlines, line
+endings, conflict markers, YAML/TOML/JSON/XML syntax, private keys, files over 4 MB, case-only name
+clashes, shebangs), `ruff check --fix` + `ruff format` (`ruff.toml`), `prettier --write`
+(`.prettierrc.json`), then the type check and the fast tests (`./run-tests.sh --no-browser`, about
+45 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
+the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit run` (staged files) or
+`--all-files`.
+
+- **Unstaged edits are set aside while the hooks run.** pre-commit saves the unstaged changes to tracked
+  files as a patch, runs on the staged content, then puts them back. Commit from your own worktree: in
+  a checkout another session is writing in, a write that lands during those ~45 s can be lost.
+  Untracked files are not set aside, so the tests see them.
+- **Vendored files** (the `&vendored` exclude in the config, the same JS as `.prettierignore`) get no
+  whitespace, newline or format fixes: `web/rnnoise-NOTICE.txt` pins `rnnoise-worklet.js`'s sha256.
+- **Versions**: `pre-commit autoupdate --repo https://github.com/pre-commit/pre-commit-hooks` moves
+  pre-commit-hooks. Ruff's hook `rev` and the prettier hook's version follow `uv.lock` and
+  `package-lock.json`: `tests/server/test_precommit.py` fails until they agree. The hooks' own
+  environments live in `~/.cache/pre-commit`, built on the first run (network).
 
 Run everything (the type check, pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
@@ -113,8 +122,8 @@ asserts the results. It is not collected by pytest.
 
 `.github/workflows/ci.yml` runs on every pull request and every push to main, on GitHub's
 Ubuntu runners:
-- `test`: `uv sync --locked`, `npm ci`, the hook's file hygiene over every tracked file
-  (`.githooks/hygiene.sh --all`), then `ruff check` + `ruff format --check` + `prettier --check` over the whole tree, then
+- `test`: `uv sync --locked`, `npm ci`, the commit hooks over every tracked file
+  (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
   `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
   harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
 - `docker`: the image builds (`docker build .`: the Dockerfile, its ffmpeg, `uv.lock`).
@@ -204,12 +213,11 @@ tests/
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
 run-tests.sh                    # every automated check (see above)
-pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, websockets, ruff, ty, pre-commit-hooks); pytest + ty config
+pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, websockets, ruff, ty, pre-commit); pytest + ty config
 .python-version                 # 3.13, as in the Docker image
 package.json                    # dev-only: Playwright for the harnesses, prettier
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
-.githooks/pre-commit            # whitespace, file hygiene, lint, format and the fast tests on what is staged
-.githooks/hygiene.sh            # pre-commit-hooks' checks (the hook, on staged files; CI, on all)
+.pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
 docs/                           # design notes and plans

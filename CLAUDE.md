@@ -17,7 +17,7 @@ lines and server internals; `docs/development.md` the test layers and the file l
 
     uv sync                          # .venv on Python 3.13 (.python-version) from uv.lock: aiohttp + the dev group
     npm install                      # dev-only: Playwright for the real-time harnesses / e2e, prettier
-    git config core.hooksPath .githooks && git config blame.ignoreRevsFile .git-blame-ignore-revs
+    .venv/bin/pre-commit install && git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 Python dependencies live in `pyproject.toml` (`dependencies` for the server, the `dev` group for
 pytest, websockets, ruff and ty) and are locked in `uv.lock`: add one with `uv add <pkg>` (or
@@ -76,26 +76,29 @@ guesses, matched by Jellyfin's server Id) and sets `identity.JELLYFIN_URL`.
 
 ## Before every commit: lint, format, test
 
-Every commit and every merge (`.githooks/pre-merge-commit` runs the same script) goes through
-`.githooks/pre-commit`, which checks the staged content (a copy of the
-index, so unstaged edits are neither tested nor touched): `git diff --cached --check`, file hygiene
-(`.githooks/hygiene.sh`: pre-commit-hooks' checks, the package not the framework; it keeps its own
-vendored-file list in step with `.prettierignore`), `ruff check` +
-`ruff format --check` on staged `.py` (`ruff.toml`, line length 120), `prettier --check` on staged
-`.js` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (ty + pytest + Node; skipped for
-docs-only commits).
-In a worktree it uses the main checkout's `.venv` / `node_modules`.
+Every commit and every merge goes through pre-commit (`.pre-commit-config.yaml`), on the staged
+files: pre-commit-hooks' file hygiene (whitespace, final newlines, conflict markers, config syntax,
+private keys, large files), `ruff check --fix` + `ruff format` (`ruff.toml`, line length 120),
+`prettier --write` (`.prettierrc.json`), then `./run-tests.sh --no-browser` (ty + pytest + Node;
+skipped for docs-only commits). A fixer that changes a file fails the commit: review, stage, commit
+again. While it runs, pre-commit sets the unstaged edits to tracked files aside and puts them back, so
+commit from your own worktree, not a checkout another session is editing. The tests find the main
+checkout's `.venv` from a worktree; the hooks' own tools live in `~/.cache/pre-commit`.
 
 - Never commit with `--no-verify`, and never weaken `ruff.toml` / `.prettierrc.json` /
-  `.prettierignore` / `hygiene.sh`'s vendored list or add a `# noqa` to get a commit through: fix the code. A rule that is
+  `.prettierignore` / `.pre-commit-config.yaml` (its `&vendored` exclude included) or add a `# noqa` to get a
+  commit through: fix the code. A rule that is
   genuinely wrong for this code gets changed in its own commit that says why.
-- Format before staging: `.venv/bin/ruff format <files>` and `npx prettier --write <files>`;
-  `.venv/bin/ruff check --fix` for the safe lint fixes.
+- Format before staging if you like (`.venv/bin/pre-commit run --files <files>`, or
+  `.venv/bin/ruff format` / `npx prettier --write`); the hooks fix what is left. Ruff's and prettier's
+  versions in `.pre-commit-config.yaml` follow `uv.lock` / `package-lock.json`
+  (`tests/server/test_precommit.py`).
 - The hook runs only the fast layers. Run the full `./run-tests.sh` (browser harnesses) for any
   change under `web/`, and the manual e2e checks listed below where they apply, before merging.
 - Never reformat a vendored library (`.prettierignore`): `web/rnnoise-NOTICE.txt` pins
   `rnnoise-worklet.js`'s sha256, and the others are kept as upstream ships them.
-- If the hook is missing in a clone (`git config core.hooksPath` is empty), set it up (above)
+- If the hooks are missing in a clone (no `.git/hooks/pre-commit`), set them up (above; a clone that
+  still has `core.hooksPath` set needs `git config --unset core.hooksPath` first)
   before the first commit.
 
 ## Architecture
