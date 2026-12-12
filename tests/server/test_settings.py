@@ -303,7 +303,8 @@ def test_the_finder_follows_jellyfin_and_admin_says_where():
             await finder.look()
             assert identity.JELLYFIN_URL == "http://127.0.0.1:8096" and finder.state["how"] == "found"
             app = create_app(cfg, scratch_path(), "pw", jellyfin_finder=finder, admin_login=lambda n, w: None)
-            assert "can't reach that address itself" in admin.jellyfin_status(app)
+            note = admin.jellyfin_status(app)
+            assert "on this machine, at http://127.0.0.1:8096: found by itself" in note
             answers.clear()
             await finder.look()
             assert finder.state["url"] is None and "can't find Jellyfin" in admin.jellyfin_status(app)

@@ -520,10 +520,12 @@ def jellyfin_status(app):
         )
     who = "Jellyfin “%s”%s" % (st["name"] or st["id"], " (%s)" % st["version"] if st.get("version") else "")
     if st["how"] == "same":
-        return off + "This server reaches %s at the same address." % who
+        return off + "This server reaches %s at the Jellyfin address, as viewers do." % who
     if st["how"] == "set":
         return off + "This server reaches %s at %s, the address set for it below." % (who, st["url"])
-    return off + "This server can't reach that address itself, so it reaches %s at %s instead." % (who, st["url"])
+    where = "on the Docker host" if "host.docker.internal" in st["url"] else "on this machine"
+    found = "This server reaches %s %s, at %s: found by itself, nothing to set." % (who, where, st["url"])
+    return off + found + " Viewers still use the Jellyfin address."
 
 
 # Keys whose change changes who may sign in here, or how this server reaches Jellyfin.
@@ -1344,10 +1346,10 @@ _ADMIN_HTML = (
  <h1>Jellyfin</h1>
  <div class="alert"><span class="mi" aria-hidden="true">info</span><span id="jfStatus">{jellyfin_status}</span></div>
  <div class="field"><label for="jellyfinPublicUrl">Jellyfin address</label><input id="jellyfinPublicUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://jellyfin.example.ts.net" value="{jf_public}" aria-describedby="jellyfinPublicUrlDesc jellyfinPublicUrlErr">
-  <div class="desc" id="jellyfinPublicUrlDesc">Jellyfin as viewers' browsers reach it: a room's page plays from it directly. This server uses it too; where it can't reach it itself (in Docker, a tailnet name often can't be), it finds the same Jellyfin on the Docker host or on this machine. Party rooms and the home page are off while this is empty.</div><div class="err" id="jellyfinPublicUrlErr" role="alert"></div><div class="note" id="jfCheck" role="status"></div></div>
+  <div class="desc" id="jellyfinPublicUrlDesc">The address viewers open Jellyfin at from their own devices, such as its tailnet name or public domain: a room signs them in with Quick Connect there and plays straight from it. So not an address only this machine knows, like host.docker.internal or 127.0.0.1. Party rooms and the home page are off while this is empty.</div><div class="err" id="jellyfinPublicUrlErr" role="alert"></div><div class="note" id="jfCheck" role="status"></div></div>
  <details class="adv"{jf_server_open}><summary>Address this server uses</summary>
  <div class="field"><label for="jellyfinServerUrl">Address this server uses</label><input id="jellyfinServerUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Found by itself" value="{jf_server}" aria-describedby="jellyfinServerUrlDesc jellyfinServerUrlErr">
-  <div class="desc" id="jellyfinServerUrlDesc">Only when it can't find Jellyfin by itself: Jellyfin on another machine, or on another port. Empty: the address above, else Jellyfin on the Docker host (host.docker.internal:8096) or on this machine (127.0.0.1:8096).</div><div class="err" id="jellyfinServerUrlErr" role="alert"></div></div>
+  <div class="desc" id="jellyfinServerUrlDesc">Where this server itself, not the viewers, asks Jellyfin: to check who signs in and to fetch what rooms need. Empty, it uses the Jellyfin address above when it can reach it, else finds the same Jellyfin on the Docker host (host.docker.internal:8096) or on this machine (127.0.0.1:8096); the note at the top says which. Set it only when it finds none, such as Jellyfin on another machine or port: then it is the only address tried.</div><div class="err" id="jellyfinServerUrlErr" role="alert"></div></div>
  </details>
  <h2>Sign-in</h2>
  <div class="check"><label><input id="jellyfinAuth" type="checkbox" {auth_checked} aria-describedby="jellyfinAuthDesc jellyfinAuthErr">Sign in with Jellyfin</label>
