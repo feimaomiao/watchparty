@@ -118,16 +118,15 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
       }
     ])
   );
-  eq('capFor: original quality has no cap', h.capFor('full', 70e6, 5e6), null);
-  eq('capFor: a 4K remux gets the cap', h.capFor('small', 70e6, 5e6), cap);
-  eq('capFor: a 5.7 Mbps H.264 episode comes down as is (under 1.33x the cap)', h.capFor('small', 5.7e6, 5e6), null);
-  eq('capFor: a file just past 1.33x the cap is re-encoded', h.capFor('small', 6.7e6, 5e6), cap);
-  eq('capFor: an unknown bitrate is left to the server', h.capFor('small', 0, 5e6), cap);
-  eq(
-    'capFor: a stopped original of it resumes as the original (a capped plan would throw its parts away)',
-    h.capFor('small', 70e6, 5e6, true),
-    null
-  );
+  for (const [why, args, want] of [
+    ['original quality has no cap', ['full', 70e6, 5e6], null],
+    ['a 4K remux gets the cap', ['small', 70e6, 5e6], cap],
+    ['a 5.7 Mbps H.264 episode comes down as is (under 1.33x the cap)', ['small', 5.7e6, 5e6], null],
+    ['a file just past 1.33x the cap is re-encoded', ['small', 6.7e6, 5e6], cap],
+    ['an unknown bitrate is left to the server', ['small', 0, 5e6], cap],
+    ['resuming a stopped original: as is (a capped plan would lose its parts)', ['small', 70e6, 5e6, true], null]
+  ])
+    eq('capFor: ' + why, h.capFor(...args), want);
   eq('fmtRate', [h.fmtRate(5e6), h.fmtRate(4.6e6), h.fmtRate(300000)], ['5 Mbps', '4.6 Mbps', '300 kbps']);
 }
 // ---- quality levels (2026-12-11): the picture's width per level, and the stored setting ----
@@ -564,88 +563,47 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     epi = { type: 'Episode', watched: now - 3e6, seen: now - 7e5 },
     mov = { type: 'Movie', watched: now - 9e7, seen: now - 9e7 };
   const o = { clean: true, graceMs: 6e5, movieMs: 0 };
-  eq('dueForDrop: an episode off screen past the grace', h.dueForDrop(epi, now, o), true);
-  eq('dueForDrop: not within the grace', h.dueForDrop(Object.assign({}, epi, { seen: now - 1e5 }), now, o), false);
-  eq('dueForDrop: episodes kept with clean off', h.dueForDrop(epi, now, Object.assign({}, o, { clean: false })), false);
-  eq('dueForDrop: movies kept by default (movieMs 0), however long ago', h.dueForDrop(mov, now, o), false);
-  eq('dueForDrop: a movie past its days', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 864e5 })), true);
-  eq('dueForDrop: a movie within them', h.dueForDrop(mov, now, Object.assign({}, o, { movieMs: 7 * 864e5 })), false);
-  eq(
-    'dueForDrop: the grace never applies to a movie',
-    h.dueForDrop(Object.assign({}, mov, { seen: now - 7e5 }), now, Object.assign({}, o, { movieMs: 864e5 })),
-    false
-  );
-  eq('dueForDrop: nothing unwatched goes', h.dueForDrop({ type: 'Episode' }, now, o), false);
-  eq(
-    'dueForDrop: a party room still on it keeps it',
-    h.dueForDrop(Object.assign({ itemId: 'e1' }, epi), now, Object.assign({}, o, { roomItems: { e1: true } })),
-    false
-  );
-  eq(
-    'dueForDrop: a room on something else does not',
-    h.dueForDrop(Object.assign({ itemId: 'e1' }, epi), now, Object.assign({}, o, { roomItems: { e2: true } })),
-    true
-  );
-  eq(
-    'dueForDrop: an outdated copy goes even with a room on it',
-    h.dueForDrop(
-      { itemId: 'e1', stale: true, staleAt: now - h.STALE_MS },
-      now,
-      Object.assign({}, o, { roomItems: { e1: true } })
-    ),
-    true
-  );
-  eq(
-    'dueForDrop: an outdated copy goes STALE_MS after it was found out',
-    h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS }, now, o),
-    true
-  );
-  eq('dueForDrop: not before', h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS + 1000 }, now, o), false);
-  eq(
-    'dueForDrop: an outdated movie goes too, even with movies kept',
-    h.dueForDrop({ type: 'Movie', stale: true, staleAt: now - h.STALE_MS }, now, o),
-    true
-  );
-  eq(
-    'dueForDrop: outdated with no date yet (loadIndex dates it) stays',
-    h.dueForDrop({ stale: true, watched: 1 }, now, o),
-    false
-  );
+  const gone = { stale: true, staleAt: now - h.STALE_MS };
+  for (const [why, rec, opts, want] of [
+    ['an episode off screen past the grace', epi, {}, true],
+    ['not within the grace', { ...epi, seen: now - 1e5 }, {}, false],
+    ['episodes kept with clean off', epi, { clean: false }, false],
+    ['movies kept by default (movieMs 0), however long ago', mov, {}, false],
+    ['a movie past its days', mov, { movieMs: 864e5 }, true],
+    ['a movie within them', mov, { movieMs: 7 * 864e5 }, false],
+    ['the grace never applies to a movie', { ...mov, seen: now - 7e5 }, { movieMs: 864e5 }, false],
+    ['nothing unwatched goes', { type: 'Episode' }, {}, false],
+    ['a party room still on it keeps it', { itemId: 'e1', ...epi }, { roomItems: { e1: true } }, false],
+    ['a room on something else does not', { itemId: 'e1', ...epi }, { roomItems: { e2: true } }, true],
+    ['an outdated copy goes even with a room on it', { itemId: 'e1', ...gone }, { roomItems: { e1: true } }, true],
+    ['an outdated copy goes STALE_MS after it was found out', gone, {}, true],
+    ['not before', { ...gone, staleAt: gone.staleAt + 1000 }, {}, false],
+    ['an outdated movie goes too, even with movies kept', { type: 'Movie', ...gone }, {}, true],
+    ['outdated with no date yet (loadIndex dates it) stays', { stale: true, watched: 1 }, {}, false]
+  ])
+    eq('dueForDrop: ' + why, h.dueForDrop(rec, now, { ...o, ...opts }), want);
 }
 
 // ---- downloading alongside a stream: shareGate / sharePace / shareBudget ----
 {
   const P = { calmMs: 60000, tailS: 3, startS: 400, stopS: 240, fallS: 45, frac: 0.5, floorBps: 5e5, maxBps: 1e7 };
   const s = o => Object.assign({ ahead: 600, toEnd: 900, calmMs: 1e6, fall: 0, sharing: false }, o);
-  eq(
-    'shareGate: settling after a start, stall or seek: no, whatever the bank',
-    h.shareGate(s({ calmMs: 59000, toEnd: 0 }), P),
-    { go: false, why: 'settling' }
-  );
-  eq(
-    'shareGate: the rest of the item is in the bank: tail (full speed), even under the floor',
-    h.shareGate(s({ ahead: 100, toEnd: 2 }), P),
-    { go: true, mode: 'tail' }
-  );
-  eq('shareGate: a deep bank mid-item: mid', h.shareGate(s({}), P), { go: true, mode: 'mid' });
-  eq('shareGate: under startS: not started', h.shareGate(s({ ahead: 399 }), P), { go: false, why: 'thin' });
-  eq('shareGate: started, between stopS and startS: keeps going', h.shareGate(s({ ahead: 300, sharing: true }), P), {
-    go: true,
-    mode: 'mid'
-  });
-  eq('shareGate: started, under stopS: stops', h.shareGate(s({ ahead: 239, sharing: true }), P), {
-    go: false,
-    why: 'low'
-  });
-  eq('shareGate: the bank keeps falling: stops', h.shareGate(s({ fall: 46, sharing: true }), P), {
-    go: false,
-    why: 'falling'
-  });
-  eq(
-    'shareGate: unknown duration (Infinity to the end), no bank: no',
-    h.shareGate(s({ ahead: 0, toEnd: Infinity }), P),
-    { go: false, why: 'thin' }
-  );
+  // want: the mode it goes in, or '-' and why not
+  for (const [why, o, want] of [
+    ['settling after a start, stall or seek: no, whatever the bank', { calmMs: 59000, toEnd: 0 }, '-settling'],
+    ['the rest of the item is in the bank: tail (full speed), even under the floor', { ahead: 100, toEnd: 2 }, 'tail'],
+    ['a deep bank mid-item: mid', {}, 'mid'],
+    ['under startS: not started', { ahead: 399 }, '-thin'],
+    ['started, between stopS and startS: keeps going', { ahead: 300, sharing: true }, 'mid'],
+    ['started, under stopS: stops', { ahead: 239, sharing: true }, '-low'],
+    ['the bank keeps falling: stops', { fall: 46, sharing: true }, '-falling'],
+    ['unknown duration (Infinity to the end), no bank: no', { ahead: 0, toEnd: Infinity }, '-thin']
+  ])
+    eq(
+      'shareGate: ' + why,
+      h.shareGate(s(o), P),
+      want[0] === '-' ? { go: false, why: want.slice(1) } : { go: true, mode: want }
+    );
   // shareDepth: the thresholds for the bank the player holds (production: hls.js topped out ~325 s)
   const D = Object.assign({}, P, { minStartS: 120, startFrac: 0.8, plateauMs: 90000 });
   eq('shareDepth: still growing: startS/stopS as set', h.shareDepth(327, 89999, D), { startS: 400, stopS: 240 });
@@ -882,81 +840,61 @@ function fakeDir() {
 }
 
 (async () => {
-  const dir = fakeDir(),
-    rec = { parts: [], bytes: 0 },
-    commits = [];
-  const sink = new h.PartSink(
-    dir,
-    rec,
-    () => {
-      commits.push(rec.bytes);
-    },
-    10
-  );
-  const src = Buffer.from(Array.from({ length: 37 }, (_, i) => i));
-  for (const [a, b] of [
+  // ---- PartSink: a byte stream into 10-byte parts in a fake directory; commits: rec.bytes at each ----
+  const mk = () => {
+    const t = { dir: fakeDir(), rec: { parts: [], bytes: 0 }, commits: [] };
+    t.sink = new h.PartSink(t.dir, t.rec, () => t.commits.push(t.rec.bytes), 10);
+    return t;
+  };
+  const a = mk(),
+    src = Buffer.from(Array.from({ length: 37 }, (_, i) => i));
+  for (const [from, to] of [
     [0, 4],
     [4, 15],
     [15, 16],
     [16, 37]
   ])
-    await sink.push(new Uint8Array(src.subarray(a, b)));
-  eq('PartSink: in flight before the end', sink.bytes(), 37);
-  await sink.end();
-  eq('PartSink: full parts plus the tail', rec.parts, [10, 10, 10, 7]);
+    await a.sink.push(new Uint8Array(src.subarray(from, to)));
+  eq('PartSink: in flight before the end', a.sink.bytes(), 37);
+  await a.sink.end();
+  eq('PartSink: full parts plus the tail', a.rec.parts, [10, 10, 10, 7]);
   eq(
     'PartSink: every byte, in order, across part boundaries',
     Buffer.concat(
-      Object.keys(dir.files)
+      Object.keys(a.dir.files)
         .sort()
-        .map(k => dir.files[k])
+        .map(k => a.dir.files[k])
     ).equals(src),
     true
   );
-  eq('PartSink: onCommit after each part, with the bytes recorded', commits, [10, 20, 30, 37]);
-  const dir2 = fakeDir(),
-    rec2 = { parts: [], bytes: 0 };
-  const s2 = new h.PartSink(dir2, rec2, () => {}, 10);
-  await s2.push(new Uint8Array(13));
-  await s2.flush();
-  await s2.abort();
+  eq('PartSink: onCommit after each part, with the bytes recorded', a.commits, [10, 20, 30, 37]);
+  const b = mk();
+  await b.sink.push(new Uint8Array(13));
+  await b.sink.flush();
+  await b.sink.abort();
   eq(
     'PartSink: an abort keeps the committed parts and discards the open one',
-    [rec2.parts, dir2.log],
+    [b.rec.parts, b.dir.log],
     [[10], ['close part-000.bin', 'abort part-001.bin']]
   );
   // a cut that can resume keeps what came down (2026-11-09): flushed and buffered bytes become a short part
-  const dirK = fakeDir(),
-    recK = { parts: [], bytes: 0 },
-    kept = [];
-  const sK = new h.PartSink(
-    dirK,
-    recK,
-    () => {
-      kept.push(recK.bytes);
-    },
-    10
-  );
-  await sK.push(new Uint8Array(13));
-  await sK.flush();
-  await sK.push(new Uint8Array(2)); // buffered, not yet written
-  await sK.keep();
+  const k = mk();
+  await k.sink.push(new Uint8Array(13));
+  await k.sink.flush();
+  await k.sink.push(new Uint8Array(2)); // buffered, not yet written
+  await k.sink.keep();
   eq(
     'PartSink: keep commits the open part, short, so a resume starts after it',
-    [recK.parts, recK.bytes, kept, dirK.log],
+    [k.rec.parts, k.rec.bytes, k.commits, k.dir.log],
     [[10, 5], 15, [10, 15], ['close part-000.bin', 'close part-001.bin']]
   );
-  const dirE = fakeDir(),
-    recE = { parts: [], bytes: 0 };
-  const sE = new h.PartSink(dirE, recE, () => {}, 10);
-  await sE.keep();
-  eq('PartSink: keep with nothing open is nothing', [recE.parts, dirE.log], [[], []]);
-  const dir3 = fakeDir(),
-    rec3 = { parts: [], bytes: 0 };
-  const s3 = new h.PartSink(dir3, rec3, () => {}, 10);
-  await s3.push(new Uint8Array(20));
-  await s3.end();
-  eq('PartSink: an exact multiple leaves no empty tail part', rec3.parts, [10, 10]);
+  const e = mk();
+  await e.sink.keep();
+  eq('PartSink: keep with nothing open is nothing', [e.rec.parts, e.dir.log], [[], []]);
+  const x = mk();
+  await x.sink.push(new Uint8Array(20));
+  await x.sink.end();
+  eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10]);
   // ---- reloadFree: a dead tab's slot booking is freed by the reloaded page, once ----
   {
     const rec = { itemId: 'x', lease: 'abcdefghijklmnopqrstuvwx' };
@@ -1181,21 +1119,18 @@ function fakeDir() {
       ].map(h.connKind)
     );
     const plan = { how: 'convert', msId: 'm1' };
-    eq('keepPartial: the same file again', h.keepPartial(conv, plan, 'abc123'), true);
-    eq('keepPartial: the cache fetched it again (new ver): start over', h.keepPartial(conv, plan, 'zzz999'), false);
-    eq('keepPartial: no cache this time', h.keepPartial(conv, plan, null), false);
-    eq('keepPartial: another source', h.keepPartial(conv, { how: 'convert', msId: 'm2' }, 'abc123'), false);
-    eq('keepPartial: now an original', h.keepPartial(conv, { how: 'original', msId: 'm1' }, 'abc123'), false);
-    eq('keepPartial: an original, as before', h.keepPartial(orig, { how: 'original', msId: 'm1' }, null), true);
-    eq(
-      'keepPartial: stale, complete or empty: no',
-      [
-        h.keepPartial(Object.assign({}, conv, { stale: true }), plan, 'abc123'),
-        h.keepPartial(Object.assign({}, conv, { complete: true }), plan, 'abc123'),
-        h.keepPartial(Object.assign({}, conv, { bytes: 0 }), plan, 'abc123')
-      ],
-      [false, false, false]
-    );
+    for (const [why, rec, pl, ver, want] of [
+      ['the same file again', conv, plan, 'abc123', true],
+      ['the cache fetched it again (new ver): start over', conv, plan, 'zzz999', false],
+      ['no cache this time', conv, plan, null, false],
+      ['another source', conv, { how: 'convert', msId: 'm2' }, 'abc123', false],
+      ['now an original', conv, { how: 'original', msId: 'm1' }, 'abc123', false],
+      ['an original, as before', orig, { how: 'original', msId: 'm1' }, null, true],
+      ['stale: no', { ...conv, stale: true }, plan, 'abc123', false],
+      ['complete: no', { ...conv, complete: true }, plan, 'abc123', false],
+      ['empty: no', { ...conv, bytes: 0 }, plan, 'abc123', false]
+    ])
+      eq('keepPartial: ' + why, h.keepPartial(rec, pl, ver), want);
     // a hidden tab's copy check on the server's word (2026-11-09: the queue waited behind it for the tab)
     const have = Object.assign({}, conv, { bytes: 5000 }),
       ix = { ok: true, done: true, ver: 'abc123', init: 1355, bad: null, whole: true, secs: 1440.2, size: 5000 };
@@ -1317,20 +1252,30 @@ function fakeDir() {
       toast() {},
       usedBytes: () => 0
     };
-    vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), {
-      window: { __wpLocalCopyApp: LC },
-      navigator: {},
-      setTimeout: () => 0,
-      setInterval: () => 0,
-      clearInterval() {},
-      clearTimeout() {},
-      console,
-      Promise,
-      fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }),
-      Blob: function () {},
-      AbortController,
-      performance: { now: () => 0 }
-    });
+    // local-copy-roll.js loaded on an LC, on a stub page (over: the page's own, for one case)
+    const rollSrc = require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8');
+    const sandbox = (app, over) =>
+      vm.runInNewContext(
+        rollSrc,
+        Object.assign(
+          {
+            window: { __wpLocalCopyApp: app },
+            navigator: {},
+            setTimeout: () => 0,
+            setInterval: () => 0,
+            clearInterval() {},
+            clearTimeout() {},
+            console,
+            Promise,
+            fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }),
+            Blob: function () {},
+            AbortController,
+            performance: { now: () => 0 }
+          },
+          over
+        )
+      );
+    sandbox(LC);
     const id = 'a'.repeat(32),
       fill = LC.rollOpen(id, { pos: 0 }),
       play = LC.rollOpen(id, { play: true, pos: 0 });
@@ -1343,30 +1288,16 @@ function fakeDir() {
     // why open() gave the player nothing (LC.rollWhy, the room's play row), each exit
     eq('rollWhy: a session given: none', LC.rollWhy, '');
     eq("rollYield: the player's movie stays", LC.rollYield(), false);
-    const open = async over => {
-      const fresh = Object.assign({}, LC, over),
+    // a fresh LC (an empty index; over: its own stubs) with the module loaded on it (page: the sandbox's)
+    const open = (over, page) => {
+      const fresh = Object.assign({}, LC, { st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) }, over),
         s = fresh.st;
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), {
-        window: { __wpLocalCopyApp: fresh },
-        navigator: {},
-        setTimeout: () => 0,
-        setInterval: () => 0,
-        clearInterval() {},
-        clearTimeout() {},
-        console,
-        Promise,
-        fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }),
-        Blob: function () {},
-        AbortController,
-        performance: { now: () => 0 }
-      });
+      sandbox(fresh, page);
       fresh.st = s;
       return fresh;
     };
     const why = async (over, st) => {
-      const x = await open(
-        Object.assign({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }, st) }, over)
-      );
+      const x = open(Object.assign({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }, st) }, over));
       x.rollWhy = "previous item's";
       const got2 = await x.rollOpen(id, { play: true, pos: 0 });
       return [got2 === null, x.rollWhy];
@@ -1382,7 +1313,7 @@ function fakeDir() {
     eq('rollWhy: streaming only', await why({ streamOnly: () => true }), [true, 'streaming-only']);
     eq('rollWhy: play off', await why({ playCopies: () => false }), [true, 'play-off']);
     {
-      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      const x = open();
       await x.rollOpen(id, { play: true, pos: 0 });
       eq(
         'rollWhy: another movie is playing in pieces',
@@ -1398,39 +1329,33 @@ function fakeDir() {
       const realNow = Date.now,
         t0 = realNow();
       const late = Object.assign({}, ix, { frags: [], done: false });
-      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
       const freed = [],
         lingers = [];
-      x.bookSlot = job => {
-        job.file = 't'.repeat(20);
-        job.ver = 'v1';
-        job.lease = 'L1';
-        return Promise.resolve();
-      };
-      x.releaseSlot = (job, how) => {
-        freed.push(how);
-      };
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), {
-        window: { __wpLocalCopyApp: x },
-        navigator: {},
-        setTimeout: (f, ms) => {
-          if (ms <= 1000) setImmediate(f);
-          return 0;
+      const x = open(
+        {
+          bookSlot: job => {
+            job.file = 't'.repeat(20);
+            job.ver = 'v1';
+            job.lease = 'L1';
+            return Promise.resolve();
+          },
+          releaseSlot: (job, how) => {
+            freed.push(how);
+          }
         },
-        setInterval: (f, ms) => {
-          if (ms === 15000) lingers.push(f);
-          return 0;
-        }, // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
-        clearInterval() {},
-        clearTimeout() {},
-        console,
-        Promise,
-        fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }),
-        Blob: function () {},
-        AbortController,
-        performance: { now: () => 0 },
-        Date: { now: () => realNow() + (realNow() - t0) * 1000 }
-      });
+        {
+          setTimeout: (f, ms) => {
+            if (ms <= 1000) setImmediate(f);
+            return 0;
+          },
+          setInterval: (f, ms) => {
+            if (ms === 15000) lingers.push(f);
+            return 0;
+          }, // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
+          fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }),
+          Date: { now: () => realNow() + (realNow() - t0) * 1000 }
+        }
+      );
       eq(
         'rollWhy: not converted that far',
         [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy],
@@ -1444,27 +1369,15 @@ function fakeDir() {
     }
     // a step of the player's open that went quiet (2026-11-10 review): the player isn't held, nor the session left open
     {
-      const x = await open({
-        st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }),
-        getPlan: () => new Promise(() => {})
-      });
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), {
-        window: { __wpLocalCopyApp: x },
-        navigator: {},
-        setTimeout: (f, ms) => {
-          if (ms >= 30000) setImmediate(f);
-          return 0;
-        },
-        setInterval: () => 0,
-        clearInterval() {},
-        clearTimeout() {},
-        console,
-        Promise,
-        fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }),
-        Blob: function () {},
-        AbortController,
-        performance: { now: () => 0 }
-      });
+      const x = open(
+        { getPlan: () => new Promise(() => {}) },
+        {
+          setTimeout: (f, ms) => {
+            if (ms >= 30000) setImmediate(f);
+            return 0;
+          }
+        }
+      );
       eq(
         'rollOpen: a quiet step: the movie streams',
         [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy],
@@ -1478,29 +1391,20 @@ function fakeDir() {
     }
     // an episode due and a movie filling ahead: it stops only once the server holds the whole conversion
     {
-      const x = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
+      const x = open();
       const fill = await x.rollOpen(id, { pos: 0 });
       eq(
         'rollYield: still converting (the slot is taken anyway, and the parts would go)',
         [x.rollYield(), fill.done()],
         [false, false]
       );
-      const done = await open({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) });
-      vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8'), {
-        window: { __wpLocalCopyApp: done },
-        navigator: {},
-        setTimeout: () => 0,
-        setInterval: () => 0,
-        clearInterval() {},
-        clearTimeout() {},
-        console,
-        Promise,
-        fetch: () =>
-          Promise.resolve({ status: 200, json: () => Promise.resolve(Object.assign({}, ix, { done: true })) }),
-        Blob: function () {},
-        AbortController,
-        performance: { now: () => 0 }
-      });
+      const done = open(
+        {},
+        {
+          fetch: () =>
+            Promise.resolve({ status: 200, json: () => Promise.resolve(Object.assign({}, ix, { done: true })) })
+        }
+      );
       const f2 = await done.rollOpen(id, { pos: 0 });
       eq('rollYield: converted: it stops, once', [f2.done(), done.rollYield(), done.rollYield()], [true, true, false]);
     }
