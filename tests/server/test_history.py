@@ -182,19 +182,3 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
         await runner.cleanup()
 
     asyncio.run(scenario())
-
-
-def test_an_unnamed_room_with_only_shows_survives_a_restart():
-    path = scratch_path("history.json")
-
-    async def scenario():
-        runner, url, app = await _start(path)
-        room = app["hub"].room(RID)
-        assert room.party.shows_edit("add", S1, E1, who="alice")
-        app["hub"].flush_history()
-        await runner.cleanup()
-        runner, url, app = await _start(path)
-        assert app["hub"].rooms[RID].party.shows == [{"series": S1, "next": E1, "by": "alice"}]
-        await runner.cleanup()
-
-    asyncio.run(scenario())

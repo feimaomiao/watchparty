@@ -91,6 +91,19 @@ async def call_join(ws, cid, **extra):
             return m
 
 
+async def until_mark(ws, sender=None, text="mark"):
+    """Every frame `ws` gets before a chat message `sender` (default: ws itself) sends now. The server
+    handles a socket's frames in order and sends each socket its frames in order, so whatever an
+    earlier frame made it send is in the list: "nothing came" needs no timeout."""
+    await (sender or ws).send(json.dumps({"type": "msg", "text": text}))
+    out = []
+    while True:
+        m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+        if m["type"] == "msg" and m.get("text") == text:
+            return out
+        out.append(m)
+
+
 async def state_where(ws, pred):
     """The next `call-state` that `pred` accepts."""
     st = await recv_type(ws, "call-state")
