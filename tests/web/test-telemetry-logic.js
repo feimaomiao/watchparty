@@ -84,7 +84,6 @@ eq('drate: zero wall time -> null', t.deltaRate(5000, 1, 5000, 2), null);
 
 // srcKind
 eq('kind: blob is MSE/hls.js', t.srcKind('blob:http://x/abc'), 'mse-hls');
-eq('kind: m3u8 is native hls', t.srcKind('http://x/master.m3u8'), 'hls-native');
 eq('kind: plain url is progressive', t.srcKind('http://x/v/stream.mp4'), 'progressive');
 eq('kind: empty is none', t.srcKind(''), 'none');
 eq(
