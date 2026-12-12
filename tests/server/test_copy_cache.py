@@ -39,7 +39,7 @@ def test_copy_src_key_ignores_the_viewer_ids_and_keeps_what_the_copy_is():
     assert copies.copy_src(src(), OTHER) is None  # another item's URL
     assert copies.copy_src("/Items/%s/Download" % ITEM, ITEM) is None
     assert copies.copy_src("http://evil/videos/%s/stream.mp4" % ITEM, ITEM) is None
-    assert copies.copy_src(src(), None)[1] == a[1]  # (GET /copies/slot?src=)
+    assert copies.copy_src(src(), None)[1] == a[1]  # (any item's: the cache's own key)
     plain = src().replace(guid(ITEM), ITEM)  # a GUID without dashes is the same item
     assert copies.copy_src(plain, ITEM)[1] == a[1]
     assert copies.copy_src(None) is None and copies.copy_src(12) is None
@@ -166,8 +166,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             # all here: Jellyfin's encoding stopped, the slot free for the next one, Alice's booking alive
             await _until(lambda: cleaned)
             assert cleaned == [("tokenAlice-1234", DL["device"], DL["session"])]
-            r = await s.get(base + "/copies/slot")
-            assert (await r.json())["busy"] is False
+            assert app["copy_slot"].view(time.monotonic())["busy"] is False
             st, j = await _post(s, base, {"op": "renew", "lease": a["lease"]})
             assert st == 200 and j["ok"]
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
@@ -178,8 +177,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             r = await s.get(base + "/copies/file?t=" + c["file"])
             assert r.headers.get("Content-Length") == str(len(body)) and await r.read() == body
             assert jf.hits == 1
-            r = await s.get(base + "/copies/slot?src=" + aiohttp.helpers.quote(src(), safe=""))
-            assert (await r.json()).get("ready") is True
+            assert copies.copy_src(src())[1] in app["copy_cache"].entries
             assert sorted(os.listdir(cdir)) == sorted(
                 [copies.copy_src(src())[1] + ".mp4", copies.copy_src(src())[1] + ".json"]
             )
