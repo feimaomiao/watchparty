@@ -74,12 +74,9 @@ async def recv_type(ws, t, timeout=2):
             return m
 
 
-async def join(ws, group, user, nick=None):
+async def join(ws, group, user):
     """Say hello -> the `joined` frame."""
-    hello = {"type": "hello", "groupId": group, "user": user}
-    if nick:
-        hello["nick"] = nick
-    await ws.send(json.dumps(hello))
+    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
     return await recv_type(ws, "joined")
 
 

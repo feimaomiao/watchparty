@@ -98,18 +98,6 @@ def test_memory_only_store_never_writes():
     assert s.get("alice")["nick"] == "Ali"  # works in RAM, writes nowhere
 
 
-def test_has_is_true_only_for_a_field_once_set_even_when_reset_to_empty():
-    with tempfile.TemporaryDirectory() as d:
-        s = p.ProfileStore(_path(d)).load()
-        assert s.has("alice", "nick") is False and s.has("alice", "color") is False
-        s.touch("alice")  # creates a record, but sets neither field
-        assert s.has("alice", "nick") is False and s.has("alice", "color") is False
-        s.set_nick("alice", "Ali")
-        assert s.has("alice", "nick") is True
-        s.set_nick("alice", "")  # a deliberate reset is still a known field, not "unset"
-        assert s.has("alice", "nick") is True
-
-
 def test_a_reset_to_empty_survives_a_reload():
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
@@ -117,8 +105,7 @@ def test_a_reset_to_empty_survives_a_reload():
         s.set_nick("alice", "")
         s.save()
         again = p.ProfileStore(_path(d)).load()
-        assert again.has("alice", "nick") is True
-        assert again.get("alice")["nick"] == ""
+        assert again.profiles["alice"]["nick"] == "" and again.get("alice")["nick"] == ""
 
 
 def test_a_field_never_written_stays_absent_across_a_reload():
@@ -137,8 +124,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
                 f,
             )
         s = p.ProfileStore(_path(d)).load()
-        assert s.has("alice", "nick") is True
-        assert s.has("alice", "color") is False
+        assert "color" not in s.profiles["alice"]
         assert s.get("alice") == {"nick": "Ali", "color": ""}
 
 

@@ -20,12 +20,14 @@ ROOM = "room:k3x9q2m7pa"
 
 async def _start(history_path=None, cfg=None):
     app = create_app(cfg or default_cfg(), scratch_path(), "", history_path=history_path)
+    for user in ("alice", "bob", "carol", "mallory", "sam"):
+        app["hub"].profiles.set_nick(user, user[:3])  # (a name is the server's, never the hello's)
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
 
 async def _join(ws, user, group=ROOM, player=True):
-    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "nick": user[:3], "player": player}))
+    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "player": player}))
     return await _recv_type(ws, "joined")
 
 
@@ -217,7 +219,7 @@ def _silent(session, url):
 
 
 async def _hello(ws, user, player=True):
-    await ws.send_json({"type": "hello", "groupId": ROOM, "user": user, "nick": user, "player": player})
+    await ws.send_json({"type": "hello", "groupId": ROOM, "user": user, "player": player})
     while True:
         m = await asyncio.wait_for(ws.receive(), 2)
         if m.type == aiohttp.WSMsgType.TEXT and json.loads(m.data)["type"] == "joined":
@@ -334,9 +336,7 @@ def test_join_and_leave_lines_say_how_the_socket_went(caplog):
             await asyncio.sleep(0.1)
             await a.close()  # a goodbye: 1000
             b = await http_s.ws_connect(url)
-            await b.send_json(
-                {"type": "hello", "groupId": ROOM, "user": "bob", "nick": "bob", "player": True, "back": back}
-            )
+            await b.send_json({"type": "hello", "groupId": ROOM, "user": "bob", "player": True, "back": back})
             while json.loads((await asyncio.wait_for(b.receive(), 2)).data)["type"] != "joined":
                 pass
             b._writer.transport.abort()  # the connection just ends: no close frame
@@ -772,9 +772,7 @@ def test_a_start_that_waited_long_is_logged_with_who_held_it(caplog, monkeypatch
 
 # ---- a drop with no goodbye: the room plays on for a grace, and the return is reconciled (2026-11-10) ----
 async def _rehello(ws, user, play):
-    await ws.send(
-        json.dumps({"type": "hello", "groupId": ROOM, "user": user, "nick": user, "player": True, "play": play})
-    )
+    await ws.send(json.dumps({"type": "hello", "groupId": ROOM, "user": user, "player": True, "play": play}))
     return await _recv_type(ws, "joined")
 
 

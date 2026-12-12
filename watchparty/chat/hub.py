@@ -1051,23 +1051,8 @@ class Hub:
                     self._log_refusal("not-invited", group, ip)
                 await ws.send_str(json.dumps(no))
                 return
-            prof = self.profiles.get(user)
+            prof = self.profiles.get(user)  # (the server's alone: the hello carries no name or color)
             nick, color = prof["nick"], prof["color"]
-            seed_nick = _clean_field(hello.get("nick"), 64)
-            seed_color = _normalize_color(hello.get("color"))
-            # One-time migration: a browser that still holds the old localStorage identity
-            # hands it over the first time the server has nothing for this user. Decided
-            # per FIELD via has(), not on whether nick/color is currently empty -- a
-            # deliberate reset to "" must not look like "never set" and get re-adopted from
-            # a stale seed (see profiles.has docstring).
-            if not self.profiles.has(user, "nick") and seed_nick:
-                nick = seed_nick
-                self.profiles.set_nick(user, nick)
-                self.save_profiles()
-            if not self.profiles.has(user, "color") and seed_color:
-                color = seed_color
-                self.profiles.set_color(user, color)
-                self.save_profiles()
             self.profiles.touch(user)
             room = self.room(group)
             if not room.party.meta.get("by"):

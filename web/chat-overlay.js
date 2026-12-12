@@ -3253,8 +3253,6 @@
           type: 'hello',
           groupId: state.groupId,
           user: state.user || 'guest',
-          nick: state.nick || '',
-          color: state.color || '',
           token: accessToken()
         })
       );

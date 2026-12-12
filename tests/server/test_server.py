@@ -243,9 +243,9 @@ def test_present_uses_display_names():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a:
-            # join with a nick in the hello frame
-            await a.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Ally"}))
-            await _recv_type(a, "joined")
+            await _join(a, "room:group1", "alice")
+            await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
+            await _recv_type(a, "present")
             async with websockets.connect(url) as b:
                 joined = await _join(b, "room:group1", "Bob")  # Bob has no nick
                 assert set(joined["present"]) == {"Ally", "Bob"}  # nick shown, username fallback
@@ -541,93 +541,23 @@ def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_of
     asyncio.run(scenario())
 
 
-def test_stored_profile_beats_the_hello_seed():
-    # localStorage is only a seed. Once the server knows a user, the server wins.
+def test_a_hello_never_names_or_colors_its_user():
+    # the name and color are the server's (profiles.json), set by nick / color frames and /profile
     async def scenario():
         from watchparty import profiles as profmod
 
-        with tempfile.TemporaryDirectory() as d:
-            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
-            store.set_nick("Alice", "Server")
-            runner, url = await _start(profiles=store)
-            async with websockets.connect(url) as a:
-                await a.send(
-                    json.dumps({"type": "hello", "groupId": "room:group1", "user": "Alice", "nick": "Browser"})
-                )
-                j = await _recv_type(a, "joined")
-                assert j["nick"] == "Server"
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_empty_store_adopts_the_hello_seed():
-    async def scenario():
-        from watchparty import profiles as profmod
-
-        with tempfile.TemporaryDirectory() as d:
-            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
-            runner, url = await _start(profiles=store)
-            async with websockets.connect(url) as a:
-                await a.send(
-                    json.dumps(
-                        {"type": "hello", "groupId": "room:group1", "user": "Alice", "nick": "Ali", "color": "#7fd1c0"}
-                    )
-                )
-                j = await _recv_type(a, "joined")
-                assert j["nick"] == "Ali" and j["color"] == "#7fd1c0"
-            assert store.get("Alice") == {"nick": "Ali", "color": "#7fd1c0"}
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_nick_reset_survives_a_stale_seed_from_another_tab():
-    # A deliberate reset (nick="") must stick even when a second, not-yet-reloaded tab
-    # still holds the old nick in localStorage and offers it up as a hello seed. Gating
-    # adoption on "is the current nick empty" can't tell "never set" from "reset to empty"
-    # apart -- it re-adopts the stale seed and the reset silently undoes itself.
-    async def scenario():
-        from watchparty import profiles as profmod
-
-        with tempfile.TemporaryDirectory() as d:
-            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
-            runner, url = await _start(profiles=store)
-            async with websockets.connect(url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Ali"}))
-                await _recv_type(a, "joined")
-                await a.send(json.dumps({"type": "nick", "nick": ""}))  # explicit reset
-                await _recv_type(a, "present")
-            # a second device/tab reconnects, still carrying the pre-reset nick as a seed
-            async with websockets.connect(url) as b:
-                await b.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "nick": "Ali"}))
-                j = await _recv_type(b, "joined")
-                assert j["nick"] == "" and "alice" in j["present"]  # falls back to the user name
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_migration_still_adopts_a_seed_for_a_field_never_set():
-    # Guards the fix's own constraint: adoption must be decided per field, not gated on
-    # "does this user have a record at all". A record with only `nick` set (e.g. from an
-    # old cached overlay that reconnected after a server restart and sent nick but no
-    # color) must still accept a later color seed -- a record-level gate would discard it.
-    async def scenario():
-        from watchparty import profiles as profmod
-
-        with tempfile.TemporaryDirectory() as d:
-            store = profmod.ProfileStore(os.path.join(d, "profiles.json")).load()
-            store.set_nick("Alice", "Ali")  # a record exists; color was never set
-            runner, url = await _start(profiles=store)
-            async with websockets.connect(url) as a:
-                await a.send(
-                    json.dumps({"type": "hello", "groupId": "room:group1", "user": "Alice", "color": "#7fd1c0"})
-                )
-                j = await _recv_type(a, "joined")
-                assert j["nick"] == "Ali" and j["color"] == "#7fd1c0"
-            assert store.get("Alice") == {"nick": "Ali", "color": "#7fd1c0"}
-            await runner.cleanup()
+        store = profmod.ProfileStore(None).load()
+        store.set_nick("Alice", "Server")
+        runner, url = await _start(profiles=store)
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            hello = {"type": "hello", "groupId": "room:group1", "nick": "Browser", "color": "#7fd1c0"}
+            await a.send(json.dumps(dict(hello, user="Alice")))
+            j = await _recv_type(a, "joined")
+            assert (j["nick"], j["color"]) == ("Server", "")
+            await b.send(json.dumps(dict(hello, user="Bob")))
+            j = await _recv_type(b, "joined")
+            assert (j["nick"], j["color"]) == ("", "") and store.get("Bob") == {"nick": "", "color": ""}
+        await runner.cleanup()
 
     asyncio.run(scenario())
 
@@ -811,13 +741,9 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
             app["profiles"] = app["hub"].profiles = profmod.ProfileStore(ppath).load()
             runner, _, url = await _start_app(app)
             async with websockets.connect(url) as a, websockets.connect(url) as b:
-                await a.send(
-                    json.dumps(
-                        {"type": "hello", "groupId": "room:group1" + LONE, "user": "Alice", "nick": "x" * 63 + LONE}
-                    )
-                )
+                await a.send(json.dumps({"type": "hello", "groupId": "room:group1" + LONE, "user": "Alice"}))
                 j = await _recv_type(a, "joined")
-                assert LONE not in j["room"] and LONE not in j["nick"]
+                assert LONE not in j["room"]
                 await a.send(json.dumps({"type": "nick", "nick": "Ali" + LONE}))
                 assert (await _recv_type(a, "profile"))["nick"] == "Ali"
                 await a.send(json.dumps({"type": "msg", "text": "hi " + LONE + "there"}))

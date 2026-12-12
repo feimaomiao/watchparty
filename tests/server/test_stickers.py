@@ -117,9 +117,10 @@ async def _start(cfg=None, names=()):
 
 def test_sticker_broadcast_with_stamped_identity():
     async def scenario():
-        runner, url, _ = await _start(names=["KEKW"])
+        runner, url, app = await _start(names=["KEKW"])
+        app["hub"].profiles.set_nick("Alice", "Ali")
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "room:group0", "Alice", nick="Ali")
+            await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
             await a.send(
                 json.dumps(

@@ -101,18 +101,6 @@ class ProfileStore:
             return dict(_EMPTY)
         return {"nick": rec.get("nick", ""), "color": rec.get("color", "")}
 
-    def has(self, user, field):
-        """True only when `user` has a record AND that record explicitly sets `field`.
-
-        `get()` collapses "never set" and "set to empty" into the same `""` -- fine for
-        display, but it can't drive the hello seed-adoption decision. A nickname reset to
-        "" is a choice that must stick; a field a record has simply never touched (e.g. a
-        record created only by `touch()`, or one that only ever had the *other* field set)
-        is fair game for a one-time localStorage seed. `has()` is how the caller tells
-        those apart without `get()` lying about which one happened."""
-        rec = self.profiles.get(user)
-        return rec is not None and field in rec
-
     # ---- mutate ----
     def _rec(self, user):
         rec = self.profiles.get(user)
