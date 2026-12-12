@@ -86,9 +86,8 @@ def new_admin_fails():
 
 def new_admin_logins():
     """app["admin_logins"]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
-    password: [verified at, last used]}, pending: {hash: the check in flight}, stale: {hash of a name
-    with the shared password that Jellyfin refused: last sent}}. Never the credentials."""
-    return {"key": os.urandom(32), "ok": {}, "pending": {}, "stale": {}}
+    password: [verified at, last used]}, pending: {hash: the check in flight}}. Never the credentials."""
+    return {"key": os.urandom(32), "ok": {}, "pending": {}}
 
 
 def new_admin_sessions():
@@ -240,20 +239,6 @@ async def _password_state(app, ip, name, word):
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
     ok = bool(pw) and password_ok(pw, word)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
-    # The shared password, where Jellyfin is asked: no way in any more, yet a browser that used it
-    # before keeps sending it (HTTP Basic is replayed with every request until the browser closes,
-    # and an open admin page asks every few seconds). That is one stale sign-in, not guesses. Jellyfin
-    # is asked about it once per name (it may be that account's own password as well); refused, it is
-    # neither asked nor counted again while it keeps coming: each asking would be a failed sign-in on
-    # that Jellyfin account, and each count a longer lock on the address.
-    old = app["auth"]["pw"]
-    stale = login is not None and bool(old) and password_ok(old, word)
-    if stale:
-        sent = logins["stale"].get(key) if key else now
-        if sent is not None and now - sent <= ADMIN_LOGIN_IDLE_S:
-            if key:
-                logins["stale"][key] = now
-            return "unauth"
     if not ok and key:
         # Guesses sent at once are held to the lock as guesses sent in turn are: the lock is looked
         # at before Jellyfin is asked and set after it answers, so an address may have only so many
@@ -277,11 +262,6 @@ async def _password_state(app, ip, name, word):
             return "unavailable"  # not a wrong sign-in: nothing is counted
         if ok and fresh:
             log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
-        if not ok and stale:
-            if len(logins["stale"]) >= ADMIN_LOGINS_MAX:
-                logins["stale"].clear()
-            logins["stale"][key] = now
-            return "unauth"
         fails = state["by"].get(ip)  # (other requests ran meanwhile)
     if ok:
         state["by"].pop(ip, None)

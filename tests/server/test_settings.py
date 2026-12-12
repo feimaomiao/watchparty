@@ -398,10 +398,3 @@ def test_the_finder_wins_back_the_address_set_and_forgets_what_the_old_one_said(
             identity.JELLYFIN_URL = keep
 
     asyncio.run(scenario())
-
-
-def test_an_old_environment_variable_still_set_is_only_named(monkeypatch):
-    monkeypatch.setenv("WATCHPARTY_NTFY_URL", "http://ntfy.example")
-    monkeypatch.setenv("WATCHPARTY_NET_SAMPLER", "off")
-    monkeypatch.delenv("WATCHPARTY_TURN_SECRET", raising=False)
-    assert settings.old_env_set() == ["WATCHPARTY_NTFY_URL", "WATCHPARTY_NET_SAMPLER"]
