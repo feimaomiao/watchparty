@@ -789,13 +789,11 @@ eq(
   // this tab: changed a, deleted b, added n; the file: another tab added x, deleted c, changed b
   const mem = {
     copies: { a: Object.assign({}, a, { watched: 5 }), c: rec('c'), n: rec('n') },
-    done: { e1: 10 },
-    follow: { s1: { name: 'S', at: 3 } }
+    done: { e1: 10 }
   };
   const disk = {
     copies: { a: rec('a', { bytes: 9 }), b: rec('b', { seen: 2 }), x: rec('x') },
-    done: { e1: 4, e2: 8 },
-    follow: { s1: { name: 'S', at: 7 }, s2: { name: 'T', at: 1 } }
+    done: { e1: 4, e2: 8 }
   };
   const m = h.mergeIndex(disk, mem, base);
   eq(
@@ -808,14 +806,7 @@ eq(
     [!!m.copies.x, 'c' in m.copies],
     [true, false]
   );
-  eq(
-    'mergeIndex: done and follow keep the latest of both',
-    [m.done, m.follow],
-    [
-      { e1: 10, e2: 8 },
-      { s1: { name: 'S', at: 7 }, s2: { name: 'T', at: 1 } }
-    ]
-  );
+  eq('mergeIndex: done keeps the latest of both', m.done, { e1: 10, e2: 8 });
   eq(
     'mergeIndex: what this tab changed keeps its old base (still its own next time)',
     [m.base.a, m.base.n, m.base.x],
@@ -834,18 +825,12 @@ eq(
     Object.keys(h.mergeIndex(null, { copies: { n: rec('n') } }, {}).copies),
     ['n']
   );
-  // an entry is never removed, only overtaken: an unfollow here, a tombstone cleared here
-  const un = h.mergeIndex(
-    { copies: {}, follow: { s1: { name: 'S', at: 5 } }, done: { e1: 4 } },
-    { copies: {}, follow: { s1: { name: 'S', at: 9, off: true } }, done: { e1: -8 } },
-    {}
+  // an entry is never removed, only overtaken: a tombstone cleared here
+  eq(
+    "mergeIndex: a tombstone cleared here (a newer -when) beats the file's older one",
+    h.mergeIndex({ copies: {}, done: { e1: 4 } }, { copies: {}, done: { e1: -8 } }, {}).done.e1,
+    -8
   );
-  eq('mergeIndex: an unfollow made here survives a save over a file that still follows the series', un.follow.s1, {
-    name: 'S',
-    at: 9,
-    off: true
-  });
-  eq("mergeIndex: a tombstone cleared here (a newer -when) beats the file's older one", un.done.e1, -8);
   eq(
     'mergeIndex: ...and a newer tombstone there beats an older clearing here',
     h.mergeIndex({ copies: {}, done: { e1: 12 } }, { copies: {}, done: { e1: -8 } }, {}).done.e1,

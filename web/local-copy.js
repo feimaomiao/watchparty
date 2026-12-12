@@ -515,13 +515,12 @@
   // instead of overwriting it. base: each copy as this tab last read or wrote it (JSON by id). A copy
   // this tab changed, added or deleted since: this tab's version; any other: the file's (another
   // tab's change, addition or deletion). done (episode copies deleted here: itemId -> when; not
-  // fetched again by themselves; -when: cleared, fetched by hand since) and follow (series once
-  // followed for downloads while idle on Jellyfin's pages, no longer written: an older index's entries
-  // are carried as they are) keep the latest entry of both -- so an entry is never removed, only overtaken. -> {copies, done, follow, base}: base for
+  // fetched again by themselves; -when: cleared, fetched by hand since) keeps the latest entry of
+  // both -- so an entry is never removed, only overtaken. -> {copies, rolls, done, base}: base for
   // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
   // rolls (movies in pieces, local-copy-roll.js) merge the same way, their base under 'roll:' + id.
   function mergeIndex(disk, mem, base) {
-    var out = { copies: {}, rolls: {}, done: {}, follow: {}, base: {} };
+    var out = { copies: {}, rolls: {}, done: {}, base: {} };
     [
       ['copies', ''],
       ['rolls', 'roll:']
@@ -550,14 +549,9 @@
         } else if (d) out.base[pre + k] = JSON.stringify(d);
       });
     });
-    var at = function (v) {
-      return typeof v === 'number' ? Math.abs(v) : (v && v.at) || 0;
-    };
-    ['done', 'follow'].forEach(function (f) {
-      [disk && disk[f], mem[f]].forEach(function (o) {
-        Object.keys(o || {}).forEach(function (k) {
-          if (!(k in out[f]) || at(o[k]) > at(out[f][k])) out[f][k] = o[k];
-        });
+    [disk && disk.done, mem.done].forEach(function (o) {
+      Object.keys(o || {}).forEach(function (k) {
+        if (!(k in out.done) || Math.abs(o[k]) > Math.abs(out.done[k])) out.done[k] = o[k];
       });
     });
     return out;
@@ -1544,7 +1538,6 @@
   function takeMerged(m) {
     st.idx.copies = m.copies;
     st.idx.done = m.done;
-    st.idx.follow = m.follow;
     st.idx.rolls = m.rolls;
     var j = st.job; // a download under way keeps writing to its own record
     if (j && j.rec && m.copies[j.itemId] && m.copies[j.itemId] !== j.rec) m.copies[j.itemId] = j.rec;
@@ -1625,7 +1618,6 @@
   }
   function useIndex(j) {
     j.done = j.done || {};
-    j.follow = j.follow || {};
     j.rolls = j.rolls || {};
     st.idx = j;
     st.idxErr = null;
