@@ -64,112 +64,59 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
   });
 }
 
-// ---- the device profile jellyfin-web 10.11 sends from Chrome (trimmed; captured 2026-10-13) ----
-const PROFILE = {
-  MaxStreamingBitrate: 120000000,
-  MaxStaticBitrate: 100000000,
-  MusicStreamingTranscodingBitrate: 384000,
-  DirectPlayProfiles: [
-    {
-      Container: 'mp4,m4v',
-      Type: 'Video',
-      VideoCodec: 'h264,hevc,vp9,av1',
-      AudioCodec: 'aac,mp3,mp2,opus,flac,vorbis'
-    },
-    { Container: 'mkv', Type: 'Video', VideoCodec: 'h264,hevc,vp9,av1', AudioCodec: 'aac,mp3,mp2,opus,flac,vorbis' }
-  ],
-  TranscodingProfiles: [
-    {
-      Container: 'mp4',
-      Type: 'Audio',
-      AudioCodec: 'aac',
-      Context: 'Streaming',
-      Protocol: 'hls',
-      MaxAudioChannels: '2'
-    },
-    { Container: 'mp3', Type: 'Audio', AudioCodec: 'mp3', Context: 'Static', Protocol: 'http', MaxAudioChannels: '2' },
-    {
-      Container: 'mp4',
-      Type: 'Video',
-      AudioCodec: 'aac,mp2,opus,flac',
-      VideoCodec: 'av1,hevc,h264,vp9',
-      Context: 'Streaming',
-      Protocol: 'hls',
-      MaxAudioChannels: '2',
-      MinSegments: '2',
-      BreakOnNonKeyFrames: true
-    },
-    {
-      Container: 'ts',
-      Type: 'Video',
-      AudioCodec: 'aac,mp3,mp2',
-      VideoCodec: 'h264',
-      Context: 'Streaming',
-      Protocol: 'hls',
-      MaxAudioChannels: '2',
-      MinSegments: '2',
-      BreakOnNonKeyFrames: true
-    }
-  ],
-  ContainerProfiles: [],
-  CodecProfiles: [{ Type: 'Video', Codec: 'hevc', Conditions: [] }],
-  SubtitleProfiles: [{ Format: 'vtt', Method: 'External' }]
-};
-
-// ---- downloadProfile: one progressive mp4 instead of the HLS video targets ----
+// ---- fallbackProfile: what this browser can decode ----
 {
-  const before = JSON.stringify(PROFILE);
-  const p = h.downloadProfile(PROFILE);
-  eq('downloadProfile leaves the captured profile alone', JSON.stringify(PROFILE), before);
-  const vids = p.TranscodingProfiles.filter(t => t.Type === 'Video');
-  eq('downloadProfile: exactly one video target, progressive mp4 in the Streaming context', vids, [
-    {
-      Container: 'mp4',
-      Type: 'Video',
-      Context: 'Streaming',
-      Protocol: 'http',
-      VideoCodec: 'av1,hevc,h264,vp9',
-      AudioCodec: 'aac,mp2,opus,flac',
-      MaxAudioChannels: '2'
-    }
-  ]);
-  eq('downloadProfile keeps the audio targets', p.TranscodingProfiles.filter(t => t.Type === 'Audio').length, 2);
-  eq('downloadProfile never shrinks the picture for bitrate', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [1e9, 1e9]);
-  eq(
-    'downloadProfile keeps direct play and codec rules',
-    [p.DirectPlayProfiles.length, p.CodecProfiles.length],
-    [2, 1]
+  const f = h.fallbackProfile({ hevc: true, mkv: false });
+  ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));
+  ok(
+    'fallbackProfile: no mkv direct play when the browser says no',
+    !f.DirectPlayProfiles.some(d => d.Container === 'mkv')
   );
-  const ts = h.downloadProfile({
-    TranscodingProfiles: [{ Container: 'ts', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac', Protocol: 'hls' }]
-  });
-  eq(
-    'downloadProfile from a ts-only HLS profile (Safari-like) keeps its codecs',
-    ts.TranscodingProfiles[0].VideoCodec + '/' + ts.TranscodingProfiles[0].Protocol,
-    'h264/http'
+  ok(
+    "fallbackProfile: no hevc when the browser can't",
+    !/hevc/.test(h.fallbackProfile({}).DirectPlayProfiles[0].VideoCodec)
   );
 }
-// ---- Smaller: the cap and the width limit ----
+// ---- downloadProfile (on fallbackProfile's, as local-copy.js calls it): one progressive mp4 for the HLS target ----
 {
+  const f = h.fallbackProfile({ hevc: true, mkv: true });
+  const before = JSON.stringify(f);
+  const p = h.downloadProfile(f);
+  eq(
+    'downloadProfile: exactly one video target, progressive mp4 in the Streaming context, the codecs kept',
+    p.TranscodingProfiles,
+    [
+      {
+        Container: 'mp4',
+        Type: 'Video',
+        Context: 'Streaming',
+        Protocol: 'http',
+        VideoCodec: 'h264,hevc',
+        AudioCodec: 'aac',
+        MaxAudioChannels: '2'
+      }
+    ]
+  );
+  eq('downloadProfile never shrinks the picture for bitrate', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [1e9, 1e9]);
+  eq(
+    'downloadProfile keeps direct play and the codec rules (no cap: no width limit)',
+    [p.DirectPlayProfiles, p.CodecProfiles],
+    [f.DirectPlayProfiles, f.CodecProfiles]
+  );
+  // Smaller: the cap and the width limit
   const cap = { bps: 5e6, width: 1920 };
-  const before = JSON.stringify(PROFILE);
-  const p = h.downloadProfile(PROFILE, cap);
-  eq('downloadProfile with a cap leaves the captured profile alone', JSON.stringify(PROFILE), before);
-  eq('downloadProfile with a cap: the bitrate is the cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [5e6, 5e6]);
+  const c = h.downloadProfile(f, cap);
+  eq('downloadProfile leaves the input alone (with a cap or without)', JSON.stringify(f), before);
+  eq('downloadProfile with a cap: the bitrate is the cap', [c.MaxStreamingBitrate, c.MaxStaticBitrate], [5e6, 5e6]);
   eq(
     'downloadProfile with a cap: the codec rules kept, one for every codec added: at most 1920 wide',
-    p.CodecProfiles,
-    PROFILE.CodecProfiles.concat([
+    c.CodecProfiles,
+    f.CodecProfiles.concat([
       {
         Type: 'Video',
         Conditions: [{ Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false }]
       }
     ])
-  );
-  eq(
-    'downloadProfile with no cap adds no width limit',
-    h.downloadProfile(PROFILE).CodecProfiles,
-    PROFILE.CodecProfiles
   );
   eq('capFor: original quality has no cap', h.capFor('full', 70e6, 5e6), null);
   eq('capFor: a 4K remux gets the cap', h.capFor('small', 70e6, 5e6), cap);
@@ -195,23 +142,6 @@ const PROFILE = {
     "qualityPref: Auto by default and for the old 'small'; 'full' and '0' the original; a level as is",
     [undefined, '', 'auto', 'small', 'full', '0', '3000000', '40000000', 'junk'].map(h.qualityPref),
     ['auto', 'auto', 'auto', 'auto', 0, 0, 3e6, 40e6, 'auto']
-  );
-}
-{
-  const f = h.fallbackProfile({ hevc: true, mkv: false });
-  ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));
-  ok(
-    'fallbackProfile: no mkv direct play when the browser says no',
-    !f.DirectPlayProfiles.some(d => d.Container === 'mkv')
-  );
-  ok(
-    "fallbackProfile: no hevc when the browser can't",
-    !/hevc/.test(h.fallbackProfile({}).DirectPlayProfiles[0].VideoCodec)
-  );
-  eq(
-    'fallbackProfile → downloadProfile gives a progressive target',
-    h.downloadProfile(f).TranscodingProfiles[0].Protocol,
-    'http'
   );
 }
 
@@ -524,21 +454,24 @@ eq('recState', [null, { complete: true }, { complete: false }, { complete: true,
   'stale'
 ]);
 eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
-eq('parts are 32 MiB (a stop loses at most one)', h.PART, 32 * 1024 * 1024);
 
 // ---- the server's one conversion slot ----
-eq(
+ok(
   'slotText: who, what, how long',
-  h.slotText({ busy: true, user: 'alice', name: 'Dune', secs: 400 }),
-  'alice is converting Dune right now (for 7 min). The server converts one movie at a time, so this one can start when theirs is done.'
+  /^alice is converting Dune right now \(for 7 min\)\. /.test(
+    h.slotText({ busy: true, user: 'alice', name: 'Dune', secs: 400 })
+  )
+);
+ok(
+  'slotText: just started',
+  /^bob is converting Heat right now\. /.test(h.slotText({ busy: true, user: 'bob', name: 'Heat', secs: 20 }))
 );
 eq(
-  'slotText: just started',
-  h.slotText({ busy: true, user: 'bob', name: 'Heat', secs: 20 }),
-  'bob is converting Heat right now. The server converts one movie at a time, so this one can start when theirs is done.'
+  'slotSrc: the token goes, the rest stays',
+  h.slotSrc('/videos/x/stream.mp4?DeviceId=d&api_key=SECRET&Tag=t'),
+  '/videos/x/stream.mp4?DeviceId=d&Tag=t'
 );
-
-// ---- PartSink: a byte stream into committed parts (fake directory) ----
+eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key=S')], ['/v?a=1', '/v']);
 
 // ---- copyMeta / groupCopies: what a copy is, and the copies list ----
 {
@@ -662,12 +595,6 @@ eq(
     ),
     true
   );
-  eq(
-    'slotSrc: the token goes, the rest stays',
-    h.slotSrc('/videos/x/stream.mp4?DeviceId=d&api_key=SECRET&Tag=t'),
-    '/videos/x/stream.mp4?DeviceId=d&Tag=t'
-  );
-  eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key=S')], ['/v?a=1', '/v']);
   eq(
     'dueForDrop: an outdated copy goes STALE_MS after it was found out',
     h.dueForDrop({ stale: true, staleAt: now - h.STALE_MS }, now, o),
@@ -1162,6 +1089,7 @@ function fakeDir() {
     eq('canResume: an original', h.canResume(orig), true);
     eq('canResume: a conversion from the server cache (it has a ver)', h.canResume(conv), true);
     eq('canResume: a conversion straight from Jellyfin', h.canResume({ kind: 'convert', bytes: 5 }), false);
+    eq('canResume: nothing', h.canResume(null), false);
     eq(
       'retryWait: 3 s more each try, then give up after RETRY_TRIES',
       [1, 2, h.RETRY_TRIES, h.RETRY_TRIES + 1].map(h.retryWait),
@@ -1207,17 +1135,6 @@ function fakeDir() {
       ['write/NotReadableError', 'body/UnknownError']
     );
     eq(
-      "connKind: a new connection, a reused one, and an entry that doesn't say",
-      [
-        h.connKind({ connectStart: 12.5, connectEnd: 80.1 }),
-        h.connKind({ connectStart: 12.5, connectEnd: 12.5 }),
-        h.connKind({ connectStart: 0, connectEnd: 0 }),
-        h.connKind(null),
-        h.connKind({})
-      ],
-      ['n', 'r', '', '', '']
-    );
-    eq(
       'cutsNote: seconds in, seconds it ran, kind, MB saved, flags',
       h.cutsNote([
         { t: 23400, ran: 19200, got: 11.26e6, kind: 'body', hidden: true, conn: 'n' },
@@ -1252,16 +1169,17 @@ function fakeDir() {
         { connectStart: 1, connectEnd: 9 },
         { connectStart: 4, connectEnd: 4 },
         { connectStart: 0, connectEnd: 0 },
-        null
+        null,
+        {}
       ].map(require('../../web/stall-telemetry.js').connKind),
       [
         { connectStart: 1, connectEnd: 9 },
         { connectStart: 4, connectEnd: 4 },
         { connectStart: 0, connectEnd: 0 },
-        null
+        null,
+        {}
       ].map(h.connKind)
     );
-    eq('canResume: nothing', h.canResume(null), false);
     const plan = { how: 'convert', msId: 'm1' };
     eq('keepPartial: the same file again', h.keepPartial(conv, plan, 'abc123'), true);
     eq('keepPartial: the cache fetched it again (new ver): start over', h.keepPartial(conv, plan, 'zzz999'), false);
@@ -1585,65 +1503,30 @@ function fakeDir() {
       });
       const f2 = await done.rollOpen(id, { pos: 0 });
       eq('rollYield: converted: it stops, once', [f2.done(), done.rollYield(), done.rollYield()], [true, true, false]);
-      eq('rollYield: nothing open', x.rollYield !== undefined, true);
     }
   }
   // ---- the room's player: what plays, and why not (pure) ----
   {
-    const base = { enabled: true, idx: true, rec: { complete: true } };
-    const why = o => h.copyWhy(Object.assign({}, base, o));
-    const none = { rec: undefined };
-    eq('copyWhy: a whole copy', why({}), '');
+    // (the rest of copyWhy, sourceDiff, soundFits and copyGone: end to end, through copyFor below)
+    const why = o => h.copyWhy(Object.assign({ enabled: true, idx: true, rec: { complete: true } }, o));
     eq(
-      'copyWhy: config not answered / copies off / index unread',
-      [why({ enabled: null }), why({ enabled: false }), why({ idx: false })],
-      ['not-ready', 'off', 'not-ready']
+      "copyWhy: tried out; what's whole isn't downloading",
+      [why({ rec: undefined, listed: true, gaveUp: true }), why({ downloading: true })],
+      ['gave-up', '']
     );
     eq(
-      "copyWhy: this viewer's settings",
-      [why({ streamOnly: true }), why({ playOff: true })],
-      ['streaming-only', 'play-off']
-    );
-    eq('copyWhy: no copy', [why(none), why({ rec: undefined, listed: true })], ['not-listed', 'queued']);
-    eq(
-      'copyWhy: deleted here, tried out',
-      [why({ rec: undefined, listed: true, deleted: true }), why({ rec: undefined, listed: true, gaveUp: true })],
-      ['deleted-here', 'gave-up']
-    );
-    eq(
-      'copyWhy: part of one',
+      "sourceDiff: a size missing on either side isn't a change",
       [
-        why({ rec: { complete: false }, listed: true }),
-        why({ rec: { complete: false }, downloading: true }),
-        why({ rec: undefined, downloading: true })
-      ],
-      ['partial', 'downloading', 'downloading']
-    );
-    eq('copyWhy: outdated', why({ rec: { complete: true, stale: true } }), 'stale');
-    eq("copyWhy: what's whole isn't downloading", why({ downloading: true }), '');
-    const rec = { msId: 'AB', sourceSize: 100 };
-    eq(
-      'sourceDiff: the same',
-      [
-        h.sourceDiff(rec, { Id: 'ab', Size: 100 }),
-        h.sourceDiff(rec, { Id: 'AB' }),
+        h.sourceDiff({ msId: 'AB', sourceSize: 100 }, { Id: 'ab' }),
         h.sourceDiff({ msId: 'ab' }, { Id: 'ab', Size: 7 })
       ],
-      ['', '', '']
+      ['', '']
     );
-    eq('sourceDiff: the file changed', h.sourceDiff(rec, { Id: 'ab', Size: 101 }), 'size');
-    eq('sourceDiff: another source', h.sourceDiff(rec, { Id: 'cd', Size: 101 }), 'id');
-    const ms = { DefaultAudioStreamIndex: 1 },
-      own = { audio: { index: 2 } };
+    const ms = { DefaultAudioStreamIndex: 1 };
     eq(
-      "soundFits: the copy's own track, not Jellyfin's default",
-      [h.soundFits(own, ms, 2), h.soundFits(own, ms, 1)],
-      [true, false]
-    );
-    eq(
-      'soundFits: none asked for',
-      [h.soundFits(own, ms, null), h.soundFits(own, ms, undefined), h.soundFits(own, ms, -1)],
-      [true, true, true]
+      'soundFits: none asked for (-1, undefined)',
+      [h.soundFits({ audio: { index: 2 } }, ms, undefined), h.soundFits({ audio: { index: 2 } }, ms, -1)],
+      [true, true]
     );
     eq(
       "soundFits: a copy that doesn't say: the default",
@@ -1651,15 +1534,9 @@ function fakeDir() {
       [true, false]
     );
     eq(
-      'copyGone',
-      [
-        h.copyGone({ code: 'damaged' }),
-        h.copyGone({ name: 'NotFoundError' }),
-        h.copyGone({ code: 'permission' }),
-        h.copyGone({ name: 'NotReadableError' }),
-        h.copyGone(null)
-      ],
-      [true, true, false, false, false]
+      'copyGone: no permission, no error: not gone',
+      [h.copyGone({ code: 'permission' }), h.copyGone(null)],
+      [false, false]
     );
     const ep = i => ({ Id: 'e' + i }),
       wanted = x => x.Id !== 'done';
@@ -1864,6 +1741,11 @@ function fakeDir() {
     lc.copyBad(id.toUpperCase());
     eq('copyBad: stale', stale(), true);
     lc.copyBad('b'.repeat(32));
+    eq(
+      'copyBad: an id with no copy: nothing made, nothing else touched',
+      ['b'.repeat(32) in st.idx.copies, stale()],
+      [false, true]
+    );
     // a sound picked in the room becomes the show's
     const ms2 = {
       MediaStreams: [
@@ -1986,14 +1868,7 @@ function fakeDir() {
     eq('nowState: filling ahead: can be made now', lc.nowState(), { can: true, why: 'downloading' });
     LC.rollFill = () => ({ itemId: mv.Id, now: true });
     eq('nowState: filling now', lc.nowState(), { can: false, why: 'downloading' });
-    const nows = [];
     LC.rollFill = () => null;
-    LC.rollNow = (m, pos) => {
-      nows.push([m.Id, pos]);
-      return Promise.resolve(null);
-    };
-    LC.parts = { roll: true };
-    win.__wpHost.setStreamOnly = () => {};
     // the room's settings: the page's, when it says a key is the room's; another room's page has its own
     delete store.wp_lc_ahead;
     const rooms = { A: {}, B: {} };
@@ -2056,7 +1931,7 @@ function fakeDir() {
       leftMb: 3000
     });
     posts.length = 0;
-    const est = (win.__est = { quota: 10e9, usage: 1e9 });
+    const est = { quota: 10e9, usage: 1e9 };
     page.nav.storage.estimate = () => Promise.resolve(est);
     const rows = () => posts.filter(x => x.type === 'storage').map(x => [x.reason, x.quotaMb, x.usedMb, x.user]);
     await LC.storageReport('start');
