@@ -2376,6 +2376,9 @@ function playerPage() {
     subfiles: {},
     subsyncOn: false,
     bitrate: 8e6,
+    link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
+    linkSample() {},
+    qualityMenu() {},
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
     jf: (path, o) => {
       if (/PlaybackInfo$/.test(path)) {
@@ -3374,5 +3377,73 @@ function finish() {
     'you: no color picked is a hue from the account name',
     /^hsl\(\d+, 70%, 66%\)$/.test(r.colorForUser('alice')),
     true
+  );
+}
+// ---- quality levels and the connection to the server (2026-12-11) ----
+{
+  eq(
+    'levels: the stream and copies share one list, 5 Mbps among them',
+    r.LEVELS,
+    [40e6, 20e6, 10e6, 8e6, 6e6, 5e6, 4e6, 3e6, 2e6]
+  );
+  eq(
+    'levelFor: the highest level 70% of the connection carries; the lowest when none fits; 0 unknown',
+    [r.levelFor(84e6), r.levelFor(9.3e6), r.levelFor(4.5e6), r.levelFor(1.2e6), r.levelFor(0)],
+    [40e6, 6e6, 3e6, 2e6, 0]
+  );
+  eq('levelFor with a ceiling (copies Auto)', [r.levelFor(84e6, 5e6), r.levelFor(4.5e6, 5e6)], [5e6, 3e6]);
+  const t = 1.8e12;
+  let l = r.linkAdd([], { t, bps: 9e6, src: 'copy' });
+  l = r.linkAdd(l, { t: t + 60000, bps: 8e6, src: 'copy' }); // same source within 5 min: the latest
+  l = r.linkAdd(l, { t: t + 61000, bps: 4e6, src: 'pieces' });
+  eq(
+    'linkAdd: one sample per source per 5 min, the latest',
+    l.map(x => [x.src, x.bps]),
+    [
+      ['copy', 8e6],
+      ['pieces', 4e6]
+    ]
+  );
+  l = r.linkAdd(l, { t: t + 6 * 60000, bps: 10e6, src: 'copy' });
+  eq('linkAdd: past 5 min, another sample', l.length, 3);
+  let many = [];
+  for (let i = 0; i < 40; i++) many = r.linkAdd(many, { t: t + i * 6 * 60000, bps: 1e6 + i, src: 'copy' });
+  eq('linkAdd: 30 kept, the newest', [many.length, many[0].bps], [30, 1e6 + 10]);
+  eq(
+    'linkAdd: none older than 30 days, nothing unmeasured',
+    r.linkAdd([{ t: t - 31 * 86400000, bps: 5e6, src: 'test' }], { t, bps: 0, src: 'test' }),
+    []
+  );
+  const sum = r.linkSummary(l, t + 6 * 60000 + 1000);
+  eq(
+    'linkSummary: usual = the median, now = the last 3 minutes, Auto at most 5 Mbps',
+    [sum.usual, sum.now, sum.n, sum.fits, sum.auto],
+    [8e6, 10e6, 3, 5e6, 5e6]
+  );
+  const slowLink = r.linkSummary([{ t, bps: 2.5e6, src: 'pieces' }], t + 3600e3);
+  eq('linkSummary: a slow link, nothing right now', [slowLink.usual, slowLink.now, slowLink.auto], [2.5e6, 0, 2e6]);
+  eq('linkSummary: nothing measured -> Auto 5 Mbps', r.linkSummary([], t).auto, 5e6);
+  eq('fmtMbps', [r.fmtMbps(5e6), r.fmtMbps(2.4e6), r.fmtMbps(800e3)], ['5 Mbps', '2.4 Mbps', '800 kbps']);
+  // the slow-night pop-up: 2026-11-20's two play stalls 17 s apart, within 3 minutes
+  eq('slowDue: two stalls within 3 min', r.slowDue([t, t + 17000], t + 20000), true);
+  eq(
+    'slowDue: one, or two far apart',
+    [r.slowDue([t], t), r.slowDue([t, t + 4 * 60000], t + 4 * 60000)],
+    [false, false]
+  );
+  eq(
+    'slowText: a stream, both known',
+    r.slowText({ kind: 'stream', now: 2e6, need: 5e6 }),
+    'Slow connection to the server right now (about 2 Mbps; this plays at 5 Mbps). A lower Quality on the room bar keeps it going: 2 Mbps fits now.'
+  );
+  eq(
+    'slowText: a measurement over the need says nothing',
+    r.slowText({ kind: 'stream', now: 50e6, need: 5e6 }),
+    'Slow connection to the server right now. A lower Quality on the room bar keeps it going.'
+  );
+  eq(
+    'slowText: a copy, nothing measured',
+    r.slowText({ kind: 'copy', now: 0, need: 0 }),
+    'Slow connection to the server right now. A lower Quality for copies (Settings → Downloads) helps from the next one.'
   );
 }

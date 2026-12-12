@@ -26,7 +26,6 @@
     onScreen = LC.onScreen,
     playCopies = LC.playCopies,
     pref = LC.pref,
-    quality = LC.quality,
     recState = LC.recState,
     remove = LC.remove,
     removeMany = LC.removeMany,
@@ -34,7 +33,6 @@
     setPref = LC.setPref,
     share = LC.share,
     shareOn = LC.shareOn,
-    smallBps = LC.smallBps,
     st = LC.st,
     stop = LC.stop,
     setStreamOnly = LC.setStreamOnly,
@@ -434,22 +432,56 @@
   // this room's, in this browser: the quality, whether a copy plays, the episodes kept ahead
   function renderRoomSettings(box) {
     box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
-    var small = quality() === 'small';
-    radio(
-      box,
+    var lk = LC.link() || { usual: 0, now: 0, fits: 0 },
+      h = LC.host(),
+      levels = h && h.levels ? h.levels() : [],
+      p = LC.levelPick();
+    var ql = box.appendChild(el('label', 'wp-lc-snd'));
+    ql.appendChild(el('span', null, 'Copies at'));
+    pick(
+      ql,
       'wp-lc-quality',
-      'small',
-      small,
-      'Smaller — 1080p, ' + fmtRate(smallBps()),
-      "A quarter or less of a 4K or Blu-ray movie's size: the server re-encodes it as it downloads. Grain looks a little softer and HDR becomes SDR. Files already about this small come down as they are."
+      p === 'auto' ? 'auto' : String(p),
+      [
+        ['auto', 'Auto: ' + fmtRate(LC.autoLevel()) + ' (recommended)'],
+        ['0', 'Original quality']
+      ].concat(
+        levels.map(function (b) {
+          return [String(b), fmtRate(b)];
+        })
+      )
     );
-    radio(
-      box,
-      'wp-lc-quality',
-      'full',
-      !small,
-      'Original quality',
-      'The picture exactly as it is on the server (a 4K movie is often 20–80 GB).'
+    box.appendChild(
+      el(
+        'div',
+        'wp-lc-note',
+        lk.usual
+          ? 'Your connection to the server usually carries ' +
+              fmtRate(lk.usual) +
+              (lk.now ? ' (' + fmtRate(lk.now) + ' right now)' : '') +
+              ', measured from what this browser downloaded. Auto picks the most it carries, up to 5 Mbps, when a copy begins; a copy keeps that level.'
+          : "Your connection to the server hasn't been measured yet: Auto uses 5 Mbps until it is (from what this browser downloads)."
+      )
+    );
+    var over = p !== 'auto' && lk.fits && (p === 0 || p > lk.fits);
+    if (over)
+      box.appendChild(
+        el(
+          'div',
+          'wp-lc-note wp-lc-warn',
+          'More than your connection usually carries (' +
+            fmtRate(lk.fits) +
+            ' fits): a movie in parts may stop to load. Whole copies and episodes ahead just take longer.'
+        )
+      );
+    box.appendChild(
+      el(
+        'div',
+        'wp-lc-note',
+        p === 0
+          ? 'The picture exactly as it is on the server (a 4K movie is often 20–80 GB).'
+          : 'The server re-encodes a file over the level as it downloads (1080p from 4 Mbps, 720p below, 4K kept from 20 Mbps; HDR becomes SDR). Files already about this small come down as they are.'
+      )
     );
 
     box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));

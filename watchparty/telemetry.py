@@ -119,6 +119,8 @@ _TEL_STR = {
     "stopBy": 24,
     # play: the language of the sound heard (`sound`)
     "soundLang": 8,
+    # copy: whether Auto picked its level (auto | set)
+    "level": 8,
     # copies / copyevent / page: the store (browser | folder); copies: what's held, as
     # "name:state:MB[:w];…" (state d done, p partial, s stale, r a movie in pieces; w watched)
     "store": 8,
@@ -167,6 +169,10 @@ _TEL_NUM = {
     "retries",
     "stalls",
     "waitMs",  # copy: time spent waiting between a cut and its resume (not downloading)
+    # copy / play: the level (a copy's cap, a stream's; 0: the original), and the connection to this
+    # server as the browser usually measures it (web/room.js linkSummary), kbps
+    "levelKbps",
+    "linkKbps",
     # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
     # end), and the buffer's shape at the start (ranges, the hole before the counted one)
     "pausedMs",
@@ -450,6 +456,16 @@ def _sound_note(rec):
     return out
 
 
+def _level_note(rec):
+    """level=<kbps>[/auto] link=<kbps> for a copy or play row that says them."""
+    out = ""
+    if rec.get("levelKbps") is not None:
+        out += " level=%s%s" % (rec["levelKbps"] or "original", "/auto" if rec.get("level") == "auto" else "")
+    if rec.get("linkKbps"):
+        out += " link=%skbps" % rec["linkKbps"]
+    return out
+
+
 async def telemetry_post(request):
     """Stall/error telemetry sink. Body is read as raw bytes and parsed as JSON whatever
     the Content-Type says (navigator.sendBeacon sends text/plain). The CSRF
@@ -496,7 +512,7 @@ async def telemetry_post(request):
         )
     if rec["type"] == "play":
         log.info(
-            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s%s",
+            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("srcKind"),
@@ -508,10 +524,11 @@ async def telemetry_post(request):
             _sound_note(rec),
             " shift=%gs" % rec["ptsShift"] if rec.get("ptsShift") is not None else "",
             " why=%r" % rec["detail"] if rec.get("detail") else "",
+            _level_note(rec),
         )
     if rec["type"] == "copy":
         log.info(
-            "telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s",
+            "telemetry copy user=%s item=%s how=%s src=%s action=%s reason=%s mb=%s from=%s of=%s after=%ss kbps=%s retries=%s stalls=%s%s%s%s%s%s%s%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("how"),
@@ -533,6 +550,7 @@ async def telemetry_post(request):
             " paced" if rec.get("paced") else "",
             " cuts=%s" % rec["cuts"] if rec.get("cuts") else "",
             " stop-by=%s" % rec["stopBy"] if rec.get("stopBy") else "",
+            _level_note(rec),
         )
     if rec["type"] == "copyevent":
         log.info(

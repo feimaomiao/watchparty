@@ -27,10 +27,14 @@ direct, remux, transcode), why that and not a copy (`reason`, such as `queued`, 
 time), what asked for the load (`trigger`: item, join, track,
 fallback, retry), how long it took to the first `canplay` (`durationMs`) and how it ended (`action`:
 ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
-(`call`). Counting the rows with `trigger` item or join gives the copy hit rate.
+(`call`). Counting the rows with `trigger` item or join gives the copy hit rate. `linkKbps` is the
+connection to the server as the browser usually measures it, and `levelKbps` a stream's cap (the
+log line's `level=` and `link=`).
 
 A party copy posts one `copy` row per download run: how it ended (`action`, `reason`, `detail`), the
-MB it started from and reached, its rate, whether it was held to a pace (`paced`), and how often it was cut and resumed (`retries`, with the time spent
+MB it started from and reached, its rate, whether it was held to a pace (`paced`), its quality level
+(`levelKbps`, 0 for the original; `level` auto when Auto picked it, else set) and the connection then
+(`linkKbps`), and how often it was cut and resumed (`retries`, with the time spent
 waiting in between as `waitMs`). `cuts` says what ended each attempt, the first 30 of them, as
 `t+ran:kind:MB:flags;…`:
 
@@ -173,13 +177,27 @@ What each viewer sees is in the help page; this is what the server does.
   same file, and starts over only if the server has fetched the conversion again since. Dolby Vision with an HDR10 base layer is
   copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
   (slower, lower quality; the dialog says so first).
-- **Quality** (per browser, in the dialog): *Smaller* (default) asks Jellyfin for the same file
-  capped at 5 Mbps and 1080p, so anything well over that (4K and Blu-ray movies) is re-encoded by
-  the server as it downloads: about 4.4 GB for two hours instead of the original's median 19 GB,
-  at ~7x real time. HDR comes out SDR (Jellyfin's VideoToolbox path does that even for HDR screens),
-  and grainy films look a little softer (VMAF on five films, 2026-10-18: 96–97 on most, 93–95 on
-  grainy ones). A file under 1.33x the cap (most episodes) comes down as before. *Original quality*
-  keeps the picture untouched. The dialog shows the size against the original's.
+- **Quality** (per room, in Settings → Downloads; 2026-12-11): *Auto* (default), *Original
+  quality*, or a level from the stream's list (40, 20, 10, 8, 6, 5, 4, 3, 2 Mbps). A level asks
+  Jellyfin for the same file capped at that bitrate and a width (4K from 20 Mbps, 1080p from 4,
+  720p below), so anything well over it is re-encoded by the server as it downloads: at 5 Mbps
+  about 4.4 GB for two hours instead of the original's median 19 GB, at ~7x real time. HDR comes
+  out SDR (Jellyfin's VideoToolbox path does that even for HDR screens), and grainy films look a
+  little softer (VMAF at 5 Mbps on five films, 2026-10-18: 96–97 on most, 93–95 on grainy ones;
+  the other levels are unmeasured). A file under 1.33x the cap (most episodes) comes down as it is.
+  Each level is its own conversion on the server, so viewers share one only at the same level.
+  *Auto* takes the highest level the connection usually carries with 30% to spare, never past
+  5 Mbps (5 Mbps until anything is measured), when a copy or a movie in pieces begins; that item
+  keeps its level from then on (another level would be another conversion, and its parts would
+  go). (Before 2026-12-11: *Smaller*, 5 Mbps, the default; a stored Smaller is now Auto.)
+- **The connection to the server** is measured by the browser from what it downloads itself
+  (`wp_link` in localStorage, every room's): a copy at full speed from the server's cache or an
+  original as it is, a movie's part at full speed, and the stream's speed test against Jellyfin.
+  Nothing held to a pace or waiting for a conversion counts. One sample per source per 5 minutes,
+  the last 30 within 30 days; "usual" is their median. Settings and the room bar's Quality show it
+  and mark the level that fits. Two stalls the connection caused (`network-starved`) within 3
+  minutes of one item bring a pop-up, once per item, with the speed right now and a level that
+  fits it.
 - **One conversion at a time, server-wide.** Jellyfin writes a conversion whole into its
   transcode cache (ffmpeg runs ahead at ~80x) and serves the download from there, so a conversion
   in progress holds about the movie's size on the server — a 4K movie is 50–80 GB. The page
