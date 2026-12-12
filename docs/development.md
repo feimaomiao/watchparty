@@ -103,6 +103,32 @@ After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / re
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
 asserts the results. It is not collected by pytest.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to main, on GitHub's
+Ubuntu runners:
+- `test`: `uv sync --locked`, `npm ci`, the hook's whitespace check on the pull request's lines, then
+  `ruff check` + `ruff format --check` + `prettier --check` over the whole tree, then
+  `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
+  harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
+- `docker`: the image builds (`docker build .`: the Dockerfile, its ffmpeg, `uv.lock`).
+
+It does not run the manual checks above (they need a real Jellyfin, a live server or a real
+background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
+list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
+never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
+
+`deploy` runs after both pass, on a push to main (or *Run workflow* on main), when the repository
+variable `DEPLOY_ON_MAIN` is `true`. It runs on a self-hosted runner with the label
+`watchparty-deploy`, which the host registers on its own machine. How it deploys is the host's:
+the runner's environment names a command in `WATCHPARTY_DEPLOY` (the runner's `.env` file),
+called with the checkout's path. The command should do what a deploy by hand does: copy
+the files the image needs (the Deploying section in CLAUDE.md lists them), rebuild,
+check the server answers, and roll back if it doesn't. One deploy runs at a time,
+and a newer push that is waiting replaces an older one. A self-hosted runner runs whatever a
+workflow on a branch of this repository tells it to: keep the repository private, and give push
+access only to people you would let run commands on the host.
+
 ## File layout
 
 The server is the `watchparty/` package, grouped by feature; `web/` holds exactly the files the
