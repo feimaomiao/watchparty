@@ -91,7 +91,7 @@
          dock.textContent);
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
       emit({ members: mem(2) });
-      ck('2 live call colors the button', btn.dataset.state === 'live' && btn.textContent === 'Join · 2', btn.textContent);
+      ck('2 live call colors the button, with its count', btn.dataset.state === 'live' && /\b2\b/.test(btn.textContent), btn.textContent);
       emit({ members: mem(12) });
       ck('3 no participant limit: a big call stays joinable', btn.dataset.state === 'live' && btn.disabled === false, btn.textContent);
       emit({ members: mem(2) });

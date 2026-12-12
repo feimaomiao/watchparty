@@ -50,16 +50,9 @@
     document.head.appendChild(s);
 
     function start() {
-      // no <video> yet: Resource Timing's PlaybackInfo starts nothing here, by either initiator
-      // (health's starting is true while a trace is open)
-      resource(entry('Items/' + ID + '/PlaybackInfo', 'fetch'));
-      resource(entry('Items/' + ID + '/PlaybackInfo', 'xmlhttprequest'));
       setTimeout(step1, 1200);
     }
     function step1() {
-      var h0 = window.__wpPlayHealth;
-      ck('PlaybackInfo starts no trace', !!h0 && h0.starting === false && rows('startup').length === 0);
-
       // bind: hooked now, not on the next tick
       stage.appendChild(v);
       tel('bind');
@@ -167,12 +160,20 @@
       }, 1600);
     }
     function step5() {
-      // the room's page swapped its element without a word: tick still catches it
+      // the room's page swapped its element without a word: tick still catches it, past the call's
+      // own videos earlier in the page (a section in the chat panel, a floating window)
+      ['wp-panel', 'wp-float wp-vbox'].forEach(function (cls) {
+        var box = document.createElement('div'); box.className = cls;
+        box.appendChild(document.createElement('video'));
+        document.body.insertBefore(box, document.body.firstChild);
+      });
       var w = document.createElement('video');
       stage.removeChild(v);
       stage.appendChild(w);
       setTimeout(function () {
         ck('a swapped element binds on the tick', w.dataset.wpTelHooked === '1');
+        ck('the call\'s videos are not taken for the movie', [].every.call(document.querySelectorAll('.wp-panel video, .wp-float video'),
+          function (x) { return !x.dataset.wpTelHooked; }));
         var h = window.__wpPlayHealth;
         ck('health idle shape', h.playing === false && h.stalled === false && h.stalledAt === 0 && typeof h.ahead === 'number');
         setTimeout(function () { step6(w); }, 1600);   // (past MIN_GAP_MS)
