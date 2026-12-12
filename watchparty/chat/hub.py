@@ -59,6 +59,7 @@ PROFILE_SAVE_DELAY_S = 1.0  # a burst of /nick and /color is one profiles.json w
 # protocol-level pong (automatic in every browser, so cached overlays need no change).
 # It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
 WS_RTT_PING_S = 10
+WS_FIRST_PING_S = 1  # the first ping comes soon after the hello: a number quickly
 # A party room's player sockets are pinged faster, so a viewer whose connection died silently is a
 # drop (timeline.py) within seconds, not at the heartbeat's 30. Closed once this many pings in a row
 # went unanswered: with the 3 s between them, no pong for 9 s. Counted in pings, not seconds, so a
@@ -883,7 +884,7 @@ class Hub:
         )
 
     async def _rtt_ping_loop(self, ws, lat, room, abort):
-        await asyncio.sleep(1)  # first number quickly, then every WS_RTT_PING_S
+        await asyncio.sleep(WS_FIRST_PING_S)  # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
             rec = room.clients.get(ws)
             player = rec is not None and rec.get("player")

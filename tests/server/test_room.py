@@ -370,6 +370,7 @@ async def _hello(ws, user, player=True):
 
 
 def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grace_is_over(monkeypatch):
+    monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.05)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
     monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.4)
 
@@ -385,9 +386,9 @@ def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grac
             await s.send_json({"type": "tl-ready", "rev": t["rev"]})
             assert (await _recv_type(a, "timeline"))["phase"] == "playing"
             t0 = time.monotonic()
-            t = await _recv_type(a, "timeline", timeout=3.0)  # (the first ping is 1 s in)
+            t = await _recv_type(a, "timeline", timeout=3.0)
             assert (t["phase"], t["why"], t["by"]) == ("waiting", "dropped", "bob")
-            assert time.monotonic() - t0 < 2.4
+            assert time.monotonic() - t0 < 1.4
             assert len(app["hub"].rooms[ROOM].clients) == 1
             assert app["hub"].rooms[ROOM].party.timeline.dropped_users() == ["bob"]
             # alice answers her pings all along: she was never in danger
@@ -400,6 +401,7 @@ def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grac
 
 
 def test_liveness_leaves_a_silent_non_player_alone(monkeypatch):
+    monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.02)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.02)
     monkeypatch.setattr(hub, "WS_RTT_PING_S", 0.02)
 
@@ -408,7 +410,7 @@ def test_liveness_leaves_a_silent_non_player_alone(monkeypatch):
         async with aiohttp.ClientSession() as http_s:
             s = await _silent(http_s, url)
             await _hello(s, "cara", player=False)
-            await asyncio.sleep(1.4)  # many more pings than a player gets
+            await asyncio.sleep(0.4)  # many more pings than a player gets
             assert len(app["hub"].rooms[ROOM].clients) == 1
             await s.close()
         await runner.cleanup()
@@ -418,6 +420,7 @@ def test_liveness_leaves_a_silent_non_player_alone(monkeypatch):
 
 def test_a_silent_close_says_how_long_the_socket_was_quiet(monkeypatch, caplog):
     # (the line that tells a dead link from a page that stopped reading: 11-09's three closes had only the user)
+    monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.05)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
     caplog.set_level("INFO", logger="watchparty")
 
@@ -433,7 +436,7 @@ def test_a_silent_close_says_how_long_the_socket_was_quiet(monkeypatch, caplog):
                 if m.type == aiohttp.WSMsgType.PING:
                     await once.pong(m.data)
                     break
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(0.5)
             assert not app["hub"].rooms[ROOM].clients
             await never.close()
             await once.close()
@@ -531,13 +534,14 @@ def test_back_note_takes_only_what_it_knows():
 
 def test_liveness_doesnt_take_a_new_player_for_a_silent_one(monkeypatch):
     # (the pings a socket missed while it wasn't a player: seconds apart, and none since it became one)
+    monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.05)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
 
     async def scenario():
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "alice", player=False)
-            await asyncio.sleep(1.2)
+            await asyncio.sleep(0.3)
             await _send(a, type="tl-player", on=True)
             await asyncio.sleep(0.4)
             assert len(app["hub"].rooms[ROOM].clients) == 1
