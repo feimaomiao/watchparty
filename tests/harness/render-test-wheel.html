@@ -6,10 +6,6 @@
 <script>
   // The wheel over a volume slider (chat-overlay.js wheelRange: each person's call volume) moves it
   // 5% a notch, 1% with Shift, clamped, firing 'input' like a drag; a slider the selector doesn't
-  // name is left alone, and the page doesn't scroll.
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {}; window.WebSocket.prototype.close = function () {};
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>

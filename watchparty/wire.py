@@ -40,19 +40,6 @@ def _clean_field(value, cap):
     return _CTRL_CHARS.sub("", _clean_text(value or "")).strip()[:cap]
 
 
-def _coerce_pos(value):
-    """Client playback position (seconds) -> clamped int in [0, 360000], or None if absent/invalid."""
-    if value is None:
-        return None
-    try:
-        n = int(float(value))
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if n < 0 or n > 360000:
-        return None
-    return n
-
-
 def _normalize_color(value):
     """Validate a client-supplied #rrggbb color and lift dark colors toward white so they
     stay legible on the dark panel. Returns a #rrggbb hex, or '' if absent/invalid.
@@ -130,7 +117,6 @@ def hist_wire(entry):
         "user": entry["user"],
         "text": entry["text"],
         "nick": entry.get("nick", ""),
-        "pos": entry.get("pos"),
         "item": entry.get("item", ""),
         "color": entry.get("color", ""),
         "replyTo": entry.get("replyTo"),
@@ -223,7 +209,6 @@ def _restore_entry(e):
         "user": str(e.get("user") or "guest"),
         "text": e["text"],
         "nick": str(e.get("nick") or ""),
-        "pos": e.get("pos"),
         "item": str(e.get("item") or ""),
         "color": str(e.get("color") or ""),
         "replyTo": e.get("replyTo") if isinstance(e.get("replyTo"), dict) else None,

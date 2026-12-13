@@ -220,13 +220,15 @@ def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch):
 
 
 async def _join(ws, group, user):
-    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "nick": user[:3], "player": True}))
+    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "player": True}))
     return await _recv_type(ws, "joined")
 
 
 def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later():
     async def scenario():
-        runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
+        app = create_app(default_cfg(), scratch_path(), "")
+        app["hub"].profiles.set_nick("alice", "ali")  # (its name is the server's, never the hello's)
+        runner, base = await serve(app)
         url = chat_ws(base)
         key = "k" * 24
         async with websockets.connect(url) as a, websockets.connect(url) as b:

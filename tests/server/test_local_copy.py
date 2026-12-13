@@ -1,28 +1,12 @@
-# local-copy.js (party copies) is loaded by the overlay from the watchparty origin like call.js;
-# the server serves web/ from an allowlist and every browser test loads it some other way, so
-# only this test notices a 404.
 import asyncio
 import aiohttp
 from helpers import default_cfg, scratch_path, serve
 from watchparty.app import create_app
 
 
-def test_local_copy_js_is_served_like_the_other_assets():
-    async def scenario():
-        runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
-        async with aiohttp.ClientSession() as s:
-            r = await s.get(base + "/local-copy.js")
-            assert r.status == 200
-            assert "no-cache" in r.headers.get("Cache-Control", "")
-            assert "Access-Control-Allow-Origin" not in r.headers  # same-origin only (no Jellyfin page fetches it)
-            assert "__wpLcStarted" in await r.text()
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- /copies/slot: one conversion at a time ----
 import json
+import time
 from watchparty.media import copies
 
 ITEM_A, ITEM_B = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
@@ -77,18 +61,16 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
                 assert r.headers.get("Cache-Control") == "no-store"
                 return r.status, await r.json()
 
-            async def get():
-                r = await s.get(base + "/copies/slot")
-                assert r.headers.get("Cache-Control") == "no-store"
-                return await r.json()
+            def get():  # who holds the slot (the booking's own view; a refused take carries it as `busy`)
+                return app["copy_slot"].view(time.monotonic())
 
-            assert await get() == {"busy": False}
+            assert get() == {"busy": False}
             st, j = await post(
                 {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 4e10, "dl": DL}
             )
             assert st == 200 and j["ok"] and j["ttl"] == 90
             lease = j["lease"]
-            g = await get()
+            g = get()
             assert g["busy"] and g["user"] == "alice" and g["name"] == "Dune" and "token" not in json.dumps(g)
             st, j = await post({"op": "take", "token": "tokenBob-12345", "item": ITEM_B, "name": "Heat", "dl": DL})
             assert st == 409 and j["busy"]["user"] == "alice" and j["busy"]["name"] == "Dune"
@@ -102,7 +84,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
             assert (await post({"op": "renew", "lease": "x" * 24}))[0] == 404
             # freeing stops the encoding (a second stop after the overlay's own is harmless)
             st, j = await post({"op": "free", "lease": lease})
-            assert st == 200 and j["ok"] and (await get()) == {"busy": False}
+            assert st == 200 and j["ok"] and get() == {"busy": False}
             await asyncio.sleep(0.05)
             assert calls == [("tokenAlice-1234", "dev-alice-wpcopy", "wpcopy1")]
             # bob books; his tab closes (no renew): the booking lapses and the server stops his encoding
@@ -117,7 +99,8 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
             )
             assert st == 200
             app["copy_slot"].lease["expires"] = 0
-            assert (await get()) == {"busy": False}
+            assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 404  # every slot request lapses it first
+            assert get() == {"busy": False}
             await asyncio.sleep(0.05)
             assert calls[-1] == ("tokenBob-12345", "dev-bob-wpcopy", "s2")
             # a booking without download ids (nothing to stop) frees cleanly too
@@ -141,8 +124,7 @@ def test_copy_slot_off_with_party_copies_off():
             r = await s.post(
                 base + "/copies/slot", data=json.dumps({"op": "take", "token": "tokenAlice-1234", "item": ITEM_A})
             )
-            assert r.status == 403
-            assert (await (await s.get(base + "/copies/slot")).json()) == {"busy": False, "off": True}
+            assert r.status == 403 and (await r.json())["error"] == "off"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -156,8 +138,7 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name():
             r = await s.post(
                 base + "/copies/slot", data=json.dumps({"op": "take", "user": "carol", "item": ITEM_A, "name": "Dune"})
             )
-            assert r.status == 200
-            assert (await (await s.get(base + "/copies/slot")).json())["user"] == "carol"
+            assert r.status == 200 and app["copy_slot"].lease["user"] == "carol"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -194,7 +175,6 @@ def test_copy_notice_texts():
         copies.copy_notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1]
         == "Dune: out of storage space., after 40 s"
     )
-    assert copies.copy_notice("freed", lease, 40)[0] == "alice finished or stopped a party copy"  # an older overlay
     assert copies.copy_notice("replaced", lease, 40) is None
 
 
@@ -226,10 +206,10 @@ def test_copy_slot_notices_follow_the_booking():
             await post({"op": "free", "lease": j["lease"], "outcome": "done", "bytes": 4.9e8})
             _, j = await post(take)  # the same copy again, soon after
             _, j = await post(take)  # a reload while booked: replaced
-            await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})  # unknown -> no outcome
+            await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})  # unknown: stopped
             _, j = await post(take)
             app["copy_slot"].lease["expires"] = 0
-            await s.get(base + "/copies/slot")  # lapses it
+            await post({"op": "renew", "lease": j["lease"]})  # lapses it (every slot request does first)
             await asyncio.sleep(0.05)
             assert sent == [
                 "alice is downloading the next episode",
@@ -240,7 +220,7 @@ def test_copy_slot_notices_follow_the_booking():
                 "alice's party copy is ready",
                 "alice is converting a party copy again",
                 "alice is converting a party copy again",
-                "alice finished or stopped a party copy",
+                "alice stopped a party copy",
                 "alice is converting a party copy again",
                 "alice's party copy stopped checking in",
             ]

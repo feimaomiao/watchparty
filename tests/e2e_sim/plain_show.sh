@@ -1,5 +1,5 @@
 #!/bin/bash
-# Adds "WP Plain" to the throwaway Jellyfin (tests/e2e_syncplay/throwaway_jellyfin.sh, already up): a
+# Adds "WP Plain" to the throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh, already up): a
 # show of two 10-minute mp4 episodes (H.264 + AAC), so a party copy of one is the ORIGINAL straight
 # from Jellyfin -- the stock throwaway's show is mkv + AC3, whose copies are conversions.
 # For downloads_bad_link.js plain. Same environment as the throwaway (WP_SPTEST_DIR, WP_SPTEST_PLATFORM).

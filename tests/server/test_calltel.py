@@ -78,7 +78,7 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
     )
     assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
     assert calltel.sanitize_stats({"rttMs": 3}) is None  # needs a peer
-    # the relay probe's numbers ride the same row (call-relayprobe.js); the LiveKit days' `mode` is gone
+    # the relay probe's numbers ride the same row (call-relayprobe.js)
     relay = {
         "relayN": 1498,
         "relayP50": 34,
@@ -90,7 +90,7 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
         "relayLost": 2,
         "relayReopens": 1,
     }
-    assert calltel.sanitize_stats(dict({"peer": "Bob", "mode": "sfu"}, **relay)) == dict({"peer": "Bob"}, **relay)
+    assert calltel.sanitize_stats(dict({"peer": "Bob"}, **relay)) == dict({"peer": "Bob"}, **relay)
     assert calltel.sanitize_stats({"peer": "Bob", "relayP50": -1, "relayN": "many"}) == {"peer": "Bob"}
     assert calltel.sanitize_event({"ev": "nope"}) is None
     ev = calltel.sanitize_event({"ev": "join-fail", "err": "NotAllowedError" * 10, "method": "video", "x": 1})
@@ -100,25 +100,33 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums():
     assert calltel.sanitize_event({"ev": "join-fail", "err": "InsecureContextError"})["err"] == "InsecureContextError"
 
 
-def test_sanitize_stats_tier_breakdown_priority_and_tile_heal():
-    # which limit holds a link's video tier, the viewer's priority, and the camera watchdog
-    got = calltel.sanitize_stats(
-        {"peer": "Bob", "tierV": 1, "adaptV": 3, "peerDownV": 1, "peerP": 0, "dispV": 2, "tiles": 1, "prio": "cams"}
-    )
-    assert got == {
+def test_the_video_fields_a_call_reports_pass_the_sanitizer():
+    # which limit holds a link's video tier (1080p is tier 4), the viewer's priority, the camera
+    # watchdog, the pure-call stage, the capture height, 1080p on a free link (10-31), the codec and
+    # the room's duck (11-06); a photo event, never any image data
+    good = {
         "peer": "Bob",
-        "tierV": 1,
+        "tierV": 4,
         "adaptV": 3,
         "peerDownV": 1,
         "peerP": 0,
         "dispV": 2,
         "tiles": 1,
         "prio": "cams",
+        "video": "pure",
+        "pure": True,
+        "capH": 1080,
+        "free": True,
+        "codec": "vp9",
+        "duckPct": 37,
     }
-    bad = calltel.sanitize_stats({"peer": "Bob", "tierV": 9, "peerP": -1, "prio": "popcorn"})
-    assert bad == {"peer": "Bob"}
+    assert calltel.sanitize_stats(dict(good)) == good
+    bad = {"peer": "Bob", "tierV": 5, "peerP": -1, "prio": "popcorn", "duckPct": 101, "codec": "<script>"}
+    assert calltel.sanitize_stats(bad) == {"peer": "Bob"}
     ev = calltel.sanitize_event({"ev": "tile-heal", "detail": "offscreen,stuck view=everyone/float"})
     assert ev == {"ev": "tile-heal", "detail": "offscreen,stuck view=everyone/float"}
+    e = calltel.sanitize_event({"ev": "photo", "detail": "taken 1920x1080", "data": "AAAA"})
+    assert e == {"ev": "photo", "detail": "taken 1920x1080"}
 
 
 def test_stats_rate_limited_per_socket_and_peer():
@@ -332,26 +340,6 @@ def test_admin_page_has_the_calls_section_and_renders_data_as_text():
     assert "innerHTML" not in section and "insertAdjacentHTML" not in section
 
 
-def test_voice_isolation_files_are_served():
-    import os
-
-    async def scenario():
-        runner, base, url, app = await _start()
-        loop = asyncio.get_running_loop()
-        import urllib.request
-
-        for name in ("rnnoise-worklet.js", "rnnoise.wasm", "rnnoise_simd.wasm"):
-            r = await loop.run_in_executor(None, lambda name=name: urllib.request.urlopen(base + "/" + name))
-            assert r.status == 200, name
-            assert "no-cache" in r.headers.get("Cache-Control", ""), name
-        body = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/rnnoise_simd.wasm").read())
-        here = os.path.join(os.path.dirname(__file__), "..", "..", "web", "rnnoise_simd.wasm")
-        assert body == open(here, "rb").read() and body[:4] == b"\0asm"
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkeypatch):
     """The Docker image gzips the served web files (Dockerfile); aiohttp must hand the .gz to a
     client that accepts gzip, keep our headers, and serve the plain file to anyone else."""
@@ -384,33 +372,6 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(tmp_path, monkey
         await runner.cleanup()
 
     asyncio.run(scenario())
-
-
-def test_pure_call_and_photo_fields_pass_the_sanitizer():
-    # spec 2026-10-10: 1080p is tier 4, the pure-call stage reports video "pure", the capture height
-    # and a photo event (never any image data) go through
-    s = calltel.sanitize_stats(
-        {
-            "peer": "bob",
-            "tierV": 4,
-            "adaptV": 4,
-            "peerDownV": 4,
-            "dispV": 4,
-            "video": "pure",
-            "pure": True,
-            "capH": 1080,
-        }
-    )
-    assert (s["tierV"], s["adaptV"], s["peerDownV"], s["dispV"]) == (4, 4, 4, 4)
-    assert (s["video"], s["pure"], s["capH"]) == ("pure", True, 1080)
-    assert calltel.sanitize_stats({"peer": "bob", "free": True})["free"] is True  # 1080p on a free link (10-31)
-    assert calltel.sanitize_stats({"peer": "bob", "codec": "vp9"})["codec"] == "vp9"
-    assert calltel.sanitize_stats({"peer": "bob", "duckPct": 37})["duckPct"] == 37  # the room's duck (11-06)
-    assert "duckPct" not in calltel.sanitize_stats({"peer": "bob", "duckPct": 101})
-    assert "codec" not in calltel.sanitize_stats({"peer": "bob", "codec": "<script>"})
-    assert "tierV" not in calltel.sanitize_stats({"peer": "bob", "tierV": 5})
-    e = calltel.sanitize_event({"ev": "photo", "detail": "taken 1920x1080", "data": "AAAA"})
-    assert e == {"ev": "photo", "detail": "taken 1920x1080"}
 
 
 def test_lip_sync_skew_is_signed_and_its_heal_is_an_event():

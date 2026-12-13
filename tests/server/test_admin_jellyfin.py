@@ -632,39 +632,6 @@ def test_a_jellyfin_that_cannot_say_whose_token_it_is_is_a_503_not_a_refusal():
     asyncio.run(scenario())
 
 
-def test_a_browser_still_sending_the_shared_password_is_one_stale_sign_in_not_guesses(monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(admin, "_now", lambda: clock[0])
-
-    async def scenario():
-        asked = []
-        users = dict(USERS)
-        users[("mira", "s3cret")] = True  # (an administrator whose own Jellyfin password it happens to be)
-        app, runner, base, get = await _start(users, admin_pw="s3cret", asked=asked)
-        # an admin page left open from before: the same Basic sign-in, every few seconds
-        for _ in range(admin.ADMIN_FREE_TRIES * 4):
-            assert (await get(_as("alice", "s3cret"), "/admin/calls.json"))[0] == 401
-            assert (await get(_as("", "s3cret"), "/admin/calls.json"))[0] == 401  # (no name: nobody to ask about)
-            clock[0] += 10
-        assert asked == ["alice"]  # Jellyfin heard of it once: not a failed sign-in on that account each time
-        assert app["admin_fails"]["by"] == {}  # and the address is not locked for it
-        st, _, body = await get(_as("alice", "s3cret"))
-        assert st == 401 and 'id="signin"' in body  # /admin itself: the sign-in page
-        assert (await get(_as("alice", "hunter2")))[0] == 200  # the real sign-in works from that address
-        # where it is someone's Jellyfin password too, it is that: asked, and in
-        assert (await get(_as("mira", "s3cret")))[0] == 200 and asked == ["alice", "alice", "mira"]
-        # left alone for a while, it is asked about once more, and not counted then either
-        clock[0] += admin.ADMIN_LOGIN_IDLE_S + 1
-        assert (await get(_as("alice", "s3cret"), "/admin/calls.json"))[0] == 401
-        assert asked.count("alice") == 3 and app["admin_fails"]["by"] == {}
-        # a wrong password that is not the shared one is a guess, as ever
-        assert (await get(_as("alice", "guess"), "/admin/calls.json"))[0] == 401
-        assert len(app["admin_fails"]["by"]) == 1
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])

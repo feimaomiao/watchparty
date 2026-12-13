@@ -45,8 +45,8 @@ def test_create_list_rename_and_delete_a_room(caplog):
             rid = (await r.json())["id"]
             assert rooms._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
             listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
-            assert [(x["id"], x["name"], x["by"], x["kept"], x["shows"], x["people"]) for x in listed] == [
-                (rid, "Movie nights", "alice", True, [{"series": S1, "next": E1, "by": "alice"}], [])
+            assert [(x["id"], x["name"], x["by"], x["shows"], x["people"]) for x in listed] == [
+                (rid, "Movie nights", "alice", [{"series": S1, "next": E1, "by": "alice"}], [])
             ]
             room = app["hub"].rooms["room:" + rid]
             assert room.expire is None  # named: kept, no wipe timer
@@ -171,51 +171,6 @@ def test_with_sign_in_checks_off_nobody_is_an_administrator():
     asyncio.run(scenario())
 
 
-def test_a_named_room_survives_a_restart_and_unnaming_it_lets_it_go(monkeypatch):
-    path = scratch_path("history.json")
-
-    async def scenario():
-        runner, base, app = await _start(history_path=path)
-        async with aiohttp.ClientSession() as s:
-            rid = (
-                await (
-                    await s.post(
-                        base + "/rooms",
-                        json={"name": "Kept", "shows": [{"series": S1, "next": E1}]},
-                        headers={"X-Watchparty-User": "alice"},
-                    )
-                ).json()
-            )["id"]
-        await runner.cleanup()  # a deploy
-        runner, base, app = await _start(history_path=path)
-        room = app["hub"].rooms.get("room:" + rid)
-        assert room is not None and room.party.meta["name"] == "Kept" and room.expire is None
-        assert room.party.shows[0]["next"] == E1
-        ws_url = chat_ws(base)
-        async with websockets.connect(ws_url) as a:
-            await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
-            await _recv_type(a, "joined")
-            await a.send(json.dumps({"type": "room-meta", "name": ""}))  # unnamed: a passing room again
-            m = (await _recv_type(a, "room-meta"))["meta"]
-            assert "name" not in m and m["by"] == "alice"  # (its creator stays: review R1)
-        await asyncio.sleep(0.2)
-        assert room.expire is not None  # now it goes once empty long enough
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_the_homepage_is_the_room_page():
-    async def scenario():
-        runner, base, _ = await _start()
-        async with aiohttp.ClientSession() as s:
-            r = await s.get(base + "/")
-            assert r.status == 200 and "<title>Watch Party</title>" in await r.text()
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- who can join (user 10-31: chosen at creation; only the creator changes it) ----
 
 
@@ -284,6 +239,12 @@ def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
                 m = await _recv_type(a, "room-meta")
                 assert m["meta"]["name"] == "Bob's now" and m["meta"]["access"] == "list"  # ...but can't open it up
                 await _recv_type(b, "room-meta")  # (his own, back)
+                # R1: clearing the name once dropped the creator and the guest list; a guest can't clear
+                # it at all (an unnamed room is wiped once empty: a way round creator-only delete)
+                await b.send(json.dumps({"type": "room-meta", "name": "", "allowed": [], "dropPause": False}))
+                m = (await _recv_type(a, "room-meta"))["meta"]
+                assert (m["name"], m["by"], m["allowed"]) == ("Bob's now", "alice", ["bob", "carol"])
+                await _recv_type(b, "room-meta")
                 await a.send(
                     json.dumps({"type": "room-meta", "access": "list", "allowed": ["bob"]})
                 )  # the creator takes carol off
@@ -300,67 +261,11 @@ def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
     asyncio.run(scenario())
 
 
-def test_who_can_join_survives_a_restart():
-    path = scratch_path("history.json")
-
-    async def scenario():
-        runner, base, app = await _start(history_path=path)
-        async with aiohttp.ClientSession() as s:
-            rid = (
-                await (
-                    await s.post(
-                        base + "/rooms",
-                        json={"name": "Kept", "access": "list", "allowed": ["bob"]},
-                        headers={"X-Watchparty-User": "alice"},
-                    )
-                ).json()
-            )["id"]
-        await runner.cleanup()
-        runner, base, app = await _start(history_path=path)
-        m = app["hub"].rooms["room:" + rid].party.meta
-        assert (m["by"], m["access"], m["allowed"]) == ("alice", "list", ["bob"])
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 # ---- review fixes (2026-10-31) ----
 
 
-def test_a_guest_clearing_the_name_cant_take_an_invite_only_room():
-    """R1: clearing the name once dropped the creator and the guest list. Since 2026-11-12 a guest can't
-    clear it at all (an unnamed room is wiped once empty: a way round creator-only delete)."""
-
-    async def scenario():
-        runner, base, app = await _start()
-        async with aiohttp.ClientSession() as s:
-            rid = (
-                await (
-                    await s.post(
-                        base + "/rooms",
-                        json={"name": "Ours", "access": "list", "allowed": ["bob"]},
-                        headers={"X-Watchparty-User": "alice"},
-                    )
-                ).json()
-            )["id"]
-            ws_url = chat_ws(base)
-            async with websockets.connect(ws_url) as b:
-                await b.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "bob"}))
-                await _recv_type(b, "joined")
-                await b.send(json.dumps({"type": "room-meta", "name": "", "dropPause": False}))
-                m = (await _recv_type(b, "room-meta"))["meta"]
-                assert (m["by"], m["access"], m["allowed"], m["name"]) == ("alice", "list", ["bob"], "Ours")
-                await b.send(json.dumps({"type": "room-meta", "name": "Mine", "access": "list", "allowed": []}))
-                m = (await _recv_type(b, "room-meta"))["meta"]
-                assert (m["name"], m["by"], m["allowed"]) == ("Mine", "alice", ["bob"])  # renamed, nothing else
-            assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "bob"})).status == 403
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
-    """R5: a tab reconnecting after the delete re-made the room; R4: hello took any room: id."""
+def test_a_deleted_rooms_id_is_refused_for_a_while():
+    """R5: a tab reconnecting after the delete re-made the room."""
 
     async def scenario():
         runner, base, app = await _start()
@@ -372,14 +277,9 @@ def test_a_deleted_rooms_id_is_refused_for_a_while_and_a_bad_id_always():
             )["id"]
             assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "alice"})).status == 204
         ws_url = chat_ws(base)
-        for group, reason in (
-            ("room:" + rid, "room-deleted"),
-            ("room:NOT_AN_ID", "bad-hello"),
-            ("room:" + "a" * 40, "bad-hello"),
-        ):
-            async with websockets.connect(ws_url) as a:
-                await a.send(json.dumps({"type": "hello", "groupId": group, "user": "alice"}))
-                assert (await _recv_type(a, "error"))["reason"] == reason, group
+        async with websockets.connect(ws_url) as a:  # (a bad id: test_server's group id test)
+            await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
+            assert (await _recv_type(a, "error"))["reason"] == "room-deleted"
         assert "room:" + rid not in app["hub"].rooms
         await runner.cleanup()
 
@@ -479,31 +379,6 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
         assert app["hub"].rooms["room:" + ra].party.stream_only == set()
         for w in (a1, a2, a3, a4, b, b2):
             await w.close()
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_a_rooms_streaming_only_choices_survive_a_restart():
-    async def scenario():
-        hp = scratch_path("history.json")
-        runner, base, app = await _start(history_path=hp)
-        async with aiohttp.ClientSession() as s:
-            rid = (
-                await (
-                    await s.post(base + "/rooms", json={"name": "Kept"}, headers={"X-Watchparty-User": "alice"})
-                ).json()
-            )["id"]
-        ws_url = chat_ws(base)
-        async with websockets.connect(ws_url) as a:
-            await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
-            await _recv_type(a, "joined")
-            await a.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
-            await _recv_type(a, "copy-pref")
-        app["hub"].flush_history()
-        await runner.cleanup()
-        runner, base, app = await _start(history_path=hp)
-        assert app["hub"].rooms["room:" + rid].party.stream_only == {"alice"}
         await runner.cleanup()
 
     asyncio.run(scenario())

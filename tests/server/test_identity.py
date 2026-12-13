@@ -145,14 +145,3 @@ def test_the_token_never_reaches_the_log(caplog):
     text = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith(("watchparty", "aiohttp")))
     assert "join group=room:group1 user=Alice" in text  # the records were captured at all
     assert "tok-alice-0001" not in text and "tok-unknown-99" not in text
-
-
-def test_without_identity_check_the_hello_is_trusted():
-    async def scenario():
-        app = create_app(default_cfg(), scratch_path(), "")
-        runner, base = await serve(app)
-        async with websockets.connect(chat_ws(base)) as a:
-            assert (await _hello(a, "Alice"))["you"] == "Alice"
-        await runner.cleanup()
-
-    asyncio.run(scenario())

@@ -36,7 +36,6 @@ from watchparty.wire import (
     _ITEM_ID_RE,
     _clean_field,
     _clean_text,
-    _coerce_pos,
     _display_name,
     _normalize_color,
     _restore_entry,
@@ -59,6 +58,7 @@ PROFILE_SAVE_DELAY_S = 1.0  # a burst of /nick and /color is one profiles.json w
 # protocol-level pong (automatic in every browser, so cached overlays need no change).
 # It rides the same path as the media (tailscale serve -> this port), with no tailscale API.
 WS_RTT_PING_S = 10
+WS_FIRST_PING_S = 1  # the first ping comes soon after the hello: a number quickly
 # A party room's player sockets are pinged faster, so a viewer whose connection died silently is a
 # drop (timeline.py) within seconds, not at the heartbeat's 30. Closed once this many pings in a row
 # went unanswered: with the 3 s between them, no pong for 9 s. Counted in pings, not seconds, so a
@@ -411,7 +411,7 @@ class Hub:
         """Rooms from history.json, each armed to be wiped if nobody comes back to it."""
         for group, d in self.history.load().items():
             if not isinstance(d, dict) or not tlmod.is_room(group):
-                continue  # (a Jellyfin SyncPlay group's chat, from before 2026-12-11: no longer a room)
+                continue  # (only a party room's id is a room: anything else in the file is not one)
             r = self.room(str(group))
             for e in d.get("entries") if isinstance(d.get("entries"), list) else []:
                 ent = _restore_entry(e)
@@ -421,9 +421,8 @@ class Hub:
                 r._seq = max(int(d.get("seq") or 0), r._seq)
             except (TypeError, ValueError):
                 pass
-            # its own section (before 10-31 the same keys sat beside the chat): a bad chat costs
-            # the chat only, never the room
-            p = d["party"] if isinstance(d.get("party"), dict) else d
+            # its own section: a bad chat costs the chat only, never the room
+            p = d["party"] if isinstance(d.get("party"), dict) else {}
             r.party = PartyRoom.from_json(p)
             if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
                 r.active_at = float(p["active"])
@@ -679,18 +678,18 @@ class Hub:
 
     async def _shows_frame(self, c, m, raw):
         # the room's shows aren't playback: any member edits them, a page whose player failed too
-        # (review R2: a non-player's edits were dropped, so Edit room half-saved)
-        if c.rec is None:
+        # (review R2: a non-player's edits were dropped, so Edit room half-saved). add and next only: the
+        # whole list (removing, reordering) comes with Edit room's room-meta
+        op = m.get("op")
+        if c.rec is None or op not in ("add", "next"):
             return
         was = c.room.party.shows_wire()
-        if c.room.party.shows_edit(
-            m.get("op"), m.get("series"), m.get("next"), m.get("index"), c.user, m.get("shows"), m.get("movie")
-        ):
+        if c.room.party.shows_edit(op, m.get("series"), m.get("next"), c.user, movie=m.get("movie")):
             log.info(
                 "shows group=%s by=%s op=%s %s",
                 c.room.group,
                 c.user,
-                m.get("op"),
+                op,
                 shows_note(was, c.room.party.shows_wire()),
             )
             await self.send_shows(c.room)
@@ -883,7 +882,7 @@ class Hub:
         )
 
     async def _rtt_ping_loop(self, ws, lat, room, abort):
-        await asyncio.sleep(1)  # first number quickly, then every WS_RTT_PING_S
+        await asyncio.sleep(WS_FIRST_PING_S)  # first number quickly, then every WS_RTT_PING_S
         while not ws.closed:
             rec = room.clients.get(ws)
             player = rec is not None and rec.get("player")
@@ -909,7 +908,7 @@ class Hub:
         text = _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
             return
-        # item is display-only and sanitized; pos is clamped. user, nick and color
+        # item is display-only and sanitized. user, nick and color
         # are NEVER read from the payload -- identity stays pinned to the profile.
         item = _clean_field(m.get("item"), 120)
         rec = c.rec or {}
@@ -918,7 +917,6 @@ class Hub:
             "user": user,
             "text": text,
             "nick": rec.get("nick", ""),
-            "pos": _coerce_pos(m.get("pos")),
             "item": item,
             "color": rec.get("color", ""),
             "replyTo": reply_wire(room, m.get("replyTo")),
@@ -947,13 +945,13 @@ class Hub:
     # socket, and POST /profile (rooms.py) from the homepage, which has no socket.
     def set_nick(self, user, nick):
         """As a client sent it -> no control characters, trimmed, at most 64; "" is their account name again."""
-        self.profiles.set_nick(user, _clean_field(nick, 64), save=False)
+        self.profiles.set_nick(user, _clean_field(nick, 64))
         self.save_profiles()
 
     def set_color(self, user, color):
         """As a client sent it -> #rrggbb, a dark one lifted until it reads on the dark panel; anything
         else is "", the default color again."""
-        self.profiles.set_color(user, _normalize_color(color), save=False)
+        self.profiles.set_color(user, _normalize_color(color))
         self.save_profiles()
 
     async def tell_profile(self, room, user, nick):
@@ -1035,8 +1033,7 @@ class Hub:
             hello = json.loads(first.data)
             if isinstance(hello, dict):
                 group = _clean_field(hello.get("groupId"), GROUP_ID_MAX)
-            # anything but a party room's id (an old jellyfin-web overlay's SyncPlay group, cached
-            # by a browser) is refused before anyone asks Jellyfin who the token is
+            # anything but a party room's id is refused before anyone asks Jellyfin who the token is
             if not isinstance(hello, dict) or hello.get("type") != "hello" or not tlmod.is_room(group):
                 await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
                 return
@@ -1054,23 +1051,8 @@ class Hub:
                     self._log_refusal("not-invited", group, ip)
                 await ws.send_str(json.dumps(no))
                 return
-            prof = self.profiles.get(user)
+            prof = self.profiles.get(user)  # (the server's alone: the hello carries no name or color)
             nick, color = prof["nick"], prof["color"]
-            seed_nick = _clean_field(hello.get("nick"), 64)
-            seed_color = _normalize_color(hello.get("color"))
-            # One-time migration: a browser that still holds the old localStorage identity
-            # hands it over the first time the server has nothing for this user. Decided
-            # per FIELD via has(), not on whether nick/color is currently empty -- a
-            # deliberate reset to "" must not look like "never set" and get re-adopted from
-            # a stale seed (see profiles.has docstring).
-            if not self.profiles.has(user, "nick") and seed_nick:
-                nick = seed_nick
-                self.profiles.set_nick(user, nick, save=False)
-                self.save_profiles()
-            if not self.profiles.has(user, "color") and seed_color:
-                color = seed_color
-                self.profiles.set_color(user, color, save=False)
-                self.save_profiles()
             self.profiles.touch(user)
             room = self.room(group)
             if not room.party.meta.get("by"):

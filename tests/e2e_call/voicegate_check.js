@@ -281,7 +281,7 @@ const db = r => 20 * Math.log10(r);
   };
   ck('renders are repeatable (the comparison means something)', same);
   // the gate reads 512 samples further behind per pre-open frame (default 1: +10.7 ms); every
-  // ms of it is ms the voice trails the picture (lipsync_check.js), so hold it to exactly that
+  // ms of it is ms the voice trails the picture, so hold it to exactly that
   const pre = GATE && GATE.pre !== undefined ? GATE.pre : 1;
   ck(
     `the gate adds exactly ${((512 * pre) / 48).toFixed(1)} ms of delay (pre ${pre})`,

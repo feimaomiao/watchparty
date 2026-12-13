@@ -3,7 +3,7 @@
 <body>
 <script src="room-host-stub.js"></script>
 <script>
-  // Regression harness for the socket boundary itself. Every OTHER harness stubs WebSocket
+  // Regression harness for the socket boundary itself. Most harnesses keep the stub's dead WebSocket
   // with a dead readyState=0 object, so nothing anywhere exercises what actually crosses the
   // wire (the hello payload, an incoming `profile` frame, a reply id riding a `msg` send) or
   // what a `joined` frame does to state that isn't inside [data-wp="msgs"] (the reply chip).
@@ -21,7 +21,8 @@
     }
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
-  // Seeds start() reads out of localStorage before the overlay script ever runs.
+  // What start() reads out of localStorage before the overlay script ever runs (the last name and
+  // color the server gave this browser): shown until `joined` says, never sent in the hello.
   var SEED_NICK = 'Zeb';
   var SEED_COLOR = '#a1b2c3';
   try {
@@ -29,27 +30,7 @@
     localStorage.setItem('wp_color', SEED_COLOR);
   } catch (e) {}
 
-  // Scriptable stub: readyState flips to OPEN on the next tick (mirroring a real socket's
-  // async connect), every send() is captured verbatim, and the test drives the overlay's
-  // onmessage directly instead of a real server ever existing.
-  window.__wpSocket = null;
-  function FakeWebSocket(url) {
-    this.url = url;
-    this.readyState = 0;
-    this.sent = [];
-    window.__wpSocket = this;
-    var self = this;
-    setTimeout(function () {
-      self.readyState = 1;
-      if (self.onopen) self.onopen({});
-    }, 0);
-  }
-  FakeWebSocket.prototype.send = function (data) { this.sent.push(data); };
-  FakeWebSocket.prototype.close = function () {
-    this.readyState = 3;
-    if (this.onclose) this.onclose({});
-  };
-  window.WebSocket = FakeWebSocket;
+  fakeSocket();
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>
@@ -63,12 +44,11 @@
       T.state.open = true;
       var sock = window.__wpSocket;
 
-      // 1. The hello frame carries both localStorage-seeded values.
+      // 1. The hello frame carries the sign-in, not a name or color (those are the server's).
       res.sentCount = sock.sent.length;
       var hello = sock.sent[0] ? JSON.parse(sock.sent[0]) : null;
       res.helloType = hello && hello.type;
-      res.helloNick = hello && hello.nick;
-      res.helloColor = hello && hello.color;
+      res.helloNoSeed = !!hello && !('nick' in hello) && !('color' in hello);
       res.helloToken = hello && hello.token;          // the server asks Jellyfin whose it is
 
       // 2. A `profile` frame updates identity from the server's values, not the seed.
@@ -87,15 +67,6 @@
                     setFrames[1].type === 'color' && setFrames[1].color === '#b07cff';
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '#b07cff' }) });
       res.setRedrawn = T.state.nick === 'Allie' && T.state.color === '#b07cff';
-      // 2c. The dock's ⚙ opens the room's Settings sheet at the chat's part: no You there, and no links of its
-      // own (the side panel has Server settings and Sign out, the page's header the guide)
-      var setBtn = document.querySelector('[data-wp="settings"]');
-      setBtn.click();
-      var sp = document.querySelector('.wp-setpanel');
-      res.setOpenAt = window.__wpSettingsPart;
-      res.setNoYou = res.setOpenAt === 'chat' && !!sp && !sp.querySelector('[data-wp="setnick"], .wp-swatch, [data-wp="setadmin"], [data-wp="sethelp"], [data-wp="setsignout"]');
-      window.__wpHost.closeSettings();
-      res.setClosed = !setBtn.classList.contains('wp-cb--on');
 
       // 3. A connected send attaches the reply id, and the chip clears afterward.
       T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
@@ -161,9 +132,9 @@
 
     function finish() {
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
-           res.helloNick === SEED_NICK && res.helloColor === SEED_COLOR &&
+           res.helloNoSeed === true &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
-           res.setSent === true && res.setRedrawn === true && res.setNoYou === true && res.setClosed === true &&
+           res.setSent === true && res.setRedrawn === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&
            res.sendText === 'replying to bob' && res.sendItem === 'S02E05 · Local' && res.chipClearedAfterSend === true &&
            res.repliedM2 === true &&

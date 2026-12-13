@@ -11,6 +11,13 @@ function eq(name, got, want) {
     console.error(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   } else console.log(`ok  ${name}`);
 }
+// async: an await that never settles would end the run early and quietly; that is a failure too
+let reachedEnd = false;
+process.on('exit', () => {
+  if (reachedEnd) return;
+  console.error(`ended before the last test (${failures} failure(s) so far)`);
+  process.exitCode = 1;
+});
 
 // the fixture is shaped like Jellyfin's conversion (frag_keyframe+empty_moov+delay_moov): 8 fragments of 1 s
 const body = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'frag.mp4'));
@@ -237,18 +244,8 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
 }
 
 // ---- rollWhyOf: what the room's play row says stopped it ----
-eq('rollWhyOf: each code', ['asis', 'slot', 'slotdown', 'nocache', 'front'].map(h.rollWhyOf), [
-  'as-is',
-  'slot-busy',
-  'slot-error',
-  'no-cache',
-  'not-converted'
-]);
-eq(
-  'rollWhyOf: anything else',
-  [h.rollWhyOf('gone'), h.rollWhyOf(undefined), h.rollWhyOf('toString')],
-  ['error', 'error', 'error']
-);
+// (each code: end to end in test-localcopy-logic.js's rollWhy cases)
+eq("rollWhyOf: a name on Object's prototype is no code", h.rollWhyOf('toString'), 'error');
 
 // ---- rollPace + rollBudget ----
 eq('rollPace: no call, full speed', h.rollPace(900, false, 1e6), 0);
@@ -277,9 +274,8 @@ eq('rollBudget: never under three parts', h.rollBudget(2 * P, 4 * P, P), 3 * P);
 
 // ---- quietRead: a range for the player comes whole or fails, and never just goes quiet ----
 // (a response like fetch's: its body's reader hands out `chunks`, then ends, or hangs until stopped)
-function fakeFetch(status, chunks, hang, seen) {
+function fakeFetch(status, chunks, hang) {
   return (url, opt) => {
-    if (seen) seen.push(url);
     const never = () =>
       new Promise((res, rej) => {
         opt.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })));
@@ -352,6 +348,7 @@ const code = p =>
     [(await h.quietRead('u', null, 80, trickle)).byteLength, Date.now() - t0 >= 120],
     [4, true]
   );
+  reachedEnd = true;
   if (failures) {
     console.error(failures + ' FAILED');
     process.exit(1);

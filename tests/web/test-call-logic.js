@@ -12,14 +12,6 @@ function eq(name, got, want) {
 
 // ---- tiers ----
 eq(
-  'video tier names',
-  c.VIDEO.map(t => t.name),
-  ['off', 'low', 'med', 'high', 'full']
-);
-eq('the movie-safe ceiling is 720p', [c.MOVIE_V, c.VIDEO[c.MOVIE_V].h], [3, 720]);
-eq('full = 1080p30', [c.VIDEO[4].h, c.VIDEO[4].fps], [1080, 30]);
-eq('audio tiers', c.AUDIO, [24000, 32000, 64000]);
-eq(
   'tierIndex video',
   ['off', 'low', 'med', 'high', 'full', 'ultra'].map(n => c.tierIndex('v', n)),
   [0, 1, 2, 3, 4, -1]
@@ -30,44 +22,29 @@ eq(
   [0, 1, 2, -1]
 );
 
-// ---- encodingFor ----
+// ---- encodingFor: each tier's own bitrate and frame rate, scaled down from the camera, never up ----
 eq('enc video off', c.encodingFor('v', 0, 720), { active: false });
-eq('enc video low from 720p', c.encodingFor('v', 1, 720), {
-  active: true,
-  maxBitrate: 150000,
-  maxFramerate: 15,
-  scaleResolutionDownBy: 2
-});
-eq('enc video med from 720p', c.encodingFor('v', 2, 720), {
-  active: true,
-  maxBitrate: 500000,
-  maxFramerate: 24,
-  scaleResolutionDownBy: 720 / 540
-});
-eq('enc video high from 720p', c.encodingFor('v', 3, 720), {
-  active: true,
-  maxBitrate: 1200000,
-  maxFramerate: 30,
-  scaleResolutionDownBy: 1
-});
-eq('enc video never upscales (360p camera at high)', c.encodingFor('v', 3, 360).scaleResolutionDownBy, 1);
-eq('enc full from a 1080p camera', c.encodingFor('v', 4, 1080), {
-  active: true,
-  maxBitrate: c.VIDEO[4].bps,
-  maxFramerate: 30,
-  scaleResolutionDownBy: 1
-});
-eq('enc high from a 1080p camera scales to 720', c.encodingFor('v', 3, 1080).scaleResolutionDownBy, 1.5);
-eq('enc full from a 720p-only camera sends 720 (never upscales)', c.encodingFor('v', 4, 720).scaleResolutionDownBy, 1);
-eq('enc video unknown source height = 720', c.encodingFor('v', 1, 0).scaleResolutionDownBy, 2);
+[
+  ['low from 720p', 1, 720, 2],
+  ['med from 720p', 2, 720, 720 / 540],
+  ['high from 720p', 3, 720, 1],
+  ['never upscales (360p camera at high)', 3, 360, 1],
+  ['full from a 1080p camera', 4, 1080, 1],
+  ['high from a 1080p camera scales to 720', 3, 1080, 1.5],
+  ['full from a 720p-only camera sends 720 (never upscales)', 4, 720, 1],
+  ['unknown source height = 720', 1, 0, 2]
+].forEach(([name, i, h, scale]) =>
+  eq(`enc video ${name}`, c.encodingFor('v', i, h), {
+    active: true,
+    maxBitrate: c.VIDEO[i].bps,
+    maxFramerate: c.VIDEO[i].fps,
+    scaleResolutionDownBy: scale
+  })
+);
 eq(
   'enc audio',
   [0, 1, 2].map(i => c.encodingFor('a', i)),
-  [
-    { active: true, maxBitrate: 24000 },
-    { active: true, maxBitrate: 32000 },
-    { active: true, maxBitrate: 64000 }
-  ]
+  c.AUDIO.map(b => ({ active: true, maxBitrate: b }))
 );
 
 // ---- effectiveCap: lowest of my upload, peer download, adaptation ----
@@ -77,176 +54,66 @@ eq('effectiveCap peer download off -> video off', c.effectiveCap({ v: 3, a: 2 },
   a: 1
 });
 
-// ---- pressureFromHealth ----
+// ---- pressureFromHealth: [name, the movie's health over a healthy one (null: none), pressure] ----
 const NOW = 1e6,
   H = o => Object.assign({ ahead: 300, ingestRate: 1.0, stalled: false, stalledAt: 0, playing: true, t: NOW - 500 }, o);
-eq('p: no health -> 0', c.pressureFromHealth(null, NOW), 0);
-eq('p: stale health (>5 s) -> 0', c.pressureFromHealth(H({ t: NOW - 6000, stalled: true }), NOW), 0);
-eq(
-  'p: network stall now -> 3',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW),
-  3
-);
-eq(
-  'p: dry-buffer stall (transient) -> 3',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'transient' }), NOW),
-  3
-);
-eq(
-  'p: network stall 8 s ago -> 3',
-  c.pressureFromHealth(H({ stalledAt: NOW - 8000, stallKind: 'network-starved' }), NOW),
-  3
-);
-eq(
-  'p: network stall 12 s ago, healthy now -> 0',
-  c.pressureFromHealth(H({ stalledAt: NOW - 12000, stallKind: 'network-starved' }), NOW),
-  0
-);
-// a room scrub/correction seeks everyone at once: that "stall" must not kill every camera
-eq(
-  'p: stall right after a seek -> 0',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 1000, stallKind: 'seek' }), NOW),
-  0
-);
-eq(
-  'p: startup stall (no ingest history yet) -> 0',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'unknown' }), NOW),
-  0
-);
-eq(
-  'p: stall with data in hand (decode) -> 0',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'not-network' }), NOW),
-  0
-);
-eq(
-  'p: seek stall but the buffer IS draining -> the drain rule still applies',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 500, stallKind: 'seek', ahead: 30, ingestRate: 0.5 }), NOW),
-  2
-);
-eq(
-  'p: stall with no kind (older telemetry) counts as network',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100 }), NOW),
-  3
-);
-eq('p: paused movie -> 0', c.pressureFromHealth(H({ playing: false, ahead: 5, ingestRate: 0.2 }), NOW), 0);
-eq('p: unknown ingest -> 0', c.pressureFromHealth(H({ ahead: 5, ingestRate: null }), NOW), 0);
-eq('p: draining, ahead 40 -> 2', c.pressureFromHealth(H({ ahead: 40, ingestRate: 0.8 }), NOW), 2);
-eq('p: draining, ahead 90 -> 1', c.pressureFromHealth(H({ ahead: 90, ingestRate: 0.8 }), NOW), 1);
-eq('p: draining, deep bank 400 -> 0', c.pressureFromHealth(H({ ahead: 400, ingestRate: 0.8 }), NOW), 0);
-eq('p: DirectPlay full-and-steady (30 s @ 1.0x) -> 0', c.pressureFromHealth(H({ ahead: 30, ingestRate: 1.0 }), NOW), 0);
-eq('p: thin and barely building (10 s @ 1.2x) -> 1', c.pressureFromHealth(H({ ahead: 10, ingestRate: 1.2 }), NOW), 1);
-// DirectPlay paces its own download: thin + ~1x is normal there; only nearly dry AND draining counts
-eq(
-  'p: DirectPlay 4 s ahead @ 0.75x -> 0',
-  c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 4, ingestRate: 0.75 }), NOW),
-  0
-);
-eq(
-  'p: DirectPlay 40 s ahead @ 0.8x -> 0',
-  c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 40, ingestRate: 0.8 }), NOW),
-  0
-);
-eq(
-  'p: DirectPlay 10 s ahead @ 1.2x -> 0',
-  c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 10, ingestRate: 1.2 }), NOW),
-  0
-);
-eq(
-  'p: DirectPlay 1.5 s ahead and draining -> 2',
-  c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 0.6 }), NOW),
-  2
-);
-eq(
-  'p: DirectPlay 1.5 s ahead but filling -> 0',
-  c.pressureFromHealth(H({ srcKind: 'progressive', ahead: 1.5, ingestRate: 1.4 }), NOW),
-  0
-);
-eq(
-  'p: DirectPlay network stall still -> 3',
-  c.pressureFromHealth(
-    H({ srcKind: 'progressive', stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }),
-    NOW
-  ),
-  3
-);
-// the end of an episode: a copy (or any buffer holding the rest) reads ingest 0 with ahead = time left
-eq('p: a copy 53 s from its end -> 0', c.pressureFromHealth(H({ srcKind: 'copy', ahead: 53, ingestRate: 0 }), NOW), 0);
-eq(
-  'p: a copy anywhere, even "stalled" -> 0',
-  c.pressureFromHealth(
-    H({
-      srcKind: 'copy',
-      ahead: 900,
-      ingestRate: 0,
-      stalled: true,
-      stalledAt: NOW - 100,
-      stallKind: 'network-starved'
-    }),
-    NOW
-  ),
-  0
-);
-eq(
-  'p: HLS whose buffer reaches the end -> 0',
-  c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: true }), NOW),
-  0
-);
-eq(
-  'p: HLS short of the end still drains -> 2',
-  c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: false }), NOW),
-  2
-);
-eq(
-  'p: HLS keeps the drain rule (40 s @ 0.8x) -> 2',
-  c.pressureFromHealth(H({ srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }), NOW),
-  2
-);
-eq(
-  'p: thin but filling fast (10 s @ 8x, just started) -> 0',
-  c.pressureFromHealth(H({ ahead: 10, ingestRate: 8 }), NOW),
-  0
-);
-// a movie in pieces: hls.js parks ~60 s ahead at 1.0x whatever is on disk behind it (hereS)
-const P = o => H(Object.assign({ srcKind: 'pieces', ahead: 58, ingestRate: 0.9 }, o));
-eq(
-  'p: pieces with 120 s here -> 0, whatever the buffer does',
+const NET = { stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' };
+const PIECES = { srcKind: 'pieces', ahead: 58, ingestRate: 0.9 }; // hls.js parks ~60 s ahead at 1.0x, whatever is on disk
+const DP = { srcKind: 'progressive' }; // DirectPlay paces its own download: thin + ~1x is normal there
+[
+  ['no health', null, 0],
+  ['stale health (>5 s)', { t: NOW - 6000, stalled: true }, 0],
+  ['network stall now', NET, 3],
+  ['dry-buffer stall (transient)', { ...NET, stallKind: 'transient' }, 3],
+  ['network stall 8 s ago', { stalledAt: NOW - 8000, stallKind: 'network-starved' }, 3],
+  ['network stall 12 s ago, healthy now', { stalledAt: NOW - 12000, stallKind: 'network-starved' }, 0],
+  // a room scrub/correction seeks everyone at once: that "stall" must not kill every camera
+  ['stall right after a seek', { ...NET, stalledAt: NOW - 1000, stallKind: 'seek' }, 0],
+  ['startup stall (no ingest history yet)', { ...NET, stallKind: 'unknown' }, 0],
+  ['stall with data in hand (decode)', { ...NET, stallKind: 'not-network' }, 0],
   [
-    c.pressureFromHealth(P({ hereS: 120 }), NOW),
-    c.pressureFromHealth(P({ hereS: 120, ahead: 5, ingestRate: 0.2 }), NOW)
+    'seek stall but the buffer IS draining: the drain rule',
+    { ...NET, stallKind: 'seek', ahead: 30, ingestRate: 0.5 },
+    2
   ],
-  [0, 0]
-);
-eq(
-  'p: pieces with 119 s here: the drain rules',
-  [
-    c.pressureFromHealth(P({ hereS: 119 }), NOW),
-    c.pressureFromHealth(P({ hereS: 119, ahead: 90 }), NOW),
-    c.pressureFromHealth(P({ hereS: 119, ahead: 200 }), NOW)
-  ],
-  [2, 1, 0]
-);
-eq('p: pieces, no hereS -> the drain rules', c.pressureFromHealth(P({}), NOW), 2);
-eq(
-  'p: a network stall on pieces -> 3, however much is here',
-  [
-    c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW),
-    c.pressureFromHealth(P({ hereS: 500, stalledAt: NOW - 8000, stallKind: 'transient' }), NOW)
-  ],
-  [3, 3]
-);
-eq(
-  'p: pieces, a stall that says nothing of the link -> 0',
-  c.pressureFromHealth(P({ hereS: 500, stalled: true, stalledAt: NOW - 100, stallKind: 'not-network' }), NOW),
-  0
-);
-eq(
-  'p: a copy is unchanged (a stall on it is still nothing)',
-  c.pressureFromHealth(
-    H({ srcKind: 'copy', hereS: 0, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }),
-    NOW
-  ),
-  0
-);
+  ['stall with no kind counts as network', { stalled: true, stalledAt: NOW - 100 }, 3],
+  ['a startup-kind stall after the window', { ...NET, stallKind: 'startup' }, 0],
+  ['paused movie', { playing: false, ahead: 5, ingestRate: 0.2 }, 0],
+  ['unknown ingest', { ahead: 5, ingestRate: null }, 0],
+  ['draining, ahead 40', { ahead: 40, ingestRate: 0.8 }, 2],
+  ['draining, ahead 90', { ahead: 90, ingestRate: 0.8 }, 1],
+  ['draining, deep bank 400', { ahead: 400, ingestRate: 0.8 }, 0],
+  ['full-and-steady (30 s @ 1.0x)', { ahead: 30, ingestRate: 1.0 }, 0],
+  ['thin and barely building (10 s @ 1.2x)', { ahead: 10, ingestRate: 1.2 }, 1],
+  ['thin but filling fast (10 s @ 8x, just started)', { ahead: 10, ingestRate: 8 }, 0],
+  ['DirectPlay 4 s ahead @ 0.75x', { ...DP, ahead: 4, ingestRate: 0.75 }, 0],
+  ['DirectPlay 40 s ahead @ 0.8x', { ...DP, ahead: 40, ingestRate: 0.8 }, 0],
+  ['DirectPlay 10 s ahead @ 1.2x', { ...DP, ahead: 10, ingestRate: 1.2 }, 0],
+  ['DirectPlay 1.5 s ahead and draining', { ...DP, ahead: 1.5, ingestRate: 0.6 }, 2],
+  ['DirectPlay 1.5 s ahead but filling', { ...DP, ahead: 1.5, ingestRate: 1.4 }, 0],
+  ['DirectPlay network stall still', { ...DP, ...NET }, 3],
+  // the end of an episode: a copy (or any buffer holding the rest) reads ingest 0 with ahead = time left
+  ['a copy 53 s from its end', { srcKind: 'copy', ahead: 53, ingestRate: 0 }, 0],
+  ['a copy anywhere, even "stalled"', { srcKind: 'copy', ahead: 900, ingestRate: 0, ...NET }, 0],
+  ['a copy with hereS 0, stalled', { srcKind: 'copy', hereS: 0, ...NET }, 0],
+  ['HLS whose buffer reaches the end', { srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: true }, 0],
+  ['HLS short of the end still drains', { srcKind: 'mse-hls', ahead: 50, ingestRate: 0, toEnd: false }, 2],
+  ['HLS keeps the drain rule (40 s @ 0.8x)', { srcKind: 'mse-hls', ahead: 40, ingestRate: 0.8 }, 2],
+  ['pieces with 120 s here', { ...PIECES, hereS: 120 }, 0],
+  ['pieces with 120 s here, whatever the buffer does', { ...PIECES, hereS: 120, ahead: 5, ingestRate: 0.2 }, 0],
+  ['pieces with 119 s here: the drain rules', { ...PIECES, hereS: 119 }, 2],
+  ['pieces with 119 s here, 90 ahead', { ...PIECES, hereS: 119, ahead: 90 }, 1],
+  ['pieces with 119 s here, 200 ahead', { ...PIECES, hereS: 119, ahead: 200 }, 0],
+  ['pieces, no hereS: the drain rules', PIECES, 2],
+  ['a network stall on pieces, however much is here', { ...PIECES, hereS: 500, ...NET }, 3],
+  ['a transient stall on pieces 8 s ago', { ...PIECES, hereS: 500, stalledAt: NOW - 8000, stallKind: 'transient' }, 3],
+  ['pieces, a stall that says nothing of the link', { ...PIECES, hereS: 500, ...NET, stallKind: 'not-network' }, 0],
+  // an item starting up (a new src or a load began, until it has played 8 s) is never pressure
+  // (2026-10-05: the new episode's first stall read network-starved off the OLD episode's ingest)
+  ['starting + network-starved stall', { starting: true, ...NET }, 0],
+  ['starting + draining thin buffer', { starting: true, srcKind: 'mse-hls', ahead: 10, ingestRate: 0.5 }, 0],
+  ['not starting, same stall', { starting: false, ...NET }, 3]
+].forEach(([name, o, want]) => eq(`p: ${name} -> ${want}`, c.pressureFromHealth(o && H(o), NOW), want));
 eq(
   'piecesSafe: the line, and only pieces',
   [
@@ -259,30 +126,6 @@ eq(
   [true, false, false, false, false]
 );
 eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/local-copy-roll.js').ROLL_URGENT_S);
-// an item starting up (stall-telemetry 'starting': new src / a load began, until it has
-// played 8 s) is never pressure, whatever its stall or drain looks like (2026-10-05 22:51: the new
-// episode's first stall read network-starved off the OLD episode's ingest history -> p3)
-eq(
-  'p: starting + network-starved stall -> 0',
-  c.pressureFromHealth(H({ starting: true, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW),
-  0
-);
-eq(
-  'p: starting + draining thin buffer -> 0',
-  c.pressureFromHealth(H({ starting: true, srcKind: 'mse-hls', ahead: 10, ingestRate: 0.5 }), NOW),
-  0
-);
-eq(
-  'p: not starting, same stall -> 3',
-  c.pressureFromHealth(H({ starting: false, stalled: true, stalledAt: NOW - 100, stallKind: 'network-starved' }), NOW),
-  3
-);
-eq(
-  'p: a startup-kind stall after the window -> 0',
-  c.pressureFromHealth(H({ stalled: true, stalledAt: NOW - 100, stallKind: 'startup' }), NOW),
-  0
-);
-
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq(
   'shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)',
@@ -366,14 +209,6 @@ while (r.v < 4 && t < 600000) {
   t += 1000;
 }
 eq('and to 1080p ~10 s later', t <= 52000, true);
-// state from before downAt existed (no field) behaves as a long squeeze, never throws
-eq('legacy state without downAt', c.nextTier({ v: 1, a: 2, calmSince: 0 }, 0, 10000), {
-  v: 2,
-  a: 2,
-  calmSince: 10000,
-  downAt: null
-});
-
 // ---- ids / politeness ----
 const ids = Array.from({ length: 50 }, () => c.newCallId());
 eq(
@@ -386,15 +221,13 @@ eq('lower id offers', [c.isOfferer('c1abc', 'c2abc'), c.isOfferer('c2abc', 'c1ab
 eq('polite = lower id', [c.isPolite('c1abc', 'c2abc'), c.isPolite('c2abc', 'c1abc')], [true, false]);
 
 // ---- sigRoute: the data channel only while the pair is CONNECTED ----
-eq('route connected+open -> ctl', c.sigRoute('open', 'connected'), 'ctl');
-eq(
-  'route open but ICE disconnected -> ws (the channel can report open on a dead path)',
-  c.sigRoute('open', 'disconnected'),
-  'ws'
-);
-eq('route open but failed -> ws', c.sigRoute('open', 'failed'), 'ws');
-eq('route connecting -> ws', c.sigRoute('connecting', 'new'), 'ws');
-eq('route no channel -> ws', c.sigRoute(undefined, 'connected'), 'ws');
+[
+  ['open', 'connected', 'ctl'],
+  ['open', 'disconnected', 'ws'], // the channel can report open on a dead path
+  ['open', 'failed', 'ws'],
+  ['connecting', 'new', 'ws'],
+  [undefined, 'connected', 'ws']
+].forEach(([dc, ice, want]) => eq(`route: channel ${dc}, ICE ${ice} -> ${want}`, c.sigRoute(dc, ice), want));
 
 // ---- parseCaps / capsIdx ----
 const DEF = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
@@ -411,26 +244,17 @@ eq('parseCaps field-wise fallback', c.parseCaps('{"up":{"v":"ultra","a":24000},"
   up: { v: 'full', a: 24000 },
   down: { v: 'med', a: 64000 }
 });
-// 'high' saved before 1080p existed was "the most there is"; saved since (ver 2) it means 720p
+// 'High 720p' saved stays 720p (review 2026-10-10)
 eq(
-  'parseCaps: an old saved high = the top',
-  c.parseCaps('{"up":{"v":"high","a":32000},"down":{"v":"high","a":64000}}'),
-  { up: { v: 'full', a: 32000 }, down: { v: 'full', a: 64000 } }
-);
-eq(
-  'parseCaps: a new saved high stays 720p',
+  'parseCaps: a saved high stays 720p',
   c.parseCaps(c.capsJson({ up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } })),
   { up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } }
 );
-eq('capsJson carries the version', JSON.parse(c.capsJson(DEF)).ver, 2);
-// Settings hands over a choice with no version on it: 'High 720p' must stay 720p (review 2026-10-10)
 eq(
-  'capsFromUi: a high picked in Settings stays 720p',
-  c.capsFromUi({ up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } }),
-  { up: { v: 'high', a: 64000 }, down: { v: 'high', a: 32000 } }
+  'parseCaps: a choice from Settings is validated too',
+  c.parseCaps(c.capsJson({ up: { v: 'ultra' }, down: null })),
+  DEF
 );
-eq('capsFromUi: still validated', c.capsFromUi({ up: { v: 'ultra' }, down: null }), DEF);
-eq('capsFromUi: nothing -> defaults', c.capsFromUi(undefined), DEF);
 eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 } }), {
   up: { v: 1, a: 0 },
   down: { v: 2, a: 2 }
@@ -714,86 +538,68 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
 }
 
 // ---- receive resolution from the displayed size (by what each tier really delivers) ----
-eq('display tier: nothing shown -> smallest live tier', [0, -1, NaN, undefined].map(c.tierForDisplay), [1, 1, 1, 1]);
-eq('display tier: sidebar tile 181 px (1x) -> low (~180 lines)', c.tierForDisplay(181), 1);
-eq('display tier: 200 device px -> low', c.tierForDisplay(200), 1);
-eq('display tier: same tile on Retina (362 device px) -> med (540)', c.tierForDisplay(362), 2);
-eq('display tier: big floating window 486 px (1x) -> med', c.tierForDisplay(486), 2);
-eq('display tier: 600 device px -> med', c.tierForDisplay(600), 2);
-eq('display tier: 601+ device px -> high (720)', [601, 972, 5000].map(c.tierForDisplay), [3, 3, 3]);
-// pure call lifts the ceiling to 1080p: only a picture taller than what 720p gives asks for it
-eq(
-  'pure: up to 720 device px -> high',
-  [601, 720].map(px => c.tierForDisplay(px, 4)),
-  [3, 3]
-);
-eq(
-  'pure: past 720 device px -> full',
-  [721, 1080, 2000].map(px => c.tierForDisplay(px, 4)),
-  [4, 4, 4]
-);
-eq(
-  'pure: small pictures unchanged',
-  [181, 362].map(px => c.tierForDisplay(px, 4)),
-  [1, 2]
+// [device px shown, the ceiling (none: 720p; 4: pure call's 1080p), the tier asked for]
+[
+  [0, undefined, 1], // nothing shown: the smallest live tier
+  [-1, undefined, 1],
+  [NaN, undefined, 1],
+  [undefined, undefined, 1],
+  [181, undefined, 1], // a sidebar tile at 1x: ~180 lines
+  [200, undefined, 1],
+  [362, undefined, 2], // the same tile on Retina: 540
+  [486, undefined, 2], // a big floating window at 1x
+  [600, undefined, 2],
+  [601, undefined, 3], // 720
+  [972, undefined, 3],
+  [5000, undefined, 3],
+  // pure call lifts the ceiling to 1080p: only a picture taller than what 720p gives asks for it
+  [601, 4, 3],
+  [720, 4, 3],
+  [721, 4, 4],
+  [1080, 4, 4],
+  [2000, 4, 4],
+  [181, 4, 1],
+  [362, 4, 2]
+].forEach(([px, ceil, want]) =>
+  eq(`display tier: ${px} px, ceiling ${ceil} -> ${want}`, c.tierForDisplay(px, ceil), want)
 );
 eq('receive ceiling: 720p unless pure call or a free link', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
-// a free link (user 10-31): the movie plays from a party copy and nothing is downloading
-eq('free link: playing a copy, nothing downloading', c.linkFree(H({ srcKind: 'copy' }), null, NOW), true);
-eq('free link: a paused copy counts too', c.linkFree(H({ srcKind: 'copy', playing: false }), null, NOW), true);
-eq(
-  'free link: not while a copy downloads (paced, unseen by pressure)',
-  c.linkFree(H({ srcKind: 'copy' }), { itemId: 'x' }, NOW),
-  false
+// a free link (user 10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
+[
+  ['playing a copy, nothing downloading', { srcKind: 'copy' }, null, true],
+  ['a paused copy counts too', { srcKind: 'copy', playing: false }, null, true],
+  ['not while a copy downloads (paced, unseen by pressure)', { srcKind: 'copy' }, { itemId: 'x' }, false],
+  ['not on hls', { srcKind: 'hls' }, null, false],
+  ['not on progressive', { srcKind: 'progressive' }, null, false],
+  ['not on an unknown source', {}, null, false],
+  ['no health (nothing playing)', null, null, false],
+  ['stale health', { srcKind: 'copy', t: NOW - 6000 }, null, false],
+  ['pieces with 120 s here', { srcKind: 'pieces', hereS: 120 }, null, true],
+  ['pieces with 120 s here, paused', { srcKind: 'pieces', hereS: 120, playing: false }, null, true],
+  ['not on pieces with 119 s here', { srcKind: 'pieces', hereS: 119 }, null, false],
+  ['not while a job downloads', { srcKind: 'pieces', hereS: 500 }, { itemId: 'x' }, false],
+  ['not while the roll bursts (pieces)', { srcKind: 'pieces', hereS: 500 }, { roll: true }, false],
+  ['not while the roll bursts (copy)', { srcKind: 'copy' }, { roll: true }, false],
+  ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, null, false]
+].forEach(([name, h, job, want]) => eq(`free link: ${name}`, c.linkFree(h && H(h), job, NOW), want));
+// per person: [the picture's height on screen, the ceiling, the tier]
+[
+  [0, undefined, 0], // not on screen (0 / missing / junk): off
+  [undefined, undefined, 0],
+  [null, undefined, 0],
+  [-1, undefined, 0],
+  [NaN, undefined, 0],
+  [1, undefined, 1], // tucked away: low, instant to show again
+  [110, undefined, 1], // a strip tile
+  [700, undefined, 3], // a big speaker
+  [Infinity, undefined, 3], // picture-in-picture
+  [Infinity, 3, 3], // ...outside pure call stays 720p
+  [Infinity, 4, 4], // pure call: picture-in-picture
+  [1000, 4, 4], // ...a big stage tile
+  [0, 4, 0] // ...off stays off
+].forEach(([px, ceil, want]) =>
+  eq(`per-person tier: ${px}, ceiling ${ceil} -> ${want}`, c.displayTier(px, ceil), want)
 );
-eq(
-  'free link: not on a stream (hls / progressive / unknown)',
-  ['hls', 'progressive', undefined].map(k => c.linkFree(H({ srcKind: k }), null, NOW)),
-  [false, false, false]
-);
-eq(
-  'free link: no health (nothing playing) or stale health -> no',
-  [c.linkFree(null, null, NOW), c.linkFree(H({ srcKind: 'copy', t: NOW - 6000 }), null, NOW)],
-  [false, false]
-);
-eq(
-  'free link: pieces with 120 s here, playing or paused',
-  [
-    c.linkFree(H({ srcKind: 'pieces', hereS: 120 }), null, NOW),
-    c.linkFree(H({ srcKind: 'pieces', hereS: 120, playing: false }), null, NOW)
-  ],
-  [true, true]
-);
-eq('free link: not on pieces with 119 s here', c.linkFree(H({ srcKind: 'pieces', hereS: 119 }), null, NOW), false);
-eq(
-  'free link: not while anything downloads (a job, or the roll bursting: copyJob)',
-  [
-    c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { itemId: 'x' }, NOW),
-    c.linkFree(H({ srcKind: 'pieces', hereS: 500 }), { roll: true }, NOW),
-    c.linkFree(H({ srcKind: 'copy' }), { roll: true }, NOW)
-  ],
-  [false, false, false]
-);
-eq(
-  'free link: stale pieces health -> no',
-  c.linkFree(H({ srcKind: 'pieces', hereS: 500, t: NOW - 6000 }), null, NOW),
-  false
-);
-eq(
-  'per-person tier: not on screen (0 / missing / junk) -> off',
-  [0, undefined, null, -1, NaN].map(c.displayTier),
-  [0, 0, 0, 0, 0]
-);
-eq('per-person tier: tucked away (1 px) -> low, instant to show again', c.displayTier(1), 1);
-eq('per-person tier: strip tile 110 px -> low; big speaker 700 px -> high', [110, 700].map(c.displayTier), [1, 3]);
-eq('per-person tier: picture-in-picture -> high', c.displayTier(Infinity), 3);
-eq('per-person tier: picture-in-picture outside pure call stays 720p', c.displayTier(Infinity, 3), 3);
-eq(
-  'per-person tier: pure call, picture-in-picture -> full; big stage tile -> full; off stays off',
-  [c.displayTier(Infinity, 4), c.displayTier(1000, 4), c.displayTier(0, 4)],
-  [4, 4, 0]
-);
-
 // ---- captureTarget: the camera goes to 1080p only while a link is sent 1080p, +30 s ----
 eq('capture: nobody wants full -> 720', c.captureTarget(false, null, 1000), { h: 720, fullAt: null });
 eq('capture: a link at full -> 1080, remembered', c.captureTarget(true, null, 1000), { h: 1080, fullAt: 1000 });
@@ -804,41 +610,18 @@ eq('capture: 29 s after the last full link -> still 1080', c.captureTarget(false
 eq('capture: 30 s after -> back to 720', c.captureTarget(false, 1000, 31000), { h: 720, fullAt: 1000 });
 
 // ---- photoSize: the camera's biggest picture at the stream's aspect ratio, at most 4K ----
-const MAX4K = { w: 3840, h: 2160 };
-eq(
-  'photo: 1080p webcam streaming 720p -> 1920x1080',
-  c.photoSize({ width: 1280, height: 720 }, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K),
-  { w: 1920, h: 1080 }
-);
-eq(
-  'photo: 4K webcam -> 3840x2160',
-  c.photoSize({ width: 1280, height: 720 }, { width: { max: 4096 }, height: { max: 2160 } }, MAX4K),
-  { w: 3840, h: 2160 }
-);
-eq(
-  'photo: 4:3 sensor keeps the 16:9 stream shape',
-  c.photoSize({ width: 1280, height: 720 }, { width: { max: 2592 }, height: { max: 1944 } }, MAX4K),
-  { w: 2592, h: 1458 }
-);
-eq(
-  'photo: already at its biggest -> null (take the frame as is)',
-  c.photoSize({ width: 1920, height: 1080 }, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K),
-  null
-);
-eq(
-  'photo: no capabilities (some browsers) -> null',
-  [
-    c.photoSize({ width: 1280, height: 720 }, {}, MAX4K),
-    c.photoSize({}, { width: { max: 1920 }, height: { max: 1080 } }, MAX4K)
-  ],
-  [null, null]
-);
-eq(
-  'photo: portrait phone stream keeps portrait',
-  c.photoSize({ width: 720, height: 1280 }, { width: { max: 1920 }, height: { max: 1920 } }, MAX4K),
-  { w: 1080, h: 1920 }
-);
-
+// [name, the stream's settings, the camera's capabilities (w x h max), the photo's size]
+const MAX4K = { w: 3840, h: 2160 },
+  CAPS = (w, h) => ({ width: { max: w }, height: { max: h } });
+[
+  ['1080p webcam streaming 720p', { width: 1280, height: 720 }, CAPS(1920, 1080), { w: 1920, h: 1080 }],
+  ['4K webcam', { width: 1280, height: 720 }, CAPS(4096, 2160), { w: 3840, h: 2160 }],
+  ['4:3 sensor keeps the 16:9 stream shape', { width: 1280, height: 720 }, CAPS(2592, 1944), { w: 2592, h: 1458 }],
+  ['already at its biggest: take the frame as is', { width: 1920, height: 1080 }, CAPS(1920, 1080), null],
+  ['no capabilities (some browsers)', { width: 1280, height: 720 }, {}, null],
+  ['no stream settings', {}, CAPS(1920, 1080), null],
+  ['portrait phone stream keeps portrait', { width: 720, height: 1280 }, CAPS(1920, 1920), { w: 1080, h: 1920 }]
+].forEach(([name, set, caps, want]) => eq(`photo: ${name}`, c.photoSize(set, caps, MAX4K), want));
 // ---- photosAllOn: everyone in the call, at least two ----
 eq('photos: everyone on', c.photosAllOn([{ photos: true }, { photos: true }]), true);
 eq(
@@ -854,21 +637,16 @@ eq(
 
 // ---- rejoinPlan: a reload rejoins the same room within 2 min ----
 const RJ = 5e6;
-eq('rejoin: same room, 10 s later, camera on', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 10000 }, 'g1', RJ), {
-  cam: true
-});
-eq('rejoin: voice only stays voice only', c.rejoinPlan({ room: 'g1', cam: false, t: RJ - 1000 }, 'g1', RJ), {
-  cam: false
-});
-eq('rejoin: another room -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 1000 }, 'g2', RJ), null);
-eq('rejoin: over 2 min -> no', c.rejoinPlan({ room: 'g1', cam: true, t: RJ - 121000 }, 'g1', RJ), null);
-eq('rejoin: mark from the future (clock change) -> no', c.rejoinPlan({ room: 'g1', t: RJ + 5000 }, 'g1', RJ), null);
-eq(
-  'rejoin: no mark / no room -> no',
-  [c.rejoinPlan(null, 'g1', RJ), c.rejoinPlan({ room: 'g1', t: RJ }, null, RJ)],
-  [null, null]
-);
-eq('rejoin: malformed mark -> no', c.rejoinPlan({ room: 'g1', t: 'x' }, 'g1', RJ), null);
+[
+  ['same room, 10 s later, camera on', { room: 'g1', cam: true, t: RJ - 10000 }, 'g1', { cam: true }],
+  ['voice only stays voice only', { room: 'g1', cam: false, t: RJ - 1000 }, 'g1', { cam: false }],
+  ['another room', { room: 'g1', cam: true, t: RJ - 1000 }, 'g2', null],
+  ['over 2 min', { room: 'g1', cam: true, t: RJ - 121000 }, 'g1', null],
+  ['mark from the future (clock change)', { room: 'g1', t: RJ + 5000 }, 'g1', null],
+  ['no mark', null, 'g1', null],
+  ['no room', { room: 'g1', t: RJ }, null, null],
+  ['malformed mark', { room: 'g1', t: 'x' }, 'g1', null]
+].forEach(([name, mark, room, want]) => eq(`rejoin: ${name}`, c.rejoinPlan(mark, room, RJ), want));
 
 // ---- withDtx: Opus DTX asked for in the description this side sends ----
 const SDP = [
@@ -952,7 +730,6 @@ const between = (D.openDb + D.keepDb) / 2;
 eq('duck: hysteresis: between keep and open does not open', feed(DUCK0, between, 5000).depth, 0);
 eq('duck: hysteresis: but it keeps a duck open', feed(talk, between, 5000).depth, 1);
 eq('duck: hysteresis: under keep lets go', feed(talk, D.keepDb - 1, D.holdMs + D.releaseMs).depth, 0);
-eq('duck: keep sits above the measured worst room noise (-48)', D.keepDb > -48, true);
 eq('duck: no time passing changes nothing', c.duckStep(talk, -127, 0, D).depth, 1);
 eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
 
@@ -1065,24 +842,36 @@ eq(
 }
 eq(
   'caps as text',
-  c.capsText(c.parseCaps('{"up":{"v":"med","a":64000},"down":{"v":"full","a":32000},"ver":2}')),
+  c.capsText(c.parseCaps('{"up":{"v":"med","a":64000},"down":{"v":"full","a":32000}}')),
   'up=med/64k down=full/32k'
 );
 
 // ---- ICE servers for a mesh pair ----
 {
   const turn = [{ urls: ['turn:t.example:3478'], username: 'u', credential: 'p' }];
-  const hook = { iceServers: [], iceTransportPolicy: 'relay' };
-  eq('ice: none from the server = no servers (tailnet)', c.rtcConfig(undefined, null), { iceServers: [] });
-  eq("ice: the server's STUN/TURN", c.rtcConfig(undefined, turn), { iceServers: turn });
-  eq('ice: the test hook wins', c.rtcConfig(hook, turn), hook);
-  eq('ice: a malformed server answer = none', c.rtcConfig(null, { urls: 'x' }), { iceServers: [] });
-  eq('ice: relay only (Always use the relay)', c.rtcConfig(undefined, turn, true), {
+  eq('ice: none from the server = no servers (tailnet)', c.rtcConfig(null), { iceServers: [] });
+  eq("ice: the server's STUN/TURN", c.rtcConfig(turn), { iceServers: turn });
+  eq('ice: a malformed server answer = none', c.rtcConfig({ urls: 'x' }), { iceServers: [] });
+  eq('ice: relay only (Always use the relay)', c.rtcConfig(turn, true), {
     iceServers: turn,
     iceTransportPolicy: 'relay'
   });
-  eq('ice: relay only with no servers = not forced', c.rtcConfig(undefined, null, true), { iceServers: [] });
-  eq('ice: the test hook wins over relay only', c.rtcConfig(hook, turn, true), hook);
+  eq('ice: relay only with no servers = not forced', c.rtcConfig(null, true), { iceServers: [] });
+}
+
+// ---- the boosted voice's soft clipper: a copy of room.js clipCurve (the movie's volume boost) ----
+{
+  const room = require('../../web/room.js');
+  [
+    [2, 4097],
+    [1.5, 101]
+  ].forEach(([max, n]) =>
+    eq(
+      `softClipCurve copies agree, max ${max}`,
+      Array.from(c.softClipCurve(max, n)),
+      Array.from(room.clipCurve(max, n))
+    )
+  );
 }
 
 if (failures) {

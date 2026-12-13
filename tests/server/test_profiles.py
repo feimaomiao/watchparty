@@ -14,16 +14,10 @@ def test_round_trip_nick_and_color():
         assert s.get("alice") == {"nick": "", "color": ""}
         s.set_nick("alice", "Ali")
         s.set_color("alice", "#7fd1c0")
+        assert not os.path.exists(_path(d))  # (the next save writes it: the server debounces them)
+        assert s.save()
         again = p.ProfileStore(_path(d)).load()
         assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0"}
-
-
-def test_empty_values_clear_the_entry():
-    with tempfile.TemporaryDirectory() as d:
-        s = p.ProfileStore(_path(d)).load()
-        s.set_nick("alice", "Ali")
-        s.set_nick("alice", "")
-        assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == ""
 
 
 def test_missing_file_is_not_an_error():
@@ -43,6 +37,7 @@ def test_unparseable_file_is_quarantined_and_store_starts_empty():
         assert s.recovered.endswith("profiles.json.bad")
         assert os.path.exists(_path(d) + ".bad")
         s.set_nick("alice", "Ali")  # persistence still works afterwards
+        s.save()
         assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == "Ali"
 
 
@@ -78,20 +73,22 @@ def test_eviction_drops_the_least_recently_seen():
         assert "u0" not in s.profiles and "newcomer" in s.profiles
 
 
-def test_touch_does_not_write_but_flush_does():
+def test_touch_does_not_write_but_save_does():
     # A reconnect storm calls touch() repeatedly; none of those may become a disk write.
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.touch("alice")
         s.touch("alice")
         assert not os.path.exists(_path(d))
-        s.flush()
+        s.save()
         assert json.load(open(_path(d)))["profiles"]["alice"]["seen"] > 0
 
 
 def test_save_leaves_no_tmp_file_behind():
     with tempfile.TemporaryDirectory() as d:
-        p.ProfileStore(_path(d)).load().set_nick("alice", "Ali")
+        s = p.ProfileStore(_path(d)).load()
+        s.set_nick("alice", "Ali")
+        s.save()
         assert sorted(os.listdir(d)) == ["profiles.json"]
 
 
@@ -101,31 +98,14 @@ def test_memory_only_store_never_writes():
     assert s.get("alice")["nick"] == "Ali"  # works in RAM, writes nowhere
 
 
-def test_has_is_false_for_unknown_user_and_for_a_touch_only_record():
-    with tempfile.TemporaryDirectory() as d:
-        s = p.ProfileStore(_path(d)).load()
-        assert s.has("alice", "nick") is False
-        assert s.has("alice", "color") is False
-        s.touch("alice")  # creates a record, but sets neither field
-        assert s.has("alice", "nick") is False
-        assert s.has("alice", "color") is False
-
-
-def test_has_is_true_after_set_nick_even_when_reset_to_empty():
+def test_a_reset_to_empty_survives_a_reload():
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
-        assert s.has("alice", "nick") is True
-        s.set_nick("alice", "")  # a deliberate reset is still a known field, not "unset"
-        assert s.has("alice", "nick") is True
-
-
-def test_reset_to_empty_survives_a_reload():
-    with tempfile.TemporaryDirectory() as d:
-        p.ProfileStore(_path(d)).load().set_nick("alice", "")
+        s.set_nick("alice", "")
+        s.save()
         again = p.ProfileStore(_path(d)).load()
-        assert again.has("alice", "nick") is True
-        assert again.get("alice")["nick"] == ""
+        assert again.profiles["alice"]["nick"] == "" and again.get("alice")["nick"] == ""
 
 
 def test_a_field_never_written_stays_absent_across_a_reload():
@@ -144,8 +124,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
                 f,
             )
         s = p.ProfileStore(_path(d)).load()
-        assert s.has("alice", "nick") is True
-        assert s.has("alice", "color") is False
+        assert "color" not in s.profiles["alice"]
         assert s.get("alice") == {"nick": "Ali", "color": ""}
 
 
@@ -154,7 +133,8 @@ def test_unwritable_path_records_an_error_instead_of_raising():
         bad = os.path.join(d, "nope")
         open(bad, "w").close()  # a FILE where a DIRECTORY is needed
         s = p.ProfileStore(os.path.join(bad, "profiles.json")).load()
-        s.set_nick("alice", "Ali")  # must not raise
+        s.set_nick("alice", "Ali")
+        assert s.save() is False  # must not raise
         assert s.last_error and s.get("alice")["nick"] == "Ali"
 
 
@@ -163,10 +143,11 @@ def test_setting_the_same_value_again_does_not_write():
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
         s.set_color("alice", "#7fd1c0")
+        s.save()
         os.remove(_path(d))
         s.set_nick("alice", "Ali")
         s.set_color("alice", "#7fd1c0")
-        assert not os.path.exists(_path(d))
+        assert s.save() is False and not os.path.exists(_path(d))
 
 
 def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back():
@@ -176,24 +157,6 @@ def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back():
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
         s.set_nick("bob", "B" + chr(0xD83D))
-        assert s.last_error == ""
+        assert s.save() and s.last_error == ""
         again = p.ProfileStore(_path(d)).load()
         assert again.get("alice")["nick"] == "Ali" and again.get("bob")["nick"] == "B" + chr(0xD83D)
-
-
-def test_an_old_account_wide_streaming_only_key_is_left_behind():
-    # the jellyfin-web pages' Streaming only (until 2026-12-11) was kept per account here
-    with tempfile.TemporaryDirectory() as d:
-        with open(_path(d), "w") as f:
-            json.dump(
-                {
-                    "profiles": {
-                        "alice": {"seen": 1, "nick": "Ali", "streamOnly": True},
-                        "bob": {"seen": 1, "streamOnly": "yes"},
-                    }
-                },
-                f,
-            )
-        s = p.ProfileStore(_path(d)).load()
-        assert s.dropped == 0 and s.get("alice")["nick"] == "Ali" and "bob" in s.profiles
-        assert "streamOnly" not in s.profiles["alice"] and "streamOnly" not in s.profiles["bob"]

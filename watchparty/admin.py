@@ -86,9 +86,8 @@ def new_admin_fails():
 
 def new_admin_logins():
     """app["admin_logins"]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
-    password: [verified at, last used]}, pending: {hash: the check in flight}, stale: {hash of a name
-    with the shared password that Jellyfin refused: last sent}}. Never the credentials."""
-    return {"key": os.urandom(32), "ok": {}, "pending": {}, "stale": {}}
+    password: [verified at, last used]}, pending: {hash: the check in flight}}. Never the credentials."""
+    return {"key": os.urandom(32), "ok": {}, "pending": {}}
 
 
 def new_admin_sessions():
@@ -240,20 +239,6 @@ async def _password_state(app, ip, name, word):
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
     ok = bool(pw) and password_ok(pw, word)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
-    # The shared password, where Jellyfin is asked: no way in any more, yet a browser that used it
-    # before keeps sending it (HTTP Basic is replayed with every request until the browser closes,
-    # and an open admin page asks every few seconds). That is one stale sign-in, not guesses. Jellyfin
-    # is asked about it once per name (it may be that account's own password as well); refused, it is
-    # neither asked nor counted again while it keeps coming: each asking would be a failed sign-in on
-    # that Jellyfin account, and each count a longer lock on the address.
-    old = app["auth"]["pw"]
-    stale = login is not None and bool(old) and password_ok(old, word)
-    if stale:
-        sent = logins["stale"].get(key) if key else now
-        if sent is not None and now - sent <= ADMIN_LOGIN_IDLE_S:
-            if key:
-                logins["stale"][key] = now
-            return "unauth"
     if not ok and key:
         # Guesses sent at once are held to the lock as guesses sent in turn are: the lock is looked
         # at before Jellyfin is asked and set after it answers, so an address may have only so many
@@ -277,11 +262,6 @@ async def _password_state(app, ip, name, word):
             return "unavailable"  # not a wrong sign-in: nothing is counted
         if ok and fresh:
             log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
-        if not ok and stale:
-            if len(logins["stale"]) >= ADMIN_LOGINS_MAX:
-                logins["stale"].clear()
-            logins["stale"][key] = now
-            return "unauth"
         fails = state["by"].get(ip)  # (other requests ran meanwhile)
     if ok:
         state["by"].pop(ip, None)
@@ -605,7 +585,7 @@ async def _save(request, app, data):
     before = app["config"]
     for k in cfgmod.FILE_ONLY:
         if k in data and data[k] != before.get(k):
-            # a program this server runs, a file or a host it trusts: set in config.json by whoever runs
+            # a program this server runs: set in config.json by whoever runs
             # the server, not from a page every Jellyfin administrator opens (Jellyfin took its own ffmpeg
             # path off its dashboard so)
             return web.json_response({"error": "%s is set in config.json on the server, not here" % k}, status=400)
@@ -944,7 +924,6 @@ _ADMIN_JS = r"""
    historySize:{page:'chat',el:'historySize',label:'Messages kept per room',get:function(){return parseInt($('historySize').value,10);}},
    callStun:{page:'calls',el:'callStun',label:'STUN servers',get:function(){return lines('callStun');}},
    relayProbe:{page:'calls',el:'relayProbe',label:'The relay probe',get:function(){return $('relayProbe').checked;}},
-   netSampler:{page:'advanced',el:'netSampler',label:'Wire numbers',get:function(){return $('netSampler').checked;}},
    partyCopies:{page:'rooms',el:'partyCopies',label:'Party copies',get:function(){return $('partyCopies').checked;}},
    roomGraceMin:{page:'rooms',el:'roomGraceMin',label:'Keep an empty room for',get:function(){return parseInt($('roomGraceMin').value,10);}},
    copyCacheGb:{page:'rooms',el:'copyCacheGb',label:'Copy cache',get:function(){return num('copyCacheGb');}},
@@ -1429,8 +1408,6 @@ _ADMIN_HTML = (
   <div class="desc" id="clientIpHeaderDesc">The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel.</div><div class="err" id="clientIpHeaderErr" role="alert"></div></div>
  <div class="field"><label for="ffmpeg">ffmpeg</label><input id="ffmpeg" type="text" readonly value="{ffmpeg}" placeholder="None" aria-describedby="ffmpegDesc">
   <div class="desc" id="ffmpegDesc">For the subtitle timing check in party rooms (the Docker image has it). A program this server runs, so not set from this page: <code>"ffmpeg"</code> in config.json on the server (a command name or a path; empty: no check), read when the server starts.</div></div>
- <div class="check"><label><input id="netSampler" type="checkbox" {net_checked} aria-describedby="netSamplerDesc">Wire numbers from Tailscale</label>
-  <div class="desc" id="netSamplerDesc">While anyone is in a room, this server reads Tailscale's byte counts for each viewer every 20 s, beside the players' own telemetry rows (<code>net</code> rows). Only with Tailscale on this host; in a container it also needs Tailscale's LocalAPI proof mounted, and where Tailscale is (<code>"tailscaleBin"</code>, <code>"tailscaleProofGlob"</code>, <code>"tailscaleApiHost"</code>) is set in config.json on the server, if not in the usual place.</div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
 </section>
 </form>
@@ -1454,7 +1431,6 @@ def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
         call_stun=_esc("\n".join(cfg.get("callStun", []))),
         ice_status=_esc(ice_status),
         probe_checked=("checked" if cfg.get("relayProbe") else ""),
-        net_checked=("checked" if cfg.get("netSampler") else ""),
         copies_checked=("checked" if cfg.get("partyCopies") else ""),
         room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
         jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),

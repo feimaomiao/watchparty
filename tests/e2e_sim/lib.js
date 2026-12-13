@@ -1,8 +1,8 @@
 // Simulations of what went wrong on real nights (first: 2026-11-08/09), against the REAL watchparty
-// server, the REAL throwaway Jellyfin (tests/e2e_syncplay/throwaway_jellyfin.sh, :18096) and plain
+// server, the REAL throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh, :18096) and plain
 // headless Chrome with real tab visibility and, where asked, real autoplay rules (cdp.js) -- the two
 // things the Playwright e2e tests can't have. A bad link is flaky.js. Manual, not in run-tests.sh:
-//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
+//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_sim/start_hidden_tab.js [solo]      a start with a viewer's second tab in the background
 //   node tests/e2e_sim/copies_hidden_tab.js [nocache]  episodes downloading ahead in a background tab
 //   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]   (plain: plain_show.sh first)

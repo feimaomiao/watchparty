@@ -9,7 +9,7 @@ or the reply quote is wrong.
 
 With Jellyfin sign-in checks on (config jellyfinAuth, the default) a hello needs a real
 Jellyfin user's access token. Without WP_SMOKE_TOKEN the script checks that a hello WITHOUT
-one is refused, and stops there. With it, the full check runs as that user: no nickname seed,
+one is refused, and stops there. With it, the full check runs as that user,
 and their color is put back afterwards.
 
 Usage:
@@ -49,14 +49,8 @@ async def main():
     out = {}
     async with aiohttp.ClientSession() as s:
         async with s.ws_connect(URL) as ws:
-            if TOKEN:  # a real user: no seeds, so nothing of theirs is adopted or changed
-                await ws.send_str(json.dumps({"type": "hello", "groupId": GROUP, "user": USER, "token": TOKEN}))
-            else:  # with a localStorage-style seed, as a freshly-reloaded browser sends
-                await ws.send_str(
-                    json.dumps(
-                        {"type": "hello", "groupId": GROUP, "user": USER, "nick": "DeployCheck", "color": "#101018"}
-                    )
-                )
+            hello = {"type": "hello", "groupId": GROUP, "user": USER}
+            await ws.send_str(json.dumps(dict(hello, token=TOKEN) if TOKEN else hello))
             msg = await asyncio.wait_for(ws.receive(), timeout=5)
             j = json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
             if not TOKEN and j.get("type") == "error":

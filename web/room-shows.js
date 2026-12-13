@@ -502,14 +502,12 @@
   R.addShow = addShow;
   R.advanceShow = advanceShow;
   R.showOf = showOf;
-  R.aheadN = aheadN;
   R.feedCopies = feedCopies;
   R.wholeSelect = wholeSelect;
   R.mkBtn = mkBtn;
   R.mkIconBtn = mkIconBtn;
   R.myNextUp = myNextUp;
   R.onShows = onShows;
-  R.refreshShows = refreshShows;
   R.renderShows = renderShows;
   R.roomShows = roomShows;
   R.toggleShows = toggleShows;

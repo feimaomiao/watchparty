@@ -14,15 +14,8 @@
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
   var movie = document.getElementById('movie');
   Object.defineProperty(movie, 'paused', { get: function () { return true; } });
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
   // window.open: a fresh off-screen iframe per call (null while "blocked"); close() removes it
   var frames = [], blocked = false, openedNames = [];
   window.open = function (u, name) {
@@ -37,29 +30,12 @@
     return w;
   };
 
-  window.__wpCallStarted = true;
-  var listeners = [], calls = { heights: [] };
-  var SNAP = { inCall: false, id: null, members: [], audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } }, peers: {},
-               photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {},
-    setDisplayHeight: function () {}, setDisplayHeights: function (m) { calls.heights.push(m); },
-    reportEvent: function () {}, setPure: function () {},
-    setRoomPure: function (on) { emit({ roomPure: { on: on, by: 'Alice', paused: false, live: true } }); },
-    setPhotos: function () {}, takePhoto: function () { return null; }, onPhoto: function () { return function () {}; }
-  };
-  function fakeStream() {
-    var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-    var g = c.getContext('2d'); g.fillStyle = '#48c'; g.fillRect(0, 0, 320, 180);
-    return c.captureStream(5);
-  }
+  var calls = { heights: [] };
+  var SNAP = callStub({ caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } },
+                       photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } }, {
+    setDisplayHeights: function (m) { calls.heights.push(m); },
+    setRoomPure: function (on) { emit({ roomPure: { on: on, by: 'Alice', paused: false, live: true } }); }
+  });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
 <script src="../../web/chat-overlay.js"></script>
@@ -90,7 +66,7 @@
     }
     STREAMS.me = STREAMS.me || fakeStream();
     emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'bob' }, { id: 'p1', user: 'cara' }, { id: 'p2', user: 'dan' }, { id: 'me', user: 'alice' }],
-           local: { stream: STREAMS.me, mic: true, cam: true, headphones: false }, peers: peers });
+           local: { stream: STREAMS.me, mic: true, cam: true }, peers: peers });
   }
   function popDoc() { var f = frames[frames.length - 1]; return f && f.parentNode ? f.contentDocument : null; }
   // a pointer drag on el (in the tab: its own PointerEvent), from its point (fx, fy) by (dx, dy)

@@ -2,9 +2,8 @@
 
 import asyncio
 import json
-import pytest
 import websockets
-from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
+from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
 from watchparty.app import create_app
 from watchparty.wire import sub_offset
 from watchparty.chat import hub
@@ -20,7 +19,9 @@ def test_sub_offset_keeps_seconds_in_range_to_the_hundredth():
 
 
 async def _start():
-    runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
+    app = create_app(default_cfg(), scratch_path(), "")
+    app["hub"].profiles.set_nick("Alice", "Ali")
+    runner, base = await serve(app)
     return runner, chat_ws(base)
 
 
@@ -28,7 +29,7 @@ def test_an_offset_goes_to_everyone_and_to_a_page_that_joins_later():
     async def scenario():
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            assert (await _join(a, "room:group0", "Alice", nick="Ali"))["suboffsets"] == {}
+            assert (await _join(a, "room:group0", "Alice"))["suboffsets"] == {}
             await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "suboffset", "item": ITEM, "s": 2.345, "user": "Mallory"}))
             got = await _recv_type(b, "suboffset")
@@ -59,8 +60,7 @@ def test_a_bad_offset_frame_goes_nowhere():
                 {"item": 7, "s": 1},
             ):
                 await a.send(json.dumps(dict(bad, type="suboffset")))
-            with pytest.raises(asyncio.TimeoutError):
-                await _recv_type(b, "suboffset", timeout=0.4)
+            assert not [f for f in await until_mark(b, a) if f["type"] == "suboffset"]
         await runner.cleanup()
 
     asyncio.run(scenario())

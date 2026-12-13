@@ -8,6 +8,7 @@ import base64
 import json
 import pytest
 import websockets
+from helpers import until_mark
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
 from watchparty.call import calls
 
@@ -15,18 +16,12 @@ from watchparty.call import calls
 @pytest.fixture(autouse=True)
 def _quick_photo_rate(monkeypatch):
     # one request per photographer every 2 s: the tests wait out the limit between requests
-    monkeypatch.setattr(calls, "PHOTO_EVERY_S", 0.5)
+    monkeypatch.setattr(calls, "PHOTO_EVERY_S", 0.1)
 
 
-async def _no_frame(ws, types, timeout=0.3):
-    """True when no frame of these types arrives within timeout."""
-    try:
-        while True:
-            m = json.loads(await asyncio.wait_for(ws.recv(), timeout=timeout))
-            if m["type"] in types:
-                return False
-    except asyncio.TimeoutError:
-        return True
+async def _no_frame(ws, types, sender):
+    """True when nothing `sender` sent so far made the server send `ws` a frame of these types."""
+    return not [f for f in await until_mark(ws, sender) if f["type"] in types]
 
 
 async def _room(url, *people):
@@ -54,10 +49,9 @@ def test_roster_carries_photos_and_call_media_changes_it():
         assert {m["user"]: m["photos"] for m in st["members"]} == {"Alice": True, "Bob": False}
         await b.send(json.dumps({"type": "call-media", "cam": True, "mic": True, "photos": True}))
         st = await _state_where(a, lambda s: all(m["photos"] for m in s["members"]))
-        # an old client's call-media (no photos field) leaves the setting alone
-        await b.send(json.dumps({"type": "call-media", "cam": False, "mic": True}))
+        await b.send(json.dumps({"type": "call-media", "cam": False, "mic": True, "photos": False}))
         st = await _state_where(a, lambda s: not s["members"][1]["cam"])
-        assert st["members"][1]["photos"] is True
+        assert st["members"][1]["photos"] is False
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
@@ -73,14 +67,14 @@ def test_request_needs_everyone_in_the_call():
         await a.send(_req(B))
         no = await _recv_type(a, "call-photo-no")
         assert no == {"type": "call-photo-no", "from": B, "rid": "ph-0001", "reason": "not-everyone"}
-        assert await _no_frame(b, ("call-photo-req",))
+        assert await _no_frame(b, ("call-photo-req",), a)
         # Cara turns it on: now the request goes through, to Bob only, with Alice's server-stamped name
         await c.send(json.dumps({"type": "call-media", "cam": False, "mic": True, "photos": True}))
         await _state_where(a, lambda s: all(m["photos"] for m in s["members"]))
         await a.send(_req(B, "ph-0002"))
         fwd = await _recv_type(b, "call-photo-req")
         assert fwd == {"type": "call-photo-req", "from": A, "rid": "ph-0002", "user": "Alice", "nick": ""}
-        assert await _no_frame(c, ("call-photo-req",))
+        assert await _no_frame(c, ("call-photo-req",), a)
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
@@ -108,10 +102,10 @@ def test_photo_parts_relayed_in_order_to_the_requester_only():
             assert m["from"] == B and m["seq"] == len(got)
             got.append(m["data"])
         assert "".join(got) == jpeg
-        assert await _no_frame(c, ("call-photo-part", "call-photo-end"))
+        assert await _no_frame(c, ("call-photo-part", "call-photo-end"), b)
         # the request is closed: a late part is dropped
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-r1", "seq": len(parts), "data": "AAAA"}))
-        assert await _no_frame(a, ("call-photo-part",))
+        assert await _no_frame(a, ("call-photo-part",), b)
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
@@ -128,7 +122,7 @@ def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
         # Cara can't answer a request made of Bob, and nobody can push a photo nobody asked for
         await c.send(json.dumps({"type": "call-photo-part", "rid": "ph-x1", "seq": 0, "data": "AAAA"}))
         await c.send(json.dumps({"type": "call-photo-part", "rid": "ph-zz", "seq": 0, "data": "AAAA"}))
-        assert await _no_frame(a, ("call-photo-part", "call-photo-no"))
+        assert await _no_frame(a, ("call-photo-part", "call-photo-no"), c)
         # a part out of sequence closes the request, and the photographer is told
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-x1", "seq": 1, "data": "AAAA"}))
         no = await _recv_type(a, "call-photo-no")
@@ -162,7 +156,7 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         # a second request straight away is refused without bothering Bob
         await a.send(_req(B, "ph-d2"))
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "slow-down"
-        assert await _no_frame(b, ("call-photo-req",))
+        assert await _no_frame(b, ("call-photo-req",), a)
         # not yourself, not someone outside the call
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(A, "ph-d3"))
@@ -187,13 +181,13 @@ def test_size_cap_and_expiry(monkeypatch):
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-s1", "seq": 1, "data": "A" * 6000}))
         assert (await _recv_type(a, "call-photo-no"))["reason"] == "garbled"
         # an open request with no progress expires: a late answer goes nowhere
-        monkeypatch.setattr(calls, "PHOTO_TTL_S", 0.2)
+        monkeypatch.setattr(calls, "PHOTO_TTL_S", 0.1)
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-s2"))
         await _recv_type(b, "call-photo-req")
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(0.2)
         await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-s2", "w": 10, "h": 10}))
-        assert await _no_frame(a, ("call-photo-end",))
+        assert await _no_frame(a, ("call-photo-end",), b)
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
@@ -214,7 +208,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
             assert (st["pure"], st["pureBy"], st["purePaused"]) == (True, "Alice", True)
         # someone outside the call can't switch it
         await watcher.send(json.dumps({"type": "call-pure", "on": False}))
-        assert await _no_frame(b, ("call-state",))
+        assert await _no_frame(b, ("call-state",), watcher)
         # a newcomer gets it in joined
         late = await websockets.connect(url)
         assert (await _join(late, "room:group0", "Eve"))["call"]["pure"] is True
@@ -246,15 +240,13 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
             await _call_join(a, A, pure=True)
             st = await _state_where(b, lambda s: len(s["members"]) == 1)
             assert st["pure"] is False
-            # a resume into an empty call (what every client sends after a restart) restores it,
-            # silently: `resume` from today's pages, `mode` from a tab open since before 2026-12-10
-            for marker in ({"resume": True}, {"mode": "mesh"}):
-                await a.send(json.dumps({"type": "call-leave"}))
-                st = await _state_where(b, lambda s: not s["members"])
-                assert st["pure"] is False
-                await _call_join(a, A, pure=True, **marker)
-                st = await _state_where(b, lambda s: len(s["members"]) == 1)
-                assert (st["pure"], st["pureBy"]) == (True, "")
+            # a resume into an empty call (what every client sends after a restart) restores it, silently
+            await a.send(json.dumps({"type": "call-leave"}))
+            st = await _state_where(b, lambda s: not s["members"])
+            assert st["pure"] is False
+            await _call_join(a, A, pure=True, resume=True)
+            st = await _state_where(b, lambda s: len(s["members"]) == 1)
+            assert (st["pure"], st["pureBy"]) == (True, "")
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -272,7 +264,7 @@ def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
         assert m == {"type": "call-photo-end", "from": B, "rid": "ph-p1", "w": 1920, "h": 1080, "p2p": True}
         # closed: the same id can't carry parts any more
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-p1", "seq": 0, "data": "AAAA"}))
-        assert await _no_frame(a, ("call-photo-part",))
+        assert await _no_frame(a, ("call-photo-part",), b)
         # without the flag (an older requester): none forwarded
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-p2"))

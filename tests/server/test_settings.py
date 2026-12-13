@@ -42,20 +42,6 @@ def _post(base, body, pw="pw"):
 # ---- config ----
 
 
-def test_the_new_settings_default_to_what_the_environment_did():
-    cfg = default_cfg()
-    assert cfg["jellyfinAuth"] is True and cfg["adminPassword"] == ""
-    assert (cfg["copyCacheGb"], cfg["copyCacheDays"], cfg["ffmpeg"]) == (40, 30, "ffmpeg")
-    assert (cfg["ntfyUrl"], cfg["ntfyTopic"]) == ("", "watchparty")
-    assert (cfg["netSampler"], cfg["tailscaleBin"], cfg["tailscaleApiHost"]) == (False, "", "")
-    assert (cfg["turnUrls"], cfg["turnTtlS"], cfg["clientIpHeader"], cfg["emotePollMin"]) == (
-        [],
-        86400,
-        "X-Forwarded-For",
-        20,
-    )
-
-
 def test_the_new_settings_are_checked():
     bad = [
         {"jellyfinServerUrl": "host.docker.internal:8096"},
@@ -69,10 +55,6 @@ def test_the_new_settings_are_checked():
         {"copyCacheGb": -1},
         {"copyCacheDays": True},
         {"clientIpHeader": "X Forwarded"},
-        {"netSampler": "on"},
-        {"tailscaleBin": "/bin/x\n"},
-        {"tailscaleProofGlob": 5},
-        {"tailscaleApiHost": "host/../x"},
         {"emotePollMin": 0},
         {"ffmpeg": "ff\nmpeg"},
     ]
@@ -356,15 +338,8 @@ def test_a_password_that_is_no_text_and_ffmpeg_are_refused():
         st, _, out = await raw('{"ffmpeg": "/tmp/anything"}')
         assert st == 400 and "config.json" in out and app["config"]["ffmpeg"] == "ffmpeg"
         assert (await raw('{"ffmpeg": "ffmpeg", "instanceName": "Friday"}'))[0] == 200
-        # so are where Tailscale is (a program, a file a token is read from, a host it is sent to)
-        for k in ("tailscaleBin", "tailscaleProofGlob", "tailscaleApiHost"):
-            st, _, out = await raw(json.dumps({k: "/tmp/x"}))
-            assert st == 400 and k in out and app["config"][k] == ""
-        # ... while wire numbers themselves are a checkbox (off by default)
-        assert (await raw('{"netSampler": true}'))[0] == 200 and app["config"]["netSampler"] is True
         page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
         assert 'id="ffmpeg" type="text" readonly' in page and "ffmpeg:{page" not in page
-        assert 'id="netSampler" type="checkbox" checked' in page and "tailscaleBin:{" not in page
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -423,10 +398,3 @@ def test_the_finder_wins_back_the_address_set_and_forgets_what_the_old_one_said(
             identity.JELLYFIN_URL = keep
 
     asyncio.run(scenario())
-
-
-def test_an_old_environment_variable_still_set_is_only_named(monkeypatch):
-    monkeypatch.setenv("WATCHPARTY_NTFY_URL", "http://ntfy.example")
-    monkeypatch.setenv("WATCHPARTY_NET_SAMPLER", "off")
-    monkeypatch.delenv("WATCHPARTY_TURN_SECRET", raising=False)
-    assert settings.old_env_set() == ["WATCHPARTY_NTFY_URL", "WATCHPARTY_NET_SAMPLER"]

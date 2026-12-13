@@ -47,12 +47,12 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 - `node tests/e2e_call/e2e_call.js`: run it for any call change before deploying. It is the only
   test that runs the real server, overlay and `call.js` together. `relayprobe_check.js` beside it
   is the relay probe in a real two-Chrome call (its numbers on each caller's `call-stats` rows).
-- `tests/e2e_syncplay/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in against a real
+- `tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in against a real
   Jellyfin (the throwaway one). Run it for any change to `identity.jellyfin_admin_login` or
   `admin.py`'s sign-in. `tests/e2e_room/home_profile.js` is the homepage's name-and-color editor
   and admin link against the same Jellyfin (real Quick Connect sign-in).
-- `tests/e2e_syncplay/throwaway_jellyfin.sh`: the throwaway Jellyfin the checks above (and
-  `tests/e2e_room/`) run against. (The folder's name is from when it also drove jellyfin-web.)
+- `tests/e2e_jellyfin/throwaway_jellyfin.sh`: the throwaway Jellyfin the checks above (and
+  `tests/e2e_room/`) run against.
 - `tests/e2e_sim/*.js` (`bash tests/e2e_sim/run.sh` for all, ~20 min; `lib.js` lists them): real
   incidents replayed with plain headless Chrome over raw CDP. Use these, not Playwright, for
   anything about a background tab (Playwright pages are always "visible") or autoplay (the

@@ -482,7 +482,7 @@
 
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
-  // the DOM; in the Theater layout those videos sit in the floating .wp-float instead.
+  // the DOM; with floating video they sit in the floating .wp-float instead.
   // Identical copy in chat-overlay.js and stall-telemetry.js.
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
@@ -958,8 +958,7 @@
     };
   }
   if (typeof window === 'undefined') return; // node import stops here
-  // Only the party room page runs this (room.js sets __wpHost first). A Jellyfin page that still has
-  // the old JavaScript-Injector loader gets nothing.
+  // Only the party room page runs this (room.js sets __wpHost first); anywhere else it does nothing.
   if (!window.__wpHost) return;
 
   // This server, whole: room.html sets __WATCHPARTY_BASE to the path it is served under ('' at the
@@ -1061,21 +1060,6 @@
   function autoGrow(ta) {
     ta.style.height = 'auto';
     ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; // cap ~5 lines, then scroll
-  }
-  function currentVideoPos() {
-    try {
-      var v = movieVideo();
-      if (v && isFinite(v.currentTime)) return Math.floor(v.currentTime);
-    } catch (e) {}
-    return null;
-  }
-  function currentMediaTitle() {
-    try {
-      var md = navigator.mediaSession && navigator.mediaSession.metadata;
-      return md && md.title ? String(md.title) : '';
-    } catch (e) {
-      return '';
-    }
   }
 
   // /nickname and /color no longer decide anything: they ask the server, and the answer
@@ -1323,8 +1307,7 @@
       var payload = {
         type: 'msg',
         text: text,
-        pos: currentVideoPos(),
-        item: formatEpisode(state.nowPlaying) || currentMediaTitle()
+        item: formatEpisode(state.nowPlaying)
       };
       if (state.replyTo) payload.replyTo = state.replyTo.id;
       state.ws.send(JSON.stringify(payload));
@@ -2369,11 +2352,8 @@
     } catch (e) {}
   }
   function layoutPrefs() {
-    var cm = prefGet('wp_chat_mode', null),
-      vm = prefGet('wp_video_mode', null);
-    // carried over from the v16 settings: the floating-chat switch and the Theater layout
-    if (cm === null) cm = prefGet('wp_chatfloat', '0') !== '0' ? 'float' : 'sidebar';
-    if (vm === null) vm = prefGet('wp_layout', 'sidebar') === 'theater' ? 'float' : 'sidebar';
+    var cm = prefGet('wp_chat_mode', 'sidebar'),
+      vm = prefGet('wp_video_mode', 'sidebar');
     var mx = Number(prefGet('wp_cam_max', '4'));
     return {
       chatMode: cm,
@@ -2790,12 +2770,12 @@
     return d;
   }
   // Kept in the area over the movie. Default: the screen edge on the sidebar's side, middle —
-  // where the chat button always was (a v18 chat-button spot is carried over).
+  // where the chat button always was.
   function placeDock() {
     var d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
     var v = floatView(),
-      pos = savedPos('wp_dock_pos') || savedPos('wp_btn_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
+      pos = savedPos('wp_dock_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
     // Measure at the left edge: a fixed box shrinks to the room right of it, so measured where it
     // sat near the right edge, the dock wrapped into rows and was placed that way.
     d.style.left = '0px';
@@ -3261,8 +3241,6 @@
           type: 'hello',
           groupId: state.groupId,
           user: state.user || 'guest',
-          nick: state.nick || '',
-          color: state.color || '',
           token: accessToken()
         })
       );
@@ -3302,24 +3280,6 @@
     };
   }
 
-  function disconnect() {
-    O.clearStickers();
-    state.typingActive = false;
-    if (state.typingTimer) {
-      clearTimeout(state.typingTimer);
-      state.typingTimer = null;
-    }
-    renderTyping([]); // onclose is unhooked below: "X is typing" would ride into the next room
-    state.groupId = null;
-    if (state.ws) {
-      try {
-        state.ws.onopen = state.ws.onmessage = state.ws.onerror = state.ws.onclose = null;
-        state.ws.close();
-      } catch (x) {}
-      state.ws = null;
-    }
-  }
-
   // ---- main poll loop ----
   // The room page's group is the party, always.
   function tick() {
@@ -3331,10 +3291,8 @@
         ensureButton();
         O.callBridge(); // subscribes the call UI once call.js has loaded
         refreshNowPlaying();
-        if (state.groupId !== h.group()) {
-          if (state.groupId) O.callLeave('group switch');
-          disconnect();
-          state.groupId = h.group();
+        if (!state.groupId) {
+          state.groupId = h.group(); // the page's one room, for its life
           connect();
         }
       })

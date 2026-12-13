@@ -1,5 +1,5 @@
 // 2026-11-09: a viewer's link (~4-5 Mbps) dropped for seconds every few minutes, and their party
-// copies failed ("Download failed: network error") or hung (fixed ec2ce25: a cut keeps what came
+// copies failed ("Download failed: network error") or hung (fixed 34d5323: a cut keeps what came
 // down and resumes, a silent connection is ended after 45 s, the tries start again whenever bytes
 // arrived). An episode downloads ahead in a party room over a link that does the same, scaled down
 // so a run takes minutes: parts of 1-2 MiB take 4-8 s (production: 32 MiB, about a minute), with a

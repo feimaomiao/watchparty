@@ -3,6 +3,7 @@ socket's first steps (hello, a call join, waiting for a frame)."""
 
 import asyncio
 import atexit
+import itertools
 import json
 import tempfile
 import urllib.error
@@ -73,12 +74,9 @@ async def recv_type(ws, t, timeout=2):
             return m
 
 
-async def join(ws, group, user, nick=None):
+async def join(ws, group, user):
     """Say hello -> the `joined` frame."""
-    hello = {"type": "hello", "groupId": group, "user": user}
-    if nick:
-        hello["nick"] = nick
-    await ws.send(json.dumps(hello))
+    await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
     return await recv_type(ws, "joined")
 
 
@@ -89,6 +87,24 @@ async def call_join(ws, cid, **extra):
         m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
         if m["type"] in ("call-ok", "call-error"):
             return m
+
+
+_marks = itertools.count()
+
+
+async def until_mark(ws, sender=None):
+    """Every frame `ws` gets before a chat message `sender` (default: ws itself) sends now. The server
+    handles a socket's frames in order and sends each socket its frames in order, so whatever an
+    earlier frame made it send is in the list: "nothing came" needs no timeout. (The other sockets
+    in the room get the message too; each mark is its own text.)"""
+    text = "mark-%d" % next(_marks)
+    await (sender or ws).send(json.dumps({"type": "msg", "text": text}))
+    out = []
+    while True:
+        m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+        if m["type"] == "msg" and m.get("text") == text:
+            return out
+        out.append(m)
 
 
 async def state_where(ws, pred):

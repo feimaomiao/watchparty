@@ -16,7 +16,7 @@
 //      password opens nothing; signing out on the homepage ends her session there too; a browser
 //      signed in nowhere uses Quick Connect from /admin's sign-in page and lands on the page it asked for
 // Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
-//   bash tests/e2e_syncplay/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
+//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/home_profile.js [screenshot-dir]
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');

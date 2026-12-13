@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import tempfile
 from aiohttp import web
 from watchparty import config as cfgmod
@@ -34,27 +35,39 @@ def _post(url, payload, pw=None, content_type="application/json"):
     return status, body
 
 
-def test_admin_disabled_without_password():
+def test_admin_and_its_emote_refresh_need_the_password_and_json():
+    # application/json is the CSRF barrier: a cross-site form can't send it without a preflight,
+    # and /admin answers no CORS. Neither a wrong password nor a form body may fetch or save.
+    allowed = {"fetch": False}
+
+    async def fetch(set_id):
+        assert allowed["fetch"], "fetched on a refused request"
+        return [emote_entry("A", "a")]
+
     async def scenario():
-        _, runner = _serve(admin_pw="")
+        _, runner = _serve(admin_pw="")  # (Jellyfin sign-in off and no password: /admin is off)
         base = await _start(runner)
         loop = asyncio.get_running_loop()
-        code = (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0]
-        assert code == 503
+        assert (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0] == 503
+        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 503
         await runner.cleanup()
 
-    asyncio.run(scenario())
-
-
-def test_admin_requires_correct_password():
-    async def scenario():
-        _, runner = _serve(admin_pw="s3cret")
+        p = scratch_path()
+        _, runner = _serve(admin_pw="s3cret", cfgpath=p, emote_fetcher=fetch)
         base = await _start(runner)
-        loop = asyncio.get_running_loop()
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0] == 401
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wrong")))[0] == 401
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "s3cret"))
         assert code == 200 and "<form" in body.lower()
+        body = {"instanceName": "Friday"}
+        for path in ("/admin", "/admin/refresh-emotes"):
+            for pw in (None, "wrong"):
+                assert (await loop.run_in_executor(None, _post, base + path, body, pw))[0] == 401, path
+            for ctype in ("text/plain", "application/x-www-form-urlencoded"):
+                assert (await loop.run_in_executor(None, _post, base + path, body, "s3cret", ctype))[0] == 415, path
+            assert not os.path.exists(p)  # config untouched
+        allowed["fetch"] = True
+        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "s3cret")))[0] == 200
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -83,121 +96,36 @@ def test_admin_post_validates_and_persists():
     asyncio.run(scenario())
 
 
-def test_admin_post_rejects_non_json_content_type():
+def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_emoterev():
+    # The fetcher returns the SAME map whatever the set: the refetch a new list triggers is real
+    # but changes nothing, which is what exercises "emoteRev preserved, not reset".
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            _, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            code, _ = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin", {"instanceName": "Friday"}, "pw", content_type="text/plain")
-            )
-            assert code == 415
-            assert not os.path.exists(p)  # config untouched
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_refresh_emotes_bumps_rev_and_persists():
-    # NOTE: rewritten for the real (Task 4) refresh-emotes -- it used to be a blind counter
-    # bump with no fetcher involved at all. A fetcher that returns a different emote name each
-    # call gives two genuine map changes in a row, so rev advances the same way (1, then 2)
-    # but now for a real reason, and we keep checking disk + /config.json persistence.
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            calls = {"n": 0}
+            calls = []
 
             async def fetch(set_id):
-                calls["n"] += 1
-                return [{"name": "E%d" % calls["n"], "id": "e%d" % calls["n"], "flags": 0, "data": {"flags": 0}}]
+                calls.append(set_id)
+                return [emote_entry("A", "a")]
 
             app, runner = _serve(admin_pw="pw", cfgpath=p, emote_fetcher=fetch)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            r1 = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
-            assert r1[0] == 200 and json.loads(r1[1])["emoteRev"] == 1
-            r2 = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
-            assert json.loads(r2[1])["emoteRev"] == 2
-            assert app["config"]["emoteRev"] == 2
-            assert json.load(open(p))["emoteRev"] == 2
-            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
-            assert pub["emoteRev"] == 2
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_refresh_emotes_gated():
-    async def disabled():
-        _, runner = _serve(admin_pw="")
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {})))[0] == 503
-        await runner.cleanup()
-
-    asyncio.run(disabled())
-
-
-def test_admin_form_has_setids_and_refresh():
-    async def scenario():
-        _, runner = _serve(admin_pw="pw")
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
-        assert code == 200
-        assert 'id="sevenSetIds"' in body and 'id="refreshEmotes"' in body
-        assert 'id="sevenIncludeGlobal"' not in body  # legacy control removed
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_config_save_preserves_emoterev_and_applies_setids():
-    # NOTE: rewritten for the real (Task 4) refresh-emotes. Saving new setIds now triggers an
-    # immediate refetch (see test_saving_changed_set_ids_triggers_a_refresh), so this fetcher
-    # returns the SAME map regardless of set_id -- the refetch is real but yields no change,
-    # which is what actually exercises "preserved, not reset" instead of masking it.
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-
-            async def fetch(set_id):
-                return [{"name": "A", "id": "a", "flags": 0, "data": {"flags": 0}}]
-
-            app, runner = _serve(admin_pw="pw", cfgpath=p, emote_fetcher=fetch)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
+            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
             await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
-            await loop.run_in_executor(
-                None,
-                lambda: _post(
-                    base + "/admin",
-                    {"instanceName": "X", "sevenTv": {"enabled": True, "setIds": ["setA", "global"]}},
-                    "pw",
-                ),
-            )
+            calls.clear()
+            assert (await post({"instanceName": "Renamed", "sevenTv": {"enabled": True, "setIds": ["global"]}}))[
+                0
+            ] == 200
+            assert calls == []  # an unrelated field: no refetch
+            seven = {"enabled": True, "setIds": ["setA", "global"]}
+            assert (await post({"instanceName": "X", "sevenTv": seven}))[0] == 200
+            assert "setA" in calls  # a changed list is fetched at once
             assert app["config"]["emoteRev"] == 1  # preserved, not reset
-            assert app["config"]["sevenTv"]["setIds"] == ["setA", "global"]  # form applied
-            pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
-            assert pub["sevenTv"]["setIds"] == ["setA", "global"]
-            assert json.load(open(p))["sevenTv"]["setIds"] == ["setA", "global"]
+            assert app["config"]["sevenTv"] == seven and json.load(open(p))["sevenTv"] == seven
+            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
+            assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
             await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_admin_form_renders_current_setids():
-    async def scenario():
-        cfg = cfgmod.validate_config({"sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]}})[0]
-        _, runner = _serve(admin_pw="pw", cfg=cfg)
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        _, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
-        assert "aaa\nbbb" in body  # newline-joined inside the textarea
-        await runner.cleanup()
 
     asyncio.run(scenario())
 
@@ -230,93 +158,7 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_refresh_emotes_requires_auth():
-    async def scenario():
-        cfg = default_cfg()
-
-        async def fetch(set_id):  # must be async even though auth rejects first
-            raise AssertionError("must not fetch on an unauthorized request")
-
-        app = create_app(cfg, scratch_path(), "pw", emote_fetcher=fetch)
-        runner = web.AppRunner(app)
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        status, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}))
-        assert status == 401
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_saving_changed_set_ids_triggers_a_refresh():
-    async def scenario():
-        cfg = default_cfg()
-        calls = []
-
-        async def fetch(set_id):
-            calls.append(set_id)
-            return [emote_entry("A", "a")]
-
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "config.json")
-            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
-            runner = web.AppRunner(app)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            status, _ = await loop.run_in_executor(
-                None,
-                lambda: _post(
-                    base + "/admin",
-                    {
-                        "instanceName": "WP",
-                        "reactionSet": ["👍"],
-                        "historySize": 50,
-                        "sevenTv": {"enabled": True, "setIds": ["newset"]},
-                    },
-                    pw="pw",
-                ),
-            )
-            assert status == 200
-            assert "newset" in calls
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_saving_unrelated_field_does_not_refetch():
-    async def scenario():
-        cfg = default_cfg()
-        calls = []
-
-        async def fetch(set_id):
-            calls.append(set_id)
-            return [emote_entry("A", "a")]
-
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "config.json")
-            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
-            runner = web.AppRunner(app)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: _post(
-                    base + "/admin",
-                    {
-                        "instanceName": "Renamed",
-                        "reactionSet": ["👍"],
-                        "historySize": 50,
-                        "sevenTv": {"enabled": True, "setIds": ["global"]},
-                    },
-                    pw="pw",
-                ),
-            )
-            assert calls == []
+            assert app["config"]["emoteRev"] == 2 and json.load(open(path))["emoteRev"] == 2
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -398,118 +240,6 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
     asyncio.run(scenario())
 
 
-def test_admin_page_shows_emote_status():
-    async def scenario():
-        cfg = default_cfg()
-
-        async def fetch(set_id):
-            return [emote_entry("A", "a")]
-
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "config.json")
-            app = create_app(cfg, path, "pw", emote_fetcher=fetch)
-            runner = web.AppRunner(app)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
-            status, html = await loop.run_in_executor(None, lambda: _get(base + "/admin", pw="pw"))
-            assert status == 200 and "1 emotes loaded" in html
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-# ---- no call participant limit (callMaxMembers, removed 2026-10-31) ----
-
-
-def test_admin_has_no_call_limit_and_an_old_form_still_saves():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert "callMaxMembers" not in page
-            # an admin tab left open across the deploy still sends the key: ignored, not an error
-            code, _ = await loop.run_in_executor(
-                None, lambda: _post(base + "/admin", {"callMaxMembers": 4, "instanceName": "Friday"}, "pw")
-            )
-            assert code == 200 and app["config"]["instanceName"] == "Friday"
-            assert "callMaxMembers" not in app["config"] and "callMaxMembers" not in json.load(open(p))
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-# ---- party copies switch (partyCopies) ----
-
-
-def test_admin_party_copies_checkbox_set_keep_clear():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
-            pub = lambda: loop.run_in_executor(None, lambda: _get(base + "/config.json"))
-            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert (
-                'id="partyCopies"' in page and "checked" in page.split('id="partyCopies"')[1].split(">", 1)[0]
-            )  # on by default
-            assert "partyCopies:" in page  # the Save handler submits it
-            assert json.loads((await pub())[1])["partyCopies"] is True  # what local-copy.js reads
-            assert (await post({"partyCopies": False}))[0] == 200
-            assert app["config"]["partyCopies"] is False and json.load(open(p))["partyCopies"] is False
-            assert json.loads((await pub())[1])["partyCopies"] is False
-            # a form from before the switch existed keeps it off
-            assert (await post({"instanceName": "Friday"}))[0] == 200
-            assert app["config"]["partyCopies"] is False
-            assert (await post({"partyCopies": True}))[0] == 200
-            assert json.loads((await pub())[1])["partyCopies"] is True
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-# ---- calls: the STUN servers and the relay probe (callStun, relayProbe; 2026-12-10) ----
-
-
-def test_admin_call_settings_set_keep_and_empty():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
-            get = lambda: loop.run_in_executor(None, lambda: _get(base + "/admin", "pw"))
-            page = (await get())[1]
-            box = page.split('id="callStun"')[1].split("</textarea>")[0]
-            assert "stun:stun.cloudflare.com:3478" in box  # the built-in one, shown and editable
-            assert "checked" not in page.split('id="relayProbe"')[1].split(">", 1)[0]  # off by default
-            assert "callStun:" in page and "relayProbe:" in page  # the Save handler submits both
-            assert "callSfu" not in page and "LiveKit" not in page
-            assert (await post({"callStun": ["stun:mine.example:3478"], "relayProbe": True}))[0] == 200
-            assert app["config"]["callStun"] == ["stun:mine.example:3478"] and app["config"]["relayProbe"] is True
-            assert json.load(open(p))["callStun"] == ["stun:mine.example:3478"]
-            # a form from before these existed (a tab open across the deploy) keeps both
-            assert (await post({"instanceName": "Friday", "callSfu": True}))[0] == 200
-            assert app["config"]["callStun"] == ["stun:mine.example:3478"] and app["config"]["relayProbe"] is True
-            page = (await get())[1]
-            assert "stun:mine.example:3478" in page.split('id="callStun"')[1].split("</textarea>")[0]
-            assert "checked" in page.split('id="relayProbe"')[1].split(">", 1)[0]
-            assert "Callers find each other through stun:mine.example:3478." in page
-            # emptied: none is handed out, and the page says what that means
-            assert (await post({"callStun": []}))[0] == 200 and app["config"]["callStun"] == []
-            assert "No STUN server: calls connect on a tailnet or a LAN only." in (await get())[1]
-            assert (await post({"callStun": ["turn:x.example"]}))[0] == 400
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
 def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
     # hmac.compare_digest raises TypeError on non-ASCII str: every attempt was a 500.
     async def scenario():
@@ -524,23 +254,41 @@ def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
     asyncio.run(scenario())
 
 
-def test_refresh_emotes_needs_the_json_content_type_like_save():
-    # Same CSRF barrier as POST /admin: a cross-site form can't send application/json without a
-    # preflight, and /admin answers no CORS.
-    async def scenario():
-        _, runner = _serve(admin_pw="pw", emote_fetcher=None)
-        base = await _start(runner)
-        loop = asyncio.get_running_loop()
-        st, _ = await loop.run_in_executor(
-            None,
-            lambda: _post(base + "/admin/refresh-emotes", {}, "pw", content_type="application/x-www-form-urlencoded"),
-        )
-        assert st == 415
-        st, _ = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
-        assert st == 200
-        await runner.cleanup()
+def test_every_setting_has_its_field_and_goes_out_with_save():
+    """The page's Save sends FIELDS (key -> the input it reads): every setting /admin edits is in it,
+    and its input is on the page. Not the ones set only in config.json, nor what the server keeps."""
+    from watchparty import admin
+    from watchparty.chat import emotes
 
-    asyncio.run(scenario())
+    page = admin.render_admin(default_cfg(), emotes.EmoteCache())
+    fields = dict(re.findall(r"\n   (\w+):\{page:'\w+',el:'(\w+)'", page))
+    assert set(fields) == set(cfgmod.DEFAULTS) - {"emoteRev", "jellyfinId", *cfgmod.FILE_ONLY}
+    for key, el in fields.items():
+        assert 'id="%s"' % el in page, key
+
+
+def test_the_page_shows_each_setting_as_it_is_saved():
+    # (a field that showed the default would put it back at the next Save)
+    from watchparty import admin
+    from watchparty.chat import emotes
+
+    cfg = cfgmod.validate_config(
+        {
+            "partyCopies": False,
+            "relayProbe": True,
+            "roomGraceMin": 720,
+            "jellyfinPublicUrl": "https://jf.example.ts.net",
+            "callStun": ["stun:a.example:3478", "stun:b.example:3478"],
+            "sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]},
+        }
+    )[0]
+    page = admin.render_admin(cfg, emotes.EmoteCache())
+    tag = lambda el: page.split('id="%s"' % el)[1].split(">", 1)[0]
+    box = lambda el: page.split('id="%s"' % el)[1].split("</textarea>")[0]
+    assert "checked" not in tag("partyCopies") and "checked" in tag("relayProbe")
+    assert 'value="720"' in tag("roomGraceMin") and 'value="https://jf.example.ts.net"' in tag("jellyfinPublicUrl")
+    assert "stun:a.example:3478\nstun:b.example:3478" in box("callStun")
+    assert "aaa\nbbb" in box("sevenSetIds")  # newline-joined inside the textarea
 
 
 def test_the_admin_page_sends_json_on_refresh():
@@ -561,58 +309,6 @@ def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide():
     assert '<a class="nav" href="./">' in page and "Home page</a>" in page  # (in the drawer)
     assert '<a class="nav" href="help.html" target="_blank" rel="noopener"' in page
     assert "help.html" in assets.WEB_ASSETS
-
-
-# ---- party room grace (roomGraceMin) ----
-
-
-def test_admin_room_grace_set_and_kept_by_an_older_form():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
-            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'id="roomGraceMin"' in page and 'value="240"' in page.split('id="roomGraceMin"')[1].split(">", 1)[0]
-            assert "roomGraceMin:" in page  # the Save handler submits it
-            assert (await post({"roomGraceMin": 720}))[0] == 200
-            assert app["config"]["roomGraceMin"] == 720 and json.load(open(p))["roomGraceMin"] == 720
-            assert (await post({"instanceName": "Friday"}))[0] == 200  # a form from before the field
-            assert app["config"]["roomGraceMin"] == 720
-            assert (await post({"roomGraceMin": 1}))[0] == 400
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_admin_jellyfin_public_url_set_and_kept_by_an_older_form():
-    async def scenario():
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "config.json")
-            app, runner = _serve(admin_pw="pw", cfgpath=p)
-            base = await _start(runner)
-            loop = asyncio.get_running_loop()
-            post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
-            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'id="jellyfinPublicUrl"' in page and "jellyfinPublicUrl:" in page
-            assert (await post({"jellyfinPublicUrl": "https://jf.example.ts.net/"}))[0] == 200
-            assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
-            assert (
-                json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])[
-                    "jellyfinPublicUrl"
-                ]
-                == "https://jf.example.ts.net"
-            )
-            assert (await post({"instanceName": "Friday"}))[0] == 200  # a form from before the field
-            assert app["config"]["jellyfinPublicUrl"] == "https://jf.example.ts.net"
-            assert (await post({"jellyfinPublicUrl": "not a url"}))[0] == 400
-            page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'value="https://jf.example.ts.net"' in page
-            await runner.cleanup()
-
-    asyncio.run(scenario())
 
 
 def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):

@@ -1,6 +1,6 @@
 // 2026-11-09 00:15: "Starting when everyone is ready…" and the room never started. A viewer had the
 // room open in two tabs; the one in the background had never played media, so Chrome loaded no video
-// in it and it never said ready. The start counted sockets then (fixed 847118c: it counts viewers).
+// in it and it never said ready. The start counted sockets then (fixed d8737e8: it counts viewers).
 //   1. bob opens the room in a BACKGROUND tab (its video stays at readyState 0), then in a tab in front
 //   2. alice presses play: the room starts, bob's front tab in step
 //   3. bob looks at the background tab: it loads and joins in step

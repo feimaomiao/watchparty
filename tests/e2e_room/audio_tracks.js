@@ -8,7 +8,7 @@
 // tone that comes out says which track plays. Checks, for no pick and then picks 1, 2, 1:
 //   - the tone heard is the track the menu shows, and a pick's tone is the pick's
 // Manual, not in run-tests.sh (needs the throwaway server; ~1 min). Run on the laptop's docker:
-//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_syncplay/throwaway_jellyfin.sh
+//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/audio_tracks.js
 // It adds "WP Tones" (Season 01) to the throwaway's /tv (WP_SPTEST_DIR, default ~/wp-sptest) with
 // the laptop's ffmpeg, and takes it out again when done, so the other e2e tests find the throwaway's

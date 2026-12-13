@@ -54,20 +54,11 @@ DEFAULTS: dict[str, Any] = {
     # ---- the server ----
     "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
     "emotePollMin": 20,  # minutes between 7TV refreshes
-    # wire numbers (telemetry.py's net sampler): Tailscale's per-peer byte counters beside the players'
-    # own rows. Off unless Tailscale runs on this host (in a container: its LocalAPI proof mounted, docs/telemetry.md).
-    "netSampler": False,
-    # where that Tailscale is, set only in this file (FILE_ONLY): the program this server runs, the file
-    # it reads the LocalAPI's token from, the host it sends that token to. "" = the usual place,
-    # natively (macOS) or in a container (telemetry.set_tailscale).
-    "tailscaleBin": "",
-    "tailscaleProofGlob": "",
-    "tailscaleApiHost": "",
 }
 
 # Set only in config.json, by whoever runs the server, never from /admin (which every Jellyfin
-# administrator opens): a program the server runs, a file it reads a token from, a host it sends one to.
-FILE_ONLY = ("ffmpeg", "tailscaleBin", "tailscaleProofGlob", "tailscaleApiHost")
+# administrator opens): a program the server runs.
+FILE_ONLY = ("ffmpeg",)
 
 # Never shown back by /admin, never in /config.json: a form that leaves one out keeps it.
 SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret")
@@ -80,7 +71,6 @@ _TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API
 _KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a Cloudflare key's id (it goes into an API path)
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_API_HOST_RE = re.compile(r"^[A-Za-z0-9.:\[\]-]{0,253}$")  # a host name or an IPv4/IPv6 address, or ""
 
 
 def _url_or_empty(v, max_len=200):
@@ -99,31 +89,11 @@ def _num(v, lo, hi, integer=True):
     return v if lo <= v <= hi else None
 
 
-def _migrate_seventv(src):
-    """Normalize a sevenTv config to {enabled, setIds}. Accepts the new {setIds} shape and the
-    legacy {setId, includeGlobal} shape. Non-dict input is passed through so validate rejects it."""
-    if not isinstance(src, dict):
-        return src
-    out = {"enabled": src.get("enabled", DEFAULTS["sevenTv"]["enabled"])}
-    if "setIds" in src:
-        out["setIds"] = src["setIds"]  # pass through; validate_config type-checks the value
-    elif "setId" in src:
-        sid = src["setId"]
-        out["setIds"] = [sid] + (["global"] if src.get("includeGlobal") and sid != "global" else [])
-    else:
-        out["setIds"] = list(DEFAULTS["sevenTv"]["setIds"])
-    return out
-
-
 def _merge_defaults(data):
     out = copy.deepcopy(DEFAULTS)
     if isinstance(data, dict):
         for k in out:
-            if k not in data:
-                continue
-            if k == "sevenTv":
-                out[k] = _migrate_seventv(data[k])
-            else:
+            if k in data:
                 out[k] = data[k]
     return out
 
@@ -165,7 +135,7 @@ def validate_config(data):
     # cap on the raw submitted count (pre-dedup): 21 entries is rejected even if <=20 are unique
     if not (1 <= len(ids) <= 20):
         return None, "sevenTv.setIds must have 1-20 entries"
-    stv["setIds"] = clean
+    cfg["sevenTv"] = {"enabled": stv["enabled"], "setIds": clean}  # (nothing else rides along)
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"
@@ -209,17 +179,6 @@ def validate_config(data):
     if not isinstance(ff, str) or len(ff) > 256 or any(c in ff for c in "\r\n\t\0"):
         return None, "ffmpeg must be a command name or path, up to 256 chars (empty: none)"
     cfg["ffmpeg"] = ff.strip()
-    if not isinstance(cfg["netSampler"], bool):
-        return None, "netSampler must be true or false"
-    for k in ("tailscaleBin", "tailscaleProofGlob"):
-        v = cfg[k]
-        if not isinstance(v, str) or len(v) > 256 or re.search(r"[\x00-\x1f\x7f]", v):
-            return None, "%s must be a path, up to 256 chars (empty: the usual place)" % k
-        cfg[k] = v.strip()
-    th = cfg["tailscaleApiHost"]
-    if not isinstance(th, str) or not _API_HOST_RE.match(th.strip()):
-        return None, "tailscaleApiHost must be a host name or address (empty: the usual one)"
-    cfg["tailscaleApiHost"] = th.strip()
     if not isinstance(cfg["ntfyTopic"], str) or not _TOPIC_RE.match(cfg["ntfyTopic"].strip()):
         return None, "ntfyTopic must be 1-64 letters, digits, - or _"
     cfg["ntfyTopic"] = cfg["ntfyTopic"].strip()
@@ -258,8 +217,6 @@ def public_subset(cfg):
     """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
     return {
         "instanceName": cfg["instanceName"],
-        "sevenTv": {"enabled": cfg["sevenTv"]["enabled"], "setIds": list(cfg["sevenTv"]["setIds"])},
-        "emoteRev": cfg["emoteRev"],
         "partyCopies": cfg["partyCopies"],
         "jellyfinPublicUrl": cfg["jellyfinPublicUrl"],
     }

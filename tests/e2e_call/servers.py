@@ -19,8 +19,7 @@ from watchparty.call import calls
 # origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
 # and wasm). :8810, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
-# WP_E2E_HOST=0.0.0.0 lets a browser on another machine join (relay_bench.js); default loopback.
-HOST = os.environ.get("WP_E2E_HOST", "127.0.0.1")
+HOST = "127.0.0.1"
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title></head><body style="margin:0;background:#222">
 <video id="movie" muted></video>
 <aside id="wp-settings" hidden style="position:fixed;left:0;top:0;bottom:0;width:420px;overflow:auto;padding:0 16px;z-index:2147483062;background:#16161c;color:#e9e9ef">
@@ -60,8 +59,7 @@ async def shell(req):
     return web.Response(text=SHELL % {"u": u, "uj": json.dumps(u)}, content_type="text/html")
 
 
-# :8810/?u=X -> the app's /e2e?u=X, on the host the browser asked for (127.0.0.1 locally; the laptop's
-# address, or the tunnel's localhost, for a browser on another machine: relay_bench.js)
+# :8810/?u=X -> the app's /e2e?u=X, on the host the browser asked for
 async def to_shell(req):
     raise web.HTTPFound("http://%s:8797/e2e?%s" % (req.url.host, req.query_string))
 
@@ -93,7 +91,7 @@ async def main():
         turn = calls.Turn(
             key_id="",
             key_token="",
-            urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479"),
+            urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479").split(","),
             secret=os.environ.get("WP_E2E_TURN_SECRET", "e2e-secret"),
         )
     app = create_app(

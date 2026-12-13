@@ -1,4 +1,4 @@
-/* Party copies: movies in pieces (spec `git show 9272cfa:docs/superpowers/specs/2026-11-02-watchparty-movie-chunks-design.md`).
+/* Party copies: movies in pieces.
  * A part of local-copy.js (its header says what party copies are), which loads it beside itself the
  * first time a party room plays or lists a movie; they share window.__wpLocalCopyApp (LC). ES5 only.
  *
@@ -525,13 +525,11 @@
           var p = s.plan;
           s.rec.copy = {
             msId: p.msId,
-            reencode: !!p.reencode,
             cap: p.cap ? p.cap.bps : 0,
             container: p.container,
             audio: p.audio || null,
             estimate: p.estimate || null,
-            sourceSize: p.sourceSize || null,
-            title: s.item.Name || ''
+            sourceSize: p.sourceSize || null
           };
           rolls()[id] = s.rec;
           LC.liveRoll = function () {
@@ -692,7 +690,7 @@
   function settle(itemId) {
     var id = String(itemId || '').toLowerCase(),
       r = rolls()[id];
-    if (!r || settling[id] || !r.copy || !r.ix || !LC.wantWhole || !LC.wantWhole(id) || !allHere(r, PART)) return false;
+    if (!r || settling[id] || !r.copy || !r.ix || !LC.wantWhole(id) || !allHere(r, PART)) return false;
     if ((cur && cur.itemId === id && !cur.closed) || (st.job && st.job.itemId === id) || LC.savedHere(id)) return false;
     var c = wholeRec(r, PART, Date.now());
     if (!LC.cacheVouches(r.ix, c, (r.runTicks || 0) / 1e7)) return false;
@@ -836,7 +834,7 @@
         part: PART,
         backS: ROLL_BACK_S,
         budget: share,
-        whole: !!(LC.wantWhole && LC.wantWhole(s.itemId)),
+        whole: LC.wantWhole(s.itemId),
         estimate: s.plan ? s.plan.estimate : 0
       });
     // a conversion that came out over its estimate, so all of it doesn't fit after all: what came in as a
@@ -878,7 +876,7 @@
   }
   // a fill ahead waits while this page streams (that link is the stream's), unless it was asked for now
   function held(s) {
-    if (s.play || s.now || !(LC.roomStreaming && LC.roomStreaming())) return false;
+    if (s.play || s.now || !LC.roomStreaming()) return false;
     s.bursting = false;
     return true;
   }
@@ -1056,7 +1054,7 @@
     if (code === 'space' || code === 'QuotaExceededError') {
       s.full = true;
       s.bursting = false;
-      if (LC.storageReport) LC.storageReport('full');
+      LC.storageReport('full');
       toast("This browser's storage is full: the rest of the movie streams.");
       return;
     }
@@ -1348,7 +1346,7 @@
   function filled(id) {
     var r = rolls()[id];
     if (!r || !r.full) return false;
-    if (LC.wantWhole && LC.wantWhole(id) && !allHere(r, PART)) return r.nofit > shareOf(r);
+    if (LC.wantWhole(id) && !allHere(r, PART)) return r.nofit > shareOf(r);
     return Date.now() - r.full < PREFETCH_AGAIN_MS;
   }
   // -> null once it's coming in, or the code of what stopped it
@@ -1388,7 +1386,7 @@
       } // (no more comes: not left open, holding every other movie off)
       if (cur.ix.done && cur.last && !cur.last.want.length && cur.rec.init && !cur.fetch) {
         cur.rec.full = Date.now();
-        if (LC.wantWhole && LC.wantWhole(id) && !cur.last.whole) cur.rec.nofit = cur.last.need;
+        if (LC.wantWhole(id) && !cur.last.whole) cur.rec.nofit = cur.last.need;
         else delete cur.rec.nofit;
         clearInterval(fillT);
         close(cur);
@@ -1435,7 +1433,7 @@
         fetching: i.fetching,
         size: cur.ix ? cur.ix.size : 0,
         need: cur.last ? cur.last.need : 0,
-        nofit: !!(cur.last && LC.wantWhole && LC.wantWhole(id) && !cur.last.whole),
+        nofit: !!(cur.last && LC.wantWhole(id) && !cur.last.whole),
         all: !!(cur.rec && allHere(cur.rec, PART))
       };
     }

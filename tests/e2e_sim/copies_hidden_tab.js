@@ -1,6 +1,6 @@
 // 2026-11-08: a party copy (a conversion) came down whole in a background room tab that had never
 // played media, then failed its check as "probe" -- the <video> reading its length got no answer --
-// and so did the retry (fixed 3c1e5ad: the check waits for the tab). 2026-11-09: that wait held the
+// and so did the retry (fixed 4843a08: the check waits for the tab). 2026-11-09: that wait held the
 // whole queue, so only ONE episode downloaded until the tab was looked at. Now a copy read from the
 // server's cache is saved on the server's word for that file (local-copy.js cacheVouches), hidden or not.
 //   1. alice's room has a show (mkv + AC3: every copy is a conversion); bob's room tab is in the

@@ -12,29 +12,8 @@
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
-  var uncaught = [];
-  window.addEventListener('error', function (e) { uncaught.push(e.message); });
-  window.fetch = function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } }); };
-  navigator.sendBeacon = function () { return true; };
-  window.WebSocket = function () { this.readyState = 0; return this; };
-  window.WebSocket.prototype.send = function () {};
-  window.WebSocket.prototype.close = function () {};
-  window.__wpCallStarted = true;
-  var listeners = [];
-  var SNAP = { inCall: false, id: null, members: [], roster: { seq: 0, live: false }, audioBlocked: false, pressure: 0,
-               local: { stream: null, mic: true, cam: false, headphones: false },
-               caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } }, peers: {},
-               photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } };
-  function emit(patch) { for (var k in patch) SNAP[k] = patch[k]; listeners.forEach(function (f) { f(SNAP); }); }
-  window.__wpCall = {
-    attach: function () {}, onFrame: function () {}, snapshot: function () { return SNAP; },
-    on: function (fn) { listeners.push(fn); fn(SNAP); return function () {}; },
-    join: function () { return Promise.resolve(); }, leave: function () {},
-    setCam: function () { return Promise.resolve(); }, setMic: function () {}, setCaps: function () {},
-    setHeadphones: function () {}, resumeAudio: function () {}, setDisplayHeight: function () {},
-    setDisplayHeights: function () {}, reportEvent: function () {}, setPure: function () {}, setRoomPure: function () {},
-    setPhotos: function () {}, takePhoto: function () { return null; }, onPhoto: function () { return function () {}; }
-  };
+  var SNAP = callStub({ roster: { seq: 0, live: false }, caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } },
+                       photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } });
 </script>
 <script src="../../web/chat-overlay.js"></script>
 <script>

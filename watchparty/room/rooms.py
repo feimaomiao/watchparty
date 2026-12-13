@@ -122,7 +122,7 @@ class PartyRooms:
         """room-meta (Edit room's Save, all at once): rename, settings; from its creator, who may join (anyone no
         longer allowed is let go); with `shows`, the whole list. False when nothing changed."""
         party, hub = room.party, self.hub
-        meta = edit_meta(party.meta, user, m, time.time())
+        meta = edit_meta(party.meta, user, m)
         new_meta = meta != party.meta
         new_shows = "shows" in m and party.shows_edit("set", who=user, shows=m.get("shows"))
         if not (new_meta or new_shows):
@@ -171,8 +171,7 @@ class PartyRooms:
         room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
         if room is None:
             raise LookupError(rid)
-        by = room.party.meta.get("by")
-        if by and user != by:
+        if user != room.party.meta.get("by"):
             raise PermissionError("only the room's creator can delete it")
         hub.rooms.pop(group, None)
         if room.expire is not None:
@@ -191,15 +190,12 @@ class PartyRooms:
             "id": rid,
             "name": p.meta.get("name", ""),
             "by": p.meta.get("by", ""),
-            "kept": p.kept,
             "access": p.meta.get("access", "anyone"),
             "allowed": list(p.meta.get("allowed", [])),
             "people": self.hub._present(room),
             "item": tl.item,
             "phase": tl.phase,
-            "pos": tl.position(wire.now_ms()),
             "shows": [dict(x) for x in p.shows],
-            "chat": len(room.history),
             "active": int(room.active_at),
         }
 

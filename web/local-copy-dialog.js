@@ -17,7 +17,7 @@
     fmtRate = LC.fmtRate,
     folderHandle = LC.folderHandle,
     freeSpace = LC.freeSpace,
-    graceMs = LC.graceMs,
+    GRACE_MS = LC.GRACE_MS,
     groupCopies = LC.groupCopies,
     idbDo = LC.idbDo,
     loadIndex = LC.loadIndex,
@@ -39,7 +39,7 @@
     storeKind = LC.storeKind,
     streamOnly = LC.streamOnly,
     supports = LC.supports,
-    watchedPct = LC.watchedPct;
+    WATCHED_PCT = LC.WATCHED_PCT;
 
   // -- the manager, a dialog: every copy held here. The download settings are in the page's Settings
   // (room-home.js), drawn by settingsInto; the dialog's Settings link opens them there --
@@ -66,7 +66,7 @@
     if (!st.idx && st.idxErr !== 'unsupported') loadIndex(false);
     clearInterval(dlgT);
     dlgT = setInterval(function () {
-      // the slot note (not while a picker is open)
+      // the watched countdown and the free space (not while a picker is open)
       var f = document.activeElement;
       if (LC.dlg && !st.job && !(f && f.tagName === 'SELECT' && LC.dlg.contains(f))) renderManager();
     }, 5000);
@@ -81,10 +81,8 @@
   }
   // The dialog's Settings: the page's own, at its downloads (the dialog closes: the sheet is under it)
   function openSettings() {
-    var host = window.__wpHost;
-    if (!host || !host.openSettings) return;
     close();
-    host.openSettings('downloads');
+    window.__wpHost.openSettings('downloads');
   }
   function onClick(e) {
     var b = e.target.closest('[data-lc]');
@@ -228,13 +226,11 @@
       al.setAttribute('data-focus', 'allow');
     }
 
-    if (window.__wpHost && window.__wpHost.openSettings) {
-      var gear = intro.appendChild(el('a', 'wp-lc-link', 'Download settings'));
-      gear.href = '#settings';
-      gear.setAttribute('data-lc', 'settings');
-      gear.setAttribute('data-focus', 'settings');
-      intro.insertBefore(document.createTextNode(' '), gear);
-    }
+    var gear = intro.appendChild(el('a', 'wp-lc-link', 'Download settings'));
+    gear.href = '#settings';
+    gear.setAttribute('data-lc', 'settings');
+    gear.setAttribute('data-focus', 'settings');
+    intro.insertBefore(document.createTextNode(' '), gear);
 
     var panel = box.appendChild(el('div', 'wp-lc-panel'));
     renderCopiesTab(panel, streamOnly());
@@ -433,8 +429,7 @@
   function renderRoomSettings(box) {
     box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
     var lk = LC.link() || { usual: 0, now: 0, fits: 0 },
-      h = LC.host(),
-      levels = h && h.levels ? h.levels() : [],
+      levels = LC.host().levels(),
       p = LC.levelPick();
     var ql = box.appendChild(el('label', 'wp-lc-snd'));
     ql.appendChild(el('span', null, 'Copies at'));
@@ -590,9 +585,9 @@
       cleanOn(),
       "Delete an episode's copy once I've watched it",
       'Played past ' +
-        Math.round(watchedPct() * 100) +
+        Math.round(WATCHED_PCT * 100) +
         '% from your copy, or marked watched under Copies: deleted ' +
-        Math.round(graceMs() / 60000) +
+        Math.round(GRACE_MS / 60000) +
         ' min after it was last on screen.'
     );
     radio(box, 'wp-lc-clean', 'off', !cleanOn(), 'Keep episodes', '');
@@ -662,7 +657,7 @@
   // what happens to a watched copy, and when
   function watchedNote(rec) {
     if (!rec.watched) return '';
-    var wait = copyMeta(rec).kind === 'episode' ? (cleanOn() ? graceMs() : 0) : movieMs();
+    var wait = copyMeta(rec).kind === 'episode' ? (cleanOn() ? GRACE_MS : 0) : movieMs();
     if (!wait || onScreen(rec.itemId, Date.now())) return ' · watched';
     var left = Math.max(0, wait - (Date.now() - (rec.seen || rec.watched))) / 1000;
     return (

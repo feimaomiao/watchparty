@@ -35,7 +35,6 @@ from watchparty.media.copies import (
     copies_file,
     copies_index,
     copies_rooms_post,
-    copies_slot_get,
     copies_slot_post,
     jellyfin_can_see,
     jellyfin_stop_encoding,
@@ -55,7 +54,7 @@ from watchparty.assets import WEB_ASSETS, web_asset, web_build
 from watchparty.room.rooms import profile_get, profile_post, room_page, rooms_create, rooms_delete, rooms_json
 from watchparty.room import timeline as tlmod
 from watchparty import settings
-from watchparty.telemetry import _net_ctx, telemetry_post
+from watchparty.telemetry import telemetry_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
@@ -272,7 +271,6 @@ def create_app(
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
     app.cleanup_ctx.append(_history_ctx)
-    app.cleanup_ctx.append(_net_ctx)
     app.cleanup_ctx.append(_copy_slot_ctx)
     app.cleanup_ctx.append(_copy_cache_ctx)
     app.on_shutdown.append(_close_sockets)
@@ -301,7 +299,6 @@ def create_app(
             web.post("/admin/session", admin_session_post),
             web.delete("/admin/session", admin_session_delete),
             web.post("/telemetry", telemetry_post),
-            web.get("/copies/slot", copies_slot_get),
             web.post("/copies/slot", copies_slot_post),
             web.post("/copies/rooms", copies_rooms_post),
             web.get("/copies/file", copies_file),
@@ -384,9 +381,6 @@ def main(argv=None):
     app = make_app()
     cfg = app["config"]
     auth = cfg["jellyfinAuth"]
-    old = settings.old_env_set()
-    if old:
-        log.warning("not read any more, set in /admin (or config.json) instead: %s", ", ".join(old))
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
     log.info(

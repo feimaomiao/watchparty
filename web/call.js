@@ -7,9 +7,7 @@
  * Quality: each link's sender runs at min(my upload cap, the peer's download cap, adaptation).
  * Adaptation reads the MOVIE's health (window.__wpPlayHealth from stall-telemetry.js) and gives
  * way before the movie has to: camera first, audio keeps a 24 kbps floor. It never pauses, seeks
- * or touches the movie's quality.
- *
- * Spec: `git show 9272cfa:docs/superpowers/specs/2026-09-27-watchparty-call-design.md`. ES5 only. */
+ * or touches the movie's quality. ES5 only. */
 (function () {
   'use strict';
 
@@ -263,7 +261,7 @@
   }
 
   var DEFAULT_CAPS = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
-  var CAPS_VER = 2; // saved since 'full' exists; before it, 'high' was the top on offer
+  // saved caps (or Settings' choice, as JSON), validated field by field
   function parseCaps(json) {
     var raw = null;
     try {
@@ -272,25 +270,17 @@
       raw = null;
     }
     var out = { up: {}, down: {} };
-    var dirs = ['up', 'down'],
-      old = !(raw && typeof raw === 'object' && raw.ver === CAPS_VER);
+    var dirs = ['up', 'down'];
     for (var i = 0; i < dirs.length; i++) {
       var d = dirs[i],
         src = raw && typeof raw === 'object' && raw[d] && typeof raw[d] === 'object' ? raw[d] : {};
       out[d].v = tierIndex('v', src.v) >= 0 ? src.v : DEFAULT_CAPS[d].v;
-      // a 'high' picked before 1080p existed meant "the most there is", not "720p, no more"
-      if (old && out[d].v === 'high') out[d].v = 'full';
       out[d].a = tierIndex('a', src.a) >= 0 ? src.a : DEFAULT_CAPS[d].a;
     }
     return out;
   }
   function capsJson(caps) {
-    return JSON.stringify({ ver: CAPS_VER, up: caps.up, down: caps.down });
-  }
-  // A choice made in Settings now (no version on it): validated, but never a legacy one -- read
-  // as legacy, every 'high' (720p) was "migrated" to 'full' (1080p).
-  function capsFromUi(caps) {
-    return parseCaps(capsJson(caps || {}));
+    return JSON.stringify({ up: caps.up, down: caps.down });
   }
 
   // The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
@@ -610,13 +600,11 @@
   }
 
   // ---- ICE servers for a direct (mesh) pair ----
-  // The test hook first (tests/e2e_call/relay_bench.js forces a relayed pair), then what the server
-  // handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
+  // What the server handed this caller in call-ok (STUN/TURN for calls off a tailnet: calls.py Turn), then none: on a
   // tailnet each browser's own addresses are enough (spike 1), and nothing contacts a STUN server.
   // relayOnly: the server's "Always use the relay" (call-ok relay, config turnForce; sent only with a
   // TURN server in the list): the browser offers relayed addresses only, so every pair goes through it.
-  function rtcConfig(hook, serverIce, relayOnly) {
-    if (hook) return hook;
+  function rtcConfig(serverIce, relayOnly) {
     var c = { iceServers: Array.isArray(serverIce) ? serverIce : [] };
     if (relayOnly && c.iceServers.length) c.iceTransportPolicy = 'relay';
     return c;
@@ -645,6 +633,18 @@
     else if (s.db >= B.voiceDb) quiet += dt; // voice coming in, nothing coming out
     var fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
     return { st: { stallMs: stall, quietMs: quiet }, fail: fail };
+  }
+
+  // A soft clipper's curve over its input domain ±1 (the voice scaled by 1/max): linear below 0.6,
+  // bounded by ±1. A copy of room.js clipCurve (test-call-logic.js checks they agree).
+  function softClipCurve(max, n) {
+    var c = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = ((i / (n - 1)) * 2 - 1) * max,
+        a = Math.abs(u);
+      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
+    }
+    return c;
   }
 
   var helpers = {
@@ -681,7 +681,6 @@
     sigRoute: sigRoute,
     parseCaps: parseCaps,
     capsJson: capsJson,
-    capsFromUi: capsFromUi,
     capsIdx: capsIdx,
     rejoinPlan: rejoinPlan,
     captureTarget: captureTarget,
@@ -698,7 +697,8 @@
     duckStep: duckStep,
     BOOST: BOOST,
     boostVerdict: boostVerdict,
-    rtcConfig: rtcConfig
+    rtcConfig: rtcConfig,
+    softClipCurve: softClipCurve
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = helpers;
@@ -815,11 +815,11 @@
     boostStalled: false, // a boost context's clock stopped (boostCheck): the next click makes a new one
     micGone: false,
     micRetryAt: 0, // the mic stopped and none came back: tick keeps trying
-    // the browser's own mic processing; echo cancellation off = the old "Headphones" setting
+    // the browser's own mic processing (echo cancellation off: for headphones)
     proc: {
       ns: lsGet('wp_mic_ns') !== '0',
       agc: lsGet('wp_mic_agc') !== '0',
-      ec: lsGet('wp_mic_ec') !== null ? lsGet('wp_mic_ec') !== '0' : lsGet('wp_call_hp') !== '1'
+      ec: lsGet('wp_mic_ec') !== '0'
     },
     // per-person playback on THIS side only, by user name: { user: { v: 0..1, m: muted } }
     vol: parseVol(lsGet('wp_call_vol')),
@@ -846,8 +846,6 @@
     photoReq: {},
     photoBusy: false,
     photoListeners: [],
-    headphones: false,
-    displayV: MOVIE_V, // receive cap from how big the pictures are shown (setDisplayHeight)
     members: [],
     // how the roster last came (the overlay's join / leave pop-ups): seq counts the server's rosters,
     // live = a change as it happened (call-state), not the state found on (re)connect (joined)
@@ -873,7 +871,7 @@
     admitted: false,
     pendingRtc: [],
     // voice isolation (RNNoise): want = the setting; state off|starting|on|failed; while on,
-    // `track` (processed) is what peers get and the raw mic stays for mute/meter/headphones
+    // `track` (processed) is what peers get and the raw mic stays for mute/meter
     vi: {
       want: lsGet('wp_voiceiso') === '1',
       state: 'off',
@@ -889,7 +887,6 @@
     duck: { timer: null, st: { armMs: 0, holdMs: 0, depth: 0 }, at: 0, sent: 0, onMs: 0, allMs: 0 }
   };
 
-  S.headphones = !S.proc.ec;
   function parseVol(json) {
     var out = dict(),
       o = null;
@@ -996,7 +993,6 @@
     return {
       inCall: S.inCall,
       id: S.id,
-      room: S.room,
       members: S.members.slice(),
       roster: { seq: S.roster.seq, live: S.roster.live },
       audioBlocked: S.audioBlocked,
@@ -1006,7 +1002,6 @@
         micGone: S.micGone,
         cam: S.cam,
         camPending: !!S.camWait,
-        headphones: S.headphones,
         voiceIso: { want: S.vi.want, state: S.vi.state, err: S.vi.err },
         dev: { mic: S.dev.mic, cam: S.dev.cam, spk: S.dev.spk },
         devMiss: { mic: S.devMiss.mic, cam: S.devMiss.cam, spk: S.devMiss.spk },
@@ -1185,7 +1180,7 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    var pc = new RTCPeerConnection(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
+    var pc = new RTCPeerConnection(rtcConfig(serverIce, serverRelay));
     var peer = {
       id: id,
       pc: pc,
@@ -1207,7 +1202,7 @@
       badSince: null,
       inTier: null,
       level: 0,
-      displayV: S.displayV,
+      displayV: MOVIE_V, // (until the overlay reports how big their picture is: setDisplayHeights)
       sentDown: null,
       gen: newCallId(),
       remoteGen: null,
@@ -1616,7 +1611,6 @@
       if (c[k] !== null && c[k] !== undefined) data[k] = typeof c[k] === 'number' ? Math.round(c[k] * 10) / 10 : c[k];
     });
     data.pressure = S.myPressure;
-    data.hp = !!S.headphones;
     data.cam = !!S.cam;
     data.mic = !!S.mic;
     // which limit holds this link's video tier (0 off .. 3 high): what I send (tierV) =
@@ -1833,8 +1827,6 @@
         lsSet('wp_mic_' + k, S.proc[k] ? '1' : '0');
       }
     });
-    S.headphones = !S.proc.ec;
-    lsSet('wp_call_hp', S.headphones ? '1' : '0');
     // Chrome accepts applyConstraints for these and changes nothing (checked 2026-09-28):
     // they only take effect on a freshly opened mic.
     if (S.inCall) return reacquireMic(true).then(null, function () {});
@@ -1892,15 +1884,7 @@
     clipCurve = null;
   // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
   function softClip() {
-    if (clipCurve) return clipCurve;
-    var n = 4097,
-      c = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var u = ((i / (n - 1)) * 2 - 1) * VOL_MAX,
-        a = Math.abs(u);
-      c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
-    }
-    return (clipCurve = c);
+    return clipCurve || (clipCurve = softClipCurve(VOL_MAX, 4097));
   }
   function boostContext() {
     if (boostCtx || !window.AudioContext) return boostCtx;
@@ -2396,7 +2380,7 @@
     for (var k in S.peers) {
       if (!own(S.peers, k) || !S.peers[k].pc) continue;
       try {
-        S.peers[k].pc.setConfiguration(rtcConfig(window.__wpCallIce, serverIce, serverRelay));
+        S.peers[k].pc.setConfiguration(rtcConfig(serverIce, serverRelay));
       } catch (e) {}
     }
   }
@@ -2494,7 +2478,6 @@
   // pure call is the whole call's mode (user, 10-10): kept by the server, in every call-state
   // live: from a call-state (a switch just happened), not a joined (the state as found)
   function notePure(v, live) {
-    if (!v || v.pure === undefined) return; // an older server: never pure
     S.roomPure = { on: !!v.pure, by: String(v.pureBy || ''), paused: !!v.purePaused, live: !!live };
   }
   // Switch it for everyone in the call; paused = this page just paused the group's playback.
@@ -2696,7 +2679,7 @@
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
   function downCaps(peer) {
     var d = capsIdx(S.caps).down;
-    return { v: Math.min(d.v, peer ? peer.displayV : S.displayV, receiveCeil(S.pure || S.free)), a: d.a };
+    return { v: Math.min(d.v, peer.displayV, receiveCeil(S.pure || S.free)), a: d.a };
   }
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
@@ -2710,16 +2693,8 @@
       ctlSend(peer, { t: 'caps', down: down });
     }
   }
-  // Old form: one height for everybody (the biggest remote picture; 0 = none showing keeps the
-  // smallest live tier).
-  function setDisplayHeight(devicePx) {
-    var v = displayTier(devicePx > 0 ? devicePx : 1, receiveCeil(S.pure || S.free));
-    S.displayV = v;
-    for (var id in S.peers) if (own(S.peers, id)) S.peers[id].displayV = v;
-    sendDownCaps();
-  }
   // Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
-  // map aren't on this screen. New peers start at S.displayV until the next report.
+  // map aren't on this screen. New peers start at MOVIE_V until the next report.
   function setDisplayHeights(map) {
     map = map || {};
     S.dispPx = map;
@@ -2770,18 +2745,13 @@
 
   function setCaps(caps) {
     var was = capsText(S.caps);
-    S.caps = capsFromUi(caps);
+    S.caps = parseCaps(capsJson(caps || {}));
     lsSet('wp_call_caps', capsJson(S.caps));
     if (capsText(S.caps) !== was)
       wsSend({ type: 'call-event', data: { ev: 'caps', detail: capsText(S.caps) + ' was ' + was } });
     sendDownCaps();
     tick();
     emit();
-  }
-
-  // the old "Headphones (echo cancellation off)" setting, kept as an alias
-  function setHeadphones(on) {
-    return setMicProcessing({ ec: !on });
   }
 
   function on(fn) {
@@ -2831,7 +2801,6 @@
     setCam: setCam,
     setCaps: setCaps,
     setPrio: setPrio,
-    setHeadphones: setHeadphones,
     on: on,
     // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
     // and reports its own events (join outcomes) through the same pipe
@@ -2844,7 +2813,6 @@
     setMicProcessing: setMicProcessing,
     setPeerVolume: setPeerVolume,
     testSpeaker: testSpeaker,
-    setDisplayHeight: setDisplayHeight,
     setDisplayHeights: setDisplayHeights,
     setPure: setPure,
     setRoomPure: setRoomPure,

@@ -4,7 +4,7 @@ from /admin/session). The pytest suite injects a fake Jellyfin; this is the chec
 answers as that code expects, and that the sign-in leaves no session behind.
 Manual, not in run-tests.sh. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
 administrator, and wp-bob) or any Jellyfin with those two accounts.
-Usage (repo root): .venv/bin/python tests/e2e_syncplay/admin_login.py
+Usage (repo root): .venv/bin/python tests/e2e_jellyfin/admin_login.py
   WP_SPTEST_URL (default http://127.0.0.1:18096), WP_E2E_JF_PW (default: the throwaway's)."""
 
 import asyncio
@@ -79,7 +79,7 @@ async def main():
     loop = asyncio.get_running_loop()
     st, me = jf("/Users/AuthenticateByName", body={"Username": "wp-alice", "Pw": PW})
     if st != 200:
-        print("no Jellyfin with wp-alice at %s (status %s): start tests/e2e_syncplay/throwaway_jellyfin.sh" % (URL, st))
+        print("no Jellyfin with wp-alice at %s (status %s): start tests/e2e_jellyfin/throwaway_jellyfin.sh" % (URL, st))
         return 2
     token = me["AccessToken"]
 

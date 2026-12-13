@@ -1,14 +1,11 @@
-"""Playback telemetry (/telemetry), chat round trips, and the Tailscale wire sampler."""
+"""Playback telemetry (/telemetry) and chat round trips."""
 
-import asyncio
 import json
 import logging
 import os
 import re
 import time
-import glob as globmod
 from collections import deque
-import aiohttp
 from aiohttp import web
 
 from watchparty import wire
@@ -19,45 +16,6 @@ TELEMETRY_MAX_BYTES = 5 * 1024 * 1024  # single rotation to .1 at this size
 TELEMETRY_BODY_MAX = 8192
 TELEMETRY_RATE_PER_MIN = 120  # global, all clients; excess -> 429
 
-# Wire-truth delivery sampler: while any chat client is connected, snapshot tailscale's
-# per-peer byte counters and append "net" records beside the client telemetry. Client
-# "sample" rows say what the player ingested; these say what the wire actually carried —
-# the two disagreeing localizes a stall to the client vs the path.
-# Config netSampler turns it on (off by default: it needs Tailscale on this host), and the three
-# below say where Tailscale is: config tailscaleBin / tailscaleProofGlob / tailscaleApiHost, set only
-# in config.json; "" = the usual place (set_tailscale, at start). An unreachable tailscale just warns
-# once and emits no net rows.
-TAILSCALE_BIN = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-# macOS GUI variant: the CLI is useless from a launchd agent (it insists on finding/launching the
-# GUI and prints "The Tailscale GUI failed to start" to STDOUT). The GUI publishes its
-# LocalAPI as 127.0.0.1:<port> + basic-auth token in this "sameuserproof" file instead —
-# re-globbed every pass because the GUI rewrites it (new port+token) on restart.
-MAC_PROOF_GLOB = "~/Library/Group Containers/*.io.tailscale.ipn.macos/sameuserproof-*"
-TS_PROOF_GLOB = os.path.expanduser(MAC_PROOF_GLOB)
-# Where that LocalAPI is reachable FROM THIS PROCESS: loopback natively; from a container
-# on the Mac, the host alias (OrbStack/Docker Desktop: host.docker.internal).
-TS_LOCALAPI_HOST = "127.0.0.1"
-
-
-def in_container():
-    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
-
-
-def set_tailscale(cfg, container=None):
-    """Where Tailscale is, from the settings: each "" is the usual place, natively (the macOS app) or in
-    a container (the proof bind-mounted at /tailscale, the LocalAPI on the Docker host)."""
-    global TAILSCALE_BIN, TS_PROOF_GLOB, TS_LOCALAPI_HOST
-    box = in_container() if container is None else container
-    TAILSCALE_BIN = cfg.get("tailscaleBin") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-    TS_PROOF_GLOB = os.path.expanduser(
-        cfg.get("tailscaleProofGlob") or ("/tailscale/sameuserproof-*" if box else MAC_PROOF_GLOB)
-    )
-    TS_LOCALAPI_HOST = cfg.get("tailscaleApiHost") or ("host.docker.internal" if box else "127.0.0.1")
-
-
-NET_SAMPLE_S = 20
-NET_FLOOR_BYTES = 65536  # <64KB moved in a window = keepalive noise, skip
-NET_BASELINE_MAX_S = NET_SAMPLE_S * 3  # older baseline (idle gap) -> re-baseline, no emit
 WS_RTT_KEEP = 6  # rolling window the median / jitter are taken over
 WS_RTT_PENDING_MAX_S = 30  # an unanswered ping older than this is forgotten
 
@@ -69,7 +27,7 @@ _TEL_TYPES = {
     "stall",
     "error",
     "sample",
-    "startup",  # "net" is server-generated, never accepted here
+    "startup",
     "copyshare",  # local-copy.js: a party copy downloading alongside a stream started/stopped
     "play",  # room-player.js: one load of the room's player, and why it isn't a copy
     "copy",  # local-copy.js: one download run of a party copy, how it ended and why
@@ -115,7 +73,7 @@ _TEL_STR = {
     "proto": 12,
     # sample: the connection the latency probe rode, n (a new one had to be opened) | r (reused)
     "probeConn": 2,
-    # copy: what stopped a run (user | stream | other-tab | share:<why> | stream-only | delete | store)
+    # copy: what stopped a run (stream | share:<why> | stream-only | delete | store)
     "stopBy": 24,
     # play: the language of the sound heard (`sound`)
     "soundLang": 8,
@@ -125,10 +83,8 @@ _TEL_STR = {
     # "name:state:MB[:w];…" (state d done, p partial, s stale, r a movie in pieces; w watched)
     "store": 8,
     "held": 1500,
-    # page: the web build it started on, the User-Agent (set by the server from the request,
-    # never the client's word)
+    # page: the web build it started on (its User-Agent is the server's, from the request: below)
     "build": 16,
-    "ua": 200,
     # jserror: the message, the script's file name, and the first stack lines (query strings stripped)
     "msg": 200,
     "file": 40,
@@ -225,7 +181,7 @@ _TEL_BOOL = (
     "paced",  # copy: held to a pace for some of it (a call, or alongside a stream)
     # copies: the browser promised to keep this origin's storage (navigator.storage.persisted)
     "persisted",
-    # page: party copies on in this browser, this viewer streams only (in this room / account)
+    # page: party copies on in this browser, this viewer streams only in this room
     "copiesOn",
     "streamOnly",
 )
@@ -339,107 +295,6 @@ def rtt_summary(rtts):
     return {"rttMs": round(med, 1), "jitterMs": None if jit is None else round(jit, 1), "lastMs": xs[-1], "n": len(xs)}
 
 
-def parse_proof_name(name):
-    """sameuserproof-<port>-<token> basename -> (port, token) or None."""
-    parts = str(name).split("-", 2)
-    if len(parts) == 3 and parts[0] == "sameuserproof" and parts[1].isdigit() and parts[2]:
-        return int(parts[1]), parts[2]
-    return None
-
-
-async def _zsh_proof_path():
-    """First sameuserproof path or None — listed via zsh, NOT a python glob: on a Mac where
-    zsh (not python) holds the Full Disk Access grant, a launchd agent globbing
-    ~/Library/Group Containers directly wedges on a TCC prompt. That once held the whole
-    server's start (2026-08-26: blocked before it served anything).
-    Absent zsh (Linux/Docker — no TCC in there; access to a bind-mounted proof dir is
-    decided host-side) it falls back to a python glob; on timeout it returns None."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "/bin/zsh",
-            "-c",
-            "print -l " + TS_PROOF_GLOB.replace(" ", "\\ ") + "(N)",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
-    except OSError:
-        hits = sorted(globmod.glob(TS_PROOF_GLOB))
-        return hits[0] if hits else None
-    except asyncio.TimeoutError:
-        return None
-    lines = out.decode("utf-8", "replace").splitlines()
-    return lines[0].strip() if lines and lines[0].strip() else None
-
-
-def net_deltas(prev, cur, dt_s, floor_bytes=NET_FLOOR_BYTES):
-    """Per-peer byte deltas between two parse_ts_peers snapshots -> "net" records. Skips
-    peers with no baseline, below-floor movement, or a negative delta (tailscaled restart).
-    tx is bytes sent TO the peer from this node — for a media server, that IS delivery."""
-    recs = []
-    if dt_s <= 0:
-        return recs
-    for name, p in sorted(cur.items()):
-        q = prev.get(name)
-        if q is None:
-            continue
-        dtx, drx = p["tx"] - q["tx"], p["rx"] - q["rx"]
-        if dtx < 0 or drx < 0:
-            continue
-        if dtx < floor_bytes and drx < floor_bytes:
-            continue
-        recs.append(
-            {
-                "type": "net",
-                "peer": name[:64],
-                "txB": dtx,
-                "rxB": drx,
-                "txBps": round(dtx / dt_s, 1),
-                "rxBps": round(drx / dt_s, 1),
-                "dtS": round(dt_s, 1),
-            }
-        )
-    return recs
-
-
-def parse_ts_peers(text):
-    """`tailscale status --json` -> {hostname: {ips, tx, rx, direct, curAddr, relay,
-    online, active}}. CurAddr non-empty = a direct WireGuard path is in use; empty while
-    Active = traffic is riding the DERP relay named in Relay."""
-    peers = json.loads(text).get("Peer") or {}
-    out = {}
-    for p in peers.values():
-        name = str(p.get("HostName") or "?")
-        cur = str(p.get("CurAddr") or "")
-        out[name] = {
-            "ips": [str(x) for x in (p.get("TailscaleIPs") or [])],
-            "tx": int(p.get("TxBytes") or 0),
-            "rx": int(p.get("RxBytes") or 0),
-            "direct": bool(cur),
-            "curAddr": cur,
-            "relay": str(p.get("Relay") or ""),
-            "online": bool(p.get("Online")),
-            "active": bool(p.get("Active")),
-        }
-    return out
-
-
-async def net_sample_once(state, run_status, path, now=None):
-    """One sampler pass: snapshot counters via run_status (injected for tests), emit
-    deltas against the baseline in `state`, roll the baseline. Returns rows written."""
-    now = time.time() if now is None else now
-    cur = parse_ts_peers(await run_status())
-    prev, prev_t = state.get("prev"), state.get("prev_t", 0.0)
-    written = 0
-    if prev is not None and now - prev_t <= NET_BASELINE_MAX_S:
-        for rec in net_deltas(prev, cur, now - prev_t):
-            rec["sv_ts"] = int(now)
-            append_telemetry(path, rec)
-            written += 1
-    state["prev"], state["prev_t"] = cur, now
-    return written
-
-
 def _short_device(dev):
     """A device id for a log line: whole up to 28 characters (a room page's own, wproom-…), else by its
     last 8, which is what tells two browsers apart."""
@@ -489,7 +344,6 @@ async def telemetry_post(request):
         return web.Response(status=400, text=err or "invalid")
     times.append(now)
     rec["sv_ts"] = int(now)
-    rec.pop("ua", None)  # (the server's to say, below)
     if rec["type"] == "page":
         rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
     # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header
@@ -648,83 +502,3 @@ async def telemetry_post(request):
             rec.get("posMoved"),
         )
     return web.Response(status=204)
-
-
-async def _run_tailscale_status():
-    # CLI first: it works on plain-tailscaled hosts (Linux/Docker) and — on macOS — from
-    # a launchd agent whose job root is /bin/zsh (TCC `responsible=` inherits zsh's Full Disk
-    # Access, so such an agent wraps python in zsh). It
-    # reports errors on STDOUT, so gate on the payload looking like JSON.
-    cli_err = None
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            TAILSCALE_BIN, "status", "--json", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=10)
-        if out.lstrip().startswith(b"{"):
-            return out.decode("utf-8", "replace")
-        cli_err = "rc=%s out=%r err=%r" % (proc.returncode, out[:120], err[:120])
-    except (OSError, asyncio.TimeoutError) as e:
-        cli_err = repr(e)
-    # Fallback: the GUI's LocalAPI via the sameuserproof port+token.
-    proof = await _zsh_proof_path()
-    target = parse_proof_name(os.path.basename(proof)) if proof else None
-    if not target:
-        raise RuntimeError("tailscale CLI failed (%s) and no LocalAPI proof" % cli_err)
-    port, token = target
-    # LocalAPI refuses a non-loopback Host header (DNS-rebinding guard), so via a host
-    # alias present as localhost.
-    headers = {} if TS_LOCALAPI_HOST == "127.0.0.1" else {"Host": "localhost:%d" % port}
-    timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as s:
-        async with s.get(
-            "http://%s:%d/localapi/v0/status" % (TS_LOCALAPI_HOST, port),
-            auth=aiohttp.BasicAuth("", token),
-            headers=headers,
-        ) as r:
-            if r.status != 200:
-                raise RuntimeError("localapi status HTTP %s" % r.status)
-            return await r.text()
-
-
-async def _net_pass(app, state):
-    """One pass of the sampler. Off (config netSampler, /admin -> Advanced, live) or idle: nothing is
-    asked of Tailscale. The baseline goes stale meanwhile and net_sample_once re-baselines on resume
-    instead of emitting a giant delta. "Busy" = a chat client connected (every room page has its
-    socket, a viewer alone too)."""
-    if not app["config"].get("netSampler"):
-        state["prev"] = None
-        return
-    if not any(r.clients for r in app["hub"].rooms.values()):
-        return
-    try:
-        await net_sample_once(state, _run_tailscale_status, app["telemetry_path"])
-        state["warned"] = False
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:
-        if not state.get("warned"):
-            log.warning("net sampler pass failed (%s); retrying quietly", e)
-            state["warned"] = True
-
-
-async def _net_poll_loop(app):
-    state = {"prev": None, "prev_t": 0.0}
-    while True:
-        await asyncio.sleep(NET_SAMPLE_S)
-        await _net_pass(app, state)
-
-
-async def _net_ctx(app):
-    """Owns the wire-truth sampler task. Every environment probe happens inside the
-    task's passes — nothing TCC-touchable may run at startup (see _zsh_proof_path)."""
-    set_tailscale(app["config"])
-    if not app["config"].get("netSampler"):
-        log.info("net sampler off (/admin -> Advanced: Wire numbers); no wire-truth rows until it is on")
-    task = asyncio.create_task(_net_poll_loop(app))
-    yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass

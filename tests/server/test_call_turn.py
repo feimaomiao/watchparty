@@ -72,13 +72,13 @@ def test_clean_ice_servers_keeps_only_what_a_browser_can_use():
 
 def test_kinds_and_nothing_set_means_none():
     async def scenario():
-        assert not Turn(key_id="", key_token="", urls="", secret="").configured
-        assert await Turn(key_id="", key_token="", urls="", secret="").ice("alice") is None
-        stun = Turn(key_id="", key_token="", urls="stun:stun.example:3478, turn:t:3478", secret="")
+        assert not Turn(key_id="", key_token="", urls=[], secret="").configured
+        assert await Turn(key_id="", key_token="", urls=[], secret="").ice("alice") is None
+        stun = Turn(key_id="", key_token="", urls=["stun:stun.example:3478", "turn:t:3478"], secret="")
         assert stun.kind == "stun"  # a TURN URL without the secret is useless
         assert await stun.ice("alice") == [{"urls": ["stun:stun.example:3478"]}]
-        assert Turn(key_id="", key_token="", urls="turn:t:3478", secret="s").kind == "secret"
-        assert Turn(key_id="k", key_token="t", urls="", secret="").kind == "cloudflare"
+        assert Turn(key_id="", key_token="", urls=["turn:t:3478"], secret="s").kind == "secret"
+        assert Turn(key_id="k", key_token="t", urls=[], secret="").kind == "cloudflare"
 
     asyncio.run(scenario())
 
@@ -86,7 +86,7 @@ def test_kinds_and_nothing_set_means_none():
 def test_cloudflare_is_asked_once_per_user_while_half_the_ttl_is_left():
     async def scenario():
         mint, made = _mint([CF_ANSWER])
-        t = Turn(key_id="kid", key_token="tok", urls="", secret="", ttl=3600, mint=mint)
+        t = Turn(key_id="kid", key_token="tok", urls=[], secret="", ttl=3600, mint=mint)
         assert await t.ice("alice", now=0) == CF_ANSWER["iceServers"]
         assert made == [("kid", "tok", 3600)]
         await t.ice("alice", now=1700)
@@ -103,7 +103,7 @@ def test_cloudflare_is_asked_once_per_user_while_half_the_ttl_is_left():
 def test_a_failed_mint_gives_no_ice_and_is_not_retried_for_a_minute():
     async def scenario():
         mint, made = _mint([RuntimeError("Cloudflare answered 401"), {"iceServers": "junk"}, CF_ANSWER])
-        t = Turn(key_id="kid", key_token="tok", urls="", secret="", mint=mint)
+        t = Turn(key_id="kid", key_token="tok", urls=[], secret="", mint=mint)
         assert await t.ice("alice", now=0) is None
         assert "FAILED (Cloudflare answered 401)" in t.status(now=1)
         assert await t.ice("alice", now=30) is None and len(made) == 1  # held off
@@ -124,7 +124,7 @@ async def _start(turn, **cfg):
 
 def test_call_ok_carries_each_callers_own_credentials():
     async def scenario():
-        t = Turn(key_id="", key_token="", urls="stun:t.example:3478,turn:t.example:3478", secret="s3cret")
+        t = Turn(key_id="", key_token="", urls=["stun:t.example:3478", "turn:t.example:3478"], secret="s3cret")
         runner, base = await _start(t)
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
             await join(a, "room:group0", "Alice")
@@ -144,7 +144,7 @@ def test_call_ok_carries_each_callers_own_credentials():
 
 def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
     async def scenario():
-        for turn in (None, Turn(key_id="k", key_token="t", urls="", secret="", mint=_mint([OSError("down")])[0])):
+        for turn in (None, Turn(key_id="k", key_token="t", urls=[], secret="", mint=_mint([OSError("down")])[0])):
             runner, base = await _start(turn)
             async with websockets.connect(chat_ws(base)) as a:
                 await join(a, "room:group0", "Alice")
@@ -157,9 +157,9 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
 
 def test_always_use_the_relay_forces_only_when_a_relay_is_handed_out():
     async def scenario():
-        mine = Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s3cret")
-        failing = Turn(key_id="k", key_token="t", urls="", secret="", mint=_mint([OSError("down")])[0])
-        stun_only = Turn(key_id="", key_token="", urls="stun:s.example:3478", secret="")
+        mine = Turn(key_id="", key_token="", urls=["turn:t.example:3478"], secret="s3cret")
+        failing = Turn(key_id="k", key_token="t", urls=[], secret="", mint=_mint([OSError("down")])[0])
+        stun_only = Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret="")
         for turn, force, want in (
             (mine, True, True),
             (mine, False, None),  # off (the default): direct first, the relay a fallback
@@ -185,11 +185,21 @@ def test_has_relay_needs_a_turn_url_with_credentials():
     assert not calls.has_relay(None) and not calls.has_relay([])
 
 
-def test_admin_says_whether_every_call_goes_through_the_relay():
-    cfg = dict(default_cfg(), turnForce=True)
-    mine = Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s")
-    assert "Every call goes through it" in calls.ice_status(cfg, mine)
-    assert "no relay to use: calls connect directly" in calls.ice_status(cfg, None)
+def test_admin_says_how_calls_connect():
+    # (the page shows this line: test_settings.test_a_save_changes_the_relay_and_the_copy_cache_at_once)
+    stun_too = Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret="")
+    mine = Turn(key_id="", key_token="", urls=["turn:t.example:3478"], secret="s")
+    for turn, stun, wants in (
+        (None, [BUILT_IN], ["Callers find each other through %s." % BUILT_IN, "No relay (TURN)"]),
+        (None, [], ["No STUN server: calls connect on a tailnet or a LAN only.", "No relay (TURN)"]),
+        (stun_too, [BUILT_IN], ["through %s, stun:s.example:3478." % BUILT_IN, "No relay (TURN)"]),
+        (mine, [BUILT_IN], ["Relay: your TURN server (turn:t.example:3478)."]),
+    ):
+        status = calls.ice_status(dict(default_cfg(), callStun=stun), turn)
+        assert all(want in status for want in wants), status
+    force = dict(default_cfg(), turnForce=True)
+    assert "Every call goes through it" in calls.ice_status(force, mine)
+    assert "no relay to use: calls connect directly" in calls.ice_status(force, None)
     assert "Always use the relay" not in calls.ice_status(default_cfg(), mine)
 
 
@@ -201,7 +211,7 @@ def test_the_stun_list_is_admins_and_an_empty_one_means_none():
             # one the environment also names is handed out once
             (
                 ["stun:s.example:3478", BUILT_IN],
-                Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""),
+                Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret=""),
                 [{"urls": [BUILT_IN]}, {"urls": ["stun:s.example:3478"]}],
             ),
             # (a config.json edited by hand: only stun: URLs leave the server)
@@ -212,36 +222,6 @@ def test_the_stun_list_is_admins_and_an_empty_one_means_none():
                 await join(a, "room:group0", "Alice")
                 ok = await call_join(a, A)
                 assert ok["type"] == "call-ok" and ok.get("ice") == want
-            await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_admin_page_says_what_direct_calls_get():
-    async def scenario():
-        from helpers import http
-
-        loop = asyncio.get_running_loop()
-        auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
-        for turn, stun, wants in (
-            (None, [BUILT_IN], ["Callers find each other through %s." % BUILT_IN, "No relay (TURN)"]),
-            (None, [], ["No STUN server: calls connect on a tailnet or a LAN only.", "No relay (TURN)"]),
-            (
-                Turn(key_id="", key_token="", urls="stun:s.example:3478", secret=""),
-                [BUILT_IN],
-                ["through %s, stun:s.example:3478." % BUILT_IN, "No relay (TURN)"],
-            ),
-            (
-                Turn(key_id="", key_token="", urls="turn:t.example:3478", secret="s"),
-                [BUILT_IN],
-                ["Relay: your TURN server (turn:t.example:3478)."],
-            ),
-        ):
-            runner, base = await _start(turn, callStun=stun)
-            status, _, body = await loop.run_in_executor(None, http, base + "/admin", None, auth)
-            assert status == 200
-            for want in wants:
-                assert want in body
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -262,7 +242,7 @@ def test_client_ip_takes_the_configured_headers_last_entry():
 
 
 def test_admin_says_when_turn_is_withheld():
-    t = Turn(key_id="", key_token="", urls="", secret="")
+    t = Turn(key_id="", key_token="", urls=[], secret="")
     t.withheld = True
     assert "NOT handed out" in t.status() and "Jellyfin sign-in is off" in t.status()
 

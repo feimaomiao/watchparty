@@ -8,10 +8,8 @@ Operator reference, moved out of the README on 2026-12-10. The viewers' guide is
 The party room page loads `stall-telemetry.js`. It posts to `/telemetry`: one record per stall (buffer depth and ingest rate at
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
-in-page HTTP round-trip probe to this server, the page's device id). With **Wire numbers from
-Tailscale** on (`/admin` → Advanced, config `netSampler`; off by default), while anyone is watching
-the server also snapshots Tailscale's per-peer byte counters every 20 s (`net` rows: what the wire
-actually carried, per viewer). Everything lands in `telemetry.jsonl` as JSONL.
+in-page HTTP round-trip probe to this server, the page's device id). Everything lands in
+`telemetry.jsonl` as JSONL.
 
 Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
@@ -72,13 +70,11 @@ stopped. A `mid` download starts once the stream's bank is deep enough, judged b
 can actually hold: once the bank has stopped growing for 90 s, the start is 80% of the deepest it got,
 never over 400 s nor under 120 s, and it stops at 60% of that start; a bank growing again keeps
 those until it settles anew. A start row says both (`peakS`,
-`startS`, logged as `peak=` and `start=`). (Until 2026-12-11 the start was a fixed 400 s, which a
-stream's bank never reached: the deepest seen, 2026-11-19..12-11, were 327 and 378 s.)
+`startS`, logged as `peak=` and `start=`).
 
-A copy row that ends `stopped` says what stopped it (`stopBy`): `user` (the copies dialog's Stop),
-`stream` (a stream started, which gets the bandwidth), `other-tab` (another tab streams), `share:<why>`
-(a download alongside the stream gave way), `stream-only`, `delete` (its copy was deleted) or `store`
-(the copies' store was switched).
+A copy row that ends `stopped` says what stopped it (`stopBy`): `stream` (a stream started, which gets
+the bandwidth), `share:<why>` (a download alongside the stream gave way), `stream-only`, `delete` (its
+copy was deleted) or `store` (the copies' store was switched).
 
 Every change to the copies a browser holds posts a `copyevent` row (logged as `telemetry copyevent`):
 `action` deleted, not-deleted (with the error in `detail`), watched, unwatched, cleaned, or saved (a
@@ -126,9 +122,7 @@ Two independent measurements, neither of which needs Tailscale. The first is the
 the fastest of its last 3 `GET /healthz`, over the same path as the media (`probeMs` on `sample`
 rows). The second: the server pings each chat WebSocket every 10 s and times the browser's
 automatic pong, the median of the last 6 pings ± the mean change between consecutive pings
-(jitter); a call's `call-stats` rows carry it (`chatRttMs`, `chatJitterMs`). (Until 2026-12-11 both fed a
-*Delivery* widget on Jellyfin's own admin dashboard, `/live.json`; it went with the jellyfin-web
-pages.)
+(jitter); a call's `call-stats` rows carry it (`chatRttMs`, `chatJitterMs`).
 
 ## The relay probe
 
@@ -152,15 +146,6 @@ The **Relay probe** column of the Calls table on `/admin`'s Dashboard shows it p
 the direct call's round trip. A call between two people through the server would take about one's
 `relayP50` plus the other's: compare that with the pair's `rttMs`. The probe changes nothing about
 the call itself.
-
-## Wire numbers from Tailscale (Docker on macOS)
-
-Mount `~/Library/Group Containers/<team>.io.tailscale.ipn.macos` read-only at `/tailscale` in a
-`docker-compose.override.yml` and tick **Wire numbers from Tailscale** in `/admin` → Advanced.
-macOS asks (or silently refuses) to let the Docker runtime read another app's data, so grant it at
-the Mac. Where Tailscale is elsewhere, set `tailscaleBin`, `tailscaleProofGlob` and
-`tailscaleApiHost` in `config.json` (empty: the macOS app's, or in a container the proof at
-`/tailscale/sameuserproof-*` and the LocalAPI at `host.docker.internal`).
 
 ## Emote sets on the server
 
@@ -198,7 +183,7 @@ What each viewer sees is in the help page; this is what the server does.
   server, which keeps it (the copy cache); a download of it that stops part-way resumes from that
   same file, and starts over only if the server has fetched the conversion again since. Dolby Vision with an HDR10 base layer is
   copied; DV with no fallback, and codecs the browser can't decode, are re-encoded by the server
-  (slower, lower quality; the dialog says so first).
+  (slower, lower quality).
 - **Quality** (per room, in Settings → Downloads; 2026-12-11): *Auto* (default), *Original
   quality*, or a level from the stream's list (40, 20, 10, 8, 6, 5, 4, 3, 2 Mbps). A level asks
   Jellyfin for the same file capped at that bitrate and a width (4K from 20 Mbps, 1080p from 4,
@@ -227,8 +212,8 @@ What each viewer sees is in the help page; this is what the server does.
   transcode cache (ffmpeg runs ahead at ~80x) and serves the download from there, so a conversion
   in progress holds about the movie's size on the server — a 4K movie is 50–80 GB. The page
   therefore books the watchparty server's single conversion slot (`/copies/slot`, checked against
-  the viewer's Jellyfin sign-in) before it starts one; anyone else's dialog says who is converting
-  what and holds its Download until that's done. Originals (`/Download`) never touch the cache and
+  the viewer's Jellyfin sign-in) before it starts one; anyone else's conversion waits until that's
+  done. Originals (`/Download`) never touch the cache and
   need no slot. When a download ends (saved, failed or stopped) the page stops the encoding,
   which deletes Jellyfin's file (Jellyfin itself would keep it until its daily *Clean Transcode
   Directory*) and frees the slot. A closed tab stops renewing the booking: after 90 s the server
@@ -237,8 +222,7 @@ What each viewer sees is in the help page; this is what the server does.
 - **One conversion, every viewer (the copy cache).** The watchparty server fetches a conversion
   from Jellyfin once, at full speed, into `copies/` on its data volume, and every viewer whose
   browser asks for the very same one (same file, sound track, codecs and quality) downloads it from
-  there, while it's still being fetched too. Then the dialog says *Already converted on the watch
-  party server: no wait*, and no slot is needed. Once the whole file is in, the server stops
+  there, while it's still being fetched too, and no slot is needed. Once the whole file is in, the server stops
   Jellyfin's encoding (deleting Jellyfin's file) and frees the slot for the next conversion, however
   slowly the tab reads on. Who may download a cached copy is asked of Jellyfin with each viewer's own
   sign-in. The cache is capped by **Copy cache** in `/admin` → Party rooms (default 40 GB; least recently read

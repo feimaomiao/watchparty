@@ -1,4 +1,4 @@
-/* Party room — watchparty's own watch page (spec `git show 9272cfa:docs/superpowers/specs/2026-10-30-watchparty-party-room-design.md`).
+/* Party room — watchparty's own watch page.
  * Served by watchparty at <base>/room/<id>, on its own origin; Jellyfin is only the media and sign-in
  * backend (jellyfinPublicUrl in config.json, CORS "*" there). The browser signs in once with Quick
  * Connect and keeps its own token (wp_room_auth). The SERVER owns where the movie is (timeline.py):
@@ -436,7 +436,8 @@
   // makes the first one listed.
   // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
   // sound scaled by 1/max): exactly linear below 0.6 of full scale, peaks rounded off above it (the
-  // shape call.js's boosted voices use; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
+  // shape call.js's boosted voices use, a copy of its softClipCurve: test-call-logic.js checks they
+  // agree; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
   // How far down the call's depth 0..1 takes the movie, linear in dB: a gain, never above 1.
   function duckGain(depth, amountDb) {
     var d = +depth,
@@ -454,8 +455,7 @@
     return c;
   }
   // A sound track's place among the FILE's audio streams (ffmpeg -map 0:a:<pos>), -1 for an external
-  // one or none: Jellyfin numbers an external subtitle first, so its Index is not ffmpeg's (the same
-  // count as local-copy.js's audioTracks; test-room-logic.js checks they agree).
+  // one or none: Jellyfin numbers an external subtitle first, so its Index is not ffmpeg's.
   function audioPos(ms, index) {
     var pos = 0,
       a = ((ms && ms.MediaStreams) || []).filter(function (s) {
@@ -1398,7 +1398,7 @@
   var SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
   var ROOM_SETTING =
-    /^(?:wp_lc_(?:ahead|next|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
   function roomSetting(k) {
     return ROOM_SETTING.test(k);
   }
@@ -2663,9 +2663,6 @@
         shows: function () {
           return R.SHOWS;
         },
-        clock: function () {
-          return clock;
-        },
         player: function () {
           return R.P
             ? {
@@ -2944,8 +2941,6 @@
   R.playRow = playRow;
   R.leftShow = leftShow;
   R.healNext = healNext;
-  R.resumeAt = resumeAt;
-  R.resumeText = resumeText;
   R.epWhere = epWhere;
   R.$ = $;
   R.BASE = BASE;

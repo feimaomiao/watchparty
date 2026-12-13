@@ -144,8 +144,7 @@ const buttons = p =>
     await A.evaluate(
       x =>
         window.__wpRoomApp.send({
-          type: 'shows',
-          op: 'set',
+          type: 'room-meta', // (Edit room's Save: the whole list)
           shows: [{ series: x.series, next: x.e0 }, { movie: x.movie }]
         }),
       { series, e0: eps[0], movie }

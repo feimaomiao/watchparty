@@ -78,8 +78,7 @@ calls** only measures what a server-relayed call would feel like ([docs/telemetr
 Everything is in `/admin`, kept in `config.json` beside the server's other files (`profiles.json`,
 `history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`). Secrets are write-only. Only these
 are set in `config.json` by hand, read at start: `ffmpeg` (the subtitle check's ffmpeg; empty: no
-check), `jellyfinAuth` (see [Security](#security)), and `tailscaleBin` / `tailscaleProofGlob` /
-`tailscaleApiHost` for **Wire numbers from Tailscale** ([docs/telemetry.md](docs/telemetry.md)).
+check) and `jellyfinAuth` (see [Security](#security)).
 
 **Locked out of `/admin`** (Jellyfin unreachable, or no administrator can sign in): stop the server,
 set `"jellyfinAuth": false` and `"adminPassword": "<new one>"` in `config.json`, start it, sign in

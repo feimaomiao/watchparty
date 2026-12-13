@@ -81,7 +81,7 @@ def test_empty_room_is_wiped_after_the_grace(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_restored_room_nobody_returns_to_is_wiped_and_a_syncplay_groups_chat_is_dropped():
+def test_restored_room_nobody_returns_to_is_wiped_and_anything_else_is_dropped():
     path = scratch_path("history.json")
     entries = [{"id": "3", "user": "x", "text": "t", "ts": 1, "reactions": {}}]
     with open(path, "w") as f:
@@ -89,8 +89,7 @@ def test_restored_room_nobody_returns_to_is_wiped_and_a_syncplay_groups_chat_is_
             {
                 "room:oldroom1": {"seq": 3, "entries": entries},
                 "BAD": "junk",
-                # a Jellyfin SyncPlay group's chat, saved before the jellyfin-web overlay went (2026-12-11)
-                "0f8fad5b-d9cb-469f-a165-70867728950e": {"seq": 3, "entries": entries},
+                "not-a-room": {"seq": 3, "entries": entries},
             },
             f,
         )
@@ -158,15 +157,8 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
                     "party": {
                         "meta": {"name": "Kept", "by": "alice", "created": 1},
                         "active": 5,
-                        "timeline": {"item": None, "phase": "idle", "shows": shows},
+                        "shows": shows,
                     },
-                },
-                # the layout before 10-31: the same keys beside the chat
-                "room:klmnpqrstu": {
-                    "seq": 1,
-                    "entries": [],
-                    "meta": {"name": "Old", "by": "bob"},
-                    "timeline": {"item": None, "phase": "idle", "shows": shows},
                 },
             },
             f,
@@ -177,24 +169,6 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
         rooms = app["hub"].rooms
         assert rooms[RID].party.meta["name"] == "Kept" and rooms[RID].active_at == 5
         assert rooms[RID].party.shows == shows and rooms[RID].expire is None
-        assert rooms["room:klmnpqrstu"].party.meta["name"] == "Old"
-        assert rooms["room:klmnpqrstu"].party.shows == shows
-        await runner.cleanup()
-
-    asyncio.run(scenario())
-
-
-def test_an_unnamed_room_with_only_shows_survives_a_restart():
-    path = scratch_path("history.json")
-
-    async def scenario():
-        runner, url, app = await _start(path)
-        room = app["hub"].room(RID)
-        assert room.party.shows_edit("add", S1, E1, who="alice")
-        app["hub"].flush_history()
-        await runner.cleanup()
-        runner, url, app = await _start(path)
-        assert app["hub"].rooms[RID].party.shows == [{"series": S1, "next": E1, "by": "alice"}]
         await runner.cleanup()
 
     asyncio.run(scenario())

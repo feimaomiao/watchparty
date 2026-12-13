@@ -458,7 +458,6 @@ class Timeline:
             "pos": self.pos,
             "at": self.at,
             "phase": self.phase,
-            "paused": self.phase != "playing",
             "rev": self.rev,
             "posRev": self.pos_rev,
             "by": self.by,

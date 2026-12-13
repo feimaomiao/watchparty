@@ -165,7 +165,7 @@ async def jellyfin_stop_encoding(token, device, session):
 # URL; JSON publish, the topic in the body), read at each notice. Originals never book the slot, so
 # they send nothing. Fire and forget: a slow or dead ntfy never touches a slot response.
 COPY_AGAIN_S = 900  # a booking this soon after the same copy's last one ended is a restart
-COPY_OUTCOMES = ("done", "stopped", "failed")  # what a current overlay says when it frees the slot
+COPY_OUTCOMES = ("done", "stopped", "failed")  # how a free ends: anything else is "stopped" (copies_slot_post)
 
 
 async def ntfy_publish(cfg, title, message, priority, tags):
@@ -200,8 +200,8 @@ def _fmt_took(secs):
 
 
 def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=None):
-    """-> (title, message, priority, tags) for one slot event, or None when it stays silent.
-    `freed` without an outcome is an older overlay, which frees on success and failure alike."""
+    """-> (title, message, priority, tags) for one slot event, or None when it stays silent. A `freed`
+    copy is done, failed or (any other outcome) stopped."""
     who, name, took = lease["user"], lease["name"], _fmt_took(secs)
     size = _fmt_size(size or lease.get("size"))
     if event == "taken":
@@ -222,8 +222,6 @@ def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=N
         return None  # replaced: the booking that replaces it says so
     if outcome == "done":
         return who + "'s party copy is ready", "%s (%s in %s)" % (name, size or "?", took), 3, ["white_check_mark"]
-    if outcome == "stopped":
-        return who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"]
     if outcome == "failed":
         return (
             who + "'s party copy failed",
@@ -231,7 +229,7 @@ def copy_notice(event, lease, secs, again=False, outcome=None, detail="", size=N
             3,
             ["x"],
         )
-    return who + " finished or stopped a party copy", "%s, after %s" % (name, took), 3, ["arrow_down"]
+    return who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"]
 
 
 def _copy_notify(app, event, lease, now, **kw):
@@ -320,20 +318,6 @@ def _slot_json(data, status=200):
     return web.json_response(data, status=status, headers=_NO_STORE)
 
 
-async def copies_slot_get(request):
-    """Who holds the slot. ?src=<a conversion URL>: also whether this server already has that one
-    (or is fetching it): then it needs no slot (ready)."""
-    now = time.monotonic()
-    _slot_lapse(request.app, now)
-    if not request.app["config"].get("partyCopies", True):
-        return _slot_json({"busy": False, "off": True})
-    view = request.app["copy_slot"].view(now)
-    cache, src = request.app["copy_cache"], copy_src(request.query.get("src"))
-    if cache is not None and src is not None and src[1] in cache.entries:
-        view["ready"] = True
-    return _slot_json(view)
-
-
 async def copies_rooms_post(request):
     """What the party rooms this viewer may join are on: {token} -> {ok, items: [item id]}. A browser
     keeps a watched copy of one of these (web/local-copy.js sweepWatched; 2026-11-26: a viewer's copy
@@ -377,7 +361,8 @@ async def copies_slot_post(request):
                 app,
                 lease,
                 "freed",
-                outcome=outcome if outcome in COPY_OUTCOMES else None,
+                # every page says how it ended; one that says something else stopped (no success claimed)
+                outcome=outcome if outcome in COPY_OUTCOMES else "stopped",
                 detail=_clean_field(data.get("why"), 160),
                 size=_copy_size(data.get("bytes")),
             )
