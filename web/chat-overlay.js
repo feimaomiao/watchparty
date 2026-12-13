@@ -1082,19 +1082,13 @@
       addSystemLine(p, '— not connected; color not changed —');
     }
   }
-  // The server is the only writer of nick/color. localStorage keeps a copy purely as the
-  // hello-time seed, for a browser whose identity the server has not learned yet.
+  // The server is the only keeper of nick/color (profiles.json, per Jellyfin account): the browser
+  // keeps no copy, so a sign-out leaves nothing of one viewer's profile for the next.
   function applyProfile(m, announce) {
     var prevNick = state.nick,
       prevColor = state.color;
     if (typeof m.nick === 'string') state.nick = m.nick;
     if (typeof m.color === 'string') state.color = m.color;
-    try {
-      if (state.nick) localStorage.setItem('wp_nick', state.nick);
-      else localStorage.removeItem('wp_nick');
-      if (state.color) localStorage.setItem('wp_color', state.color);
-      else localStorage.removeItem('wp_color');
-    } catch (e) {}
     if (!announce || !state.panel) return;
     if (state.nick !== prevNick) {
       addSystemLine(state.panel, state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
@@ -3647,16 +3641,13 @@
   }
   // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
   function startRest() {
+    state.nick = '';
+    state.color = ''; // until the server's `joined`/`profile` says
     try {
-      state.nick = localStorage.getItem('wp_nick') || '';
-    } catch (e) {
-      state.nick = '';
-    }
-    try {
-      state.color = localStorage.getItem('wp_color') || '';
-    } catch (e) {
-      state.color = '';
-    }
+      // the copy older builds kept here (and left behind on sign-out for whoever signed in next)
+      localStorage.removeItem('wp_nick');
+      localStorage.removeItem('wp_color');
+    } catch (e) {}
     state.recentEmotes = loadRecent();
     ensureStyles();
     ensureCall();

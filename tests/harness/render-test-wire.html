@@ -21,13 +21,11 @@
     }
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
-  // What start() reads out of localStorage before the overlay script ever runs (the last name and
-  // color the server gave this browser): shown until `joined` says, never sent in the hello.
-  var SEED_NICK = 'Zeb';
-  var SEED_COLOR = '#a1b2c3';
+  // The copy of a name and color older builds kept in localStorage (left behind on sign-out for
+  // whoever signed in next): start() throws it away and shows none of it.
   try {
-    localStorage.setItem('wp_nick', SEED_NICK);
-    localStorage.setItem('wp_color', SEED_COLOR);
+    localStorage.setItem('wp_nick', 'Zeb');
+    localStorage.setItem('wp_color', '#a1b2c3');
   } catch (e) {}
 
   fakeSocket();
@@ -49,9 +47,11 @@
       var hello = sock.sent[0] ? JSON.parse(sock.sent[0]) : null;
       res.helloType = hello && hello.type;
       res.helloNoSeed = !!hello && !('nick' in hello) && !('color' in hello);
+      res.oldCopyGone = localStorage.getItem('wp_nick') === null && localStorage.getItem('wp_color') === null;
+      res.noOldNick = T.state.nick === '' && T.state.color === '';
       res.helloToken = hello && hello.token;          // the server asks Jellyfin whose it is
 
-      // 2. A `profile` frame updates identity from the server's values, not the seed.
+      // 2. A `profile` frame updates identity from the server's values.
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Ali', color: '#7fd1c0' }) });
       res.profileNick = T.state.nick;
       res.profileColor = T.state.color;
@@ -132,7 +132,7 @@
 
     function finish() {
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
-           res.helloNoSeed === true &&
+           res.helloNoSeed === true && res.oldCopyGone === true && res.noOldNick === true &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
            res.setSent === true && res.setRedrawn === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&
