@@ -66,7 +66,9 @@ def test_a_load_waits_for_both_players_then_everyone_plays_from_the_same_instant
             tp = await _recv_type(b, "timeline")
             assert tp == await _recv_type(a, "timeline")
             assert tp["phase"] == "playing"
-            assert tp["at"] - tp["now"] == START_LEAD_MS  # the start is scheduled ahead
+            # the start is scheduled ahead; the frame's `now` is read as it is sent (after the history
+            # save), so on a slow machine a few ms of the lead have already gone by
+            assert START_LEAD_MS - 100 < tp["at"] - tp["now"] <= START_LEAD_MS
             await _send(b, type="tl-cmd", op="pause")
             tz = await _recv_type(a, "timeline")
             assert (tz["phase"], tz["by"], tz["why"]) == ("paused", "bob", "pause") and tz["pos"] >= 12
