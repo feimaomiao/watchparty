@@ -1223,12 +1223,25 @@
     if (sec < 86400 * 2) return Math.round(sec / 3600) + ' h ago';
     return Math.round(sec / 86400) + ' days ago';
   }
-  // the homepage card's second line: who's in it and what's on, or how long it's been
+  // what a room holds, by name: the item on, else its shows ('' while Jellyfin's names are still coming)
+  function roomOn(card, items) {
+    if (card.item && items[card.item]) return itemTitle(items[card.item]);
+    var names = (card.shows || [])
+      .map(function (x) {
+        var it = items[x.series || x.movie];
+        return it ? it.Name : '';
+      })
+      .filter(Boolean);
+    return names.length > 2 ? names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more' : names.join(', ');
+  }
+  // the homepage list's line under a room's name: who's in it and what's on, or what it holds and when
+  // it was last used
   function cardLine(card, items, nowS) {
     var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
     if (card.people.length)
       return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
-    return 'Empty · used ' + ago(nowS - card.active) + (on ? ' · was on ' + on : '');
+    var holds = roomOn(card, items) || (card.shows && card.shows.length ? '' : 'Nothing on yet');
+    return (holds ? holds + ' · ' : '') + 'used ' + ago(nowS - card.active);
   }
   var HERO_DOING = {
     playing: 'Watching ',
@@ -1237,7 +1250,8 @@
     starting: 'Starting ',
     waiting: 'Starting '
   };
-  // the homepage's featured room (room-home.js renderRooms), in sentences: who's in it, and what's on
+  // the homepage's featured room (room-home.js featureRoom), in sentences: what's on (the line under its
+  // name), and who's in it or when it was last used
   function heroLines(card, items, nowS) {
     var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '',
       ppl = card.people,
@@ -1247,8 +1261,10 @@
       live: live,
       who: live
         ? names + (ppl.length > 1 ? ' are here' : ' is here')
-        : 'Nobody in it right now. Last used ' + ago(nowS - card.active) + '.',
-      on: on ? (!live ? 'Left off at ' : HERO_DOING[card.phase] || 'On ') + on : ''
+        : 'No one here · last used ' + ago(nowS - card.active),
+      on: on
+        ? (!live ? 'Left off at ' : HERO_DOING[card.phase] || 'On ') + on
+        : roomOn(card, items) || (card.shows && card.shows.length ? '' : 'Nothing on yet')
     };
   }
 

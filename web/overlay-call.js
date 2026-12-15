@@ -690,9 +690,10 @@
     low: 'Low 360p',
     med: 'Medium 540p',
     high: 'High 720p',
-    full: 'Full HD 1080p (pure call, or watching a copy)'
+    full: 'Full HD 1080p'
   };
   var AUDIO_TIERS = [24000, 32000, 64000];
+  var AUDIO_LABELS = { 24000: 'Sound 24 kbps', 32000: 'Sound 32 kbps', 64000: 'Sound 64 kbps' };
   // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
   function callEl(p, name) {
     var sel = '[data-wp="' + name + '"]',
@@ -1329,9 +1330,9 @@
       p = state.panel;
     if (!snap || !snap.caps) return;
     fillSelect(callEl(p, 'cap-up-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.up.v);
-    fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, null, snap.caps.up.a);
+    fillSelect(callEl(p, 'cap-up-a'), AUDIO_TIERS, AUDIO_LABELS, snap.caps.up.a);
     fillSelect(callEl(p, 'cap-down-v'), VIDEO_TIERS, VIDEO_LABELS, snap.caps.down.v);
-    fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, null, snap.caps.down.a);
+    fillSelect(callEl(p, 'cap-down-a'), AUDIO_TIERS, AUDIO_LABELS, snap.caps.down.a);
     var pr = callEl(p, 'prio');
     if (pr && snap.prio && pr.value !== snap.prio) pr.value = snap.prio;
   }

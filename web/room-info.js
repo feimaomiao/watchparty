@@ -252,8 +252,28 @@
     );
     return box;
   }
+  // Who's in the room: their initials, each in the color the chat gives them, then in words. It closes the
+  // row of actions in every state, in the live green once someone else is here.
   function here() {
-    return el('p', 'wp-info-here', hereLine(R.present, R.myName));
+    var ppl = R.present || [],
+      p = el('p', 'wp-info-here');
+    if (ppl.length) {
+      var f = el('span', 'wp-info-faces');
+      f.setAttribute('aria-hidden', 'true');
+      ppl.slice(0, 4).forEach(function (n) {
+        var x = el('span', 'wp-info-face', String(n).charAt(0).toUpperCase());
+        if (R.colorForUser) x.style.background = R.colorForUser(n);
+        f.appendChild(x);
+      });
+      if (ppl.length > 4) f.appendChild(el('span', 'wp-info-more', '+' + (ppl.length - 4)));
+      p.appendChild(f);
+    }
+    var others = ppl.filter(function (n) {
+      return n !== R.myName;
+    }).length;
+    if (others) p.classList.add('wp-info-here--live');
+    p.appendChild(el('span', 'wp-info-here-t', hereLine(ppl, R.myName)));
+    return p;
   }
 
   function lobby(body) {
@@ -289,8 +309,8 @@
           R.openEdit();
         })
       );
+      row.appendChild(here());
       body.appendChild(row);
-      body.appendChild(here());
       add(body, together());
       return;
     }
@@ -332,6 +352,7 @@
     if (over) add(body, el('p', 'wp-info-over', over));
     var act = el('div', 'wp-info-act'),
       id = x.movie || x.next;
+    if (!isOn && !id) add(body, el('p', 'wp-info-state wp-info-done', 'The room has watched every episode.'));
     if (isOn) act.appendChild(button('back', back.label, 'undo', back.fn, true));
     else {
       if (id)
@@ -352,7 +373,18 @@
             true
           )
         );
-      else act.appendChild(el('span', 'wp-info-state', 'The room has watched every episode.'));
+      else
+        act.appendChild(
+          button(
+            'edit',
+            'Choose an episode',
+            'playlist_play',
+            function () {
+              R.openEdit();
+            },
+            !back
+          )
+        );
       if (back) act.appendChild(button('back', back.label, 'undo', back.fn));
     }
     act.appendChild(here());
@@ -559,8 +591,8 @@
       }
     }
     act.appendChild(el('span', 'wp-info-state', cardState(tl)));
+    act.appendChild(here());
     body.appendChild(act);
-    body.appendChild(here());
     add(body, together());
     // paused: the room's shows, to look at one and switch the room to it
     if (shows.length) {

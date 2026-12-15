@@ -910,27 +910,47 @@ eq(
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
-const items = { m1: { Type: 'Movie', Name: 'Airplane!' } },
-  room = (people, phase, active = 0, item = 'm1') => ({ people, item, phase, active });
+const items = {
+    m1: { Type: 'Movie', Name: 'Airplane!' },
+    s1: { Type: 'Series', Name: 'Frasier' },
+    s2: { Type: 'Series', Name: 'Cheers' },
+    s3: { Type: 'Series', Name: 'Taxi' }
+  },
+  room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
 [
   ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
   ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
-  ['empty', room([], undefined, 1000, null), 8200, 'Empty · used 2 h ago']
+  ['empty', room([], undefined, 1000, null), 8200, 'Nothing on yet · used 2 h ago'],
+  ['empty, left at an item', room([], 'paused', 1000), 8200, 'Airplane! · used 2 h ago'],
+  [
+    'empty, its shows',
+    room([], undefined, 1000, null, [{ series: 's1' }, { movie: 'm1' }]),
+    8200,
+    'Frasier, Airplane! · used 2 h ago'
+  ],
+  [
+    'empty, many shows',
+    room([], undefined, 1000, null, [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
+    1000,
+    'Frasier, Cheers and 2 more · used just now'
+  ],
+  ["empty, its shows' names not in yet", room([], undefined, 1000, null, [{ series: 'x9' }]), 1000, 'used just now']
 ].forEach(([name, o, now, want]) => eq('card: ' + name, r.cardLine(o, items, now), want));
 [
   ['two here, watching', room(['alice', 'bob'], 'playing'), 100, true, 'alice and bob are here', 'Watching Airplane!'],
   ['three here, paused', room(['a', 'b', 'c'], 'paused'), 100, true, 'a, b and c are here', 'Paused on Airplane!'],
   ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
-  [
-    'empty',
-    room([], 'paused', 1000),
-    8200,
-    false,
-    'Nobody in it right now. Last used 2 h ago.',
-    'Left off at Airplane!'
-  ],
+  ['empty', room([], 'paused', 1000), 8200, false, 'No one here · last used 2 h ago', 'Left off at Airplane!'],
   ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
-  ['nothing on', room([], undefined, 1000, null), 1000, false, 'Nobody in it right now. Last used just now.', '']
+  ['nothing on', room([], undefined, 1000, null), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
+  [
+    'its shows',
+    room([], undefined, 1000, null, [{ series: 's2' }]),
+    1000,
+    false,
+    'No one here · last used just now',
+    'Cheers'
+  ]
 ].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, r.heroLines(o, items, now), { live, who, on }));
 
 // ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
