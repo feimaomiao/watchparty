@@ -2973,7 +2973,7 @@
           '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my own camera</label>' +
           '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call</label>' +
           '<div class="wp-set-note wp-set-sub">The call fills the screen for everyone in it, at up to 1080p, and the movie pauses. ' +
-          'The Pure call button next to Leave does the same.</div></div>' +
+          "The dock's Pure call button does the same.</div></div>" +
           '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
           '<div class="wp-call-q" data-wp="callqpanel">' +
           '<div class="wp-set-sec">Call quality</div>' +

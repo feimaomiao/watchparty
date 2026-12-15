@@ -353,6 +353,8 @@
           list.scrollHeight >= list.clientHeight, [lr.top, lr.bottom, innerHeight]);
         var apart = function (a, b) { return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top; };
         ck('rooms: the featured room\'s words and Join clear of the listing', apart(hb, pr) && apart(jn, pr) && jn.bottom <= innerHeight, [hb.right, hb.bottom, pr.left, pr.top]);
+        var tt = box.querySelector('.wp-hero-title').getBoundingClientRect(), top = document.querySelector('.wp-home-top').getBoundingClientRect();
+        ck('rooms: the title clear of the header', tt.top >= top.bottom - 1, [tt.top, top.bottom]);
         ck('rooms: every name is on the page', /Room 0/.test(box.innerText) && /Room 8/.test(box.innerText));
         ck('rooms: the first room featured, with Join', box.querySelector('.wp-hero-title').textContent === 'Room 0' && rows[0].getAttribute('aria-current') === 'true' &&
           box.querySelector('a.wp-hero-go').getAttribute('href') === '/room/room0');

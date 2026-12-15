@@ -369,8 +369,8 @@ body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 /* ---- the homepage (no room id) and the room editor (New room / Edit room) ----
    The homepage opens like the room it leads into (the room info view above), on one screen that never
    scrolls: a room over its show's backdrop with its name in the serif and one Join (the first, people in
-   it first, or the card pointed at), and every room as a card in a row along the foot, a page at a time.
-   With no rooms, the same picture invites a first one (from the viewer's Next Up). The header
+   it first, or the room pointed at), and every room in a listing beside it (with one room, none).
+   With no rooms, the same picture invites a first one (from the viewer's Next Up), its picks a row of cards. The header
    floats on the picture: the menu button (the side panel: you, Rooms, Settings, Sign out) and New room,
    which opens the room editor as a dialog. */
 body.wp-home-mode #wp-room { display: none; }
@@ -475,8 +475,8 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-you .wp-set-btn:disabled { opacity: .45; cursor: default; }
 
 /* The rooms view is one screen that never scrolls (room-home.js renderRooms): the picture fills it, the
-   featured room's words sit at its lower left, and the row of cards runs along the foot. Everything in
-   it sizes to the window's height as well as its width, so the row is always in sight. */
+   featured room's words sit at its lower left, and the listing (or the invitation's row of cards) beside or
+   under them. Everything in it sizes to the window's height as well as its width, so all of it stays in sight. */
 #wp-home[data-view="rooms"] { height: 100vh; height: 100dvh; min-height: 0; padding-bottom: 0; overflow: hidden; }
 #wp-home[data-view="rooms"] .wp-home-main, #wp-home[data-view="rooms"] #wp-roomlist { height: 100%; }
 /* the picture: a room's (or the invitation's) backdrop, darkened toward the lower left and the top */
@@ -523,7 +523,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 @keyframes wp-hero-art-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wp-hero-body { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
-/* the row: every room (or the invitation's picks) as a card, a page of them at a time. How many fit
+/* the row: the invitation's picks (no rooms yet) as cards, a page of them at a time. How many fit
    side by side is room-home.js layoutRail's sum from --wp-card-min; the track slides a page over. */
 .wp-rail { flex: none; margin-top: clamp(14px, 4vh, 40px); }
 .wp-rail-head { display: flex; align-items: center; gap: 12px; margin-bottom: clamp(8px, 1.6vh, 14px); }
@@ -600,13 +600,15 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-prog-row .wp-card-name { font: 600 clamp(17px, min(1.45vw, 2.5vh), 21px)/1.25 var(--wp-serif); }
 .wp-prog-row .wp-card-name .material-icons { font-size: 16px; }
 .wp-prog-row .wp-card-live { position: static; flex: none; }
-/* a tall or narrow window (a phone, a tablet upright, a small one): the title card on top, the listing under it */
-@media (max-aspect-ratio: 1 / 1), (max-width: 860px) {
-  .wp-hero.wp-hero-prog { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: end; row-gap: clamp(18px, 3.5vh, 32px); }
+/* a tall or narrow window (a phone or a tablet upright): the title card on top, the listing under it */
+@media (max-aspect-ratio: 1 / 1), (max-width: 640px) {
+  .wp-hero.wp-hero-prog { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: clamp(18px, 3.5vh, 32px); }
+  .wp-hero-prog .wp-hero-body { flex: none; }
   .wp-hero-prog .wp-hero-scrim {
     background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .86) 45%, rgba(var(--wp-base-rgb), .3) 70%, rgba(var(--wp-base-rgb), 0) 85%),
                 linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px); }
-  .wp-prog { grid-column: 1; grid-row: 2; max-height: 42vh; max-height: 42dvh; }
+  /* (the listing takes what the title card leaves, at most 42% of the screen: it shrinks first) */
+  .wp-prog { flex: 0 1 auto; min-height: min(120px, 24dvh); max-height: 42vh; max-height: 42dvh; }
 }
 
 /* a short window (a laptop's, a phone on its side): smaller words, a slimmer row */

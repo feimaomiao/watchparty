@@ -1011,7 +1011,7 @@
     ticking = [],
     lobby = null,
     keep = { kind: '', page: 0, featured: null, progY: 0 },
-    turnedAt = 0; // (a page turn slides cards under a resting mouse: no hover counts while they move)
+    turnedAt = 0; // (a page turn or a scroll slides cards under a resting mouse: no hover counts while they move)
   function homeArt(c) {
     var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
     return R.infoArt(homeItems[k]);
@@ -1177,8 +1177,10 @@
       rows[Math.max(0, Math.min(rows.length - 1, to))].focus();
     });
     // (where it was scrolled to outlives a redraw, as the featured room and the keyboard's row do)
+    // (and lines sliding under a resting mouse while it scrolls feature nothing: pointAt's turnedAt)
     list.addEventListener('scroll', function () {
       keep.progY = list.scrollTop;
+      turnedAt = Date.now();
     });
     return box;
   }
@@ -1205,7 +1207,10 @@
         };
     var go = el('a', 'wp-primary wp-hero-go');
     go.appendChild(icon('login'));
-    go.appendChild(document.createTextNode(ln.live ? 'Join them' : 'Join'));
+    var others = c.people.filter(function (p) {
+      return p !== me.user;
+    }).length;
+    go.appendChild(document.createTextNode(others ? 'Join them' : 'Join'));
     go.href = roomHref(c);
     go.title = 'Go into ' + (c.name || 'this room');
     go.setAttribute('data-k', 'join');
