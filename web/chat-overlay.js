@@ -2936,53 +2936,60 @@
       setPart(
         'chat',
         'Chat',
-        '<div class="wp-set-sec">Layout</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Chat layout" data-wp="setchat">' +
+        '<div class="wp-set-sec">Where the chat sits</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Where the chat sits" data-wp="setchat">' +
           '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
           '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-          '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background</span>' +
+          '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background when idle</span>' +
           '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Floating chat background opacity when idle">' +
           '<output data-wp="layalphaval"></output></label>' +
+          '<div class="wp-set-note">A sidebar goes on the side of the screen the chat and call buttons are on. Drag the buttons across to switch sides.</div>' +
           '<div class="wp-set-sec">Over the video</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers from others</label>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Message pop-ups</label>' +
-          '<div class="wp-set-sec">Hide the buttons</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide the buttons" data-wp="setdockhide">' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers others send</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Pop-ups for new messages</label>' +
+          '<div class="wp-set-sec">Hide the chat and call buttons</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide the chat and call buttons" data-wp="setdockhide">' +
           '<button type="button" role="radio" data-mode="0" title="Always show the chat and call buttons">Never</button>' +
           '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
-          '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>'
+          '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
+          '<div class="wp-set-note">Counted from when the mouse stops. Moving it brings them back.</div>'
       ) +
       // how its video sits, and (in a call) its people and its quality
       setPart(
         'call',
         'Call',
-        '<div class="wp-set-sec">Video</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Video layout" data-wp="setvideo">' +
+        '<div class="wp-set-sec">Where the video sits</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Where the video sits" data-wp="setvideo">' +
           '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
           '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-          '<div class="wp-set-note">The sidebar sits on the side the chat button is on: drag the button across to switch.</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Video view" data-wp="setview">' +
+          '<div class="wp-set-sec">Who is on screen</div>' +
+          '<div class="wp-lay-seg" role="radiogroup" aria-label="Who is on screen" data-wp="setview">' +
           '<button type="button" role="radio" data-mode="speaker" title="Whoever is talking large, the others in a strip">Speaker</button>' +
           '<button type="button" role="radio" data-mode="everyone" title="A picture per person">Everyone</button></div>' +
-          '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown</span>' +
-          '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown"></select></div>' +
-          '<div class="wp-set-note">With more people than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my camera</label>' +
-          '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call — the call fills everyone\'s screen, up to 1080p</label>' +
-          '<div class="wp-set-note">For everyone in the call (also the dock\'s Pure call button). Turning it on pauses whatever is playing.</div></div>' +
+          '<div class="wp-set-note">Speaker shows whoever is talking large and the others in a strip. Everyone gives each person a picture of the same size.</div>' +
+          '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown at once</span>' +
+          '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown at once"></select></div>' +
+          '<div class="wp-set-note">With more cameras than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my own camera</label>' +
+          '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call</label>' +
+          '<div class="wp-set-note wp-set-sub">The call fills the screen for everyone in it, at up to 1080p, and the movie pauses. ' +
+          "The dock's Pure call button does the same.</div></div>" +
           '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
           '<div class="wp-call-q" data-wp="callqpanel">' +
           '<div class="wp-set-sec">Call quality</div>' +
-          '<div class="wp-q-row"><span>Send video</span><select data-wp="cap-up-v"></select><select data-wp="cap-up-a"></select></div>' +
-          '<div class="wp-q-row"><span>Receive video</span><select data-wp="cap-down-v"></select><select data-wp="cap-down-a"></select></div>' +
-          '<div class="wp-q-row wp-q-prio"><span>When tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
-          '<option value="movie">Movie first (cameras step down)</option><option value="cams">Cameras first (the movie may drop quality or pause to buffer)</option></select></div>' +
+          '<div class="wp-q-row"><span>What you send</span>' +
+          '<select data-wp="cap-up-v" aria-label="Video you send"></select><select data-wp="cap-up-a" aria-label="Sound you send"></select></div>' +
+          '<div class="wp-q-row"><span>The most you receive</span>' +
+          '<select data-wp="cap-down-v" aria-label="The most video you receive"></select><select data-wp="cap-down-a" aria-label="The most sound you receive"></select></div>' +
+          '<div class="wp-set-note">Full HD 1080p is used only in a pure call, or while you watch from your own copy.</div>' +
+          '<div class="wp-q-row wp-q-prio"><span>When the connection is tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
+          '<option value="movie">Keep the movie smooth (cameras step down)</option><option value="cams">Keep the cameras sharp (the movie may drop quality or pause)</option></select></div>' +
           '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>' +
           '<div class="wp-set-sec">Call photos</div>' +
           '<label class="wp-q-hp"><input type="checkbox" data-wp="setphotos"> Allow call photos</label>' +
           '<div class="wp-set-note" data-wp="photonote"></div>' +
-          '<div class="wp-set-note">Like FaceTime photos: the other person\'s browser takes the photo with their camera at its best quality. ' +
-          'Works only when everyone in the call has this on, and you always see when someone takes yours.</div>'
+          '<div class="wp-set-note">The other person\'s browser takes the photo with their camera at full quality. ' +
+          'It works only when everyone in the call has this on, and you always see when someone takes yours.</div>'
       ) +
       // what the call hears and sees you with, and plays through
       setPart(
@@ -2993,11 +3000,13 @@
           '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +
           '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></div>' +
           '<div class="wp-set-note wp-set-warn" data-wp="micnote"></div>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation</label>' +
+          '<div class="wp-set-note wp-set-sub">Filters out background noise and keeps your mic quiet between words.</div>' +
+          '<div class="wp-set-note wp-set-sub" data-wp="voiceisonote"></div>' +
           '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation (turn off with headphones)</label>' +
+          '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation</label>' +
+          '<div class="wp-set-note wp-set-sub">Turn it off when you wear headphones: your voice comes through cleaner.</div>' +
           '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation (filters background noise, quiet between words)</label>' +
-          '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
           '<div class="wp-set-sec">Camera</div>' +
           '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
           '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
@@ -3005,7 +3014,7 @@
           '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
           '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
           '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
-          '<div class="wp-set-note">Moves call voices only — the movie plays through your system\'s output.</div></div>' +
+          '<div class="wp-set-note">Only call voices play here. The movie plays through your system\'s sound output.</div></div>' +
           '<div class="wp-set-note" data-wp="devnote"></div>'
       );
     var slot = null;
@@ -3098,7 +3107,7 @@
           : vi.state === 'starting'
             ? 'Starting…'
             : vi.state === 'failed'
-              ? "Couldn't start (" + (vi.err || 'error') + ') — using your normal microphone.'
+              ? "Couldn't start (" + (vi.err || 'error') + '), so your normal microphone is on.'
               : '';
     s.querySelector('[data-wp="voiceisonote"]').textContent = viNote;
     s.querySelector('[data-wp="voiceisonote"]').style.display = viNote ? '' : 'none';

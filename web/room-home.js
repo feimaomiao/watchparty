@@ -999,19 +999,19 @@
     return null;
   }
   // The rooms view is one screen, never scrolled: the featured room over its show's picture (rooms.py's
-  // first, people in it first, else the latest used; or the card pointed at), and under it every room
-  // as a card in one row, a page of them at a time (‹ ›, the arrow keys, a swipe). A card is a link
-  // into its room: one click. Drawn again only when something shown changed (the poll is every 15 s: the
+  // first, people in it first, else the latest used; or the row pointed at), and beside it every room as
+  // a line of a listing (roomsLobby). A line is a link into its room: one click. With no rooms, the
+  // invitation's picks are a row of cards, a page of them at a time (‹ ›, the arrow keys, a swipe). Drawn again only when something shown changed (the poll is every 15 s: the
   // picture would flicker, the opening fade replay and keyboard focus drop); "used 3 min ago" is brought
   // up to date where it stands (ticking). The fade is the first drawing's only. The page, the featured
-  // room and the focused card outlive a redraw (lobby: what is drawn now).
+  // room, the listing's scroll and the focused line or card outlive a redraw (lobby: what is drawn now).
   var drawnSig = null,
     drawnOnce = false,
     itemsGen = 0, // (goes up as Jellyfin's items come in: their names and pictures are shown)
     ticking = [],
     lobby = null,
-    keep = { kind: '', page: 0, featured: null },
-    turnedAt = 0; // (a page turn slides cards under a resting mouse: no hover counts while they move)
+    keep = { kind: '', page: 0, featured: null, progY: 0 },
+    turnedAt = 0; // (a page turn or a scroll slides cards under a resting mouse: no hover counts while they move)
   function homeArt(c) {
     var k = c.item && homeItems[c.item] ? c.item : c.shows[0] && (c.shows[0].series || c.shows[0].movie);
     return R.infoArt(homeItems[k]);
@@ -1066,13 +1066,15 @@
     drawnSig = sig;
     ticking = [];
     var kind = rooms.length ? 'rooms' : 'invite';
-    if (kind !== keep.kind) keep = { kind: kind, page: 0, featured: null };
+    if (kind !== keep.kind) keep = { kind: kind, page: 0, featured: null, progY: 0 };
     lobby = rooms.length ? roomsLobby(rooms, now) : inviteLobby();
     box.innerHTML = '';
     box.appendChild(lobby.el);
     if (!drawnOnce) lobby.el.classList.add('wp-enter');
     drawnOnce = true;
     layoutRail();
+    var list = lobby.prog && lobby.prog.querySelector('.wp-prog-list');
+    if (list) list.scrollTop = keep.progY || 0;
     var back = had && box.querySelector('[data-k="' + had + '"]');
     if (back && !back.closest('[inert]')) back.focus({ preventScroll: true });
   }
@@ -1117,14 +1119,10 @@
     t.appendChild(el('span', 'wp-name-t', c.name || 'Unnamed room')); // (a card's ends in … when long)
     return t;
   }
-  function showNames(c) {
-    return c.shows
-      .map(function (x) {
-        var k = x.series || x.movie;
-        return homeItems[k] ? homeItems[k].Name : '';
-      })
-      .filter(Boolean);
-  }
+  // The rooms view with more than one room: the featured room's title card at the lower left, and every
+  // room as a line in a listing down the right ("now showing" on a cinema's board): its name in the serif,
+  // what's on, who's in it. Pointing at one (a hover, the keyboard) features it, its picture behind; a
+  // click goes in. The list scrolls inside itself when long; the page never does.
   function roomsLobby(rooms, now) {
     var L = lobbyFrame(),
       byId = {};
@@ -1145,74 +1143,114 @@
       });
     };
     if (rooms.length > 1) {
+      L.el.classList.add('wp-hero-prog');
       L.cards = rooms.map(function (c) {
-        return roomCard(c, now, L);
+        return roomRow(c, now, L);
       });
-      L.rail = rail(L, 'Rooms', rooms.length + '', L.cards);
+      L.prog = program(L.cards, rooms.length);
+      L.el.appendChild(L.prog);
     }
     L.feature(byId[keep.featured] ? keep.featured : rooms[0].id);
-    if (L.rail) L.el.appendChild(L.rail.el);
     return L;
+  }
+  // the listing: a heading with the count, and the rows (a list: ↑ ↓ Home End move along it)
+  function program(rows, n) {
+    var box = el('section', 'wp-prog'),
+      h = el('h2', 'wp-prog-h', 'Rooms'),
+      list = el('ul', 'wp-prog-list');
+    box.setAttribute('aria-label', 'Rooms');
+    h.appendChild(el('span', 'wp-rail-n', String(n)));
+    box.appendChild(h);
+    rows.forEach(function (r) {
+      var li = el('li', 'wp-prog-item');
+      li.appendChild(r);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    list.addEventListener('keydown', function (e) {
+      var i = rows.indexOf(document.activeElement),
+        to = { ArrowUp: i - 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: rows.length - 1 }[
+          e.key
+        ];
+      if (i < 0 || to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      rows[Math.max(0, Math.min(rows.length - 1, to))].focus();
+    });
+    // (where it was scrolled to outlives a redraw, as the featured room and the keyboard's row do)
+    // (and lines sliding under a resting mouse while it scrolls feature nothing: pointAt's turnedAt)
+    list.addEventListener('scroll', function () {
+      keep.progY = list.scrollTop;
+      turnedAt = Date.now();
+    });
+    return box;
   }
   var heroTick = null; // (the featured room's "Last used …": it follows the room featured)
   function featureRoom(L, c, now) {
     var ln = R.heroLines(c, homeItems, now),
-      names = showNames(c),
       b = L.body;
     setArt(L, homeArt(c).backdrop);
     b.innerHTML = '';
     L.el.classList.toggle('wp-hero-live', ln.live);
     b.appendChild(roomTitle(c, 'wp-hero-title'));
-    var who = el('p', 'wp-hero-who', ln.who);
-    if (ln.live) who.insertBefore(el('span', 'wp-hero-dot'), who.firstChild);
+    if (ln.on) b.appendChild(el('p', 'wp-hero-on', ln.on));
+    var who = el('p', 'wp-hero-who');
+    if (ln.live) {
+      who.appendChild(el('span', 'wp-hero-dot'));
+      who.appendChild(faces(c.people, 4));
+    }
+    var whoT = who.appendChild(el('span', 'wp-hero-who-t', ln.who));
     b.appendChild(who);
     heroTick = ln.live
       ? null
       : function (t) {
-          if (who.parentNode) who.textContent = R.heroLines(c, homeItems, t).who;
+          if (whoT.parentNode) whoT.textContent = R.heroLines(c, homeItems, t).who;
         };
-    if (ln.on) b.appendChild(el('p', 'wp-hero-on', ln.on));
-    if (names.length > (c.item ? 1 : 0))
-      b.appendChild(el('p', 'wp-hero-shows', (names.length > 1 ? 'Shows: ' : 'Show: ') + names.join(', ')));
     var go = el('a', 'wp-primary wp-hero-go');
     go.appendChild(icon('login'));
-    go.appendChild(document.createTextNode('Join'));
+    var others = c.people.filter(function (p) {
+      return p !== me.user;
+    }).length;
+    go.appendChild(document.createTextNode(others ? 'Join them' : 'Join'));
     go.href = roomHref(c);
     go.title = 'Go into ' + (c.name || 'this room');
     go.setAttribute('data-k', 'join');
     b.appendChild(go);
   }
-  // a room as a card: its show's picture (who's in it on the picture, in the live green), its name, and
-  // a line saying who's in it and what's on, or when it was last used
-  function roomCard(c, now, L) {
-    var a = el('a', 'wp-card'),
-      pic = el('span', 'wp-card-pic'),
-      ref = homeArt(c);
+  // who's in a room as their initials, each in the color the chat would give them (+n past max)
+  function faces(people, max) {
+    var f = el('span', 'wp-faces');
+    f.setAttribute('aria-hidden', 'true');
+    people.slice(0, max).forEach(function (p) {
+      var x = el('span', 'wp-card-face', String(p).charAt(0).toUpperCase());
+      x.style.background = R.colorForUser(p);
+      f.appendChild(x);
+    });
+    if (people.length > max) f.appendChild(el('span', 'wp-card-n', '+' + (people.length - max)));
+    return f;
+  }
+  // a room as a line of the listing: its name (a lock when invite-only), under it who's in it and what's
+  // on, or what it holds and when it was last used; the faces of who's in it at its end, in the live green
+  function roomRow(c, now, L) {
+    var a = el('a', 'wp-card wp-prog-row'),
+      txt = el('span', 'wp-prog-txt');
     a.href = roomHref(c);
     a.title = 'Go into ' + (c.name || 'this room');
     a.setAttribute('data-id', c.id);
     a.setAttribute('data-k', 'room-' + c.id);
-    art(pic, ref.thumb || ref.backdrop, 640);
-    if (c.people.length) {
-      var live = el('span', 'wp-card-live');
-      live.appendChild(el('span', 'wp-hero-dot'));
-      c.people.slice(0, 3).forEach(function (p) {
-        var f = el('span', 'wp-card-face', String(p).charAt(0).toUpperCase());
-        f.style.background = R.colorForUser(p);
-        f.setAttribute('aria-hidden', 'true');
-        live.appendChild(f);
-      });
-      live.appendChild(el('span', 'wp-card-n', c.people.length > 3 ? '+' + (c.people.length - 3) : ''));
-      pic.appendChild(live);
-    }
-    a.appendChild(pic);
-    a.appendChild(roomTitle(c, 'wp-card-name'));
+    txt.appendChild(roomTitle(c, 'wp-card-name'));
     var l1 = el('span', 'wp-card-line', cardLine(c, homeItems, now));
     ticking.push(function (t) {
       l1.textContent = cardLine(c, homeItems, t);
     });
     if (c.people.length) l1.classList.add('wp-live');
-    a.appendChild(l1);
+    txt.appendChild(l1);
+    a.appendChild(txt);
+    if (c.people.length) {
+      var live = el('span', 'wp-card-live');
+      live.appendChild(el('span', 'wp-hero-dot'));
+      live.appendChild(faces(c.people, 3));
+      a.appendChild(live);
+    }
     pointAt(a, L, function () {
       L.feature(c.id);
     });

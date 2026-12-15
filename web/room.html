@@ -28,12 +28,12 @@
     <button id="wp-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" title="Menu: rooms, settings, sign out" aria-label="Menu"><span class="material-icons">menu</span></button>
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
     <!-- opens the room editor as a dialog (#wp-edit below; room-home.js openCreate) -->
-    <button id="wp-newroom" class="wp-primary" type="button" aria-haspopup="dialog" title="Start a room: a name, and what you'll watch"><span class="material-icons" aria-hidden="true">add</span>New room</button>
+    <button id="wp-newroom" type="button" aria-haspopup="dialog" title="Start a room: a name, and what you'll watch"><span class="material-icons" aria-hidden="true">add</span>New room</button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
   </header>
   <main class="wp-home-main">
     <!-- room-home.js renderRooms: the first room (people in it first, else the latest used) over its show's
-         picture, the rest as tiles under it; with no rooms, a first room to start from your Next Up -->
+         picture, every room in a listing beside it; with no rooms, a first room to start from your Next Up -->
     <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
   </main>
 </div>
@@ -95,7 +95,7 @@
     <button id="wp-room-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" title="Menu: rooms, settings, sign out" aria-label="Menu"><span class="material-icons">menu</span></button>
     <a id="wp-homelink" href="#" title="The homepage: all rooms"><span class="material-icons">arrow_back</span><span id="wp-homelink-t">Home page</span></a>
     <span id="wp-roomname"></span>
-    <span id="wp-title">Watch Party</span>
+    <span id="wp-title"></span>
     <span class="wp-sp"></span>
     <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
     <div id="wp-upwrap"><button id="wp-showsbtn" type="button" title="The room's shows and movies: each browser downloads their next episodes, and each movie (in parts, or the whole of it), ahead">Shows</button>
