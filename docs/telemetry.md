@@ -31,7 +31,10 @@ fallback, retry), how long it took to the first `canplay` (`durationMs`) and how
 ok, timeout, stopped, failed), with how much of a copy was here (`pct`) and whether a call was on
 (`call`). Counting the rows with `trigger` item or join gives the copy hit rate. `linkKbps` is the
 connection to the server as the browser usually measures it, and `levelKbps` a stream's cap (the
-log line's `level=` and `link=`).
+log line's `level=` and `link=`). `early` (`early=` in the log) is there when the item was made ready
+while the one before it ended: `media` when its copy or file was loading already, `info` when only
+Jellyfin's answers were in (a conversion is never started early). Compare `durationMs` of the rows
+with `trigger` item with and without it for what that saves.
 
 A party copy posts one `copy` row per download run: how it ended (`action`, `reason`, `detail`), the
 MB it started from and reached, its rate, whether it was held to a pace (`paced`), its quality level

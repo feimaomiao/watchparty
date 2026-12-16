@@ -22,6 +22,7 @@
   var parseSegments = R.parseSegments,
     skipAction = R.skipAction,
     upNextArm = R.upNextArm,
+    upNextStart = R.upNextStart,
     upNextView = R.upNextView;
   var resumeDue = R.resumeDue,
     seekStuck = R.seekStuck,
@@ -68,6 +69,7 @@
     noteLeft(prev, tl, quiet);
     if (!tl || !tl.item) {
       R.stopItem();
+      R.dropAhead();
       R.dropFrame();
       msg('');
       return;
@@ -541,6 +543,7 @@
     if (R.P && R.P.v === v) holeCheck(v); // (not if that one loaded it again)
     if (!R.P || R.P.v !== v) return;
     upNextTick();
+    R.aheadTick();
     if (R.rewaitAt && Date.now() >= R.rewaitAt) {
       R.rewaitAt = 0;
       sayStalled(v);
@@ -656,6 +659,10 @@
     if (dl !== null && sayNext('arm', dl)) R.sentNextRev = tl.rev;
     var up = upNextView(tl, now, end, null);
     if (up && up.auto && Date.now() >= autoAt && sayNext('auto')) autoAt = Date.now() + 1000;
+  }
+  // where the countdown to the next item can start, or null while that isn't known
+  function nextStart() {
+    return R.TL && segKnown === R.TL.item ? upNextStart(segments(R.TL.item, itemEnd()), itemEnd()) : null;
   }
   function playNext() {
     if (R.TL && R.TL.item) sayNext('go');
@@ -798,6 +805,7 @@
   R.checkReady = checkReady;
   R.curPos = curPos;
   R.itemEnd = itemEnd;
+  R.nextStart = nextStart;
   R.notice = notice;
   R.onTimeline = onTimeline;
   R.onWaiting = onWaiting;

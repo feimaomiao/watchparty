@@ -55,6 +55,7 @@ _TEL_STR = {
     # startup trace (stall-telemetry.js): what started the clock, and the requests seen
     # during it as "name@startMs+durMs;..." (paths are id-stripped, never carry a query)
     "trigger": 16,
+    "early": 8,  # play: made ready while the item before played ("info": its details, "media": its file too)
     "res": 2000,
     # copyshare: which window the download used ("tail": the stream holds the rest of the
     # item; "mid": paced, under a deep bank)
@@ -370,7 +371,7 @@ async def telemetry_post(request):
         )
     if rec["type"] == "play":
         log.info(
-            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s%s%s",
+            "telemetry play user=%s item=%s src=%s reason=%s trigger=%s action=%s after=%sms%s%s%s%s%s%s",
             rec.get("user", "?"),
             rec.get("item", "?"),
             rec.get("srcKind"),
@@ -379,6 +380,7 @@ async def telemetry_post(request):
             rec.get("action"),
             rec.get("durationMs"),
             " hidden" if rec.get("hidden") else " began-hidden" if rec.get("startHidden") else "",
+            " early=%s" % rec["early"] if rec.get("early") else "",
             _sound_note(rec),
             " shift=%gs" % rec["ptsShift"] if rec.get("ptsShift") is not None else "",
             " why=%r" % rec["detail"] if rec.get("detail") else "",

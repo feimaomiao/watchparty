@@ -496,6 +496,28 @@ eq(
   ].map(r.slotTakes),
   [true, false, false, false, false, true, true]
 );
+{
+  const tl = { phase: 'playing', queue: ['j'] };
+  eq(
+    'ahead: due a minute before the countdown can start, with something next',
+    [r.aheadDue(tl, 29, 90), r.aheadDue(tl, 30, 90), r.aheadDue({ queue: [] }, 80, 90), r.aheadDue(tl, 80, null)],
+    [false, true, false, false]
+  );
+  const o = { here: false, left: 60, ahead: 10, link: 40e6, now: 0, need: 8e6 };
+  const fits = over => r.aheadFits(Object.assign({}, o, over));
+  eq('ahead: a fast link carries the next file beside this one', fits({}), true);
+  eq('ahead: never on a link that barely carries this one', [fits({ link: 20e6 }), fits({ now: 9e6 })], [false, false]);
+  eq(
+    'ahead: nor with this one near dry, or rates unknown',
+    [fits({ ahead: 3 }), fits({ need: 0 }), fits({ link: 0 })],
+    [false, false, false]
+  );
+  eq(
+    'ahead: a slow link will do once this one is all here, or on this disk',
+    [fits({ link: 2e6, ahead: 59.8 }), fits({ link: 0, here: true })],
+    [true, true]
+  );
+}
 eq(
   'title: a quick card leaves its words over the picture a moment, a long one nothing',
   [r.titleLinger(true, 400), r.titleLinger(true, 9000), r.titleLinger(false, 400)],
@@ -1457,7 +1479,10 @@ eq(
         parseSegments: r.parseSegments,
         skipAction: r.skipAction,
         upNextArm: r.upNextArm,
+        upNextStart: r.upNextStart,
         upNextView: r.upNextView,
+        aheadTick() {},
+        dropAhead() {},
         infoShown: () => false,
         itemInfo: () => null,
         askItem() {},
@@ -2600,6 +2625,8 @@ function playerPage() {
     textContent: '',
     innerHTML: '',
     value: '',
+    options: [],
+    firstChild: {},
     children: [],
     appendChild(c) {
       this.children.push(c);
@@ -2621,8 +2648,13 @@ function playerPage() {
         fire(t) {
           (l[t] || []).forEach(f => f());
         },
-        removeAttribute() {},
+        removeAttribute(n) {
+          if (n === 'src') this.src = '';
+        },
         load() {},
+        dispatchEvent(e) {
+          this.fire(e.type);
+        },
         play() {
           return Promise.resolve();
         },
@@ -2663,6 +2695,8 @@ function playerPage() {
     infoShown: () => false,
     infoPlayed() {},
     curPos: () => 42,
+    itemEnd: () => 100,
+    nextStart: () => 90,
     checkReady() {},
     apply() {},
     sendEnded() {},
@@ -2678,6 +2712,11 @@ function playerPage() {
     qualityMenu() {},
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
     jf: (path, o) => {
+      const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
+      if (rep && page.said && rep[1] !== 'Progress') {
+        page.said.push((rep[1] || 'Playing') + ' ' + o.body.ItemId);
+        return rep[1] ? page.stopped() : Promise.resolve(null);
+      }
       if (/PlaybackInfo$/.test(path)) {
         pi.push(o.body);
         return Promise.resolve({ MediaSources: [JSON.parse(JSON.stringify(page.ms))], PlaySessionId: 'ps' });
@@ -2717,6 +2756,9 @@ function playerPage() {
     console,
     Promise,
     Option,
+    Event: function (type) {
+      this.type = type;
+    },
     JSON,
     Math,
     Date,
@@ -2787,6 +2829,158 @@ const noCopyHere = (why, extra) =>
     t.last().fire('canplay');
     t.R.stopItem();
     eq('copy: one row per load', t.rows.length, 1);
+  }
+  // the next item made ready while this one ends (aheadTick), and what its load takes of it
+  {
+    const start = async (lc, over) => {
+      const t = playerPage();
+      t.win.__wpLocalCopy = lc;
+      Object.assign(t.page.ms, { Bitrate: 2e6 }, over && over.ms);
+      t.R.TL = { rev: 1, phase: 'playing', at: 0, item: 'i1', queue: ['i2'], audio: null, sub: null };
+      if (over && over.link) t.R.link = () => over.link;
+      t.R.loadItem('i1', { trigger: 'item' });
+      await t.settle();
+      t.last().buffered = { length: 1, start: () => 0, end: () => 60 };
+      t.last().fire('loadedmetadata');
+      t.last().fire('canplay');
+      t.on = t.last();
+      t.tick = async () => {
+        t.R.aheadTick();
+        await t.settle();
+      };
+      t.go = async o => {
+        t.R.TL = Object.assign({}, t.R.TL, { item: 'i2', queue: ['i3'], rev: 2 }, o);
+        t.R.loadItem('i2', Object.assign({ audio: t.R.TL.audio, sub: t.R.TL.sub, start: 0, trigger: 'item' }, o));
+        await t.settle();
+      };
+      return t;
+    };
+    // a file from Jellyfin
+    const t = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+    const asked = t.pi.length;
+    t.R.curPos = () => 20;
+    await t.tick();
+    eq('ahead: not yet', t.pi.length, asked);
+    t.R.curPos = () => 42;
+    await t.tick();
+    await t.tick();
+    const v = t.last();
+    eq(
+      'ahead: asked once, its file loading off the page, nothing said to Jellyfin',
+      [t.pi.length - asked, /Videos\/i2\/stream/.test(v.src), v.parentNode, t.R.P.item, t.R.P.v === t.on],
+      [1, true, undefined, 'i1', true]
+    );
+    v.readyState = 4;
+    const src = v.src,
+      rows = t.rows.length;
+    await t.go();
+    eq(
+      'ahead: the load takes it as it is, with no more questions',
+      [t.R.P.v === v, v.src === src, t.pi.length - asked, t.R.P.meta, t.R.P.method],
+      [true, true, 1, true, 'DirectPlay']
+    );
+    eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
+
+    // a copy: no link needed, and not yet on screen for the copies
+    const calls = [];
+    const c = await start(
+      { copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' })) },
+      { link: { usual: 0, now: 0 } }
+    );
+    await c.tick();
+    await c.tick();
+    const cv = c.last();
+    eq('ahead: a copy is ready', [cv === c.on, cv.src], [false, 'blob:i2']);
+    await c.go();
+    eq(
+      'ahead: asked again as the load, then used',
+      [c.R.P.v === cv, c.R.P.copy, calls],
+      [
+        true,
+        true,
+        [
+          ['i1', false],
+          ['i2', true],
+          ['i2', false]
+        ]
+      ]
+    );
+
+    // what the load wants has changed: never the wrong file
+    const other = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    await other.tick();
+    await other.tick();
+    const ov = other.last();
+    other.win.__wpLocalCopy = noCopyHere('deleted-here');
+    await other.go();
+    eq(
+      'ahead: its copy went: streamed, from a clean player',
+      [/stream\?static/.test(ov.src), other.R.P.early],
+      [true, 'info']
+    );
+    const pick = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+    await pick.tick();
+    await pick.tick();
+    const pv = pick.last();
+    await pick.go({ sub: 3 });
+    eq(
+      'ahead: other tracks: let go, loaded as ever',
+      [pv.src, pick.R.P.v === pv, pick.R.P.early],
+      ['', false, undefined]
+    );
+
+    // a slow link, then a conversion: its answers only
+    const slow = await start(noCopyHere('not-listed'), { link: { usual: 4e6, now: 0 } });
+    slow.on.buffered = { length: 1, start: () => 0, end: () => 50 };
+    await slow.tick();
+    await slow.tick();
+    eq('ahead: a link with nothing to spare starts no file', slow.last() === slow.on || !slow.last().src, true);
+    const conv = await start(noCopyHere('not-listed'), {
+      link: { usual: 60e6, now: 0 },
+      ms: { SupportsDirectPlay: false, TranscodingUrl: '/videos/x/master.m3u8' }
+    });
+    const before = conv.page.hls;
+    await conv.tick();
+    await conv.tick();
+    eq('ahead: no conversion is started early', [conv.page.hls === before, !!conv.last().src], [true, false]);
+    const n = conv.pi.length;
+    await conv.go();
+    eq(
+      'ahead: but its answers are in',
+      [conv.pi.length - n, conv.R.P.early, conv.page.hls !== before],
+      [0, 'info', true]
+    );
+
+    // Jellyfin hears the last one stopped before it hears this one play, however quick it is
+    const said = [];
+    let answer;
+    const ord = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    ord.R.P.reported = true;
+    Object.assign(ord.page, { said, stopped: () => new Promise(d => (answer = d)) });
+    await ord.tick();
+    await ord.tick();
+    ord.last().readyState = 4;
+    await ord.go();
+    eq('ahead: Playing waits for the last Stopped', said, ['Stopped i1']);
+    answer();
+    await ord.settle();
+    eq('ahead: then it goes', said, ['Stopped i1', 'Playing i2']);
+
+    // the room goes back, or the queue changes: let go
+    const back = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    await back.tick();
+    await back.tick();
+    const bv = back.last();
+    back.R.curPos = () => 5;
+    await back.tick();
+    eq('ahead: a jump back lets it go', bv.src, '');
+    back.R.curPos = () => 42;
+    await back.tick();
+    await back.tick();
+    back.R.TL.queue = ['i9'];
+    await back.tick();
+    await back.tick();
+    eq('ahead: another item next: that one', back.last().src, 'blob:i9');
   }
   // 2026-11-25: the whole copy the player had ready was deleted by hand: it loads again (its pieces, or
   // a stream) where the room is, before the <video> fails on it; a copy still here is left alone
@@ -3309,6 +3503,7 @@ const noCopyHere = (why, extra) =>
       loadItem: (id, o) => loads.push([id, o.trigger]),
       me: 'a',
       stopItem() {},
+      dropAhead() {},
       dropFrame() {},
       infoShown: () => false,
       itemInfo: () => null,

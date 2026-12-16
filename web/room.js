@@ -1062,6 +1062,22 @@
         end - tl.nextAt >= AUTO_LEFT_S
     };
   }
+  // The next item made ready before the room is on it (room-player.js, aheadTick). aheadDue: from AHEAD_S
+  // before the countdown to it can start; a pause there keeps what's ready but starts nothing.
+  var AHEAD_S = 60;
+  function aheadDue(tl, pos, start) {
+    return !!(tl && tl.queue && tl.queue.length) && start !== null && pos >= start - AHEAD_S;
+  }
+  // Whether the connection can carry the next file beside what plays now, which comes first. here: what plays is
+  // on this disk; left: s to its end; ahead: s of it loaded; link: the connection as usually measured (0:
+  // unknown), now: as measured just now (0: not); need: the higher of the two files' rates, bits/s.
+  var AHEAD_BANK_S = 8,
+    AHEAD_LINK = 3;
+  function aheadFits(o) {
+    if (o.here || o.left - o.ahead <= 0.5) return true;
+    var link = o.now > 0 ? Math.min(o.now, o.link || o.now) : o.link;
+    return o.ahead >= AHEAD_BANK_S && o.need > 0 && link >= AHEAD_LINK * o.need;
+  }
   // Who a start waits for (the server's waitingFor, [{user, name}]), as words: "you and Bob", or ''.
   function waitingWords(list, me) {
     var you = false,
@@ -1494,6 +1510,7 @@
       sound: num(p.sound),
       soundLang: langOf(p.ms, p.sound),
       sub: num(p.subNow),
+      early: p.early || undefined, // (made ready while the item before played: 'info' its details, 'media' its file too)
       // a Jellyfin stream: how late hls.js put the picture, s (0 but for a bug: trueTimeLoader)
       ptsShift: num(p.ptsShift),
       // the connection to the server as this browser usually measures it, and a stream's cap, kbps
@@ -1665,6 +1682,8 @@
     bankWant: bankWant,
     slotTakes: slotTakes,
     titleLinger: titleLinger,
+    aheadDue: aheadDue,
+    aheadFits: aheadFits,
     reachable: reachable,
     subtitleKind: subtitleKind,
     probeCan: probeCan,
@@ -3373,6 +3392,8 @@
   R.slotTakes = slotTakes;
   R.SLOT_WAIT_MS = SLOT_WAIT_MS;
   R.titleLinger = titleLinger;
+  R.aheadDue = aheadDue;
+  R.aheadFits = aheadFits;
   R.roomProfile = roomProfile;
   R.sNow = sNow;
   R.send = send;
@@ -3399,6 +3420,7 @@
   R.parseSegments = parseSegments;
   R.skipAction = skipAction;
   R.upNextArm = upNextArm;
+  R.upNextStart = upNextStart;
   R.upNextView = upNextView;
   R.dropHeld = dropHeld;
   R.dropPauseOn = dropPauseOn;

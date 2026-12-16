@@ -607,6 +607,7 @@ LOGGED = [
         ],
         {"itemId": PLAY["itemId"], "call": True},
     ),
+    (dict(PLAY, early="media"), [" after=1840ms early=media"], {"early": "media"}),  # ready before the change
     (dict(PLAY, ptsShift=3.63), [" shift=3.63s"], {}),  # how late hls.js put a Jellyfin stream's picture
     (dict(PLAY, ptsShift=0), [" shift=0s"], {}),
     (

@@ -4131,13 +4131,15 @@
     // What the room's player plays of this item: {url (of a whole copy here, else null), why (the
     // `reason` of its play row, when there's none), pct (how much of a copy is here, or null)}.
     // ms: the item's PlaybackInfo source; audio: the sound the player was asked for, if any.
-    copyFor: function (itemId, ms, audio) {
+    // early: asked while the item before it plays (room-player.js aheadLook): it isn't on screen yet, and
+    // nothing is put together for it
+    copyFor: function (itemId, ms, audio, early) {
       var id = String(itemId || '').toLowerCase();
       return ready
         .then(function () {
           // all of it here in pieces, wanted whole: a whole copy before it plays (local-copy-roll.js settle)
           var rl = st.idx && st.idx.rolls && st.idx.rolls[id];
-          if (rl && rl.size > 0 && wantWhole(id))
+          if (!early && rl && rl.size > 0 && wantWhole(id))
             return part('roll')
               .then(function () {
                 return LC.rollSettle(id);
@@ -4171,8 +4173,10 @@
           if (!soundFits(rec, ms, audio)) return out('other-audio');
           return copyUrl(rec).then(
             function (url) {
-              st.playing = id;
-              st.playingAt = Date.now(); // watchTick: watched -> cleaned up
+              if (!early) {
+                st.playing = id;
+                st.playingAt = Date.now(); // watchTick: watched -> cleaned up
+              }
               var o = out('', url);
               o.sound = rec.audio ? rec.audio.index : null; // the track it sounds like (the room's menu shows it)
               return o;
