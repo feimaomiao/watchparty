@@ -115,6 +115,25 @@
       res.plainRowNoQuote = plainRows[0] && plainRows[0].querySelector('.wp-quote') === null;
       res.plainRowText = plainRows[0] ? plainRows[0].textContent : '';
 
+      // 5b. Account pictures: the history's authors' (`pics`) and everyone here's (`who`) before their names;
+      // a change (`present`) reaches the rows already there; no picture, no <img>
+      var P1 = '0123456789abcdef0123456789abcdef', P2 = 'f123456789abcdef0123456789abcdef';
+      var picOf = function (i) { var im = document.querySelectorAll('.wp-msg')[i].querySelector('.wp-user-pic'); return im ? im.src.split('/').pop() : ''; };
+      var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi from ' + user, ts: T0, reactions: {} }; };
+      sock.onmessage({ data: JSON.stringify({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '',
+        history: [said('p1', 'gone'), said('p2', 'bob'), said('p3', 'constructor')], present: ['Alice', 'bob'], pics: { gone: P1 },
+        who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: P2 }], reactionSet: [], emoteRev: T.state.emoteRev }) });
+      res.pics = [picOf(0), picOf(1), picOf(2)].join();
+      var r0 = document.querySelectorAll('.wp-msg')[1];
+      res.picBeforeName = r0.querySelector('.wp-user-pic').nextSibling === r0.querySelector('.wp-user');
+      res.picRowHeight = r0.offsetHeight - document.querySelectorAll('.wp-msg')[2].offsetHeight; // (a row is no taller for it)
+      sock.onmessage({ data: JSON.stringify({ type: 'present', users: ['Alice', 'bob'],
+        who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: P1 }] }) });
+      res.picChanged = [picOf(0), picOf(1), picOf(2)].join();
+      sock.onmessage({ data: JSON.stringify({ type: 'present', users: ['Alice', 'bob'],
+        who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: '' }] }) });
+      res.picRemoved = [picOf(0), picOf(1), picOf(2)].join();
+
       // 6. The server refused the hello (no confirmed Jellyfin sign-in): said once, in the log,
       // and the status says why instead of "reconnecting…".
       sock.onmessage({ data: JSON.stringify({ type: 'error', reason: 'auth' }) });
@@ -143,6 +162,8 @@
            /no reply here/.test(res.plainRowText) &&
            res.helloToken === 'tok-wire-0001' && res.imeEnterSentNothing === true &&
            res.typingShown === true && res.joinedClearsTyping === true &&
+           res.pics === P1 + '.jpg,' + P2 + '.jpg,' && res.picBeforeName === true && res.picRowHeight === 0 &&
+           res.picChanged === P1 + '.jpg,' + P1 + '.jpg,' && res.picRemoved === P1 + '.jpg,,' &&
            res.authSaidOnce === true && res.authStatus === 'not signed in' && !res.err;
       document.title = ok ? 'WIRE_OK' : 'WIRE_FAIL: ' + JSON.stringify(res);
       var out = document.createElement('pre');

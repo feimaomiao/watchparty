@@ -11,13 +11,13 @@ def _path(d):
 def test_round_trip_nick_and_color():
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
-        assert s.get("alice") == {"nick": "", "color": ""}
+        assert s.get("alice") == {"nick": "", "color": "", "pic": ""}
         s.set_nick("alice", "Ali")
         s.set_color("alice", "#7fd1c0")
         assert not os.path.exists(_path(d))  # (the next save writes it: the server debounces them)
         assert s.save()
         again = p.ProfileStore(_path(d)).load()
-        assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0"}
+        assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0", "pic": ""}
 
 
 def test_missing_file_is_not_an_error():
@@ -125,7 +125,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
             )
         s = p.ProfileStore(_path(d)).load()
         assert "color" not in s.profiles["alice"]
-        assert s.get("alice") == {"nick": "Ali", "color": ""}
+        assert s.get("alice") == {"nick": "Ali", "color": "", "pic": ""}
 
 
 def test_unwritable_path_records_an_error_instead_of_raising():

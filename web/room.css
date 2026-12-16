@@ -186,11 +186,11 @@ body.wp-info-on #wp-status { display: none; }
 .wp-info-act button[disabled] { opacity: .6; }
 .wp-info-state { font-size: 14.5px; }
 p.wp-info-state { margin: 22px 0 0; color: rgba(233, 233, 239, .86); }
-/* who's here closes the row: their initials in their chat colors, then the words */
+/* who's here closes the row: their faces, then the words */
 .wp-info-here { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 13.5px; color: var(--dim); }
 .wp-info-here--live { color: var(--wp-live); }
 .wp-info-faces { display: flex; align-items: center; }
-.wp-info-face { display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 50%; background: var(--wp-raised);
+.wp-info-face { position: relative; display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 50%; background: var(--wp-raised);
   box-shadow: 0 0 0 2px rgb(var(--wp-base-rgb)); color: rgb(var(--wp-base-rgb)); font: 700 12px/1 var(--wp-sans); }
 .wp-info-face:first-child { margin-left: 0; }
 .wp-info-more { margin-left: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -411,6 +411,7 @@ body.wp-home-mode #wp-room { display: none; }
 .wp-nav-item[aria-current="page"] .material-icons { color: inherit; }
 /* you: the viewer's name in its color (a click: Settings), ruled off from the rest; Sign out at the foot */
 #wp-me { margin-bottom: 8px; padding: 14px 12px 16px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
+#wp-meface { flex: none; }
 #wp-mename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 17px/1.3 var(--wp-serif); }
 #wp-home-signout { margin-top: auto; }
 @media (prefers-reduced-motion: reduce) {
@@ -419,7 +420,7 @@ body.wp-home-mode #wp-room { display: none; }
 
 /* Settings (room-home.js startSettings): a sheet from the left edge over the page and the side panel's
    scrim, on the homepage and in a room. Its title bar and the jump bar stay; the parts scroll under them.
-   Your name and color (startProfile) are drawn with the chat overlay's classes for them, styled here under
+   Your name, picture and color (startProfile) are drawn with the chat overlay's classes for them, styled here under
    #wp-you (the homepage doesn't load chat-overlay.css, and a room's overlay never sees these); the
    overlay's own parts (#wp-set-overlay) bring theirs. */
 #wp-settings { position: fixed; z-index: 2147483062; top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(460px, 100vw);
@@ -473,6 +474,16 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-you .wp-set-warn { color: #fbbf24; }
 #wp-you .wp-set-btn { flex: none; font-size: 12px; background: var(--raised); border-color: var(--line); }
 #wp-you .wp-set-btn:disabled { opacity: .45; cursor: default; }
+#wp-you .wp-set-btn.wp-primary { background: var(--accent); border-color: var(--accent); }
+/* placing a picture: what the circle shows is what is kept */
+#wp-you .wp-pic-box { display: flex; align-items: center; gap: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--wp-elev); }
+#wp-you .wp-pic-canvas { flex: none; width: 160px; height: 160px; border-radius: 50%; cursor: grab; touch-action: none;
+  box-shadow: 0 0 0 1px var(--line); }
+#wp-you .wp-pic-canvas:active { cursor: grabbing; }
+#wp-you .wp-pic-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#wp-you .wp-pic-side { flex: 1 1 auto; min-width: 0; display: grid; gap: 12px; }
+#wp-you .wp-pic-side input { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 420px) { #wp-you .wp-pic-box { flex-direction: column; } }
 
 /* The rooms view is one screen that never scrolls (room-home.js renderRooms): the picture fills it, the
    featured room's words sit at its lower left, and the listing (or the invitation's row of cards) beside or
@@ -556,11 +567,16 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 @media (prefers-reduced-motion: no-preference) {
   .wp-card:hover .wp-card-pic, .wp-card:focus-visible .wp-card-pic { transform: translateY(-2px); }
 }
-/* who's in it, on the picture: the live dot and their initials, each in the color the chat would give */
+/* who's in it, on the picture: the live dot and their faces */
 .wp-card-live { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; padding: 3px 8px 3px 9px; border-radius: 999px;
   background: rgba(var(--wp-base-rgb), .82); box-shadow: 0 0 0 1px rgba(110, 231, 168, .35); }
 .wp-card-live .wp-hero-dot { width: 7px; height: 7px; margin-right: 8px; box-shadow: 0 0 0 3px rgba(110, 231, 168, .18); }
-.wp-card-face { display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 50%;
+/* a face (room-home.js face): the account picture over the person's initial in their chat color */
+.wp-face-pic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.wp-me-face { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  color: rgb(var(--wp-base-rgb)); font: 700 14px/1 var(--wp-sans); }
+.wp-me-face--big { width: 64px; height: 64px; font-size: 28px; }
+.wp-card-face { position: relative; display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 50%;
   box-shadow: 0 0 0 2px rgb(var(--wp-base-rgb)); color: rgb(var(--wp-base-rgb)); font: 700 11px/1 var(--wp-sans); }
 .wp-faces { display: flex; align-items: center; }
 .wp-faces .wp-card-face:first-child { margin-left: 0; }

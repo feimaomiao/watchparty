@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart -->
-<meta name="virtual-time-budget" content="70000">
+<meta name="virtual-time-budget" content="78000">
 <link rel="stylesheet" href="../../web/room.css">
 <style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
 <body>
@@ -18,7 +18,7 @@
 </div>
 <div id="wp-navscrim"></div>
 <nav id="wp-nav" aria-label="Menu" inert>
-  <button id="wp-me" class="wp-nav-item" type="button"><span class="material-icons">person</span><b id="wp-mename"></b></button>
+  <button id="wp-me" class="wp-nav-item" type="button"><span id="wp-meface"></span><b id="wp-mename"></b></button>
   <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
   <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
   <a id="wp-nav-admin" class="wp-nav-item" hidden><span>Server settings</span></a>
@@ -75,7 +75,8 @@
     jf: function (p) { var id = p.split('/').pop(); return Promise.resolve(ITEMS[id]); },
     sNow: function () { return Date.now(); }, statusLine: function () { return 'Playing'; },
     targetPos: function (tl) { return tl.pos; },
-    ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'],
+    ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'], who: [{ user: 'Alice', name: 'Alice', pic: '' }],
+    face: function (p, cls) { var x = document.createElement('span'); x.className = cls; x.textContent = p.name.charAt(0); return x; },
     roomMeta: { name: 'Test Room' }, joined: true, TL: null, P: null,
     roomShows: function () { return [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }]; },
     openEdit: function () {}, togglePlay: function () {}, playNext: function () {},
@@ -148,7 +149,8 @@
   // the server's answer), and New room (the room editor in its dialog).
   var H = window.__wpRoomApp;
   var srv = { profile: { user: 'alice', nick: 'Ali', color: '#7fd1c0' }, admin: false, down: false, roomsDown: false,
-              slowGet: 0, calls: [], roomsAsked: 0, rooms: [] };
+              slowGet: 0, calls: [], roomsAsked: 0, rooms: [], pics: [], picDown: false };
+  var PIC = '0123456789abcdef0123456789abcdef';
   window.fetch = function (url, opt) {
     url = String(url); opt = opt || {};
     function answer(status, body, after) {
@@ -165,6 +167,12 @@
       if (b && 'nick' in b) srv.profile.nick = b.nick;
       if (b && 'color' in b) srv.profile.color = b.color === '#222222' ? '#737373' : b.color;   // the server lifts a dark color
       return answer(200, srv.profile, b ? 0 : srv.slowGet);
+    }
+    if (/\/profile\/picture$/.test(url)) {
+      srv.pics.push({ method: opt.method, body: opt.body, type: (opt.headers || {})['Content-Type'], token: (opt.headers || {})['X-Jellyfin-Token'] });
+      if (srv.picDown) return answer(500, {});
+      srv.profile.pic = opt.method === 'POST' ? PIC : '';
+      return answer(200, srv.profile);
     }
     if (/\/rooms\.json$/.test(url)) {
       srv.roomsAsked++;
@@ -189,6 +197,27 @@
     var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
     var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }; // (as a real key is)
     function ck(name, cond, got) { if (!cond) fails.push(name + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
+    // a 400 x 200 picture, its left half red and its right half blue, picked in the file field
+    function pickFile(f) {
+      var dt = new DataTransfer(), inp = q('setpicfile');
+      dt.items.add(f);
+      inp.files = dt.files;
+      change(inp);
+    }
+    function redBlue() {
+      var c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = 400; c.height = 200;
+      g.fillStyle = '#ff0000'; g.fillRect(0, 0, 200, 200);
+      g.fillStyle = '#0000ff'; g.fillRect(200, 0, 200, 200);
+      var raw = atob(c.toDataURL('image/png').split(',')[1]), a = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) a[i] = raw.charCodeAt(i);
+      return new File([a], 'me.png', { type: 'image/png' });
+    }
+    // what the circle shows at x, y (0..1)
+    function at(x, y) {
+      var d = q('setpiccanvas').getContext('2d').getImageData(Math.round(x * 255), Math.round(y * 255), 1, 1).data;
+      return d[0] > 200 && d[2] < 60 ? 'red' : d[2] > 200 && d[0] < 60 ? 'blue' : [d[0], d[1], d[2]].join();
+    }
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
       function () {
@@ -256,6 +285,54 @@
       function () {
         ck('you: the default again: nothing marked, the button off, a hue from the account name', q('setcolor0').disabled && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') &&
           !sw('Any color').classList.contains('wp-swatch--on') && q('setme').style.color !== '' && q('setme').style.color === el('wp-mename').style.color, q('setme').style.color);
+        // your picture: none yet
+        ck('picture: your initial in your color, and the way to upload one', q('setpic').textContent === 'A' && el('wp-meface').textContent === 'A' && shown(q('setpicpick')) &&
+          /Upload/.test(q('setpicpick').textContent) && !shown(q('setpic0')) && !shown(q('setpicbox')) && q('setpicfile').accept === 'image/*');
+        pickFile(new File(['<html>not a picture</html>'], 'me.png', { type: 'image/png' }));
+      },
+      { wait: 300, fn: function () {
+        ck('picture: a file that is none says so', shown(q('setmenote')) && /can't open that file/.test(q('setmenote').textContent) && !shown(q('setpicbox')), q('setmenote').textContent);
+        pickFile(redBlue());
+      } },
+      { wait: 300, fn: function () {
+        var c = q('setpiccanvas');
+        ck('picture: the one picked is there to place, its middle in the circle', shown(q('setpicbox')) && shown(c) && c.width === 256 && at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'blue' &&
+          !shown(q('setmenote')) && document.activeElement === c, [at(0.1, 0.5), at(0.9, 0.5)]);
+        ck('picture: the placing fits the sheet', q('setpicbox').getBoundingClientRect().right <= el('wp-settings').getBoundingClientRect().right && el('wp-set-body').scrollWidth <= el('wp-set-body').clientWidth);
+        for (var k = 0; k < 40; k++) key(c, 'ArrowLeft');            // (stops at its edge)
+        ck('picture: the arrow keys move it, never past its edge', at(0.02, 0.5) === 'blue' && at(0.98, 0.5) === 'blue', [at(0.02, 0.5), at(0.98, 0.5)]);
+        for (k = 0; k < 13; k++) key(c, 'ArrowRight');
+        ck('picture: ...and back', at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'blue', [at(0.1, 0.5), at(0.9, 0.5)]);
+        q('setpiczoom').value = '4'; q('setpiczoom').dispatchEvent(new Event('input', { bubbles: true }));
+        for (k = 0; k < 13; k++) key(c, 'ArrowRight');
+        ck('picture: zoomed in, a step is a smaller one', at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'red', [at(0.1, 0.5), at(0.9, 0.5)]);
+        key(c, 'Escape');
+        ck('picture: Escape drops it, and stays on Settings', !shown(q('setpicbox')) && view() === 'settings' && document.activeElement === q('setpicpick') && !srv.pics.length);
+        pickFile(redBlue());
+      } },
+      { wait: 300, fn: function () {
+        srv.picDown = true;
+        q('setpicsave').click();
+      } },
+      { wait: 3000, fn: function () {
+        ck('picture: a save that fails says so and keeps it there', shown(q('setmenote')) && /picture was not changed/.test(q('setmenote').textContent) && shown(q('setpicbox')) && !q('setpicsave').disabled, q('setmenote').textContent);
+        srv.picDown = false;
+        q('setpicsave').click();
+      } },
+      { wait: 3000, fn: function () {
+        var s = srv.pics[1];
+        ck('picture: saved as a small JPEG, with the sign-in', srv.pics.length === 2 && s.method === 'POST' && s.body instanceof Blob && s.body.type === 'image/jpeg' && s.type === 'image/jpeg' &&
+          s.body.size > 500 && s.body.size < 100000 && s.token === 'tok-home-0001', s && [s.method, s.type, s.body && s.body.size]);
+        ck('picture: then Change and Remove', !shown(q('setpicbox')) && !shown(q('setmenote')) && /Change/.test(q('setpicpick').textContent) && shown(q('setpic0')));
+        var f = H.face({ user: 'bob', name: 'Bobby', pic: PIC }, 'wp-card-face'), im = f.querySelector('img');
+        ck('face: the picture over the initial', !!im && im.getAttribute('src') === '/pictures/' + PIC + '.jpg' && f.textContent === 'B');
+        im.dispatchEvent(new Event('error'));
+        ck('face: one that can\'t load leaves the initial', !f.querySelector('img') && f.textContent === 'B' && f.style.background !== '');
+        ck('face: an id that is none is no address', !H.face({ user: 'b', name: 'b', pic: '//evil/x' }, 'x').querySelector('img'));
+        q('setpic0').click();
+      } },
+      function () {
+        ck('picture: Remove', srv.pics[2] && srv.pics[2].method === 'DELETE' && !shown(q('setpic0')) && /Upload/.test(q('setpicpick').textContent));
         srv.down = true;                                           // the server can't be reached
         var nick = q('setnick'); nick.focus(); nick.value = 'Nobody'; change(nick);
       },

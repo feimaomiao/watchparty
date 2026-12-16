@@ -96,6 +96,7 @@ def test_the_command_line_says_where_the_state_is_and_where_to_listen():
         settings.parse_args(["--config", "/data/x/config.json", "--host", "0.0.0.0", "--port", "9000"])
         assert (settings.HOST, settings.PORT) == ("0.0.0.0", 9000)
         assert settings.PROFILES_PATH == "/data/x/profiles.json"
+        assert settings.PICTURES_DIR == "/data/x/pictures"
         assert settings.HISTORY_PATH == "/data/x/history.json" and settings.LOG_PATH == "/data/x/watchparty.log"
     finally:
         settings.parse_args(["--config", keep[0], "--host", keep[1], "--port", str(keep[2])])

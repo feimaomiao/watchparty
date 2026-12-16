@@ -245,6 +245,11 @@
     return n || (user == null ? '' : String(user));
   }
 
+  // An account picture's address on this server (rooms.py picture_get), from its id; '' for none.
+  function picPath(id) {
+    return /^[0-9a-f]{32}$/.test(String(id || '')) ? '/pictures/' + id + '.jpg' : '';
+  }
+
   // Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
   // crosses the wire. Keep in sync with nothing — the server validates hex independently.
   var COLOR_NAMES = {
@@ -939,6 +944,7 @@
       wheelSteps: wheelSteps,
       parseCommand: parseCommand,
       displayName: displayName,
+      picPath: picPath,
       parseColor: parseColor,
       validColor: validColor,
       colorSwatches: colorSwatches,
@@ -991,6 +997,7 @@
     color: '',
     setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (ensureSettings)
     present: [],
+    pics: {}, // account pictures: user -> id ('' for none), of everyone here and in the chat's history
     open: false,
     unread: 0,
     newInPanel: 0,
@@ -2135,6 +2142,50 @@
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
+  // ---- account pictures (Settings > You, room-home.js) ----
+  // user -> picture ids from `joined` (the history's authors) and `who` (joined, present: everyone here,
+  // '' when they have none). What's on screen follows: the chat's rows here, the call's name cards at
+  // their next drawing (overlay-call.js).
+  function notePics(m) {
+    var changed = false;
+    function note(user, pic) {
+      if ((state.pics[user] || '') !== pic) changed = true;
+      state.pics[user] = pic;
+    }
+    for (var u in m.pics || {}) if (own(m.pics, u)) note(u, String(m.pics[u]));
+    (m.who || []).forEach(function (p) {
+      note(p.user, String(p.pic || ''));
+    });
+    if (!changed || !state.panel) return;
+    var rows = state.panel.querySelectorAll('.wp-msg');
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i]._wpMsg) facePic(rows[i].querySelector('.wp-user'), rows[i]._wpMsg.user);
+  }
+  function picUrl(user) {
+    var path = picPath(own(state.pics, user) ? state.pics[user] : '');
+    return path ? BASE + path : '';
+  }
+  // the author's picture before their name `who` (none: the name alone); the one there is kept if it's still theirs
+  function facePic(who, user) {
+    if (!who) return; // (a follow-up in a block: no name)
+    var url = picUrl(user),
+      img = who.previousSibling && who.previousSibling.className === 'wp-user-pic' ? who.previousSibling : null;
+    if (img && img.src === url) return;
+    if (img) img.remove();
+    if (url) who.parentNode.insertBefore(mkPic(url, 'wp-user-pic', document), who);
+  }
+  // doc: the call's video tab has a document of its own
+  function mkPic(url, cls, doc) {
+    var img = doc.createElement('img');
+    img.className = cls;
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', function () {
+      img.remove();
+    });
+    img.src = url;
+    return img;
+  }
   // The names that count as "me" for mention highlighting: Jellyfin account + local nickname.
   function myNames() {
     var out = [];
@@ -2203,6 +2254,7 @@
       sep.className = 'wp-sep';
       sep.textContent = ': ';
       row.appendChild(who);
+      facePic(who, m.user);
       row.appendChild(sep);
     }
     row.appendChild(txt);
@@ -3160,6 +3212,8 @@
     state.authFail = null;
     renderTyping([]);
     setPresence(m.present || []);
+    state.pics = dict();
+    notePics(m); // (before the history's rows)
     applyProfile(m, false);
     state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
     state.rowsById = {};
@@ -3207,6 +3261,7 @@
     react: onReact,
     present: function (m) {
       setPresence(m.users || []);
+      notePics(m);
     },
     typing: function (m) {
       renderTyping(m.users || []);
@@ -3558,6 +3613,9 @@
   O.debounced = debounced;
   O.dict = dict;
   O.displayName = displayName;
+  O.facePic = facePic;
+  O.mkPic = mkPic;
+  O.picUrl = picUrl;
   O.dragBox = dragBox;
   O.emoticonList = emoticonList;
   O.filterAll = filterAll;

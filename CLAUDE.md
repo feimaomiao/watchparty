@@ -49,8 +49,8 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
   is the relay probe in a real two-Chrome call (its numbers on each caller's `call-stats` rows).
 - `tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in against a real
   Jellyfin (the throwaway one). Run it for any change to `identity.jellyfin_admin_login` or
-  `admin.py`'s sign-in. `tests/e2e_room/home_profile.js` is the homepage's name-and-color editor
-  and admin link against the same Jellyfin (real Quick Connect sign-in).
+  `admin.py`'s sign-in. `tests/e2e_room/home_profile.js` is Settings → You (name, color, picture)
+  and the admin link against the same Jellyfin (real Quick Connect sign-in).
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh`: the throwaway Jellyfin the checks above (and
   `tests/e2e_room/`) run against.
 - `tests/e2e_sim/*.js` (`bash tests/e2e_sim/run.sh` for all, ~20 min; `lib.js` lists them): real
@@ -132,7 +132,7 @@ subsync; shared ones at the package root), imported as
 - HTTP endpoints: `/config.json` and `/emotes.json` (7TV sets via `emotes.py`, polled in
   `emotepoll.py`); `/telemetry` (`telemetry.py`); `/copies/slot`, `/copies/rooms`, `/copies/file`
   and `/copies/index` (`copies.py`; `fmp4.py` indexes a conversion's
-  fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms`, `/profile` (`rooms.py`; the homepage's name-and-color editor has no chat socket); `/admin`
+  fragments so a movie can come in pieces); `/subsync` (`subsync.py`, ffsubsync jobs); `/rooms.json`, `/rooms`, `/profile`, `/profile/picture` and `/pictures/<id>.jpg` (`rooms.py`; Settings → You has no chat socket); `/admin`
   (`admin.py`: for Jellyfin's administrators only. A browser gets a session cookie from
   `/admin/session`, for the Jellyfin token it has on this site (`identity.check_admin_token`) or a
   name + password typed into the sign-in page (`identity.jellyfin_admin_login`); a script sends
@@ -140,7 +140,7 @@ subsync; shared ones at the package root), imported as
   off. A save applies live (`admin.apply_settings`); secrets are write-only). `wire.py` cleans frames (and `read_json_body` / `read_json_object`),
   `stickers.py` holds the sticker rules, `settings.py` the command-line paths (`parse_args`, `beside_config()` for state
   files), `assets.py` the served web files (`WEB_ASSETS`, `web_build()`).
-- `config.py`, `profiles.py` (per-user nick/color), `calltel.py` (call telemetry) and
+- `config.py`, `profiles.py` (per-user nick/color/picture id; the JPEGs are files in `pictures/`), `calltel.py` (call telemetry) and
   `HistoryStore` persist JSON beside `config.json`, written with `jsonfile.write_json`
   (atomic).
 - A value tests monkeypatch is read through its home module at call time (`identity.JELLYFIN_URL`,

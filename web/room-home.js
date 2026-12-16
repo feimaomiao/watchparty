@@ -509,12 +509,13 @@
     };
   }
   function roomsApi(method, path, body) {
-    var h = { 'X-Jellyfin-Token': R.A.token };
-    if (body) h['Content-Type'] = 'application/json';
+    var h = { 'X-Jellyfin-Token': R.A.token },
+      file = body instanceof Blob; // (a picture goes as it is)
+    if (body) h['Content-Type'] = file ? body.type : 'application/json';
     return fetch(BASE + path, {
       method: method,
       headers: h,
-      body: body ? JSON.stringify(body) : undefined,
+      body: file ? body : body ? JSON.stringify(body) : undefined,
       cache: 'no-store'
     }).then(function (r) {
       if (r.status === 401) throw err('auth', 'not signed in');
@@ -1042,7 +1043,7 @@
     var sig = JSON.stringify([
       itemsGen,
       rooms.map(function (c) {
-        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.item, c.phase, c.shows, c.active];
+        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.who, c.item, c.phase, c.shows, c.active];
       }),
       rooms.length ? 0 : suggest.items
     ]);
@@ -1196,7 +1197,7 @@
     var who = el('p', 'wp-hero-who');
     if (ln.live) {
       who.appendChild(el('span', 'wp-hero-dot'));
-      who.appendChild(faces(c.people, 4));
+      who.appendChild(faces(c, 4));
     }
     var whoT = who.appendChild(el('span', 'wp-hero-who-t', ln.who));
     b.appendChild(who);
@@ -1216,14 +1217,30 @@
     go.setAttribute('data-k', 'join');
     b.appendChild(go);
   }
-  // who's in a room as their initials, each in the color the chat would give them (+n past max)
-  function faces(people, max) {
-    var f = el('span', 'wp-faces');
+  // someone's face ({user, name, pic}): their account picture, over their initial in the color the chat
+  // gives their account (`color`: one they picked), which is what shows without one or until it loads
+  function face(p, cls, color) {
+    var x = el('span', cls, String(p.name).charAt(0).toUpperCase()),
+      path = R.picPath(p.pic);
+    x.style.background = color || R.colorForUser(p.user);
+    if (!path) return x;
+    var img = el('img', 'wp-face-pic');
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', function () {
+      img.remove();
+    });
+    img.src = BASE + path;
+    x.appendChild(img);
+    return x;
+  }
+  // who's in a room (a card of /rooms.json) as their faces (+n past max)
+  function faces(c, max) {
+    var f = el('span', 'wp-faces'),
+      people = R.whoOf(c.who, c.people);
     f.setAttribute('aria-hidden', 'true');
     people.slice(0, max).forEach(function (p) {
-      var x = el('span', 'wp-card-face', String(p).charAt(0).toUpperCase());
-      x.style.background = R.colorForUser(p);
-      f.appendChild(x);
+      f.appendChild(face(p, 'wp-card-face'));
     });
     if (people.length > max) f.appendChild(el('span', 'wp-card-n', '+' + (people.length - max)));
     return f;
@@ -1248,7 +1265,7 @@
     if (c.people.length) {
       var live = el('span', 'wp-card-live');
       live.appendChild(el('span', 'wp-hero-dot'));
-      live.appendChild(faces(c.people, 3));
+      live.appendChild(faces(c, 3));
       a.appendChild(live);
     }
     pointAt(a, L, function () {
@@ -1498,12 +1515,12 @@
     return L;
   }
 
-  // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name and
-  // color for the chat. The editor is the chat overlay's Settings > You (chat-overlay.js
+  // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name,
+  // color and account picture. The editor is the chat overlay's Settings > You (chat-overlay.js
   // wireProfileControls: the same classes, hooks and behaviour), saved over HTTP because this page has no
   // chat socket (rooms.py /profile). What's drawn is always the server's answer: it cuts names and lifts
   // dark colors, so what is seen here is what everyone sees. --
-  var me = { user: '', nick: '', color: '', nickAsked: null, seq: 0 };
+  var me = { user: '', nick: '', color: '', pic: '', nickAsked: null, seq: 0 };
   function meQ(name) {
     return $('wp-you').querySelector('[data-wp="' + name + '"]');
   }
@@ -1516,6 +1533,7 @@
     me.user = String((p && p.user) || me.user);
     me.nick = String((p && p.nick) || '');
     me.color = R.validColor(p && p.color).toLowerCase();
+    me.pic = String((p && p.pic) || '');
     me.nickAsked = null;
     meNote('');
     renderProfile();
@@ -1551,10 +1569,188 @@
     me.nickAsked = n;
     saveProfile({ nick: n }, 'name');
   }
+  // The picture: a file the viewer picks, placed in a circle (drag, the arrow keys, the zoom slider or the
+  // wheel), then saved as the 256 px JPEG square this page draws of it: the file itself never leaves the
+  // browser (nor where a phone's photo was taken, which is written in it). profiles.py keeps it.
+  var PIC_PX = 256, // (the biggest face there is, a call's voice card, is 128 px on a 2x screen)
+    PIC_ZOOM = 4,
+    placing = null, // the file being placed: {src: a canvas, zoom, cx, cy}, the middle in src's pixels
+    picAsk = 0; // (the last file picked wins, however slowly an earlier one opens)
+  function openPicture(file) {
+    var ask = ++picAsk,
+      img = new Image(),
+      url = URL.createObjectURL(file);
+    function done(ok) {
+      URL.revokeObjectURL(url);
+      if (ask !== picAsk) return;
+      if (!ok) {
+        meNote("This browser can't open that file as a picture. Try a JPEG or a PNG.");
+        return;
+      }
+      meNote('');
+      // worked on at the size its closest zoom needs: a phone's 48 MP would be drawn again at every step
+      var w = img.naturalWidth,
+        h = img.naturalHeight,
+        k = Math.min(1, (PIC_PX * PIC_ZOOM) / Math.min(w, h), 8192 / Math.max(w, h)),
+        c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      var g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.fillStyle = '#23232c'; // (a JPEG has no see-through: the faces' own ground)
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      placing = { src: c, zoom: 1, cx: c.width / 2, cy: c.height / 2 };
+      meQ('setpiczoom').value = '1';
+      meQ('setpicbox').hidden = false;
+      drawPicture();
+      meQ('setpiccanvas').focus();
+    }
+    img.onload = function () {
+      done(img.naturalWidth > 0 && img.naturalHeight > 0);
+    };
+    img.onerror = function () {
+      done(false);
+    };
+    img.src = url;
+  }
+  function drawPicture() {
+    var p = placing,
+      g = meQ('setpiccanvas').getContext('2d'),
+      s = R.cropSquare(p.src.width, p.src.height, p.zoom, p.cx, p.cy);
+    p.cx = s.cx;
+    p.cy = s.cy;
+    p.side = s.side;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(p.src, s.x, s.y, s.side, s.side, 0, 0, PIC_PX, PIC_PX);
+  }
+  // dx, dy: how far the picture moves, in the circle's widths
+  function movePicture(dx, dy) {
+    placing.cx -= dx * placing.side;
+    placing.cy -= dy * placing.side;
+    drawPicture();
+  }
+  function zoomPicture(z) {
+    placing.zoom = R.clamp(z, 1, PIC_ZOOM);
+    meQ('setpiczoom').value = String(placing.zoom);
+    drawPicture();
+  }
+  function closePicture() {
+    picAsk++;
+    placing = null;
+    var box = meQ('setpicbox');
+    if (box.hidden) return;
+    box.hidden = true;
+    meQ('setpicpick').focus();
+  }
+  function picBusy(on) {
+    ['setpicpick', 'setpic0', 'setpicsave'].forEach(function (n) {
+      meQ(n).disabled = on;
+    });
+  }
+  // blob: the new picture; null: none again
+  function sendPicture(blob) {
+    me.seq++;
+    picBusy(true);
+    roomsApi(blob ? 'POST' : 'DELETE', '/profile/picture', blob).then(
+      function (p) {
+        picBusy(false);
+        closePicture();
+        gotProfile(p);
+      },
+      function (e) {
+        picBusy(false);
+        if (e && e.code === 'auth') return roomsFailed(e);
+        meNote(
+          e && e.code === 'http'
+            ? "The server couldn't save that: your picture was not changed."
+            : "Can't reach the server: your picture was not changed."
+        );
+      }
+    );
+  }
+  function savePicture() {
+    if (!placing) return;
+    meQ('setpiccanvas').toBlob(
+      function (blob) {
+        if (blob) sendPicture(blob);
+      },
+      'image/jpeg',
+      0.9
+    );
+  }
+  function startPicture() {
+    var c = meQ('setpiccanvas'),
+      file = meQ('setpicfile'),
+      drag = null;
+    c.width = c.height = PIC_PX;
+    meQ('setpicpick').addEventListener('click', function () {
+      file.click();
+    });
+    file.addEventListener('change', function () {
+      if (file.files[0]) openPicture(file.files[0]);
+      file.value = ''; // (the same file again is a change too)
+    });
+    meQ('setpic0').addEventListener('click', function () {
+      sendPicture(null);
+    });
+    meQ('setpicsave').addEventListener('click', savePicture);
+    meQ('setpiccancel').addEventListener('click', closePicture);
+    meQ('setpiczoom').addEventListener('input', function (e) {
+      if (placing) zoomPicture(+e.target.value);
+    });
+    c.addEventListener('pointerdown', function (e) {
+      if (!placing || e.button) return;
+      c.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (!drag || !placing) return;
+      movePicture((e.clientX - drag.x) / c.clientWidth, (e.clientY - drag.y) / c.clientHeight);
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      c.addEventListener(t, function () {
+        drag = null;
+      });
+    });
+    c.addEventListener(
+      'wheel',
+      function (e) {
+        if (!placing) return;
+        e.preventDefault(); // (not the sheet's scroll)
+        zoomPicture(placing.zoom * Math.exp(-e.deltaY / 400));
+      },
+      { passive: false }
+    );
+    c.addEventListener('keydown', function (e) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!d || !placing) return;
+      e.preventDefault();
+      movePicture(d[0] / 25, d[1] / 25);
+    });
+    meQ('setpicbox').addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      e.preventDefault(); // (Settings stays up until the next Escape)
+      closePicture();
+    });
+  }
+  // the viewer's own face, in the side panel and in Settings: drawn again only when it changed
+  function renderFace(box, cls, shown, hue) {
+    var key = [me.pic, shown, hue].join('|');
+    if (box.getAttribute('data-face') === key) return;
+    box.setAttribute('data-face', key);
+    box.innerHTML = '';
+    box.appendChild(face({ user: me.user, name: shown || '?', pic: me.pic }, cls, hue));
+  }
   function renderProfile() {
     var pop = $('wp-you'),
       shown = R.displayName(me.nick, me.user),
       hue = me.color || R.colorForUser(me.user);
+    renderFace($('wp-meface'), 'wp-me-face', shown, hue);
+    renderFace(meQ('setpic'), 'wp-me-face wp-me-face--big', shown, hue);
+    meQ('setpicpick').textContent = me.pic ? 'Change picture…' : 'Upload a picture…';
+    meQ('setpic0').hidden = !me.pic;
     $('wp-mename').textContent = shown || 'You'; // textContent: a name is never markup
     $('wp-mename').style.color = hue;
     var nick = meQ('setnick');
@@ -1579,6 +1775,16 @@
   }
   function startProfile() {
     $('wp-you').innerHTML =
+      '<div class="wp-set-row wp-pic-row"><span data-wp="setpic" aria-hidden="true"></span>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpicpick"></button>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpic0" hidden>Remove</button>' +
+      '<input type="file" accept="image/*" data-wp="setpicfile" aria-label="A picture from this device" hidden></div>' +
+      '<div class="wp-pic-box" data-wp="setpicbox" role="group" aria-label="Place your picture" hidden>' +
+      '<canvas class="wp-pic-canvas" data-wp="setpiccanvas" tabindex="0" role="img" aria-label="Your picture: the arrow keys move it"></canvas>' +
+      '<div class="wp-pic-side"><span class="wp-set-note">Drag to move it.</span>' +
+      '<label class="wp-set-row"><span class="wp-set-lbl">Zoom</span><input type="range" min="1" max="4" step="0.01" value="1" data-wp="setpiczoom"></label>' +
+      '<div class="wp-set-row"><button type="button" class="wp-set-btn wp-primary" data-wp="setpicsave">Use this picture</button>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpiccancel">Cancel</button></div></div></div>' +
       '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
       '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
@@ -1625,6 +1831,7 @@
       }
     });
     nick.addEventListener('change', commitNick);
+    startPicture();
     me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
     renderProfile();
     loadProfile();
@@ -1647,6 +1854,7 @@
     return adminAsked;
   }
 
+  R.face = face;
   R.isAdmin = isAdmin;
   R.openEdit = openEdit;
   R.renderRoomName = renderRoomName;

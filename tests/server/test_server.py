@@ -556,7 +556,7 @@ def test_a_hello_never_names_or_colors_its_user():
             assert (j["nick"], j["color"]) == ("Server", "")
             await b.send(json.dumps(dict(hello, user="Bob")))
             j = await _recv_type(b, "joined")
-            assert (j["nick"], j["color"]) == ("", "") and store.get("Bob") == {"nick": "", "color": ""}
+            assert (j["nick"], j["color"]) == ("", "") and store.get("Bob") == {"nick": "", "color": "", "pic": ""}
         await runner.cleanup()
 
     asyncio.run(scenario())
