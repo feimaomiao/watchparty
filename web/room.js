@@ -244,29 +244,173 @@
   function lateLoad(tries) {
     return tries ? 'fail' : 'again';
   }
-  // A jump on a Jellyfin stream that would land in a hole, so it loads the stream again there instead
-  // (2026-12-09). hls.js times the whole stream by the first piece it loads, set at that piece's
-  // place in the playlist; Jellyfin starts a mid-movie encode on the keyframe before it
-  // (-noaccurate_seek), so the picture sits `shift` s late (4:24 started 3.6 s late). A jump out of
-  // what's loaded makes Jellyfin start a new encode, timed the same wrong way: from 4:24 back to 0:00
-  // the picture began at 0:03, and the paused player sat at 0:00 in the hole for good (hls.js steps
-  // over a hole only while playing, and the room plays once everyone is ready). A fresh load times
-  // it again. buffered: the <video>'s ranges; cur: where it is; t: the jump; shift: s (null: no
-  // piece timed yet). Jumps of a few seconds (the drift loop's) and an empty buffer (a load just
-  // begun: its first jump to the room's place) stay ordinary seeks.
+  // -- a Jellyfin stream on the item's own time (2026-12-15) --
+  // Jellyfin starts a mid-movie encode on the keyframe before the piece asked for (-noaccurate_seek),
+  // so a piece holds an earlier moment than its place in the playlist says (by 0 to ~10 s), and by
+  // another amount after every restart (a jump out of what it has encoded). hls.js times a stream by
+  // the first piece it loads, set at that piece's playlist place, and again by any piece 3 s or more
+  // off: the picture and sound ran late (1 to 8 s, the subtitles on time), and pieces of two encodes
+  // left holes between them. Its pieces do say their real time (-copyts), so the loader reads it and
+  // puts each piece there before hls.js times it: nothing is ever off.
+  function mp4Boxes(dv, s, e, fn) {
+    while (s + 8 <= e) {
+      var sz = dv.getUint32(s);
+      if (sz < 8 || s + sz > e) return;
+      fn(
+        String.fromCharCode(dv.getUint8(s + 4), dv.getUint8(s + 5), dv.getUint8(s + 6), dv.getUint8(s + 7)),
+        s,
+        s + sz
+      );
+      s += sz;
+    }
+  }
+  // an fMP4 stream's init (ArrayBuffer) -> {track id: {scale, sound}}; null: not one
+  function pieceTracks(buf) {
+    var out = {},
+      n = 0;
+    try {
+      var dv = new DataView(buf);
+      mp4Boxes(dv, 0, dv.byteLength, function (t, s, e) {
+        if (t !== 'moov') return;
+        mp4Boxes(dv, s + 8, e, function (t2, s2, e2) {
+          if (t2 !== 'trak') return;
+          var id = 0,
+            scale = 0,
+            sound = false;
+          mp4Boxes(dv, s2 + 8, e2, function (t3, s3, e3) {
+            if (t3 === 'tkhd') id = dv.getUint32(s3 + (dv.getUint8(s3 + 8) === 1 ? 28 : 20));
+            if (t3 !== 'mdia') return;
+            mp4Boxes(dv, s3 + 8, e3, function (t4, s4) {
+              if (t4 === 'mdhd') scale = dv.getUint32(s4 + (dv.getUint8(s4 + 8) === 1 ? 28 : 20));
+              else if (t4 === 'hdlr') sound = dv.getUint32(s4 + 16) === 0x736f756e; // 'soun'
+            });
+          });
+          if (!id || !scale) return;
+          out[id] = { scale: scale, sound: sound };
+          n++;
+        });
+      });
+    } catch (e) {
+      return null;
+    }
+    return n ? out : null;
+  }
+  // when a piece begins, s, by its own clock: its sound's first tfdt (what hls.js times by), else its
+  // picture's. null: can't tell
+  function pieceTime(buf, tracks) {
+    var snd = null,
+      pic = null;
+    try {
+      var dv = new DataView(buf);
+      mp4Boxes(dv, 0, dv.byteLength, function (t, s, e) {
+        if (t !== 'moof') return;
+        mp4Boxes(dv, s + 8, e, function (t2, s2, e2) {
+          if (t2 !== 'traf') return;
+          var tr = null,
+            at = null;
+          mp4Boxes(dv, s2 + 8, e2, function (t3, s3) {
+            if (t3 === 'tfhd') tr = tracks[dv.getUint32(s3 + 12)];
+            else if (t3 === 'tfdt')
+              at =
+                dv.getUint8(s3 + 8) === 1
+                  ? dv.getInt32(s3 + 12) * 4294967296 + dv.getUint32(s3 + 16) // (signed: AAC begins a frame before 0)
+                  : dv.getUint32(s3 + 12);
+          });
+          if (!tr || at == null) return;
+          if (tr.sound) snd = snd == null ? at / tr.scale : Math.min(snd, at / tr.scale);
+          else pic = pic == null ? at / tr.scale : Math.min(pic, at / tr.scale);
+        });
+      });
+    } catch (e) {
+      return null;
+    }
+    return snd != null ? snd : pic;
+  }
+  // Where a piece goes on the item's time. time: its own (pieceTime); base: the item's own start (the
+  // first piece's time, when that one was loaded: some files don't begin at 0); place: the playlist's.
+  // null: leave it to hls.js (no time read, or one too far off to be the keyframe before).
+  var PIECE_OFF_MAX_S = 30;
+  function pieceStart(time, base, place) {
+    if (time == null || !isFinite(time) || !isFinite(place)) return null;
+    var at = Math.max(0, time - (base || 0));
+    return Math.abs(at - place) <= PIECE_OFF_MAX_S ? at : null;
+  }
+  // hls.js's own loader (an fLoader for one stream), with each piece put at its real time
+  function trueTimeLoader(Base) {
+    var tracks = null,
+      base = 0;
+    function place(frag, data) {
+      if (!frag || !(data instanceof ArrayBuffer)) return;
+      if (frag.sn === 'initSegment') {
+        tracks = pieceTracks(data);
+        return;
+      }
+      if (!tracks) return;
+      var time = pieceTime(data, tracks);
+      if (frag.playlistOffset === 0) {
+        if (time != null) base = Math.max(0, time);
+        return; // the item's first piece is at 0 whatever its clock says
+      }
+      var at = pieceStart(time, base, frag.playlistOffset);
+      if (at != null) frag.setStart(at);
+    }
+    return function (config) {
+      var l = new Base(config),
+        load = l.load;
+      l.load = function (ctx, conf, cbs) {
+        var cb = {};
+        for (var k in cbs) cb[k] = cbs[k];
+        cb.onSuccess = function (res, stats, c, net) {
+          try {
+            place(ctx.frag, res.data);
+          } catch (e) {} // (as hls.js would have it)
+          cbs.onSuccess(res, stats, c, net);
+        };
+        load.call(l, ctx, conf, cb);
+      };
+      return l;
+    };
+  }
+  // A jump on a Jellyfin stream out of what's loaded loads the stream again there instead: it makes
+  // Jellyfin start a new encode, whose pieces don't meet the old one's (a hole between them, above;
+  // 2026-12-09: 201 s paused in one at 0:00). Back by any amount, when the room asks for it
+  // (2026-12-15: the second "back 10 s" in a row was a hair under 10 and froze the room); ahead, or
+  // from the drift loop, FAR_SEEK_S or more: a little past the end is still the same encode. (Ahead needs
+  // it too, with every piece at its real time: after a few jumps hls.js asks for a piece past the place
+  // and then the one before it, which is another encode and a hole: tests/e2e_hls, 2026-12-15.)
+  // buffered: the <video>'s ranges; cur: where it is; t: the jump; timed: a piece is in; asked: the
+  // room's position, not the drift loop's. An empty buffer (a load just begun: its first jump to the
+  // room's place) stays an ordinary seek.
   var FAR_SEEK_S = 10,
-    SHIFT_MIN_S = 0.5,
     SEEK_SLACK_S = 1;
-  function farSeek(buffered, cur, t, shift) {
-    if (shift == null || !(Math.abs(shift) >= SHIFT_MIN_S) || !(Math.abs(t - cur) >= FAR_SEEK_S)) return false;
+  function farSeek(buffered, cur, t, timed, asked) {
+    if (!timed) return false;
     try {
       if (!buffered || !buffered.length) return false;
       for (var i = 0; i < buffered.length; i++)
-        if (t >= buffered.start(i) - SEEK_SLACK_S && t <= buffered.end(i) + SEEK_SLACK_S) return false;
+        if (t >= buffered.start(i) - 0.1 && t <= buffered.end(i) + SEEK_SLACK_S) return false;
+      if (asked && t < buffered.start(buffered.length - 1)) return true;
     } catch (e) {
       return false;
     }
-    return true;
+    return Math.abs(t - cur) >= FAR_SEEK_S;
+  }
+  // The player stands at a hole: nothing (or under HOLE_EDGE_S) loaded at t, and more of it within
+  // HOLE_MAX_S after. hls.js steps over one only while playing, and the room pauses for a player that
+  // stalls, so it would sit there for good (2026-12-15: until someone jumped ahead). After
+  // HOLE_STUCK_MS there, not playing, the stream is loaded again (room-sync.js holeCheck).
+  var HOLE_EDGE_S = 0.3,
+    HOLE_MAX_S = 15,
+    HOLE_STUCK_MS = 2000;
+  function atHole(buffered, t) {
+    if (bufferAhead(buffered, t) >= HOLE_EDGE_S) return false;
+    try {
+      for (var i = 0; i < buffered.length; i++) {
+        var s = buffered.start(i);
+        if (s > t && s <= t + HOLE_MAX_S) return true;
+      }
+    } catch (e) {}
+    return false;
   }
   // A Jellyfin stream that has its picture but never gets ready to start, while the room waits for
   // it with no time cap (2026-12-09: 201 s in that hole, until a reload): after READY_STUCK_MS of
@@ -1159,7 +1303,7 @@
       sound: num(p.sound),
       soundLang: langOf(p.ms, p.sound),
       sub: num(p.subNow),
-      // a Jellyfin stream: how late hls.js put the picture, s (farSeek)
+      // a Jellyfin stream: how late hls.js put the picture, s (0 but for a bug: trueTimeLoader)
       ptsShift: num(p.ptsShift),
       // the connection to the server as this browser usually measures it, and a stream's cap, kbps
       linkKbps: o.link > 0 ? Math.round(o.link / 1000) : undefined,
@@ -1370,6 +1514,12 @@
     visibleMs: visibleMs,
     lateLoad: lateLoad,
     farSeek: farSeek,
+    atHole: atHole,
+    HOLE_STUCK_MS: HOLE_STUCK_MS,
+    pieceTracks: pieceTracks,
+    pieceTime: pieceTime,
+    pieceStart: pieceStart,
+    trueTimeLoader: trueTimeLoader,
     readyStuck: readyStuck,
     READY_STUCK_MS: READY_STUCK_MS,
     hlsRecovery: hlsRecovery,
@@ -3035,6 +3185,9 @@
   R.visibleMs = visibleMs;
   R.lateLoad = lateLoad;
   R.farSeek = farSeek;
+  R.atHole = atHole;
+  R.HOLE_STUCK_MS = HOLE_STUCK_MS;
+  R.trueTimeLoader = trueTimeLoader;
   R.readyStuck = readyStuck;
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;

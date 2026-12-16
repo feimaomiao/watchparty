@@ -619,17 +619,16 @@
           // what downloads alongside the stream judge by
           var hls = (R.P.hls = new window.Hls({
             startPosition: startAt,
+            fLoader: R.trueTimeLoader(window.Hls.DefaultConfig.loader), // each piece at its real time
             maxBufferLength: 600,
             maxMaxBufferLength: 600,
             maxBufferSize: 200e6,
             backBufferLength: 90
           }));
           var abr = (R.P.abr = { tp: [], frags: [] });
-          // how late hls.js put the picture (room.js farSeek): it times the stream by the first piece,
-          // set at its playlist place, so -initPTS is that piece's place less its real time
+          // how late hls.js puts the picture, the last time it timed it: 0 with the loader above
           hls.on(window.Hls.Events.INIT_PTS_FOUND, function (_, d) {
-            if (R.P !== me0 || me0.ptsShift != null || !d || typeof d.initPTS !== 'number' || !(d.timescale > 0))
-              return;
+            if (R.P !== me0 || !d || typeof d.initPTS !== 'number' || !(d.timescale > 0)) return;
             me0.ptsShift = Math.round((-d.initPTS / d.timescale) * 1000) / 1000;
           });
           hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
@@ -710,7 +709,7 @@
     );
   }
   // This item loaded again at t, now (room-sync.js: a far jump on a Jellyfin stream, room.js farSeek;
-  // a player stuck short of ready, readyStuck). action: what ended this load, for its play row and
+  // a player stuck short of ready, readyStuck, or at a hole, atHole). action: what ended this load, for its play row and
   // the next one's trigger. Stuck a second time, it gives up like a late load (lateLoad): Retry, and
   // the others aren't held.
   function reloadAt(t, action) {

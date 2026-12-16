@@ -815,9 +815,9 @@ async function signIn(page, token, url) {
         method: 'POST',
         body: JSON.stringify(Object.assign({}, sysConfig, { MinResumeDurationSeconds: 0 }))
       });
-      stops.length = 0;
       await seekPage(A2, 79);
       ck('6f armed again on episode 2', !!(await bothPages(x => x.nextAt === 95, 15000)));
+      stops.length = 0; // (a jump ahead loads a Jellyfin stream again: a Stopped of its own, where it was)
       let last = 0;
       const auto = await until(
         async () => {
