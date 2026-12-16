@@ -495,6 +495,34 @@
   // Audio in DTX (withDtx) sends next to nothing in silence and its playout estimate stands still:
   // a sample counts only while the sound flows too (AV.aPkts packets since the last, ~1 s), and one
   // in silence is skipped, not a reset (sampleStats).
+  // How long someone's picture has stood still or crawled, from one stats sample a second. f: the last
+  // answer, or null; s: {cam: theirs is on, frames, pkts: decoded / sound packets in all so far, null: none}.
+  // -> {t, frames, pkts, moveAt, heardAt, slowAt, seen: it has moved at all}. A gap between samples (a
+  // sleeping tab) starts over: nothing was looked at then.
+  var FLOW = { gapMs: 4000, slowFps: 6 };
+  function flowStep(f, s, now) {
+    if (!f || !s.cam || now - f.t > FLOW.gapMs)
+      return {
+        t: now,
+        frames: s.frames,
+        pkts: s.pkts,
+        moveAt: now,
+        heardAt: now,
+        slowAt: null,
+        seen: !!(f && f.seen && s.cam)
+      };
+    var got = s.frames !== null && f.frames !== null ? Math.max(0, s.frames - f.frames) : 0,
+      slow = got > 0 && (got * 1000) / Math.max(1, now - f.t) < FLOW.slowFps;
+    return {
+      t: now,
+      frames: s.frames,
+      pkts: s.pkts,
+      moveAt: got ? now : f.moveAt,
+      heardAt: s.pkts !== null && f.pkts !== null && s.pkts > f.pkts ? now : f.heardAt,
+      slowAt: slow ? f.slowAt || now : null,
+      seen: f.seen || got > 0
+    };
+  }
   var AV = { badMs: 400, n: 30, gapMs: 300000, aPkts: 40 };
   function avWatch(st, skewMs, moving, now) {
     var healAt = st ? st.healAt : null;
@@ -657,6 +685,7 @@
     statsDelta: statsDelta,
     AV: AV,
     avWatch: avWatch,
+    flowStep: flowStep,
     tierForDisplay: tierForDisplay,
     displayTier: displayTier,
     receiveCeil: receiveCeil,
@@ -951,7 +980,8 @@
 
   // ---- snapshot for the UI ----
   function snapshot() {
-    var peers = dict();
+    var peers = dict(),
+      now = Date.now();
     for (var id in S.peers) {
       if (!own(S.peers, id)) continue;
       var p = S.peers[id],
@@ -979,6 +1009,14 @@
         soundFallback: p.boostFail || null,
         tier: { v: p.applied.v, a: p.applied.a },
         inTier: p.inTier,
+        // what's wrong with the link, ms (overlay linkNote): since ICE lost it, the picture last moved,
+        // anything was last heard, the picture began to crawl; null: not so
+        badMs: p.badSince === null ? null : now - p.badSince,
+        stillMs: p.flow && p.flow.seen ? now - p.flow.moveAt : null,
+        quietMs: p.flow ? now - p.flow.heardAt : null,
+        slowMs: p.flow && p.flow.slowAt ? now - p.flow.slowAt : null,
+        retryMs: GRACE_MS,
+        held: pausedFor(p),
         level: p.level || 0,
         vol: (S.vol[p.user] || { v: VOL_DEFAULT }).v,
         localMute: !!(S.vol[p.user] && S.vol[p.user].m),
@@ -1197,6 +1235,7 @@
       peerP: 0,
       adapt: initialAdapt(),
       avFrames: null,
+      flow: null, // flowStep
       avLast: null,
       applied: { v: -1, a: -1 },
       badSince: null,
@@ -1563,6 +1602,7 @@
         var moving = noteAv(peer, c);
         var sound = c.aPkts !== null && peer.avAPkts != null && c.aPkts - peer.avAPkts >= AV.aPkts;
         peer.avAPkts = c.aPkts;
+        noteFlow(peer, c, now);
         maybeReport(peer, c, now);
         if (changed) emitSoon();
         if (S.peers[peer.id] !== peer) return; // closed while getStats ran
@@ -1572,6 +1612,36 @@
       },
       function () {}
     );
+  }
+  // For the tile's words (overlay linkNote). One that stood still for a while says so in the telemetry
+  // once it moves again: how long, and whether the sound had stopped too.
+  var STILL_MS = 3000;
+  function noteFlow(peer, c, now) {
+    var was = peer.flow,
+      m = memberOf(peer.id),
+      on = !!(m && m.cam) && !pausedFor(peer),
+      f = (peer.flow = flowStep(was, { cam: on, frames: c.vFrames, pkts: c.aPkts }, now));
+    if (!was || !f.seen) return;
+    var still = now - f.moveAt >= STILL_MS;
+    if ((still && now - f.moveAt < 62000) || f.slowAt || now - was.moveAt >= STILL_MS || was.slowAt) emitSoon(); // (its seconds count)
+    if (still) {
+      peer.stillQuiet = peer.stillQuiet || now - f.heardAt >= STILL_MS;
+      return;
+    }
+    var ms = f.moveAt - was.moveAt;
+    if (ms >= STILL_MS && now - was.t <= FLOW.gapMs)
+      wsSend({
+        type: 'call-event',
+        data: {
+          ev: 'still',
+          detail: (m.user || '?') + ' ' + (ms / 1000).toFixed(1) + ' s' + (peer.stillQuiet ? ', sound too' : '')
+        }
+      });
+    peer.stillQuiet = false;
+  }
+  // Their camera is held back on purpose: this screen asks for none, or a struggling movie here or there
+  function pausedFor(peer) {
+    return !!((peer.adapt && peer.adapt.v === 0) || (peer.sentDown && +peer.sentDown.split('/')[0] === 0));
   }
   // Whether the picture moved since the last sample, keeping its skew for the next report (the
   // latest, not the worst: the first seconds of every pair are off while the browser lines up).

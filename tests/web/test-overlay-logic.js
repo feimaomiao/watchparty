@@ -708,6 +708,43 @@ console.log('overlay logic OK');
   assert.strictEqual(toastShouldShow({ user: 'Bob', text: '  ' }, 'Alice', false), false);
 }
 {
+  // what a tile says about its link: a held camera, a lost link and a still picture aren't the same thing
+  const { linkNote } = require('../../web/chat-overlay.js');
+  const ok = {
+    state: 'connected',
+    hasVideo: true,
+    grace: false,
+    badMs: null,
+    stillMs: 200,
+    quietMs: 100,
+    slowMs: null,
+    retryMs: 15000,
+    held: false
+  };
+  const N = (o, shown) => {
+    const n = linkNote(Object.assign({}, ok, o), shown === undefined ? 60000 : shown);
+    return (n.over ? '^' : '') + n.text;
+  };
+  [
+    [{}, ''],
+    [{ state: 'connecting' }, 'Connecting…'],
+    [{ state: 'disconnected', badMs: 1000 }, 'Connection lost. Reconnecting…'],
+    [{ state: 'disconnected', badMs: 6500 }, 'Connection lost. Reconnecting… A fresh try in 8 s'],
+    [{ state: 'failed', badMs: 14800 }, 'Connection lost. Reconnecting…'],
+    [{ state: 'disconnected', badMs: 6500, grace: true }, 'They lost the connection. Waiting for them…'],
+    [{ held: true, hasVideo: false, stillMs: null }, 'Camera paused to protect the movie'],
+    // (a muted track whose frames only just stopped isn't a paused camera yet)
+    [{ hasVideo: false, stillMs: 1500 }, ''],
+    [{ hasVideo: false, stillMs: 5200, quietMs: 5200 }, '^Nothing is coming through. Waiting… 5 s'],
+    [{ hasVideo: false, stillMs: 5200, quietMs: 300 }, '^Picture stopped, the sound still works… 5 s'],
+    [{ hasVideo: false, stillMs: 90000, quietMs: 300 }, 'Camera paused'],
+    [{ hasVideo: false, stillMs: null }, 'Camera paused'],
+    [{ slowMs: 2000 }, ''],
+    [{ slowMs: 6000 }, '^Weak connection: the picture is slow']
+  ].forEach(([o, want]) => assert.strictEqual(N(o), want, JSON.stringify(o)));
+  assert.strictEqual(N({ held: true, hasVideo: false }, 1000), '', 'one that just came into the rotation: no alarm');
+}
+{
   // camera tile trouble: [] when it's on screen and painting
   const { tileTrouble } = require('../../web/chat-overlay.js');
   const ok = {

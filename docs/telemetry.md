@@ -72,7 +72,8 @@ never over 400 s nor under 120 s, and it stops at 60% of that start; a bank grow
 those until it settles anew. A start row says both (`peakS`,
 `startS`, logged as `peak=` and `start=`).
 
-A copy row that ends `stopped` says what stopped it (`stopBy`): `stream` (a stream started, which gets
+A copy row that ends `stopped` says what stopped it (`stopBy`): `load` (the room's player began loading something
+else, which gets the connection; it picks up after), `stream` (a stream started, which gets
 the bandwidth), `share:<why>` (a download alongside the stream gave way), `stream-only`, `delete` (its
 copy was deleted) or `store` (the copies' store was switched).
 
@@ -104,9 +105,16 @@ page. A `play` row also says the sound asked for (`audioPick`), the one heard (`
 `soundLang`) and the subtitle on (`sub`).
 
 The server logs a party room's own changes too: `timeline … op=… item=… pos=… phase=… why=…` for each
-load, play, pause, seek, stall and end (where the room left an item: `from=<item>@<s>`), `shows …` for
+load, play, pause, seek, stall and end (where the room left an item: `from=<item>@<s>`; what a play or
+pause came from: `via=button`, `picture` (a click on it), `refocus` (a click that also brought the window
+to the front), `key` or `media` (a media key or headset)), `shows …` for
 an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
-turns Streaming only on or off.
+turns Streaming only on or off. `player … user=… ok -> stalled eta=6` is a viewer's own player going into
+or out of trouble (`stalled`, `failed`; `low`, coming in slower than it plays, only as what came before),
+with the seconds it gave until that's over. Each page says this in its `copy-state` frame, and
+the others' status line shows it.
+`call still … user=… <who> 7.0 s, sound too` (a `callevent` row as well): that person's picture stood
+still on this screen for that long, said once it moved again, and whether their sound had stopped with it.
 
 ## The server's access log
 

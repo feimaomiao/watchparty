@@ -2,8 +2,10 @@
  * shows featured (its Jellyfin backdrop and logo, the next episode, Play for the room) with the others
  * in a strip to feature instead; no shows: how to start. An item that hasn't started here yet: its
  * title card, with what the room is doing, until its picture plays (joining a room that's well into
- * an item shows none). In a call, the cameras take the right half: __wpHost.callSlot() is #wp-infocall
- * while the view is up, and 'wp-callslot' on window says it changed (overlay-call.js stages them there).
+ * an item shows none); one that comes on by itself (the next episode) gets a short one, its words and
+ * nothing to press, which fades in over the last picture and out over the next. In a call, the cameras
+ * take the right half of the lobby and of a card the room is paused on (slotTakes): __wpHost.callSlot()
+ * is #wp-infocall then, and 'wp-callslot' on window says it changed (overlay-call.js stages them there).
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
@@ -19,17 +21,17 @@
     infoMeta = R.infoMeta,
     jf = R.jf,
     sNow = R.sNow,
-    statusLine = R.statusLine,
+    slotTakes = R.slotTakes,
+    SLOT_WAIT_MS = R.SLOT_WAIT_MS,
     targetPos = R.targetPos;
 
   var CARD_LATE_S = 3; // further into the item than this when it came on here: no title card
   var OUT_MS = 600; // the card's fade as the picture comes up (room.css)
-  var SLOT_WAIT_MS = 2000; // a title card gives the call its half only once it has been up this long: the
-  // start gate before the next episode (1-3 s) mustn't bounce the cameras over and back
   var got = {},
     asked = {}; // id -> the item (Users/Items: overview, image tags); ids already asked for
   var gotN = 0; // items come in so far (a redraw's cue: one asked for again comes back)
-  var card = null; // {item, on}: the item a title card is for, and whether it still shows
+  var card = null; // {item, on, quick}: the item a title card is for, whether it still shows, and whether
+  // it came on by itself (a short card: its words only, until the room pauses on it)
   var feat = 0; // which of the room's shows the lobby features (this viewer's pick)
   var pick = -1; // on a paused item's title card: a show of the room's looked at instead (-1: what's on)
   var home = false; // this viewer went to the room's home (its lobby) while an item is on (← in the header): the picture plays on in a small window; ← again is the homepage
@@ -39,9 +41,10 @@
     outT = null,
     artOn = null,
     artLayer = 0;
-  var slotAt = 0,
+  var heldAt = 0,
     slotT = null,
-    slotWas = false; // when the call may take the half; what 'wp-callslot' last said
+    slotWas = false; // since when the room is paused on this card (0: it isn't); what 'wp-callslot' last said
+  var modeAt = 0; // when this mode came up
   var stripX = 0; // how far the lobby's strip of shows is scrolled (kept across rebuilds)
   var ART_W = Math.min(1920, Math.ceil((window.innerWidth * (window.devicePixelRatio || 1)) / 480) * 480);
 
@@ -89,14 +92,31 @@
       return 'lobby';
     }
     if (!card || card.item !== tl.item) {
-      card = { item: tl.item, on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S) };
+      card = {
+        item: tl.item,
+        on: !(tl.phase === 'playing' && targetPos(tl, sNow()) > CARD_LATE_S),
+        quick: tl.phase !== 'paused'
+      };
       pick = -1;
     }
     if (home) return 'lobby';
     return card.on ? 'card' : null;
   }
   function slotOn() {
-    return mode === 'lobby' || (mode === 'card' && Date.now() >= slotAt);
+    return slotTakes({
+      mode: mode,
+      was: slotWas,
+      phase: R.TL && R.TL.phase,
+      heldMs: heldAt ? Date.now() - heldAt : 0
+    });
+  }
+  // the room paused on the card, or not any more (every render)
+  function slotHeld() {
+    var on = mode === 'card' && !!R.TL && R.TL.phase === 'paused';
+    if (on === !!heldAt) return;
+    heldAt = on ? Date.now() : 0;
+    clearTimeout(slotT);
+    if (on) slotT = setTimeout(slotCheck, SLOT_WAIT_MS + 20);
   }
   function slotCheck() {
     if (slotOn() === slotWas) return;
@@ -109,25 +129,24 @@
     if (m === mode) return;
     var box = $('wp-info'),
       was = mode;
+    var shown = Date.now() - modeAt,
+      linger = m ? 0 : R.titleLinger(was === 'card' && !!card && card.quick, shown);
     mode = m;
-    clearTimeout(slotT);
-    if (m === 'card' && !slotWas) {
-      slotAt = Date.now() + SLOT_WAIT_MS;
-      slotT = setTimeout(slotCheck, SLOT_WAIT_MS + 20);
-    }
+    modeAt = Date.now();
     document.body.classList.toggle('wp-info-on', !!m);
     clearTimeout(outT);
     if (m) {
       box.hidden = false;
       box.classList.remove('wp-info-out');
     } else {
+      box.style.setProperty('--wp-linger', linger + 'ms');
       box.classList.add('wp-info-out'); // the picture comes up from behind it
       outT = setTimeout(function () {
         if (!mode) {
           box.hidden = true;
           sig = '';
         }
-      }, OUT_MS);
+      }, OUT_MS + linger);
     }
     slotCheck();
     if (!!was !== !!m) {
@@ -524,6 +543,9 @@
     stripArrows(wrap);
   }
 
+  function quickCard() {
+    return mode === 'card' && !!card && card.quick && !!R.TL && R.TL.phase !== 'paused';
+  }
   function titleCard(body) {
     var tl = R.TL,
       it = got[tl.item],
@@ -544,6 +566,10 @@
     setArt(imageUrl(R.JF, infoArt(it).backdrop, ART_W));
     add(body, titleBlock(it, it.SeriesName || it.Name));
     if (it.Type === 'Episode') add(body, episodeBlock(it, false));
+    if (quickCard()) {
+      add(body, el('p', 'wp-info-state wp-info-soon', cardState(tl)));
+      return;
+    }
     add(body, metaBlock(it));
     if (it.Overview) add(body, el('p', 'wp-info-over', it.Overview));
     var act = el('div', 'wp-info-act');
@@ -581,7 +607,7 @@
             label,
             'play_arrow',
             function () {
-              R.togglePlay();
+              R.togglePlay('button');
             },
             true
           )
@@ -602,7 +628,7 @@
   // what the room is doing, said on the card (the stage's status line is hidden while it's up)
   function cardState(tl) {
     if (tl.phase === 'paused' && tl.pos < 1 && tl.why !== 'ended') return "Press play when everyone's here.";
-    return statusLine(tl, R.me) || 'Starting…';
+    return R.statusText() || 'Starting…';
   }
 
   // -- drawing it: the body again only when what it says changed (a rebuilt button loses focus) --
@@ -610,37 +636,51 @@
     var m = whichMode();
     setMode(m);
     setMini(m === 'lobby' && home);
+    slotHeld();
     if (!m) return;
     var tl = R.TL || {},
-      s = [
-        m,
-        feat,
-        pick,
-        home,
-        JSON.stringify(R.roomShows()),
-        tl.item,
-        tl.phase,
-        tl.why,
-        tl.pos,
-        tl.by,
-        gotN,
-        JSON.stringify(R.who), // (names and pictures)
-        R.roomMeta.name || '',
-        JSON.stringify(overlayView())
-      ].join('|');
-    if (s === sig) return;
+      body = $('wp-info-body'),
+      quick = quickCard();
+    // (a short card isn't drawn again for what it doesn't show: its words would come in anew each time)
+    var s = quick
+      ? [m, 'quick', tl.item, !!got[tl.item]].join('|')
+      : [
+          m,
+          feat,
+          pick,
+          home,
+          JSON.stringify(R.roomShows()),
+          tl.item,
+          tl.phase,
+          tl.why,
+          tl.pos,
+          tl.by,
+          gotN,
+          JSON.stringify(R.who), // (names and pictures)
+          R.roomMeta.name || '',
+          JSON.stringify(overlayView())
+        ].join('|');
+    if (s === sig) {
+      cardWords();
+      return;
+    }
     sig = s;
-    var body = $('wp-info-body'),
-      focusKey = body.contains(document.activeElement) && document.activeElement.getAttribute('data-k');
+    var focusKey = body.contains(document.activeElement) && document.activeElement.getAttribute('data-k');
     body.innerHTML = '';
     if (m === 'lobby') lobby(body);
     else titleCard(body);
-    body.className = 'wp-info-' + m;
+    body.className = 'wp-info-' + m + (quick ? ' wp-info-quick' : '');
     stripKeep(body);
     if (focusKey) {
       var f = body.querySelector('[data-k="' + focusKey + '"]');
       if (f) f.focus();
     }
+  }
+  // who a start waits for and for how long, as that changes: the card's one moving line
+  function cardWords() {
+    var st = mode === 'card' && pick < 0 && R.TL && $('wp-info-body').querySelector('.wp-info-state'),
+      t = st ? cardState(R.TL) : '';
+    if (st && st.textContent !== t) st.textContent = t;
   }
   // -- the room's home while an item is on: the lobby, with the picture in a small window (room.css
   // body.wp-mini; #wp-mini over it, a click back to it). ← Room in the header comes here, then ← Home page --
@@ -694,6 +734,7 @@
   });
   R.renderInfo = render;
   R.infoPlayed = played;
+  R.infoState = cardWords;
   R.askItem = getItem;
   R.itemInfo = function (id) {
     return got[id] || null;

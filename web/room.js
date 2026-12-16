@@ -14,6 +14,7 @@
   'use strict';
 
   var READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
+  var STALL_OVER_S = 1; // buffered ahead again before a stall of ours is over (a stream)
   var DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
   var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
@@ -462,8 +463,43 @@
   }
   // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
   // can't have READY_AHEAD_S buffered ahead of it
-  function readyEnough(ahead, isFile, left) {
-    return !!isFile || ahead >= (left > 0 ? Math.min(READY_AHEAD_S, Math.max(0, left - 0.25)) : READY_AHEAD_S);
+  function needAhead(want, left) {
+    return left > 0 ? Math.min(want, Math.max(0, left - 0.25)) : want;
+  }
+  // What a stream wants ahead to go on: want, or more once it has run dry again and again (n times in the
+  // last BANK_FOR_MS). A link a little too slow then makes the room wait once, for longer, where it
+  // stopped every few seconds (2026-12-16, a test's slow link: a 1 s stop every 7).
+  // sinceMs: since it last did. Past BANK_MAX_MS the plain want will do: a stream with a hole a few seconds
+  // on never has that much unbroken, and the room must not wait for it for good.
+  var BANK_FOR_MS = 120000,
+    BANK_MAX_MS = 30000;
+  function bankWant(want, n, sinceMs) {
+    return n < 2 || sinceMs > BANK_MAX_MS ? want : Math.max(want, n === 2 ? 8 : 15);
+  }
+  function readyEnough(ahead, isFile, left, want) {
+    return !!isFile || ahead >= needAhead(want || READY_AHEAD_S, left);
+  }
+  // A stall is over: the player can play on, with STALL_OVER_S here (less at the item's end: 2026-12-15
+  // a stall with 0.55 s left wanted 1 s ahead, and held the room until someone pressed Next).
+  // end: the item's end, 0 = unknown
+  function stallOver(readyState, ahead, isFile, at, end, want) {
+    var left = end > 0 ? Math.max(0.01, end - at) : 0;
+    return readyState >= 3 && (!!isFile || ahead >= needAhead(want || STALL_OVER_S, left));
+  }
+  // Whether the info view (room-info.js) gives the call its half of the stage. The lobby does. A title card
+  // only once the room has sat paused on it for SLOT_WAIT_MS, or when the call has the half already: an
+  // item coming on or changing never moves the cameras over for a few seconds and back again.
+  // s: {mode 'lobby' | 'card' | null, was: it has the half now, phase, heldMs: paused on this card so long}
+  var SLOT_WAIT_MS = 2000;
+  function slotTakes(s) {
+    if (s.mode !== 'card') return s.mode === 'lobby';
+    return !!s.was || (s.phase === 'paused' && s.heldMs >= SLOT_WAIT_MS);
+  }
+  // How long a title card's words stay over the picture after its backdrop has gone (ms): a quick change of
+  // episode still shows what came on, and the picture is never held back for it. shown: how long it was up
+  var TITLE_MS = 2600;
+  function titleLinger(quick, shown) {
+    return quick ? clamp(TITLE_MS - shown, 0, TITLE_MS) : 0;
   }
   // A position the player can actually reach: never past the item's end (end 0 = unknown).
   function reachable(pos, end) {
@@ -803,6 +839,15 @@
       x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
+  // When the item ends by this browser's clock (ms), if the room plays on from pos: shown beside the time.
+  // was: the answer shown now, kept until it is ENDS_STEP_MS off (a pause, a seek), so the clocks' own
+  // small differences never flip the minute back and forth. 0: not known
+  var ENDS_STEP_MS = 5000;
+  function endsAt(was, now, pos, end) {
+    if (!(end > 0)) return 0;
+    var at = now + Math.max(0, end - pos) * 1000;
+    return was && Math.abs(at - was) < ENDS_STEP_MS ? was : at;
+  }
   // The room's settings as a page reads them: party.py stores only what differs from these defaults.
   function dropPauseOn(meta) {
     return !meta || meta.dropPause !== false;
@@ -1029,8 +1074,131 @@
     if (names.length < 2) return names[0] || '';
     return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
-  // The status line for a timeline frame. me = this viewer's user name.
-  function statusLine(tl, me) {
+  // -- how each viewer's player is doing (the copy-state frames' state and eta), said to the others --
+  // A player says: loading (nothing to play yet), click (the browser wants a click first), stalled (it ran
+  // dry), low (a stream coming in slower than it plays, close to running dry), failed, ok. The server adds
+  // away: their connection dropped a moment ago, and the room plays on for now (hub.py). eta, s: until it
+  // can play again; for low, until it runs dry; null when there's nothing to go by.
+  var RATE_WINDOW_MS = 15000, // how far back a stream's speed is looked at
+    RATE_MIN_MS = 5000,
+    LOW_ON_S = 10, // this little ahead, and dry within LOW_DRY_S, is low; until LOW_OFF_S is ahead
+    LOW_OFF_S = 16,
+    LOW_DRY_S = 30,
+    LATE_MS = 8000, // a wait this long with no estimate says how long it has been
+    FAILED_SAID_MS = 30000,
+    LOW_SAID_S = 15, // the others hear of a low one only this close to it
+    ETA_MAX_S = 600;
+  // Seconds of the item coming in per second, from [{t ms, end: where the buffer ends, s}]; null: too little seen
+  function fillRate(seen) {
+    if (seen.length < 2) return null;
+    var a = seen[0],
+      b = seen[seen.length - 1];
+    if (b.t - a.t < RATE_MIN_MS) return null;
+    return Math.max(0, ((b.end - a.end) * 1000) / (b.t - a.t));
+  }
+  // s: {failed, click, ready: nothing to wait for on this page, loaded: it has had a picture, usualMs: what a
+  // load here usually takes, tookMs: this one so far, ahead, need: s wanted ahead to go on, stalled,
+  // rate (fillRate), piece: a stream's pieces {s, dur, at} (room-sync.js pieceOf), now: ms, stream, left: s to the item's end, was: the state it was in}
+  function playerState(s) {
+    if (s.failed) return { state: 'failed', eta: null };
+    if (s.click) return { state: 'click', eta: null };
+    if (!s.ready || s.stalled) {
+      var ms = null;
+      if (!s.loaded) ms = s.usualMs > 0 ? s.usualMs - s.tookMs : null;
+      // (as many pieces as it takes, less the time the one under way has had)
+      else if (s.piece)
+        ms = Math.max(1, Math.ceil((s.need - s.ahead) / s.piece.dur)) * s.piece.s * 1000 - (s.now - s.piece.at);
+      else if (s.rate > 0.05) ms = (Math.max(0, s.need - s.ahead) * 1000) / s.rate;
+      return {
+        state: s.stalled ? 'stalled' : 'loading',
+        eta: ms > 0 ? Math.min(ETA_MAX_S, Math.ceil(ms / 1000)) : null
+      };
+    }
+    if (s.stream && s.rate !== null && s.rate < 0.95 && s.ahead < s.left - 1) {
+      var dry = s.ahead / (1 - s.rate);
+      if (s.ahead < (s.was === 'low' ? LOW_OFF_S : LOW_ON_S) && dry < (s.was === 'low' ? 2 : 1) * LOW_DRY_S)
+        return { state: 'low', eta: Math.max(1, Math.round(dry)) };
+    }
+    return { state: 'ok', eta: null };
+  }
+  // Whether the others should hear of it now. last: {state, eta, at ms} as sent, or null
+  function stateDue(last, h, now) {
+    if (!last) return h.state !== 'ok';
+    if (last.state !== h.state) return true;
+    if (h.state === 'ok' || now - last.at < 3000) return false;
+    var left = last.eta === null ? null : last.eta - (now - last.at) / 1000;
+    if (h.eta === null) return false; // (theirs runs out by itself)
+    return left === null || Math.abs(left - h.eta) >= 4;
+  }
+  // One user's entry of the copy-states frame that came at `at`, its eta run down to now; null: none
+  function stateOf(users, user, at, now) {
+    var best = null;
+    (users || []).forEach(function (u) {
+      if (u.user !== user || !u.state) return;
+      if (!best || best.state === 'failed' || (u.state === 'ok' && best.state !== 'ok')) best = u; // (two tabs: the one that plays)
+    });
+    if (!best) return null;
+    var left = typeof best.eta === 'number' ? best.eta - (now - at) / 1000 : 0;
+    return { state: best.state, eta: left >= 0.5 ? left : null, name: best.name || best.user };
+  }
+  // 'about 6 s', 'about 40 s', 'about 2 min'
+  function aboutS(s) {
+    if (s >= 90) return 'about ' + Math.round(s / 60) + ' min';
+    return 'about ' + (s > 10 ? Math.round(s / 5) * 5 : Math.max(1, Math.round(s))) + ' s';
+  }
+  // What a wait says after its words. w: {states: user -> stateOf, sinceMs: how long it has been}
+  function waitTail(tl, w) {
+    if (!w) return '';
+    var users =
+      tl.phase === 'waiting'
+        ? tl.why === 'dropped'
+          ? []
+          : [tl.by]
+        : (tl.waitingFor || []).map(function (x) {
+            return x.user;
+          });
+    var eta = 0;
+    for (var i = 0; i < users.length && eta !== null; i++) {
+      var s = w.states[users[i]];
+      eta = s && s.eta !== null ? Math.max(eta, s.eta) : null;
+    }
+    if (eta) return ' ' + aboutS(eta);
+    return w.sinceMs >= LATE_MS ? ' ' + Math.floor(w.sinceMs / 1000) + ' s so far' : '';
+  }
+  // While the room plays: whose player is in trouble, this viewer's first. sinceMs: user -> how long so
+  function troubleLine(states, me, sinceMs) {
+    var mine = states[me];
+    if (mine && mine.state === 'low')
+      return (
+        'This video comes in slower than it plays. It may stop to load' +
+        (mine.eta ? ' in ' + aboutS(mine.eta) : '') +
+        '.'
+      );
+    for (var u in states) {
+      var s = states[u];
+      if (u === me || !s || !(sinceMs[u] >= 1500)) continue; // (a blink of one isn't worth a line)
+      if (s.state === 'failed' && sinceMs[u] > FAILED_SAID_MS) continue; // (said: not over the picture all night)
+      if (s.state === 'failed') return s.name + "'s video stopped working. The room goes on without it.";
+      if (s.state === 'away')
+        return s.name + ' lost the connection. Reconnecting… ' + Math.floor(sinceMs[u] / 1000) + ' s';
+      if (s.state === 'click') return s.name + ' has to click on their page before it can play.';
+      if (s.state === 'loading' || s.state === 'stalled')
+        return s.name + "'s video is loading…" + (s.eta ? ' ' + aboutS(s.eta) : '');
+      if (s.state === 'low' && s.eta && s.eta <= LOW_SAID_S)
+        return s.name + "'s video is running low. It may stop to load in " + aboutS(s.eta) + '.';
+    }
+    return '';
+  }
+  // What a load usually takes in this browser, per way of playing: a running average (ms)
+  function usualLoad(was, ms) {
+    return Math.round(was > 0 ? was * 0.7 + ms * 0.3 : ms);
+  }
+  // The status line for a timeline frame. me = this viewer's user name; w: waitTail's, when there is one
+  function statusLine(tl, me, w) {
+    var s = statusWords(tl, me, w);
+    return /…$/.test(s) && tl && tl.item ? s + waitTail(tl, w) : s;
+  }
+  function statusWords(tl, me, w) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
     var who = tl.by === me ? 'You' : tl.byNick || tl.by || 'Someone';
     var held = waitingWords(tl.waitingFor, me),
@@ -1040,6 +1208,8 @@
         return held ? 'Loading… waiting for ' + held + '.' : 'Loading…';
       case 'starting':
         if (held === 'you') return 'Starting when your player is ready…';
+        var only = w && (tl.waitingFor || []).length === 1 && w.states[tl.waitingFor[0].user];
+        if (only && only.state === 'click') return 'Starting when ' + held + ' has clicked on their page…';
         return held
           ? 'Starting when ' + held + (many ? ' are' : ' is') + ' ready…'
           : 'Starting when everyone is ready…';
@@ -1053,7 +1223,7 @@
         return 'Paused at ' + fmtTime(tl.pos);
       case 'playing':
         if (tl.stay) return 'Stopping after this one (' + tl.stay + ' cancelled).';
-        return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
+        return ''; // (a next one is the pop-up's and the title card's to say: here it stayed all episode)
     }
     return '';
   }
@@ -1490,6 +1660,11 @@
     driftAction: driftAction,
     bufferAhead: bufferAhead,
     readyEnough: readyEnough,
+    stallOver: stallOver,
+    needAhead: needAhead,
+    bankWant: bankWant,
+    slotTakes: slotTakes,
+    titleLinger: titleLinger,
     reachable: reachable,
     subtitleKind: subtitleKind,
     probeCan: probeCan,
@@ -1507,7 +1682,14 @@
     newRoomId: newRoomId,
     roomIdFrom: roomIdFrom,
     fmtTime: fmtTime,
+    endsAt: endsAt,
     statusLine: statusLine,
+    fillRate: fillRate,
+    playerState: playerState,
+    stateDue: stateDue,
+    stateOf: stateOf,
+    troubleLine: troubleLine,
+    usualLoad: usualLoad,
     waitingWords: waitingWords,
     SEEK_OVER_S: SEEK_OVER_S,
     dropPauseOn: dropPauseOn,
@@ -1922,7 +2104,8 @@
     });
   }
   function status(text) {
-    $('wp-status').textContent = text || '';
+    var el = $('wp-status');
+    if (el.textContent !== (text || '')) el.textContent = text || ''; // (a wait's seconds: twice a second)
   }
   function err(code, text) {
     var e = new Error(text || code);
@@ -2278,6 +2461,8 @@
       else if (m.type === 'copy-pref') copyPref(m.streamOnly === true);
       else if (m.type === 'copy-states') {
         R.HOLDERS = m.users || [];
+        R.holdersAt = Date.now();
+        R.heardStates();
         R.renderShows();
       } else if (m.type === 'present') {
         R.present = m.users || [];
@@ -2322,15 +2507,18 @@
         ws.onclose = null;
         ws.close();
         R.stopItem();
+        R.dropFrame();
         msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), {
           label: 'All rooms',
           href: BASE + '/'
         });
+        R.offline = false; // (closed on purpose: nothing reconnects)
         status('');
       } else if (m.type === 'error' && m.reason === 'rooms-full')
         R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
       else if (m.type === 'error' && m.reason === 'auth') {
         R.stopItem();
+        R.dropFrame();
         setPref('wp_room_auth', null);
         R.A = null;
         ws.close();
@@ -2349,6 +2537,7 @@
     ws = null;
     joinedRaw = null;
     chans.slice().forEach(dropChannel);
+    R.offline = !!R.A; // (until the next joined: room-sync.js statusText)
     status(R.A ? 'Reconnecting…' : '');
     setTimeout(
       function () {
@@ -2433,6 +2622,9 @@
   };
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
+    window.addEventListener('focus', function () {
+      R.focusAt = Date.now(); // (room-sync.js cameBy)
+    });
     $('wp-start').addEventListener('click', function () {
       R.seekRoom(0);
     });
@@ -2773,7 +2965,7 @@
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
       if (e.key === ' ' || e.key === 'k') {
         e.preventDefault();
-        R.togglePlay();
+        R.togglePlay('key');
       } else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();
@@ -3026,6 +3218,7 @@
         return du > 0 ? (by * 8) / du : null;
       }
     };
+    R.stream = stream;
     loadScriptOnce('stall-telemetry.js').then(telReady, telReady); // (nothing is kept if it can't load)
     connect();
     window.addEventListener('online', reconnectNow);
@@ -3160,6 +3353,7 @@
   R.epLabel = epLabel;
   R.err = err;
   R.fmtTime = fmtTime;
+  R.endsAt = endsAt;
   R.itemTitle = itemTitle;
   R.jf = jf;
   R.loadScriptOnce = loadScriptOnce;
@@ -3170,6 +3364,15 @@
   R.probeCan = probeCan;
   R.reachable = reachable;
   R.readyEnough = readyEnough;
+  R.stallOver = stallOver;
+  R.needAhead = needAhead;
+  R.bankWant = bankWant;
+  R.BANK_FOR_MS = BANK_FOR_MS;
+  R.READY_AHEAD_S = READY_AHEAD_S;
+  R.STALL_OVER_S = STALL_OVER_S;
+  R.slotTakes = slotTakes;
+  R.SLOT_WAIT_MS = SLOT_WAIT_MS;
+  R.titleLinger = titleLinger;
   R.roomProfile = roomProfile;
   R.sNow = sNow;
   R.send = send;
@@ -3181,6 +3384,13 @@
   R.signOut = signOut;
   R.status = status;
   R.statusLine = statusLine;
+  R.fillRate = fillRate;
+  R.RATE_WINDOW_MS = RATE_WINDOW_MS;
+  R.playerState = playerState;
+  R.stateDue = stateDue;
+  R.stateOf = stateOf;
+  R.troubleLine = troubleLine;
+  R.usualLoad = usualLoad;
   R.subtitleKind = subtitleKind;
   R.targetPos = targetPos;
   R.timelineNote = timelineNote;

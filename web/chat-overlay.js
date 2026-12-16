@@ -29,6 +29,35 @@
     else if (i.frames !== null && i.lastFrames !== null && i.frames === i.lastFrames) out.push('stuck');
     return out;
   }
+  // What a tile says about its link, {text, over: it's over a picture that still shows}. p: call.js's
+  // snapshot of one person; shownMs: how long the tile has been up. A camera held back on purpose is not a
+  // broken one, so each has its own words. There's no telling when a link comes back: a lost one counts
+  // down to the fresh connection that's then made (call.js GRACE_MS).
+  function linkNote(p, shownMs) {
+    var secs = function (ms) {
+      return Math.max(1, Math.floor(ms / 1000)) + ' s';
+    };
+    if (p.state !== 'connected') {
+      if (p.grace) return { text: 'They lost the connection. Waiting for them…', over: false };
+      if (typeof p.badMs !== 'number') return { text: 'Connecting…', over: false };
+      var left = p.retryMs - p.badMs;
+      return {
+        text:
+          'Connection lost. Reconnecting…' + (p.badMs >= 3000 && left >= 1000 ? ' A fresh try in ' + secs(left) : ''),
+        over: false
+      };
+    }
+    if (p.held && !p.hasVideo) return { text: shownMs < 4000 ? '' : 'Camera paused to protect the movie', over: false };
+    var still = typeof p.stillMs === 'number' ? p.stillMs : null;
+    if (still >= 3000 && still < 60000) {
+      if (p.quietMs >= 3000) return { text: 'Nothing is coming through. Waiting… ' + secs(still), over: true };
+      return { text: 'Picture stopped, the sound still works… ' + secs(still), over: true };
+    }
+    if (!p.hasVideo && (still === null || still >= 3000))
+      return { text: shownMs < 4000 ? '' : 'Camera paused', over: false };
+    if (p.slowMs >= 5000) return { text: 'Weak connection: the picture is slow', over: true };
+    return { text: '', over: false };
+  }
   function newMsgLabel(n) {
     return n + ' new message' + (n === 1 ? '' : 's');
   }
@@ -907,6 +936,7 @@
       cleanErrText: cleanErrText,
       errStack: errStack,
       tileTrouble: tileTrouble,
+      linkNote: linkNote,
       movieVideo: movieVideo,
       gridLayout: gridLayout,
       rotateCams: rotateCams,
@@ -3749,6 +3779,7 @@
   O.stickerCost = stickerCost;
   O.stickerFrac = stickerFrac;
   O.tileTrouble = tileTrouble;
+  O.linkNote = linkNote;
   O.toastDurationMs = toastDurationMs;
   O.toastShouldShow = toastShouldShow;
   O.openSettings = openSettings;

@@ -860,6 +860,35 @@ def test_no_return_inside_the_grace_holds_the_room(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_the_others_hear_at_once_of_a_dropped_link_and_of_the_return(monkeypatch):
+    """The room plays on for the grace: until now nothing on the other screens said why they went quiet."""
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.6)
+
+    def bob(f):
+        return [(u["state"], u["item"], u["name"]) for u in f["users"] if u["user"] == "bob"]
+
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            t = await _playing(a, b)
+            b.transport.abort()
+            assert bob(await _recv_type(a, "copy-states")) == [("away", None, "bob")]
+            async with websockets.connect(url) as b2:
+                now = wire.now_ms()
+                await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
+                assert bob(await _recv_type(a, "copy-states")) == []  # (back: their page says the rest)
+                b2.transport.abort()
+                assert bob(await _recv_type(a, "copy-states")) == [("away", None, "bob")]
+                assert (await _recv_type(a, "timeline", timeout=2.0))["why"] == "dropped"
+                assert bob(await _recv_type(a, "copy-states")) == []  # the timeline says it from here
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_clean_play_takes_only_a_well_formed_report():
     good = {"item": A, "pos": 12.34567, "at": 1_700_000_000_000, "playing": True, "x": 1}
     assert wire.clean_play(good) == {"item": A, "pos": 12.346, "at": 1_700_000_000_000, "playing": True}
@@ -893,9 +922,9 @@ def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog):
                 await _send(a, type="tl-ready", rev=t["rev"])
                 await _send(b, type="tl-ready", rev=t["rev"])
                 t = await _recv_type(a, "timeline")  # playing: no line of its own
-                await _send(b, type="tl-cmd", op="pause")
+                await _send(b, type="tl-cmd", op="pause", via="key")
                 t = await _recv_type(a, "timeline")
-                await _send(b, type="tl-cmd", op="seek", pos=2697, rev=t["rev"])
+                await _send(b, type="tl-cmd", op="seek", via="made up", pos=2697, rev=t["rev"])
                 await _recv_type(a, "timeline")
                 await _send(a, type="tl-load", item=B, pos=0)
                 await _recv_type(a, "timeline")
@@ -909,10 +938,11 @@ def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog):
             == "timeline group=%s by=alice op=tl-load item=aaaaaaaa pos=2690 phase=starting why=load from=-@0" % ROOM
         )
         assert lines[1].startswith("timeline group=%s by=bob op=tl-cmd/pause item=aaaaaaaa pos=" % ROOM)
-        assert lines[1].endswith("phase=paused why=pause")
+        assert lines[1].endswith("phase=paused why=pause via=key")
         assert lines[2].startswith(
             "timeline group=%s by=bob op=tl-cmd/seek item=aaaaaaaa pos=2697 phase=paused why=seek from=@2690" % ROOM
         )
+        assert "via" not in lines[2]
         assert lines[3].startswith(
             "timeline group=%s by=alice op=tl-load item=bbbbbbbb pos=0 phase=starting why=load from=aaaaaaaa@2697"
             % ROOM

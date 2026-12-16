@@ -17,6 +17,7 @@
     directSoundOk = R.directSoundOk,
     err = R.err,
     fmtTime = R.fmtTime,
+    endsAt = R.endsAt,
     itemTitle = R.itemTitle,
     jf = R.jf,
     loadScriptOnce = R.loadScriptOnce,
@@ -99,6 +100,7 @@
     } catch (e2) {}
   }
   function failed(text) {
+    dropFrame();
     playDone('failed');
     playerFailed(text);
   }
@@ -186,11 +188,72 @@
         }
       );
   }
+  // What a load usually takes here, by how the item plays (a copy, a file, a stream): what the others are
+  // told while this one loads (room.js playerState). Until it's known how, as the last one played.
+  var LOAD_KEY = 'wp_room_load',
+    loads = null;
+  function loadMap() {
+    if (loads) return loads;
+    try {
+      loads = JSON.parse(pref(LOAD_KEY, '{}')) || {};
+    } catch (e) {
+      loads = {};
+    }
+    return loads;
+  }
+  function loadHow(p) {
+    return p.stage !== 'media' ? loadMap().last : p.copy ? 'copy' : p.kind === 'file' ? 'file' : 'stream';
+  }
+  function usualLoadMs(p) {
+    return +loadMap()[loadHow(p)] || 0;
+  }
+  function loadTook(p) {
+    if (p.hadPicture) return;
+    p.hadPicture = true;
+    if (p.hidden0 || document.hidden || p.tries) return; // (a hidden tab loads when it's looked at)
+    var m = loadMap(),
+      how = loadHow(p);
+    m[how] = R.usualLoad(+m[how] || 0, Math.min(60000, Date.now() - p.t0));
+    m.last = how;
+    setPref(LOAD_KEY, JSON.stringify(m));
+  }
+  // The picture's last frame, held over the stage while another comes (the next episode, another track, a
+  // far jump): the new one fades in from it, or the title card does, where there was a cut to black.
+  // Nothing drawn yet, and an earlier frame stays. dropFrame: the new picture is here, or none is coming.
+  var FRAME_OUT_MS = 500;
+  var heldFrame = null;
+  function holdFrame(v) {
+    if (!v || v.readyState < 2 || !v.videoWidth || !v.clientWidth) return;
+    var k = Math.min(1, (v.clientWidth * Math.min(2, window.devicePixelRatio || 1)) / v.videoWidth),
+      c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(v.videoWidth * k));
+    c.height = Math.max(1, Math.round(v.videoHeight * k));
+    c.className = 'wp-frame';
+    c.setAttribute('aria-hidden', 'true');
+    try {
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    } catch (e) {
+      return;
+    }
+    if (heldFrame) heldFrame.remove();
+    heldFrame = c;
+    $('wp-video').appendChild(c);
+  }
+  function dropFrame() {
+    var c = heldFrame;
+    if (!c) return;
+    heldFrame = null;
+    c.classList.add('wp-out');
+    setTimeout(function () {
+      c.remove();
+    }, FRAME_OUT_MS);
+  }
   function stopItem() {
     clearTimeout(R.playTimer);
     if (!R.P) return;
     var p = R.P;
     R.P = null;
+    holdFrame(p.v);
     playDone('stopped', p);
     clearTimeout(p.syncT);
     clearInterval(p.loadT);
@@ -232,6 +295,9 @@
     o = o || {};
     var again = !!R.P && R.P.item === id;
     stopItem();
+    // (a download ahead stands aside from here, not only once this one plays: 2026-12-15, with one running,
+    // each request of a load took 2.5 s and the room waited 5 s between episodes)
+    if (window.__wpLocalCopy && window.__wpLocalCopy.makeWay) window.__wpLocalCopy.makeWay(id);
     R.tel('trace', again ? 'room-reload' : 'room-item');
     // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
     if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
@@ -648,7 +714,7 @@
           });
           hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
             try {
-              abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration });
+              abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration, at: Date.now() });
               if (abr.frags.length > 60) abr.frags.shift();
             } catch (e) {}
           });
@@ -768,11 +834,16 @@
       R.checkReady();
     });
     v.addEventListener('playing', function () {
-      if (R.P && R.P.v === v) R.infoPlayed();
+      if (!R.P || R.P.v !== v) return;
+      dropFrame();
+      R.infoPlayed();
     });
     v.addEventListener('canplay', R.checkReady);
     v.addEventListener('canplay', function () {
-      if (R.P && R.P.v === v) playDone('ok');
+      if (!R.P || R.P.v !== v) return;
+      playDone('ok');
+      loadTook(R.P);
+      if (!v.seeking) dropFrame();
     });
     v.addEventListener('progress', R.checkReady);
     // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
@@ -1379,10 +1450,22 @@
       pp = R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting') ? 'pause' : 'play_arrow';
     if (ppi.textContent !== pp) ppi.textContent = pp;
     $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
+    renderEnds(R.TL && R.TL.item ? R.itemEnd() : 0);
     if (!R.dragging && dur) $('wp-seek').value = String(Math.round((1000 * pos) / dur));
     renderNextBtn();
     applyOffset();
     renderCc();
+  }
+  // "Ends at 10:42 PM", by this browser's clock: where the room is, not this player (one catching up
+  // doesn't change when the movie ends). Paused, it moves on with the clock: when it would end from now
+  var endsShown = { at: 0, text: '' };
+  function renderEnds(end) {
+    var at = endsAt(endsShown.at, Date.now(), end ? R.curPos() : 0, end);
+    if (at === endsShown.at) return;
+    endsShown.at = at;
+    var t = at ? 'Ends at ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    if (t === endsShown.text) return;
+    endsShown.text = $('wp-ends').textContent = t;
   }
   // ⏭ moves the room on to what's queued (the up-next box's Play now, any time); off with nothing queued
   function renderNextBtn() {
@@ -1405,8 +1488,12 @@
         title: R.P.info.Name,
         artist: R.P.info.SeriesName || ''
       });
-      navigator.mediaSession.setActionHandler('play', R.togglePlay);
-      navigator.mediaSession.setActionHandler('pause', R.togglePlay);
+      navigator.mediaSession.setActionHandler('play', function () {
+        R.mediaKey('play');
+      });
+      navigator.mediaSession.setActionHandler('pause', function () {
+        R.mediaKey('pause');
+      });
       navigator.mediaSession.setActionHandler('seekbackward', function () {
         R.seekRoom(R.curPos() - 10);
       });
@@ -1431,6 +1518,8 @@
   R.toggleCc = toggleCc;
   R.hideSyncChip = hideSyncChip;
   R.stopItem = stopItem;
+  R.dropFrame = dropFrame;
+  R.usualLoadMs = usualLoadMs;
   R.subOffset = subOffset;
   R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

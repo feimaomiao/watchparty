@@ -304,6 +304,216 @@ eq(
   [r.reachable(130, 120), r.reachable(50, 120), r.reachable(130, 0)],
   [119.95, 50, 130]
 );
+eq(
+  'stall over: a second here, or what is left of the item',
+  [
+    r.stallOver(4, 0.9, false, 50, 100),
+    r.stallOver(4, 1, false, 50, 100),
+    r.stallOver(4, 0.55, false, 1350.9, 1351.45),
+    r.stallOver(4, 0, false, 1351.45, 1351.45),
+    r.stallOver(2, 30, false, 50, 100),
+    r.stallOver(3, 0, true, 50, 100),
+    r.stallOver(4, 0.9, false, 50, 0)
+  ],
+  [false, true, true, true, false, true, false]
+);
+eq(
+  'ends at: what is left from now; kept while only the clocks differ; a pause or a seek moves it',
+  [
+    r.endsAt(0, 1000, 60, 100),
+    r.endsAt(41000, 2400, 61, 100),
+    r.endsAt(41000, 21000, 60, 100),
+    r.endsAt(41000, 1000, 90, 100),
+    r.endsAt(41000, 1000, 120, 100),
+    r.endsAt(41000, 1000, 0, 0)
+  ],
+  [41000, 41000, 61000, 11000, 1000, 0]
+);
+// ---- how each player is doing, and what the others are told ----
+{
+  const rate = (...ends) => r.fillRate(ends.map((end, i) => ({ t: i * 5000, end })));
+  eq(
+    'fillRate: seconds in per second, once there is enough to go by',
+    [
+      rate(10),
+      r.fillRate([
+        { t: 0, end: 5 },
+        { t: 4000, end: 9 }
+      ]),
+      rate(10, 12.5),
+      rate(10, 10, 20)
+    ],
+    [null, null, 0.5, 1]
+  );
+  const ok = {
+    ready: true,
+    loaded: true,
+    usualMs: 3000,
+    tookMs: 1000,
+    ahead: 60,
+    need: 2,
+    stalled: false,
+    rate: 1.5,
+    piece: null,
+    now: 10000,
+    stream: true,
+    left: 900,
+    was: 'ok'
+  };
+  const st = o => {
+    const a = r.playerState(Object.assign({}, ok, o));
+    return a.state + (a.eta === null ? '' : ' ' + a.eta);
+  };
+  [
+    ['playing well', {}, 'ok'],
+    ['gave up', { failed: true, stalled: true }, 'failed'],
+    ['waits for a click', { click: true, ready: false }, 'click'],
+    ['loading: what it usually takes, less so far', { ready: false, loaded: false }, 'loading 2'],
+    ['loading longer than usual: no guess', { ready: false, loaded: false, tookMs: 5000 }, 'loading'],
+    ['a first load here: no guess', { ready: false, loaded: false, usualMs: 0 }, 'loading'],
+    [
+      'stalled: one piece of the stream, less since the last',
+      { stalled: true, ahead: 0, piece: { s: 6, dur: 3, at: 8000 } },
+      'stalled 4'
+    ],
+    [
+      'stalled: as many pieces as it takes',
+      { stalled: true, ahead: 0, need: 8, piece: { s: 6, dur: 3, at: 8000 } },
+      'stalled 16'
+    ],
+    ['stalled: by the speed it had', { stalled: true, ahead: 0, rate: 0.5 }, 'stalled 4'],
+    ['stalled with nothing coming: no guess', { stalled: true, ahead: 0, rate: 0 }, 'stalled'],
+    ['slower than it plays, nearly dry', { ahead: 6, rate: 0.5 }, 'low 12'],
+    ['slower, with plenty here', { ahead: 60, rate: 0.5 }, 'ok'],
+    ['little here, filling', { ahead: 3, rate: 1.4 }, 'ok'],
+    ['little here, but that is all there is', { ahead: 6, rate: 0, left: 6 }, 'ok'],
+    ['low stays low until it is well clear', { ahead: 14, rate: 0.7, was: 'low' }, 'low 47'],
+    ['a copy is never low', { ahead: 6, rate: 0.5, stream: false }, 'ok']
+  ].forEach(([n, o, want]) => eq('playerState: ' + n, st(o), want));
+
+  const S = (state, eta) => ({ state, eta: eta === undefined ? null : eta });
+  eq(
+    'stateDue: a change, or an estimate well off',
+    [
+      r.stateDue(null, S('ok'), 0),
+      r.stateDue(null, S('loading', 3), 0),
+      r.stateDue({ state: 'stalled', eta: 10, at: 0 }, S('ok'), 100),
+      r.stateDue({ state: 'stalled', eta: 10, at: 0 }, S('stalled', 5), 5000),
+      r.stateDue({ state: 'stalled', eta: 10, at: 0 }, S('stalled', 12), 5000),
+      r.stateDue({ state: 'stalled', eta: 10, at: 0 }, S('stalled', 20), 1000),
+      r.stateDue({ state: 'stalled', eta: null, at: 0 }, S('stalled', 8), 4000),
+      r.stateDue({ state: 'ok', eta: null, at: 0 }, S('ok'), 60000)
+    ],
+    [false, true, true, false, true, false, true, false]
+  );
+  const users = [
+    { user: 'bob', name: 'Bob', state: 'stalled', eta: 10 },
+    { user: 'cat', name: 'Cat', state: 'failed', eta: null },
+    { user: 'cat', name: 'Cat', state: 'ok', eta: null },
+    { user: 'old', name: 'Old' }
+  ];
+  eq(
+    'stateOf: run down since it came; the tab that plays counts; none from an older page',
+    [
+      r.stateOf(users, 'bob', 1000, 5000),
+      r.stateOf(users, 'bob', 1000, 20000).eta,
+      r.stateOf(users, 'cat', 0, 0).state,
+      r.stateOf(users, 'old', 0, 0)
+    ],
+    [{ state: 'stalled', eta: 6, name: 'Bob' }, null, 'ok', null]
+  );
+
+  const W = (states, sinceMs) => ({ states, sinceMs: sinceMs || 0 });
+  const wait = { item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' };
+  const start = { item: 'i', phase: 'starting', waitingFor: [{ user: 'bob', name: 'Bob' }] };
+  const both = Object.assign({}, start, {
+    waitingFor: [
+      { user: 'alice', name: 'Al' },
+      { user: 'bob', name: 'Bob' }
+    ]
+  });
+  const drop = Object.assign({}, wait, { why: 'dropped' });
+  const bob = (state, eta) => ({ bob: Object.assign(S(state, eta), { name: 'Bob' }) });
+  [
+    ['a stall says how long', wait, W(bob('stalled', 6.4)), 'Waiting for Bob (buffering)… about 6 s'],
+    ['a long one, rounded', wait, W(bob('stalled', 43)), 'Waiting for Bob (buffering)… about 45 s'],
+    ['no estimate: nothing at first', wait, W(bob('stalled'), 3000), 'Waiting for Bob (buffering)…'],
+    ['...then how long it has been', wait, W(bob('stalled'), 12400), 'Waiting for Bob (buffering)… 12 s so far'],
+    ['a drop: never a guess', drop, W(bob('stalled', 5), 9000), 'Waiting for Bob to come back… 9 s so far'],
+    ['a start', start, W(bob('loading', 3)), 'Starting when Bob is ready… about 3 s'],
+    [
+      'a start waiting for two: the slower',
+      both,
+      W(Object.assign({ alice: S('loading', 7) }, bob('loading', 3))),
+      'Starting when you and Bob are ready… about 7 s'
+    ],
+    ['...one of them unknown', both, W(bob('loading', 3)), 'Starting when you and Bob are ready…'],
+    ['a click is needed there', start, W(bob('click')), 'Starting when Bob has clicked on their page…'],
+    ['from an older page: as before', start, undefined, 'Starting when Bob is ready…']
+  ].forEach(([n, tl, w, want]) => eq('statusLine: ' + n, r.statusLine(tl, 'alice', w), want));
+
+  const T = (states, ms) => r.troubleLine(states, 'alice', { bob: ms === undefined ? 5000 : ms });
+  eq(
+    'troubleLine: while the room plays',
+    [
+      T(bob('ok')),
+      T(bob('loading', 4)),
+      T(bob('loading', 4), 500),
+      T(bob('low', 12)),
+      T(bob('low', 25)),
+      T(bob('failed')),
+      T(bob('failed'), 40000),
+      T(bob('away'), 4200),
+      T(Object.assign({ alice: S('low', 22) }, bob('low', 12))),
+      T({ alice: S('loading', 3) })
+    ],
+    [
+      '',
+      "Bob's video is loading… about 4 s",
+      '',
+      "Bob's video is running low. It may stop to load in about 10 s.",
+      '',
+      "Bob's video stopped working. The room goes on without it.",
+      '',
+      'Bob lost the connection. Reconnecting… 4 s',
+      'This video comes in slower than it plays. It may stop to load in about 20 s.',
+      ''
+    ]
+  );
+  eq('usualLoad: a running average', [r.usualLoad(0, 2000), r.usualLoad(2000, 4000)], [2000, 2600]);
+}
+// ---- the call's half of the info view: never for an item coming on or changing (2026-12-15: over and back) ----
+eq(
+  'slot: the lobby, and a card the room sits paused on',
+  [
+    { mode: 'lobby', was: false },
+    { mode: null, was: true },
+    { mode: 'card', was: false, phase: 'starting', heldMs: 0 },
+    { mode: 'card', was: false, phase: 'playing', heldMs: 0 },
+    { mode: 'card', was: false, phase: 'paused', heldMs: 500 },
+    { mode: 'card', was: false, phase: 'paused', heldMs: 2000 },
+    { mode: 'card', was: true, phase: 'starting', heldMs: 0 }
+  ].map(r.slotTakes),
+  [true, false, false, false, false, true, true]
+);
+eq(
+  'title: a quick card leaves its words over the picture a moment, a long one nothing',
+  [r.titleLinger(true, 400), r.titleLinger(true, 9000), r.titleLinger(false, 400)],
+  [2200, 0, 0]
+);
+eq(
+  'bank: a stream that ran dry again waits for more',
+  [
+    r.bankWant(2, 0, 1000),
+    r.bankWant(2, 1, 1000),
+    r.bankWant(1, 2, 1000),
+    r.bankWant(2, 5, 1000),
+    r.readyEnough(7, false, 0, 8),
+    r.readyEnough(7, false, 5, 8),
+    r.stallOver(4, 7, false, 0, 0, 8)
+  ],
+  [2, 2, 8, 15, false, true, false]
+);
 const twoRanges = ranges([
   [0, 30],
   [40, 50]
@@ -1210,6 +1420,19 @@ eq(
         msg() {},
         reachable: r.reachable,
         readyEnough: r.readyEnough,
+        stallOver: r.stallOver,
+        needAhead: r.needAhead,
+        bankWant: r.bankWant,
+        BANK_FOR_MS: 120000,
+        READY_AHEAD_S: 2,
+        STALL_OVER_S: 1,
+        fillRate: r.fillRate,
+        RATE_WINDOW_MS: 15000,
+        playerState: r.playerState,
+        stateDue: r.stateDue,
+        stateOf: r.stateOf,
+        troubleLine: r.troubleLine,
+        sendCopyState() {},
         sNow: () => 100000,
         status() {},
         statusLine: r.statusLine,
@@ -1240,6 +1463,7 @@ eq(
         askItem() {},
         renderInfo() {},
         tel() {},
+        dropFrame() {},
         feedCopies() {}
       },
       over
@@ -1270,6 +1494,101 @@ eq(
     eq('Played: nor one that was away (a joined frame)', !!old.done, false);
   }
 
+  // the status line, redrawn twice a second as the waits count: what it must not wipe, and who it names
+  {
+    const v = { currentTime: 50, duration: 900, readyState: 4, paused: false, buffered: ranges([[0, 200]]) };
+    const realNow = Date.now;
+    let at = 1e6,
+      line = null;
+    const told = [];
+    Date.now = () => at;
+    try {
+      const { R } = load({
+        TL,
+        P: { item: 'i', v, meta: true, kind: 'file', hadPicture: true, t0: 0 },
+        status: t => (line = t),
+        sendCopyState: () => {
+          told.push(R.sayHealth(false).state);
+          R.sayHealth(true);
+        }
+      });
+      const run = ms => {
+        for (const end = at + ms; at < end;) {
+          at += 250;
+          R.tick();
+        }
+      };
+      run(2000);
+      eq('line: all well: nothing said, nothing sent', [line, told], ['', []]);
+      R.HOLDERS = [{ user: 'bob', name: 'Bob', state: 'stalled', eta: 9 }];
+      R.holdersAt = at;
+      R.heardStates();
+      run(1000);
+      eq('line: a blink of theirs is not worth a line', line, '');
+      run(1000);
+      eq('line: ...a longer one is, its estimate run down', line, "Bob's video is loading… about 7 s");
+      R.offline = true;
+      run(1000);
+      eq('line: a dropped socket stays said', line, 'Reconnecting…');
+      R.rejoined();
+      run(1000);
+      eq('line: back: theirs is forgotten until they say it again', line, '');
+      R.failed = true;
+      run(1000);
+      eq('line: a change of this player is told, once', told, ['failed']);
+      R.failed = false;
+      run(1000);
+      eq('line: ...and so is its end', told, ['failed', 'ok']);
+    } finally {
+      Date.now = realNow;
+    }
+  }
+
+  // a stream that keeps running dry loads more before it goes on, but the room doesn't wait for that for good
+  {
+    const realNow = Date.now;
+    let at = 1e6;
+    Date.now = () => at;
+    try {
+      const v = {
+        currentTime: 50,
+        duration: 900,
+        readyState: 4,
+        paused: false,
+        buffered: ranges([
+          [0, 53],
+          [53.6, 90]
+        ])
+      };
+      const x = load({
+        TL: Object.assign({}, TL, { phase: 'waiting', why: 'buffering', by: 'alice', pos: 50 }),
+        P: { item: 'i', v, meta: true, kind: 'hls', hadPicture: true, t0: 0 }
+      });
+      const over = ms => {
+        for (const end = at + ms; at < end;) {
+          at += 250;
+          x.R.tick();
+        }
+        return !x.R.waitOn;
+      };
+      const dry = () => {
+        x.R.waitOn = false;
+        x.R.TL.phase = 'playing';
+        v.readyState = 2;
+        x.R.sayStalled(v);
+        v.readyState = 4;
+        x.R.TL.phase = 'waiting';
+      };
+      dry();
+      eq('bank: the first stall is over with a second here', [x.sent.length > 0, over(500)], [true, true]);
+      dry();
+      eq('bank: the second waits for more, here short of a hole', over(20000), false);
+      eq('bank: ...but not for good', over(12000), true);
+    } finally {
+      Date.now = realNow;
+    }
+  }
+
   // 2026-11-10 review: what could hold the room for good
   {
     // a start whose buffer begins 0.4 s in: Chrome is ready to play it, and now the room hears so
@@ -1288,6 +1607,23 @@ eq(
     });
     R.tick();
     eq('start gap: tl-ready goes', sent, [{ type: 'tl-ready', rev: 3 }]);
+  }
+  {
+    // 2026-12-15: a stall with 0.55 s of the episode left never cleared (it wanted 1 s ahead)
+    const v = {
+      currentTime: 1350.9,
+      duration: 1351.45,
+      readyState: 4,
+      paused: true,
+      buffered: ranges([[1300, 1351.45]])
+    };
+    const { R, sent } = load({
+      TL: { item: 'i', phase: 'waiting', pos: 1350.9, at: 0, rev: 5 },
+      P: { item: 'i', v, meta: true, duration: 1351.45, kind: 'hls' },
+      waitOn: true
+    });
+    R.tick();
+    eq('a stall at the very end clears', sent, [{ type: 'tl-wait', rev: 5, on: false }]);
   }
   {
     // the browser paused the player while the room plays: tick plays it again (apply() only runs on a frame)
@@ -1888,10 +2224,10 @@ eq(
     const held = { item: 'i', phase: 'waiting', why: 'dropped', pos: 5, rev: 3, by: 'bob', byNick: 'Bob' };
     const { R, sent } = load({ TL: held, P: null });
     R.togglePlay();
-    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play' }]);
+    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
     const b = load({ TL: Object.assign({}, held, { why: 'buffering' }), P: null });
     b.R.togglePlay();
-    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause' }]);
+    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause', via: 'button' }]);
   }
   // ▶ on a finished item: the next one when something is queued (2026-11-26), else from the top
   {
@@ -1905,17 +2241,45 @@ eq(
     e.R.togglePlay();
     eq('togglePlay: finished with nothing queued plays it again', e.sent, [
       { type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 },
-      { type: 'tl-cmd', op: 'play' }
+      { type: 'tl-cmd', op: 'play', via: 'button' }
     ]);
     const a = load({ TL: done, P: null });
     a.R.playAgain();
     eq('playAgain: from the top, even with a queue', a.sent, [
       { type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 },
-      { type: 'tl-cmd', op: 'play' }
+      { type: 'tl-cmd', op: 'play', via: 'button' }
     ]);
     const m = load({ TL: Object.assign({}, done, { why: 'pause', pos: 40 }), P: null });
     m.R.togglePlay();
-    eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play' }]);
+    eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
+    // a media key says which: play never pauses (2026-12-15: both were the toggle)
+    const media = (phase, op, why) => {
+      const x = load({ TL: Object.assign({}, TL, { phase, why }), P: { item: 'i', v: stalled(), meta: true } });
+      x.R.mediaKey(op);
+      return x.sent.map(f => f.op + ' ' + f.via).join();
+    };
+    eq(
+      'mediaKey: does what it says, or nothing',
+      [
+        media('playing', 'play'),
+        media('playing', 'pause'),
+        media('paused', 'play'),
+        media('paused', 'pause'),
+        media('waiting', 'pause', 'buffering'),
+        media('waiting', 'play', 'dropped')
+      ],
+      ['', 'pause media', 'play media', '', 'pause media', 'play media']
+    );
+    const clicked = focusAt => {
+      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true }, focusAt });
+      x.R.togglePlay({ currentTarget: { tagName: 'VIDEO' } });
+      return x.sent[0].via;
+    };
+    eq(
+      'togglePlay: says a click that also focused the window',
+      [clicked(0), clicked(Date.now())],
+      ['picture', 'refocus']
+    );
   }
 }
 {
@@ -2945,6 +3309,7 @@ const noCopyHere = (why, extra) =>
       loadItem: (id, o) => loads.push([id, o.trigger]),
       me: 'a',
       stopItem() {},
+      dropFrame() {},
       infoShown: () => false,
       itemInfo: () => null,
       askItem() {}
@@ -3114,9 +3479,9 @@ const noCopyHere = (why, extra) =>
     'Stopping after this one (Bob cancelled).'
   );
   eq(
-    'statusLine: next, as before',
+    'statusLine: a next one playing says nothing over the picture',
     r.statusLine(tl({ why: 'next', by: 'bob', byNick: 'Bob' }), 'alice'),
-    'Next up, started by Bob.'
+    ''
   );
 }
 

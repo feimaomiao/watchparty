@@ -25,7 +25,14 @@
     upNextView = R.upNextView;
   var resumeDue = R.resumeDue,
     seekStuck = R.seekStuck,
+    stallOver = R.stallOver,
     startAhead = R.startAhead;
+  var fillRate = R.fillRate,
+    needAhead = R.needAhead,
+    playerState = R.playerState,
+    stateDue = R.stateDue,
+    stateOf = R.stateOf,
+    troubleLine = R.troubleLine;
 
   // -- what the room says --
   var noteKey = null; // the last chat line's key
@@ -61,6 +68,7 @@
     noteLeft(prev, tl, quiet);
     if (!tl || !tl.item) {
       R.stopItem();
+      R.dropFrame();
       msg('');
       return;
     } // nothing on: the stage shows the lobby (room-info.js)
@@ -111,8 +119,109 @@
     renderStatus();
     R.renderInfo();
   }
+  // -- how this player is doing, told to the room; how the others' are, said in the status line --
+  var health = { sent: null, now: { state: 'ok', eta: null }, seen: [], p: null, rev: -1, revAt: 0 };
+  var others = {}; // user -> {state, at: since when}
+  var linesAt = 0; // when the lines that count seconds were last drawn
+  // a Jellyfin stream's pieces: {s: what one takes to come in, by the speed it has had lately, dur: how much
+  // it plays, at: when the last one came}; null: not known
+  function pieceOf(p) {
+    var f = p.abr && p.abr.frags[p.abr.frags.length - 1],
+      pipe = p.abr && R.stream ? R.stream.pipeBps() : null,
+      bps = p.abr && R.stream ? R.stream.contentBps() : null;
+    return f && f.dur > 0 && pipe > 0 && bps > 0 ? { s: (f.dur * bps) / pipe, dur: f.dur, at: f.at } : null;
+  }
+  function healthNow() {
+    var p = R.P,
+      v = p && p.v,
+      tl = R.TL,
+      now = Date.now(),
+      end = itemEnd();
+    if (health.p !== p) {
+      health.p = p;
+      health.seen = [];
+    }
+    var ahead = v && p.meta ? startAhead(v.buffered, v.currentTime, v.readyState >= 3) : 0,
+      seen = health.seen,
+      last = seen[seen.length - 1];
+    if (v && p.meta) {
+      // (dry, the place may be past what's here: the room's, a moment on. Nothing came in for that)
+      var to = ahead > 0 || !last ? v.currentTime + ahead : last.end;
+      if (last && to < last.end - 1) seen.length = 0; // (a jump back, out of it: another stretch of the stream)
+      seen.push({ t: now, end: to });
+      while (seen.length && now - seen[0].t > R.RATE_WINDOW_MS) seen.shift();
+    }
+    var gate = tl.phase === 'loading' || tl.phase === 'starting',
+      stream = !!p && p.kind !== 'file' && !p.roll;
+    return playerState({
+      failed: R.failed,
+      click: !!(p && p.needGesture),
+      ready: gate ? R.sentReadyRev === tl.rev : !!(v && p.meta && p.hadPicture),
+      loaded: !!(p && p.hadPicture),
+      usualMs: p && R.usualLoadMs ? R.usualLoadMs(p) : 0,
+      tookMs: p ? now - p.t0 : 0,
+      ahead: ahead,
+      need: needAhead(wantAhead(R.READY_AHEAD_S), end && v ? Math.max(0.01, end - v.currentTime) : 0),
+      stalled: !!R.waitOn,
+      rate: stream ? fillRate(seen) : null,
+      piece: p && stream ? pieceOf(p) : null,
+      now: now,
+      stream: stream && !!v && !v.paused && tl.phase === 'playing',
+      left: end && v ? end - v.currentTime : 0,
+      was: health.now.state
+    });
+  }
+  // every tick: said when it changes, or when its estimate turns out well off (R.sendCopyState carries it)
+  function healthTick() {
+    var on = !!(R.TL && R.TL.item && R.P && R.P.item === R.TL.item);
+    health.now = on ? healthNow() : { state: 'ok', eta: null };
+    if (on && stateDue(health.sent, health.now, Date.now())) R.sendCopyState();
+    if (Date.now() - linesAt >= 500) renderLine();
+  }
+  // for the copy-state frame, which goes out every 15 s too
+  function sayHealth(sent) {
+    if (sent) health.sent = { state: health.now.state, eta: health.now.eta, at: Date.now() };
+    return health.now;
+  }
+  function heardStates() {
+    var now = Date.now(),
+      next = {};
+    (R.HOLDERS || []).forEach(function (u) {
+      var s = stateOf(R.HOLDERS, u.user, now, now),
+        was = others[u.user];
+      if (s) next[u.user] = { state: s.state, at: was && was.state === s.state ? was.at : now };
+    });
+    others = next;
+    renderLine();
+  }
+  function statusText() {
+    var tl = R.TL;
+    if (R.offline) return 'Reconnecting…'; // (what the others do isn't known now)
+    if (!tl || !tl.item) return '';
+    var now = Date.now(),
+      states = {},
+      since = {};
+    if (health.rev !== tl.item + tl.phase) {
+      health.rev = tl.item + tl.phase;
+      health.revAt = now;
+    }
+    for (var u in others) {
+      states[u] = stateOf(R.HOLDERS, u, R.holdersAt, now);
+      since[u] = now - others[u].at;
+    }
+    states[R.me] = health.now; // (its own: no round trip)
+    return (
+      statusLine(tl, R.me, { states: states, sinceMs: now - health.revAt }) ||
+      (tl.phase === 'playing' ? troubleLine(states, R.me, since) : '')
+    );
+  }
+  function renderLine() {
+    linesAt = Date.now();
+    status(statusText());
+    if (R.infoState) R.infoState();
+  }
   function renderStatus() {
-    status(R.TL && R.TL.item ? statusLine(R.TL, R.me) : '');
+    renderLine();
     renderDrop();
     R.renderBar();
   } // (nothing on: the stage says so; room.css hides it under the info view)
@@ -314,7 +423,8 @@
     var end = itemEnd(),
       at = reachable(R.TL.pos, end);
     if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
-    if (!readyEnough(startAhead(v.buffered, v.currentTime, true), R.P.kind === 'file', end ? end - at : 0)) return;
+    var ahead = startAhead(v.buffered, v.currentTime, true);
+    if (!readyEnough(ahead, R.P.kind === 'file', end ? end - at : 0, wantAhead(R.READY_AHEAD_S))) return;
     if (R.TL.phase === 'starting' && !soundReady()) return;
     R.sentReadyRev = R.TL.rev;
     send({ type: 'tl-ready', rev: R.TL.rev });
@@ -389,16 +499,33 @@
       return;
     } // stuck at the very end: that's the end, not buffering
     R.waitOn = send({ type: 'tl-wait', rev: R.TL.rev, on: true });
+    if (!R.waitOn) return;
+    if (dry.item !== R.P.item) dry = { item: R.P.item, at: [] };
+    dry.at.push(Date.now());
+  }
+  // how often this item ran dry here lately, and so how much it wants ahead before it goes on (bankWant)
+  var dry = { item: null, at: [] };
+  function wantAhead(want) {
+    var now = Date.now(),
+      at = R.P && dry.item === R.P.item ? dry.at : [],
+      n = at.filter(function (t) {
+        return now - t < R.BANK_FOR_MS;
+      }).length;
+    return R.bankWant(want, n, n ? now - at[at.length - 1] : 0);
   }
   // A new socket (joined): the server forgot what the old one said, so all of it may be said again. The
   // 'waiting' event that started a stall won't fire twice: a player stalled across the reconnect (the
   // frame lost, or the old socket's waiter gone with it) is looked at again a moment on.
   function rejoined() {
+    R.offline = false;
     R.sentReadyRev = -1;
     R.sentEndedRev = -1;
     R.waitOn = false;
     R.sentNextRev = -1;
     R.rewaitAt = R.P && R.P.v ? Date.now() + 1000 : 0;
+    health.sent = null; // (and how this player is doing)
+    R.HOLDERS = [];
+    others = {};
   }
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
@@ -406,6 +533,7 @@
     askSound(); // (early: the answer is in before the first start)
     var v = R.P && R.P.v;
     renderSkip(); // (first: with no player it has to go)
+    healthTick();
     if (!v || !R.P.meta || !R.TL) return;
     if (seekStuck(R.seeking, v.seeking, Date.now() - (R.seekAt || 0))) R.seeking = false;
     checkReady();
@@ -417,7 +545,17 @@
       R.rewaitAt = 0;
       sayStalled(v);
     }
-    if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || startAhead(v.buffered, v.currentTime, true) >= 1)) {
+    if (
+      R.waitOn &&
+      stallOver(
+        v.readyState,
+        startAhead(v.buffered, v.currentTime, true),
+        R.P.kind === 'file',
+        v.currentTime,
+        itemEnd(),
+        wantAhead(R.STALL_OVER_S)
+      )
+    ) {
       R.waitOn = false;
       send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     }
@@ -539,14 +677,23 @@
   }
 
   // -- what the viewer does --
-  function togglePlay() {
+  // from: what asked, for the server's log (who pressed what, on a night of quick pauses): its name, or the
+  // click itself: on the picture, 'refocus' when that click also brought this window to the front
+  function cameBy(from) {
+    if (typeof from === 'string') return from;
+    var el = from && from.currentTarget;
+    if (!el || el.tagName !== 'VIDEO') return 'button';
+    return Date.now() - (R.focusAt || 0) < 500 ? 'refocus' : 'picture';
+  }
+  function togglePlay(from) {
+    var via = cameBy(from);
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
     if (dropHeld(R.TL)) {
-      send({ type: 'tl-cmd', op: 'play' });
+      send({ type: 'tl-cmd', op: 'play', via: via });
       return;
     } // Keep watching
     if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') {
-      send({ type: 'tl-cmd', op: 'pause' });
+      send({ type: 'tl-cmd', op: 'pause', via: via });
       return;
     }
     var end = itemEnd();
@@ -560,13 +707,18 @@
       }
       send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
     }
-    send({ type: 'tl-cmd', op: 'play' });
+    send({ type: 'tl-cmd', op: 'play', via: via });
+  }
+  // A media key, a headset or the system's own controls: they say which, so play never pauses the room
+  function mediaKey(op) {
+    var going = !!R.TL && !dropHeld(R.TL) && /^(playing|starting|waiting)$/.test(R.TL.phase);
+    if (going === (op === 'pause')) togglePlay('media');
   }
   // the title card's Play again on a finished item: from the top, even with something queued
   function playAgain() {
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
     send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
-    send({ type: 'tl-cmd', op: 'play' });
+    send({ type: 'tl-cmd', op: 'play', via: 'button' });
   }
   // never past the last second: a start there could never get everyone ready
   function seekRoom(pos) {
@@ -657,9 +809,13 @@
   R.pressSkip = pressSkip;
   R.skipKey = skipKey;
   R.rejoined = rejoined;
+  R.sayHealth = sayHealth;
+  R.heardStates = heardStates;
+  R.statusText = statusText;
   R.sayStalled = sayStalled;
   R.startItem = startItem;
   R.tick = tick;
   R.togglePlay = togglePlay;
+  R.mediaKey = mediaKey;
   R.ready('sync');
 })();

@@ -82,8 +82,15 @@
   <ul>
     <li><b>Everyone controls</b> play, pause and seek. A start waits until every player is ready, and everyone
       starts at the same instant. If someone buffers, the room waits for them.</li>
+    <li><b>When a video struggles</b> a line at the bottom left says whose, and about how long until it plays again when
+      there's something to go by (else how long it has been). A stream that comes in slower than it plays is
+      announced before it stops. One that keeps stopping loads more before it goes on, so the room waits once
+      for longer rather than again and again.</li>
     <li><b>Start something:</b> <span class="material-icons wp-mi" aria-hidden="true">play_arrow</span> on one of the room's shows (<b>Shows</b> in the header), or search with
-      <i>Play something…</i>. Episodes move on to the next by themselves.</li>
+      <i>Play something…</i>. Episodes move on to the next by themselves: its title comes up over the last
+      picture, and the call stays where it is.</li>
+    <li><b>Ends at</b>, beside the time, is when what's on ends by your own clock if nobody pauses. While the room
+      is paused it moves on with the clock.</li>
     <li><b>Skip Intro / Recap / Credits</b> appear when Jellyfin knows where they are (<kbd>s</kbd>), for the whole
       room. When the credits start, a countdown plays what's next; <b>Cancel</b> (<kbd>c</kbd>) stops after this one.</li>
     <li><b>When someone drops</b> (closes the tab, reloads, or loses their connection) the room pauses and says who
@@ -187,6 +194,9 @@
     <li><b>How a call connects:</b> sound and picture go straight between the callers' browsers, encrypted end
       to end, not through the server. So the people you call can learn your public IP address, as in any
       direct call, unless whoever hosts the server sends every call through a relay.</li>
+    <li><b>When someone's picture stops</b> their tile says what is wrong: nothing coming through and for how long,
+      only the picture stopped, a weak connection, or the connection lost and when a fresh one is tried. It
+      reconnects by itself. A camera paused to leave room for the movie says so too.</li>
     <li><b>Stuck on <i>Connecting…</i></b> with one person while everyone else is fine: their network (or yours)
       lets no direct call through, as some offices, campuses and phone carriers do. Another network usually
       works; otherwise whoever hosts the server can add a relay for it.</li>

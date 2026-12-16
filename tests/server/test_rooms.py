@@ -414,6 +414,8 @@ def test_each_member_says_how_much_of_the_movie_their_browser_holds():
                 "ahead": 1800,
                 "held": 2000000000,
                 "budget": 8000000000,
+                "state": "ok",
+                "eta": None,
                 "user": "alice",
                 "name": "alice",
             }
@@ -426,6 +428,18 @@ def test_each_member_says_how_much_of_the_movie_their_browser_holds():
         assert sorted(u["user"] for u in m["users"]) == ["alice", "bob"]
         bob = [u for u in m["users"] if u["user"] == "bob"][0]
         assert bob["item"] is None and bob["mode"] == "stream" and bob["ahead"] == bob["held"] == bob["budget"] == 0
+        # how their player is doing goes along, cleaned
+        for said, heard in (
+            (("stalled", 6.6), ("stalled", 6)),
+            (("stalled", 1e9), ("stalled", 600)),
+            (("low", "x"), ("low", None)),
+            (("on fire", -3), ("ok", None)),
+            (([], None), ("ok", None)),
+        ):
+            await b.send(json.dumps({"type": "copy-state", "item": "a" * 32, "state": said[0], "eta": said[1]}))
+            m = await _recv_type(a, "copy-states")
+            bob = [u for u in m["users"] if u["user"] == "bob"][0]
+            assert (bob["state"], bob["eta"]) == heard
         for w in (a, b):
             await w.close()
         await runner.cleanup()

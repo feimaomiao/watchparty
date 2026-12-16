@@ -998,6 +998,15 @@ function fakeDir() {
     eq('canResume: a conversion from the server cache (it has a ver)', h.canResume(conv), true);
     eq('canResume: a conversion straight from Jellyfin', h.canResume({ kind: 'convert', bytes: 5 }), false);
     eq('canResume: nothing', h.canResume(null), false);
+    const J = o => Object.assign({ itemId: 'e2', auto: true, state: 'downloading', rec: orig }, o);
+    eq(
+      'standsAside: an automatic one that can resume, while something else loads',
+      [J(), J({ auto: false }), J({ state: 'verifying' }), J({ rec: { kind: 'convert' } }), null].map(j =>
+        h.standsAside(j, 'E1')
+      ),
+      [true, false, false, false, false]
+    );
+    eq('standsAside: not the copy being loaded', h.standsAside(J(), 'E2'), false);
     eq(
       'retryWait: 3 s more each try, then give up after RETRY_TRIES',
       [1, 2, h.RETRY_TRIES, h.RETRY_TRIES + 1].map(h.retryWait),

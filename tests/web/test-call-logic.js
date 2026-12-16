@@ -507,6 +507,37 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
 
 // ---- lip sync backstop ----
 {
+  // flowStep: how long a picture has stood still, from a sample a second
+  const run = list => list.reduce((f, [t, cam, frames, pkts]) => c.flowStep(f, { cam, frames, pkts }, t), null);
+  let f = run([
+    [1000, true, 10, 50],
+    [2000, true, 40, 100],
+    [3000, true, 40, 103],
+    [4000, true, 40, 103]
+  ]);
+  eq('flow: still since 2 s, heard at 3 s', [f.moveAt, f.heardAt, f.slowAt, f.seen], [2000, 3000, null, true]);
+  f = run([
+    [1000, true, 10, 50],
+    [2000, true, 13, 100],
+    [3000, true, 16, 150]
+  ]);
+  eq('flow: three frames a second is a crawl', [f.moveAt, f.slowAt], [3000, 2000]);
+  eq('flow: ...until it is not', c.flowStep(f, { cam: true, frames: 46, pkts: 200 }, 4000).slowAt, null);
+  f = run([
+    [1000, true, 10, 50],
+    [2000, true, 40, 100],
+    [9000, true, 40, 100]
+  ]);
+  eq('flow: a sleeping tab saw nothing: no still picture to speak of', f.moveAt, 9000);
+  f = run([
+    [1000, true, 10, 50],
+    [2000, true, 40, 100],
+    [3000, false, 40, 150],
+    [4000, false, 40, 200]
+  ]);
+  eq('flow: a camera off, or held back, is not still', [f.moveAt, f.seen], [4000, false]);
+}
+{
   const run = (samples, st, t0) => {
     let s = st || null,
       t = t0 || 0,

@@ -310,6 +310,10 @@ class Timeline:
         held = {k[len(DROP_KEY) :] for k in self.waiters if isinstance(k, str) and k.startswith(DROP_KEY)}
         return sorted(held | {u for u, d in self.drops.items() if d["until"] is not None})
 
+    def away(self):
+        """[(user, nick)] of the drops the room is playing on for (leave's grace)."""
+        return [(u, d["nick"]) for u, d in self.drops.items() if d["until"] is not None]
+
     def in_grace(self, user):
         d = self.drops.get(user)
         return d is not None and d["until"] is not None
