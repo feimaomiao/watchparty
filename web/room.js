@@ -469,9 +469,12 @@
   // What a stream wants ahead to go on: want, or more once it has run dry again and again (n times in the
   // last BANK_FOR_MS). A link a little too slow then makes the room wait once, for longer, where it
   // stopped every few seconds (2026-12-16, a test's slow link: a 1 s stop every 7).
-  var BANK_FOR_MS = 120000;
-  function bankWant(want, n) {
-    return n < 2 ? want : Math.max(want, n === 2 ? 8 : 15);
+  // sinceMs: since it last did. Past BANK_MAX_MS the plain want will do: a stream with a hole a few seconds
+  // on never has that much unbroken, and the room must not wait for it for good.
+  var BANK_FOR_MS = 120000,
+    BANK_MAX_MS = 30000;
+  function bankWant(want, n, sinceMs) {
+    return n < 2 || sinceMs > BANK_MAX_MS ? want : Math.max(want, n === 2 ? 8 : 15);
   }
   function readyEnough(ahead, isFile, left, want) {
     return !!isFile || ahead >= needAhead(want || READY_AHEAD_S, left);

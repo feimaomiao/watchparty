@@ -1623,7 +1623,7 @@
       f = (peer.flow = flowStep(was, { cam: on, frames: c.vFrames, pkts: c.aPkts }, now));
     if (!was || !f.seen) return;
     var still = now - f.moveAt >= STILL_MS;
-    if (still || f.slowAt || now - was.moveAt >= STILL_MS || was.slowAt) emitSoon(); // (its seconds count)
+    if ((still && now - f.moveAt < 62000) || f.slowAt || now - was.moveAt >= STILL_MS || was.slowAt) emitSoon(); // (its seconds count)
     if (still) {
       peer.stillQuiet = peer.stillQuiet || now - f.heardAt >= STILL_MS;
       return;

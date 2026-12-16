@@ -6,6 +6,7 @@
 //   2. a longer one: it says the connection is lost and when a fresh one is tried; the call comes back
 //   3. the server's log has how long the short one was
 // Manual, not in run-tests.sh (ports 8797/8810 free, ~1 min). Usage: node tests/e2e_call/weak_link.js
+// (WP_SHOT=dir: a screenshot of the short one)
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -95,6 +96,7 @@ const live = l => l.state === 'connected' && l.video && l.note === '' && l.still
     pids = family(other.process().pid);
     signal('SIGSTOP');
     let w = await watch(A, 4800);
+    if (process.env.WP_SHOT) await A.screenshot({ path: path.join(process.env.WP_SHOT, 'weak-link.png') });
     signal('SIGCONT');
     console.log('     short:', JSON.stringify(w.seen));
     ck(

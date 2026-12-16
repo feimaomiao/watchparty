@@ -507,13 +507,11 @@
   var dry = { item: null, at: [] };
   function wantAhead(want) {
     var now = Date.now(),
-      n =
-        R.P && dry.item === R.P.item
-          ? dry.at.filter(function (t) {
-              return now - t < R.BANK_FOR_MS;
-            }).length
-          : 0;
-    return R.bankWant(want, n);
+      at = R.P && dry.item === R.P.item ? dry.at : [],
+      n = at.filter(function (t) {
+        return now - t < R.BANK_FOR_MS;
+      }).length;
+    return R.bankWant(want, n, n ? now - at[at.length - 1] : 0);
   }
   // A new socket (joined): the server forgot what the old one said, so all of it may be said again. The
   // 'waiting' event that started a stall won't fire twice: a player stalled across the reconnect (the

@@ -504,10 +504,10 @@ eq(
 eq(
   'bank: a stream that ran dry again waits for more',
   [
-    r.bankWant(2, 0),
-    r.bankWant(2, 1),
-    r.bankWant(1, 2),
-    r.bankWant(2, 5),
+    r.bankWant(2, 0, 1000),
+    r.bankWant(2, 1, 1000),
+    r.bankWant(1, 2, 1000),
+    r.bankWant(2, 5, 1000),
     r.readyEnough(7, false, 0, 8),
     r.readyEnough(7, false, 5, 8),
     r.stallOver(4, 7, false, 0, 0, 8)
@@ -1539,6 +1539,51 @@ eq(
       R.failed = false;
       run(1000);
       eq('line: ...and so is its end', told, ['failed', 'ok']);
+    } finally {
+      Date.now = realNow;
+    }
+  }
+
+  // a stream that keeps running dry loads more before it goes on, but the room doesn't wait for that for good
+  {
+    const realNow = Date.now;
+    let at = 1e6;
+    Date.now = () => at;
+    try {
+      const v = {
+        currentTime: 50,
+        duration: 900,
+        readyState: 4,
+        paused: false,
+        buffered: ranges([
+          [0, 53],
+          [53.6, 90]
+        ])
+      };
+      const x = load({
+        TL: Object.assign({}, TL, { phase: 'waiting', why: 'buffering', by: 'alice', pos: 50 }),
+        P: { item: 'i', v, meta: true, kind: 'hls', hadPicture: true, t0: 0 }
+      });
+      const over = ms => {
+        for (const end = at + ms; at < end;) {
+          at += 250;
+          x.R.tick();
+        }
+        return !x.R.waitOn;
+      };
+      const dry = () => {
+        x.R.waitOn = false;
+        x.R.TL.phase = 'playing';
+        v.readyState = 2;
+        x.R.sayStalled(v);
+        v.readyState = 4;
+        x.R.TL.phase = 'waiting';
+      };
+      dry();
+      eq('bank: the first stall is over with a second here', [x.sent.length > 0, over(500)], [true, true]);
+      dry();
+      eq('bank: the second waits for more, here short of a hole', over(20000), false);
+      eq('bank: ...but not for good', over(12000), true);
     } finally {
       Date.now = realNow;
     }
