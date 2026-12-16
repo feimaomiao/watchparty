@@ -112,14 +112,23 @@ body.wp-mini.wp-callslot #wp-video, body.wp-mini.wp-callslot #wp-mini { inset: 1
   body.wp-mini.wp-callslot #wp-video, body.wp-mini.wp-callslot #wp-mini { inset: 16px 16px auto auto; }
 }
 body.wp-mini #wp-video { z-index: 5; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); }
-body.wp-mini #wp-video canvas:not(.wp-frame), body.wp-mini #wp-textsubs { display: none; }
+body.wp-mini #wp-video canvas:not(.wp-frame), body.wp-mini #wp-subbox { display: none; }
 body.wp-mini #wp-mini { position: absolute; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 0;
   border: 0; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s; }
 body.wp-mini #wp-mini:hover, body.wp-mini #wp-mini:focus-visible { opacity: 1; background: rgba(0, 0, 0, .35); }
 body.wp-mini #wp-mini .material-icons { font-size: 32px; }
-#wp-textsubs { position: absolute; left: 5%; right: 5%; bottom: 6%; text-align: center; pointer-events: none; z-index: 5;
-  font-size: clamp(16px, 3.2vh, 40px); line-height: 1.25; text-shadow: 0 0 4px #000, 0 0 2px #000, 1px 1px 2px #000; white-space: pre-line;
-  transition: bottom .2s; }
+/* text subtitles, in the room's style (room-player.js applySubStyle sets the --wp-sub-* and wp-boxed; the
+   fallbacks are the look of a room that has none) */
+#wp-subbox { position: absolute; left: 5%; right: 5%; bottom: var(--wp-sub-pos, 6%); text-align: center; pointer-events: none; z-index: 5;
+  font-family: var(--wp-sub-font, inherit); font-weight: var(--wp-sub-weight, inherit); color: var(--wp-sub-color, inherit);
+  font-size: calc(clamp(16px, 3.2vh, 40px) * var(--wp-sub-size, 1)); line-height: 1.25; white-space: pre-line; transition: bottom .2s;
+  --edge: var(--wp-sub-edge, #000); text-shadow: 0 0 4px var(--edge), 0 0 2px var(--edge), 1px 1px 2px var(--edge); }
+.wp-subline:empty, #wp-subsample { display: none; }
+#wp-subbox.wp-boxed { line-height: 1.4; }
+#wp-subbox.wp-boxed .wp-subline { background: var(--wp-sub-bg); padding: .06em .4em; border-radius: .15em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* the style open in the tune panel, and nobody talking: a sample to see it on */
+#wp-room:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:empty + #wp-subsample { display: inline; }
 /* what the page has to say (loading, a failure, invite-only): a small panel, its action a real button */
 #wp-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 0 10%; z-index: 6; }
 #wp-msg:empty { display: none; }
@@ -296,7 +305,8 @@ body.wp-callslot .wp-info-strip { --wp-tile-w: 136px; margin-top: 22px; }
 #wp-dl[hidden] { display: none; }
 #wp-avwrap { position: relative; }
 #wp-avpop { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: var(--wp-z-pop); display: grid; gap: 8px; padding: 10px;
-  min-width: 280px; background: var(--wp-elev); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+  min-width: 280px; background: var(--wp-elev); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  max-height: calc(100vh - 130px); overflow-y: auto; }
 .wp-sel { display: flex; align-items: center; gap: 8px; }
 .wp-sel .material-icons { color: var(--dim); }
 .wp-sel-l { flex: none; width: 4.6em; color: var(--dim); font-size: 13px; }
@@ -306,6 +316,18 @@ body.wp-callslot .wp-info-strip { --wp-tile-w: 136px; margin-top: 22px; }
 #wp-off { display: flex; align-items: center; gap: 4px; }
 #wp-off[hidden] { display: none; }
 .wp-off-l { flex: 1; color: var(--dim); font-size: 13px; }
+#wp-substyle { font-size: 13px; color: var(--dim); }
+#wp-substyle[hidden] { display: none; }
+#wp-substyle summary { cursor: pointer; padding: 3px 0; }
+#wp-substyle summary:hover { color: var(--text); }
+.wp-ss-all { float: right; font-size: 12px; opacity: .8; }
+.wp-ss { display: grid; grid-template-columns: 5.6em 1fr 3em; align-items: center; gap: 8px; padding-top: 8px; color-scheme: dark; accent-color: var(--accent); }
+.wp-ss select, .wp-ss input { min-width: 0; margin: 0; }
+.wp-ss select { grid-column: span 2; }
+.wp-ss input[type=range] { width: 100%; padding: 0; border: 0; background: none; }
+.wp-ss input[type=color] { grid-column: span 2; width: 56px; height: 26px; padding: 2px; cursor: pointer; }
+.wp-ss output { text-align: right; font-variant-numeric: tabular-nums; }
+#wp-ss-reset { grid-column: 1 / -1; justify-self: end; padding: 3px 12px; }
 /* in the bar: volume (speaker = mute), CC, and the subtitle check's chip; the rest stays under tune.
    The bar is a size container: the call's half of the screen (callSlot) narrows it mid-movie. */
 #wp-bar { container-type: inline-size; container-name: wp-bar; }
@@ -359,7 +381,7 @@ body.wp-fs #wp-top { top: 0; }
 body.wp-fs #wp-bar { bottom: 0; }
 body.wp-fs.wp-idle #wp-top, body.wp-fs.wp-idle #wp-bar { opacity: 0; pointer-events: none; }
 body.wp-fs.wp-idle { cursor: none; }
-body.wp-fs:not(.wp-idle) #wp-textsubs { bottom: calc(6% + 64px); }
+body.wp-fs:not(.wp-idle) #wp-subbox { bottom: max(var(--wp-sub-pos, 6%), calc(6% + 64px)); }
 body.wp-fs:not(.wp-idle) #wp-status { bottom: 74px; }
 body.wp-fs:not(.wp-idle) #wp-skipbox { bottom: 74px; }
 

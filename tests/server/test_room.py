@@ -96,6 +96,23 @@ def test_with_pause_on_drop_off_a_closed_tab_stops_holding_the_start():
     asyncio.run(scenario())
 
 
+def test_a_subtitle_style_reaches_everyone_and_whoever_joins_later():
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(a, type="room-meta", subStyle={"size": 150, "font": "nope"})
+            for ws in (a, b):
+                m = await _recv_type(ws, "room-meta")
+                assert m["meta"]["subStyle"] == {"size": 150} and m["user"] == "alice"
+            async with websockets.connect(url) as c:
+                assert (await _join(c, "carol"))["meta"]["subStyle"] == {"size": 150}
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 async def _playing(a, b):
     """alice and bob both playing A; the frames they saw on the way are read."""
     await _send(a, type="tl-load", item=A)

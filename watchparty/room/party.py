@@ -17,6 +17,15 @@ EMOTE_SETS_MAX = 5  # a room's own 7TV emote sets (in place of the server's, fro
 _EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): they go into a 7tv.io URL
 
 
+# How text subtitles look, for everyone in the room: the font (room.js SUB_FONTS names the same keys), its
+# size in % of the page's own, the text's and the box's colors, the box's opacity in %, and how far up the
+# picture the last line sits in %. (default, least, most) for the numbers; room.js SUB_STYLE is the same.
+SUB_FONTS = ("sans", "bold", "wide", "serif", "mono")
+SUB_COLORS = {"color": "#ffffff", "bg": "#000000"}
+SUB_NUMBERS = {"size": (100, 50, 250), "opacity": (0, 0, 100), "pos": (6, 0, 85)}
+_COLOR_RE = re.compile(r"#[0-9a-f]{6}")
+
+
 def room_name(v):
     return _clean_field(v, 60).strip() if isinstance(v, str) else ""
 
@@ -59,13 +68,35 @@ def clean_duck(v):
     return None if on and db == DUCK_DB else {"on": on, "db": db}
 
 
+def clean_sub_style(v):
+    """How the room's text subtitles look, {font, size, color, bg, opacity, pos}: only what differs from the
+    defaults, so None when nothing does. Anything unreadable is left out (the default)."""
+    if not isinstance(v, dict):
+        return None
+    out = {}
+    if v.get("font") in SUB_FONTS[1:]:
+        out["font"] = v["font"]
+    for k, default in SUB_COLORS.items():
+        c = v.get(k).lower() if isinstance(v.get(k), str) else ""
+        if _COLOR_RE.fullmatch(c) and c != default:
+            out[k] = c
+    for k, (default, least, most) in SUB_NUMBERS.items():
+        n = v.get(k)
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n):
+            continue
+        n = int(round(max(least, min(most, n))))
+        if n != default:
+            out[k] = n
+    return out or None
+
+
 def room_meta(d):
-    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets}, each only when set. A name keeps the room
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set. A name keeps the room
     until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
     name once dropped the creator and the guest list, so any guest could take an invite-only room).
     access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in.
-    dropPause is stored only as False, duck only when it isn't the default (spec 2026-11-06), emoteSets
-    only when the room has its own (else it uses the server's)."""
+    dropPause is stored only as False, duck and subStyle only when they aren't the default (spec
+    2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
     if not isinstance(d, dict):
         return {}
     m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
@@ -84,12 +115,15 @@ def room_meta(d):
     sets = clean_emote_sets(d.get("emoteSets"))
     if sets:
         m["emoteSets"] = sets
+    style = clean_sub_style(d.get("subStyle"))
+    if style is not None:
+        m["subStyle"] = style
     return m
 
 
 def edit_meta(meta, user, m):
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
-    settings (dropPause, duck, emoteSets); only its creator takes the name away (no name makes it a passing room
+    settings (dropPause, duck, emoteSets, subStyle); only its creator takes the name away (no name makes it a passing room
     again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
     Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
     meta = dict(meta)
@@ -98,7 +132,7 @@ def edit_meta(meta, user, m):
         name = room_name(m.get("name"))
         if name or user == creator:
             meta["name"] = name
-    for k in ("dropPause", "duck", "emoteSets"):
+    for k in ("dropPause", "duck", "emoteSets", "subStyle"):
         if k in m:
             meta[k] = m[k]
     if "access" in m and user == creator:

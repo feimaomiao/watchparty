@@ -12,7 +12,7 @@ installed into Jellyfin.
   on by themselves, with Skip Intro / Recap / Credits where Jellyfin knows them.
 - **Downloads ahead (party copies)**: each browser downloads what the room plays next, so a slow link
   doesn't stall the party. Movies come in parts. The server keeps a cache of converted copies.
-- **Subtitles**: text, ASS and PGS; room-wide timing, and a check against the speech that offers a
+- **Subtitles**: text, ASS and PGS; room-wide timing and (for text ones) look, and a check against the speech that offers a
   fix.
 - **Chat**: reactions, replies, stickers, 7TV emotes (per room if you like), mentions.
 - **Voice and video call**: browser to browser (WebRTC), encrypted end to end, with voice isolation

@@ -1033,6 +1033,7 @@
     var kind = s ? subtitleKind(s.Codec) : null,
       p = R.P,
       off = subOffset();
+    $('wp-substyle').hidden = kind !== 'text'; // (ASS brings its own look, and PGS is pictures)
     scheduleSync(p, s ? index : null, kind);
     if (!s) {
       if (R.P.burn != null)
@@ -1123,6 +1124,64 @@
     if (!R.P) return;
     if (R.P.octo) R.P.octo.timeOffset = off;
     if (R.P.pgs) R.P.pgs.timeOffset = off;
+  }
+  // -- how text subtitles look, for the whole room (its meta's subStyle) --
+  // A control moved shows here at once, and goes to the room when it's let go of (change): the server's
+  // answer then sets it for everyone. styleDraft: a control is being moved, so a frame from the room
+  // meanwhile doesn't pull it from under the hand.
+  var styleDraft = false;
+  function styleInputs() {
+    return Array.prototype.slice.call($('wp-substyle').querySelectorAll('[data-k]'));
+  }
+  function applySubStyle(s) {
+    var box = $('wp-subbox'),
+      v = R.subStyleVars(s);
+    for (var k in v) box.style.setProperty('--wp-sub-' + k, v[k]); // ('' takes it off)
+    box.classList.toggle('wp-boxed', s.opacity > 0);
+    styleInputs().forEach(function (el) {
+      var out = el.nextElementSibling;
+      if (out && out.tagName === 'OUTPUT') out.textContent = s[el.getAttribute('data-k')] + '%';
+    });
+  }
+  function renderSubStyle() {
+    if (styleDraft) return;
+    var s = R.subStyle(R.roomMeta);
+    styleInputs().forEach(function (el) {
+      el.value = s[el.getAttribute('data-k')];
+    });
+    applySubStyle(s);
+  }
+  function wireSubStyle() {
+    var box = $('wp-substyle');
+    for (var f in R.SUB_FONTS) $('wp-ss-font').add(new Option(R.SUB_FONTS[f][0], f));
+    function read() {
+      var s = {};
+      styleInputs().forEach(function (el) {
+        s[el.getAttribute('data-k')] = el.type === 'range' ? +el.value : el.value;
+      });
+      return s;
+    }
+    box.addEventListener('input', function (e) {
+      styleDraft = true;
+      // a background picked while there is none: one that shows
+      if (e.target === $('wp-ss-bg') && +$('wp-ss-opacity').value === 0) $('wp-ss-opacity').value = 75;
+      applySubStyle(read());
+    });
+    box.addEventListener('change', function () {
+      styleDraft = false;
+      send({ type: 'room-meta', subStyle: read() });
+    });
+    // a slider put back where it was has no change event: leaving it ends the draft
+    box.addEventListener('focusout', function (e) {
+      if (!styleDraft || e.target.type !== 'range') return;
+      styleDraft = false;
+      renderSubStyle();
+    });
+    $('wp-ss-reset').addEventListener('click', function () {
+      styleDraft = false;
+      send({ type: 'room-meta', subStyle: null });
+    });
+    renderSubStyle();
   }
   // -- the subtitles against the sound (subsync.py) --
   // Asked once a text or ASS subtitle has been on SYNC_AFTER_MS and the room plays with this player
@@ -1504,6 +1563,8 @@
   }
 
   R.applyOffset = applyOffset;
+  R.renderSubStyle = renderSubStyle;
+  R.wireSubStyle = wireSubStyle;
   R.applySync = applySync;
   R.applyVolume = applyVolume;
   R.duckLease = duckLease;

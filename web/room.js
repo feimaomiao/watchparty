@@ -857,6 +857,44 @@
       db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
     return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
   }
+  // How text subtitles look in the room (party.py clean_sub_style: the same names, limits and defaults,
+  // and only what differs from them is stored). A font is [its name here, font-family, font-weight]:
+  // ones a Mac and a PC already have.
+  var SUB_FONTS = {
+      sans: ['Default', '', ''],
+      bold: ['Bold', '', '700'],
+      wide: ['Wide', 'Verdana, "DejaVu Sans", sans-serif', ''],
+      serif: ['Serif', 'Georgia, "Times New Roman", serif', ''],
+      mono: ['Typewriter', '"Courier New", Courier, monospace', '700']
+    },
+    SUB_STYLE = { font: 'sans', size: 100, color: '#ffffff', bg: '#000000', opacity: 0, pos: 6 };
+  function subStyle(meta) {
+    var s = (meta && meta.subStyle) || {},
+      out = {};
+    for (var k in SUB_STYLE) out[k] = typeof s[k] === typeof SUB_STYLE[k] ? s[k] : SUB_STYLE[k];
+    if (!Object.prototype.hasOwnProperty.call(SUB_FONTS, out.font)) out.font = SUB_STYLE.font;
+    return out;
+  }
+  // That style as room.css's --wp-sub-* ('' = the look without one). The text's edge is dark round light
+  // text and light round dark text, so it reads on any picture.
+  function subStyleVars(s) {
+    var rgb = function (c) {
+        return [1, 3, 5].map(function (i) {
+          return parseInt(c.slice(i, i + 2), 16);
+        });
+      },
+      t = rgb(s.color),
+      f = SUB_FONTS[s.font];
+    return {
+      font: f[1],
+      weight: f[2],
+      size: s.size / 100,
+      pos: s.pos + '%',
+      color: s.color,
+      edge: 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2] < 110 ? '#fff' : '#000',
+      bg: 'rgba(' + rgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
+    };
+  }
   // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
   // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
   function settingsEdit(opened, v) {
@@ -1694,6 +1732,10 @@
     SEEK_OVER_S: SEEK_OVER_S,
     dropPauseOn: dropPauseOn,
     duckSetting: duckSetting,
+    SUB_FONTS: SUB_FONTS,
+    SUB_STYLE: SUB_STYLE,
+    subStyle: subStyle,
+    subStyleVars: subStyleVars,
     settingsEdit: settingsEdit,
     parseEmoteSets: parseEmoteSets,
     wheelSteps: wheelSteps,
@@ -2001,7 +2043,7 @@
   R.bitrate = null; // measured once per page (or the quality picker's choice)
   R.noteWaiting = null; // a load's chat line waiting for its title
   var showInfo = {}; // series id -> item
-  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets} (named: kept until deleted)
+  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
   R.who = []; // the same people as [{user, name, pic}] (whoOf)
@@ -2323,6 +2365,15 @@
         );
     }, 1500);
   }
+  // Someone else changed how the subtitles look: one pop-up once they're done trying things
+  var styleNoteT = null;
+  function styleNote(user) {
+    if (!user || user === R.me) return;
+    clearTimeout(styleNoteT);
+    styleNoteT = setTimeout(function () {
+      R.notice(user + ' changed how the subtitles look', 'subtitles');
+    }, 1500);
+  }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
@@ -2446,6 +2497,7 @@
         if (took || !R.joined) showSettings();
         copyPref(m.streamOnly === true);
         R.renderRoomName();
+        R.renderSubStyle();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now(); // rough until the pings answer
         clock.samples = [];
         for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
@@ -2469,9 +2521,14 @@
         R.who = whoOf(m.who, R.present);
         R.renderInfo();
       } else if (m.type === 'room-meta') {
-        var oldName = R.roomMeta.name || '';
+        var oldName = R.roomMeta.name || '',
+          oldStyle = JSON.stringify(subStyle(R.roomMeta));
         R.roomMeta = m.meta || {};
         R.renderRoomName();
+        if (JSON.stringify(subStyle(R.roomMeta)) !== oldStyle) {
+          R.renderSubStyle();
+          styleNote(m.user);
+        }
         var who = m.user === R.me ? 'You' : m.user;
         if ((R.roomMeta.name || '') !== oldName)
           R.notice(
@@ -2768,6 +2825,7 @@
         });
       });
     });
+    R.wireSubStyle();
     var q = $('wp-quality');
     R.qualityMenu();
     q.addEventListener('focus', R.qualityMenu); // (what's measured may have changed since)
@@ -3403,6 +3461,9 @@
   R.dropHeld = dropHeld;
   R.dropPauseOn = dropPauseOn;
   R.duckSetting = duckSetting;
+  R.SUB_FONTS = SUB_FONTS;
+  R.subStyle = subStyle;
+  R.subStyleVars = subStyleVars;
   R.settingsEdit = settingsEdit;
   R.parseEmoteSets = parseEmoteSets;
   R.colorSwatches = colorSwatches;
