@@ -8,6 +8,7 @@ config.json
 .env
 data/
 profiles.json
+/pictures/
 telemetry.jsonl*
 watchparty.log*
 *.log

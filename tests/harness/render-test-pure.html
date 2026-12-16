@@ -154,6 +154,14 @@
         var cards = $$('.wp-stage-card', stage);
         ck('5 name cards for the voice-only people', vis($('[data-wp="stagepeople"]', stage)) && cards.length === 3 &&
            cards.map(function (c) { return c.textContent; }).join() === 'BBob,CCara,DDan', cards.map(function (c) { return c.textContent; }).join());
+        // an account picture over the initial, drawn once while it stays the same
+        var bob = cards[0], bobUser = bob.querySelector('.wp-stage-initial');
+        window.__WATCHPARTY_TEST__.state.pics.bob = '0123456789abcdef0123456789abcdef';
+        call(false);
+        var pic1 = bob.querySelector('.wp-stage-pic');
+        call(false);
+        ck('5 their account picture on the card', !!pic1 && /\/pictures\/0123456789abcdef0123456789abcdef\.jpg$/.test(pic1.src) && bob.textContent === 'BBob' && bob.querySelector('.wp-stage-pic') === pic1 &&
+           Math.abs(R(pic1).width - R(bobUser).width) < 1);
         // ---- 6 photos: everyone on -> shutter; a photo is saved, shown, noted ----
         call(true, { mine: true, allOn: true, off: [] });
         ck('5 cards gone once cameras are on', !vis($('[data-wp="stagepeople"]', stage)));

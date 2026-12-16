@@ -271,7 +271,7 @@
     );
     return box;
   }
-  // Who's in the room: their initials, each in the color the chat gives them, then in words. It closes the
+  // Who's in the room: their faces (room-home.js face: a picture, else an initial), then in words. It closes the
   // row of actions in every state, in the live green once someone else is here.
   function here() {
     var ppl = R.present || [],
@@ -279,10 +279,8 @@
     if (ppl.length) {
       var f = el('span', 'wp-info-faces');
       f.setAttribute('aria-hidden', 'true');
-      ppl.slice(0, 4).forEach(function (n) {
-        var x = el('span', 'wp-info-face', String(n).charAt(0).toUpperCase());
-        if (R.colorForUser) x.style.background = R.colorForUser(n);
-        f.appendChild(x);
+      R.who.slice(0, 4).forEach(function (p) {
+        f.appendChild(R.face(p, 'wp-info-face'));
       });
       if (ppl.length > 4) f.appendChild(el('span', 'wp-info-more', '+' + (ppl.length - 4)));
       p.appendChild(f);
@@ -658,7 +656,7 @@
           tl.pos,
           tl.by,
           gotN,
-          R.present.join('\n'),
+          JSON.stringify(R.who), // (names and pictures)
           R.roomMeta.name || '',
           JSON.stringify(overlayView())
         ].join('|');

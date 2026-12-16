@@ -24,11 +24,13 @@
     floatWidth = O.floatWidth,
     gridLayout = O.gridLayout,
     layoutPrefs = O.layoutPrefs,
+    mkPic = O.mkPic,
     moviePlaying = O.moviePlaying,
     movieVideo = O.movieVideo,
     notice = O.notice,
     own = O.own,
     photoFileName = O.photoFileName,
+    picUrl = O.picUrl,
     placeDock = O.placeDock,
     prefGet = O.prefGet,
     prefSet = O.prefSet,
@@ -196,7 +198,15 @@
         box.appendChild(card);
       }
       var nm = pr.name || pr.user || 'guest';
-      card.querySelector('.wp-stage-initial').textContent = nm.charAt(0).toUpperCase();
+      // their account picture over their initial; written only when it changed (this runs ~1/s)
+      var ini = card.querySelector('.wp-stage-initial'),
+        pic = picUrl(pr.user),
+        key = nm.charAt(0).toUpperCase() + pic;
+      if (ini.getAttribute('data-face') !== key) {
+        ini.setAttribute('data-face', key);
+        ini.textContent = nm.charAt(0).toUpperCase();
+        if (pic) ini.appendChild(mkPic(pic, 'wp-stage-pic', box.ownerDocument));
+      }
       var nmEl = card.querySelector('.wp-stage-name');
       if (nmEl.textContent !== nm) nmEl.textContent = nm;
       setIcon(nmEl, pr.remoteMic ? '' : 'mic_off', true); // muted: the crossed mic after the name
@@ -853,10 +863,7 @@
     });
     sp.querySelector('[data-wp="setfxtoast"]').addEventListener('change', function (e) {
       prefSet('wp_fx_toasts', e.target.checked ? '1' : '0');
-      if (!e.target.checked && state.fx) {
-        var ts = state.fx.querySelectorAll('.wp-toast');
-        for (var i = 0; i < ts.length; i++) O.dropToast(ts[i]);
-      }
+      if (!e.target.checked) O.dropToasts();
     });
     sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-mode]');

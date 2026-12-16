@@ -274,6 +274,11 @@
     return n || (user == null ? '' : String(user));
   }
 
+  // An account picture's address on this server (rooms.py picture_get), from its id; '' for none.
+  function picPath(id) {
+    return /^[0-9a-f]{32}$/.test(String(id || '')) ? '/pictures/' + id + '.jpg' : '';
+  }
+
   // Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
   // crosses the wire. Keep in sync with nothing — the server validates hex independently.
   var COLOR_NAMES = {
@@ -969,6 +974,7 @@
       wheelSteps: wheelSteps,
       parseCommand: parseCommand,
       displayName: displayName,
+      picPath: picPath,
       parseColor: parseColor,
       validColor: validColor,
       colorSwatches: colorSwatches,
@@ -1021,6 +1027,7 @@
     color: '',
     setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (ensureSettings)
     present: [],
+    pics: {}, // account pictures: user -> id ('' for none), of everyone here and in the chat's history
     open: false,
     unread: 0,
     newInPanel: 0,
@@ -2165,6 +2172,50 @@
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
+  // ---- account pictures (Settings > You, room-home.js) ----
+  // user -> picture ids from `joined` (the history's authors) and `who` (joined, present: everyone here,
+  // '' when they have none). What's on screen follows: the chat's rows here, the call's name cards at
+  // their next drawing (overlay-call.js).
+  function notePics(m) {
+    var changed = false;
+    function note(user, pic) {
+      if ((state.pics[user] || '') !== pic) changed = true;
+      state.pics[user] = pic;
+    }
+    for (var u in m.pics || {}) if (own(m.pics, u)) note(u, String(m.pics[u]));
+    (m.who || []).forEach(function (p) {
+      note(p.user, String(p.pic || ''));
+    });
+    if (!changed || !state.panel) return;
+    var rows = state.panel.querySelectorAll('.wp-msg');
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i]._wpMsg) facePic(rows[i].querySelector('.wp-user'), rows[i]._wpMsg.user);
+  }
+  function picUrl(user) {
+    var path = picPath(own(state.pics, user) ? state.pics[user] : '');
+    return path ? BASE + path : '';
+  }
+  // the author's picture before their name `who` (none: the name alone); the one there is kept if it's still theirs
+  function facePic(who, user) {
+    if (!who) return; // (a follow-up in a block: no name)
+    var url = picUrl(user),
+      img = who.previousSibling && who.previousSibling.className === 'wp-user-pic' ? who.previousSibling : null;
+    if (img && img.src === url) return;
+    if (img) img.remove();
+    if (url) who.parentNode.insertBefore(mkPic(url, 'wp-user-pic', document), who);
+  }
+  // doc: the call's video tab has a document of its own
+  function mkPic(url, cls, doc) {
+    var img = doc.createElement('img');
+    img.className = cls;
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', function () {
+      img.remove();
+    });
+    img.src = url;
+    return img;
+  }
   // The names that count as "me" for mention highlighting: Jellyfin account + local nickname.
   function myNames() {
     var out = [];
@@ -2233,6 +2284,7 @@
       sep.className = 'wp-sep';
       sep.textContent = ': ';
       row.appendChild(who);
+      facePic(who, m.user);
       row.appendChild(sep);
     }
     row.appendChild(txt);
@@ -2500,6 +2552,7 @@
     armChatIdle();
     renderSettings();
     renderBadge();
+    if (chatVisible()) O.dropToasts(); // (the chat has them now)
   }
   function placeAll() {
     if (document.body.classList.contains('wp-chat-float')) placeChat();
@@ -2936,25 +2989,78 @@
 
   // ---- Settings: the chat's own parts of the room's Settings sheet (room-home.js) ----
   // Chat: how it sits, what shows over the video, when the dock's buttons hide. Call: how its video sits
-  // and, in a call, its people and quality. Devices: microphone, camera, speaker. They sit under the
-  // sheet's "This browser", after Downloads (window.__wpHost.settingsSlot), are drawn while the sheet is
+  // and, in a call, its people and quality. Devices: microphone, camera, speaker. They are parts of the
+  // sheet, under "This browser" after Downloads (window.__wpHost.settingsSlot), drawn while the sheet is
   // up (the wp-settings event), and the dock's ⚙ opens the sheet at one of them (openSettings). Your name
   // and color are the sheet's own You.
-  function setPart(id, name, html) {
+  function setPart(id, name, icon, html) {
     return (
       '<section id="wp-set-' +
       id +
       '" class="wp-set-part wp-ovset" data-jump="' +
       name +
-      '" aria-labelledby="wp-set-' +
+      '" data-icon="' +
+      icon +
+      '" data-group="This browser" aria-labelledby="wp-set-' +
       id +
-      '-h"><h4 id="wp-set-' +
+      '-h"><h3 id="wp-set-' +
       id +
       '-h">' +
       name +
-      '</h4>' +
+      '</h3>' +
       html +
       '</section>'
+    );
+  }
+  // A setting: its name (and at most one short line about it) at the left, its control at the right
+  // (room.css .wp-set-item). `attr`: the row's own attributes.
+  function setItem(name, note, control, attr) {
+    return (
+      '<div class="wp-set-item"' +
+      (attr ? ' ' + attr : '') +
+      '><span class="wp-set-name">' +
+      name +
+      (note ? '<small>' + note + '</small>' : '') +
+      '</span>' +
+      control +
+      '</div>'
+    );
+  }
+  // ...one that is on or off: all of the row is its tick's label
+  function setTick(name, note, hook, attr) {
+    return (
+      '<label class="wp-set-item"' +
+      (attr ? ' ' + attr : '') +
+      '><span class="wp-set-name">' +
+      name +
+      (note ? '<small>' + note + '</small>' : '') +
+      '</span><input type="checkbox" data-wp="' +
+      hook +
+      '"></label>'
+    );
+  }
+  // ...one of a few: [value, text, tooltip] each
+  function setSeg(hook, label, opts) {
+    return (
+      '<div class="wp-lay-seg" role="radiogroup" aria-label="' +
+      label +
+      '" data-wp="' +
+      hook +
+      '">' +
+      opts
+        .map(function (o) {
+          return (
+            '<button type="button" role="radio" data-mode="' +
+            o[0] +
+            '"' +
+            (o[2] ? ' title="' + o[2] + '"' : '') +
+            '>' +
+            o[1] +
+            '</button>'
+          );
+        })
+        .join('') +
+      '</div>'
     );
   }
   function ensureSettings() {
@@ -2962,90 +3068,123 @@
     var s = document.createElement('div');
     s.className = 'wp-setpanel';
     s.setAttribute('data-wp', 'laymenu');
+    var SITS = [
+      ['sidebar', 'Sidebar'],
+      ['float', 'Floating']
+    ];
     s.innerHTML =
       setPart(
         'chat',
         'Chat',
-        '<div class="wp-set-sec">Where the chat sits</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Where the chat sits" data-wp="setchat">' +
-          '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
-          '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-          '<label class="wp-lay-alpha" data-wp="layalpharow"><span>Background when idle</span>' +
+        'chat',
+        setItem(
+          'Where the chat sits',
+          'Drag the chat and call buttons across the screen to switch sides.',
+          setSeg('setchat', 'Where the chat sits', SITS)
+        ) +
+          '<label class="wp-set-item wp-lay-alpha" data-wp="layalpharow"><span class="wp-set-name">Background when idle</span>' +
           '<input type="range" min="10" max="95" step="5" data-wp="layalpha" aria-label="Floating chat background opacity when idle">' +
           '<output data-wp="layalphaval"></output></label>' +
-          '<div class="wp-set-note">A sidebar goes on the side of the screen the chat and call buttons are on. Drag the buttons across to switch sides.</div>' +
-          '<div class="wp-set-sec">Over the video</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxstk"> Stickers others send</label>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setfxtoast"> Pop-ups for new messages</label>' +
-          '<div class="wp-set-sec">Hide the chat and call buttons</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Hide the chat and call buttons" data-wp="setdockhide">' +
-          '<button type="button" role="radio" data-mode="0" title="Always show the chat and call buttons">Never</button>' +
-          '<button type="button" role="radio" data-mode="3" title="Hide 3 s after the mouse stops">After 3 s</button>' +
-          '<button type="button" role="radio" data-mode="10" title="Hide 10 s after the mouse stops">After 10 s</button></div>' +
-          '<div class="wp-set-note">Counted from when the mouse stops. Moving it brings them back.</div>'
+          setTick('Pop-ups for new messages', 'Over the video, while the chat is closed.', 'setfxtoast') +
+          setTick('Stickers others send', 'Over the video.', 'setfxstk') +
+          setItem(
+            'Hide the chat and call buttons',
+            'Once the mouse stops. Moving it brings them back.',
+            setSeg('setdockhide', 'Hide the chat and call buttons', [
+              ['0', 'Never', 'Always show the chat and call buttons'],
+              ['3', 'After 3 s', 'Hide 3 s after the mouse stops'],
+              ['10', 'After 10 s', 'Hide 10 s after the mouse stops']
+            ])
+          )
       ) +
-      // how its video sits, and (in a call) its people and its quality
+      // in a call, its people first; then how its video sits, its quality and its photos
       setPart(
         'call',
         'Call',
-        '<div class="wp-set-sec">Where the video sits</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Where the video sits" data-wp="setvideo">' +
-          '<button type="button" role="radio" data-mode="sidebar">Sidebar</button>' +
-          '<button type="button" role="radio" data-mode="float">Floating</button></div>' +
-          '<div class="wp-set-sec">Who is on screen</div>' +
-          '<div class="wp-lay-seg" role="radiogroup" aria-label="Who is on screen" data-wp="setview">' +
-          '<button type="button" role="radio" data-mode="speaker" title="Whoever is talking large, the others in a strip">Speaker</button>' +
-          '<button type="button" role="radio" data-mode="everyone" title="A picture per person">Everyone</button></div>' +
-          '<div class="wp-set-note">Speaker shows whoever is talking large and the others in a strip. Everyone gives each person a picture of the same size.</div>' +
-          '<div class="wp-set-row"><span class="wp-set-lbl">Cameras shown at once</span>' +
-          '<select class="wp-set-sel" data-wp="setcammax" aria-label="Cameras shown at once"></select></div>' +
-          '<div class="wp-set-note">With more cameras than that, whoever talks comes in. Pin or hide someone under People, or on their picture.</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="layself"> Show my own camera</label>' +
-          '<div data-wp="setpuresec"><label class="wp-q-hp"><input type="checkbox" data-wp="setpure"> Pure call</label>' +
-          '<div class="wp-set-note wp-set-sub">The call fills the screen for everyone in it, at up to 1080p, and the movie pauses. ' +
-          "The dock's Pure call button does the same.</div></div>" +
-          '<div data-wp="peoplesec"><div class="wp-set-sec">People</div><div class="wp-people" data-wp="people"></div></div>' +
-          '<div class="wp-call-q" data-wp="callqpanel">' +
-          '<div class="wp-set-sec">Call quality</div>' +
-          '<div class="wp-q-row"><span>What you send</span>' +
-          '<select data-wp="cap-up-v" aria-label="Video you send"></select><select data-wp="cap-up-a" aria-label="Sound you send"></select></div>' +
-          '<div class="wp-q-row"><span>The most you receive</span>' +
-          '<select data-wp="cap-down-v" aria-label="The most video you receive"></select><select data-wp="cap-down-a" aria-label="The most sound you receive"></select></div>' +
-          '<div class="wp-set-note">Full HD 1080p is used only in a pure call, or while you watch from your own copy.</div>' +
-          '<div class="wp-q-row wp-q-prio"><span>When the connection is tight</span><select data-wp="prio" aria-label="When the connection is tight">' +
-          '<option value="movie">Keep the movie smooth (cameras step down)</option><option value="cams">Keep the cameras sharp (the movie may drop quality or pause)</option></select></div>' +
-          '<div class="wp-set-note">While the movie is paused or an episode is starting, cameras are never stepped down for it.</div></div>' +
-          '<div class="wp-set-sec">Call photos</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setphotos"> Allow call photos</label>' +
-          '<div class="wp-set-note" data-wp="photonote"></div>' +
-          '<div class="wp-set-note">The other person\'s browser takes the photo with their camera at full quality. ' +
-          'It works only when everyone in the call has this on, and you always see when someone takes yours.</div>'
+        'call',
+        '<div data-wp="peoplesec"><h4>People</h4><div class="wp-people" data-wp="people"></div><h4>Video</h4></div>' +
+          setTick(
+            'Pure call',
+            'The call fills the screen for everyone in it, and the movie pauses.',
+            'setpure',
+            'data-wp="setpuresec"'
+          ) +
+          setItem('Where the video sits', '', setSeg('setvideo', 'Where the video sits', SITS)) +
+          setItem(
+            'Who is on screen',
+            'Speaker shows whoever is talking large.',
+            setSeg('setview', 'Who is on screen', [
+              ['speaker', 'Speaker', 'Whoever is talking large, the others in a strip'],
+              ['everyone', 'Everyone', 'A picture per person']
+            ])
+          ) +
+          setItem(
+            'Cameras shown at once',
+            'With more than that, whoever talks comes in.',
+            '<select class="wp-set-sel wp-set-short" data-wp="setcammax" aria-label="Cameras shown at once"></select>'
+          ) +
+          setTick('Show my own camera', '', 'layself') +
+          '<div class="wp-call-q" data-wp="callqpanel"><h4>Quality</h4>' +
+          setItem(
+            'You send',
+            '',
+            '<span class="wp-set-two"><select class="wp-set-sel" data-wp="cap-up-v" aria-label="Video you send"></select>' +
+              '<select class="wp-set-sel" data-wp="cap-up-a" aria-label="Sound you send"></select></span>'
+          ) +
+          setItem(
+            'You receive, at most',
+            '1080p needs a pure call, or your own copy playing.',
+            '<span class="wp-set-two"><select class="wp-set-sel" data-wp="cap-down-v" aria-label="The most video you receive"></select>' +
+              '<select class="wp-set-sel" data-wp="cap-down-a" aria-label="The most sound you receive"></select></span>'
+          ) +
+          setItem(
+            'When the connection is tight',
+            'The other gives way: cameras lose quality, or the movie may pause.',
+            '<select class="wp-set-sel" data-wp="prio" aria-label="When the connection is tight">' +
+              '<option value="movie">Keep the movie smooth</option><option value="cams">Keep the cameras sharp</option></select>'
+          ) +
+          '</div><h4>Photos</h4>' +
+          setTick(
+            'Allow call photos',
+            "Full-quality photos from each other's cameras, once everyone in the call allows them. You see when someone takes yours.",
+            'setphotos'
+          ) +
+          '<div class="wp-set-note" data-wp="photonote"></div>'
       ) +
       // what the call hears and sees you with, and plays through
       setPart(
         'devices',
         'Devices',
-        '<div class="wp-set-sec">Microphone</div>' +
-          '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>' +
-          '<div class="wp-set-row"><div class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></div>' +
-          '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></div>' +
+        'mic',
+        setItem('Microphone', '', '<select class="wp-set-sel" data-wp="devmic" aria-label="Microphone"></select>') +
           '<div class="wp-set-note wp-set-warn" data-wp="micnote"></div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="setvoiceiso"> Voice isolation</label>' +
-          '<div class="wp-set-note wp-set-sub">Filters out background noise and keeps your mic quiet between words.</div>' +
-          '<div class="wp-set-note wp-set-sub" data-wp="voiceisonote"></div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="procns"> Noise suppression</label>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="procec"> Echo cancellation</label>' +
-          '<div class="wp-set-note wp-set-sub">Turn it off when you wear headphones: your voice comes through cleaner.</div>' +
-          '<label class="wp-q-hp"><input type="checkbox" data-wp="procagc"> Automatic volume</label>' +
-          '<div class="wp-set-sec">Camera</div>' +
-          '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>' +
+          setItem(
+            'Microphone level',
+            '',
+            '<span class="wp-set-two"><span class="wp-q-meter" title="Your microphone level"><i data-wp="callmeter"></i></span>' +
+              '<button type="button" class="wp-cb wp-set-btn" data-wp="mictest">Test mic</button></span>'
+          ) +
+          setItem('Camera', '', '<select class="wp-set-sel" data-wp="devcam" aria-label="Camera"></select>') +
           '<div class="wp-set-note wp-set-warn" data-wp="camnote"></div>' +
-          '<div data-wp="spksec"><div class="wp-set-sec">Speaker</div>' +
-          '<div class="wp-set-row"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
-          '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest">Test</button></div>' +
-          '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div>' +
-          '<div class="wp-set-note">Only call voices play here. The movie plays through your system\'s sound output.</div></div>' +
-          '<div class="wp-set-note" data-wp="devnote"></div>'
+          '<div data-wp="spksec">' +
+          setItem(
+            'Speaker',
+            'For call voices only, not the movie.',
+            '<span class="wp-set-two"><select class="wp-set-sel" data-wp="devspk" aria-label="Speaker"></select>' +
+              '<button type="button" class="wp-cb wp-set-btn" data-wp="spktest" aria-label="Test the speaker">Test</button></span>'
+          ) +
+          '<div class="wp-set-note wp-set-warn" data-wp="spknote"></div></div>' +
+          '<div class="wp-set-note" data-wp="devnote"></div>' +
+          '<h4>How your voice sounds</h4>' +
+          setTick(
+            'Voice isolation',
+            'Filters out background noise and keeps your mic quiet between words.',
+            'setvoiceiso'
+          ) +
+          '<div class="wp-set-note" data-wp="voiceisonote"></div>' +
+          setTick('Noise suppression', '', 'procns') +
+          setTick('Echo cancellation', 'With headphones, your voice is cleaner with this off.', 'procec') +
+          setTick('Automatic volume', '', 'procagc')
       );
     var slot = null;
     try {
@@ -3056,8 +3195,15 @@
     // up already (a reload at #settings): its wp-settings came before this listened
     state.setOpen = document.body.classList.contains('wp-settings-open');
     window.addEventListener('wp-settings', function (e) {
-      var up = !!(e.detail && e.detail.open);
-      if (up === state.setOpen) return;
+      var up = !!(e.detail && e.detail.open),
+        part = e.detail && e.detail.part;
+      if (up === state.setOpen) {
+        if (up && part && part !== 'devices' && state.micTest) {
+          O.stopMicTest(); // (another part took its place: no mic held for a test no one sees)
+          renderSettings();
+        }
+        return;
+      }
       state.setOpen = up;
       if (up)
         O.refreshDevices(); // (plugged in or out since)
@@ -3141,7 +3287,7 @@
               : '';
     s.querySelector('[data-wp="voiceisonote"]').textContent = viNote;
     s.querySelector('[data-wp="voiceisonote"]').style.display = viNote ? '' : 'none';
-    // call quality needs a call: shown (with the live mic meter) only while in one
+    // call quality needs a call: shown only while in one
     var q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
     if (inCall) O.renderCallQuality();
@@ -3190,6 +3336,8 @@
     state.authFail = null;
     renderTyping([]);
     setPresence(m.present || []);
+    state.pics = dict();
+    notePics(m); // (before the history's rows)
     applyProfile(m, false);
     state.reactionSet = Array.isArray(m.reactionSet) ? m.reactionSet : [];
     state.rowsById = {};
@@ -3237,6 +3385,7 @@
     react: onReact,
     present: function (m) {
       setPresence(m.users || []);
+      notePics(m);
     },
     typing: function (m) {
       renderTyping(m.users || []);
@@ -3588,6 +3737,9 @@
   O.debounced = debounced;
   O.dict = dict;
   O.displayName = displayName;
+  O.facePic = facePic;
+  O.mkPic = mkPic;
+  O.picUrl = picUrl;
   O.dragBox = dragBox;
   O.emoticonList = emoticonList;
   O.filterAll = filterAll;
@@ -3611,6 +3763,7 @@
   O.prefGet = prefGet;
   O.prefSet = prefSet;
   O.renderBadge = renderBadge;
+  O.chatVisible = chatVisible;
   O.renderDockLook = renderDockLook;
   O.renderSettings = renderSettings;
   O.host = host;

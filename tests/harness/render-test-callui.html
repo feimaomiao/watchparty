@@ -229,11 +229,11 @@
       var qp = $('[data-wp="callqpanel"]');
       ck('13 in a call the ⚙ opens Settings at the call\'s part', window.__wpSettingsPart === 'call', window.__wpSettingsPart);
       ck('13 settings show call quality while in a call', vis(qp));
-      // the chat's parts are the sheet's: Chat, Call, Devices, each a jump-bar part with its own heading
+      // the chat's parts are the sheet's: Chat, Call, Devices, each a part in its list with its own heading
       var sheet = $('#wp-settings'), segH = $('[data-wp="setvideo"]').getBoundingClientRect().height;
       ck('13 Chat, Call and Devices are parts of the Settings sheet, not a panel of their own',
          $('.wp-setpanel').parentNode === sheet && ['chat', 'call', 'devices'].every(function (k) {
-           var part = $('#wp-set-' + k); return !!part && part.matches('.wp-set-part[data-jump]') && sheet.contains(part) && vis($('h4', part)); }) &&
+           var part = $('#wp-set-' + k); return !!part && part.matches('.wp-set-part[data-jump]') && sheet.contains(part) && vis($('h3', part)); }) &&
          getComputedStyle($('.wp-setpanel')).position === 'static');
       ck('13 every row at its own height', segH > 20, 'seg ' + segH);
       ck('13 nobody else in the call: no People heading over nothing',

@@ -220,10 +220,9 @@ def _restore_entry(e):
 _ITEM_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
-async def read_json_body(request, limit):
-    """A request's JSON body, read whatever its Content-Type says (the pages send text/plain: a simple
-    request, no preflight), at most `limit` bytes: (data, None), (None, "size") or (None, "body"). A
-    body cut off mid-way (a closing tab's beacon) is "body"."""
+async def read_body(request, limit):
+    """A request's body, at most `limit` bytes: (bytes, None), (None, "size") or (None, "body"). A body
+    cut off mid-way (a closing tab's beacon) is "body"."""
     if request.content_length is not None and request.content_length > limit:
         return None, "size"
     buf = bytearray()
@@ -237,8 +236,17 @@ async def read_json_body(request, limit):
         return None, "body"
     if len(buf) > limit:
         return None, "size"
+    return bytes(buf), None
+
+
+async def read_json_body(request, limit):
+    """read_body as JSON, whatever its Content-Type says (the pages send text/plain: a simple request, no
+    preflight): (data, None), (None, "size") or (None, "body")."""
+    raw, why = await read_body(request, limit)
+    if raw is None:
+        return None, why
     try:
-        return json.loads(bytes(buf)), None
+        return json.loads(raw), None
     except (ValueError, UnicodeDecodeError):
         return None, "body"
 

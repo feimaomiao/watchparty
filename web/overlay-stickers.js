@@ -16,6 +16,7 @@
     contentRect = O.contentRect,
     debounced = O.debounced,
     displayName = O.displayName,
+    facePic = O.facePic,
     emoticonList = O.emoticonList,
     filterAll = O.filterAll,
     mentionsMe = O.mentionsMe,
@@ -240,9 +241,11 @@
     return u;
   }
 
-  // Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre).
+  // Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre), only while the
+  // chat isn't on screen: there the message is already (user 12-15). What happens in the party (chat-overlay.js
+  // notice) is never in the chat, so it pops up either way.
   function maybeToast(m, replay) {
-    if (!fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
+    if (O.chatVisible() || !fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
     var f = ensureFx(),
       box = f.querySelector('.wp-toasts');
     var t = document.createElement('div');
@@ -263,6 +266,7 @@
     who.textContent = displayName(m.nick, m.user);
     who.style.color = validColor(m.color) || colorForUser(m.user);
     body.appendChild(who);
+    facePic(who, m.user);
     body.appendChild(document.createTextNode(': '));
     appendTokens(body, tokenizeEmotes(m.text, state.emoteMap), names);
     t.appendChild(body);
@@ -281,6 +285,9 @@
     setTimeout(function () {
       if (t.parentNode) t.parentNode.removeChild(t);
     }, 320);
+  }
+  function dropToasts() {
+    if (state.fx) [].forEach.call(state.fx.querySelectorAll('.wp-toast'), dropToast);
   }
   function placeToasts(pic) {
     var box = state.fx && state.fx.querySelector('.wp-toasts');
@@ -644,7 +651,7 @@
 
   O.addSticker = addSticker;
   O.clearStickers = clearStickers;
-  O.dropToast = dropToast;
+  O.dropToasts = dropToasts;
   O.fxPref = fxPref;
   O.maybeToast = maybeToast;
   O.onStickerNo = onStickerNo;

@@ -186,6 +186,21 @@
         frame({ type: 'msg', id: '8', user: 'Bob', nick: 'Bob', text: 'quiet', ts: 8, reactions: {} });
         check('no toast when off', document.querySelectorAll('.wp-toast').length === n);
         localStorage.removeItem('wp_fx_toasts');
+      },
+      function () {
+        // 12. the chat on screen has the message: no pop-up, and one still up goes as it opens
+        var up = function () { return document.querySelectorAll('.wp-toast:not(.wp-toast--out)').length; };
+        frame({ type: 'msg', id: '9', user: 'Bob', nick: 'Bob', text: 'chat closed', ts: 9, reactions: {} });
+        check('chat closed: a toast', up() >= 1);
+        T.state.btn.click();
+        check('chat opened: toasts up are dropped', T.state.open && up() === 0);
+        frame({ type: 'msg', id: '10', user: 'Bob', nick: 'Bob', text: 'chat open @Alice', ts: 10, reactions: {} });
+        check('chat open: no toast', up() === 0);
+        window.__wpNotice.show('Bob paused');
+        check('chat open: party events still pop up', /Bob paused/.test((document.querySelector('.wp-notices') || {}).textContent || ''));
+        T.state.btn.click();
+        frame({ type: 'msg', id: '11', user: 'Bob', nick: 'Bob', text: 'closed again', ts: 11, reactions: {} });
+        check('chat closed again: a toast', up() === 1);
       }
     ]);
   }, 1500);

@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart -->
-<meta name="virtual-time-budget" content="70000">
+<meta name="virtual-time-budget" content="74000">
 <link rel="stylesheet" href="../../web/room.css">
 <style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
 <body>
@@ -18,7 +18,7 @@
 </div>
 <div id="wp-navscrim"></div>
 <nav id="wp-nav" aria-label="Menu" inert>
-  <button id="wp-me" class="wp-nav-item" type="button"><span class="material-icons">person</span><b id="wp-mename"></b></button>
+  <button id="wp-me" class="wp-nav-item" type="button"><span id="wp-meface"></span><b id="wp-mename"></b></button>
   <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
   <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
   <a id="wp-nav-admin" class="wp-nav-item" hidden><span>Server settings</span></a>
@@ -27,17 +27,18 @@
 <aside id="wp-settings" aria-labelledby="wp-settings-h" hidden>
   <header class="wp-sheet-top">
     <button id="wp-settings-back" class="wp-icon" type="button" aria-label="Back to the menu">back</button>
-    <h2 id="wp-settings-h">Settings</h2><span class="wp-sp"></span>
+    <h2 id="wp-settings-h">Settings</h2>
     <button id="wp-settings-close" class="wp-icon" type="button" aria-label="Close Settings">close</button>
   </header>
-  <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+  <div id="wp-set-side">
+    <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+    <div id="wp-set-server" hidden><a id="wp-set-admin" class="wp-set-go">Server settings</a></div>
+  </div>
   <div id="wp-set-body">
-    <section id="wp-set-you" class="wp-set-part" data-jump="You"><h3>You</h3><div id="wp-you"></div></section>
-    <section id="wp-set-room" class="wp-set-part" data-jump="This room" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
-    <h3 class="wp-set-group" id="wp-set-browser-h" hidden>This browser</h3>
-    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" hidden><h4>Downloads</h4><div id="wp-dlsettings"></div></section>
+    <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person"><h3>You</h3><div id="wp-you"></div></section>
+    <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
+    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" data-icon="download" data-group="This browser" hidden><h3>Downloads</h3><div id="wp-dlsettings"></div></section>
     <div id="wp-set-overlay"></div>
-    <section id="wp-set-server" class="wp-set-part" data-jump="Server" hidden><h3>Server</h3><a id="wp-set-admin" class="wp-set-link">Server settings</a></section>
   </div>
 </aside>
 <div id="wp-edit" hidden>
@@ -76,7 +77,8 @@
     sNow: function () { return Date.now(); }, statusText: function () { return 'Playing'; },
     slotTakes: function (s) { return s.mode === 'lobby' || !!s.was; }, titleLinger: function () { return 0; },
     targetPos: function (tl) { return tl.pos; },
-    ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'],
+    ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'], who: [{ user: 'Alice', name: 'Alice', pic: '' }],
+    face: function (p, cls) { var x = document.createElement('span'); x.className = cls; x.textContent = p.name.charAt(0); return x; },
     roomMeta: { name: 'Test Room' }, joined: true, TL: null, P: null,
     roomShows: function () { return [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }]; },
     openEdit: function () {}, togglePlay: function () {}, playNext: function () {},
@@ -149,7 +151,8 @@
   // the server's answer), and New room (the room editor in its dialog).
   var H = window.__wpRoomApp;
   var srv = { profile: { user: 'alice', nick: 'Ali', color: '#7fd1c0' }, admin: false, down: false, roomsDown: false,
-              slowGet: 0, calls: [], roomsAsked: 0, rooms: [] };
+              slowGet: 0, calls: [], roomsAsked: 0, rooms: [], pics: [], picDown: false };
+  var PIC = '0123456789abcdef0123456789abcdef';
   window.fetch = function (url, opt) {
     url = String(url); opt = opt || {};
     function answer(status, body, after) {
@@ -166,6 +169,12 @@
       if (b && 'nick' in b) srv.profile.nick = b.nick;
       if (b && 'color' in b) srv.profile.color = b.color === '#222222' ? '#737373' : b.color;   // the server lifts a dark color
       return answer(200, srv.profile, b ? 0 : srv.slowGet);
+    }
+    if (/\/profile\/picture$/.test(url)) {
+      srv.pics.push({ method: opt.method, body: opt.body, type: (opt.headers || {})['Content-Type'], token: (opt.headers || {})['X-Jellyfin-Token'] });
+      if (srv.picDown) return answer(500, {});
+      srv.profile.pic = opt.method === 'POST' ? PIC : '';
+      return answer(200, srv.profile);
     }
     if (/\/rooms\.json$/.test(url)) {
       srv.roomsAsked++;
@@ -190,6 +199,27 @@
     var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
     var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }; // (as a real key is)
     function ck(name, cond, got) { if (!cond) fails.push(name + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
+    // a 400 x 200 picture, its left half red and its right half blue, picked in the file field
+    function pickFile(f) {
+      var dt = new DataTransfer(), inp = q('setpicfile');
+      dt.items.add(f);
+      inp.files = dt.files;
+      change(inp);
+    }
+    function redBlue() {
+      var c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = 400; c.height = 200;
+      g.fillStyle = '#ff0000'; g.fillRect(0, 0, 200, 200);
+      g.fillStyle = '#0000ff'; g.fillRect(200, 0, 200, 200);
+      var raw = atob(c.toDataURL('image/png').split(',')[1]), a = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) a[i] = raw.charCodeAt(i);
+      return new File([a], 'me.png', { type: 'image/png' });
+    }
+    // what the circle shows at x, y (0..1)
+    function at(x, y) {
+      var d = q('setpiccanvas').getContext('2d').getImageData(Math.round(x * 255), Math.round(y * 255), 1, 1).data;
+      return d[0] > 200 && d[2] < 60 ? 'red' : d[2] > 200 && d[0] < 60 ? 'blue' : [d[0], d[1], d[2]].join();
+    }
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
       function () {
@@ -219,7 +249,7 @@
         var sh = el('wp-settings').getBoundingClientRect();
         ck('Settings: a sheet from the left edge over the rooms, the panel closed', view() === 'settings' && navShut() && current('wp-nav-settings') && !current('wp-nav-rooms') &&
           location.hash === '#settings' && sh.left === 0 && sh.height >= innerHeight - 1 && sh.width >= 300 && scrim() && document.activeElement === el('wp-settings-close'), [view(), location.hash, sh.width]);
-        ck('Settings: on the homepage, only you (the jump bar needs two parts)', el('wp-set-jump').hidden && el('wp-set-room').hidden && el('wp-set-downloads').hidden && el('wp-set-server').hidden);
+        ck('Settings: on the homepage, only you (the list needs two parts)', el('wp-set-jump').hidden && shown(el('wp-you')) && sh.width <= 460 && el('wp-set-room').hidden && el('wp-set-downloads').hidden && el('wp-set-server').hidden);
         ck('Settings: opening asks again', srv.calls.length === 2 && srv.calls[1].method === 'GET');
       },
       function () {
@@ -257,6 +287,54 @@
       function () {
         ck('you: the default again: nothing marked, the button off, a hue from the account name', q('setcolor0').disabled && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') &&
           !sw('Any color').classList.contains('wp-swatch--on') && q('setme').style.color !== '' && q('setme').style.color === el('wp-mename').style.color, q('setme').style.color);
+        // your picture: none yet
+        ck('picture: your initial in your color, and the way to upload one', q('setpic').textContent === 'A' && el('wp-meface').textContent === 'A' && shown(q('setpicpick')) &&
+          /Upload/.test(q('setpicpick').textContent) && !shown(q('setpic0')) && !shown(q('setpicbox')) && q('setpicfile').accept === 'image/*');
+        pickFile(new File(['<html>not a picture</html>'], 'me.png', { type: 'image/png' }));
+      },
+      { until: function () { return shown(q('setmenote')); }, fn: function () {
+        ck('picture: a file that is none says so', shown(q('setmenote')) && /can't open that file/.test(q('setmenote').textContent) && !shown(q('setpicbox')), q('setmenote').textContent);
+        pickFile(redBlue());
+      } },
+      { until: function () { return shown(q('setpicbox')); }, fn: function () {
+        var c = q('setpiccanvas');
+        ck('picture: the one picked is there to place, its middle in the circle', shown(q('setpicbox')) && shown(c) && c.width === 256 && at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'blue' &&
+          !shown(q('setmenote')) && document.activeElement === c, [at(0.1, 0.5), at(0.9, 0.5)]);
+        ck('picture: the placing fits the sheet', q('setpicbox').getBoundingClientRect().right <= el('wp-settings').getBoundingClientRect().right && el('wp-set-body').scrollWidth <= el('wp-set-body').clientWidth);
+        for (var k = 0; k < 40; k++) key(c, 'ArrowLeft');            // (stops at its edge)
+        ck('picture: the arrow keys move it, never past its edge', at(0.02, 0.5) === 'blue' && at(0.98, 0.5) === 'blue', [at(0.02, 0.5), at(0.98, 0.5)]);
+        for (k = 0; k < 13; k++) key(c, 'ArrowRight');
+        ck('picture: ...and back', at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'blue', [at(0.1, 0.5), at(0.9, 0.5)]);
+        q('setpiczoom').value = '4'; q('setpiczoom').dispatchEvent(new Event('input', { bubbles: true }));
+        for (k = 0; k < 13; k++) key(c, 'ArrowRight');
+        ck('picture: zoomed in, a step is a smaller one', at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'red', [at(0.1, 0.5), at(0.9, 0.5)]);
+        key(c, 'Escape');
+        ck('picture: Escape drops it, and stays on Settings', !shown(q('setpicbox')) && view() === 'settings' && document.activeElement === q('setpicpick') && !srv.pics.length);
+        pickFile(redBlue());
+      } },
+      { until: function () { return shown(q('setpicbox')); }, fn: function () {
+        srv.picDown = true;
+        q('setpicsave').click();
+      } },
+      { until: function () { return srv.pics.length === 1 && shown(q('setmenote')); }, fn: function () {
+        ck('picture: a save that fails says so and keeps it there', shown(q('setmenote')) && /picture was not changed/.test(q('setmenote').textContent) && shown(q('setpicbox')) && !q('setpicsave').disabled, q('setmenote').textContent);
+        srv.picDown = false;
+        q('setpicsave').click();
+      } },
+      { until: function () { return srv.pics.length === 2 && !shown(q('setpicbox')); }, fn: function () {
+        var s = srv.pics[1];
+        ck('picture: saved as a small JPEG, with the sign-in', srv.pics.length === 2 && s.method === 'POST' && s.body instanceof Blob && s.body.type === 'image/jpeg' && s.type === 'image/jpeg' &&
+          s.body.size > 500 && s.body.size < 100000 && s.token === 'tok-home-0001', s && [s.method, s.type, s.body && s.body.size]);
+        ck('picture: then Change and Remove', !shown(q('setpicbox')) && !shown(q('setmenote')) && /Change/.test(q('setpicpick').textContent) && shown(q('setpic0')));
+        var f = H.face({ user: 'bob', name: 'Bobby', pic: PIC }, 'wp-card-face'), im = f.querySelector('img');
+        ck('face: the picture over the initial', !!im && im.getAttribute('src') === '/pictures/' + PIC + '.jpg' && f.textContent === 'B');
+        im.dispatchEvent(new Event('error'));
+        ck('face: one that can\'t load leaves the initial', !f.querySelector('img') && f.textContent === 'B' && f.style.background !== '');
+        ck('face: an id that is none is no address', !H.face({ user: 'b', name: 'b', pic: '//evil/x' }, 'x').querySelector('img'));
+        q('setpic0').click();
+      } },
+      function () {
+        ck('picture: Remove', srv.pics[2] && srv.pics[2].method === 'DELETE' && !shown(q('setpic0')) && /Upload/.test(q('setpicpick').textContent));
         srv.down = true;                                           // the server can't be reached
         var nick = q('setnick'); nick.focus(); nick.value = 'Nobody'; change(nick);
       },
@@ -279,6 +357,34 @@
         el('wp-nav-rooms').click();
         ck('Rooms: back to the rooms, the panel closed', view() === 'rooms' && navShut() && current('wp-nav-rooms') && location.hash === '', [view(), location.hash]);
         ck('you: leaving Settings saves a name still in the field', lastPost() === '{"nick":"Ally"}', lastPost());
+      },
+      function () {
+        // more parts, as a room has: a list by whose they are, one part shown, the one picked or asked for
+        var more = document.createElement('section'), events = [], btn = function (id) { return el('wp-set-jump').querySelector('[data-for="' + id + '"]'); },
+            on = function () { return [].filter.call(document.querySelectorAll('.wp-set-part'), shown).map(function (p) { return p.id.replace('wp-set-', ''); }).join(); },
+            marked = function () { return [].map.call(el('wp-set-jump').querySelectorAll('[aria-current]'), function (b) { return b.getAttribute('data-for').replace('wp-set-', ''); }).join(); },
+            hear = function (e) { events.push((e.detail.open ? 'up ' : 'down ') + e.detail.part); };
+        window.addEventListener('wp-settings', hear);
+        el('wp-set-room').hidden = false;
+        H.openSettings('chat');                                    // (its module not there yet)
+        ck('parts: one asked for too early: the first meanwhile', on() === 'you' && marked() === 'you', [on(), marked()]);
+        more.id = 'wp-set-chat'; more.className = 'wp-set-part'; more.innerHTML = '<h3>Chat</h3>';
+        more.setAttribute('data-jump', 'Chat'); more.setAttribute('data-group', 'This browser');
+        el('wp-set-overlay').appendChild(more); H.settingsChanged();
+        ck('parts: ...and itself once it is there', on() === 'chat' && marked() === 'chat', [on(), marked()]);
+        ck('parts: the list, under whose they are', !el('wp-set-jump').hidden && el('wp-set-jump').innerText.replace(/\s+/g, ' ').replace(/person |group /g, '').trim() === 'You Everyone here This room This browser Chat',
+          el('wp-set-jump').innerText);
+        btn('wp-set-room').click();
+        ck('parts: a click shows that one alone', on() === 'room' && marked() === 'room', [on(), marked()]);
+        ck('parts: the chat overlay hears which (a mic test ends with its part)', events.indexOf('up chat') >= 0 && events[events.length - 1] === 'up room', events);
+        H.settingsChanged();
+        ck('parts: something else coming in leaves it there', on() === 'room', on());
+        el('wp-set-room').hidden = true; H.settingsChanged();
+        ck('parts: the one shown taken away: the first', on() === 'you', on());
+        window.removeEventListener('wp-settings', hear);
+        more.remove(); H.settingsChanged();
+        ck('parts: one left: no list', el('wp-set-jump').hidden && on() === 'you', on());
+        el('wp-settings-close').click();
       },
       function () {
         srv.slowGet = 60;                                          // the answer to opening comes late...
@@ -313,7 +419,7 @@
         var a = el('wp-nav-admin');
         ck('admin: an administrator finds Server settings in the panel, opened in this tab', navOpen() && shown(a) && /Server settings/.test(a.textContent) && a.getAttribute('href') === '/admin' &&
           !a.target, [shown(a), a.getAttribute('href'), a.target]);
-        ck('admin: ...and at the foot of Settings', !el('wp-set-server').hidden && el('wp-set-admin').getAttribute('href') === '/admin' && !el('wp-set-admin').target);
+        ck('admin: ...and beside the parts of Settings', !el('wp-set-server').hidden && el('wp-set-admin').getAttribute('href') === '/admin' && !el('wp-set-admin').target);
         var n = el('wp-nav').getBoundingClientRect(), r = a.getBoundingClientRect();
         ck('admin: ...a row of its own there', r.width > 0 && r.left >= n.left && r.right <= n.right && r.top >= el('wp-nav-settings').getBoundingClientRect().bottom, [r.left, r.top, r.right]);
         // New room: the room editor in its dialog, from the button at the top
@@ -395,11 +501,22 @@
         document.title = fails.length ? 'ROOM_HOME_FAIL: ' + fails.join('; ') : 'ROOM_HOME_OK';
         return;
       }
-      var s = steps[i++];
-      setTimeout(function () {
+      var s = steps[i++], tries = 0;
+      // `until`: what a step waits for that takes real time (a picture opened, a canvas encoded), which the
+      // virtual clock runs ahead of: looked for again and again, with a moment of real time each (a request
+      // the clock stops for), and the step's own checks say what is missing when it never comes
+      if (s.until) return (function look() {
+        if (s.until() || ++tries > 400) return run();
+        var x = new XMLHttpRequest();
+        x.onloadend = function () { setTimeout(look, 5); };
+        x.open('GET', URL.createObjectURL(new Blob(['x'])));
+        x.send();
+      })();
+      setTimeout(run, s.wait || 30);
+      function run() {
         try { (s.fn || s)(); } catch (e) { fails.push('step ' + i + ' threw ' + e); }
         next();
-      }, s.wait || 30);
+      }
     })();
   }
 </script>

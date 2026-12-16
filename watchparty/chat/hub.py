@@ -836,6 +836,24 @@ class Hub:
             out.append(_display_name(rec))
         return out
 
+    def who(self, room):
+        """_present with whose each name is: [{user, name, pic}], in its order (pic: the id of their
+        account picture, "" for none). Beside the names, not instead: a tab from before this reads those."""
+        out = {}
+        for rec in room.clients.values():
+            u = rec["user"]
+            if u not in out:
+                out[u] = {"user": u, "name": _display_name(rec), "pic": self.profiles.get(u)["pic"]}
+        return list(out.values())
+
+    def _present_frame(self, room):
+        return {"type": "present", "users": self._present(room), "who": self.who(room)}
+
+    def _history_pics(self, room):
+        """{user: picture id} of whoever wrote the chat's history and has one: they may not be here now."""
+        pics = {u: self.profiles.get(u)["pic"] for u in {e["user"] for e in room.history}}
+        return {u: pic for u, pic in pics.items() if pic}
+
     def _typing_payload(self, room):
         users = []
         for ws in room.typing:
@@ -976,7 +994,24 @@ class Hub:
         frame), and after a name (`nick`) everyone's list of who's here is sent again."""
         await self._send_profile(room, user)
         if nick:
-            await self._broadcast(room, {"type": "present", "users": self._present(room)})
+            await self._broadcast(room, self._present_frame(room))
+
+    def _rooms_of(self, user):
+        """The rooms `user` has a socket in."""
+        return [r for r in self.rooms.values() if any(rec["user"] == user for rec in r.clients.values())]
+
+    async def edit_picture(self, user, data):
+        """Their account picture (`data`: a JPEG that is profiles.picture_ok; None: none again), saved at
+        once: the picture it replaces is deleted, and must not be one profiles.json still names after a
+        crash. Every room they are in hears it: who's here (with pictures) is sent again. OSError: it can't
+        be written, and nothing changed. -> their profile now."""
+        old = self.profiles.set_picture(user, data)
+        self.flush_profiles()
+        if not self.profiles.last_error:
+            self.profiles.pictures.drop(old)
+        for room in self._rooms_of(user):
+            await self._broadcast(room, self._present_frame(room))
+        return self.profiles.get(user)
 
     async def edit_profile(self, user, changes):
         """POST /profile: `changes` holds "nick" and/or "color", each as its frame would carry it. Every
@@ -985,9 +1020,8 @@ class Hub:
             self.set_nick(user, changes["nick"])
         if "color" in changes:
             self.set_color(user, changes["color"])
-        for room in list(self.rooms.values()):
-            if any(rec["user"] == user for rec in room.clients.values()):
-                await self.tell_profile(room, user, "nick" in changes)
+        for room in self._rooms_of(user):
+            await self.tell_profile(room, user, "nick" in changes)
         return self.profiles.get(user)
 
     async def _nick_frame(self, c, m, raw):
@@ -1101,6 +1135,8 @@ class Hub:
                         "color": color,
                         "history": [hist_wire(e) for e in room.history],
                         "present": self._present(room),
+                        "who": self.who(room),
+                        "pics": self._history_pics(room),
                         "reactionSet": list(self.config.get("reactionSet", [])),
                         "emoteRev": self.emotes.view(group)[2]
                         if self.emotes is not None
@@ -1120,7 +1156,7 @@ class Hub:
                     }
                 )
             )
-            await self._broadcast(room, {"type": "present", "users": self._present(room)}, exclude=ws)
+            await self._broadcast(room, self._present_frame(room), exclude=ws)
             # (back: a reconnecting room page's own account of how it lost its last socket)
             log.info(
                 "join group=%s user=%s clients=%d%s", group, user, len(room.clients), wire.back_note(hello.get("back"))
@@ -1171,7 +1207,7 @@ class Hub:
                 rec = room.clients.pop(ws, None)
                 room.active_at = time.time()
                 room.typing.discard(ws)
-                await self._broadcast(room, {"type": "present", "users": self._present(room)})
+                await self._broadcast(room, self._present_frame(room))
                 await self._broadcast(room, self._typing_payload(room))
                 log.info(
                     "leave group=%s user=%s clients=%d %s", group, user, len(room.clients), self._leave_detail(ws, lat)

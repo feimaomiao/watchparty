@@ -9,7 +9,9 @@
 //   2. a name typed in Settings is saved by the server and drawn from its answer; a color too; a dark
 //      one comes back lifted; a reload shows the same (nothing is only this page's), still on Settings
 //   3. a room open in another tab hears it: her next chat line there is under the new name; the
-//      dock's ⚙ opens the room's Settings at the chat's part, which link to /admin for her, not for him
+//      account picture uploaded on the homepage (a real PNG, placed and shrunk by the page) is on her chat
+//      lines and her face in that room, on his screen, at once, and on his homepage's listing; Remove takes
+//      it away again; the dock's ⚙ opens the room's Settings at the chat's part, which link to /admin for her, not for him
 //   4. /admin, entered as Jellyfin's dashboard is: her Server settings link opens it (in the same tab) with the sign-in
 //      this browser has (no prompt, nothing typed), a session that ran out is renewed unseen; his
 //      browser gets the sign-in page, where an administrator's name and password open it; the shared
@@ -292,6 +294,109 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       !!second && /Alice the Second[\s\S]*second line/.test(second),
       second
     );
+    // her account picture: a PNG as a phone would give it (wide, bigger than what is kept), from the homepage
+    const png = await A.evaluate(() => {
+      const c = document.createElement('canvas'),
+        g = c.getContext('2d');
+      c.width = 3000;
+      c.height = 2000;
+      g.fillStyle = '#2f7f86';
+      g.fillRect(0, 0, 3000, 2000);
+      g.fillStyle = '#f2c9a1';
+      g.beginPath();
+      g.arc(1500, 800, 420, 0, 7);
+      g.fill();
+      g.fillStyle = '#d9573f';
+      g.beginPath();
+      g.ellipse(1500, 1900, 800, 620, 0, 0, 7);
+      g.fill();
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await A.bringToFront();
+    await A.setInputFiles('#wp-you [data-wp="setpicfile"]', {
+      name: 'me.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(png, 'base64')
+    });
+    await A.waitForSelector('#wp-you [data-wp="setpicbox"]:not([hidden])', { timeout: 10000 });
+    // dragged with the mouse, as a person would: the picture follows, so its middle is no longer the middle
+    const px = () =>
+      A.evaluate(() => [
+        ...document.querySelector('[data-wp="setpiccanvas"]').getContext('2d').getImageData(128, 100, 1, 1).data
+      ]);
+    const mid = await px();
+    const circle = await A.locator('[data-wp="setpiccanvas"]').boundingBox();
+    const drag = async dx => {
+      await A.mouse.move(circle.x + 80, circle.y + 80);
+      await A.mouse.down();
+      await A.mouse.move(circle.x + 80 + dx, circle.y + 80, { steps: 4 });
+      await A.mouse.up();
+    };
+    await drag(60);
+    const moved = await px();
+    await drag(-35); // (it stopped at its edge on the way there: 40 of the 60 px)
+    ck('3 a picture picked: placed by dragging it', String(mid) !== String(moved), { mid, moved });
+    if (SHOTS) await A.screenshot({ path: path.join(SHOTS, 'picture-place.png') });
+    await A.click('#wp-you [data-wp="setpicsave"]');
+    const withPic = await until(async () => {
+      const p = await wp('/profile', ta);
+      return p.pic ? p : null;
+    }, 8000);
+    const file = withPic ? await fetch(WP + '/pictures/' + withPic.pic + '.jpg') : null,
+      bytes = file ? Buffer.from(await file.arrayBuffer()) : Buffer.alloc(0);
+    ck(
+      '3 ...kept by the server as a small JPEG, the old name and color with it',
+      !!file && file.ok && bytes[0] === 0xff && bytes.length < 60000 && withPic.nick === 'Alice the Second',
+      { withPic, bytes: bytes.length }
+    );
+    // (naturalWidth: the picture really loaded; one that can't is taken out)
+    const loaded = (p, sel) =>
+      p.evaluate(
+        s =>
+          [...document.querySelectorAll(s)]
+            .filter(i => i.naturalWidth === 256)
+            .map(i => i.src.split('/').pop().replace('.jpg', '')),
+        sel
+      );
+    const picSeen = withPic
+      ? await until(async () => {
+          const rows = await loaded(B2, '.wp-panel .wp-user-pic'),
+            here = await loaded(B2, '.wp-info-face .wp-face-pic'),
+            own = await loaded(A, '#wp-meface img, #wp-you [data-wp="setpic"] img');
+          return rows.length &&
+            here.length === 1 &&
+            own.length === 2 &&
+            rows.concat(here, own).every(x => x === withPic.pic)
+            ? { rows, here, own }
+            : null;
+        }, 8000)
+      : null;
+    ck('3 ...on her chat lines and her face in the room, on his screen, with no reload', !!picSeen, picSeen);
+    await B.reload(); // (his homepage: the listing; its own poll is 15 s)
+    await B.evaluate(() => (location.hash = ''));
+    const listed = await until(async () => (await loaded(B, '.wp-card-face .wp-face-pic')).length, 10000);
+    ck("3 ...and on his homepage's listing of the room", listed >= 1, listed);
+    if (SHOTS) {
+      await B.bringToFront();
+      await sleep(700);
+      await B.screenshot({ path: path.join(SHOTS, 'picture-home.png') });
+      await B2.bringToFront();
+      await B2.click('.wp-dock .wp-btn'); // (the chat, with her lines in it)
+      await sleep(400);
+      await B2.screenshot({ path: path.join(SHOTS, 'picture-room.png') });
+      await A.bringToFront();
+      await A.screenshot({ path: path.join(SHOTS, 'picture-settings.png') });
+    }
+    await A.bringToFront();
+    await A.click('#wp-you [data-wp="setpic0"]');
+    const gone = await until(
+      async () =>
+        !(await wp('/profile', ta)).pic &&
+        (await B2.evaluate(() => !document.querySelector('.wp-user-pic, .wp-face-pic'))),
+      8000
+    );
+    const left = withPic ? (await fetch(WP + '/pictures/' + withPic.pic + '.jpg', { cache: 'no-store' })).status : 0;
+    ck('3 Remove: gone from the room and from the server', gone && left === 404, { gone, left });
     // the room's Settings, from the dock's ⚙ (at its Chat, the overlay's parts in the sheet): the way to
     // /admin for her, none for him; the guide is the room's ? at the top
     const serverSec = async (p, shot) => {
@@ -306,10 +411,12 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       const got = await p.evaluate(() => {
         const sec = document.getElementById('wp-set-server'),
           chat = document.getElementById('wp-set-chat'),
-          body = document.getElementById('wp-set-body'),
           help = document.querySelector('#wp-top [data-wp-help]');
         return {
-          atChat: Math.abs(chat.offsetTop - body.offsetTop - body.scrollTop) < 5,
+          atChat:
+            chat.getBoundingClientRect().height > 0 &&
+            [].filter.call(document.querySelectorAll('.wp-set-part'), x => x.getBoundingClientRect().height > 0)
+              .length === 1,
           shown: !sec.hidden,
           href: document.getElementById('wp-set-admin').href,
           you:

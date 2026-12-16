@@ -358,14 +358,17 @@
       lower = tick('Lower the movie while your partner talks', duck.on);
     var row = document.createElement('div'),
       amount = document.createElement('input'),
-      shown = document.createElement('span');
+      shown = document.createElement('span'),
+      by = document.createElement('label');
     row.className = 'wp-ed-amount';
     amount.type = 'range';
     amount.min = 3;
     amount.max = 30;
     amount.step = 1;
     amount.value = duck.db;
-    amount.setAttribute('aria-label', 'How far the movie drops, in decibels');
+    by.textContent = 'Lower it by';
+    by.htmlFor = amount.id = 'wp-ed-duck';
+    row.appendChild(by);
     row.appendChild(amount);
     row.appendChild(shown);
     el.appendChild(row);
@@ -380,7 +383,7 @@
       sets = document.createElement('input'),
       en = document.createElement('div');
     eh.className = 'wp-ed-sub';
-    eh.textContent = 'Emotes';
+    eh.textContent = '7TV emotes';
     sets.type = 'text';
     sets.className = 'wp-ed-sets';
     sets.autocomplete = 'off';
@@ -389,8 +392,7 @@
     sets.placeholder = "The server's 7TV emotes";
     sets.setAttribute('aria-label', '7TV emote sets for this room');
     en.className = 'wp-ed-note';
-    en.textContent =
-      "This room's own 7TV emote sets, in place of the server's: up to 5 set links or ids (7tv.app/emote-sets/…), first wins on a clash. Empty: the server's.";
+    en.textContent = "Up to 5 set links or ids (7tv.app/emote-sets/…). Empty: the server's.";
     [eh, sets, en].forEach(function (x) {
       el.appendChild(x);
     });
@@ -509,12 +511,13 @@
     };
   }
   function roomsApi(method, path, body) {
-    var h = { 'X-Jellyfin-Token': R.A.token };
-    if (body) h['Content-Type'] = 'application/json';
+    var h = { 'X-Jellyfin-Token': R.A.token },
+      file = body instanceof Blob; // (a picture goes as it is)
+    if (body) h['Content-Type'] = file ? body.type : 'application/json';
     return fetch(BASE + path, {
       method: method,
       headers: h,
-      body: body ? JSON.stringify(body) : undefined,
+      body: file ? body : body ? JSON.stringify(body) : undefined,
       cache: 'no-store'
     }).then(function (r) {
       if (r.status === 401) throw err('auth', 'not signed in');
@@ -647,6 +650,10 @@
       toggleNav(false);
     });
     $('wp-settings-back').addEventListener('click', function () {
+      if (onPhone.matches && atPart && parts().length > 1) {
+        toList(); // (a phone's part: back to the list it was picked from)
+        return;
+      }
       go('');
       toggleNav(true);
       $('wp-nav-settings').focus(); // (where it came from)
@@ -663,7 +670,12 @@
       }
       e.stopPropagation();
     });
-    $('wp-set-body').addEventListener('scroll', markJump, { passive: true });
+    onPhone.addEventListener('change', function () {
+      if (!settingsUp()) return;
+      if (!onPhone.matches && !atPart)
+        showPart(parts()[0]); // (the list alone, made wide: a part beside it)
+      else backLabel();
+    });
     // Escape: out of the side panel (out of New room / Edit room first: showEdit's own listener, which
     // keeps the key)
     // (Settings' own keys stop at it: this is Escape with the focus elsewhere, after a click on its text)
@@ -688,7 +700,6 @@
     if (history.state && history.state.wpSettings) history.replaceState(null, '', location.href);
     if (inRoom) {
       $('wp-set-room').hidden = false;
-      $('wp-set-browser-h').hidden = false;
       isAdmin().then(showAdmin);
     }
     showView(true);
@@ -760,16 +771,11 @@
       if (!first) loadProfile();
       if (inRoom) renderRoomSet(true);
       if (inRoom) renderDownloads();
-      jumpBar();
-      var to = wantPart && $('wp-set-' + wantPart);
-      wantPart = null;
-      jumpTo(to);
+      partList();
+      openAt();
       $('wp-settings-close').focus();
     } else if ($('wp-settings').contains(document.activeElement)) navBtn().focus();
-    // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, their mic test stopped when not
-    try {
-      window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open: up } }));
-    } catch (e) {}
+    tellOverlay();
     if (!inRoom && !up) layoutRail(); // (the row, measured while it's seen)
   }
   // While Settings is up, the page under it is out of reach of the keyboard too (the scrim keeps the mouse
@@ -788,7 +794,16 @@
       madeInert.push(n);
     });
   }
-  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices, server).
+  // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, a mic test stopped when its
+  // part is not
+  function tellOverlay() {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('wp-settings', { detail: { open: settingsUp(), part: (atPart || '').replace('wp-set-', '') } })
+      );
+    } catch (e) {}
+  }
+  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices).
   // Opening adds a step to the history (Back closes it). Closing puts the address back at once and then
   // steps back over the one Settings added, so Back never opens it again.
   var wantPart = null,
@@ -797,7 +812,8 @@
     var open = v === 'settings';
     toggleNav(false);
     if (open && settingsUp()) {
-      if (part) jumpTo($('wp-set-' + part)); // (up already: only to the part asked for)
+      wantPart = part || null;
+      if (part) openAt(); // (up already: only to the part asked for)
       return;
     }
     wantPart = (open && part) || null;
@@ -812,75 +828,111 @@
     }
     showView();
   }
-  // The jump bar under the title: a button for each part there is, the one in view marked.
+  // The list of parts: a button for each part there is, under whose it is; the one shown is marked.
+  // With one part (the homepage's: you) there is no list, and the sheet is as narrow as it needs to be.
+  var onPhone = window.matchMedia('(max-width: 640px)'), // (room.css: the list, or a part, not both)
+    atPart = null; // the part shown, by its id; none: a phone's list
   function parts() {
     return [].filter.call($('wp-set-body').querySelectorAll('.wp-set-part[data-jump]'), function (p) {
       return !p.hidden && !p.closest('[hidden]');
     });
   }
-  function jumpBar() {
-    var bar = $('wp-set-jump'),
+  function partList() {
+    var list = $('wp-set-jump'),
       want = parts(),
       names = want
         .map(function (p) {
-          return p.getAttribute('data-jump');
+          return p.id;
         })
-        .join('|');
-    if (bar.getAttribute('data-parts') === names) return;
-    bar.setAttribute('data-parts', names);
-    bar.innerHTML = '';
-    bar.hidden = want.length < 2;
+        .join('|'),
+      group = '';
+    if (list.getAttribute('data-parts') === names) return;
+    var f = list.contains(document.activeElement) ? document.activeElement.getAttribute('data-for') : null;
+    list.setAttribute('data-parts', names);
+    list.innerHTML = '';
+    list.hidden = want.length < 2;
+    $('wp-settings').classList.toggle('wp-set-one', want.length < 2);
     want.forEach(function (p) {
-      var b = document.createElement('button');
+      var g = p.getAttribute('data-group') || '';
+      if (g && g !== group) list.appendChild(el('div', 'wp-set-whose', g));
+      group = g;
+      var b = document.createElement('button'),
+        i = el('span', 'material-icons', p.getAttribute('data-icon') || '');
+      i.setAttribute('aria-hidden', 'true');
       b.type = 'button';
-      b.textContent = p.getAttribute('data-jump');
-      b.addEventListener('click', function () {
-        jumpTo(p);
-      });
+      b.className = 'wp-set-go';
       b.setAttribute('data-for', p.id);
-      bar.appendChild(b);
+      b.appendChild(i);
+      b.appendChild(el('span', '', p.getAttribute('data-jump')));
+      b.addEventListener('click', function () {
+        wantPart = null;
+        showPart(p);
+        if (onPhone.matches) $('wp-settings-back').focus(); // (the list it was in has gone)
+      });
+      list.appendChild(b);
+      if (p.id === f) b.focus();
     });
   }
-  // A part gone to (its button, or Settings opened at it) stays marked until the sheet scrolls elsewhere,
-  // even where it can't come up to the top (the last parts: the end is reached first).
-  var jumped = null;
-  function jumpTo(part) {
-    var body = $('wp-set-body');
-    body.scrollTop = part ? part.offsetTop - body.offsetTop : 0;
-    jumped = part ? { id: part.id, top: body.scrollTop } : null;
-    markJump();
+  // Settings as it opens: at the part asked for, else the first (a phone: the list). One asked for that
+  // isn't there yet (its module still loading) is shown once it is, unless another is picked first.
+  function openAt() {
+    var all = parts(),
+      to = wantPart && $('wp-set-' + wantPart);
+    if (to && all.indexOf(to) < 0) to = null;
+    if (to) wantPart = null;
+    showPart(to || (onPhone.matches && all.length > 1 ? null : all[0]));
   }
-  function markJump() {
-    var body = $('wp-set-body'),
-      at = null;
-    parts().forEach(function (p) {
-      if (p.offsetTop - body.offsetTop <= body.scrollTop + 40) at = p.id;
+  function showPart(part) {
+    var was = atPart;
+    atPart = part ? part.id : null;
+    if (was === 'wp-set-you' && atPart !== was) commitNick(); // (leaving is leaving the field)
+    markPart();
+    $('wp-set-body').scrollTop = 0;
+    if (atPart === 'wp-set-downloads') renderDownloads(); // (it isn't kept drawn out of sight)
+    tellOverlay();
+  }
+  function markPart() {
+    $('wp-settings').classList.toggle('wp-set-list', !atPart);
+    [].forEach.call($('wp-set-body').querySelectorAll('.wp-set-part'), function (p) {
+      p.classList.toggle('wp-set-on', p.id === atPart);
     });
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) {
-      var all = parts();
-      if (all.length) at = all[all.length - 1].id; // (scrolled to the end: the last part, however short)
-    }
-    if (jumped && Math.abs(body.scrollTop - jumped.top) < 2) at = jumped.id;
-    else jumped = null;
-    [].forEach.call($('wp-set-jump').children, function (b) {
-      if (b.getAttribute('data-for') === at) b.setAttribute('aria-current', 'true');
+    [].forEach.call($('wp-set-jump').querySelectorAll('button'), function (b) {
+      if (b.getAttribute('data-for') === atPart) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
     });
+    backLabel();
+  }
+  // a phone: from a part to the list, the keyboard on the part it came from
+  function toList() {
+    var from = atPart;
+    showPart(null);
+    var b = $('wp-set-jump').querySelector('[data-for="' + from + '"]');
+    if (b) b.focus();
+  }
+  function backLabel() {
+    var b = $('wp-settings-back'),
+      list = onPhone.matches && atPart && parts().length > 1;
+    b.title = list ? 'All settings' : 'The menu';
+    b.setAttribute('aria-label', list ? 'Back to all settings' : 'Back to the menu');
   }
   // In a room: Settings opened from elsewhere on the page (the chat's ⚙, the Shows panel's), at a part
   function openSettings(part) {
     go('settings', part);
   }
   // the chat overlay's parts go here (window.__wpHost.settingsSlot); a part added or taken away while
-  // Settings is up joins the jump bar (settingsChanged)
+  // Settings is up joins the list (settingsChanged), and is shown if it was the one asked for
   function settingsSlot() {
     return $('wp-set-overlay');
   }
   function settingsChanged() {
     if (!settingsUp()) return;
     if (inRoom) renderDownloads(); // (local-copy.js may have come since Settings opened)
-    jumpBar();
-    markJump();
+    partList();
+    var there = function (id) {
+      return parts().indexOf($(id)) >= 0;
+    };
+    if (wantPart ? there('wp-set-' + wantPart) : atPart && !there(atPart)) openAt();
+    else markPart();
   }
 
   // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
@@ -1042,7 +1094,7 @@
     var sig = JSON.stringify([
       itemsGen,
       rooms.map(function (c) {
-        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.item, c.phase, c.shows, c.active];
+        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.who, c.item, c.phase, c.shows, c.active];
       }),
       rooms.length ? 0 : suggest.items
     ]);
@@ -1196,7 +1248,7 @@
     var who = el('p', 'wp-hero-who');
     if (ln.live) {
       who.appendChild(el('span', 'wp-hero-dot'));
-      who.appendChild(faces(c.people, 4));
+      who.appendChild(faces(c, 4));
     }
     var whoT = who.appendChild(el('span', 'wp-hero-who-t', ln.who));
     b.appendChild(who);
@@ -1216,14 +1268,30 @@
     go.setAttribute('data-k', 'join');
     b.appendChild(go);
   }
-  // who's in a room as their initials, each in the color the chat would give them (+n past max)
-  function faces(people, max) {
-    var f = el('span', 'wp-faces');
+  // someone's face ({user, name, pic}): their account picture, over their initial in the color the chat
+  // gives their account (`color`: one they picked), which is what shows without one or until it loads
+  function face(p, cls, color) {
+    var x = el('span', cls, String(p.name).charAt(0).toUpperCase()),
+      path = R.picPath(p.pic);
+    x.style.background = color || R.colorForUser(p.user);
+    if (!path) return x;
+    var img = el('img', 'wp-face-pic');
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', function () {
+      img.remove();
+    });
+    img.src = BASE + path;
+    x.appendChild(img);
+    return x;
+  }
+  // who's in a room (a card of /rooms.json) as their faces (+n past max)
+  function faces(c, max) {
+    var f = el('span', 'wp-faces'),
+      people = R.whoOf(c.who, c.people);
     f.setAttribute('aria-hidden', 'true');
     people.slice(0, max).forEach(function (p) {
-      var x = el('span', 'wp-card-face', String(p).charAt(0).toUpperCase());
-      x.style.background = R.colorForUser(p);
-      f.appendChild(x);
+      f.appendChild(face(p, 'wp-card-face'));
     });
     if (people.length > max) f.appendChild(el('span', 'wp-card-n', '+' + (people.length - max)));
     return f;
@@ -1248,7 +1316,7 @@
     if (c.people.length) {
       var live = el('span', 'wp-card-live');
       live.appendChild(el('span', 'wp-hero-dot'));
-      live.appendChild(faces(c.people, 3));
+      live.appendChild(faces(c, 3));
       a.appendChild(live);
     }
     pointAt(a, L, function () {
@@ -1498,12 +1566,12 @@
     return L;
   }
 
-  // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name and
-  // color for the chat. The editor is the chat overlay's Settings > You (chat-overlay.js
+  // -- you: the viewer's name in its color at the top of the side panel, and Settings, their name,
+  // color and account picture. The editor is the chat overlay's Settings > You (chat-overlay.js
   // wireProfileControls: the same classes, hooks and behaviour), saved over HTTP because this page has no
   // chat socket (rooms.py /profile). What's drawn is always the server's answer: it cuts names and lifts
   // dark colors, so what is seen here is what everyone sees. --
-  var me = { user: '', nick: '', color: '', nickAsked: null, seq: 0 };
+  var me = { user: '', nick: '', color: '', pic: '', nickAsked: null, seq: 0 };
   function meQ(name) {
     return $('wp-you').querySelector('[data-wp="' + name + '"]');
   }
@@ -1516,6 +1584,7 @@
     me.user = String((p && p.user) || me.user);
     me.nick = String((p && p.nick) || '');
     me.color = R.validColor(p && p.color).toLowerCase();
+    me.pic = String((p && p.pic) || '');
     me.nickAsked = null;
     meNote('');
     renderProfile();
@@ -1551,10 +1620,188 @@
     me.nickAsked = n;
     saveProfile({ nick: n }, 'name');
   }
+  // The picture: a file the viewer picks, placed in a circle (drag, the arrow keys, the zoom slider or the
+  // wheel), then saved as the 256 px JPEG square this page draws of it: the file itself never leaves the
+  // browser (nor where a phone's photo was taken, which is written in it). profiles.py keeps it.
+  var PIC_PX = 256, // (the biggest face there is, a call's voice card, is 128 px on a 2x screen)
+    PIC_ZOOM = 4,
+    placing = null, // the file being placed: {src: a canvas, zoom, cx, cy}, the middle in src's pixels
+    picAsk = 0; // (the last file picked wins, however slowly an earlier one opens)
+  function openPicture(file) {
+    var ask = ++picAsk,
+      img = new Image(),
+      url = URL.createObjectURL(file);
+    function done(ok) {
+      URL.revokeObjectURL(url);
+      if (ask !== picAsk) return;
+      if (!ok) {
+        meNote("This browser can't open that file as a picture. Try a JPEG or a PNG.");
+        return;
+      }
+      meNote('');
+      // worked on at the size its closest zoom needs: a phone's 48 MP would be drawn again at every step
+      var w = img.naturalWidth,
+        h = img.naturalHeight,
+        k = Math.min(1, (PIC_PX * PIC_ZOOM) / Math.min(w, h), 8192 / Math.max(w, h)),
+        c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      var g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.fillStyle = '#23232c'; // (a JPEG has no see-through: the faces' own ground)
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      placing = { src: c, zoom: 1, cx: c.width / 2, cy: c.height / 2 };
+      meQ('setpiczoom').value = '1';
+      meQ('setpicbox').hidden = false;
+      drawPicture();
+      meQ('setpiccanvas').focus();
+    }
+    img.onload = function () {
+      done(img.naturalWidth > 0 && img.naturalHeight > 0);
+    };
+    img.onerror = function () {
+      done(false);
+    };
+    img.src = url;
+  }
+  function drawPicture() {
+    var p = placing,
+      g = meQ('setpiccanvas').getContext('2d'),
+      s = R.cropSquare(p.src.width, p.src.height, p.zoom, p.cx, p.cy);
+    p.cx = s.cx;
+    p.cy = s.cy;
+    p.side = s.side;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(p.src, s.x, s.y, s.side, s.side, 0, 0, PIC_PX, PIC_PX);
+  }
+  // dx, dy: how far the picture moves, in the circle's widths
+  function movePicture(dx, dy) {
+    placing.cx -= dx * placing.side;
+    placing.cy -= dy * placing.side;
+    drawPicture();
+  }
+  function zoomPicture(z) {
+    placing.zoom = R.clamp(z, 1, PIC_ZOOM);
+    meQ('setpiczoom').value = String(placing.zoom);
+    drawPicture();
+  }
+  function closePicture() {
+    picAsk++;
+    placing = null;
+    var box = meQ('setpicbox');
+    if (box.hidden) return;
+    box.hidden = true;
+    meQ('setpicpick').focus();
+  }
+  function picBusy(on) {
+    ['setpicpick', 'setpic0', 'setpicsave'].forEach(function (n) {
+      meQ(n).disabled = on;
+    });
+  }
+  // blob: the new picture; null: none again
+  function sendPicture(blob) {
+    me.seq++;
+    picBusy(true);
+    roomsApi(blob ? 'POST' : 'DELETE', '/profile/picture', blob).then(
+      function (p) {
+        picBusy(false);
+        closePicture();
+        gotProfile(p);
+      },
+      function (e) {
+        picBusy(false);
+        if (e && e.code === 'auth') return roomsFailed(e);
+        meNote(
+          e && e.code === 'http'
+            ? "The server couldn't save that: your picture was not changed."
+            : "Can't reach the server: your picture was not changed."
+        );
+      }
+    );
+  }
+  function savePicture() {
+    if (!placing) return;
+    meQ('setpiccanvas').toBlob(
+      function (blob) {
+        if (blob) sendPicture(blob);
+      },
+      'image/jpeg',
+      0.9
+    );
+  }
+  function startPicture() {
+    var c = meQ('setpiccanvas'),
+      file = meQ('setpicfile'),
+      drag = null;
+    c.width = c.height = PIC_PX;
+    meQ('setpicpick').addEventListener('click', function () {
+      file.click();
+    });
+    file.addEventListener('change', function () {
+      if (file.files[0]) openPicture(file.files[0]);
+      file.value = ''; // (the same file again is a change too)
+    });
+    meQ('setpic0').addEventListener('click', function () {
+      sendPicture(null);
+    });
+    meQ('setpicsave').addEventListener('click', savePicture);
+    meQ('setpiccancel').addEventListener('click', closePicture);
+    meQ('setpiczoom').addEventListener('input', function (e) {
+      if (placing) zoomPicture(+e.target.value);
+    });
+    c.addEventListener('pointerdown', function (e) {
+      if (!placing || e.button) return;
+      c.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (!drag || !placing) return;
+      movePicture((e.clientX - drag.x) / c.clientWidth, (e.clientY - drag.y) / c.clientHeight);
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      c.addEventListener(t, function () {
+        drag = null;
+      });
+    });
+    c.addEventListener(
+      'wheel',
+      function (e) {
+        if (!placing) return;
+        e.preventDefault(); // (not the sheet's scroll)
+        zoomPicture(placing.zoom * Math.exp(-e.deltaY / 400));
+      },
+      { passive: false }
+    );
+    c.addEventListener('keydown', function (e) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!d || !placing) return;
+      e.preventDefault();
+      movePicture(d[0] / 25, d[1] / 25);
+    });
+    meQ('setpicbox').addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      e.preventDefault(); // (Settings stays up until the next Escape)
+      closePicture();
+    });
+  }
+  // the viewer's own face, in the side panel and in Settings: drawn again only when it changed
+  function renderFace(box, cls, shown, hue) {
+    var key = [me.pic, shown, hue].join('|');
+    if (box.getAttribute('data-face') === key) return;
+    box.setAttribute('data-face', key);
+    box.innerHTML = '';
+    box.appendChild(face({ user: me.user, name: shown || '?', pic: me.pic }, cls, hue));
+  }
   function renderProfile() {
     var pop = $('wp-you'),
       shown = R.displayName(me.nick, me.user),
       hue = me.color || R.colorForUser(me.user);
+    renderFace($('wp-meface'), 'wp-me-face', shown, hue);
+    renderFace(meQ('setpic'), 'wp-me-face wp-me-face--big', shown, hue);
+    meQ('setpicpick').textContent = me.pic ? 'Change picture…' : 'Upload a picture…';
+    meQ('setpic0').hidden = !me.pic;
     $('wp-mename').textContent = shown || 'You'; // textContent: a name is never markup
     $('wp-mename').style.color = hue;
     var nick = meQ('setnick');
@@ -1579,10 +1826,21 @@
   }
   function startProfile() {
     $('wp-you').innerHTML =
-      '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
+      '<div class="wp-set-item wp-pic-row"><span class="wp-set-name">Picture</span><span data-wp="setpic" aria-hidden="true"></span>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpicpick"></button>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpic0" hidden>Remove</button>' +
+      '<input type="file" accept="image/*" data-wp="setpicfile" aria-label="A picture from this device" hidden></div>' +
+      '<div class="wp-pic-box" data-wp="setpicbox" role="group" aria-label="Place your picture" hidden>' +
+      '<canvas class="wp-pic-canvas" data-wp="setpiccanvas" tabindex="0" role="img" aria-label="Your picture: the arrow keys move it"></canvas>' +
+      '<div class="wp-pic-side"><span class="wp-pic-hint">Drag to move it.</span>' +
+      '<label class="wp-pic-line"><span>Zoom</span><input type="range" min="1" max="4" step="0.01" value="1" data-wp="setpiczoom"></label>' +
+      '<div class="wp-pic-line"><button type="button" class="wp-set-btn wp-primary" data-wp="setpicsave">Use this picture</button>' +
+      '<button type="button" class="wp-set-btn" data-wp="setpiccancel">Cancel</button></div></div></div>' +
+      '<div class="wp-set-item"><span class="wp-set-name">Name</span>' +
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
-      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
-      '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
+      '<div class="wp-set-item"><span class="wp-set-name">Color</span>' +
+      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div></div>' +
+      '<div class="wp-set-item"><span class="wp-set-name wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
       '<button type="button" class="wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
       '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>';
     var colors = meQ('setcolors');
@@ -1625,6 +1883,7 @@
       }
     });
     nick.addEventListener('change', commitNick);
+    startPicture();
     me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
     renderProfile();
     loadProfile();
@@ -1647,6 +1906,7 @@
     return adminAsked;
   }
 
+  R.face = face;
   R.isAdmin = isAdmin;
   R.openEdit = openEdit;
   R.renderRoomName = renderRoomName;
