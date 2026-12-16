@@ -2850,10 +2850,7 @@ const noCopyHere = (why, extra) =>
       };
       t.go = async o => {
         t.R.TL = Object.assign({}, t.R.TL, { item: 'i2', queue: ['i3'], rev: 2 }, o);
-        const n = t.timers.length;
         t.R.loadItem('i2', Object.assign({ audio: t.R.TL.audio, sub: t.R.TL.sub, start: 0, trigger: 'item' }, o));
-        await t.settle();
-        t.timers.slice(n).forEach(x => x.ms === 0 && x.f && x.f());
         await t.settle();
       };
       return t;

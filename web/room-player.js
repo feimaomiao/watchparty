@@ -613,10 +613,11 @@
     function setSrc(v, url, cors) {
       if (me0.srcSet === url) {
         me0.early = 'media';
-        setTimeout(function () {
+        // (not a timer: a hidden tab's run once a second, and the start's own then just missed the next)
+        Promise.resolve().then(function () {
           if (R.P === me0 && v.readyState >= 1 && !me0.meta) v.dispatchEvent(new Event('loadedmetadata'));
           if (R.P === me0 && v.readyState >= 3 && !me0.played) v.dispatchEvent(new Event('canplay'));
-        }, 0);
+        });
         return;
       }
       clearSrc(v);

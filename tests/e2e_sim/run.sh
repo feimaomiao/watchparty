@@ -12,6 +12,9 @@ run() {
 }
 run start_hidden_tab.js
 run start_hidden_tab.js solo
+run hidden_next.js
+run hidden_next.js off
+run hidden_next.js real
 run copies_hidden_tab.js
 run copies_hidden_tab.js nocache
 run downloads_bad_link.js cuts conv
