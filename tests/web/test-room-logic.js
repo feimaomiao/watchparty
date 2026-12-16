@@ -304,6 +304,19 @@ eq(
   [r.reachable(130, 120), r.reachable(50, 120), r.reachable(130, 0)],
   [119.95, 50, 130]
 );
+eq(
+  'stall over: a second here, or what is left of the item',
+  [
+    r.stallOver(4, 0.9, false, 50, 100),
+    r.stallOver(4, 1, false, 50, 100),
+    r.stallOver(4, 0.55, false, 1350.9, 1351.45),
+    r.stallOver(4, 0, false, 1351.45, 1351.45),
+    r.stallOver(2, 30, false, 50, 100),
+    r.stallOver(3, 0, true, 50, 100),
+    r.stallOver(4, 0.9, false, 50, 0)
+  ],
+  [false, true, true, true, false, true, false]
+);
 const twoRanges = ranges([
   [0, 30],
   [40, 50]
@@ -1210,6 +1223,7 @@ eq(
         msg() {},
         reachable: r.reachable,
         readyEnough: r.readyEnough,
+        stallOver: r.stallOver,
         sNow: () => 100000,
         status() {},
         statusLine: r.statusLine,
@@ -1288,6 +1302,23 @@ eq(
     });
     R.tick();
     eq('start gap: tl-ready goes', sent, [{ type: 'tl-ready', rev: 3 }]);
+  }
+  {
+    // 2026-12-15: a stall with 0.55 s of the episode left never cleared (it wanted 1 s ahead)
+    const v = {
+      currentTime: 1350.9,
+      duration: 1351.45,
+      readyState: 4,
+      paused: true,
+      buffered: ranges([[1300, 1351.45]])
+    };
+    const { R, sent } = load({
+      TL: { item: 'i', phase: 'waiting', pos: 1350.9, at: 0, rev: 5 },
+      P: { item: 'i', v, meta: true, duration: 1351.45, kind: 'hls' },
+      waitOn: true
+    });
+    R.tick();
+    eq('a stall at the very end clears', sent, [{ type: 'tl-wait', rev: 5, on: false }]);
   }
   {
     // the browser paused the player while the room plays: tick plays it again (apply() only runs on a frame)

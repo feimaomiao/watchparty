@@ -25,6 +25,7 @@
     upNextView = R.upNextView;
   var resumeDue = R.resumeDue,
     seekStuck = R.seekStuck,
+    stallOver = R.stallOver,
     startAhead = R.startAhead;
 
   // -- what the room says --
@@ -417,7 +418,16 @@
       R.rewaitAt = 0;
       sayStalled(v);
     }
-    if (R.waitOn && v.readyState >= 3 && (R.P.kind === 'file' || startAhead(v.buffered, v.currentTime, true) >= 1)) {
+    if (
+      R.waitOn &&
+      stallOver(
+        v.readyState,
+        startAhead(v.buffered, v.currentTime, true),
+        R.P.kind === 'file',
+        v.currentTime,
+        itemEnd()
+      )
+    ) {
       R.waitOn = false;
       send({ type: 'tl-wait', rev: R.TL.rev, on: false });
     }

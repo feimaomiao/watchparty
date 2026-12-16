@@ -14,6 +14,7 @@
   'use strict';
 
   var READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
+  var STALL_OVER_S = 1; // buffered ahead again before a stall of ours is over (a stream)
   var DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
   var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
   var SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
@@ -462,8 +463,17 @@
   }
   // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
   // can't have READY_AHEAD_S buffered ahead of it
+  function needAhead(want, left) {
+    return left > 0 ? Math.min(want, Math.max(0, left - 0.25)) : want;
+  }
   function readyEnough(ahead, isFile, left) {
-    return !!isFile || ahead >= (left > 0 ? Math.min(READY_AHEAD_S, Math.max(0, left - 0.25)) : READY_AHEAD_S);
+    return !!isFile || ahead >= needAhead(READY_AHEAD_S, left);
+  }
+  // A stall is over: the player can play on, with STALL_OVER_S here (less at the item's end: 2026-12-15
+  // a stall with 0.55 s left wanted 1 s ahead, and held the room until someone pressed Next).
+  // end: the item's end, 0 = unknown
+  function stallOver(readyState, ahead, isFile, at, end) {
+    return readyState >= 3 && (!!isFile || ahead >= needAhead(STALL_OVER_S, end > 0 ? Math.max(0.01, end - at) : 0));
   }
   // A position the player can actually reach: never past the item's end (end 0 = unknown).
   function reachable(pos, end) {
@@ -1469,6 +1479,7 @@
     driftAction: driftAction,
     bufferAhead: bufferAhead,
     readyEnough: readyEnough,
+    stallOver: stallOver,
     reachable: reachable,
     subtitleKind: subtitleKind,
     probeCan: probeCan,
@@ -3143,6 +3154,7 @@
   R.probeCan = probeCan;
   R.reachable = reachable;
   R.readyEnough = readyEnough;
+  R.stallOver = stallOver;
   R.roomProfile = roomProfile;
   R.sNow = sNow;
   R.send = send;
