@@ -1,11 +1,10 @@
-/* Party copies: the manager dialog (the settings, every copy).
+/* Party copies: the manager dialog (every copy), and the download settings in the page's Settings.
  * A part of local-copy.js (its header says what party copies are), which loads it beside itself at
  * the dialog's first open; they share window.__wpLocalCopyApp (LC). ES5 only. */
 (function () {
   'use strict';
   var LC = window.__wpLocalCopyApp;
-  var SHARE = LC.SHARE,
-    ahead = LC.ahead,
+  var ahead = LC.ahead,
     cleanOn = LC.cleanOn,
     copiesTotal = LC.copiesTotal,
     copyMeta = LC.copyMeta,
@@ -38,8 +37,7 @@
     setStreamOnly = LC.setStreamOnly,
     storeKind = LC.storeKind,
     streamOnly = LC.streamOnly,
-    supports = LC.supports,
-    WATCHED_PCT = LC.WATCHED_PCT;
+    supports = LC.supports;
 
   // -- the manager, a dialog: every copy held here. The download settings are in the page's Settings
   // (room-home.js), drawn by settingsInto; the dialog's Settings link opens them there --
@@ -117,23 +115,11 @@
     confirmDel = { key: null, until: 0, t: null };
   function onChange(e) {
     var t = e.target;
-    if (t.name === 'wp-lc-store') {
-      if (t.value === 'folder') {
-        folderHandle().then(function (h) {
-          if (h) {
-            setPref('wp_lc_store', 'folder');
-            switchStore();
-          } else pickFolder();
-        }, pickFolder);
-      } else {
-        setPref('wp_lc_store', 'browser');
-        switchStore();
-      }
-    } else if (t.name === 'wp-lc-stream-only') {
+    if (t.name === 'wp-lc-download') {
       st.note = '';
-      setStreamOnly(t.value === 'on'); // (stops a download under way)
+      setStreamOnly(!t.checked); // (off: stops a download under way)
     } else if (t.name === 'wp-lc-play') {
-      setPref('wp_lc_play', t.value);
+      setPref('wp_lc_play', t.checked ? 'copy' : 'stream');
       emit();
     } else if (t.name === 'wp-lc-ahead') {
       setPref('wp_lc_ahead', t.value);
@@ -154,6 +140,21 @@
     } else if (t.name === 'wp-lc-quality') {
       setPref('wp_lc_quality', t.value);
       emit();
+    }
+  }
+  // where copies are kept: this browser's private storage, or a folder (the one picked before, else asked for)
+  function pickStore(kind) {
+    if (kind === storeKind()) return;
+    if (kind === 'folder') {
+      folderHandle().then(function (h) {
+        if (h) {
+          setPref('wp_lc_store', 'folder');
+          switchStore();
+        } else pickFolder();
+      }, pickFolder);
+    } else {
+      setPref('wp_lc_store', 'browser');
+      switchStore();
     }
   }
   function pickFolder() {
@@ -341,17 +342,22 @@
     ensureStyles();
     if (!box._wpLc) {
       box._wpLc = true;
-      box.addEventListener('change', onChange);
+      box.addEventListener('change', function (e) {
+        onChange(e);
+        renderSettingsBox(true); // (at once: what one sets changes what the others say)
+      });
       box.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-lc]');
-        if (b && b.getAttribute('data-lc') === 'pick') pickFolder();
+        var b = e.target.closest('[data-lc]'),
+          a = b && b.getAttribute('data-lc');
+        if (a === 'pick') pickFolder();
+        else if (a === 'store') pickStore(b.value);
       });
     }
     LC.setBox = box;
     renderSettingsBox(true);
   }
   // Built aside and swapped in only when it differs (as the dialog); the control that had the keyboard
-  // has it again after a rebuild (a radio, a tick: the one with the same name and value)
+  // has it again after a rebuild (the one with the same name, and for a choice's button the same value)
   function renderSettingsBox(force) {
     var box = LC.setBox;
     if (!box || !document.body.contains(box)) return;
@@ -367,37 +373,32 @@
     box.appendChild(made);
     if (mine && mine.name) {
       var again = box.querySelector(
-        '[name="' + mine.name + '"]' + (mine.type === 'radio' ? '[value="' + mine.value + '"]' : '')
+        '[name="' + mine.name + '"]' + (mine.tagName === 'BUTTON' ? '[value="' + mine.value + '"]' : '')
       );
       if (again) again.focus({ preventScroll: true });
     }
   }
-  // Settings, under whose they are: this room's (in this browser), then this browser's for every room
+  // Settings, in two groups: this viewer's for this room (every room keeps its own, and everyone in it
+  // picks their own), then for every room in this browser
   function renderSettingsTab(box, so) {
-    box.appendChild(el('div', 'wp-lc-h', 'For this room'));
-    box.appendChild(
-      el('div', 'wp-lc-note', 'Yours alone: every room keeps its own, and everyone in it picks their own.')
-    );
-    radio(
+    box.appendChild(el('h4', null, 'For you, in this room'));
+    tick(
       box,
-      'wp-lc-stream-only',
-      'off',
+      'wp-lc-download',
       !so,
       'Download party copies',
-      "What the room's list holds, ahead of the room; Download now starts the next one at once."
-    );
-    radio(
-      box,
-      'wp-lc-stream-only',
-      'on',
-      so,
-      'Streaming only',
-      'Nothing downloads and nothing plays from a copy: everything streams from the server. Copies you already have stay until you delete them.'
+      so
+        ? 'Streaming only: nothing downloads or plays from a copy. Copies you have stay until you delete them.'
+        : "What the room will watch, ahead of time, so it doesn't stall."
     );
     if (so) return;
     renderRoomSettings(box);
-    box.appendChild(el('div', 'wp-lc-h', 'For every room'));
+    box.appendChild(el('h4', null, 'For you, in every room'));
     renderBrowserSettings(box);
+    var how = box.appendChild(el('a', 'wp-lc-link wp-set-foot', 'How downloads work'));
+    how.href = LC.BASE + '/help.html#downloads';
+    how.target = '_blank';
+    how.rel = 'noopener';
   }
   // what a built dialog shows: its markup, and its controls' state (a property, not in the markup)
   function looks(box) {
@@ -416,7 +417,7 @@
     if (Date.now() - free.at >= FREE_MS) {
       free.at = Date.now();
       freeSpace().then(function (f) {
-        var t = f != null ? fmtBytes(f) + ' free for copies in this browser.' : '';
+        var t = f != null ? fmtBytes(f) + ' free in this browser' : '';
         if (t !== free.text) {
           free.text = t;
           renderManager();
@@ -427,108 +428,64 @@
   }
   // this room's, in this browser: the quality, whether a copy plays, the episodes kept ahead
   function renderRoomSettings(box) {
-    box.appendChild(el('div', 'wp-lc-sec', 'Quality'));
     var lk = LC.link() || { usual: 0, now: 0, fits: 0 },
-      levels = LC.host().levels(),
-      p = LC.levelPick();
-    var ql = box.appendChild(el('label', 'wp-lc-snd'));
-    ql.appendChild(el('span', null, 'Copies at'));
-    pick(
-      ql,
+      p = LC.levelPick(),
+      over = p !== 'auto' && lk.fits && (p === 0 || p > lk.fits);
+    var note = over
+      ? 'More than your connection usually carries (' + fmtRate(lk.fits) + ' fits): a movie in parts may stop to load.'
+      : p === 0
+        ? 'Exactly as on the server: a 4K movie is often 20–80 GB.'
+        : lk.usual
+          ? 'Your connection usually carries ' +
+            fmtRate(lk.usual) +
+            (lk.now ? ' (' + fmtRate(lk.now) + ' right now).' : '.')
+          : "Your connection hasn't been measured yet.";
+    var ql = pick(
+      box,
+      'Quality',
+      note,
       'wp-lc-quality',
       p === 'auto' ? 'auto' : String(p),
       [
-        ['auto', 'Auto: ' + fmtRate(LC.autoLevel()) + ' (recommended)'],
-        ['0', 'Original quality']
+        ['auto', 'Auto: ' + fmtRate(LC.autoLevel())],
+        ['0', 'Original']
       ].concat(
-        levels.map(function (b) {
-          return [String(b), fmtRate(b)];
-        })
+        LC.host()
+          .levels()
+          .map(function (b) {
+            return [String(b), fmtRate(b)];
+          })
       )
     );
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        lk.usual
-          ? 'Your connection to the server usually carries ' +
-              fmtRate(lk.usual) +
-              (lk.now ? ' (' + fmtRate(lk.now) + ' right now)' : '') +
-              ', measured from what this browser downloaded. Auto picks the most it carries, up to 5 Mbps, when a copy begins; a copy keeps that level.'
-          : "Your connection to the server hasn't been measured yet: Auto uses 5 Mbps until it is (from what this browser downloads)."
-      )
-    );
-    var over = p !== 'auto' && lk.fits && (p === 0 || p > lk.fits);
-    if (over)
-      box.appendChild(
-        el(
-          'div',
-          'wp-lc-note wp-lc-warn',
-          'More than your connection usually carries (' +
-            fmtRate(lk.fits) +
-            ' fits): a movie in parts may stop to load. Whole copies and episodes ahead just take longer.'
-        )
-      );
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        p === 0
-          ? 'The picture exactly as it is on the server (a 4K movie is often 20–80 GB).'
-          : 'The server re-encodes a file over the level as it downloads (1080p from 4 Mbps, 720p below, 4K kept from 20 Mbps; HDR becomes SDR). Files already about this small come down as they are.'
-      )
-    );
-
-    box.appendChild(el('div', 'wp-lc-sec', 'When I have a copy'));
-    radio(
-      box,
-      'wp-lc-play',
-      'copy',
-      playCopies(),
-      'Play my copy',
-      'Nothing streams from the server; the group stays in sync.'
-    );
-    radio(box, 'wp-lc-play', 'stream', !playCopies(), 'Stream from the server anyway', '');
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Next episodes'));
-    var nx = box.appendChild(el('label', 'wp-lc-snd'));
-    nx.appendChild(el('span', null, 'Keep'));
-    pick(nx, 'wp-lc-ahead', String(ahead()), [
-      ['0', 'no episodes'],
+    if (over) ql.querySelector('small').className = 'wp-lc-warn';
+    tick(box, 'wp-lc-play', playCopies(), 'Play from my copy', 'Off: stream from the server even when you have one.');
+    pick(box, 'Episodes to keep ahead', '', 'wp-lc-ahead', String(ahead()), [
+      ['0', 'None'],
       ['1', '1 episode'],
       ['2', '2 episodes'],
       ['3', '3 episodes'],
       ['5', '5 episodes']
     ]);
-    nx.appendChild(el('span', null, 'ahead downloaded'));
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        "They download in this tab, one at a time, while you watch from a copy. Downloading pauses while you stream (unless ticked below; it picks up where it stopped) and slows down while you're in a call."
-      )
-    );
-    check(
+    tick(
       box,
       'wp-lc-stream-share',
       shareOn(),
-      'Also while I stream, when the stream can spare it',
-      'At full speed once the stream holds the rest of the episode, and slowly while it has over ' +
-        Math.round(SHARE.startS / 60) +
-        ' minutes buffered. It stops the moment the stream runs low, stalls or jumps.',
+      'Download ahead while I stream',
+      'Only when the stream can spare the connection.',
       !ahead()
     );
   }
   // this browser's, whichever room: how much copies may take, where they are kept, when watched ones go
   function renderBrowserSettings(box) {
-    box.appendChild(el('div', 'wp-lc-sec', 'Storage'));
-    var bg = box.appendChild(el('label', 'wp-lc-snd')),
-      set = String(LC.budgetSet()),
-      opts = ['2', '5', '10', '20', '40', '80', '160'];
+    var set = String(LC.budgetSet()),
+      opts = ['2', '5', '10', '20', '40', '80', '160'],
+      kind = storeKind(),
+      free = freeText();
     if (opts.indexOf(set) < 0) opts.push(set);
-    bg.appendChild(el('span', null, 'Party copies may use up to'));
     pick(
-      bg,
+      box,
+      'Storage limit',
+      fmtBytes(LC.usedBytes()) + ' used' + (free ? ', ' + free : '') + '.',
       'wp-lc-budget',
       set,
       opts
@@ -539,65 +496,46 @@
           return [g, g + ' GB'];
         })
     );
-    bg.appendChild(el('span', null, 'here (' + fmtBytes(LC.usedBytes()) + ' used)'));
-    box.appendChild(
-      el(
-        'div',
-        'wp-lc-note',
-        'A movie in parts keeps as much of itself ahead of the room as this leaves, and deletes what the room has watched; a whole movie (Shows, in the room) has to fit. Episodes ahead stop short of it too.'
-      )
-    );
-
-    box.appendChild(el('div', 'wp-lc-sec', 'Save copies in'));
-    var kind = storeKind();
-    radio(
+    // (a folder whose permission is lost: asked for at the Party copies dialog's top)
+    var row = item(
       box,
-      'wp-lc-store',
-      'browser',
-      kind === 'browser',
-      "This browser's private storage",
-      supports('browser') ? '' : 'Not available in this browser.',
-      !supports('browser')
-    );
-    var fl = radio(
-      box,
-      'wp-lc-store',
-      'folder',
-      kind === 'folder',
-      'A folder on this computer' + (st.folderName && kind === 'folder' ? ': ' + st.folderName : ''),
-      supports('folder')
-        ? 'You see the files in Finder/Explorer. The browser may ask again for access after a restart.'
-        : 'Needs desktop Chrome or Edge.',
+      'Save copies in',
       !supports('folder')
+        ? 'A folder needs desktop Chrome or Edge.'
+        : kind === 'folder'
+          ? (st.folderName ? '“' + st.folderName + '”. ' : '') + 'The browser may ask for access again after a restart.'
+          : ''
     );
+    var seg = row.appendChild(el('div', 'wp-lay-seg'));
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', 'Save copies in');
+    [
+      ['browser', 'This browser'],
+      ['folder', 'A folder']
+    ].forEach(function (o) {
+      var b = seg.appendChild(el('button', null, o[1]));
+      b.type = 'button';
+      b.name = 'wp-lc-store';
+      b.value = o[0];
+      b.disabled = !supports(o[0]);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', kind === o[0] ? 'true' : 'false');
+      b.setAttribute('data-lc', 'store');
+    });
     if (supports('folder') && kind === 'folder') {
-      var pk = fl.appendChild(el('button', 'wp-lc-b', 'Choose folder…'));
+      var pk = row.firstChild.appendChild(el('button', 'wp-lc-b wp-lc-sm', 'Choose another folder…'));
+      pk.type = 'button';
       pk.setAttribute('data-lc', 'pick');
-      pk.style.marginLeft = '8px';
     }
-    box.appendChild(el('div', 'wp-lc-note', freeText())); // (its permission, when lost: asked for at the dialog's top)
-
-    box.appendChild(el('div', 'wp-lc-sec', 'After I watch'));
-    radio(
-      box,
-      'wp-lc-clean',
-      'on',
-      cleanOn(),
-      "Delete an episode's copy once I've watched it",
-      'Played past ' +
-        Math.round(WATCHED_PCT * 100) +
-        '% from your copy, or marked watched under Copies: deleted ' +
-        Math.round(GRACE_MS / 60000) +
-        ' min after it was last on screen.'
-    );
-    radio(box, 'wp-lc-clean', 'off', !cleanOn(), 'Keep episodes', '');
-    var mv = box.appendChild(el('label', 'wp-lc-snd'));
-    mv.appendChild(el('span', null, "Movies I've watched:"));
-    pick(mv, 'wp-lc-movies', pref('wp_lc_movie_days', '0'), [
-      ['0', 'keep them'],
-      ['1', 'delete a day later'],
-      ['7', 'delete a week later'],
-      ['30', 'delete a month later']
+    pick(box, "Episodes I've watched", '', 'wp-lc-clean', cleanOn() ? 'on' : 'off', [
+      ['on', 'Delete after ' + Math.round(GRACE_MS / 60000) + ' minutes'],
+      ['off', 'Keep']
+    ]);
+    pick(box, "Movies I've watched", '', 'wp-lc-movies', pref('wp_lc_movie_days', '0'), [
+      ['1', 'Delete after a day'],
+      ['7', 'Delete after a week'],
+      ['30', 'Delete after a month'],
+      ['0', 'Keep']
     ]);
   }
   function copyRow(list, rec, label, sub) {
@@ -669,23 +607,28 @@
           : Math.max(1, Math.round(left / 60)) + ' min')
     );
   }
-  function check(box, name, on, label, note, disabled) {
-    var l = box.appendChild(el('label', 'wp-lc-opt'));
-    var i = l.appendChild(el('input'));
+  // a setting in the sheet, as its others are (room.css .wp-set-item): its name and at most a short line
+  // about it at the left; its control goes at the right
+  function item(box, label, note, tag) {
+    var row = box.appendChild(el(tag || 'div', 'wp-set-item')),
+      n = row.appendChild(el('span', 'wp-set-name', label));
+    if (note) n.appendChild(el('small', null, note));
+    return row;
+  }
+  // ...one that is on or off: all of the row is its tick's label
+  function tick(box, name, on, label, note, disabled) {
+    var i = item(box, label, note, 'label').appendChild(el('input'));
     i.type = 'checkbox';
     i.name = name;
     i.checked = !!on;
     i.disabled = !!disabled;
-    i.setAttribute('data-focus', name);
-    var t = l.appendChild(el('div'));
-    t.appendChild(el('div', null, label));
-    if (note) t.appendChild(el('div', 'wp-lc-note', note));
-    return t;
   }
-  function pick(parent, name, value, opts) {
-    var s = parent.appendChild(el('select', 'wp-lc-sel'));
+  // ...one of a list
+  function pick(box, label, note, name, value, opts) {
+    var row = item(box, label, note),
+      s = row.appendChild(el('select', 'wp-set-sel'));
     s.name = name;
-    s.setAttribute('data-focus', name);
+    s.setAttribute('aria-label', label);
     if (
       !opts.some(function (o) {
         return o[0] === value;
@@ -697,21 +640,7 @@
       x.value = o[0];
       if (o[0] === value) x.selected = true;
     });
-    return s;
-  }
-  function radio(box, name, value, on, label, note, disabled) {
-    var l = box.appendChild(el('label', 'wp-lc-opt'));
-    var i = l.appendChild(el('input'));
-    i.type = 'radio';
-    i.name = name;
-    i.value = value;
-    i.checked = !!on;
-    i.disabled = !!disabled;
-    i.setAttribute('data-focus', name + '-' + value);
-    var t = l.appendChild(el('div'));
-    t.appendChild(el('div', null, label));
-    if (note) t.appendChild(el('div', 'wp-lc-note', note));
-    return t;
+    return row;
   }
 
   LC.openManager = openManager;

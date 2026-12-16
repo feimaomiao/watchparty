@@ -326,7 +326,7 @@
       return cmd('B', 'audioMuted');
     })
     .then(function (m) {
-      ck('16 (that voice\'s element really is muted)', m.length === 1 && m[0] === true, JSON.stringify(m));
+      ck('16 (that voice\'s element really is muted)', m.muted.length === 1 && m.muted[0] === true, JSON.stringify(m));
       return cmd('B', 'peerVol', { user: 'C', v: 1, m: false });
     })
     .then(function () { return cmd('C', 'setMic', { on: false }); })

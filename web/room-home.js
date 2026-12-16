@@ -358,14 +358,17 @@
       lower = tick('Lower the movie while your partner talks', duck.on);
     var row = document.createElement('div'),
       amount = document.createElement('input'),
-      shown = document.createElement('span');
+      shown = document.createElement('span'),
+      by = document.createElement('label');
     row.className = 'wp-ed-amount';
     amount.type = 'range';
     amount.min = 3;
     amount.max = 30;
     amount.step = 1;
     amount.value = duck.db;
-    amount.setAttribute('aria-label', 'How far the movie drops, in decibels');
+    by.textContent = 'Lower it by';
+    by.htmlFor = amount.id = 'wp-ed-duck';
+    row.appendChild(by);
     row.appendChild(amount);
     row.appendChild(shown);
     el.appendChild(row);
@@ -380,7 +383,7 @@
       sets = document.createElement('input'),
       en = document.createElement('div');
     eh.className = 'wp-ed-sub';
-    eh.textContent = 'Emotes';
+    eh.textContent = '7TV emotes';
     sets.type = 'text';
     sets.className = 'wp-ed-sets';
     sets.autocomplete = 'off';
@@ -389,8 +392,7 @@
     sets.placeholder = "The server's 7TV emotes";
     sets.setAttribute('aria-label', '7TV emote sets for this room');
     en.className = 'wp-ed-note';
-    en.textContent =
-      "This room's own 7TV emote sets, in place of the server's: up to 5 set links or ids (7tv.app/emote-sets/…), first wins on a clash. Empty: the server's.";
+    en.textContent = "Up to 5 set links or ids (7tv.app/emote-sets/…). Empty: the server's.";
     [eh, sets, en].forEach(function (x) {
       el.appendChild(x);
     });
@@ -647,6 +649,10 @@
       toggleNav(false);
     });
     $('wp-settings-back').addEventListener('click', function () {
+      if (onPhone.matches && atPart && parts().length > 1) {
+        toList(); // (a phone's part: back to the list it was picked from)
+        return;
+      }
       go('');
       toggleNav(true);
       $('wp-nav-settings').focus(); // (where it came from)
@@ -663,7 +669,12 @@
       }
       e.stopPropagation();
     });
-    $('wp-set-body').addEventListener('scroll', markJump, { passive: true });
+    onPhone.addEventListener('change', function () {
+      if (!settingsUp()) return;
+      if (!onPhone.matches && !atPart)
+        showPart(parts()[0]); // (the list alone, made wide: a part beside it)
+      else backLabel();
+    });
     // Escape: out of the side panel (out of New room / Edit room first: showEdit's own listener, which
     // keeps the key)
     // (Settings' own keys stop at it: this is Escape with the focus elsewhere, after a click on its text)
@@ -688,7 +699,6 @@
     if (history.state && history.state.wpSettings) history.replaceState(null, '', location.href);
     if (inRoom) {
       $('wp-set-room').hidden = false;
-      $('wp-set-browser-h').hidden = false;
       isAdmin().then(showAdmin);
     }
     showView(true);
@@ -760,16 +770,11 @@
       if (!first) loadProfile();
       if (inRoom) renderRoomSet(true);
       if (inRoom) renderDownloads();
-      jumpBar();
-      var to = wantPart && $('wp-set-' + wantPart);
-      wantPart = null;
-      jumpTo(to);
+      partList();
+      openAt();
       $('wp-settings-close').focus();
     } else if ($('wp-settings').contains(document.activeElement)) navBtn().focus();
-    // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, their mic test stopped when not
-    try {
-      window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open: up } }));
-    } catch (e) {}
+    tellOverlay();
     if (!inRoom && !up) layoutRail(); // (the row, measured while it's seen)
   }
   // While Settings is up, the page under it is out of reach of the keyboard too (the scrim keeps the mouse
@@ -788,7 +793,16 @@
       madeInert.push(n);
     });
   }
-  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices, server).
+  // the chat overlay's own parts (chat-overlay.js): drawn when they're seen, a mic test stopped when its
+  // part is not
+  function tellOverlay() {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('wp-settings', { detail: { open: settingsUp(), part: (atPart || '').replace('wp-set-', '') } })
+      );
+    } catch (e) {}
+  }
+  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices).
   // Opening adds a step to the history (Back closes it). Closing puts the address back at once and then
   // steps back over the one Settings added, so Back never opens it again.
   var wantPart = null,
@@ -797,7 +811,8 @@
     var open = v === 'settings';
     toggleNav(false);
     if (open && settingsUp()) {
-      if (part) jumpTo($('wp-set-' + part)); // (up already: only to the part asked for)
+      wantPart = part || null;
+      if (part) openAt(); // (up already: only to the part asked for)
       return;
     }
     wantPart = (open && part) || null;
@@ -812,75 +827,111 @@
     }
     showView();
   }
-  // The jump bar under the title: a button for each part there is, the one in view marked.
+  // The list of parts: a button for each part there is, under whose it is; the one shown is marked.
+  // With one part (the homepage's: you) there is no list, and the sheet is as narrow as it needs to be.
+  var onPhone = window.matchMedia('(max-width: 640px)'), // (room.css: the list, or a part, not both)
+    atPart = null; // the part shown, by its id; none: a phone's list
   function parts() {
     return [].filter.call($('wp-set-body').querySelectorAll('.wp-set-part[data-jump]'), function (p) {
       return !p.hidden && !p.closest('[hidden]');
     });
   }
-  function jumpBar() {
-    var bar = $('wp-set-jump'),
+  function partList() {
+    var list = $('wp-set-jump'),
       want = parts(),
       names = want
         .map(function (p) {
-          return p.getAttribute('data-jump');
+          return p.id;
         })
-        .join('|');
-    if (bar.getAttribute('data-parts') === names) return;
-    bar.setAttribute('data-parts', names);
-    bar.innerHTML = '';
-    bar.hidden = want.length < 2;
+        .join('|'),
+      group = '';
+    if (list.getAttribute('data-parts') === names) return;
+    var f = list.contains(document.activeElement) ? document.activeElement.getAttribute('data-for') : null;
+    list.setAttribute('data-parts', names);
+    list.innerHTML = '';
+    list.hidden = want.length < 2;
+    $('wp-settings').classList.toggle('wp-set-one', want.length < 2);
     want.forEach(function (p) {
-      var b = document.createElement('button');
+      var g = p.getAttribute('data-group') || '';
+      if (g && g !== group) list.appendChild(el('div', 'wp-set-whose', g));
+      group = g;
+      var b = document.createElement('button'),
+        i = el('span', 'material-icons', p.getAttribute('data-icon') || '');
+      i.setAttribute('aria-hidden', 'true');
       b.type = 'button';
-      b.textContent = p.getAttribute('data-jump');
-      b.addEventListener('click', function () {
-        jumpTo(p);
-      });
+      b.className = 'wp-set-go';
       b.setAttribute('data-for', p.id);
-      bar.appendChild(b);
+      b.appendChild(i);
+      b.appendChild(el('span', '', p.getAttribute('data-jump')));
+      b.addEventListener('click', function () {
+        wantPart = null;
+        showPart(p);
+        if (onPhone.matches) $('wp-settings-back').focus(); // (the list it was in has gone)
+      });
+      list.appendChild(b);
+      if (p.id === f) b.focus();
     });
   }
-  // A part gone to (its button, or Settings opened at it) stays marked until the sheet scrolls elsewhere,
-  // even where it can't come up to the top (the last parts: the end is reached first).
-  var jumped = null;
-  function jumpTo(part) {
-    var body = $('wp-set-body');
-    body.scrollTop = part ? part.offsetTop - body.offsetTop : 0;
-    jumped = part ? { id: part.id, top: body.scrollTop } : null;
-    markJump();
+  // Settings as it opens: at the part asked for, else the first (a phone: the list). One asked for that
+  // isn't there yet (its module still loading) is shown once it is, unless another is picked first.
+  function openAt() {
+    var all = parts(),
+      to = wantPart && $('wp-set-' + wantPart);
+    if (to && all.indexOf(to) < 0) to = null;
+    if (to) wantPart = null;
+    showPart(to || (onPhone.matches && all.length > 1 ? null : all[0]));
   }
-  function markJump() {
-    var body = $('wp-set-body'),
-      at = null;
-    parts().forEach(function (p) {
-      if (p.offsetTop - body.offsetTop <= body.scrollTop + 40) at = p.id;
+  function showPart(part) {
+    var was = atPart;
+    atPart = part ? part.id : null;
+    if (was === 'wp-set-you' && atPart !== was) commitNick(); // (leaving is leaving the field)
+    markPart();
+    $('wp-set-body').scrollTop = 0;
+    if (atPart === 'wp-set-downloads') renderDownloads(); // (it isn't kept drawn out of sight)
+    tellOverlay();
+  }
+  function markPart() {
+    $('wp-settings').classList.toggle('wp-set-list', !atPart);
+    [].forEach.call($('wp-set-body').querySelectorAll('.wp-set-part'), function (p) {
+      p.classList.toggle('wp-set-on', p.id === atPart);
     });
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) {
-      var all = parts();
-      if (all.length) at = all[all.length - 1].id; // (scrolled to the end: the last part, however short)
-    }
-    if (jumped && Math.abs(body.scrollTop - jumped.top) < 2) at = jumped.id;
-    else jumped = null;
-    [].forEach.call($('wp-set-jump').children, function (b) {
-      if (b.getAttribute('data-for') === at) b.setAttribute('aria-current', 'true');
+    [].forEach.call($('wp-set-jump').querySelectorAll('button'), function (b) {
+      if (b.getAttribute('data-for') === atPart) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
     });
+    backLabel();
+  }
+  // a phone: from a part to the list, the keyboard on the part it came from
+  function toList() {
+    var from = atPart;
+    showPart(null);
+    var b = $('wp-set-jump').querySelector('[data-for="' + from + '"]');
+    if (b) b.focus();
+  }
+  function backLabel() {
+    var b = $('wp-settings-back'),
+      list = onPhone.matches && atPart && parts().length > 1;
+    b.title = list ? 'All settings' : 'The menu';
+    b.setAttribute('aria-label', list ? 'Back to all settings' : 'Back to the menu');
   }
   // In a room: Settings opened from elsewhere on the page (the chat's ⚙, the Shows panel's), at a part
   function openSettings(part) {
     go('settings', part);
   }
   // the chat overlay's parts go here (window.__wpHost.settingsSlot); a part added or taken away while
-  // Settings is up joins the jump bar (settingsChanged)
+  // Settings is up joins the list (settingsChanged), and is shown if it was the one asked for
   function settingsSlot() {
     return $('wp-set-overlay');
   }
   function settingsChanged() {
     if (!settingsUp()) return;
     if (inRoom) renderDownloads(); // (local-copy.js may have come since Settings opened)
-    jumpBar();
-    markJump();
+    partList();
+    var there = function (id) {
+      return parts().indexOf($(id)) >= 0;
+    };
+    if (wantPart ? there('wp-set-' + wantPart) : atPart && !there(atPart)) openAt();
+    else markPart();
   }
 
   // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
@@ -1579,10 +1630,11 @@
   }
   function startProfile() {
     $('wp-you').innerHTML =
-      '<div class="wp-set-row"><span class="wp-set-lbl">Name</span>' +
+      '<div class="wp-set-item"><span class="wp-set-name">Name</span>' +
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
-      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div>' +
-      '<div class="wp-set-row"><span class="wp-set-note wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
+      '<div class="wp-set-item"><span class="wp-set-name">Color</span>' +
+      '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div></div>' +
+      '<div class="wp-set-item"><span class="wp-set-name wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
       '<button type="button" class="wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
       '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>';
     var colors = meQ('setcolors');
