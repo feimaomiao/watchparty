@@ -862,10 +862,7 @@
     });
     sp.querySelector('[data-wp="setfxtoast"]').addEventListener('change', function (e) {
       prefSet('wp_fx_toasts', e.target.checked ? '1' : '0');
-      if (!e.target.checked && state.fx) {
-        var ts = state.fx.querySelectorAll('.wp-toast');
-        for (var i = 0; i < ts.length; i++) O.dropToast(ts[i]);
-      }
+      if (!e.target.checked) O.dropToasts();
     });
     sp.querySelector('[data-wp="setchat"]').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-mode]');

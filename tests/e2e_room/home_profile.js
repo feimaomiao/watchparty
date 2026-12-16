@@ -411,10 +411,12 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       const got = await p.evaluate(() => {
         const sec = document.getElementById('wp-set-server'),
           chat = document.getElementById('wp-set-chat'),
-          body = document.getElementById('wp-set-body'),
           help = document.querySelector('#wp-top [data-wp-help]');
         return {
-          atChat: Math.abs(chat.offsetTop - body.offsetTop - body.scrollTop) < 5,
+          atChat:
+            chat.getBoundingClientRect().height > 0 &&
+            [].filter.call(document.querySelectorAll('.wp-set-part'), x => x.getBoundingClientRect().height > 0)
+              .length === 1,
           shown: !sec.hidden,
           href: document.getElementById('wp-set-admin').href,
           you:

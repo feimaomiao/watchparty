@@ -54,11 +54,12 @@
     <li><b>The menu</b> (<span class="material-icons wp-mi" aria-hidden="true">menu</span> at the top left of the
       home page and of every room) opens a side panel: your name, <b>Rooms</b>, <b>Settings</b>, <b>Server
       settings</b> (for Jellyfin administrators) and <b>Sign out</b>.</li>
-    <li><b>Settings</b> has everything you can set, in one place. <b>You</b>: your name, color and
-      picture, which follow your account to any device (a change shows at once in a room you have open). In a room, also
-      <b>This room</b> (the same for everyone in it), then this browser's own: <b>Downloads</b>, <b>Chat</b>,
-      <b>Call</b> and <b>Devices</b>. <b>Server</b> is for Jellyfin administrators. The buttons under its title
-      jump to each part.</li>
+    <li><b>Settings</b> has everything you can set, in one place: a list of its parts, and the one you pick
+      beside it (on a phone, pick a part to open it, and <span class="material-icons wp-mi" aria-hidden="true">arrow_back</span> for the list). <b>You</b>: your name, color
+      and picture, which follow your account to any device (a change shows at once in a room you have
+      open). In a room, also <b>This room</b> (the same for everyone in it), then this browser's own:
+      <b>Downloads</b>, <b>Chat</b>, <b>Call</b> and <b>Devices</b>. <b>Server settings</b> is for Jellyfin
+      administrators.</li>
     <li>Desktop Chrome or Edge works best. Watch Party needs its HTTPS address.</li>
   </ul>
 
@@ -117,13 +118,23 @@
   <ul>
     <li><b>Download now</b> (in Shows) starts the next missing episode at once, at full speed.</li>
     <li><b>Download settings</b> (<span class="material-icons wp-mi" aria-hidden="true">settings</span> at the bottom of Shows) opens <b>Settings → Downloads</b>, in two
-      groups. <i>For this room</i>: <b>Streaming only</b> (no downloads for you here), <b>quality</b> (<i>Auto</i> by
-      default: the most your connection to the server usually carries, up to 5 Mbps; or <i>Original</i>, or a
-      level from 40 down to 2 Mbps), whether your copy plays, <b>Episodes ahead</b> (default 2: the next episodes of each of
-      the room's shows download whenever you aren't streaming) and <b>Also while streaming</b> (on by default:
-      downloads alongside a stream when it can spare the connection). <i>For every room</i>: the storage limit (10
-      GB by default, for all rooms together), where copies are saved, and what happens to a copy once you've
-      watched it.</li>
+      groups.
+      <ul>
+        <li><i>For you, in this room</i> (everyone picks their own): <b>Download party copies</b> (off is
+          <i>Streaming only</i>: nothing downloads for you here, and nothing plays from a copy), <b>Quality</b>,
+          <b>Play from my copy</b>, <b>Episodes to keep ahead</b> (default 2: the next episodes of each of the
+          room's shows download, one at a time, whenever you aren't streaming) and <b>Download ahead while I
+          stream</b> (on by default: at full speed once the stream holds the rest of the episode, slowly while it
+          is well ahead, and not at all when it runs low).</li>
+        <li><i>For you, in every room</i>: the <b>storage limit</b> (10 GB by default, for all rooms together; a
+          whole movie has to fit in it), where copies are saved (in a folder, you see the files in Finder or
+          Explorer) and what happens to a copy once you've watched it.</li>
+      </ul></li>
+    <li><b>Quality</b>: <i>Auto</i> (the default) is the most your connection to the server usually carries, up to 5
+      Mbps, measured from what this browser downloaded; it's picked when a copy begins, and the copy keeps it. Or
+      choose <i>Original</i>, or a level from 40 down to 2 Mbps. The server re-encodes a file over the level as it
+      downloads (1080p from 4 Mbps, 720p below, 4K kept from 20 Mbps; HDR becomes SDR); a file already about that
+      small comes down as it is.</li>
     <li><b>Movies</b> come <b>in parts</b> by default: as much as fits ahead of the room, played parts deleted.
       Choose <b>Whole movie</b> (per movie, in Shows) to keep all of it.</li>
     <li><b>Copies…</b> (in Shows) opens <b>Party copies</b>: what this browser holds, each with a delete button;
@@ -145,12 +156,13 @@
     <li><b>This guide</b> is the <span class="material-icons wp-mi" aria-hidden="true">help_outline</span> at the
       top of the home page and of every room, and <code>/help</code> in the chat.</li>
     <li><span class="material-icons wp-mi" aria-hidden="true">settings</span> in the chat's buttons opens <b>Settings → Chat</b>: where the chat sits, what shows over the
-      video, and when the chat and call buttons hide (during a call it opens at <b>Call</b>). <b>Call</b> and <b>Devices</b> are
+      video, and when the chat and call buttons hide (during a call it opens at <b>Call</b>). New messages pop up
+      over the video only while the chat is closed. <b>Call</b> and <b>Devices</b> are
       under <a href="#call">Calls</a>.</li>
     <li><b>React</b> by hovering a message (<span class="material-icons wp-mi" aria-hidden="true">add_reaction</span>); <span class="material-icons wp-mi" aria-hidden="true">reply</span> replies to it (click the quote to jump to the original).</li>
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
-      (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can pick its own 7TV sets in Edit
-      room.</li>
+      (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can have its own 7TV sets in place of
+      the server's (<b>Settings → This room</b>); the first one wins when two have an emote of the same name.</li>
     <li><b>Mentions:</b> your name or nickname in a message highlights it. Hover <i>N here</i> to see who's in the room.</li>
     <li>What happens in the party (pauses, seeks, someone joining the call…) pops up briefly at the bottom
       instead of filling the chat.</li>
@@ -195,7 +207,7 @@
   <h2 id="host">For whoever hosts it</h2>
   <ul>
     <li><b>Server settings</b> are for Jellyfin administrators: the link is in the side panel (the
-      <span class="material-icons wp-mi" aria-hidden="true">menu</span> menu) and at the end of Settings, which only administrators see, and it opens
+      <span class="material-icons wp-mi" aria-hidden="true">menu</span> menu) and under the list in Settings, which only administrators see, and it opens
       with the sign-in you already have here. A browser that isn't signed in to this site is asked to sign in as a
       Jellyfin administrator: name and password, or Quick Connect.</li>
     <li>They are laid out like Jellyfin's own dashboard, a page per subject. <b>Dashboard</b>: what is set up,

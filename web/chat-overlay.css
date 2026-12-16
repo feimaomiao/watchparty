@@ -558,16 +558,6 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-call-note { flex: 1 1 auto; min-width: 0; font-size: 10.5px; color: var(--wp-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-call-leave { color: #fff; background: rgba(255, 77, 109, .22); border-color: rgba(255, 77, 109, .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(255, 77, 109, .38); }
-.wp-call-q { padding: 4px 8px 8px; display: grid; gap: 6px; font-size: 12px; }
-/* a label over its two choices (picture, sound), each wide enough to read whole */
-.wp-q-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 6px; align-items: center; }
-.wp-q-row span { grid-column: 1 / -1; color: var(--wp-dim); }
-.wp-q-row.wp-q-prio select { grid-column: 1 / -1; }
-.wp-call-q select {
-  min-width: 0; font: inherit; font-size: 12px; padding: 3px 4px; border-radius: 5px;
-  color: var(--wp-text); background: var(--wp-elev); border: 1px solid var(--wp-line);
-}
-.wp-q-hp { display: flex; align-items: center; gap: 6px; color: var(--wp-dim); }
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .wp-q-meter i { display: block; height: 100%; width: 0; background: var(--wp-live); transition: width .08s linear; }
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
@@ -602,28 +592,8 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
 
-/* Settings: the chat's own parts of the room's Settings sheet (#wp-set-overlay, room.css), under its
-   "This browser" after Downloads. The sheet's h4 heads each part; these are a column of rows, sized for
-   the sheet (its text is 14px), with their own small headings. */
-.wp-ovset { display: grid; gap: 10px; align-content: start; grid-auto-rows: max-content; font-size: 13px; line-height: 1.45;
-  color: var(--wp-text); }
-#wp-settings .wp-ovset > h4 { margin: 28px 0 0; }
-/* a group inside a part: the same small capitals as Downloads' (local-copy.js .wp-lc-sec) */
-.wp-ovset .wp-set-sec { margin-top: 12px; font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--wp-dim); }
-.wp-ovset .wp-set-sec + * { margin-top: -4px; }
-.wp-ovset .wp-set-note { margin-top: -4px; font-size: 12.5px; color: var(--wp-dim); }
-.wp-ovset .wp-set-note:empty { display: none; }
-.wp-ovset .wp-set-sub { padding-left: 24px; }
-.wp-ovset .wp-set-warn { color: #fbbf24; }
-.wp-ovset .wp-call-q { padding: 0; gap: 8px; font-size: 13px; }
-.wp-ovset .wp-q-hp { gap: 8px; color: var(--wp-text); }
-.wp-ovset .wp-q-hp input { accent-color: var(--wp-accent); }
-.wp-ovset .wp-lay-seg button { font-size: 13px; padding: 6px 4px; }
-.wp-ovset .wp-set-sel, .wp-ovset .wp-call-q select { font-size: 13px; padding: 6px 8px; }
-.wp-ovset .wp-set-btn { font-size: 12.5px; padding: 5px 11px; }
-.wp-set-sec { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-faint); margin-top: 2px; }
-.wp-set-note { font-size: 11px; color: var(--wp-faint); }
+/* Settings: the chat's own parts of the room's Settings sheet (#wp-set-overlay) are laid out with every
+   other setting (room.css .wp-set-item); here, only the controls they share with the dock and the call. */
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }
 .wp-lay-seg button {
   flex: 1 1 0; font: inherit; font-size: 12px; padding: 5px 4px; cursor: pointer; border: 0;
@@ -711,33 +681,22 @@ body.wp-chat-float .wp-panel .wp-head { cursor: grab; touch-action: none; }
 }
 body.wp-chat-float .wp-chat-size { display: block; }
 body.wp-chat-float .wp-panel:hover .wp-chat-size, .wp-panel.wp-box--drag .wp-chat-size { opacity: 1; }
-.wp-lay-alpha { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.2em; align-items: center; gap: 8px; color: var(--wp-dim); }
-.wp-lay-alpha input { min-width: 0; accent-color: var(--wp-accent); }
-.wp-lay-alpha output { text-align: right; font-variant-numeric: tabular-nums; color: var(--wp-text); }
 body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 0 6px rgba(0, 0, 0, .6); }
 @media (prefers-reduced-motion: reduce) {
   body.wp-chatfloat .wp-panel, .wp-box-size { transition: none; }
 }
 
-/* ---- call device settings (settings panel) ---- */
+/* ---- Settings' controls (the sheet lays them out: room.css) ---- */
 .wp-set-sel {
-  width: 100%; min-width: 0; font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 6px;
+  min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px;
   color: var(--wp-text); background: var(--wp-elev); border: 1px solid var(--wp-line);
 }
-.wp-set-row { display: flex; align-items: center; gap: 8px; }
-.wp-set-row .wp-q-meter, .wp-set-row .wp-set-sel { flex: 1 1 auto; }
-.wp-set-btn { flex: 0 0 auto; font-size: 12px; padding: 4px 9px; }
-.wp-set-warn { color: #fbbf24; }
-.wp-people { display: grid; gap: 6px; }
-/* a person: the name on its own line (whole), under it the volume, its figure, mute and the camera pick */
-.wp-person { display: grid; grid-template-columns: minmax(0, 1fr) 3.2em auto auto; align-items: center; gap: 3px 6px; }
-.wp-person-name { grid-column: 1 / -1; }
-.wp-person-pct { font-size: 11px; opacity: .75; text-align: right; font-variant-numeric: tabular-nums; }
-.wp-person .wp-person-pick { width: auto; min-width: 0; }
-.wp-person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wp-person input { min-width: 0; accent-color: var(--wp-accent); }
+/* a person in the call: the name, the volume and its figure, mute, and whether their camera shows */
+.wp-person { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 0; border-bottom: 1px solid var(--wp-line); }
+.wp-person-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-person input { flex: 0 1 130px; min-width: 60px; accent-color: var(--wp-accent); }
+.wp-person-pct { flex: 0 0 3.2em; font-size: 12px; color: var(--wp-dim); text-align: right; font-variant-numeric: tabular-nums; }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(255, 77, 109, .5); background: rgba(255, 77, 109, .15); }
-.wp-set-lbl { flex: 0 0 auto; color: var(--wp-dim); }
 /* the sidebar changing sides jumps, it never slides across the screen */
 body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }
 

@@ -100,6 +100,10 @@ More manual checks, for what no harness can fake:
   downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
   seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
   link. `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
+- `node tests/e2e_hls/stream_restart.js` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
+  with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
+  gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`
+  or `atHole` in `room.js`, and for a new hls.js.
 - `node tests/e2e_room/room.js`: the party room end to end on the throwaway Jellyfin (two viewers, its
   header lists the steps); `show_switch.js` the room's shows from the main screen; `audio_tracks.js`
   the sound picked is the sound heard.
@@ -209,6 +213,7 @@ tests/
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
+  e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server (manual)
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP

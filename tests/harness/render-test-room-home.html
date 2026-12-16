@@ -27,17 +27,18 @@
 <aside id="wp-settings" aria-labelledby="wp-settings-h" hidden>
   <header class="wp-sheet-top">
     <button id="wp-settings-back" class="wp-icon" type="button" aria-label="Back to the menu">back</button>
-    <h2 id="wp-settings-h">Settings</h2><span class="wp-sp"></span>
+    <h2 id="wp-settings-h">Settings</h2>
     <button id="wp-settings-close" class="wp-icon" type="button" aria-label="Close Settings">close</button>
   </header>
-  <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+  <div id="wp-set-side">
+    <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
+    <div id="wp-set-server" hidden><a id="wp-set-admin" class="wp-set-go">Server settings</a></div>
+  </div>
   <div id="wp-set-body">
-    <section id="wp-set-you" class="wp-set-part" data-jump="You"><h3>You</h3><div id="wp-you"></div></section>
-    <section id="wp-set-room" class="wp-set-part" data-jump="This room" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
-    <h3 class="wp-set-group" id="wp-set-browser-h" hidden>This browser</h3>
-    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" hidden><h4>Downloads</h4><div id="wp-dlsettings"></div></section>
+    <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person"><h3>You</h3><div id="wp-you"></div></section>
+    <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
+    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" data-icon="download" data-group="This browser" hidden><h3>Downloads</h3><div id="wp-dlsettings"></div></section>
     <div id="wp-set-overlay"></div>
-    <section id="wp-set-server" class="wp-set-part" data-jump="Server" hidden><h3>Server</h3><a id="wp-set-admin" class="wp-set-link">Server settings</a></section>
   </div>
 </aside>
 <div id="wp-edit" hidden>
@@ -247,7 +248,7 @@
         var sh = el('wp-settings').getBoundingClientRect();
         ck('Settings: a sheet from the left edge over the rooms, the panel closed', view() === 'settings' && navShut() && current('wp-nav-settings') && !current('wp-nav-rooms') &&
           location.hash === '#settings' && sh.left === 0 && sh.height >= innerHeight - 1 && sh.width >= 300 && scrim() && document.activeElement === el('wp-settings-close'), [view(), location.hash, sh.width]);
-        ck('Settings: on the homepage, only you (the jump bar needs two parts)', el('wp-set-jump').hidden && el('wp-set-room').hidden && el('wp-set-downloads').hidden && el('wp-set-server').hidden);
+        ck('Settings: on the homepage, only you (the list needs two parts)', el('wp-set-jump').hidden && shown(el('wp-you')) && sh.width <= 460 && el('wp-set-room').hidden && el('wp-set-downloads').hidden && el('wp-set-server').hidden);
         ck('Settings: opening asks again', srv.calls.length === 2 && srv.calls[1].method === 'GET');
       },
       function () {
@@ -357,6 +358,34 @@
         ck('you: leaving Settings saves a name still in the field', lastPost() === '{"nick":"Ally"}', lastPost());
       },
       function () {
+        // more parts, as a room has: a list by whose they are, one part shown, the one picked or asked for
+        var more = document.createElement('section'), events = [], btn = function (id) { return el('wp-set-jump').querySelector('[data-for="' + id + '"]'); },
+            on = function () { return [].filter.call(document.querySelectorAll('.wp-set-part'), shown).map(function (p) { return p.id.replace('wp-set-', ''); }).join(); },
+            marked = function () { return [].map.call(el('wp-set-jump').querySelectorAll('[aria-current]'), function (b) { return b.getAttribute('data-for').replace('wp-set-', ''); }).join(); },
+            hear = function (e) { events.push((e.detail.open ? 'up ' : 'down ') + e.detail.part); };
+        window.addEventListener('wp-settings', hear);
+        el('wp-set-room').hidden = false;
+        H.openSettings('chat');                                    // (its module not there yet)
+        ck('parts: one asked for too early: the first meanwhile', on() === 'you' && marked() === 'you', [on(), marked()]);
+        more.id = 'wp-set-chat'; more.className = 'wp-set-part'; more.innerHTML = '<h3>Chat</h3>';
+        more.setAttribute('data-jump', 'Chat'); more.setAttribute('data-group', 'This browser');
+        el('wp-set-overlay').appendChild(more); H.settingsChanged();
+        ck('parts: ...and itself once it is there', on() === 'chat' && marked() === 'chat', [on(), marked()]);
+        ck('parts: the list, under whose they are', !el('wp-set-jump').hidden && el('wp-set-jump').innerText.replace(/\s+/g, ' ').replace(/person |group /g, '').trim() === 'You Everyone here This room This browser Chat',
+          el('wp-set-jump').innerText);
+        btn('wp-set-room').click();
+        ck('parts: a click shows that one alone', on() === 'room' && marked() === 'room', [on(), marked()]);
+        ck('parts: the chat overlay hears which (a mic test ends with its part)', events.indexOf('up chat') >= 0 && events[events.length - 1] === 'up room', events);
+        H.settingsChanged();
+        ck('parts: something else coming in leaves it there', on() === 'room', on());
+        el('wp-set-room').hidden = true; H.settingsChanged();
+        ck('parts: the one shown taken away: the first', on() === 'you', on());
+        window.removeEventListener('wp-settings', hear);
+        more.remove(); H.settingsChanged();
+        ck('parts: one left: no list', el('wp-set-jump').hidden && on() === 'you', on());
+        el('wp-settings-close').click();
+      },
+      function () {
         srv.slowGet = 60;                                          // the answer to opening comes late...
         el('wp-navbtn').click();
         el('wp-me').click();
@@ -389,7 +418,7 @@
         var a = el('wp-nav-admin');
         ck('admin: an administrator finds Server settings in the panel, opened in this tab', navOpen() && shown(a) && /Server settings/.test(a.textContent) && a.getAttribute('href') === '/admin' &&
           !a.target, [shown(a), a.getAttribute('href'), a.target]);
-        ck('admin: ...and at the foot of Settings', !el('wp-set-server').hidden && el('wp-set-admin').getAttribute('href') === '/admin' && !el('wp-set-admin').target);
+        ck('admin: ...and beside the parts of Settings', !el('wp-set-server').hidden && el('wp-set-admin').getAttribute('href') === '/admin' && !el('wp-set-admin').target);
         var n = el('wp-nav').getBoundingClientRect(), r = a.getBoundingClientRect();
         ck('admin: ...a row of its own there', r.width > 0 && r.left >= n.left && r.right <= n.right && r.top >= el('wp-nav-settings').getBoundingClientRect().bottom, [r.left, r.top, r.right]);
         // New room: the room editor in its dialog, from the button at the top
