@@ -62,6 +62,7 @@
     noteLeft(prev, tl, quiet);
     if (!tl || !tl.item) {
       R.stopItem();
+      R.dropFrame();
       msg('');
       return;
     } // nothing on: the stage shows the lobby (room-info.js)

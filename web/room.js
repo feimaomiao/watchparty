@@ -475,6 +475,21 @@
   function stallOver(readyState, ahead, isFile, at, end) {
     return readyState >= 3 && (!!isFile || ahead >= needAhead(STALL_OVER_S, end > 0 ? Math.max(0.01, end - at) : 0));
   }
+  // Whether the info view (room-info.js) gives the call its half of the stage. The lobby does. A title card
+  // only once the room has sat paused on it for SLOT_WAIT_MS, or when the call has the half already: an
+  // item coming on or changing never moves the cameras over for a few seconds and back again.
+  // s: {mode 'lobby' | 'card' | null, was: it has the half now, phase, heldMs: paused on this card so long}
+  var SLOT_WAIT_MS = 2000;
+  function slotTakes(s) {
+    if (s.mode !== 'card') return s.mode === 'lobby';
+    return !!s.was || (s.phase === 'paused' && s.heldMs >= SLOT_WAIT_MS);
+  }
+  // How long a title card's words stay over the picture after its backdrop has gone (ms): a quick change of
+  // episode still shows what came on, and the picture is never held back for it. shown: how long it was up
+  var TITLE_MS = 2600;
+  function titleLinger(quick, shown) {
+    return quick ? clamp(TITLE_MS - shown, 0, TITLE_MS) : 0;
+  }
   // A position the player can actually reach: never past the item's end (end 0 = unknown).
   function reachable(pos, end) {
     return end > 0 ? Math.min(pos, Math.max(0, end - 0.05)) : pos;
@@ -813,6 +828,15 @@
       x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
+  // When the item ends by this browser's clock (ms), if the room plays on from pos: shown beside the time.
+  // was: the answer shown now, kept until it is ENDS_STEP_MS off (a pause, a seek), so the clocks' own
+  // small differences never flip the minute back and forth. 0: not known
+  var ENDS_STEP_MS = 5000;
+  function endsAt(was, now, pos, end) {
+    if (!(end > 0)) return 0;
+    var at = now + Math.max(0, end - pos) * 1000;
+    return was && Math.abs(at - was) < ENDS_STEP_MS ? was : at;
+  }
   // The room's settings as a page reads them: party.py stores only what differs from these defaults.
   function dropPauseOn(meta) {
     return !meta || meta.dropPause !== false;
@@ -1042,7 +1066,7 @@
         return 'Paused at ' + fmtTime(tl.pos);
       case 'playing':
         if (tl.stay) return 'Stopping after this one (' + tl.stay + ' cancelled).';
-        return tl.why === 'next' ? 'Next up, started by ' + who + '.' : '';
+        return ''; // (a next one is the pop-up's and the title card's to say: here it stayed all episode)
     }
     return '';
   }
@@ -1480,6 +1504,8 @@
     bufferAhead: bufferAhead,
     readyEnough: readyEnough,
     stallOver: stallOver,
+    slotTakes: slotTakes,
+    titleLinger: titleLinger,
     reachable: reachable,
     subtitleKind: subtitleKind,
     probeCan: probeCan,
@@ -1497,6 +1523,7 @@
     newRoomId: newRoomId,
     roomIdFrom: roomIdFrom,
     fmtTime: fmtTime,
+    endsAt: endsAt,
     statusLine: statusLine,
     waitingWords: waitingWords,
     SEEK_OVER_S: SEEK_OVER_S,
@@ -2306,6 +2333,7 @@
         ws.onclose = null;
         ws.close();
         R.stopItem();
+        R.dropFrame();
         msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), {
           label: 'All rooms',
           href: BASE + '/'
@@ -2315,6 +2343,7 @@
         R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
       else if (m.type === 'error' && m.reason === 'auth') {
         R.stopItem();
+        R.dropFrame();
         setPref('wp_room_auth', null);
         R.A = null;
         ws.close();
@@ -3144,6 +3173,7 @@
   R.epLabel = epLabel;
   R.err = err;
   R.fmtTime = fmtTime;
+  R.endsAt = endsAt;
   R.itemTitle = itemTitle;
   R.jf = jf;
   R.loadScriptOnce = loadScriptOnce;
@@ -3155,6 +3185,9 @@
   R.reachable = reachable;
   R.readyEnough = readyEnough;
   R.stallOver = stallOver;
+  R.slotTakes = slotTakes;
+  R.SLOT_WAIT_MS = SLOT_WAIT_MS;
+  R.titleLinger = titleLinger;
   R.roomProfile = roomProfile;
   R.sNow = sNow;
   R.send = send;

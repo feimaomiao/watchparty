@@ -317,6 +317,37 @@ eq(
   ],
   [false, true, true, true, false, true, false]
 );
+eq(
+  'ends at: what is left from now; kept while only the clocks differ; a pause or a seek moves it',
+  [
+    r.endsAt(0, 1000, 60, 100),
+    r.endsAt(41000, 2400, 61, 100),
+    r.endsAt(41000, 21000, 60, 100),
+    r.endsAt(41000, 1000, 90, 100),
+    r.endsAt(41000, 1000, 120, 100),
+    r.endsAt(41000, 1000, 0, 0)
+  ],
+  [41000, 41000, 61000, 11000, 1000, 0]
+);
+// ---- the call's half of the info view: never for an item coming on or changing (2026-12-15: over and back) ----
+eq(
+  'slot: the lobby, and a card the room sits paused on',
+  [
+    { mode: 'lobby', was: false },
+    { mode: null, was: true },
+    { mode: 'card', was: false, phase: 'starting', heldMs: 0 },
+    { mode: 'card', was: false, phase: 'playing', heldMs: 0 },
+    { mode: 'card', was: false, phase: 'paused', heldMs: 500 },
+    { mode: 'card', was: false, phase: 'paused', heldMs: 2000 },
+    { mode: 'card', was: true, phase: 'starting', heldMs: 0 }
+  ].map(r.slotTakes),
+  [true, false, false, false, false, true, true]
+);
+eq(
+  'title: a quick card leaves its words over the picture a moment, a long one nothing',
+  [r.titleLinger(true, 400), r.titleLinger(true, 9000), r.titleLinger(false, 400)],
+  [2200, 0, 0]
+);
 const twoRanges = ranges([
   [0, 30],
   [40, 50]
@@ -1254,6 +1285,7 @@ eq(
         askItem() {},
         renderInfo() {},
         tel() {},
+        dropFrame() {},
         feedCopies() {}
       },
       over
@@ -2976,6 +3008,7 @@ const noCopyHere = (why, extra) =>
       loadItem: (id, o) => loads.push([id, o.trigger]),
       me: 'a',
       stopItem() {},
+      dropFrame() {},
       infoShown: () => false,
       itemInfo: () => null,
       askItem() {}
@@ -3145,9 +3178,9 @@ const noCopyHere = (why, extra) =>
     'Stopping after this one (Bob cancelled).'
   );
   eq(
-    'statusLine: next, as before',
+    'statusLine: a next one playing says nothing over the picture',
     r.statusLine(tl({ why: 'next', by: 'bob', byNick: 'Bob' }), 'alice'),
-    'Next up, started by Bob.'
+    ''
   );
 }
 

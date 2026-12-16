@@ -17,6 +17,7 @@
     directSoundOk = R.directSoundOk,
     err = R.err,
     fmtTime = R.fmtTime,
+    endsAt = R.endsAt,
     itemTitle = R.itemTitle,
     jf = R.jf,
     loadScriptOnce = R.loadScriptOnce,
@@ -99,6 +100,7 @@
     } catch (e2) {}
   }
   function failed(text) {
+    dropFrame();
     playDone('failed');
     playerFailed(text);
   }
@@ -186,11 +188,43 @@
         }
       );
   }
+  // The picture's last frame, held over the stage while another comes (the next episode, another track, a
+  // far jump): the new one fades in from it, or the title card does, where there was a cut to black.
+  // Nothing drawn yet, and an earlier frame stays. dropFrame: the new picture is here, or none is coming.
+  var FRAME_OUT_MS = 500;
+  var heldFrame = null;
+  function holdFrame(v) {
+    if (!v || v.readyState < 2 || !v.videoWidth || !v.clientWidth) return;
+    var k = Math.min(1, (v.clientWidth * Math.min(2, window.devicePixelRatio || 1)) / v.videoWidth),
+      c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(v.videoWidth * k));
+    c.height = Math.max(1, Math.round(v.videoHeight * k));
+    c.className = 'wp-frame';
+    c.setAttribute('aria-hidden', 'true');
+    try {
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    } catch (e) {
+      return;
+    }
+    if (heldFrame) heldFrame.remove();
+    heldFrame = c;
+    $('wp-video').appendChild(c);
+  }
+  function dropFrame() {
+    var c = heldFrame;
+    if (!c) return;
+    heldFrame = null;
+    c.classList.add('wp-out');
+    setTimeout(function () {
+      c.remove();
+    }, FRAME_OUT_MS);
+  }
   function stopItem() {
     clearTimeout(R.playTimer);
     if (!R.P) return;
     var p = R.P;
     R.P = null;
+    holdFrame(p.v);
     playDone('stopped', p);
     clearTimeout(p.syncT);
     clearInterval(p.loadT);
@@ -768,11 +802,15 @@
       R.checkReady();
     });
     v.addEventListener('playing', function () {
-      if (R.P && R.P.v === v) R.infoPlayed();
+      if (!R.P || R.P.v !== v) return;
+      dropFrame();
+      R.infoPlayed();
     });
     v.addEventListener('canplay', R.checkReady);
     v.addEventListener('canplay', function () {
-      if (R.P && R.P.v === v) playDone('ok');
+      if (!R.P || R.P.v !== v) return;
+      playDone('ok');
+      if (!v.seeking) dropFrame();
     });
     v.addEventListener('progress', R.checkReady);
     // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
@@ -1379,10 +1417,22 @@
       pp = R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting') ? 'pause' : 'play_arrow';
     if (ppi.textContent !== pp) ppi.textContent = pp;
     $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
+    renderEnds(R.TL && R.TL.item ? R.itemEnd() : 0);
     if (!R.dragging && dur) $('wp-seek').value = String(Math.round((1000 * pos) / dur));
     renderNextBtn();
     applyOffset();
     renderCc();
+  }
+  // "Ends at 10:42 PM", by this browser's clock: where the room is, not this player (one catching up
+  // doesn't change when the movie ends). Paused, it moves on with the clock: when it would end from now
+  var endsShown = { at: 0, text: '' };
+  function renderEnds(end) {
+    var at = endsAt(endsShown.at, Date.now(), end ? R.curPos() : 0, end);
+    if (at === endsShown.at) return;
+    endsShown.at = at;
+    var t = at ? 'Ends at ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    if (t === endsShown.text) return;
+    endsShown.text = $('wp-ends').textContent = t;
   }
   // ⏭ moves the room on to what's queued (the up-next box's Play now, any time); off with nothing queued
   function renderNextBtn() {
@@ -1431,6 +1481,7 @@
   R.toggleCc = toggleCc;
   R.hideSyncChip = hideSyncChip;
   R.stopItem = stopItem;
+  R.dropFrame = dropFrame;
   R.subOffset = subOffset;
   R.toggleFullscreen = toggleFullscreen;
   R.ready('player');
