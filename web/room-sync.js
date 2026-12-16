@@ -123,11 +123,12 @@
     box.hidden = !on;
     if (on) $('wp-drop-who').textContent = (R.TL.byNick || R.TL.by || 'Someone') + ' dropped';
   }
-  function seekTo(t) {
+  // asked: to where the room stands (a jump, a pause), not the drift loop's
+  function seekTo(t, asked) {
     if (!R.P || !R.P.v) return;
     var v = R.P.v;
-    // a far jump on a Jellyfin stream would land in a hole: a fresh load there (room.js farSeek)
-    if (R.P.jf && R.P.kind === 'hls' && R.farSeek(v.buffered, v.currentTime, t, R.P.ptsShift)) {
+    // a jump out of what a Jellyfin stream has loaded: a fresh load there (room.js farSeek)
+    if (R.P.jf && R.P.kind === 'hls' && R.farSeek(v.buffered, v.currentTime, t, R.P.ptsShift != null, asked)) {
       R.reloadAt(t, 'far-seek');
       return;
     }
@@ -167,7 +168,7 @@
     var now = sNow();
     if (R.TL.phase === 'playing') {
       if (now < R.TL.at) {
-        if (Math.abs(v.currentTime - R.TL.pos) > 0.3) seekTo(R.TL.pos);
+        if (Math.abs(v.currentTime - R.TL.pos) > 0.3) seekTo(R.TL.pos, true);
         v.pause();
         R.playTimer = setTimeout(function () {
           playSafe();
@@ -182,7 +183,7 @@
       v.playbackRate = 1;
       if (R.TL.phase === 'paused') R.tel('held');
       var at = reachable(R.TL.pos, itemEnd());
-      if (Math.abs(v.currentTime - at) > 0.3) seekTo(at);
+      if (Math.abs(v.currentTime - at) > 0.3) seekTo(at, true);
       checkReady();
     }
     if (R.P.reported) R.report('Progress');
@@ -349,6 +350,21 @@
       R.reloadAt(R.curPos(), 'not-ready');
     }
   }
+  // A player standing at a hole in a Jellyfin stream while the room isn't playing (room.js atHole):
+  // loaded again there. One try per place: a hole still there after a fresh load is the stream's own,
+  // and the ready backstop above has it.
+  function holeCheck(v) {
+    var p = R.P,
+      at = p.jf && p.kind === 'hls' && v.paused && !nearEnd() && R.atHole(v.buffered, v.currentTime);
+    if (!at || R.failed || (R.holeAt && R.holeAt.item === p.item && Math.abs(R.holeAt.pos - v.currentTime) < 1)) {
+      p.holeFor = null;
+      return;
+    }
+    if (!p.holeFor) p.holeFor = { ms: 0, at: 0 };
+    if (R.visibleMs(p.holeFor, Date.now(), document.hidden) < R.HOLE_STUCK_MS) return;
+    R.holeAt = { item: p.item, pos: v.currentTime };
+    R.reloadAt(R.curPos(), 'hole');
+  }
   function itemEnd() {
     // a movie in pieces still converting: its player knows only as far as the server has converted
     if (R.P && R.P.roll && !R.P.roll.done() && R.P.duration) return R.P.duration;
@@ -394,6 +410,8 @@
     if (seekStuck(R.seeking, v.seeking, Date.now() - (R.seekAt || 0))) R.seeking = false;
     checkReady();
     stuckCheck(v);
+    if (R.P && R.P.v === v) holeCheck(v); // (not if that one loaded it again)
+    if (!R.P || R.P.v !== v) return;
     upNextTick();
     if (R.rewaitAt && Date.now() >= R.rewaitAt) {
       R.rewaitAt = 0;

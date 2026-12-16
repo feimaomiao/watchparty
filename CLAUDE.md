@@ -57,6 +57,8 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
   incidents replayed with plain headless Chrome over raw CDP. Use these, not Playwright, for
   anything about a background tab (Playwright pages are always "visible") or autoplay (the
   Playwright tests allow it), and `flaky.js` for a link that cuts, hangs or goes quiet.
+- `node tests/e2e_hls/stream_restart.js` (needs ffmpeg, no Jellyfin): run it for any change to how the
+  room times or seeks a Jellyfin stream, and for a new hls.js.
 - `tests/deploy_smoke.py`: runs after a deploy, against the live server. It needs
   `WP_SMOKE_TOKEN`.
 

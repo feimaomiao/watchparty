@@ -375,18 +375,127 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('lateLoad: once more, then it gives up', [r.lateLoad(0), r.lateLoad(1), r.lateLoad(2)], ['again', 'fail', 'fail']);
 }
 
-// ---- a far jump on a Jellyfin stream timed late: a fresh load, not a seek into the hole (2026-12-09) ----
+// ---- a jump out of what a Jellyfin stream has loaded: a fresh load, not a second encode's pieces ----
 {
   const b = ranges([[260.6, 370]]);
-  eq('farSeek: that night (4:24 back to 0:00, the picture 3.6 s late)', r.farSeek(b, 264.3, 0, 3.63), true);
-  eq('farSeek: far ahead, past what is loaded', r.farSeek(b, 264.3, 900, 3.63), true);
-  eq('farSeek: inside what is loaded stays a seek', r.farSeek(b, 264.3, 330, 3.63), false);
-  eq('farSeek: just past its end stays a seek', r.farSeek(b, 300, 370.8, 3.63), false);
-  eq('farSeek: a drift-loop jump stays a seek', r.farSeek(ranges([[100, 104]]), 100, 106, 3.63), false);
-  eq('farSeek: a stream timed right (began at 0:00) stays a seek', r.farSeek(b, 264.3, 0, 0), false);
-  eq('farSeek: nor when not timed yet', r.farSeek(b, 264.3, 0, null), false);
-  eq('farSeek: a load just begun (nothing loaded) stays a seek', r.farSeek(ranges([]), 0, 264.3, 3.63), false);
-  eq('farSeek: timed early counts too', r.farSeek(b, 264.3, 0, -1.4), true);
+  eq('farSeek: 4:24 back to 0:00 (2026-12-09)', r.farSeek(b, 264.3, 0, true, true), true);
+  eq('farSeek: far ahead, past what is loaded', r.farSeek(b, 264.3, 900, true, true), true);
+  eq('farSeek: inside what is loaded stays a seek', r.farSeek(b, 264.3, 330, true, true), false);
+  eq('farSeek: just past its end stays a seek', r.farSeek(b, 300, 370.8, true, true), false);
+  eq('farSeek: a little ahead is the same encode', r.farSeek(b, 366, 374, true, true), false);
+  // 2026-12-15: "back 10 s" twice; the second was a hair under 10 s off
+  const second = ranges([[2906.9, 2936.94]]);
+  eq('farSeek: back out of what is loaded, by under 10 s', r.farSeek(second, 2910.8, 2900.9, true, true), true);
+  eq('farSeek: the same from the drift loop stays a seek', r.farSeek(second, 2910.8, 2900.9, true), false);
+  eq(
+    'farSeek: into a hole between two encodes',
+    r.farSeek(
+      ranges([
+        [0, 20],
+        [40, 90]
+      ]),
+      45,
+      38,
+      true,
+      true
+    ),
+    true
+  );
+  eq('farSeek: not when no piece is in yet', r.farSeek(b, 264.3, 0, false, true), false);
+  eq('farSeek: a load just begun (nothing loaded) stays a seek', r.farSeek(ranges([]), 0, 264.3, true, true), false);
+}
+
+// ---- a player standing at a hole ----
+{
+  const b = ranges([
+    [2899.68, 2936.94],
+    [2938.72, 3310]
+  ]);
+  eq('atHole: in it (2026-12-15)', r.atHole(b, 2938.1), true);
+  eq('atHole: at its edge, where a player stalls', r.atHole(b, 2936.85), true);
+  eq('atHole: well before it', r.atHole(b, 2930), false);
+  eq('atHole: past it', r.atHole(b, 2939), false);
+  eq('atHole: at the end of what is loaded', r.atHole(b, 3310), false);
+  eq('atHole: what is loaded is far off (a load under way)', r.atHole(ranges([[300, 400]]), 100), false);
+  eq('atHole: nothing loaded', r.atHole(ranges([]), 0), false);
+}
+
+// ---- a Jellyfin stream's pieces at their real time ----
+{
+  const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const box = (t, ...b) => {
+    const body = b.flat();
+    return [...u32(body.length + 8), ...[...t].map(c => c.charCodeAt(0)), ...body];
+  };
+  const ab = bytes => new Uint8Array(bytes).buffer;
+  const zeros = n => Array(n).fill(0);
+  const trak = (id, scale, kind, v1) =>
+    box(
+      'trak',
+      box('tkhd', v1 ? [1, 0, 0, 0, ...zeros(16)] : zeros(12), u32(id), zeros(8)),
+      box(
+        'mdia',
+        box('mdhd', v1 ? [1, 0, 0, 0, ...zeros(16)] : zeros(12), u32(scale), zeros(4)),
+        box(
+          'hdlr',
+          zeros(8),
+          [...kind].map(c => c.charCodeAt(0)),
+          zeros(4)
+        )
+      )
+    );
+  const init = ab([...box('ftyp', zeros(8)), ...box('moov', trak(1, 24000, 'vide'), trak(2, 48000, 'soun', true))]);
+  const traf = (id, at) => {
+    const hi = Math.floor(at / 4294967296);
+    return box('traf', box('tfhd', zeros(4), u32(id)), box('tfdt', [1, 0, 0, 0], u32(hi), u32(at - hi * 4294967296)));
+  };
+  const piece = (...t) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
+  const tracks = r.pieceTracks(init);
+  eq('pieceTracks', tracks, { 1: { scale: 24000, sound: false }, 2: { scale: 48000, sound: true } });
+  eq('pieceTracks: not an init', [r.pieceTracks(ab(zeros(4))), r.pieceTracks(piece())], [null, null]);
+  eq('pieceTime: by its sound', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
+  eq('pieceTime: no sound, by its picture', r.pieceTime(piece(traf(1, 24000 * 2891)), tracks), 2891);
+  eq('pieceTime: past 32 bits', r.pieceTime(piece(traf(2, 48000 * 100000)), tracks), 100000);
+  eq('pieceTime: the AAC frame before 0', r.pieceTime(piece(traf(2, -1024)), tracks), -1024 / 48000);
+  eq('pieceTime: nothing to read', r.pieceTime(ab(zeros(40)), tracks), null);
+  eq('pieceStart: the keyframe before its place', r.pieceStart(2891.67, 0, 2897.9), 2891.67);
+  eq('pieceStart: an item that begins at 1.4 s', r.pieceStart(13.4, 1.4, 12), 12);
+  eq('pieceStart: a clock of its own: left to hls.js', r.pieceStart(95443, 0, 12), null);
+  eq('pieceStart: no time', r.pieceStart(null, 0, 12), null);
+
+  // the loader: the init, then each piece placed before hls.js hears of it
+  const run = (frags, fail) => {
+    const seen = [];
+    const Base = function () {
+      this.stats = {};
+      this.load = function (ctx, conf, cb) {
+        if (fail) cb.onError({ code: 500 });
+        else cb.onSuccess({ data: ctx.data }, this.stats, ctx);
+      };
+    };
+    const L = r.trueTimeLoader(Base);
+    frags.forEach(f => {
+      f.start = f.playlistOffset;
+      f.setStart = at => (f.start = at);
+      const l = new L({});
+      l.load(
+        { frag: f, data: f.data },
+        {},
+        {
+          onSuccess: () => seen.push(f.start),
+          onError: () => seen.push('error')
+        }
+      );
+    });
+    return seen;
+  };
+  const I = { sn: 'initSegment', data: init, playlistOffset: 0 };
+  const P = (sn, at, data) => ({ sn, playlistOffset: sn * 3, data: data || piece(traf(2, 48000 * at)) });
+  eq('trueTimeLoader: joined mid-movie', run([I, P(965, 2889), P(966, 2892)]).slice(1), [2889, 2892]);
+  eq('trueTimeLoader: from the start', run([I, P(0, 0, piece(traf(2, -1024))), P(1, 3)]).slice(1), [0, 3]);
+  eq('trueTimeLoader: an item that begins late', run([I, P(0, 1.5), P(1, 4.5)]).slice(1), [0, 3]);
+  eq('trueTimeLoader: no init seen, or not fMP4: left', run([P(965, 2889), I, P(9, 0, ab(zeros(8)))]), [2895, 0, 27]);
+  eq('trueTimeLoader: errors pass', run([I], true), ['error']);
 }
 
 // ---- a Jellyfin stream that never gets ready: loaded again, once (2026-12-09) ----
@@ -1250,8 +1359,8 @@ eq(
     busy.R.tick();
     eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
   }
-  // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream timed 3.6 s late loads it
-  // again at 0:00; a short jump, or a copy, stays a seek
+  // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
+  // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
     const mk = (P, target) => {
       const reloads = [];
@@ -1273,13 +1382,18 @@ eq(
       R.apply();
       return [reloads, v.currentTime, !!R.seeking];
     };
-    eq(
-      'far jump on a late-timed Jellyfin stream: loaded again there, no seek',
-      mk({ kind: 'hls', jf: true, ptsShift: 3.63 }, 0),
-      [[[0, 'far-seek']], 264.3, false]
-    );
-    eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 3.63 }, 400), [[], 400, true]);
-    eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 3.63 }, 0), [[], 0, true]);
+    eq('far jump on a Jellyfin stream: loaded again there, no seek', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 0), [
+      [[0, 'far-seek']],
+      264.3,
+      false
+    ]);
+    eq('back 9.9 s, out of what is loaded: the same', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 254.4), [
+      [[254.4, 'far-seek']],
+      264.3,
+      false
+    ]);
+    eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 400), [[], 400, true]);
+    eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 0 }, 0), [[], 0, true]);
   }
   // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
   // the room is; a copy never
@@ -1299,6 +1413,7 @@ eq(
         TL: { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 5 },
         P: Object.assign({ v, meta: true, duration: 6000 }, P),
         readyStuck: r.readyStuck,
+        atHole: () => false,
         visibleMs: () => ms,
         curPos: () => 0,
         reloadAt: (t, why) => reloads.push([t, why])
@@ -1310,6 +1425,46 @@ eq(
     eq('stuck 25 s: loaded again at the start', mk({ kind: 'hls', jf: true }, 25000), [[0, 'not-ready']]);
     eq('stuck 10 s: not yet', mk({ kind: 'hls', jf: true }, 10000), []);
     eq('a movie in pieces: never', mk({ kind: 'hls' }, 99000), []);
+  }
+  // 2026-12-15: the room waiting for this player, which stands in a hole: loaded again there, once
+  {
+    const mk = (P, ms, o) => {
+      const reloads = [];
+      const v = Object.assign(
+        {
+          currentTime: 2938.1,
+          duration: 6000,
+          readyState: 1,
+          paused: true,
+          seeking: false,
+          buffered: ranges([
+            [2899.7, 2936.9],
+            [2938.7, 3310]
+          ])
+        },
+        o
+      );
+      global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+      const { R } = load({
+        TL: { item: 'i', phase: 'waiting', pos: 2938.1, at: 0, rev: 5 },
+        P: Object.assign({ v, item: 'i', meta: true, duration: 6000 }, P),
+        readyStuck: () => false,
+        atHole: r.atHole,
+        HOLE_STUCK_MS: r.HOLE_STUCK_MS,
+        visibleMs: () => ms,
+        reloadAt: (t, why) => reloads.push(why)
+      });
+      R.tick();
+      R.tick();
+      delete global.document;
+      return reloads;
+    };
+    const jf = { kind: 'hls', jf: true };
+    eq('paused in a hole: loaded again, once for that place', mk(jf, 2000), ['hole']);
+    eq('paused in a hole, just now: not yet', mk(jf, 1500), []);
+    eq('playing: hls.js steps over it', mk(jf, 9000, { paused: false }), []);
+    eq('paused where it can play: left', mk(jf, 9000, { currentTime: 2920, readyState: 4 }), []);
+    eq('a movie in pieces: never', mk({ kind: 'hls' }, 9000), []);
   }
   // #26: a frame the socket never carried latches nothing
   {
@@ -2181,6 +2336,7 @@ function playerPage() {
   };
   Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' };
   Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+  Hls.DefaultConfig = { loader: function () {} };
   Hls.prototype = {
     on(t, f) {
       this.h[t] = f;
