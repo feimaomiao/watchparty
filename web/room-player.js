@@ -43,6 +43,8 @@
     lateLoad = R.lateLoad,
     visibleMs = R.visibleMs,
     LOAD_TIMEOUT_MS = R.LOAD_TIMEOUT_MS;
+  var aheadDue = R.aheadDue,
+    aheadFits = R.aheadFits;
   var directSound = R.directSound,
     roomSoundPick = R.roomSoundPick;
 
@@ -210,7 +212,7 @@
   function loadTook(p) {
     if (p.hadPicture) return;
     p.hadPicture = true;
-    if (p.hidden0 || document.hidden || p.tries) return; // (a hidden tab loads when it's looked at)
+    if (p.hidden0 || document.hidden || p.tries || p.early === 'media') return; // (a hidden tab loads when it's looked at)
     var m = loadMap(),
       how = loadHow(p);
     m[how] = R.usualLoad(+m[how] || 0, Math.min(60000, Date.now() - p.t0));
@@ -257,7 +259,7 @@
     playDone('stopped', p);
     clearTimeout(p.syncT);
     clearInterval(p.loadT);
-    if (p.reported) report('Stopped', p);
+    if (p.reported) stopping = report('Stopped', p);
     clearInterval(p.progress);
     dropSubs(p);
     if (p.boost) {
@@ -287,6 +289,191 @@
     if (p.v.parentNode) p.v.parentNode.removeChild(p.v);
     R.tel('bind');
   }
+  // -- what a load asks, for the item the room is on and for the one after it --
+  function itemOf(id) {
+    return jf('/Users/' + R.A.user + '/Items/' + id);
+  }
+  // The tracks to play it with. Sound: the one asked for if it's one of this source's (a pick carried from the
+  // room's timeline), or the show's in this episode, else none: Jellyfin's own pick for the account
+  function picksOf(it, audio, sub) {
+    var show = it.SeriesId || it.Id,
+      ms0 = (it.MediaSources || [])[0] || null;
+    if (audio != null && audio >= 0 && ms0 && roomSoundPick(ms0, String(audio)) == null) audio = null;
+    if (audio == null && ms0) audio = roomSoundPick(ms0, pref('wp_room_audio_' + show, ''));
+    if (sub == null && pref('wp_room_sub_' + show, '') !== '') sub = +pref('wp_room_sub_' + show, '');
+    return { audio: audio, sub: sub };
+  }
+  // How Jellyfin would play it here: {pi (its PlaybackInfo), profile (what was asked with), noDirect}
+  function playInfo(id, it, o, bitrate, v) {
+    var ms0 = (it.MediaSources || [])[0] || null,
+      noDirect = !!o.noDirect;
+    var body = {
+      UserId: R.A.user,
+      DeviceProfile: roomProfile(probeCan(v), !!o.h264, bitrate),
+      MaxStreamingBitrate: bitrate,
+      AutoOpenLiveStream: true,
+      EnableDirectPlay: !noDirect,
+      EnableDirectStream: true,
+      EnableTranscoding: true
+    };
+    // (Jellyfin 10.11 applies the two tracks only with MediaSourceId: without it, the account's last
+    // reported track came back, so every pick played the one before it -- production 2026-11-10)
+    if (ms0 && ms0.Id) body.MediaSourceId = ms0.Id;
+    if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
+    if (o.burn != null) body.SubtitleStreamIndex = o.burn;
+    function ask() {
+      return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body });
+    }
+    function out(pi) {
+      return { pi: pi, profile: body.DeviceProfile, noDirect: noDirect };
+    }
+    return ask().then(function (pi) {
+      var ms = pi.MediaSources && pi.MediaSources[0];
+      if (!ms) throw err('nosource', 'no way to play this item');
+      // a direct-play <video> sounds like directSound() (room.js): any other track asked for (or the
+      // account's, Jellyfin's default), a file whose track that isn't known, or a sound this
+      // browser doesn't decode: ask again without direct play
+      var want = o.audio != null && o.audio >= 0 ? o.audio : ms.DefaultAudioStreamIndex,
+        plays = directSound(ms);
+      if (
+        ms.SupportsDirectPlay &&
+        !noDirect &&
+        (!directSoundOk(ms, body.DeviceProfile) || (want != null && plays && want !== plays.Index))
+      ) {
+        noDirect = true;
+        body.EnableDirectPlay = false;
+        return ask().then(out);
+      }
+      return out(pi);
+    });
+  }
+  function directUrl(id, ms, psid) {
+    return (
+      R.JF +
+      '/Videos/' +
+      id +
+      '/stream?static=true&mediaSourceId=' +
+      encodeURIComponent(ms.Id) +
+      '&deviceId=' +
+      encodeURIComponent(deviceId()) +
+      '&api_key=' +
+      R.A.token +
+      '&PlaySessionId=' +
+      encodeURIComponent(psid) +
+      (ms.ETag ? '&Tag=' + ms.ETag : '')
+    );
+  }
+
+  // -- the next item, made ready while this one ends --
+  // Production 2026-12: a copy took 0.3-0.8 s to come on at a change of episode, a file from Jellyfin 0.5-1.9 s,
+  // and the room waits for the slower of the two. So, from a minute before the countdown (aheadDue), the
+  // next item's questions are asked, then its copy or file begins loading in a <video> of its own, off the
+  // page. Nothing else hears of it: not Jellyfin's session, the downloads, the volume or the telemetry.
+  // loadItem still decides everything when the room gets there; it finds the answers in, and a <video>
+  // that has the very file it wants. A stream Jellyfin has to convert gets its answers only: an encode started
+  // early would sit idle, and one Jellyfin ended meanwhile would go on from a second one, whose pieces
+  // don't meet the first's (farSeek). Whether it ends them in that time isn't known: a test couldn't tell.
+  var AHEAD_MAX_MS = 15 * 60000; // (a room left paused at an end: what was asked is asked again)
+  var ahead = null; // {id, audio, sub (as the timeline has them), at, bitrate, info, picks, play, src, file, need, v}
+  function dropVideo(v) {
+    if (!v) return;
+    try {
+      v.removeAttribute('src');
+      v.load();
+    } catch (e) {}
+  }
+  function dropAhead() {
+    var a = ahead;
+    ahead = null;
+    if (a) dropVideo(a.v);
+  }
+  function aheadFor(a, id, audio, sub) {
+    return a.id === id && a.audio === (audio == null ? null : audio) && a.sub === (sub == null ? null : sub);
+  }
+  // every tick (room-sync.js), while an item plays
+  function aheadTick() {
+    var tl = R.TL,
+      p = R.P,
+      id = tl.queue && tl.queue[0],
+      pos = R.curPos();
+    if (R.failed || !p || p.item !== tl.item || !aheadDue(tl, pos, R.nextStart())) {
+      dropAhead();
+      return;
+    }
+    if (ahead && (!aheadFor(ahead, id, tl.audio, tl.sub) || Date.now() - ahead.at > AHEAD_MAX_MS)) dropAhead();
+    if (tl.phase !== 'playing') return;
+    if (!ahead) aheadLook(id, tl);
+    else if (ahead.src && !ahead.v) aheadMedia(ahead, p, pos);
+  }
+  function aheadLook(id, tl) {
+    var a = (ahead = {
+      id: id,
+      audio: tl.audio == null ? null : tl.audio,
+      sub: tl.sub == null ? null : tl.sub,
+      at: Date.now()
+    });
+    Promise.all([itemOf(id), measureBitrate()])
+      .then(function (r) {
+        if (ahead !== a) return null;
+        a.info = r[0];
+        a.bitrate = r[1];
+        a.picks = picksOf(a.info, a.audio, a.sub);
+        return playInfo(id, a.info, { audio: a.picks.audio }, a.bitrate, document.createElement('video'));
+      })
+      .then(function (pb) {
+        if (ahead !== a || !pb) return null;
+        a.play = pb;
+        var lc = window.__wpLocalCopy;
+        return lc && lc.copyFor ? lc.copyFor(id, pb.pi.MediaSources[0], a.picks.audio, true) : { url: null };
+      })
+      .then(function (c) {
+        if (ahead !== a || !c) return;
+        var ms = a.play.pi.MediaSources[0],
+          lc = window.__wpLocalCopy;
+        if (c.url) a.src = c.url;
+        // (a movie may come in pieces instead: that's for its load to say)
+        else if (ms.SupportsDirectPlay && !a.play.noDirect && !(a.info.Type === 'Movie' && lc && lc.roll)) {
+          a.file = true;
+          a.need = ms.Bitrate || 0;
+          a.src = directUrl(id, ms, a.play.pi.PlaySessionId);
+        }
+      })
+      .catch(function () {}); // (its load asks again, and says what's wrong)
+  }
+  function aheadMedia(a, p, pos) {
+    if (a.file) {
+      var link = R.link();
+      var fits = aheadFits({
+        here: p.copy && p.kind === 'file',
+        left: R.itemEnd() - pos,
+        ahead: aheadOf(p) || 0,
+        link: link.usual,
+        now: link.now,
+        need: a.need && p.ms && p.ms.Bitrate ? Math.max(a.need, p.ms.Bitrate) : 0
+      });
+      if (!fits) return;
+    }
+    var v = (a.v = document.createElement('video'));
+    v.playsInline = true;
+    v.preload = 'auto';
+    if (a.file) v.crossOrigin = 'anonymous'; // (as its load sets it)
+    v.addEventListener('error', function () {
+      if (ahead !== a) return;
+      dropVideo(v);
+      a.v = a.src = null; // (its load tries it itself)
+    });
+    v.src = a.src;
+  }
+  // What's ready of the item the room moved on to, for its load; anything else goes
+  function takeAhead(id, o) {
+    var a = ahead;
+    if (!a || !a.play || o.trigger !== 'item' || !aheadFor(a, id, o.audio, o.sub) || Date.now() - a.at > AHEAD_MAX_MS) {
+      dropAhead();
+      return null;
+    }
+    ahead = null;
+    return a;
+  }
   // o: {audio, sub, start, h264, burn, noDirect, noCopy}: tracks the room asked for, where to start, and the
   // fallbacks; why: why a reload with noCopy has none; trigger: what asked for this load, for its play
   // row: item, join, track, fallback, retry (a caller that doesn't say is a reload, never an item start);
@@ -294,6 +481,7 @@
   function loadItem(id, o) {
     o = o || {};
     var again = !!R.P && R.P.item === id;
+    var early = again ? null : takeAhead(id, o); // (again: what's ready is still what comes after it)
     stopItem();
     // (a download ahead stands aside from here, not only once this one plays: 2026-12-15, with one running,
     // each request of a load took 2.5 s and the room waited 5 s between episodes)
@@ -365,22 +553,15 @@
         tries: me0.tries + 1
       });
     }
-    Promise.all([jf('/Users/' + R.A.user + '/Items/' + id), measureBitrate()])
+    Promise.all([early ? early.info : itemOf(id), measureBitrate()])
       .then(function (r) {
         if (R.P !== me0) return;
         var it = r[0];
         R.P.info = it;
-        var show = it.SeriesId || it.Id;
-        R.P.show = show;
-        // the track asked for: one of this source's sound tracks (a pick carried from the room's timeline,
-        // or the show's sound in this episode), else none: Jellyfin's own pick for the account
-        var ms0 = (it.MediaSources || [])[0] || null;
-        if (o.audio != null && o.audio >= 0 && ms0 && roomSoundPick(ms0, String(o.audio)) == null)
-          R.P.audioPick = o.audio = null;
-        if (R.P.audioPick == null && ms0)
-          R.P.audioPick = o.audio = roomSoundPick(ms0, pref('wp_room_audio_' + show, ''));
-        if (R.P.subPick == null && pref('wp_room_sub_' + show, '') !== '')
-          R.P.subPick = +pref('wp_room_sub_' + show, '');
+        R.P.show = it.SeriesId || it.Id;
+        var picks = picksOf(it, o.audio, o.sub);
+        R.P.audioPick = o.audio = picks.audio;
+        R.P.subPick = picks.sub;
         R.P.duration = (it.RunTimeTicks || 0) / 1e7;
         $('wp-title').textContent = itemTitle(it);
         // the room moved on to this episode: a listed show is up to it now (a page coming in, or
@@ -396,44 +577,21 @@
           R.noteWaiting = null;
         }
         document.title = it.Name + ' · ' + R.appName;
-        var v = document.createElement('video');
-        var body = {
-          UserId: R.A.user,
-          DeviceProfile: roomProfile(probeCan(v), R.P.h264, r[1]),
-          MaxStreamingBitrate: r[1],
-          AutoOpenLiveStream: true,
-          EnableDirectPlay: !o.noDirect,
-          EnableDirectStream: true,
-          EnableTranscoding: true
-        };
-        // (Jellyfin 10.11 applies the two tracks only with MediaSourceId: without it, the account's last
-        // reported track came back, so every pick played the one before it -- production 2026-11-10)
-        if (ms0 && ms0.Id) body.MediaSourceId = ms0.Id;
-        if (o.audio != null && o.audio >= 0) body.AudioStreamIndex = o.audio;
-        if (o.burn != null) body.SubtitleStreamIndex = o.burn;
-        return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi) {
+        // (what was asked early stands if it would be asked the same now: a pick, a quality may have changed since)
+        if (early && (early.bitrate !== r[1] || early.picks.audio !== picks.audio)) {
+          dropVideo(early.v);
+          early = null;
+        }
+        var v = (early && early.v) || document.createElement('video');
+        if (early) {
+          me0.early = 'info';
+          me0.srcSet = early.v ? early.src : '';
+        }
+        return (early ? Promise.resolve(early.play) : playInfo(id, it, o, r[1], v)).then(function (pb) {
           if (R.P !== me0) return;
-          var ms = pi.MediaSources && pi.MediaSources[0];
-          if (!ms) throw err('nosource', 'no way to play this item');
-          // a direct-play <video> sounds like directSound() (room.js): any other track asked for (or the
-          // account's, Jellyfin's default), a file whose track that isn't known, or a sound this
-          // browser doesn't decode: ask again without direct play
-          var defA = ms.DefaultAudioStreamIndex,
-            want = o.audio != null && o.audio >= 0 ? o.audio : defA,
-            plays = directSound(ms);
-          R.P.profile = body.DeviceProfile;
-          if (
-            ms.SupportsDirectPlay &&
-            !o.noDirect &&
-            (!directSoundOk(ms, body.DeviceProfile) || (want != null && plays && want !== plays.Index))
-          ) {
-            o.noDirect = true;
-            body.EnableDirectPlay = false;
-            return jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body: body }).then(function (pi2) {
-              return begin(pi2, v);
-            });
-          }
-          return begin(pi, v);
+          R.P.profile = pb.profile;
+          o.noDirect = pb.noDirect;
+          return begin(pb.pi, v);
         });
       })
       .catch(function (e) {
@@ -449,6 +607,29 @@
         }
         failed("Can't play this here: " + (e.message || e) + '.');
       });
+
+    // the file this <video> plays. One loading it already (aheadMedia) keeps what it has, and says again what
+    // it said before anyone listened.
+    function setSrc(v, url, cors) {
+      if (me0.srcSet === url) {
+        me0.early = 'media';
+        setTimeout(function () {
+          if (R.P === me0 && v.readyState >= 1 && !me0.meta) v.dispatchEvent(new Event('loadedmetadata'));
+          if (R.P === me0 && v.readyState >= 3 && !me0.played) v.dispatchEvent(new Event('canplay'));
+        }, 0);
+        return;
+      }
+      clearSrc(v);
+      if (cors) v.crossOrigin = 'anonymous'; // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
+      v.src = url;
+    }
+    function clearSrc(v) {
+      if (!me0.srcSet) return;
+      me0.srcSet = '';
+      v.removeAttribute('src');
+      v.removeAttribute('crossorigin');
+      v.load();
+    }
 
     function begin(pi, v) {
       if (R.P !== me0) return;
@@ -478,7 +659,7 @@
             R.P.method = 'DirectPlay';
             R.P.copy = true;
             R.P.sound = c.sound != null ? c.sound : null; // (the copy's own track, whatever was asked)
-            v.src = c.url;
+            setSrc(v, c.url);
             var tag = document.createElement('span');
             tag.id = 'wp-copytag';
             tag.textContent = '· your copy';
@@ -535,6 +716,7 @@
     function inPieces(sess) {
       var v = R.P.v,
         startAt = o.start || 0;
+      clearSrc(v);
       R.P.stage = 'media';
       R.P.kind = 'hls';
       R.P.method = 'DirectPlay';
@@ -658,23 +840,11 @@
         R.P.method = 'DirectPlay';
         var ds = directSound(ms);
         R.P.sound = ds ? ds.Index : null;
-        v.crossOrigin = 'anonymous'; // Jellyfin's file, read by the volume boost (Jellyfin allows any origin)
-        v.src =
-          R.JF +
-          '/Videos/' +
-          id +
-          '/stream?static=true&mediaSourceId=' +
-          encodeURIComponent(ms.Id) +
-          '&deviceId=' +
-          encodeURIComponent(deviceId()) +
-          '&api_key=' +
-          R.A.token +
-          '&PlaySessionId=' +
-          encodeURIComponent(pi.PlaySessionId) +
-          (ms.ETag ? '&Tag=' + ms.ETag : '');
+        setSrc(v, directUrl(id, ms, pi.PlaySessionId), true);
       } else if (ms.TranscodingUrl) {
         if (!streamSoundOk(ms, R.P.profile))
           throw err('nosound', "Jellyfin would send its sound in a format this browser can't play");
+        clearSrc(v);
         R.P.kind = 'hls';
         R.P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
         var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl);
@@ -817,16 +987,18 @@
   function wireVideo(v) {
     v.addEventListener('loadedmetadata', function () {
       if (!R.P || R.P.v !== v) return;
-      R.P.meta = true;
+      var p = R.P; // (setSub may load it again, with a subtitle burned in)
+      p.meta = true;
       msg('');
       setSub(currentSub());
-      if (!R.P.reported) {
-        R.P.reported = true;
+      stopping.then(function () {
+        if (R.P !== p || p.reported) return;
+        p.reported = true;
         report('Playing');
-        R.P.progress = setInterval(function () {
+        p.progress = setInterval(function () {
           report('Progress');
         }, 10000);
-      }
+      });
       R.apply();
     });
     v.addEventListener('seeked', function () {
@@ -901,9 +1073,14 @@
   // Jellyfin's session: Continue Watching / Played, and Stopped ends the transcode at once. A player the
   // room moved on from (p.done) stops at the full runtime: Jellyfin counts that as watched whatever its
   // MaxResumePct (90), and leaving in the credits, short of that, would keep it in Continue Watching.
+  //
+  // stopping: the last Stopped, answered or failed. The next item's Playing waits for it. One that overtook it was
+  // wiped by it (Jellyfin keeps one item per device, whichever Stopped names), and the room's viewer
+  // looked idle there until the next Progress (2026-12-16: an item made ready says Playing at once).
+  var stopping = Promise.resolve();
   function report(kind, p) {
     p = p || R.P;
-    if (!p || !p.ms) return;
+    if (!p || !p.ms) return Promise.resolve();
     var v = p.v,
       done = kind === 'Stopped' && p.done && p.info && p.info.RunTimeTicks;
     var body = {
@@ -917,7 +1094,7 @@
       AudioStreamIndex: soundOf(p), // (Jellyfin remembers it: the account's next default)
       SubtitleStreamIndex: p.subNow != null ? p.subNow : -1
     };
-    jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), {
+    return jf('/Sessions/Playing' + (kind === 'Playing' ? '' : '/' + kind), {
       method: 'POST',
       body: body,
       keepalive: kind === 'Stopped'
@@ -1510,6 +1687,8 @@
   R.duckTo = duckTo;
   R.loadItem = loadItem;
   R.copyCheck = copyCheck;
+  R.aheadTick = aheadTick;
+  R.dropAhead = dropAhead;
   R.renderBar = renderBar;
   R.report = report;
   R.setSub = setSub;

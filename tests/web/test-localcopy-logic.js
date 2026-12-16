@@ -1556,6 +1556,9 @@ function fakeDir() {
     const ask = (ms, audio) => lc.copyFor(id, ms || MS, audio);
 
     fresh(copy());
+    st.playing = 'before';
+    eq('copyFor: asked early, the same', (await lc.copyFor(id, MS, null, true)).url, 'blob:copy');
+    eq('copyFor: but not on screen', st.playing, 'before');
     eq('copyFor: a whole copy', await ask(), { url: 'blob:copy', why: '', pct: 100, sound: null });
     eq('copyFor: it counts as on screen', [st.playing, stale()], [id, false]);
     // #17, the failures: a copy is lost only if it really is
