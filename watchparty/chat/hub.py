@@ -65,6 +65,7 @@ WS_FIRST_PING_S = 1  # the first ping comes soon after the hello: a number quick
 # socket that only just became a player, or a server that stalled, isn't taken for a silent one.
 PLAYER_PING_S = 3
 PLAYER_PINGS_UNANSWERED = 2
+CMD_VIA = ("button", "picture", "refocus", "key", "media")  # what a play or pause came from (room-sync.js cameBy)
 PLAYER_STATES = ("ok", "loading", "click", "stalled", "low", "failed")  # a copy-state's `state` (room.js playerState)
 LOGGED_STATES = ("stalled", "low", "failed")
 SUB_OFFSETS_MAX = 32  # items a room remembers an offset for (and a synced subtitle)
@@ -818,6 +819,8 @@ class Hub:
         if changed:
             line = timeline_note(before, tl, now, mtype, m.get("op"))
             if line:
+                if mtype == "tl-cmd" and m.get("via") in CMD_VIA:
+                    line += " via=%s" % m["via"]
                 log.info("timeline group=%s by=%s %s", room.group, user, line)
             await self._send_timeline(room)
             return

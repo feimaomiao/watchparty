@@ -295,6 +295,9 @@
     o = o || {};
     var again = !!R.P && R.P.item === id;
     stopItem();
+    // (a download ahead stands aside from here, not only once this one plays: 2026-12-15, with one running,
+    // each request of a load took 2.5 s and the room waited 5 s between episodes)
+    if (window.__wpLocalCopy && window.__wpLocalCopy.makeWay) window.__wpLocalCopy.makeWay(id);
     R.tel('trace', again ? 'room-reload' : 'room-item');
     // (the room is waiting for this player: this one is gone, and the new one says when it's ready)
     if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
@@ -1485,8 +1488,12 @@
         title: R.P.info.Name,
         artist: R.P.info.SeriesName || ''
       });
-      navigator.mediaSession.setActionHandler('play', R.togglePlay);
-      navigator.mediaSession.setActionHandler('pause', R.togglePlay);
+      navigator.mediaSession.setActionHandler('play', function () {
+        R.mediaKey('play');
+      });
+      navigator.mediaSession.setActionHandler('pause', function () {
+        R.mediaKey('pause');
+      });
       navigator.mediaSession.setActionHandler('seekbackward', function () {
         R.seekRoom(R.curPos() - 10);
       });

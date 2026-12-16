@@ -607,7 +607,7 @@
             label,
             'play_arrow',
             function () {
-              R.togglePlay();
+              R.togglePlay('button');
             },
             true
           )

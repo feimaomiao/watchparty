@@ -674,6 +674,11 @@
   function canResume(rec) {
     return !!rec && (rec.kind === 'original' || !!rec.ver);
   }
+  // Whether a download stands aside while the room's player loads item id: one this page started by itself,
+  // that picks up where it stopped. Not the very copy being loaded, nor one with every byte here.
+  function standsAside(j, id) {
+    return !!(j && j.auto && j.state !== 'verifying' && canResume(j.rec) && j.itemId !== String(id).toLowerCase());
+  }
   // A download cut by the network resumes on its own. tries: failures in a row that brought nothing
   // (bytes since the last one start the count again, so a long download over a link that drops every
   // few minutes never runs out); -> the wait before the next try, or -1 to give up.
@@ -1041,6 +1046,7 @@
     SMALL_BPS: SMALL_BPS,
     fmtRate: fmtRate,
     canResume: canResume,
+    standsAside: standsAside,
     retryWait: retryWait,
     netFailure: netFailure,
     RETRY_TRIES: RETRY_TRIES,
@@ -3437,6 +3443,18 @@
         : "Stopped downloading ahead: you're streaming now."
     );
   }
+  // The room's player starts loading item id (room-player.js): no word about it, it's back in a moment
+  function makeWay(id) {
+    room.quietAt = share.calmAt = Date.now();
+    var j = st.job;
+    if (!standsAside(j, id)) return;
+    if (j.share) {
+      shareStop('load'); // (the calm after it is the wait)
+      return;
+    }
+    if (next.tries[j.itemId] > 0) next.tries[j.itemId]--; // (as pauseAuto)
+    stop('load');
+  }
   // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
   // stays there after the download until the daily cleanup — measured 2026-10-13, 13 finished
   // copies still cached. Stopping the encoding by the download's own device + play session deletes
@@ -4038,6 +4056,7 @@
         mode: j.share ? share.mode : null
       };
     },
+    makeWay: makeWay,
     setRoomList: function (items) {
       var list = Array.isArray(items)
         ? items.filter(function (x) {

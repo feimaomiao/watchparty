@@ -679,14 +679,23 @@
   }
 
   // -- what the viewer does --
-  function togglePlay() {
+  // from: what asked, for the server's log (who pressed what, on a night of quick pauses): its name, or the
+  // click itself: on the picture, 'refocus' when that click also brought this window to the front
+  function cameBy(from) {
+    if (typeof from === 'string') return from;
+    var el = from && from.currentTarget;
+    if (!el || el.tagName !== 'VIDEO') return 'button';
+    return Date.now() - (R.focusAt || 0) < 500 ? 'refocus' : 'picture';
+  }
+  function togglePlay(from) {
+    var via = cameBy(from);
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
     if (dropHeld(R.TL)) {
-      send({ type: 'tl-cmd', op: 'play' });
+      send({ type: 'tl-cmd', op: 'play', via: via });
       return;
     } // Keep watching
     if (R.TL.phase === 'playing' || R.TL.phase === 'starting' || R.TL.phase === 'waiting') {
-      send({ type: 'tl-cmd', op: 'pause' });
+      send({ type: 'tl-cmd', op: 'pause', via: via });
       return;
     }
     var end = itemEnd();
@@ -700,13 +709,18 @@
       }
       send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
     }
-    send({ type: 'tl-cmd', op: 'play' });
+    send({ type: 'tl-cmd', op: 'play', via: via });
+  }
+  // A media key, a headset or the system's own controls: they say which, so play never pauses the room
+  function mediaKey(op) {
+    var going = !!R.TL && !dropHeld(R.TL) && /^(playing|starting|waiting)$/.test(R.TL.phase);
+    if (going === (op === 'pause')) togglePlay('media');
   }
   // the title card's Play again on a finished item: from the top, even with something queued
   function playAgain() {
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
     send({ type: 'tl-cmd', op: 'seek', pos: 0, rev: R.TL.rev });
-    send({ type: 'tl-cmd', op: 'play' });
+    send({ type: 'tl-cmd', op: 'play', via: 'button' });
   }
   // never past the last second: a start there could never get everyone ready
   function seekRoom(pos) {
@@ -804,5 +818,6 @@
   R.startItem = startItem;
   R.tick = tick;
   R.togglePlay = togglePlay;
+  R.mediaKey = mediaKey;
   R.ready('sync');
 })();

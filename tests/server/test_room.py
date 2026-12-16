@@ -922,9 +922,9 @@ def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog):
                 await _send(a, type="tl-ready", rev=t["rev"])
                 await _send(b, type="tl-ready", rev=t["rev"])
                 t = await _recv_type(a, "timeline")  # playing: no line of its own
-                await _send(b, type="tl-cmd", op="pause")
+                await _send(b, type="tl-cmd", op="pause", via="key")
                 t = await _recv_type(a, "timeline")
-                await _send(b, type="tl-cmd", op="seek", pos=2697, rev=t["rev"])
+                await _send(b, type="tl-cmd", op="seek", via="made up", pos=2697, rev=t["rev"])
                 await _recv_type(a, "timeline")
                 await _send(a, type="tl-load", item=B, pos=0)
                 await _recv_type(a, "timeline")
@@ -938,10 +938,11 @@ def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog):
             == "timeline group=%s by=alice op=tl-load item=aaaaaaaa pos=2690 phase=starting why=load from=-@0" % ROOM
         )
         assert lines[1].startswith("timeline group=%s by=bob op=tl-cmd/pause item=aaaaaaaa pos=" % ROOM)
-        assert lines[1].endswith("phase=paused why=pause")
+        assert lines[1].endswith("phase=paused why=pause via=key")
         assert lines[2].startswith(
             "timeline group=%s by=bob op=tl-cmd/seek item=aaaaaaaa pos=2697 phase=paused why=seek from=@2690" % ROOM
         )
+        assert "via" not in lines[2]
         assert lines[3].startswith(
             "timeline group=%s by=alice op=tl-load item=bbbbbbbb pos=0 phase=starting why=load from=aaaaaaaa@2697"
             % ROOM

@@ -2619,6 +2619,9 @@
   };
   function wireUi() {
     $('wp-pp').addEventListener('click', R.togglePlay);
+    window.addEventListener('focus', function () {
+      R.focusAt = Date.now(); // (room-sync.js cameBy)
+    });
     $('wp-start').addEventListener('click', function () {
       R.seekRoom(0);
     });
@@ -2959,7 +2962,7 @@
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
       if (e.key === ' ' || e.key === 'k') {
         e.preventDefault();
-        R.togglePlay();
+        R.togglePlay('key');
       } else if (e.key === 'ArrowLeft' || e.key === 'j') R.seekRoom(R.curPos() - 10);
       else if (e.key === 'ArrowRight' || e.key === 'l') R.seekRoom(R.curPos() + 10);
       else if (e.key === 'f') R.toggleFullscreen();

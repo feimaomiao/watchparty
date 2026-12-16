@@ -2179,10 +2179,10 @@ eq(
     const held = { item: 'i', phase: 'waiting', why: 'dropped', pos: 5, rev: 3, by: 'bob', byNick: 'Bob' };
     const { R, sent } = load({ TL: held, P: null });
     R.togglePlay();
-    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play' }]);
+    eq('togglePlay: a dropped hold sends play', sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
     const b = load({ TL: Object.assign({}, held, { why: 'buffering' }), P: null });
     b.R.togglePlay();
-    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause' }]);
+    eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause', via: 'button' }]);
   }
   // ▶ on a finished item: the next one when something is queued (2026-11-26), else from the top
   {
@@ -2196,17 +2196,45 @@ eq(
     e.R.togglePlay();
     eq('togglePlay: finished with nothing queued plays it again', e.sent, [
       { type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 },
-      { type: 'tl-cmd', op: 'play' }
+      { type: 'tl-cmd', op: 'play', via: 'button' }
     ]);
     const a = load({ TL: done, P: null });
     a.R.playAgain();
     eq('playAgain: from the top, even with a queue', a.sent, [
       { type: 'tl-cmd', op: 'seek', pos: 0, rev: 9 },
-      { type: 'tl-cmd', op: 'play' }
+      { type: 'tl-cmd', op: 'play', via: 'button' }
     ]);
     const m = load({ TL: Object.assign({}, done, { why: 'pause', pos: 40 }), P: null });
     m.R.togglePlay();
-    eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play' }]);
+    eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
+    // a media key says which: play never pauses (2026-12-15: both were the toggle)
+    const media = (phase, op, why) => {
+      const x = load({ TL: Object.assign({}, TL, { phase, why }), P: { item: 'i', v: stalled(), meta: true } });
+      x.R.mediaKey(op);
+      return x.sent.map(f => f.op + ' ' + f.via).join();
+    };
+    eq(
+      'mediaKey: does what it says, or nothing',
+      [
+        media('playing', 'play'),
+        media('playing', 'pause'),
+        media('paused', 'play'),
+        media('paused', 'pause'),
+        media('waiting', 'pause', 'buffering'),
+        media('waiting', 'play', 'dropped')
+      ],
+      ['', 'pause media', 'play media', '', 'pause media', 'play media']
+    );
+    const clicked = focusAt => {
+      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true }, focusAt });
+      x.R.togglePlay({ currentTarget: { tagName: 'VIDEO' } });
+      return x.sent[0].via;
+    };
+    eq(
+      'togglePlay: says a click that also focused the window',
+      [clicked(0), clicked(Date.now())],
+      ['picture', 'refocus']
+    );
   }
 }
 {
