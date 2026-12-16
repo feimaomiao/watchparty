@@ -159,19 +159,21 @@ def test_pure_switches_and_quality_settings_are_rows_and_log_lines(caplog):
     log.client_event(
         1, "G", "Alice", {"ev": "pop", "detail": "closed how=tab pure=on cams=stage:1 self=stage hidden=0"}
     )
+    log.client_event(1, "G", "Alice", {"ev": "still", "detail": "Bob 7.0 s, sound too"})
     row = log.client_stats(1, "G", "Alice", {"peer": "Bob", "capUpV": 2, "capDownV": 4})
     assert (row["capUpV"], row["capDownV"]) == (2, 4)
     with open(path, encoding="utf-8") as f:
         rows = [json.loads(ln) for ln in f]
     pure = [r for r in rows if r["type"] == "call" and r["ev"] == "pure"]
     assert [(r["user"], r["on"], r["paused"], r["why"]) for r in pure] == [("Alice", True, True, "switched")]
-    assert [r["ev"] for r in rows if r["type"] == "callevent"] == ["pure-link", "caps", "join-ok", "pop"]
+    assert [r["ev"] for r in rows if r["type"] == "callevent"] == ["pure-link", "caps", "join-ok", "pop", "still"]
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("call ")]
     assert lines == [
         "call pure on group=G user=Alice why=switched paused",
         "call pure-link group=G user=Alice with Bob: send=med/my-setting ask=full/none cam=720 in=540",
         "call caps group=G user=Alice up=med/64k down=med/64k was up=full/64k down=full/64k",
         "call pop group=G user=Alice closed how=tab pure=on cams=stage:1 self=stage hidden=0",
+        "call still group=G user=Alice Bob 7.0 s, sound too",
     ]
     b = calltel.CallLog(path, now=Clock(500.0))  # a pure row doesn't disturb the rebuilt session
     b.load_tail()

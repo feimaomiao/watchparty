@@ -503,6 +503,9 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   padding: 8px; text-align: center; font-size: 11.5px; color: var(--wp-dim); pointer-events: none;
 }
 .wp-tile-note:empty { display: none; }
+.wp-tile--weak .wp-tile-note {   /* over a picture that's still there, stopped or slow: a line, not a curtain */
+  inset: auto 6px auto 6px; top: 6px; padding: 3px 8px; border-radius: 4px; color: var(--wp-text); background: rgba(0, 0, 0, .7);
+}
 .wp-tile--quiet video { opacity: .15; }
 .wp-tile-pip {
   position: absolute; right: 4px; top: 4px; font-size: 12px; line-height: 1; padding: 3px 5px;

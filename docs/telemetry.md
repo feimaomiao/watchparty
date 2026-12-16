@@ -110,6 +110,8 @@ turns Streaming only on or off. `player … user=… ok -> stalled eta=6` is a v
 or out of trouble (`stalled`, `low`: coming in slower than it plays, `failed`), with the seconds it
 gave until that's over (for `low`, until it runs dry). Each page says this in its `copy-state` frame, and
 the others' status line shows it.
+`call still … user=… <who> 7.0 s, sound too` (a `callevent` row as well): that person's picture stood
+still on this screen for that long, said once it moved again, and whether their sound had stopped with it.
 
 ## The server's access log
 

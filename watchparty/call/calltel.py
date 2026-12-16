@@ -116,9 +116,11 @@ _EVENT_KINDS = {
     "caps",
     # the call's video tab opened / closed, and where the pictures were just after (2026-12-10)
     "pop",
+    # someone's picture stood still for 3 s or more, said once it moved again (2026-12-16)
+    "still",
 }
 # these also get a line in the server's own log, beside the rest of the night
-_EVENT_LOGGED = {"pure-link", "caps", "pop"}
+_EVENT_LOGGED = {"pure-link", "caps", "pop", "still"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 

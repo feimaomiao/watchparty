@@ -46,6 +46,7 @@
     stageRects = O.stageRects,
     state = O.state,
     tileTrouble = O.tileTrouble,
+    linkNote = O.linkNote,
     wakeChat = O.wakeChat,
     wakeDock = O.wakeDock;
 
@@ -1916,14 +1917,9 @@
       attachStream(t.video, pr.stream);
       // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
       var showing = pr.hasVideo;
-      setText(
-        t.note,
-        pr.state !== 'connected'
-          ? 'Connecting…'
-          : showing || now - t.shownAt < 4000
-            ? ''
-            : 'Camera paused to protect the movie'
-      );
+      var note = linkNote(pr, now - t.shownAt);
+      setText(t.note, note.text);
+      t.el.classList.toggle('wp-tile--weak', note.over);
       var who = t.user || order[i],
         pinned = prefs.pick[who] === 'pin';
       t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
@@ -1933,7 +1929,7 @@
       setIcon(t.spot, spotOn ? 'close_fullscreen' : 'open_in_full');
       setTitle(t.spot, spotOn ? 'Back to whoever is talking' : 'Keep this camera large');
       t.el.classList.toggle('wp-tile--large', order[i] === rot.large);
-      t.el.classList.toggle('wp-tile--quiet', !showing);
+      t.el.classList.toggle('wp-tile--quiet', !showing && !note.over);
       t.el.classList.toggle('wp-speaking', pr.level > 0.05);
       t.shot.hidden = !(snap.photos && snap.photos.allOn && showing);
       t.shot.disabled = !!pr.shooting;
