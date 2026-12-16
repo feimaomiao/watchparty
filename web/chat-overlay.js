@@ -2461,6 +2461,27 @@
     if (v === 'hide' && state.camSpot === user) state.camSpot = null;
     O.relayout();
   }
+  // How far this viewer turned someone's picture, clockwise (0, 90, 180 or 270), by user name: for a
+  // camera that is mounted sideways or upside down. Only on this viewer's screen; nothing is sent.
+  function camTurns() {
+    try {
+      var o = JSON.parse(prefGet('wp_cam_turn', '{}'));
+      return o && typeof o === 'object' ? o : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function camTurn(user) {
+    var v = camTurns()[user];
+    return v === 90 || v === 180 || v === 270 ? v : 0;
+  }
+  function setCamTurn(user, deg) {
+    var o = camTurns();
+    if (deg) o[user] = deg;
+    else delete o[user];
+    prefSet('wp_cam_turn', JSON.stringify(o));
+    O.relayout();
+  }
   function currentLayout() {
     return effectiveLayout(layoutPrefs(), !!(state.callSnap && state.callSnap.inCall));
   }
@@ -3728,6 +3749,7 @@
   O.callRoster = callRoster;
   O.rosterStep = rosterStep;
   O.camPicks = camPicks;
+  O.camTurn = camTurn;
   O.clearDivider = clearDivider;
   O.clearNewbar = clearNewbar;
   O.colorForUser = colorForUser;
@@ -3771,6 +3793,7 @@
   O.savePos = savePos;
   O.savedPos = savedPos;
   O.setCamPick = setCamPick;
+  O.setCamTurn = setCamTurn;
   O.snapScale = snapScale;
   O.speakerCols = speakerCols;
   O.stageRects = stageRects;

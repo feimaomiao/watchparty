@@ -517,10 +517,20 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-tile:hover .wp-tile-pip, .wp-tile-pip:focus-visible { opacity: 1; }
 .wp-tile-pip::before { font-size: 14px; }
 .wp-tile--self video { transform: scaleX(-1); object-fit: cover; }   /* a mirror, like every call app */
+/* a picture this viewer turned (data-turn, from setCamTurn). On its side, the video's box is the tile's
+   16:9 with the sides swapped (width 9/16 of the tile's, height 16/9 of it), so any camera's shape still
+   fits whole; every tile is 16:9, wherever it sits. The name, the note and the buttons stay upright. */
+.wp-tile[data-turn="180"] video { transform: rotate(180deg); }
+.wp-tile[data-turn="90"] video, .wp-tile[data-turn="270"] video {
+  position: absolute; left: 50%; top: 50%; width: 56.25%; height: 177.78%; transform: translate(-50%, -50%) rotate(90deg);
+}
+.wp-tile[data-turn="270"] video { transform: translate(-50%, -50%) rotate(270deg); }
 .wp-tile--pip { display: none; }   /* in the browser's picture-in-picture window instead */
 /* pin + keep-large sit left of the picture-in-picture button; a pinned camera shows its pin */
 .wp-tile-pin { right: 30px; }
 .wp-tile-spot { right: 56px; }
+/* under the picture-in-picture button: a Speaker strip tile (~105px) has no room for a fourth in the row */
+.wp-tile-turn { top: 30px; }
 .wp-tile-pin[aria-pressed="true"] { opacity: 1; background: rgba(var(--wp-accent-rgb), .35); }
 /* Speaker view: the large picture across the top, the strip under it (columns set by JS) */
 .wp-call-grid--speaker .wp-tile--large { grid-column: 1 / -1; }
@@ -826,6 +836,7 @@ body.wp-pure .wp-stage { display: block; }
 html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; background: var(--wp-deep); }
 .wp-stage.wp-popstage { display: block; }
 .wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }   /* picture-in-picture belongs to the watch page */
+.wp-popstage .wp-tile-turn { top: 4px; }   /* ... and leaves its corner free */
 .wp-tile-size { display: none; }
 /* there every picture is dragged (moved, or resized from its corner) like a Floating window */
 .wp-popstage .wp-tile { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
