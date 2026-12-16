@@ -779,7 +779,7 @@ console.log('overlay logic OK');
 
 // ---- pure call stage (spec 2026-10-10) ----
 {
-  const { stageRects, moviePlaying, photoFileName, photoStatus } = require('../../web/chat-overlay.js');
+  const { stageRects, flyBox, moviePlaying, photoFileName, photoStatus } = require('../../web/chat-overlay.js');
   const inside = (r, W, H) => r.left >= 0 && r.top >= 0 && r.left + r.width <= W && r.top + r.height <= H;
   const overlap = (a, b) =>
     a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
@@ -824,6 +824,16 @@ console.log('overlay logic OK');
     sp.slice(i + 1).forEach(q => assert.ok(!overlap(r, q)));
   });
   assert.deepStrictEqual(stageRects(1, 1600, 900, true), one, 'speaker view of one = just them');
+  // a camera gliding to its new place: from one box to the other, never past either end
+  const from = { left: 1000, top: 200, width: 320, height: 180 },
+    to = { left: 10, top: 20, width: 1280, height: 720 };
+  assert.deepStrictEqual(flyBox(from, to, 0), from);
+  assert.deepStrictEqual(flyBox(from, to, -1), from);
+  assert.deepStrictEqual(flyBox(from, to, 1), to);
+  assert.deepStrictEqual(flyBox(from, to, 7), to);
+  const half = flyBox(from, to, 0.5);
+  assert.ok(half.left < 505 && half.left > 10 && half.width > 800 && half.width < 1280, 'over half way at half time');
+  assert.ok(Math.abs(half.width / half.height - 16 / 9) < 0.001, 'the shape is kept');
   // a playing movie (pure call pauses it); paused / ended / none are not
   assert.deepStrictEqual(
     [{ paused: false, ended: false }, { paused: true, ended: false }, { paused: false, ended: true }, null].map(

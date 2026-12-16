@@ -46,6 +46,7 @@
     setIcon = O.setIcon,
     speakerCols = O.speakerCols,
     stageRects = O.stageRects,
+    flyBox = O.flyBox,
     state = O.state,
     tileTrouble = O.tileTrouble,
     linkNote = O.linkNote,
@@ -642,6 +643,7 @@
       if (t.video === document.pictureInPictureElement && document.exitPictureInPicture) {
         document.exitPictureInPicture().then(null, function () {});
       }
+      flyEnd(t);
       t.video.srcObject = null;
       t.el.remove();
       delete state.call.callTiles[key];
@@ -660,6 +662,155 @@
     if (t.el.parentNode === parent && (before === undefined || t.el.nextSibling === before)) return;
     parent.insertBefore(t.el, before || null);
     reattach(t.video);
+  }
+
+  // ---- cameras glide to their new place (column or windows <-> half screen <-> pure call) ----
+  // What moves is a stand-in: a canvas over the page showing the tile's picture, frame by frame. The
+  // tile itself can't: the stage and the column both clip it, and moving its <video> blanks it until it
+  // is attached again. It is in its new place at once, see-through until the stand-in lands on it, so
+  // clicks, sizes and the watchdog read what's true.
+  var FLY_MS = 340,
+    FLY_STEP_MS = 34, // a frame takes it on by this much at most: a busy moment delays it, never skips it
+    FLY_FADE_MS = 120, // ... and fades into it (a canvas's colors are a shade off the video's)
+    FLY_WAIT_MS = 1200; // landed, but the tile has no picture yet: the stand-in stays this long at most
+  // Where the cameras live now. 'tab' is another window: nothing glides there or back.
+  function camPlace() {
+    var lay = currentLayout();
+    return popWin() ? 'tab' : lay.pure ? 'pure' : slotEl() ? 'slot' : lay.videoMode;
+  }
+  function onScreen(r) {
+    return (
+      r &&
+      r.width > 1 &&
+      r.height > 1 &&
+      r.left + r.width > 0 &&
+      r.top + r.height > 0 &&
+      r.left < innerWidth &&
+      r.top < innerHeight
+    );
+  }
+  function flyDraw(t, f) {
+    var v = t.video,
+      c = f.el;
+    if (!(v.readyState >= 2 && v.videoWidth > 0)) return f.drawn; // (attaching again: the last picture stays)
+    var w = Math.min(v.videoWidth, 1280),
+      h = Math.round((w * v.videoHeight) / v.videoWidth);
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    var g = c.getContext('2d');
+    if (t.key === SELF) g.setTransform(-1, 0, 0, 1, w, 0); // a mirror, as in its tile
+    g.drawImage(v, 0, 0, w, h);
+    f.drawn = true;
+    return true;
+  }
+  function flyEnd(t) {
+    var f = t.fly;
+    if (!f) return;
+    t.fly = null;
+    cancelAnimationFrame(f.raf);
+    if (f.hide) f.hide.cancel();
+    f.el.remove();
+  }
+  // Before the layout changes: each camera on screen, with its picture and the box it is in. One still on
+  // its way sets off again from where it has got to.
+  function flyFrom(place) {
+    var was = state.call.camPlace,
+      out = [];
+    state.call.camPlace = place;
+    if (!was || was === place) return out;
+    var still =
+      was === 'tab' ||
+      place === 'tab' ||
+      document.hidden ||
+      !Element.prototype.animate ||
+      (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    for (var k in state.call.callTiles) {
+      if (!own(state.call.callTiles, k)) continue;
+      var t = state.call.callTiles[k],
+        f = t.fly,
+        r = f ? f.box : t.el.getBoundingClientRect();
+      if (still || t.pip) {
+        flyEnd(t);
+        continue;
+      }
+      if (!(r.width > 1)) r = t.box; // its old place is gone already: where it was last seen
+      if (!onScreen(r)) {
+        flyEnd(t);
+        continue;
+      }
+      if (!f) {
+        f = { el: document.createElement('canvas'), raf: 0, hide: null, drawn: false };
+        f.el.className = 'wp-fly';
+        f.el.setAttribute('aria-hidden', 'true');
+        if (!flyDraw(t, f)) continue; // no picture to carry
+      }
+      cancelAnimationFrame(f.raf);
+      f.from = f.box = { left: r.left, top: r.top, width: r.width, height: r.height };
+      t.fly = f;
+      out.push(t);
+    }
+    return out;
+  }
+  // After it: each one glides to wherever its tile is now, read on every frame (a panel may still be
+  // sliding in, and the stage lays out again for its new size).
+  function flyTo(list) {
+    // (you last, so on top: you're the small one over the stage)
+    list.sort(function (a, b) {
+      return (a.key === SELF) - (b.key === SELF);
+    });
+    list.forEach(function (t) {
+      var f = t.fly,
+        to = t.el.getBoundingClientRect();
+      if (!f || state.call.callTiles[t.key] !== t || t.pip || !(to.width > 1)) return flyEnd(t);
+      var bx = state.boxes && state.boxes[t.key];
+      if (f.hide) f.hide.cancel();
+      // (it ends by itself, whatever happens to the rest: a camera is never left invisible)
+      f.hide = (bx ? bx.el : t.el).animate([{ opacity: 0 }, { opacity: 0 }], FLY_MS + FLY_WAIT_MS + 400);
+      f.w = to.width;
+      f.h = to.height;
+      f.el.style.width = f.w + 'px';
+      f.el.style.height = f.h + 'px';
+      f.el.classList.toggle('wp-fly--self', t.key === SELF);
+      f.t0 = f.last = performance.now();
+      f.at = f.landed = 0;
+      f.el.style.opacity = '';
+      flyPut(f, f.from);
+      if (!f.el.isConnected) document.body.appendChild(f.el);
+      var step = function () {
+        var now = performance.now(),
+          late = now - f.t0 > FLY_MS + FLY_WAIT_MS,
+          r = t.el.getBoundingClientRect();
+        f.at += Math.min(now - f.last, FLY_STEP_MS);
+        f.last = now;
+        if (t.pip || !t.el.isConnected || !(r.width > 1)) return flyEnd(t);
+        flyDraw(t, f);
+        flyPut(f, flyBox(f.from, r, f.at / FLY_MS));
+        if (!f.landed && (late || (f.at >= FLY_MS && t.video.readyState >= 2))) {
+          f.landed = f.at;
+          f.hide.cancel(); // the tile shows, under it
+        }
+        var gone = f.landed ? (f.at - f.landed) / FLY_FADE_MS : 0;
+        if (gone >= 1) return flyEnd(t);
+        f.el.style.opacity = String(1 - gone);
+        f.raf = requestAnimationFrame(step);
+      };
+      f.raf = requestAnimationFrame(step);
+    });
+  }
+  function flyPut(f, b) {
+    f.box = b;
+    f.el.style.transform =
+      'translate(' + b.left + 'px,' + b.top + 'px) scale(' + b.width / f.w + ',' + b.height / f.h + ')';
+  }
+  // Where each camera is, for the next change (flyFrom: its place may be gone by then).
+  function noteBoxes() {
+    for (var k in state.call.callTiles) {
+      if (!own(state.call.callTiles, k)) continue;
+      var r = state.call.callTiles[k].el.getBoundingClientRect();
+      if (r.width > 1) state.call.callTiles[k].box = r;
+    }
   }
 
   function toggle() {
@@ -1855,6 +2006,7 @@
     maybeRejoin(snap);
     var p = state.panel;
     if (!p) return;
+    var fly = flyFrom(snap && snap.inCall ? camPlace() : '');
     applyLayout(); // moves the call area first, so everything below renders in place
     renderDock(snap);
     p.classList.toggle('wp-in-call', !!(snap && snap.inCall));
@@ -2067,6 +2219,8 @@
     } else grid.classList.remove('wp-call-grid--scroll');
     grid.style.gridTemplateRows = '';
     area.classList.toggle('wp-has-video', !floatMode && n > 0);
+    flyTo(fly);
+    noteBoxes();
     renderMoreChips(snap);
     renderBadge();
     renderSettings();

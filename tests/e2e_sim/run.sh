@@ -26,6 +26,8 @@ run socket_drops.js
 run socket_drops.js late
 run reload.js
 run reload.js real
+run camera_glide.js
+run camera_glide.js float
 run pure_popout.js pop-first
 run pure_popout.js pure-first
 run pure_popout.js night
