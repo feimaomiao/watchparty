@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart -->
-<meta name="virtual-time-budget" content="78000">
+<meta name="virtual-time-budget" content="74000">
 <link rel="stylesheet" href="../../web/room.css">
 <style>html, body { margin: 0; height: 100%; } #wp-room { height: 100%; display: flex; flex-direction: column; }</style></head>
 <body>
@@ -290,11 +290,11 @@
           /Upload/.test(q('setpicpick').textContent) && !shown(q('setpic0')) && !shown(q('setpicbox')) && q('setpicfile').accept === 'image/*');
         pickFile(new File(['<html>not a picture</html>'], 'me.png', { type: 'image/png' }));
       },
-      { wait: 300, fn: function () {
+      { until: function () { return shown(q('setmenote')); }, fn: function () {
         ck('picture: a file that is none says so', shown(q('setmenote')) && /can't open that file/.test(q('setmenote').textContent) && !shown(q('setpicbox')), q('setmenote').textContent);
         pickFile(redBlue());
       } },
-      { wait: 300, fn: function () {
+      { until: function () { return shown(q('setpicbox')); }, fn: function () {
         var c = q('setpiccanvas');
         ck('picture: the one picked is there to place, its middle in the circle', shown(q('setpicbox')) && shown(c) && c.width === 256 && at(0.1, 0.5) === 'red' && at(0.9, 0.5) === 'blue' &&
           !shown(q('setmenote')) && document.activeElement === c, [at(0.1, 0.5), at(0.9, 0.5)]);
@@ -310,16 +310,16 @@
         ck('picture: Escape drops it, and stays on Settings', !shown(q('setpicbox')) && view() === 'settings' && document.activeElement === q('setpicpick') && !srv.pics.length);
         pickFile(redBlue());
       } },
-      { wait: 300, fn: function () {
+      { until: function () { return shown(q('setpicbox')); }, fn: function () {
         srv.picDown = true;
         q('setpicsave').click();
       } },
-      { wait: 3000, fn: function () {
+      { until: function () { return srv.pics.length === 1 && shown(q('setmenote')); }, fn: function () {
         ck('picture: a save that fails says so and keeps it there', shown(q('setmenote')) && /picture was not changed/.test(q('setmenote').textContent) && shown(q('setpicbox')) && !q('setpicsave').disabled, q('setmenote').textContent);
         srv.picDown = false;
         q('setpicsave').click();
       } },
-      { wait: 3000, fn: function () {
+      { until: function () { return srv.pics.length === 2 && !shown(q('setpicbox')); }, fn: function () {
         var s = srv.pics[1];
         ck('picture: saved as a small JPEG, with the sign-in', srv.pics.length === 2 && s.method === 'POST' && s.body instanceof Blob && s.body.type === 'image/jpeg' && s.type === 'image/jpeg' &&
           s.body.size > 500 && s.body.size < 100000 && s.token === 'tok-home-0001', s && [s.method, s.type, s.body && s.body.size]);
@@ -471,11 +471,22 @@
         document.title = fails.length ? 'ROOM_HOME_FAIL: ' + fails.join('; ') : 'ROOM_HOME_OK';
         return;
       }
-      var s = steps[i++];
-      setTimeout(function () {
+      var s = steps[i++], tries = 0;
+      // `until`: what a step waits for that takes real time (a picture opened, a canvas encoded), which the
+      // virtual clock runs ahead of: looked for again and again, with a moment of real time each (a request
+      // the clock stops for), and the step's own checks say what is missing when it never comes
+      if (s.until) return (function look() {
+        if (s.until() || ++tries > 400) return run();
+        var x = new XMLHttpRequest();
+        x.onloadend = function () { setTimeout(look, 5); };
+        x.open('GET', URL.createObjectURL(new Blob(['x'])));
+        x.send();
+      })();
+      setTimeout(run, s.wait || 30);
+      function run() {
         try { (s.fn || s)(); } catch (e) { fails.push('step ' + i + ' threw ' + e); }
         next();
-      }, s.wait || 30);
+      }
     })();
   }
 </script>

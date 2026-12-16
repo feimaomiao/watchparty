@@ -21,7 +21,7 @@ NICK_MAX = 64
 PICTURE_MAX = 256 * 1024  # bytes; the page's own are 256 px squares, 10-60 KB
 PICTURE_SIDE_MAX = 1024  # px: a small file can still unpack into a huge picture in every viewer's tab
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
-_PIC = re.compile(r"^[0-9a-f]{32}$")
+_PIC = re.compile(r"[0-9a-f]{32}")
 _PIC_FILE = re.compile(r"^[0-9a-f]{32}\.jpg(\.tmp)?$")
 _EMPTY = {"nick": "", "color": "", "pic": ""}
 
@@ -82,7 +82,7 @@ class PictureStore:
 
     def get(self, pid):
         """Its bytes, or None: no such picture."""
-        if not _PIC.match(pid):
+        if not _PIC.fullmatch(pid):
             return None
         if not self.folder:
             return self._mem.get(pid)
@@ -93,7 +93,7 @@ class PictureStore:
             return None
 
     def drop(self, pid):
-        if not pid or not _PIC.match(pid):
+        if not pid or not _PIC.fullmatch(pid):
             return
         self._mem.pop(pid, None)
         if self.folder:
@@ -141,7 +141,7 @@ def _clean(rec):
         if not isinstance(color, str) or (color and not _HEX.match(color)):
             return None
         out["color"] = color
-    if isinstance(rec.get("pic"), str) and _PIC.match(rec["pic"]):  # (a bad one costs the picture only)
+    if isinstance(rec.get("pic"), str) and _PIC.fullmatch(rec["pic"]):  # (a bad one costs the picture only)
         out["pic"] = rec["pic"]
     return out
 
