@@ -87,7 +87,7 @@ More manual checks, for what no harness can fake:
   sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
   (`/admin/session`): a real administrator's token and a typed sign-in each open a session, a
   viewer's open none.
-- `node tests/e2e_room/home_profile.js`: the homepage's name and color, and the Server settings link,
+- `node tests/e2e_room/home_profile.js`: the homepage's name, color and account picture, and the Server settings link,
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
@@ -162,7 +162,7 @@ watchparty/                     # the server (aiohttp)
   assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
   settings.py                   # command line: port, web folder, the state files beside config.json
   config.py                     # config.json: defaults, validation, load/save
-  profiles.py                   # per-user nickname/color store, persisted beside config.json
+  profiles.py                   # per-user nickname/color/picture store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page

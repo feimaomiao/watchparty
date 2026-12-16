@@ -27,26 +27,27 @@ def test_reading_and_changing_your_own_profile():
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/profile", headers=ALICE)
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
-            assert await r.json() == {"user": "alice", "nick": "", "color": ""}
+            assert await r.json() == {"user": "alice", "nick": "", "color": "", "pic": ""}
             assert "alice" not in app["hub"].profiles.profiles  # (reading makes no record)
             # the frames' rules: control characters out, trimmed; a dark color lifted
             r = await s.post(base + "/profile", json={"nick": "  Al\nly\t ", "color": "#222222"}, headers=ALICE)
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
-            assert await r.json() == {"user": "alice", "nick": "Ally", "color": "#737373"}
+            assert await r.json() == {"user": "alice", "nick": "Ally", "color": "#737373", "pic": ""}
             # only what the body names changes
             r = await s.post(base + "/profile", json={"color": "#FF4D4D"}, headers=ALICE)
-            assert await r.json() == {"user": "alice", "nick": "Ally", "color": "#ff4d4d"}
+            assert await r.json() == {"user": "alice", "nick": "Ally", "color": "#ff4d4d", "pic": ""}
             r = await s.post(base + "/profile", json={"nick": "x" * 80}, headers=ALICE)
-            assert await r.json() == {"user": "alice", "nick": "x" * 64, "color": "#ff4d4d"}
+            assert await r.json() == {"user": "alice", "nick": "x" * 64, "color": "#ff4d4d", "pic": ""}
             r = await s.post(base + "/profile", json={}, headers=ALICE)
-            assert await r.json() == {"user": "alice", "nick": "x" * 64, "color": "#ff4d4d"}
+            assert await r.json() == {"user": "alice", "nick": "x" * 64, "color": "#ff4d4d", "pic": ""}
             # "" (and a color that isn't one) is the default again
             r = await s.post(base + "/profile", json={"nick": "", "color": "potato"}, headers=ALICE)
-            assert await r.json() == {"user": "alice", "nick": "", "color": ""}
+            assert await r.json() == {"user": "alice", "nick": "", "color": "", "pic": ""}
             assert await (await s.get(base + "/profile", headers=ALICE)).json() == {
                 "user": "alice",
                 "nick": "",
                 "color": "",
+                "pic": "",
             }
             # someone else's is their own
             await s.post(base + "/profile", json={"nick": "Bobby"}, headers={"X-Watchparty-User": "bob"})
@@ -150,9 +151,9 @@ def test_the_profile_needs_a_jellyfin_sign_in_and_is_the_tokens_own():
                 json={"nick": "Ally", "user": "bob"},
                 headers={"X-Jellyfin-Token": GOOD, "X-Watchparty-User": "bob"},
             )
-            assert await r.json() == {"user": "alice", "nick": "Ally", "color": ""}
+            assert await r.json() == {"user": "alice", "nick": "Ally", "color": "", "pic": ""}
             r = await s.get(base + "/profile", headers={"X-Jellyfin-Token": OTHER})
-            assert await r.json() == {"user": "bob", "nick": "", "color": ""}
+            assert await r.json() == {"user": "bob", "nick": "", "color": "", "pic": ""}
             assert app["hub"].profiles.get("alice")["nick"] == "Ally"
         await runner.cleanup()
 
@@ -167,7 +168,7 @@ def test_a_body_that_is_no_object_or_too_big_is_refused():
                 assert (await s.post(base + "/profile", data=body, headers=ALICE)).status == 400
             big = json.dumps({"nick": "x" * rooms.PROFILE_BODY_MAX}).encode()
             assert (await s.post(base + "/profile", data=big, headers=ALICE)).status == 413
-            assert app["hub"].profiles.get("alice") == {"nick": "", "color": ""}
+            assert app["hub"].profiles.get("alice") == {"nick": "", "color": "", "pic": ""}
             # a 64-character name of astral characters fits
             r = await s.post(base + "/profile", json={"nick": "\U0001f600" * 64}, headers=ALICE)
             assert r.status == 200 and (await r.json())["nick"] == "\U0001f600" * 64

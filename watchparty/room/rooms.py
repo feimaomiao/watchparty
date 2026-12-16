@@ -1,6 +1,7 @@
 """Party rooms (spec 2026-10-30): the PartyRooms service (who gets in, create, Edit room, delete, the
 homepage's list) and its HTTP routes. A room's own state is party.PartyRoom. The homepage's other
-routes are here too: the signed-in viewer's own profile (GET / POST /profile)."""
+routes are here too: the signed-in viewer's own profile (GET / POST /profile)
+and account picture (POST / DELETE /profile/picture), and everyone's pictures (GET /pictures/<id>.jpg)."""
 
 import logging
 import os
@@ -10,6 +11,7 @@ from aiohttp import web
 from watchparty.room import timeline as tlmod
 
 from watchparty import identity
+from watchparty import profiles as profilesmod
 from watchparty import settings
 from watchparty import wire
 from watchparty.room.party import edit_meta, room_meta, room_name
@@ -193,6 +195,7 @@ class PartyRooms:
             "access": p.meta.get("access", "anyone"),
             "allowed": list(p.meta.get("allowed", [])),
             "people": self.hub._present(room),
+            "who": self.hub.who(room),
             "item": tl.item,
             "phase": tl.phase,
             "shows": [dict(x) for x in p.shows],
@@ -254,13 +257,14 @@ async def rooms_delete(request):
 
 def _profile_json(user, prof):
     return web.json_response(
-        {"user": user, "nick": prof["nick"], "color": prof["color"]}, headers={"Cache-Control": "no-store"}
+        {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"]},
+        headers={"Cache-Control": "no-store"},
     )
 
 
 async def profile_get(request):
-    """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color}.
-    user: the account the server takes them for; nick, color: "" when not set."""
+    """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color,
+    pic}. user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set."""
     user = await _rooms_user(request)
     return _profile_json(user, request.app["hub"].profiles.get(user))
 
@@ -277,6 +281,50 @@ async def profile_post(request):
         raise web.HTTPBadRequest(text="a JSON object")
     changes = {k: body[k] for k in ("nick", "color") if k in body}
     return _profile_json(user, await request.app["hub"].edit_profile(user, changes))
+
+
+async def profile_picture_post(request):
+    """The caller's account picture: the body is the JPEG itself, as the page made it (room-home.js
+    savePicture). Their rooms hear it. -> the profile as it stands now."""
+    user = await _rooms_user(request)
+    data, why = await wire.read_body(request, profilesmod.PICTURE_MAX)
+    if why == "size":
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=profilesmod.PICTURE_MAX, actual_size=request.content_length or profilesmod.PICTURE_MAX + 1
+        )
+    if data is None or not profilesmod.picture_ok(data):
+        raise web.HTTPBadRequest(
+            text="a JPEG picture, at most %d px a side" % profilesmod.PICTURE_SIDE_MAX,
+        )
+    try:
+        prof = await request.app["hub"].edit_picture(user, data)
+    except OSError as e:
+        log.warning("cannot keep an account picture (%s)", e)
+        raise web.HTTPInternalServerError(text="the picture could not be saved") from None
+    return _profile_json(user, prof)
+
+
+async def profile_picture_delete(request):
+    """No picture again: their initial, as before. -> the profile as it stands now."""
+    user = await _rooms_user(request)
+    return _profile_json(user, await request.app["hub"].edit_picture(user, None))
+
+
+# Someone's upload, on the origin that keeps the viewers' sign-ins: it is a picture and nothing else,
+# whatever is in it. Kept for good (a new picture is a new address), by the viewer's browser only.
+PICTURE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cache-Control": "private, max-age=31536000, immutable",
+}
+
+
+async def picture_get(request):
+    """An account picture. No sign-in is asked (an <img> can't send one): its random id is the key."""
+    data = request.app["hub"].profiles.pictures.get(request.match_info["pid"])
+    if data is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="image/jpeg", headers=PICTURE_HEADERS)
 
 
 # The page keeps a viewer's Jellyfin sign-in (localStorage): no other site may frame it (clickjacking

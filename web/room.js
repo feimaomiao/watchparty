@@ -889,6 +889,27 @@
     for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
     return 'hsl(' + h + ', 70%, 66%)';
   }
+  // An account picture's address on this server (rooms.py picture_get), from its id; '' for none.
+  function picPath(id) {
+    return /^[0-9a-f]{32}$/.test(String(id || '')) ? '/pictures/' + id + '.jpg' : '';
+  }
+  // Who's in a room, each with whose the name is and their picture: the server's `who`, or (a server from
+  // before it) the names alone.
+  function whoOf(who, names) {
+    if (Array.isArray(who)) return who;
+    return (names || []).map(function (n) {
+      return { user: n, name: n, pic: '' };
+    });
+  }
+  // The square of a w x h picture that becomes an account picture: around (cx, cy), 1/zoom of its short
+  // side, kept inside it (so cx, cy come back moved when it would have stuck out).
+  function cropSquare(w, h, zoom, cx, cy) {
+    var side = Math.min(w, h) / Math.max(1, zoom || 1),
+      half = side / 2;
+    cx = clamp(cx, half, w - half);
+    cy = clamp(cy, half, h - half);
+    return { x: cx - half, y: cy - half, side: side, cx: cx, cy: cy };
+  }
   // A name as typed -> as the server will keep it (wire.py _clean_field): no control characters,
   // trimmed, 64 code points at most (counted as the server counts: an emoji is never cut in half).
   function cleanNick(s) {
@@ -1545,6 +1566,9 @@
   helpers.displayName = displayName;
   helpers.colorForUser = colorForUser;
   helpers.cleanNick = cleanNick;
+  helpers.picPath = picPath;
+  helpers.whoOf = whoOf;
+  helpers.cropSquare = cropSquare;
   // A Jellyfin path or URL with the viewer's key on it. The key goes to Jellyfin only: a subtitle's
   // DeliveryUrl can be absolute and on another host (an external-URL subtitle), and the token there is
   // the viewer's whole Jellyfin account.
@@ -1798,6 +1822,7 @@
   R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
+  R.who = []; // the same people as [{user, name, pic}] (whoOf)
   R.myName = '';
 
   // (a room's setting is that room's: roomSetting)
@@ -2228,6 +2253,7 @@
         R.suboffsets = m.suboffsets || {};
         R.subfiles = m.subfiles || {};
         R.present = m.present || [];
+        R.who = whoOf(m.who, R.present);
         R.myName = m.nick || m.you; // (present lists display names)
         R.roomMeta = m.meta || {};
         var took = false; // (the settings first: copies and the player read them from here on)
@@ -2255,6 +2281,7 @@
         R.renderShows();
       } else if (m.type === 'present') {
         R.present = m.users || [];
+        R.who = whoOf(m.who, R.present);
         R.renderInfo();
       } else if (m.type === 'room-meta') {
         var oldName = R.roomMeta.name || '';
@@ -3173,6 +3200,9 @@
   R.displayName = displayName;
   R.colorForUser = colorForUser;
   R.cleanNick = cleanNick;
+  R.picPath = picPath;
+  R.whoOf = whoOf;
+  R.cropSquare = cropSquare;
   R.infoArt = infoArt;
   R.imageUrl = imageUrl;
   R.infoMeta = infoMeta;

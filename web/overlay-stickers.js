@@ -16,6 +16,7 @@
     contentRect = O.contentRect,
     debounced = O.debounced,
     displayName = O.displayName,
+    facePic = O.facePic,
     emoticonList = O.emoticonList,
     filterAll = O.filterAll,
     mentionsMe = O.mentionsMe,
@@ -265,6 +266,7 @@
     who.textContent = displayName(m.nick, m.user);
     who.style.color = validColor(m.color) || colorForUser(m.user);
     body.appendChild(who);
+    facePic(who, m.user);
     body.appendChild(document.createTextNode(': '));
     appendTokens(body, tokenizeEmotes(m.text, state.emoteMap), names);
     t.appendChild(body);

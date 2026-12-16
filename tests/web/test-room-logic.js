@@ -3190,6 +3190,33 @@ const noCopyHere = (why, extra) =>
   );
   const users = ['alice', 'Bob', '', null, 'a much longer account name ' + grin];
   eq('you: colorForUser copy agrees with chat-overlay.js', users.map(r.colorForUser), users.map(ov.colorForUser));
+  const pid = '0123456789abcdef'.repeat(2);
+  const ids = [pid, '', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'];
+  eq('you: picPath copy agrees with chat-overlay.js', ids.map(r.picPath), ids.map(ov.picPath));
+  eq('you: only a picture id has an address', ids.map(r.picPath), [
+    '/pictures/' + pid + '.jpg',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    ''
+  ]);
+  const who = [{ user: 'alice', name: 'Ally', pic: pid }];
+  eq('whoOf: the server says whose each name is', r.whoOf(who, ['Ally']), who);
+  eq('whoOf: names alone', r.whoOf(undefined, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
+  eq('whoOf: nobody', r.whoOf(undefined, undefined), []);
+  const sq = (...a) => {
+    const s = r.cropSquare(...a);
+    return [s.x, s.y, s.side, s.cx, s.cy];
+  };
+  eq('cropSquare: the middle of a wide one', sq(400, 200, 1, 200, 100), [100, 0, 200, 200, 100]);
+  eq('cropSquare: the middle of a tall one', sq(200, 400, 1, 100, 200), [0, 100, 200, 100, 200]);
+  eq('cropSquare: never past an edge', sq(400, 200, 1, 9999, -50), [200, 0, 200, 300, 100]);
+  eq('cropSquare: zoomed in, around the point', sq(400, 200, 4, 300, 150), [275, 125, 50, 300, 150]);
+  eq('cropSquare: zoomed in, into the corner', sq(400, 200, 4, 0, 0), [0, 0, 50, 25, 25]);
+  eq('cropSquare: never wider than the picture', sq(400, 200, 0.2, 200, 100), [100, 0, 200, 200, 100]);
   eq(
     'you: no color picked is a hue from the account name',
     /^hsl\(\d+, 70%, 66%\)$/.test(r.colorForUser('alice')),

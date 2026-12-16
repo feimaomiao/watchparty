@@ -14,6 +14,7 @@ LOG_MAX_BYTES = 20 * 1024 * 1024
 LOG_KEEP = 5
 # the runtime state files, set by _paths() (again after --config moves config.json)
 PROFILES_PATH: str
+PICTURES_DIR: str
 TELEMETRY_PATH: str
 LOG_PATH: str
 HISTORY_PATH: str
@@ -26,8 +27,9 @@ def beside_config(name):
 
 
 def _paths():
-    global PROFILES_PATH, TELEMETRY_PATH, LOG_PATH, HISTORY_PATH
-    PROFILES_PATH = beside_config("profiles.json")  # per-user nick + color
+    global PROFILES_PATH, PICTURES_DIR, TELEMETRY_PATH, LOG_PATH, HISTORY_PATH
+    PROFILES_PATH = beside_config("profiles.json")  # per-user nick + color + picture id
+    PICTURES_DIR = beside_config("pictures")  # the account pictures themselves
     TELEMETRY_PATH = beside_config("telemetry.jsonl")  # playback telemetry rows
     # The server's own log, so a deploy (which recreates the container and with it `docker logs`) keeps
     # what happened before it (2026-11-09: a night's copy failures went with one). Rotated

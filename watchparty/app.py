@@ -51,7 +51,17 @@ from watchparty.identity import (
 )
 from watchparty.media import subsync
 from watchparty.assets import WEB_ASSETS, web_asset, web_build
-from watchparty.room.rooms import profile_get, profile_post, room_page, rooms_create, rooms_delete, rooms_json
+from watchparty.room.rooms import (
+    picture_get,
+    profile_get,
+    profile_picture_delete,
+    profile_picture_post,
+    profile_post,
+    room_page,
+    rooms_create,
+    rooms_delete,
+    rooms_json,
+)
 from watchparty.room import timeline as tlmod
 from watchparty import settings
 from watchparty.telemetry import telemetry_post
@@ -155,6 +165,7 @@ def create_app(
     emote_poll=False,
     config_on_disk_ok=True,
     profiles_path=None,
+    pictures_dir=None,
     telemetry_path=None,
     admin_check=None,
     admin_login=None,
@@ -171,7 +182,7 @@ def create_app(
     jellyfin_finder=None,
     jellyfin_info=None,
 ):
-    """The whole server. Every *_path left None keeps that state in memory only (tests);
+    """The whole server. Every *_path (and pictures_dir) left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
     as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
     app = web.Application()
@@ -222,7 +233,7 @@ def create_app(
     app["copy_access"] = copy_access or jellyfin_can_see
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir, ffmpeg=cfg.get("ffmpeg", "ffmpeg"))
-    store = profilesmod.ProfileStore(profiles_path).load()
+    store = profilesmod.ProfileStore(profiles_path, pictures_dir).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
     if store.dropped:
@@ -285,6 +296,9 @@ def create_app(
             web.delete("/rooms/{rid}", rooms_delete),
             web.get("/profile", profile_get),
             web.post("/profile", profile_post),
+            web.post("/profile/picture", profile_picture_post),
+            web.delete("/profile/picture", profile_picture_delete),
+            web.get("/pictures/{pid}.jpg", picture_get),
             web.get("/room", room_page),
             web.get("/room/{rid}", room_page),
             web.get("/config.json", config_json),
@@ -349,6 +363,7 @@ def make_app():
         emote_poll=True,
         config_on_disk_ok=config_on_disk_ok,
         profiles_path=settings.PROFILES_PATH,
+        pictures_dir=settings.PICTURES_DIR,
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
         identity_check=jellyfin_whoami if auth else None,

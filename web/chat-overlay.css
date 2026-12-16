@@ -138,6 +138,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 @keyframes wp-in { from { opacity: 0; transform: translateY(3px); } }
 
 .wp-user { font-weight: 650; letter-spacing: .005em; }
+/* the author's account picture, before their name: within the line's height, so a row is no taller for it */
+.wp-user-pic { width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; object-fit: cover; vertical-align: -4px; }
 .wp-sep { color: var(--wp-faint); }
 .wp-text { color: var(--wp-text); }
 .wp-time {
@@ -856,8 +858,9 @@ body.wp-callpop .wp-stage { display: none; }
 }
 .wp-stage-people[hidden] { display: none; }
 .wp-stage-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.wp-stage-pic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .wp-stage-initial {
-  width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;
+  position: relative; width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;
   font: 600 52px/1 var(--wp-serif); color: var(--wp-text); background: var(--wp-raised-hi);
   box-shadow: 0 0 0 3px transparent, 0 10px 30px rgba(0, 0, 0, .45); transition: box-shadow .15s;
 }

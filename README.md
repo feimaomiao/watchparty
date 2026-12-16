@@ -76,7 +76,7 @@ calls** only measures what a server-relayed call would feel like ([docs/telemetr
 ## Settings
 
 Everything is in `/admin`, kept in `config.json` beside the server's other files (`profiles.json`,
-`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`). Secrets are write-only. Only these
+`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`). Secrets are write-only. Only these
 are set in `config.json` by hand, read at start: `ffmpeg` (the subtitle check's ffmpeg; empty: no
 check) and `jellyfinAuth` (see [Security](#security)).
 
@@ -96,6 +96,9 @@ scratch is a new server: save its address again, or empty `"jellyfinId"`.
   as anyone. Only for a private network with no Jellyfin to ask.
 - Calls are browser to browser, so callers can learn each other's public IP address (unless **Always
   use the relay** is on and a relay is handed out). Neither this server nor the STUN/TURN server can read a call.
+- Account pictures are shrunk in the browser to a small JPEG (the original, and any location in it, is
+  never sent) and kept in `pictures/`. Anyone with a picture's long random address can open it without
+  signing in.
 - There is no moderation: the trust model is a private group.
 
 ## More

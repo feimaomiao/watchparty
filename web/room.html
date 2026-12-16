@@ -42,14 +42,14 @@
      administrator, the way to /admin -->
 <div id="wp-navscrim"></div>
 <nav id="wp-nav" aria-label="Menu" inert>
-  <button id="wp-me" class="wp-nav-item" type="button" title="Your name and color in the chat"><span class="material-icons" aria-hidden="true">person</span><b id="wp-mename"></b></button>
+  <button id="wp-me" class="wp-nav-item" type="button" title="Your name, picture and color"><span id="wp-meface" aria-hidden="true"></span><b id="wp-mename"></b></button>
   <button id="wp-nav-rooms" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">home</span>Rooms</button>
   <button id="wp-nav-settings" class="wp-nav-item" type="button"><span class="material-icons" aria-hidden="true">settings</span>Settings</button>
   <a id="wp-nav-admin" class="wp-nav-item" hidden title="This server's own settings, for Jellyfin administrators"><span class="material-icons" aria-hidden="true">dns</span><span>Server settings</span></a>
   <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
 </nav>
 <!-- Settings: every setting there is, in a sheet from the left edge over the page (room-home.js): a list of
-     its parts by whose they are (the account's: you; everyone's in the room: this room; this browser's:
+     its parts by whose they are (the account's: you, with your name, picture and color; everyone's in the room: this room; this browser's:
      downloads, then the chat's own, which chat-overlay.js puts in #wp-set-overlay), and beside it the one
      part picked. On a phone the list comes first and a part takes its place. A part's data-jump is its
      name in the list, data-icon its icon there, data-group the heading it goes under. -->
