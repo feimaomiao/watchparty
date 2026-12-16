@@ -10,6 +10,11 @@
   var me = location.hash.slice(1);
   var healthTimer = null;
   function up(msg) { msg.from = me; parent.postMessage(msg, '*'); }
+  // The boost check looks once a second; Chrome's fake mic beeps on a fixed beat. When the two line up,
+  // every look falls on a beep's first ~25 ms (voice arriving, nothing out yet) and a voice that plays
+  // fine is called starved, then stays on its element until a click, which never comes here. That rule
+  // is tested in test-call-logic.js; the stalled rule stays on.
+  __WP_CALL_TEST__.BOOST.starvedMs = Infinity;
   __wpCall.attach(function (frame) { up({ kind: 'frame', frame: frame }); });
 
   function status() {
@@ -103,7 +108,13 @@
       // silence with the mic still announced as on: what a pause in talking looks like to the peer
       else if (d.cmd === 'gate') { __wpCall._debug.S.local.getAudioTracks()[0].enabled = !!d.on; reply(true); }
       else if (d.cmd === 'peerVol') { __wpCall.setPeerVolume(d.user, d.v, d.m); reply(true); }
-      else if (d.cmd === 'audioMuted') { reply(Array.prototype.map.call(document.querySelectorAll('audio[data-wp-call-audio]'), function (a) { return a.muted; })); }
+      else if (d.cmd === 'audioMuted') {
+        var ps = __wpCall._debug.peers();
+        reply({
+          muted: Array.prototype.map.call(document.querySelectorAll('audio[data-wp-call-audio]'), function (a) { return a.muted; }),
+          fail: Object.keys(ps).map(function (id) { return ps[id].boostFail || null; })
+        });
+      }
       else if (d.cmd === 'status') status().then(function (s) { reply(s); }, function (x) { reply(null, x); });
       else reply(null, 'unknown cmd ' + d.cmd);
     } catch (x) { reply(null, x); }
