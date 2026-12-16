@@ -2343,6 +2343,47 @@ eq(
     ['junk on and db', { duck: { on: 0, db: NaN } }, D],
     ['junk db, on', { duck: { on: true, db: 'x' } }, D]
   ].forEach(([name, m, want]) => eq('duckSetting: ' + name, r.duckSetting(m), want));
+  // the subtitles' look: party.py stores only what differs, so the two sides' defaults have to agree
+  const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/room/party.py'), 'utf8');
+  const num = k => +new RegExp('"' + k + '": \\((\\d+), ').exec(py)[1],
+    hex = k => new RegExp('"' + k + '": "(#[0-9a-f]{6})"').exec(py)[1];
+  eq("subStyle: party.py's defaults", r.subStyle({}), {
+    font: 'sans',
+    size: num('size'),
+    color: hex('color'),
+    bg: hex('bg'),
+    opacity: num('opacity'),
+    pos: num('pos')
+  });
+  eq(
+    "subStyle: party.py's fonts",
+    Object.keys(r.SUB_FONTS),
+    /SUB_FONTS = \((.*)\)/
+      .exec(py)[1]
+      .split(', ')
+      .map(x => x.replace(/"/g, ''))
+  );
+  eq('subStyle: no meta', r.subStyle(null), r.SUB_STYLE);
+  eq(
+    'subStyle: what is stored over the defaults, junk and unknown fonts left out',
+    r.subStyle({ subStyle: { size: 150, color: 7, font: 'constructor', pos: 20 } }),
+    Object.assign({}, r.SUB_STYLE, { size: 150, pos: 20 })
+  );
+  eq('subStyleVars: the defaults are the old look', r.subStyleVars(r.SUB_STYLE), {
+    font: '',
+    weight: '',
+    size: 1,
+    pos: '6%',
+    color: '#ffffff',
+    edge: '#000',
+    bg: 'rgba(0, 0, 0, 0)'
+  });
+  const styled = r.subStyleVars(Object.assign({}, r.SUB_STYLE, { color: '#101010', bg: '#ffe27a', opacity: 75 }));
+  eq(
+    'subStyleVars: a box, and a light edge round dark text',
+    [styled.bg, styled.edge],
+    ['rgba(255, 226, 122, 0.75)', '#fff']
+  );
   const dlg = o => Object.assign({ dropPause: true, duck: D }, o);
   [
     ['nothing changed sends nothing', {}, dlg(), {}],

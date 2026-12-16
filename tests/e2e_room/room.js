@@ -10,7 +10,7 @@
 //   3. B pauses (keyboard): A shows "Bob paused at …"; B seeks +10 s: both move
 //   4. a converted movie (mkv with AC3 + embedded subrip -> since 11-02 in pieces, hls.js over the
 //      server's conversion: tests/e2e_room/movie_pieces.js; + VTT): plays in step, its text
-//      subtitles show and follow the room's offset; 4b. ASS with an attached font, drawn by libass
+//      subtitles show and follow the room's offset and look (4a); 4b. ASS with an attached font, drawn by libass
 //   5. B reloads: back in the room at the room's position, playing
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
@@ -319,6 +319,55 @@ async function signIn(page, token, url) {
       shifted
     );
 
+    // 4a. the subtitles' look is the room's: B sets it under tune, A's lines take it
+    const look = p =>
+      p.evaluate(() => {
+        const box = document.getElementById('wp-subbox'),
+          line = document.getElementById('wp-textsubs'),
+          c = getComputedStyle(box),
+          stage = document.getElementById('wp-stage').getBoundingClientRect();
+        return {
+          size: parseFloat(c.fontSize),
+          weight: c.fontWeight,
+          color: c.color,
+          bg: getComputedStyle(line).backgroundColor,
+          up: +((parseFloat(c.bottom) / stage.height) * 100).toFixed(1),
+          sample: getComputedStyle(document.getElementById('wp-subsample')).display !== 'none',
+          line: line.textContent
+        };
+      });
+    const plain = await look(A);
+    await openAv(B);
+    await B.click('#wp-substyle summary');
+    const sample = await until(
+      async () => {
+        const x = await look(B);
+        return !x.line && x.sample ? x : null;
+      },
+      15000,
+      100
+    );
+    ck('4a a sample stands in between lines while the style is open', !!sample, sample);
+    ck('4a ... only for whoever has it open', !(await look(A)).sample);
+    await B.selectOption('#wp-ss-font', 'bold');
+    await B.fill('#wp-ss-size', '150');
+    await B.fill('#wp-ss-pos', '20');
+    await B.fill('#wp-ss-color', '#ffe27a');
+    await B.fill('#wp-ss-opacity', '75');
+    const styled = await until(async () => {
+      const x = await look(A);
+      return x.bg === 'rgba(0, 0, 0, 0.75)' && x.up > 19.5 ? x : null;
+    }, 8000);
+    ck(
+      '4a A has the style B set: bold, half as big again, yellow, a box, 20% up',
+      styled &&
+        styled.weight === '700' &&
+        styled.color === 'rgb(255, 226, 122)' &&
+        Math.abs(styled.size / plain.size - 1.5) < 0.02 &&
+        styled.up < 20.5,
+      { plain, styled: styled || (await look(A)) }
+    );
+
     // 4b. ASS with an attached font (libass), A only: subtitle picks are each viewer's own
     await openAv(B);
     for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="-0.5"]'); // back to 0 for D's check
@@ -359,6 +408,10 @@ async function signIn(page, token, url) {
       },
       15000,
       300
+    );
+    ck(
+      '4b no style to set for ASS, which brings its own',
+      await A.evaluate(() => document.getElementById('wp-substyle').hidden)
     );
     ck('4b the room draws ASS subtitles (libass canvas has ink)', !!ink, {
       ink: ink || (await inked()),
@@ -426,6 +479,7 @@ async function signIn(page, token, url) {
       return !g.paused[0] && !g.paused[1] && Math.abs(g.gap) < 0.3 ? g : null;
     }, 30000);
     ck('5 B is back in the room, playing in step', !!back, back || (await gap(A, B)));
+    ck("5 ... with the room's subtitle style", (await look(B)).weight === '700', await look(B));
 
     // 6. an episode near its end moves on by itself
     await A.fill('#wp-search', 'WP Show');

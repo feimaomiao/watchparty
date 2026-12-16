@@ -124,7 +124,9 @@
       <div id="wp-info-body"></div>
       <div id="wp-infocall"></div>
     </div>
-    <div id="wp-textsubs" aria-live="off"></div>
+    <!-- a text subtitle's lines; the sample stands in for them while their style is being set (room.css) -->
+    <div id="wp-subbox"><span id="wp-textsubs" class="wp-subline" aria-live="off"></span><span id="wp-subsample" class="wp-subline" aria-hidden="true">Subtitles look
+like this</span></div>
     <div id="wp-msg"></div>
     <div id="wp-drop" class="wp-msgbox" hidden><span id="wp-drop-who"></span><br><button type="button" id="wp-keepwatching" class="wp-primary">Keep watching</button></div>
     <div id="wp-status"></div>
@@ -171,6 +173,19 @@
         <div id="wp-sync" hidden title="Checked by lining the subtitles up with the speech in the sound track you picked (ffsubsync); Apply sets it for everyone in the room">
           <span id="wp-synct"></span> <button id="wp-syncbtn" type="button" hidden>Apply</button>
         </div>
+        <!-- how text subtitles look, for everyone (room-player.js renderSubStyle); only with one of those on -->
+        <details id="wp-substyle" hidden>
+          <summary>Subtitle style<span class="wp-ss-all">for everyone here</span></summary>
+          <div class="wp-ss">
+            <label for="wp-ss-font">Font</label><select id="wp-ss-font" data-k="font"></select>
+            <label for="wp-ss-size">Size</label><input id="wp-ss-size" data-k="size" type="range" min="50" max="250" step="10"><output for="wp-ss-size"></output>
+            <label for="wp-ss-pos">Height</label><input id="wp-ss-pos" data-k="pos" type="range" min="0" max="85" step="1" title="How far up the picture"><output for="wp-ss-pos"></output>
+            <label for="wp-ss-color">Text color</label><input id="wp-ss-color" data-k="color" type="color">
+            <label for="wp-ss-bg">Background</label><input id="wp-ss-bg" data-k="bg" type="color">
+            <label for="wp-ss-opacity">Opacity</label><input id="wp-ss-opacity" data-k="opacity" type="range" min="0" max="100" step="5" title="The background's: 0% is none"><output for="wp-ss-opacity"></output>
+            <button id="wp-ss-reset" type="button">Reset</button>
+          </div>
+        </details>
         <label class="wp-sel" title="The most the stream may use, in this browser (Auto: what the connection carries)"><span class="material-icons" aria-hidden="true">high_quality</span><span class="wp-sel-l">Quality</span><select id="wp-quality" aria-label="Quality"></select></label>
       </div>
     </div>
