@@ -233,6 +233,12 @@ function late() { // how far behind its own clock the picture is, s
   await plays('a long way from a keyframe', 248.6, 3);
   await page.evaluate(() => go(0));
   await plays('back to 0:00', 0, 3);
+  // ahead, back to a little before where that jump began, on past where its pieces ended, and ahead again
+  const end = await page.evaluate(() => v.buffered.end(v.buffered.length - 1));
+  await page.evaluate(t => go(t), end + 40);
+  await plays('ahead', end + 40, 3);
+  await page.evaluate(t => go(t), end - 6);
+  await plays('back to before that jump', end - 6, 15);
   await page.evaluate(() => go(330));
   await plays('far ahead', 330, 3);
   // a hole all the same (here cut on purpose), and the room paused in it

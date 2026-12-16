@@ -375,7 +375,9 @@
   // Jellyfin start a new encode, whose pieces don't meet the old one's (a hole between them, above;
   // 2026-12-09: 201 s paused in one at 0:00). Back by any amount, when the room asks for it
   // (2026-12-15: the second "back 10 s" in a row was a hair under 10 and froze the room); ahead, or
-  // from the drift loop, FAR_SEEK_S or more: a little past the end is still the same encode.
+  // from the drift loop, FAR_SEEK_S or more: a little past the end is still the same encode. (Ahead needs
+  // it too, with every piece at its real time: after a few jumps hls.js asks for a piece past the place
+  // and then the one before it, which is another encode and a hole: tests/e2e_hls, 2026-12-15.)
   // buffered: the <video>'s ranges; cur: where it is; t: the jump; timed: a piece is in; asked: the
   // room's position, not the drift loop's. An empty buffer (a load just begun: its first jump to the
   // room's place) stays an ordinary seek.
