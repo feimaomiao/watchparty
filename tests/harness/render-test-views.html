@@ -7,7 +7,7 @@
 <!-- Harness for the camera views (spec 2026-09-28 §5b): the rotation cap ("Cameras shown"), the
      "+N" chip and its one-click pins, Pin / Hide from the People settings and the tile, Speaker
      view (large picture + strip) in the sidebar and as ONE floating window, keep-large, the
-     active speaker taking the large tile, and the per-person display report to call.js
+     active speaker taking the large tile, a turned picture (Rotate), and the per-person display report to call.js
      (outside the rotation = 0 = not sent). window.__wpCall is a scriptable stub.
      Title: VIEWS_OK / VIEWS_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
@@ -113,6 +113,50 @@
       ck('5 large spans the grid; strip tiles smaller', large && $$('.wp-tile:not(.wp-tile--large)', grid).every(function (t) { return t.getBoundingClientRect().width < large.getBoundingClientRect().width * 0.6; }));
       var bigH = lastHeights[({ Bob: 'p0', Cara: 'p1', Dan: 'p2', Eve: 'p3', Fay: 'p4' })[$('.wp-tile-name', large).textContent]];
       ck('5 large reported bigger than the strip', bigH > lastHeights.p1 || $('.wp-tile-name', large).textContent === 'Cara', JSON.stringify(lastHeights));
+      // ---- 5b turn a picture: only for this viewer, kept by name ----
+      mode('view', 'everyone');
+      var bob = tileOf('Bob'), tb = $('[data-wp="turn"]', bob), bv = $('video', bob);
+      var upright = bv.getBoundingClientRect(), tile = bob.getBoundingClientRect();
+      var near = function (a, b) { return Math.abs(a - b) < 1.5; };
+      var same = function (a, b) { return near(a.left, b.left) && near(a.top, b.top) && near(a.width, b.width) && near(a.height, b.height); };
+      var rc = function (r) { return [r.left, r.top, r.right, r.bottom].map(Math.round).join(); };
+      // the video's matrix(a, b, ...) as degrees clockwise
+      var degs = function (v) { var m = /matrix\(([^,]+), ([^,]+),/.exec(getComputedStyle(v).transform);
+        return m ? (Math.round(Math.atan2(+m[2], +m[1]) * 180 / Math.PI) + 360) % 360 : 0; };
+      ck('5b a Rotate button on other people, none on you', !!tb && $$('.wp-tile--self [data-wp="turn"]').length === 0);
+      ck('5b upright to start with', degs(bv) === 0);
+      tb.click();
+      var r90 = bv.getBoundingClientRect(), tile90 = bob.getBoundingClientRect();
+      ck('5b one click = a quarter, kept by name', degs(bv) === 90 && JSON.parse(pref('wp_cam_turn')).Bob === 90, degs(bv) + ' ' + pref('wp_cam_turn'));
+      ck('5b on its side its box covers the tile exactly', same(r90, tile90), rc(r90) + ' in ' + rc(tile90));
+      ck('5b the box has the tile\'s sides swapped (a wide camera fits whole)', near(bv.offsetHeight, tile90.width) && near(bv.offsetWidth, tile90.height), bv.offsetWidth + 'x' + bv.offsetHeight);
+      ck('5b the tile keeps its place and size', same(tile90, tile), rc(tile) + ' -> ' + rc(tile90));
+      ck('5b the others are not turned, you are still a mirror', degs($('video', tileOf('Cara'))) === 0 && getComputedStyle($('.wp-tile--self video')).transform === 'matrix(-1, 0, 0, 1, 0, 0)');
+      inCall({});
+      ck('5b kept after a render', degs(bv) === 90);
+      // out of the cameras shown and back: a new tile, still turned
+      localStorage.setItem('wp_cam_pick', '{"Bob":"hide"}'); inCall({});
+      ck('5b (Bob is out)', !tileOf('Bob'));
+      localStorage.setItem('wp_cam_pick', '{}'); inCall({});
+      bob = tileOf('Bob'); bv = $('video', bob); tb = $('[data-wp="turn"]', bob);
+      ck('5b a new tile of theirs is turned too', degs(bv) === 90);
+      tb.click(); ck('5b 180', degs(bv) === 180);
+      tb.click(); ck('5b 270', degs(bv) === 270);
+      tb.click();
+      var r0 = bv.getBoundingClientRect();
+      ck('5b the fourth click: upright again, nothing kept', degs(bv) === 0 && pref('wp_cam_turn') === '{}' && near(r0.width, upright.width) && near(r0.height, upright.height), pref('wp_cam_turn'));
+      localStorage.setItem('wp_cam_turn', '{"Bob":45}'); inCall({});
+      ck('5b an odd stored value counts as upright', degs(bv) === 0);
+      localStorage.setItem('wp_cam_turn', '{}');
+      // the smallest tiles (the Speaker strip) still have room for it: off the other buttons and the name
+      mode('view', 'speaker');
+      var strip = $$('.wp-tile:not(.wp-tile--large):not(.wp-tile--self)', grid)[0], box = strip.getBoundingClientRect();
+      $('[data-wp="shot"]', strip).hidden = false;             // (as when everyone allows photos)
+      var ts = $('[data-wp="turn"]', strip), tr = ts.getBoundingClientRect();
+      var others = $$('.wp-tile-pip, .wp-tile-name', strip).filter(function (e) { return e !== ts; }).map(function (e) { return e.getBoundingClientRect(); });
+      ck('5b strip tile: Rotate inside it, over nothing', others.length === 5 && tr.width > 0 && tr.left >= box.left && tr.right <= box.right && tr.bottom <= box.bottom &&
+         others.every(function (o) { return tr.right <= o.left || o.right <= tr.left || tr.bottom <= o.top || o.bottom <= tr.top; }),
+         rc(tr) + ' vs ' + others.map(rc).join(' | ') + ' in ' + rc(box));
     } catch (e) { fails.push('threw (1-5): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); done(); return; }
     // ---- 6 Dan talks: he takes the large tile ----
     talk('Dan', 2500, function () {
