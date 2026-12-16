@@ -23,7 +23,6 @@
     sNow = R.sNow,
     slotTakes = R.slotTakes,
     SLOT_WAIT_MS = R.SLOT_WAIT_MS,
-    statusLine = R.statusLine,
     targetPos = R.targetPos;
 
   var CARD_LATE_S = 3; // further into the item than this when it came on here: no title card
@@ -631,7 +630,7 @@
   // what the room is doing, said on the card (the stage's status line is hidden while it's up)
   function cardState(tl) {
     if (tl.phase === 'paused' && tl.pos < 1 && tl.why !== 'ended') return "Press play when everyone's here.";
-    return statusLine(tl, R.me) || 'Starting…';
+    return R.statusText() || 'Starting…';
   }
 
   // -- drawing it: the body again only when what it says changed (a rebuilt button loses focus) --
@@ -664,8 +663,7 @@
           JSON.stringify(overlayView())
         ].join('|');
     if (s === sig) {
-      var st = m === 'card' && body.querySelector('.wp-info-state'); // (who a start waits for, as it changes)
-      if (st && pick < 0 && st.textContent !== cardState(tl)) st.textContent = cardState(tl);
+      cardWords();
       return;
     }
     sig = s;
@@ -679,6 +677,12 @@
       var f = body.querySelector('[data-k="' + focusKey + '"]');
       if (f) f.focus();
     }
+  }
+  // who a start waits for and for how long, as that changes: the card's one moving line
+  function cardWords() {
+    var st = mode === 'card' && pick < 0 && R.TL && $('wp-info-body').querySelector('.wp-info-state'),
+      t = st ? cardState(R.TL) : '';
+    if (st && st.textContent !== t) st.textContent = t;
   }
   // -- the room's home while an item is on: the lobby, with the picture in a small window (room.css
   // body.wp-mini; #wp-mini over it, a click back to it). ← Room in the header comes here, then ← Home page --
@@ -732,6 +736,7 @@
   });
   R.renderInfo = render;
   R.infoPlayed = played;
+  R.infoState = cardWords;
   R.askItem = getItem;
   R.itemInfo = function (id) {
     return got[id] || null;

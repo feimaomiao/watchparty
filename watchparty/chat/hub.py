@@ -65,6 +65,8 @@ WS_FIRST_PING_S = 1  # the first ping comes soon after the hello: a number quick
 # socket that only just became a player, or a server that stalled, isn't taken for a silent one.
 PLAYER_PING_S = 3
 PLAYER_PINGS_UNANSWERED = 2
+PLAYER_STATES = ("ok", "loading", "click", "stalled", "low", "failed")  # a copy-state's `state` (room.js playerState)
+LOGGED_STATES = ("stalled", "low", "failed")
 SUB_OFFSETS_MAX = 32  # items a room remembers an offset for (and a synced subtitle)
 _SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")  # subsync.py's file keys
 GATE_LOG_S = 10  # a party room start that waited this long is logged, with who held it
@@ -636,6 +638,7 @@ class Hub:
         else:
             await self._watch_gate(room)
         if dropped is not None and tl.in_grace(dropped[0]):
+            await self._broadcast(room, self._copy_states(room))
             log.info(
                 "drop grace group=%s user=%s code=%s for=%gs",
                 room.group,
@@ -660,6 +663,7 @@ class Hub:
             tl.note = ""
         if held:
             await self._send_timeline(room)
+        await self._broadcast(room, self._copy_states(room))  # (not away any more: held for, or gone)
 
     async def _send_timeline(self, room):
         room.active_at = time.time()
@@ -712,17 +716,27 @@ class Hub:
         """What a page holds of what the room plays (web/local-copy-roll.js: a movie in pieces, as much
         as that browser's storage budget allows): {item, mode stream|copy|pieces, ahead s here past
         the room, held bytes, budget bytes}. The room hears everyone's (copy-states), so who would be
-        next to stall shows before it happens. A page that stops sending drops out with its socket."""
+        next to stall shows before it happens. A page that stops sending drops out with its socket.
+        And how its player is doing: state (PLAYER_STATES), eta s until that's over (for low, until it runs
+        dry), None when it can't tell: the others' pages say so while the room waits, or plays on."""
         if c.rec is None:
             return
         item = m.get("item")
         mode = m.get("mode")
+        state = m.get("state")
+        state = state if state in PLAYER_STATES else "ok"
+        eta = _copy_num(m.get("eta"), 600) or None
+        was = (c.rec.get("copy") or {}).get("state", "ok")
+        if state != was and (state in LOGGED_STATES or was in LOGGED_STATES):
+            log.info("player group=%s user=%s %s -> %s eta=%s", c.room.group, c.user, was, state, eta)
         c.rec["copy"] = {
             "item": item if isinstance(item, str) and _ITEM_ID_RE.match(item) else None,
             "mode": mode if mode in ("stream", "copy", "pieces") else "stream",
             "ahead": _copy_num(m.get("ahead"), 1e6),
             "held": _copy_num(m.get("held"), 1e15),
             "budget": _copy_num(m.get("budget"), 1e15),
+            "state": state,
+            "eta": eta,
         }
         await self._broadcast(c.room, self._copy_states(c.room))
 
@@ -731,6 +745,9 @@ class Hub:
         for rec in room.clients.values():
             if rec.get("copy"):
                 users.append(dict(rec["copy"], user=rec["user"], name=_display_name(rec)))
+        # (whose connection just died, while the room plays on for them: timeline.py's grace)
+        for user, name in room.party.timeline.away():
+            users.append({"user": user, "name": name, "item": None, "mode": "stream", "state": "away", "eta": None})
         return {"type": "copy-states", "users": users}
 
     async def send_shows(self, room):
@@ -1111,7 +1128,10 @@ class Hub:
             # (with or without a player: a page that gave up during the outage is back too, and holds nobody)
             # (play: where its player is, for a drop's reconcile; timeline.py back)
             tl = room.party.timeline
+            away = tl.in_grace(user)
             moved = tl.back(wire.now_ms(), self._players(room), user, wire.clean_play(hello.get("play")))
+            if away:
+                await self._broadcast(room, self._copy_states(room))
             if tl.note:
                 log.info("drop back group=%s user=%s %s", group, user, tl.note)
                 tl.note = ""

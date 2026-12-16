@@ -106,7 +106,10 @@ page. A `play` row also says the sound asked for (`audioPick`), the one heard (`
 The server logs a party room's own changes too: `timeline … op=… item=… pos=… phase=… why=…` for each
 load, play, pause, seek, stall and end (where the room left an item: `from=<item>@<s>`), `shows …` for
 an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
-turns Streaming only on or off.
+turns Streaming only on or off. `player … user=… ok -> stalled eta=6` is a viewer's own player going into
+or out of trouble (`stalled`, `low`: coming in slower than it plays, `failed`), with the seconds it
+gave until that's over (for `low`, until it runs dry). Each page says this in its `copy-state` frame, and
+the others' status line shows it.
 
 ## The server's access log
 

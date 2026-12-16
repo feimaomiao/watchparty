@@ -220,14 +220,25 @@
   }
   // What this page holds of what the room plays, for everyone's Shows panel (the copy-state frame):
   // a movie in pieces, how far past the room its parts reach; a whole copy, the rest of it; a stream,
-  // what the player has buffered.
+  // what the player has buffered. And how the player is doing (room-sync.js healthNow): state, eta.
   function sendCopyState() {
     var P = R.P,
       lc = window.__wpLocalCopy;
-    if (!P || !P.v || !R.TL || R.TL.item !== P.item) return;
+    if (!P || !R.TL || R.TL.item !== P.item) return;
     var v = P.v,
-      st = { type: 'copy-state', item: P.item, budget: lc && lc.budget ? lc.budget() : 0, held: 0 };
-    if (P.roll) {
+      h = R.sayHealth(false),
+      st = {
+        type: 'copy-state',
+        item: P.item,
+        budget: lc && lc.budget ? lc.budget() : 0,
+        held: 0,
+        state: h.state,
+        eta: h.eta
+      };
+    if (!v) {
+      st.mode = 'stream';
+      st.ahead = 0;
+    } else if (P.roll) {
       var i = P.roll.info();
       st.mode = 'pieces';
       st.ahead = i.aheadS;
@@ -244,7 +255,7 @@
       } catch (e) {}
       st.ahead = st.ahead || 0;
     }
-    send(st);
+    if (send(st)) R.sayHealth(true);
   }
   function holderLine(u) {
     var who = u.name || u.user;

@@ -188,6 +188,35 @@
         }
       );
   }
+  // What a load usually takes here, by how the item plays (a copy, a file, a stream): what the others are
+  // told while this one loads (room.js playerState). Until it's known how, as the last one played.
+  var LOAD_KEY = 'wp_room_load',
+    loads = null;
+  function loadMap() {
+    if (loads) return loads;
+    try {
+      loads = JSON.parse(pref(LOAD_KEY, '{}')) || {};
+    } catch (e) {
+      loads = {};
+    }
+    return loads;
+  }
+  function loadHow(p) {
+    return p.stage !== 'media' ? loadMap().last : p.copy ? 'copy' : p.kind === 'file' ? 'file' : 'stream';
+  }
+  function usualLoadMs(p) {
+    return +loadMap()[loadHow(p)] || 0;
+  }
+  function loadTook(p) {
+    if (p.hadPicture) return;
+    p.hadPicture = true;
+    if (p.hidden0 || document.hidden || p.tries) return; // (a hidden tab loads when it's looked at)
+    var m = loadMap(),
+      how = loadHow(p);
+    m[how] = R.usualLoad(+m[how] || 0, Math.min(60000, Date.now() - p.t0));
+    m.last = how;
+    setPref(LOAD_KEY, JSON.stringify(m));
+  }
   // The picture's last frame, held over the stage while another comes (the next episode, another track, a
   // far jump): the new one fades in from it, or the title card does, where there was a cut to black.
   // Nothing drawn yet, and an earlier frame stays. dropFrame: the new picture is here, or none is coming.
@@ -682,7 +711,7 @@
           });
           hls.on(window.Hls.Events.FRAG_BUFFERED, function (_, d) {
             try {
-              abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration });
+              abr.frags.push({ bytes: d.frag.stats.total, dur: d.frag.duration, at: Date.now() });
               if (abr.frags.length > 60) abr.frags.shift();
             } catch (e) {}
           });
@@ -810,6 +839,7 @@
     v.addEventListener('canplay', function () {
       if (!R.P || R.P.v !== v) return;
       playDone('ok');
+      loadTook(R.P);
       if (!v.seeking) dropFrame();
     });
     v.addEventListener('progress', R.checkReady);
@@ -1482,6 +1512,7 @@
   R.hideSyncChip = hideSyncChip;
   R.stopItem = stopItem;
   R.dropFrame = dropFrame;
+  R.usualLoadMs = usualLoadMs;
   R.subOffset = subOffset;
   R.toggleFullscreen = toggleFullscreen;
   R.ready('player');

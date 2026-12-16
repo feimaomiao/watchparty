@@ -860,6 +860,35 @@ def test_no_return_inside_the_grace_holds_the_room(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_the_others_hear_at_once_of_a_dropped_link_and_of_the_return(monkeypatch):
+    """The room plays on for the grace: until now nothing on the other screens said why they went quiet."""
+    monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.6)
+
+    def bob(f):
+        return [(u["state"], u["item"], u["name"]) for u in f["users"] if u["user"] == "bob"]
+
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a:
+            await _join(a, "alice")
+            b = await websockets.connect(url)
+            await _join(b, "bob")
+            t = await _playing(a, b)
+            b.transport.abort()
+            assert bob(await _recv_type(a, "copy-states")) == [("away", None, "bob")]
+            async with websockets.connect(url) as b2:
+                now = wire.now_ms()
+                await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
+                assert bob(await _recv_type(a, "copy-states")) == []  # (back: their page says the rest)
+                b2.transport.abort()
+                assert bob(await _recv_type(a, "copy-states")) == [("away", None, "bob")]
+                assert (await _recv_type(a, "timeline", timeout=2.0))["why"] == "dropped"
+                assert bob(await _recv_type(a, "copy-states")) == []  # the timeline says it from here
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_clean_play_takes_only_a_well_formed_report():
     good = {"item": A, "pos": 12.34567, "at": 1_700_000_000_000, "playing": True, "x": 1}
     assert wire.clean_play(good) == {"item": A, "pos": 12.346, "at": 1_700_000_000_000, "playing": True}

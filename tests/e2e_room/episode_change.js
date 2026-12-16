@@ -8,8 +8,10 @@
 //   2. the same where the next one is slow to come (its PlaybackInfo held 6 s on one page): still no
 //      jump, and the card says who the room waits for
 //   3. paused on a card, the call takes its half after a moment, and keeps it until the picture plays
+//   5. (before 4) one viewer's stream comes in slower than it plays: they're told before it stops, the other is
+//      told too, then about how long the wait is, and nothing once it's over
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
-// Manual, not in run-tests.sh (~1 min). Needs the throwaway Jellyfin (see room.js's header):
+// Manual, not in run-tests.sh (~3 min). Needs the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -241,6 +243,53 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
       late[0].map(r => r.words).pop()
     );
 
+    // 5. B's stream slows to a crawl: A hears of it before it stops, while it's stopped, and once it's over
+    const line = p => p.evaluate(() => document.getElementById('wp-status').textContent);
+    const said = { A: [], B: [] };
+    let slow = false,
+      pieces = 0;
+    await B.route(/\/hls1\//, async r => {
+      if (slow && ++pieces > 2) await sleep(7500); // (3 s of video each)
+      await r.continue().catch(() => {});
+    });
+    slow = true;
+    await A.evaluate(() => window.__wpRoomApp.playNext());
+    const t5 = Date.now();
+    let shown = false;
+    while (Date.now() - t5 < 45000) {
+      for (const [n, p] of [
+        ['A', A],
+        ['B', B]
+      ]) {
+        const l = await line(p);
+        if (l && l !== said[n][said[n].length - 1]) said[n].push(l);
+        if (n === 'A' && /buffering.*about/.test(l) && !shown) {
+          shown = true;
+          await shot(A, '5-a-waiting');
+        }
+      }
+      await sleep(200);
+    }
+    slow = false;
+    ck(
+      '5 B was told its stream is slow before it stopped',
+      said.B.some(l => /slower than it plays/.test(l)),
+      said.B
+    );
+    ck(
+      "5 A was told B's is running low",
+      said.A.some(l => /^wp-bob's video is running low/.test(l)),
+      said.A
+    );
+    ck(
+      '5 A was told about how long the wait would be',
+      said.A.some(l => /^Waiting for wp-bob \(buffering\)… about \d+ s$/.test(l))
+    );
+    ck(
+      '5 over: both play on with nothing said',
+      await until(async () => (await on()) && !(await line(A)), 40000),
+      await line(A)
+    );
     const e1 = await until(() => ends(A), 5000);
     ck('4 the bar says when it ends', /^Ends at \d/.test(e1 || ''), e1);
     const left = await A.evaluate(() => {
