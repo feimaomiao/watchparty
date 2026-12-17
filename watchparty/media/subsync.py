@@ -51,9 +51,10 @@ DECODE_TIMEOUT_S = 600
 WAV_BYTES_S = 32000  # a second of decode_cmd's WAV (16 kHz, mono, 16-bit)
 SYNC_TIMEOUT_S = 300
 MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
-# mismatch: measured 2026-12-17. Another episode's lines (14 files) fit 0.04-0.14, every one moved 7 s or
-# more AND changed in speed. Right ones fit 0.18-0.50, but two the library audit confirmed by speech
-# (Show A S04E01 -11.9 s, S04E07 +21.9 s) only 0.08-0.11, at x1.000: so all three, never the fit alone.
+# mismatch: measured 2026-12-17 (multi-part seasons, whose downloads hold other episodes' lines).
+# Those fit 0.04-0.23, right ones 0.18-0.50, but two the library audit confirmed by speech (Show A S04E01
+# -11.9 s, S04E07 +21.9 s) only 0.08-0.11, at x1.000. No cutoff parts them, so it takes a poor fit, a
+# long move AND a change of speed: that refuses 23 of the 32 wrong ones, and none of the right ones.
 FIT_MIN = 0.16
 FIT_MOVE_S = 3
 FMTS = ("srt", "ass")
