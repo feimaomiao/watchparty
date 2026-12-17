@@ -4,7 +4,9 @@ import asyncio
 import json
 import os
 import aiohttp
+import pytest
 import websockets
+from aiohttp import web
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
 from watchparty.app import create_app
 from watchparty import identity
@@ -27,6 +29,48 @@ def test_the_log_gives_offset_and_speed():
     assert subsync.parse_result(LOG.replace("1.000", "1.0427")) == (-46.58, 1.0427)
     assert subsync.parse_result("offset seconds: 2.5\n") is None  # no speed: not an answer
     assert subsync.parse_result("") is None and subsync.parse_result(None) is None
+
+
+def test_another_episodes_lines_are_told_from_late_ones():
+    log = "INFO     score: 6552.000       ffsubsync.py:255\n" + LOG
+    assert subsync.parse_fit(log, 1351.3) == 0.048 and subsync.parse_fit(LOG, 1351.3) is None
+    # measured 2026-12-17: a multi-part series with another episode's lines, then right subtitles
+    for wrong in ((-59.29, 0.96, 0.048), (34.83, 1.001, 0.144), (-7.37, 0.999, 0.113), (10.67, 1.042, 0.037)):
+        assert subsync.mismatch(*wrong), wrong
+    for right in ((8.6, 0.999, 0.179), (-4.5, 1.0, 0.29), (0.86, 1.0, 0.199), (0.02, 1.0, 0.05), (-46.58, 1.0, None)):
+        assert not subsync.mismatch(*right), right
+
+
+def test_the_job_refuses_another_episodes_subtitle(monkeypatch):
+    async def scenario():
+        async def proc(cmd, timeout, why):
+            if why == "sound":
+                with open(cmd[-1], "wb") as f:
+                    f.truncate(100 * subsync.WAV_BYTES_S)
+                return ""
+            with open(cmd[cmd.index("-o") + 1], "wb") as f:
+                f.write(SRT)
+            return "score: %s\n" % score + LOG
+
+        async def jellyfin(request):
+            return web.Response(body=SRT)
+
+        app = web.Application()
+        app.add_routes([web.get("/{p:.*}", jellyfin)])
+        runner, base = await serve(app)
+        monkeypatch.setattr(identity, "JELLYFIN_URL", base)
+        monkeypatch.setattr(subsync, "_run_proc", proc)
+        run = subsync.real_runner({"ffmpeg": "/x/ffmpeg", "ffsubsync": "/x/ffsubsync"})
+        ask = ("tokenAlice-1234", ITEM, MS, 0, 0, "srt")
+        score = 3000.0
+        assert (await run(*ask))["fit"] == 0.3
+        score = 500.0
+        with pytest.raises(subsync.SubsyncError) as e:
+            await run(*ask)
+        assert e.value.why == "mismatch"
+        await runner.cleanup()
+
+    asyncio.run(scenario())
 
 
 ASS = """[Script Info]
@@ -217,6 +261,15 @@ def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch):
     with open(os.path.join(path, "index.json"), "w") as f:  # a damaged index starts empty, not dead
         f.write("{nope")
     assert subsync.SubsyncStore(path).load().recs == {}
+
+
+def test_a_move_kept_before_fits_were_is_worked_out_again():
+    st = subsync.SubsyncStore(os.path.dirname(scratch_path()) + "/subsync").load()
+    moved, still = st.put("moved", 34.83, 1.001, "srt", SRT), st.put("still", 0.13, 1.0, "srt", SRT)
+    del moved["fit"], still["fit"]
+    assert st.get("moved") is None and st.get("still") is still and st.get("never") is None
+    new = st.put("moved", 34.83, 1.001, "srt", SRT, 0.3)
+    assert st.get("moved") is new and not os.path.exists(st.file(moved["key"], "srt"))
 
 
 async def _join(ws, group, user):

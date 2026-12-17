@@ -922,6 +922,11 @@ eq(
     r.syncView({ state: 'failed', error: 'sound' }, 0, null, null).text,
     "Couldn't check the subtitles against the sound (sound)."
   );
+  eq("sync view: another episode's lines: nothing to apply", r.syncView({ state: 'failed', error: 'mismatch' }, 0), {
+    text: "These subtitles don't match what's said: they may be another episode's. Try another track.",
+    act: null,
+    hint: true
+  });
   eq('sync view: late by the sound', r.syncView(done(-2.34, 1), 0, null, null), {
     text: 'The subtitles are 2.3 s late for this sound.',
     act: 'apply',
@@ -1101,6 +1106,52 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
       r.roomSoundSave(null, 5)
     ],
     ['jpn', 'eng', '4', '5']
+  );
+  // a show's subtitles, saved as what the track is (a multi-part series: downloads first, own tracks after)
+  const sub = (Index, Language, o) => Object.assign({ Index, Type: 'Subtitle', Language }, o);
+  const dl = i => sub(i, 'eng', { IsExternal: true, IsHearingImpaired: true });
+  const own = (i, l) => sub(i, l, { Title: l.slice(0, 2) });
+  const e16 = { MediaStreams: [dl(0), dl(1), own(4, 'eng'), own(5, 'ger')] };
+  const e17 = { MediaStreams: [dl(0), own(3, 'eng'), own(4, 'ger')] };
+  const picked = r.roomSubSave(e16, 4);
+  eq(
+    "show subtitles: the file's own English, whatever its number",
+    [r.roomSubPick(e17, picked), r.roomSubPick(e16, picked), r.roomSubPick(e17, r.roomSubSave(e16, 5))],
+    [3, 4, 4]
+  );
+  eq('show subtitles: a downloaded track stays one', r.roomSubPick(e17, r.roomSubSave(e16, 1)), 0);
+  eq(
+    "show subtitles: the same language when it's the only one; none in it: the default",
+    [
+      r.roomSubPick({ MediaStreams: [dl(0)] }, picked),
+      r.roomSubPick({ MediaStreams: [own(2, 'ger')] }, picked),
+      r.roomSubPick(null, picked)
+    ],
+    [0, null, null]
+  );
+  eq(
+    'show subtitles: off, nothing saved, an old index, one this file has no subtitle at',
+    ['-1', '', null, '4', '9'].map(s => r.roomSubPick(e17, s)),
+    [-1, null, null, 4, null]
+  );
+  eq('show subtitles: off and a track with no language save as they are', r.roomSubSave(e16, -1), '-1');
+  const signs = sub(2, 'eng', { Title: 'Signs', IsForced: true });
+  const epA = { MediaStreams: [signs, sub(3, 'eng', { Title: 'Full' })] };
+  const epB = { MediaStreams: [sub(2, 'eng', { Title: 'Full' }), sub(3, 'eng', { Title: 'Signs', IsForced: true })] };
+  eq(
+    'show subtitles: full or signs',
+    [2, 3].map(i => r.roomSubPick(epB, r.roomSubSave(epA, i))),
+    [3, 2]
+  );
+  eq(
+    "CC's first track: the file's own before a download in the same language, never another language",
+    [
+      r.firstSub(e16, [-1, 0, 1, 4, 5]),
+      r.firstSub({ MediaStreams: [dl(0), own(3, 'ger')] }, [-1, 0, 3]),
+      r.firstSub(e16, [-1, 5]),
+      r.firstSub(e16, [-1])
+    ],
+    [4, 0, 5, null]
   );
 }
 eq(

@@ -35,8 +35,10 @@ log = logging.getLogger("watchparty")
 # is Jellyfin's ASS with ffsubsync's change applied to its times (shift_ass: out = scale * in +
 # offset, which a fit of its SRT output confirms to 1 ms). One job at a time, niced: it reads the
 # file someone is watching. Results
-# (offset, speed, the synced file) are kept beside config.json, keyed by item, media source,
+# (offset, speed, fit, the synced file) are kept beside config.json, keyed by item, media source,
 # subtitle, track and format, so a page that asks again -- or the next viewer -- gets the answer.
+# A subtitle of ANOTHER episode gets an offset too (mismatch; a multi-part series, 2026-12-16: the
+# downloads counted half-hours, the files stories, so S01E16's held E28's lines: -59.29 s x0.96).
 SUBSYNC_BODY_MAX = 2048
 # a subtitle file larger than this isn't one. Fansub Show A S2 ASS tracks are 17 MB (64k events, all
 # but ~260 of them frame-by-frame OP/ED karaoke), their SRT 8.4 MB: 8 MiB refused them (2026-11-10)
@@ -46,13 +48,19 @@ SUBSYNC_KEEP = 400  # results kept (oldest dropped with their files)
 SUBSYNC_QUEUE_MAX = 6  # jobs waiting at once, server-wide
 SUBSYNC_RETRY_S = 600  # a failed job is asked again only after this
 DECODE_TIMEOUT_S = 600
+WAV_BYTES_S = 32000  # a second of decode_cmd's WAV (16 kHz, mono, 16-bit)
 SYNC_TIMEOUT_S = 300
 MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
+# mismatch: measured 2026-12-17 on 40 episodes of 5 shows: another episode's lines 0.04-0.14 (14 files),
+# right ones 0.20-0.50, the poorest plausible fix 0.18 (Show A S02E09, 8.6 s)
+FIT_MIN = 0.16
+FIT_MOVE_S = 3
 FMTS = ("srt", "ass")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")
 _FILE_RE = re.compile(r"^([A-Za-z0-9_-]{24})\.(srt|ass)$")
 _OFFSET_RE = re.compile(r"offset seconds:\s*(-?\d+(?:\.\d+)?)")
 _SCALE_RE = re.compile(r"framerate scale factor:\s*(\d+(?:\.\d+)?)")
+_SCORE_RE = re.compile(r"\bscore:\s*(-?\d+(?:\.\d+)?)")
 _ERR_TAIL = 600
 
 
@@ -197,6 +205,19 @@ def parse_result(text):
     return round(float(o[-1]), 3), round(float(s[-1]), 4)
 
 
+def parse_fit(text, seconds):
+    """ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement
+    frame by frame, so it grows with the length): None when it printed none."""
+    s = _SCORE_RE.findall(text or "")
+    return round(float(s[-1]) / (seconds * 100), 3) if s and seconds > 0 else None
+
+
+def mismatch(offset, scale, fit):
+    """The lines aren't this sound's (another episode, another cut): a poor fit, and only after moving
+    them a long way. A poor fit that stays put is a right subtitle of something with little speech."""
+    return fit is not None and fit < FIT_MIN and (abs(offset) >= FIT_MOVE_S or abs(scale - 1) >= 0.0015)
+
+
 async def _run_proc(cmd, timeout, why):
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -220,7 +241,7 @@ async def _run_proc(cmd, timeout, why):
 
 
 def real_runner(tools):
-    """The job itself: (token, item, msid, sub, pos, fmt) -> {offset, scale, data (the synced file)}."""
+    """The job itself: (token, item, msid, sub, pos, fmt) -> {offset, scale, fit, data (the synced file)}."""
 
     async def fetch(token, item, msid, sub, fmt):
         url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, sub, fmt)
@@ -254,13 +275,16 @@ def real_runner(tools):
                 raise SubsyncError("sync", text[-_ERR_TAIL:])
             if abs(got[0]) >= MAX_OFFSET_S - 0.5:  # pinned to the cap: it found nothing it trusts
                 raise SubsyncError("unsure", "offset %+.2f x%.4f" % got)
+            fit = parse_fit(text, os.path.getsize(wav) / WAV_BYTES_S)
+            if mismatch(*got, fit):
+                raise SubsyncError("mismatch", "offset %+.2f x%.4f fit %.3f" % (*got, fit))
             if fmt == "ass":
                 ass = (await fetch(token, item, msid, sub, "ass")).decode("utf-8-sig", "replace")
                 data = shift_ass(ass, got[1], got[0]).encode("utf-8")
             else:
                 with open(sub_out, "rb") as f:
                     data = f.read()
-            return {"offset": got[0], "scale": got[1], "data": data}
+            return {"offset": got[0], "scale": got[1], "fit": fit, "data": data}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)  # (the WAV: ~120 MB for an hour)
 
@@ -268,7 +292,7 @@ def real_runner(tools):
 
 
 class SubsyncStore:
-    """Results by job key -> {key (the file's name), offset, scale, fmt, at}; files beside index.json.
+    """Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json.
     path None: in memory only (tests), files in a temp dir."""
 
     def __init__(self, path):
@@ -289,18 +313,30 @@ class SubsyncStore:
     def file(self, key, fmt):
         return os.path.join(self.dir, "%s.%s" % (key, fmt))
 
-    def put(self, src, offset, scale, fmt, data):
-        key = secrets.token_urlsafe(18)
-        with open(self.file(key, fmt), "wb") as f:
-            f.write(data)
-        self.recs.pop(src, None)
-        self.recs[src] = {"key": key, "offset": offset, "scale": scale, "fmt": fmt, "at": int(time.time())}
-        while len(self.recs) > SUBSYNC_KEEP:
-            old = self.recs.pop(next(iter(self.recs)))
+    def get(self, src):
+        """The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which
+        may be a mismatch, so it's worked out again."""
+        rec = self.recs.get(src)
+        if rec and "fit" not in rec and mismatch(rec["offset"], rec["scale"], 0):
+            return None
+        return rec
+
+    def _drop(self, src):
+        old = self.recs.pop(src, None)
+        if old:
             try:
                 os.remove(self.file(old["key"], old["fmt"]))
             except OSError:
                 pass
+
+    def put(self, src, offset, scale, fmt, data, fit=None):
+        key = secrets.token_urlsafe(18)
+        with open(self.file(key, fmt), "wb") as f:
+            f.write(data)
+        self._drop(src)
+        self.recs[src] = {"key": key, "offset": offset, "scale": scale, "fit": fit, "fmt": fmt, "at": int(time.time())}
+        while len(self.recs) > SUBSYNC_KEEP:
+            self._drop(next(iter(self.recs)))
         if self.path:
             write_json(os.path.join(self.dir, "index.json"), self.recs)
         return self.recs[src]
@@ -343,16 +379,17 @@ async def _job(app, src, job, args):
         job["state"], t0 = "running", time.monotonic()
         try:
             got = await ss["run"](*args)
-            rec = ss["store"].put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"])
+            rec = ss["store"].put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
             ss["jobs"].pop(src, None)
             log.info(
-                "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f in %.0f s",
+                "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f fit=%s in %.0f s",
                 job["user"],
                 args[1],
                 args[3],
                 args[4],
                 rec["offset"],
                 rec["scale"],
+                rec["fit"],
                 time.monotonic() - t0,
             )
         except SubsyncError as e:
@@ -401,7 +438,7 @@ async def subsync_post(request):
     if why:
         return _json({"ok": False, "error": why}, identity.refusal_status(why))
     src = "%s:%s:%d:%d:%s" % (item, msid, sub, pos, fmt)
-    rec = ss["store"].recs.get(src)
+    rec = ss["store"].get(src)
     if rec:
         return _json(_done(rec))
     job = ss["jobs"].get(src)

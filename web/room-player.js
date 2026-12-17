@@ -46,7 +46,9 @@
   var aheadDue = R.aheadDue,
     aheadFits = R.aheadFits;
   var directSound = R.directSound,
-    roomSoundPick = R.roomSoundPick;
+    roomSoundPick = R.roomSoundPick,
+    roomSubPick = R.roomSubPick,
+    firstSub = R.firstSub;
 
   // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
   // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
@@ -300,7 +302,7 @@
       ms0 = (it.MediaSources || [])[0] || null;
     if (audio != null && audio >= 0 && ms0 && roomSoundPick(ms0, String(audio)) == null) audio = null;
     if (audio == null && ms0) audio = roomSoundPick(ms0, pref('wp_room_audio_' + show, ''));
-    if (sub == null && pref('wp_room_sub_' + show, '') !== '') sub = +pref('wp_room_sub_' + show, '');
+    if (sub == null) sub = roomSubPick(ms0, pref('wp_room_sub_' + show, ''));
     return { audio: audio, sub: sub };
   }
   // How Jellyfin would play it here: {pi (its PlaybackInfo), profile (what was asked with), noDirect}
@@ -1452,7 +1454,7 @@
     renderSync();
   }
   // The bar's CC button: subtitles off, or back on. On: the track last on in this item, else the
-  // show's pick, else the source's default, else the first one listed (the Subtitles list's tracks only).
+  // show's pick, else the source's default, else firstSub's (the Subtitles list's tracks only).
   function ccTrack() {
     var p = R.P,
       opts = $('wp-sub').options,
@@ -1463,9 +1465,14 @@
       };
     var c = [
       ccLast && ccLast.item === p.item ? ccLast.index : null,
-      +pref('wp_room_sub_' + p.show, '-1'),
+      roomSubPick(p.ms, pref('wp_room_sub_' + p.show, '')),
       p.ms && p.ms.DefaultSubtitleStreamIndex,
-      opts.length > 1 ? +opts[1].value : null
+      firstSub(
+        p.ms,
+        Array.prototype.map.call(opts, function (o) {
+          return +o.value;
+        })
+      )
     ];
     for (var i = 0; i < c.length; i++) if (ok(c[i])) return c[i];
     return null;
