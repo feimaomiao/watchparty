@@ -99,7 +99,8 @@ More manual checks, for what no harness can fake:
   in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
   downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
   seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
-  link. `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
+  link; the cameras gliding between the column, the half screen and pure call, frame by frame
+  (`camera_glide.js`). `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
 - `node tests/e2e_hls/stream_restart.js` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
   with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
   gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`

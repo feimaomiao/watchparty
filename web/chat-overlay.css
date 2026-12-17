@@ -832,6 +832,16 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-pure .wp-stage { display: block; }
+/* a camera on its way to its new place (overlay-call.js flyTo): over the stage and the column, under the pop-ups and the dock */
+.wp-fly {
+  position: fixed; left: 0; top: 0; z-index: 2147483000; transform-origin: 0 0; pointer-events: none;
+  object-fit: contain; background: #000; border-radius: 10px; will-change: transform;
+}
+.wp-fly--self { object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  body.wp-pure .wp-stage:not(.wp-slotstage):not(.wp-popstage) { animation: wp-stage-in .3s ease-out; }
+  @keyframes wp-stage-in { from { opacity: 0; } }
+}
 /* the call's video in its own tab (popOut): the stage fills that window, and this page's stays hidden */
 html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; background: var(--wp-deep); }
 .wp-stage.wp-popstage { display: block; }

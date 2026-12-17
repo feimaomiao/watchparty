@@ -693,6 +693,15 @@
     for (i = 1; i < n; i++) out.push({ left: R(x + (i - 1) * (sw + G)), top: R(y), width: R(sw), height: R(sh) });
     return out;
   }
+  // A camera on its way from one place to another (overlay-call.js flyTiles): its box p (0..1) of the
+  // way, quick at first and easing in.
+  function flyBox(from, to, p) {
+    var e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3),
+      at = function (k) {
+        return from[k] + (to[k] - from[k]) * e;
+      };
+    return { left: at('left'), top: at('top'), width: at('width'), height: at('height') };
+  }
   // The movie is playing right now (pure call pauses it when switched on).
   function moviePlaying(v) {
     return !!v && !v.paused && !v.ended;
@@ -945,6 +954,7 @@
       callRoster: callRoster,
       rosterStep: rosterStep,
       stageRects: stageRects,
+      flyBox: flyBox,
       moviePlaying: moviePlaying,
       photoFileName: photoFileName,
       photoStatus: photoStatus,
@@ -3797,6 +3807,7 @@
   O.snapScale = snapScale;
   O.speakerCols = speakerCols;
   O.stageRects = stageRects;
+  O.flyBox = flyBox;
   O.state = state;
   O.stickerBox = stickerBox;
   O.stickerCost = stickerCost;
