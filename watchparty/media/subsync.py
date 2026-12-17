@@ -51,8 +51,9 @@ DECODE_TIMEOUT_S = 600
 WAV_BYTES_S = 32000  # a second of decode_cmd's WAV (16 kHz, mono, 16-bit)
 SYNC_TIMEOUT_S = 300
 MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
-# mismatch: measured 2026-12-17 on 40 episodes of 5 shows: another episode's lines 0.04-0.14 (14 files),
-# right ones 0.20-0.50, the poorest plausible fix 0.18 (Show A S02E09, 8.6 s)
+# mismatch: measured 2026-12-17. Another episode's lines (14 files) fit 0.04-0.14, every one moved 7 s or
+# more AND changed in speed. Right ones fit 0.18-0.50, but two the library audit confirmed by speech
+# (Show A S04E01 -11.9 s, S04E07 +21.9 s) only 0.08-0.11, at x1.000: so all three, never the fit alone.
 FIT_MIN = 0.16
 FIT_MOVE_S = 3
 FMTS = ("srt", "ass")
@@ -213,9 +214,9 @@ def parse_fit(text, seconds):
 
 
 def mismatch(offset, scale, fit):
-    """The lines aren't this sound's (another episode, another cut): a poor fit, and only after moving
-    them a long way. A poor fit that stays put is a right subtitle of something with little speech."""
-    return fit is not None and fit < FIT_MIN and (abs(offset) >= FIT_MOVE_S or abs(scale - 1) >= 0.0015)
+    """The lines aren't this sound's (another episode's): a poor fit, and only after a long move and a
+    change of speed, which is what ffsubsync does to find anything at all in them."""
+    return fit is not None and fit < FIT_MIN and abs(offset) >= FIT_MOVE_S and abs(scale - 1) >= 0.0005
 
 
 async def _run_proc(cmd, timeout, why):

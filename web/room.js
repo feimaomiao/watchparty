@@ -834,20 +834,26 @@
     });
     return best;
   }
-  // The track CC turns on when nothing says which: the first listed, or the file's own text track in that
-  // language, when there is one. A downloaded file was matched by name, and can be another episode's.
-  // (Not a picture track: some have to be burned in.)
-  function firstSub(ms, listed) {
-    var a = subTracks(ms).filter(function (s) {
-        return listed.indexOf(s.Index) >= 0;
-      }),
-      f = a[0];
-    if (!f) return null;
+  // A track nobody here picked (Jellyfin's default, the first listed) -> the file's own text track in its
+  // language when that one is a download, which was matched by name and can be another episode's: Jellyfin
+  // lists downloads first and makes one the default. Not a picture track: some have to be burned in.
+  function ownSub(ms, index) {
+    var a = subTracks(ms),
+      t = a.filter(function (s) {
+        return s.Index === index;
+      })[0];
+    if (!t || !t.IsExternal) return index;
     var own = a.filter(function (s) {
       var k = subtitleKind(s.Codec);
-      return !s.IsExternal && !s.IsForced && s.Language === f.Language && (k === 'text' || k === 'ass');
+      return (
+        !s.IsExternal &&
+        !s.IsForced &&
+        !/\b(signs?|songs?|forced)\b/i.test(s.Title || '') &&
+        s.Language === t.Language &&
+        (k === 'text' || k === 'ass')
+      );
     })[0];
-    return (f.IsExternal && own ? own : f).Index;
+    return own ? own.Index : index;
   }
   function streamSoundOk(ms, profile) {
     var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
@@ -1885,7 +1891,7 @@
   helpers.roomSoundSave = roomSoundSave;
   helpers.roomSubPick = roomSubPick;
   helpers.roomSubSave = roomSubSave;
-  helpers.firstSub = firstSub;
+  helpers.ownSub = ownSub;
   helpers.colorSwatches = colorSwatches;
   helpers.validColor = validColor;
   helpers.displayName = displayName;
@@ -3506,7 +3512,7 @@
   R.directSound = directSound;
   R.roomSoundPick = roomSoundPick;
   R.roomSubPick = roomSubPick;
-  R.firstSub = firstSub;
+  R.ownSub = ownSub;
   R.syncView = syncView;
   R.toRoomOffset = toRoomOffset;
   R.downloadPlan = downloadPlan;

@@ -1144,15 +1144,20 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [3, 2]
   );
   eq(
-    "CC's first track: the file's own text before a download in the same language, never another language or pictures",
+    "a track nobody picked: the file's own before a download (a multi-part episode: Jellyfin's default was 0)",
+    [r.ownSub(e16, 0), r.ownSub(e16, 1), r.ownSub(e16, 5), r.ownSub(e16, -1), r.ownSub(e16, null), r.ownSub(null, 0)],
+    [4, 4, 5, -1, null, 0]
+  );
+  eq(
+    'a track nobody picked: the download stays when the own one is another language, pictures, or signs',
     [
-      r.firstSub(e16, [-1, 0, 1, 4, 5]),
-      r.firstSub({ MediaStreams: [dl(0), own(3, 'ger')] }, [-1, 0, 3]),
-      r.firstSub({ MediaStreams: [dl(0), own(3, 'eng', 'PGSSUB'), own(4, 'eng', 'dvdsub')] }, [-1, 0, 3, 4]),
-      r.firstSub(e16, [-1, 5]),
-      r.firstSub(e16, [-1])
-    ],
-    [4, 0, 0, 5, null]
+      own(3, 'ger'),
+      own(3, 'eng', 'PGSSUB'),
+      own(3, 'eng', 'dvdsub'),
+      sub(3, 'eng', { Codec: 'ass', Title: 'Signs & Songs' }),
+      sub(3, 'eng', { Codec: 'subrip', IsForced: true })
+    ].map(t => r.ownSub({ MediaStreams: [dl(0), t] }, 0)),
+    [0, 0, 0, 0, 0]
   );
 }
 eq(

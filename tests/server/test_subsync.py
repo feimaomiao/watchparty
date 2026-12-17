@@ -37,7 +37,16 @@ def test_another_episodes_lines_are_told_from_late_ones():
     # measured 2026-12-17: a multi-part series with another episode's lines, then right subtitles
     for wrong in ((-59.29, 0.96, 0.048), (34.83, 1.001, 0.144), (-7.37, 0.999, 0.113), (10.67, 1.042, 0.037)):
         assert subsync.mismatch(*wrong), wrong
-    for right in ((8.6, 0.999, 0.179), (-4.5, 1.0, 0.29), (0.86, 1.0, 0.199), (0.02, 1.0, 0.05), (-46.58, 1.0, None)):
+    for right in (
+        (8.6, 0.999, 0.179),
+        (-4.5, 1.0, 0.29),
+        (0.02, 1.0, 0.05),
+        (-35.74, 1.003, 0.222),
+        (-11.93, 1.0, 0.11),  # Show A S04E01 and E07: poor fits, right by the speech
+        (21.87, 1.0, 0.084),
+        (-1.09, 1.001, 0.058),
+        (-46.58, 1.001, None),
+    ):
         assert not subsync.mismatch(*right), right
 
 
@@ -50,7 +59,7 @@ def test_the_job_refuses_another_episodes_subtitle(monkeypatch):
                 return ""
             with open(cmd[cmd.index("-o") + 1], "wb") as f:
                 f.write(SRT)
-            return "score: %s\n" % score + LOG
+            return "score: %s\n" % score + LOG.replace("1.000", "0.960")
 
         async def jellyfin(request):
             return web.Response(body=SRT)

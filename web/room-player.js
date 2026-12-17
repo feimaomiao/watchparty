@@ -48,7 +48,7 @@
   var directSound = R.directSound,
     roomSoundPick = R.roomSoundPick,
     roomSubPick = R.roomSubPick,
-    firstSub = R.firstSub;
+    ownSub = R.ownSub;
 
   // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
   // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
@@ -1127,7 +1127,7 @@
     )
       return R.P.subPick;
     var d = R.P.ms.DefaultSubtitleStreamIndex;
-    return d == null ? -1 : d;
+    return d == null ? -1 : ownSub(R.P.ms, d);
   }
   function fillTracks() {
     var a = $('wp-audio'),
@@ -1454,7 +1454,8 @@
     renderSync();
   }
   // The bar's CC button: subtitles off, or back on. On: the track last on in this item, else the
-  // show's pick, else the source's default, else firstSub's (the Subtitles list's tracks only).
+  // show's pick, else the source's default, else the first one listed (the Subtitles list's tracks only).
+  // Neither of those two is a pick: ownSub.
   function ccTrack() {
     var p = R.P,
       opts = $('wp-sub').options,
@@ -1466,13 +1467,8 @@
     var c = [
       ccLast && ccLast.item === p.item ? ccLast.index : null,
       roomSubPick(p.ms, pref('wp_room_sub_' + p.show, '')),
-      p.ms && p.ms.DefaultSubtitleStreamIndex,
-      firstSub(
-        p.ms,
-        Array.prototype.map.call(opts, function (o) {
-          return +o.value;
-        })
-      )
+      p.ms && ownSub(p.ms, p.ms.DefaultSubtitleStreamIndex),
+      opts.length > 1 ? ownSub(p.ms, +opts[1].value) : null
     ];
     for (var i = 0; i < c.length; i++) if (ok(c[i])) return c[i];
     return null;
