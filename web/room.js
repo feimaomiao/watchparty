@@ -661,6 +661,13 @@
     if (!j) return null;
     if (j.state === 'queued' || j.state === 'running')
       return { text: 'Checking the subtitles against the sound…', act: null, hint: false };
+    // another episode's lines (subsync.py mismatch): no timing makes them right
+    if (j.error === 'mismatch')
+      return {
+        text: "These subtitles don't match what's said: they may be another episode's. Try another track.",
+        act: null,
+        hint: true
+      };
     if (j.state !== 'done')
       return {
         text: "Couldn't check the subtitles against the sound" + (j.error ? ' (' + j.error + ')' : '') + '.',
@@ -769,6 +776,84 @@
       return s.Type === 'Audio' && s.Index === index;
     })[0];
     return t && t.Language && t.Language !== 'und' ? t.Language : String(index);
+  }
+  // A show's subtitle pick, kept as what the track is: episodes number their tracks differently, and a
+  // downloaded file comes before the file's own (a multi-part series: the own English track is 3, 4 or 5, and
+  // 4 is German in the next episode). Saved: '-1' (off), JSON {l, x, h, f, t, i}, or a bare index
+  // (before 2026-12-17, or a track with no language).
+  function subTracks(ms) {
+    return ((ms && ms.MediaStreams) || []).filter(function (s) {
+      return s.Type === 'Subtitle';
+    });
+  }
+  function roomSubSave(ms, index) {
+    var t = subTracks(ms).filter(function (s) {
+      return s.Index === index;
+    })[0];
+    if (!t || !t.Language || t.Language === 'und') return String(index);
+    return JSON.stringify({
+      l: t.Language,
+      x: !!t.IsExternal,
+      h: !!t.IsHearingImpaired,
+      f: !!t.IsForced,
+      t: t.Title || '',
+      i: index
+    });
+  }
+  // -> the track's index in this source, -1 (off), or null (nothing saved, or no track in that language:
+  // Jellyfin's default). The nearest track in the language; of equals, the same index, else the first.
+  function roomSubPick(ms, saved) {
+    if (saved == null || saved === '') return null;
+    if (String(saved) === '-1') return -1;
+    var w = null;
+    try {
+      w = JSON.parse(saved);
+    } catch (e) {}
+    var a = subTracks(ms);
+    if (!w || typeof w !== 'object') {
+      return a.some(function (s) {
+        return s.Index === +saved;
+      })
+        ? +saved
+        : null;
+    }
+    var best = null,
+      most = -1;
+    a.forEach(function (s) {
+      if (s.Language !== w.l) return;
+      var n =
+        (!!s.IsForced === w.f ? 16 : 0) +
+        (w.t && s.Title === w.t ? 8 : 0) +
+        (!!s.IsExternal === w.x ? 4 : 0) +
+        (!!s.IsHearingImpaired === w.h ? 2 : 0) +
+        (s.Index === w.i ? 1 : 0);
+      if (n > most) {
+        most = n;
+        best = s.Index;
+      }
+    });
+    return best;
+  }
+  // A track nobody here picked (Jellyfin's default, the first listed) -> the file's own text track in its
+  // language when that one is a download, which was matched by name and can be another episode's: Jellyfin
+  // lists downloads first and makes one the default. Not a picture track: some have to be burned in.
+  function ownSub(ms, index) {
+    var a = subTracks(ms),
+      t = a.filter(function (s) {
+        return s.Index === index;
+      })[0];
+    if (!t || !t.IsExternal) return index;
+    var own = a.filter(function (s) {
+      var k = subtitleKind(s.Codec);
+      return (
+        !s.IsExternal &&
+        !s.IsForced &&
+        !/\b(signs?|songs?|forced)\b/i.test(s.Title || '') &&
+        s.Language === t.Language &&
+        (k === 'text' || k === 'ass')
+      );
+    })[0];
+    return own ? own.Index : index;
   }
   function streamSoundOk(ms, profile) {
     var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
@@ -1804,6 +1889,9 @@
   helpers.directSound = directSound;
   helpers.roomSoundPick = roomSoundPick;
   helpers.roomSoundSave = roomSoundSave;
+  helpers.roomSubPick = roomSubPick;
+  helpers.roomSubSave = roomSubSave;
+  helpers.ownSub = ownSub;
   helpers.colorSwatches = colorSwatches;
   helpers.validColor = validColor;
   helpers.displayName = displayName;
@@ -2816,7 +2904,7 @@
     R.pickSub = function (index) {
       if (!R.P) return;
       R.P.subPick = index;
-      setPref('wp_room_sub_' + R.P.show, String(index)); // the next episode of the show starts with it
+      setPref('wp_room_sub_' + R.P.show, roomSubSave(R.P.ms, index)); // the next episode of the show starts with it
       R.setSub(index);
     };
     $('wp-sub').addEventListener('change', function () {
@@ -3423,6 +3511,8 @@
   R.streamSoundOk = streamSoundOk;
   R.directSound = directSound;
   R.roomSoundPick = roomSoundPick;
+  R.roomSubPick = roomSubPick;
+  R.ownSub = ownSub;
   R.syncView = syncView;
   R.toRoomOffset = toRoomOffset;
   R.downloadPlan = downloadPlan;
