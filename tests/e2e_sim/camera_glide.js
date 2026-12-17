@@ -3,7 +3,7 @@
 // looked at: the picture shown for each camera (the stand-in while there is one, else its tile) is never
 // missing, moves there in steps, and ends exactly on its tile, with nothing left behind.
 //   sidebar -> pure -> sidebar -> home (half) -> pure -> half -> sidebar; pure on and off again mid-way;
-//   the same from the Settings sheet (and column <-> windows), behind it; then with reduced motion: no stand-in at all.
+//   a camera turned on its side; the same from the Settings sheet (and column <-> windows), behind it; then with reduced motion: no stand-in at all.
 //   node tests/e2e_sim/camera_glide.js [float] [screenshot-dir]      (lib.js has the setup)
 const L = require('./lib');
 const fs = require('fs'),
@@ -40,6 +40,7 @@ const watch = () => {
           at: t.parentNode.getAttribute('data-wp') || t.parentNode.className,
           fly: !!fly,
           lit,
+          shape: fly ? (fly.width < fly.height ? 'tall' : 'wide') : null,
           seen: +getComputedStyle(win).opacity > 0.9 && +getComputedStyle(t).opacity > 0.9,
           pic: v.readyState >= 2,
           paused: v.paused,
@@ -131,6 +132,7 @@ const watch = () => {
           ms: flew.length ? flew[flew.length - 1].t - flew[0].t : 0,
           blank: s.filter(c => (c.fly ? !(c.lit > 0) : !(c.seen && c.pic))).length,
           pics: new Set(flew.map(c => c.lit)).size,
+          shape: Array.from(new Set(flew.map(c => c.shape))).join(),
           end: s[s.length - 1].at
         };
       }
@@ -172,6 +174,19 @@ const watch = () => {
     );
     L.ck('on and off again: never blank', r.bob.blank === 0 && r.self.blank === 0, r);
     L.ck('on and off again: back from where they had got to', r.bob.flew > 12 && r.bob.jump < 545, r); // (1090 apart)
+    // a camera turned on its side (the tile's Rotate) glides on its side
+    await L.click(A, '[data-wp="turn"]');
+    await L.sleep(500);
+    for (const [name, act, want] of [
+      ['turned, side to pure', pure, /^stage$/],
+      ['turned, pure to side', pure, base]
+    ]) {
+      const s = await go(name, act, want);
+      glided(name, s);
+      L.ck(name + ': bob is on his side, you are not', s.bob.shape === 'tall' && s.self.shape === 'wide', s);
+    }
+    for (let i = 0; i < 3; i++) await L.click(A, '[data-wp="turn"]');
+    await L.sleep(500);
     // the switches in the Settings sheet: the cameras move behind it, never over it
     await A.eval(() => window.__wpHost.openSettings('call'));
     await L.sleep(800);

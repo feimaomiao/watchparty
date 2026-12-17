@@ -710,13 +710,19 @@
     if (!(v.readyState >= 2 && v.videoWidth > 0)) return f.drawn; // (attaching again: the last picture stays)
     var w = Math.min(v.videoWidth, 1280),
       h = Math.round((w * v.videoHeight) / v.videoWidth);
-    if (c.width !== w || c.height !== h) {
-      c.width = w;
-      c.height = h;
+    // as its tile shows it: a camera this viewer turned (data-turn), you as in a mirror
+    var turn = Number(t.el.getAttribute('data-turn')) || 0,
+      cw = turn % 180 ? h : w,
+      ch = turn % 180 ? w : h;
+    if (c.width !== cw || c.height !== ch) {
+      c.width = cw;
+      c.height = ch;
     }
     var g = c.getContext('2d');
-    if (t.key === SELF) g.setTransform(-1, 0, 0, 1, w, 0); // a mirror, as in its tile
-    g.drawImage(v, 0, 0, w, h);
+    g.setTransform(1, 0, 0, 1, cw / 2, ch / 2);
+    g.rotate((turn * Math.PI) / 180);
+    if (t.key === SELF) g.scale(-1, 1);
+    g.drawImage(v, -w / 2, -h / 2, w, h);
     f.drawn = true;
     return true;
   }
