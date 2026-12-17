@@ -12,6 +12,7 @@
     callButtonView = O.callButtonView,
     callRoster = O.callRoster,
     camPicks = O.camPicks,
+    camTurn = O.camTurn,
     clearDivider = O.clearDivider,
     clearNewbar = O.clearNewbar,
     contain = O.contain,
@@ -43,6 +44,7 @@
     savePos = O.savePos,
     savedPos = O.savedPos,
     setCamPick = O.setCamPick,
+    setCamTurn = O.setCamTurn,
     setIcon = O.setIcon,
     speakerCols = O.speakerCols,
     stageRects = O.stageRects,
@@ -606,6 +608,19 @@
         if (v.requestPictureInPicture) v.requestPictureInPicture().then(null, function () {});
       });
       el.appendChild(pip);
+      // turn the picture a quarter clockwise (a sideways camera); only on this viewer's screen
+      var turn = d.createElement('button');
+      turn.type = 'button';
+      turn.className = 'wp-tile-pip wp-tile-turn';
+      turn.setAttribute('data-wp', 'turn');
+      turn.setAttribute('data-wp-icon', 'rotate_right');
+      turn.title = 'Rotate this camera (only for you)';
+      turn.setAttribute('aria-label', 'Rotate this camera');
+      turn.addEventListener('click', function () {
+        var who = t.user || key;
+        setCamTurn(who, (camTurn(who) + 90) % 360);
+      });
+      el.appendChild(turn);
     }
     // In the browser's own picture-in-picture window the tile's box or section hides entirely,
     // and comes back when that window closes. Never moved or re-attached meanwhile: either
@@ -2083,6 +2098,11 @@
         pinned = prefs.pick[who] === 'pin';
       t.pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
       setTitle(t.pin, pinned ? 'Unpin' : 'Pin (always show this camera)');
+      var deg = String(camTurn(who) || '');
+      if ((t.el.getAttribute('data-turn') || '') !== deg) {
+        if (deg) t.el.setAttribute('data-turn', deg);
+        else t.el.removeAttribute('data-turn');
+      }
       t.spot.hidden = !speaker;
       var spotOn = !!state.camSpot && state.camSpot === who;
       setIcon(t.spot, spotOn ? 'close_fullscreen' : 'open_in_full');

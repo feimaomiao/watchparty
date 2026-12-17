@@ -1,6 +1,6 @@
 """A party room's own state as pure data (party.py): its shows, its meta, what it saves."""
 
-from watchparty.room.party import PartyRoom, clean_duck, clean_shows, edit_meta, room_meta
+from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, edit_meta, room_meta
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
@@ -137,6 +137,41 @@ def test_duck_is_clamped_and_junk_reads_as_the_default():
         {"db": float("inf")},
     ):
         assert clean_duck(junk) is None, junk
+
+
+def test_sub_style_stores_only_a_difference_clamped_and_junk_reads_as_the_default():
+    default = {"font": "sans", "size": 100, "color": "#ffffff", "bg": "#000000", "opacity": 0, "pos": 6}
+    assert clean_sub_style(default) is None
+    assert room_meta({"name": "x", "subStyle": default}) == {"name": "x"}
+    assert clean_sub_style({**default, "opacity": 75, "color": "#FFE27A"}) == {"opacity": 75, "color": "#ffe27a"}
+    assert clean_sub_style({"size": 9999, "opacity": -5, "pos": 99.6}) == {"size": 250, "pos": 85}
+    assert clean_sub_style({"font": "serif", "size": 120.4}) == {"font": "serif", "size": 120}
+    for junk in (
+        None,
+        "x",
+        [],
+        {},
+        {"font": "Papyrus"},
+        {"font": ["serif"]},
+        {"color": "red"},
+        {"color": "#fff;}"},
+        {"color": "#12345\n"},
+        {"bg": 7},
+        {"size": True},
+        {"size": "200"},
+        {"pos": float("nan")},
+        {"url": "x"},
+    ):
+        assert clean_sub_style(junk) is None, junk
+
+
+def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart():
+    p = PartyRoom()
+    p.meta = edit_meta(room_meta({"name": "x", "by": "alice"}), "bob", {"subStyle": {"pos": 20, "opacity": 75}})
+    p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+    assert p.meta["subStyle"] == {"pos": 20, "opacity": 75}
+    assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
+    assert "subStyle" not in edit_meta(p.meta, "alice", {"subStyle": None})  # Reset
 
 
 def test_anyone_changes_the_settings_and_they_outlive_a_rename():

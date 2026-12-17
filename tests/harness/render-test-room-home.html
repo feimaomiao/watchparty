@@ -54,7 +54,7 @@
       <div id="wp-info-body"></div>
       <div id="wp-infocall"></div>
     </div>
-    <div id="wp-textsubs"></div>
+    <div id="wp-subbox"><span id="wp-textsubs"></span></div>
   </main>
 </div>
 <script>
@@ -106,7 +106,7 @@
       c.small = v.width < st.width / 2 && v.width >= 199 && Math.abs(v.height - v.width * 9 / 16) < 2 && v.right <= st.right - 15 && v.top >= st.top + 15;
       c.overVideo = Math.abs(m.left - v.left) < 1 && Math.abs(m.width - v.width) < 1 && Math.abs(m.height - v.height) < 1;
       c.onTop = +getComputedStyle($('wp-video')).zIndex > +getComputedStyle($('wp-info')).zIndex;
-      c.subsHidden = getComputedStyle($('wp-textsubs')).display === 'none';
+      c.subsHidden = getComputedStyle($('wp-subbox')).display === 'none';
       c.buttons = texts('.wp-info-act button');                    // the show that's on: only Back to it
       c.primary = texts('.wp-info-act .wp-primary');
       c.tiles = texts('.wp-info-tile .wp-info-tnext');
