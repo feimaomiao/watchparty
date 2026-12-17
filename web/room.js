@@ -834,8 +834,9 @@
     });
     return best;
   }
-  // The track CC turns on when nothing says which: the first listed, or the file's own in that language,
-  // when there is one. A downloaded file was matched by name, and can be another episode's.
+  // The track CC turns on when nothing says which: the first listed, or the file's own text track in that
+  // language, when there is one. A downloaded file was matched by name, and can be another episode's.
+  // (Not a picture track: some have to be burned in.)
   function firstSub(ms, listed) {
     var a = subTracks(ms).filter(function (s) {
         return listed.indexOf(s.Index) >= 0;
@@ -843,7 +844,8 @@
       f = a[0];
     if (!f) return null;
     var own = a.filter(function (s) {
-      return !s.IsExternal && !s.IsForced && s.Language === f.Language;
+      var k = subtitleKind(s.Codec);
+      return !s.IsExternal && !s.IsForced && s.Language === f.Language && (k === 'text' || k === 'ass');
     })[0];
     return (f.IsExternal && own ? own : f).Index;
   }

@@ -1110,7 +1110,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   // a show's subtitles, saved as what the track is (a multi-part series: downloads first, own tracks after)
   const sub = (Index, Language, o) => Object.assign({ Index, Type: 'Subtitle', Language }, o);
   const dl = i => sub(i, 'eng', { IsExternal: true, IsHearingImpaired: true });
-  const own = (i, l) => sub(i, l, { Title: l.slice(0, 2) });
+  const own = (i, l, c) => sub(i, l, { Title: l.slice(0, 2), Codec: c || 'subrip' });
   const e16 = { MediaStreams: [dl(0), dl(1), own(4, 'eng'), own(5, 'ger')] };
   const e17 = { MediaStreams: [dl(0), own(3, 'eng'), own(4, 'ger')] };
   const picked = r.roomSubSave(e16, 4);
@@ -1144,14 +1144,15 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [3, 2]
   );
   eq(
-    "CC's first track: the file's own before a download in the same language, never another language",
+    "CC's first track: the file's own text before a download in the same language, never another language or pictures",
     [
       r.firstSub(e16, [-1, 0, 1, 4, 5]),
       r.firstSub({ MediaStreams: [dl(0), own(3, 'ger')] }, [-1, 0, 3]),
+      r.firstSub({ MediaStreams: [dl(0), own(3, 'eng', 'PGSSUB'), own(4, 'eng', 'dvdsub')] }, [-1, 0, 3, 4]),
       r.firstSub(e16, [-1, 5]),
       r.firstSub(e16, [-1])
     ],
-    [4, 0, 5, null]
+    [4, 0, 0, 5, null]
   );
 }
 eq(
