@@ -15,6 +15,7 @@ log = logging.getLogger("watchparty")
 TELEMETRY_MAX_BYTES = 5 * 1024 * 1024  # single rotation to .1 at this size
 TELEMETRY_BODY_MAX = 8192
 TELEMETRY_RATE_PER_MIN = 120  # global, all clients; excess -> 429
+TELEMETRY_RATE_PER_ADDR = 60  # one address's share of it, so a stranger can't take it all
 
 WS_RTT_KEEP = 6  # rolling window the median / jitter are taken over
 WS_RTT_PENDING_MAX_S = 30  # an unanswered ping older than this is forgotten
@@ -333,9 +334,10 @@ async def telemetry_post(request):
     state = request.app["telemetry_state"]
     now = time.time()
     times = state["times"]
-    while times and now - times[0] > 60:
+    ip = wire.client_ip(request)
+    while times and now - times[0][0] > 60:
         times.popleft()
-    if len(times) >= TELEMETRY_RATE_PER_MIN:
+    if len(times) >= TELEMETRY_RATE_PER_MIN or sum(a == ip for _, a in times) >= TELEMETRY_RATE_PER_ADDR:
         return web.Response(status=429)
     data, why = await read_json_body(request, TELEMETRY_BODY_MAX)  # (a closing tab's beacon cut off: "body")
     if why:
@@ -343,12 +345,12 @@ async def telemetry_post(request):
     rec, err = sanitize_telemetry(data)
     if rec is None:
         return web.Response(status=400, text=err or "invalid")
-    times.append(now)
+    times.append((now, ip))
     rec["sv_ts"] = int(now)
     if rec["type"] == "page":
         rec["ua"] = _CTRL_CHARS.sub("", str(request.headers.get("User-Agent") or ""))[:200]
     # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header
-    rec["ip"] = wire.client_ip(request)
+    rec["ip"] = ip
     try:
         append_telemetry(request.app["telemetry_path"], rec)
         state["warned"] = False

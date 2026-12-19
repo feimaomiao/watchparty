@@ -4,6 +4,8 @@ import tempfile
 
 import pytest
 
+from helpers import scratch_path
+
 from watchparty import config as c
 
 
@@ -174,3 +176,9 @@ def test_call_stun_has_a_built_in_default_and_can_be_emptied():
         cfg, err = c.validate_config({"callStun": bad})
         assert cfg is None and "callStun" in err, bad
     assert "callStun" not in c.public_subset(c.validate_config({})[0])  # callers get it in call-ok
+
+
+def test_config_json_is_readable_by_its_owner_only():
+    path = scratch_path()
+    c.save_config(path, c.validate_config({})[0])  # (it holds the TURN and ntfy secrets)
+    assert os.stat(path).st_mode & 0o777 == 0o600

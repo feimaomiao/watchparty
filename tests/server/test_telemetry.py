@@ -247,6 +247,24 @@ def test_rate_limit_429_after_burst(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_one_address_cannot_take_everyones_telemetry(monkeypatch):
+    async def scenario():
+        monkeypatch.setattr(telemetry, "TELEMETRY_RATE_PER_ADDR", 2)
+        with tempfile.TemporaryDirectory() as d:
+            runner, base = await _start(os.path.join(d, "t.jsonl"))
+            async with aiohttp.ClientSession() as s:
+
+                async def post(ip):
+                    hdr = {"X-Forwarded-For": ip}
+                    return (await s.post(base + "/telemetry", data=json.dumps(VALID), headers=hdr)).status
+
+                assert [await post("203.0.113.1") for _ in range(3)] == [204, 204, 429]
+                assert await post("203.0.113.2") == 204
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_unwritable_sink_still_204_and_warns_once(caplog):
     async def scenario():
         with tempfile.TemporaryDirectory() as d:

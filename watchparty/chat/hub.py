@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+import urllib.parse
 from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -48,6 +49,9 @@ from watchparty.wire import (
 log = logging.getLogger("watchparty")
 HISTORY_SAVE_DELAY_S = 1.0  # a burst of messages/reactions is one write
 GROUP_ID_MAX = 128  # longer than any room:<id> (the hello checks its form: timeline.is_room)
+WS_FRAME_MAX = 512 * 1024  # a frame from a client: the largest real one is a call photo's part (256 KB)
+HELLO_MAX = 16384  # characters of a hello, read before anyone knows whose it is
+HELLO_WAIT_S = 20  # a socket that hasn't said hello by then is closed
 # Each chat socket's frames go out through its own queue (Outbox), so a receiver that reads slowly
 # or not at all delays only itself. Sizes are in characters, about bytes: every frame is ASCII
 # JSON. The cap holds every photo a viewer may have open at once, plus everything else.
@@ -1077,14 +1081,15 @@ class Hub:
         pinger = None
         rec = None
         try:
-            first = await ws.receive()
-            while first.type in (WSMsgType.PING, WSMsgType.PONG):  # autoping is off
-                if first.type == WSMsgType.PING:
-                    await ws.pong(first.data)
+            async with asyncio.timeout(HELLO_WAIT_S):  # (a TimeoutError ends the socket, below)
                 first = await ws.receive()
+                while first.type in (WSMsgType.PING, WSMsgType.PONG):  # autoping is off
+                    if first.type == WSMsgType.PING:
+                        await ws.pong(first.data)
+                    first = await ws.receive()
             if first.type != WSMsgType.TEXT:
                 return
-            hello = json.loads(first.data)
+            hello = json.loads(first.data) if len(first.data) <= HELLO_MAX else None
             if isinstance(hello, dict):
                 group = _clean_field(hello.get("groupId"), GROUP_ID_MAX)
             # anything but a party room's id is refused before anyone asks Jellyfin who the token is
@@ -1228,9 +1233,27 @@ class Hub:
 
 
 # ---- HTTP routes ----
+def _other_site(request):
+    """Is this socket opened by a page of another site? (No Origin: not a browser's page.)"""
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return False
+    host = urllib.parse.urlsplit(origin).netloc.lower()
+    return host not in (request.host.lower(), request.headers.get("X-Forwarded-Host", "").lower()) or not host
+
+
 async def ws_handler(request):
+    # With Jellyfin sign-in a page of another site has no token to say hello with. Without it, any site
+    # a viewer visits could join as anyone and read the chat.
+    if not request.app["hub"].ident.on and _other_site(request):
+        log.warning(
+            "chat socket refused: a page at %r asked for host %r (a proxy must pass the Host header on)",
+            request.headers.get("Origin", "")[:200],
+            request.host[:200],
+        )
+        return web.Response(status=403, text="another site's page")
     # autoping off so Hub.handle sees the pongs it times; it answers pings itself.
-    ws = web.WebSocketResponse(heartbeat=20, autoping=False)
+    ws = web.WebSocketResponse(heartbeat=20, autoping=False, max_msg_size=WS_FRAME_MAX)
     await ws.prepare(request)
     ip = wire.client_ip(request)  # (same rule as /telemetry)
 

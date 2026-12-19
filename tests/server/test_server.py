@@ -889,3 +889,46 @@ def test_emotes_etag_follows_the_rev_a_restart_bumps():
         await runner2.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_a_socket_must_say_a_small_hello_soon(monkeypatch):
+    async def scenario():
+        monkeypatch.setattr(hub, "HELLO_WAIT_S", 0.2)
+        runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
+        async with websockets.connect(chat_ws(base)) as ws:
+            await asyncio.wait_for(ws.wait_closed(), 3)  # never said hello
+        async with websockets.connect(chat_ws(base)) as ws:
+            await ws.send(json.dumps({"type": "hello", "groupId": "room:abc123", "pad": "x" * hub.HELLO_MAX}))
+            assert (await _recv_type(ws, "error"))["reason"] == "bad-hello"
+        async with websockets.connect(chat_ws(base)) as ws:
+            await ws.send("x" * (hub.WS_FRAME_MAX + 1))
+            await asyncio.wait_for(ws.wait_closed(), 3)
+            assert ws.close_code == 1009
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_without_sign_in_another_sites_page_gets_no_chat_socket():
+    async def scenario():
+        app = create_app(default_cfg(), scratch_path(), "")
+        assert not app["hub"].ident.on
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+
+            async def opens(**headers):
+                try:
+                    async with s.ws_connect(base + "/ws", headers=headers):
+                        return True
+                except aiohttp.WSServerHandshakeError as e:
+                    assert e.status == 403
+                    return False
+
+            assert await opens(Origin=base)
+            assert await opens()  # (a script)
+            assert await opens(**{"Origin": "https://wp.example", "X-Forwarded-Host": "wp.example"})
+            assert not await opens(Origin="https://evil.example")
+            assert not await opens(Origin="null")
+        await runner.cleanup()
+
+    asyncio.run(scenario())

@@ -251,4 +251,4 @@ def load_config(path):
 
 def save_config(path, cfg):
     """Atomic write of a (already-validated) config dict."""
-    write_json(path, cfg, mkdir=True, indent=2, ensure_ascii=False)
+    write_json(path, cfg, mkdir=True, private=True, indent=2, ensure_ascii=False)

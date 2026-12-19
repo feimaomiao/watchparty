@@ -7,8 +7,9 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <script>
   // The page is served at <base>/room and <base>/room/<id>; everything else sits beside it at <base>/.
-  // (the homepage is <base>/ itself)
-  window.__WATCHPARTY_BASE = location.pathname.replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
+  // (the homepage is <base>/ itself). One leading slash: a link to //other.host/… that a proxy tidied
+  // on its way here must not make the scripts below load from that host.
+  window.__WATCHPARTY_BASE = location.pathname.replace(/^\/+/, '/').replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
   document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/room.css">');
   // The chat's emote map, asked for now: the room's own socket sends its history as soon as the chat
   // joins, and the chat (chat-overlay.js, loaded much later) takes this request over when the URL is
@@ -21,7 +22,6 @@
     window.__wpEmotesPrefetch.p.catch(function () {});    // (the chat sees a failure itself and asks again)
   })();
 </script>
-<link rel="preconnect" href="https://cdn.7tv.app">
 </head><body>
 <div id="wp-home" hidden>
   <header class="wp-home-top">

@@ -5,7 +5,7 @@ import os
 import re
 import tempfile
 from aiohttp import web
-from watchparty import config as cfgmod
+from watchparty import admin, config as cfgmod
 from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
@@ -432,3 +432,11 @@ def test_the_remembered_addresses_stay_bounded(monkeypatch):
     assert sorted(by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
     admin._forget_addrs(by, now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)  # all stale
     assert by == {}
+
+
+def test_admin_pages_never_ask_another_host():
+    """A link to //other.host/…/admin that a proxy tidied on its way here: the scripts build their
+    addresses from location.pathname, which still starts with the two slashes the browser has."""
+    for js in (admin._ADMIN_CALLS, admin._ADMIN_JS, admin._ADMIN_NET, admin._SIGNIN_JS):
+        uses = js.split("location.pathname")[1:]
+        assert uses and all(u.startswith(r".replace(/^\/+/,'/')") for u in uses)

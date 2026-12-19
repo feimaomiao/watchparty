@@ -653,7 +653,7 @@ class CopyCache:
         return self
 
     def total(self):
-        return sum(max(e.size, e.need) if e.fill else e.size for e in self.entries.values())
+        return sum(max(e.need, e.fill.size) if e.fill else e.size for e in self.entries.values())
 
     def _drop(self, e):
         self.entries.pop(e.key, None)
@@ -690,6 +690,17 @@ class CopyCache:
             return False
         reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
         return free >= 2 * need + reserve  # (Jellyfin writes its own file beside ours)
+
+    def check_room(self, ent, fill, more):
+        """Raise if a fetch that has outgrown the size its tab gave for it (or gave none) no longer fits:
+        that size is the viewer's word, and the disk is shared with the server's own state."""
+        if fill.size + more <= ent.need:
+            return  # (can_start made room for this much)
+        self.evict(more)
+        reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
+        if self.total() + more > self.cap or shutil.disk_usage(self.dir).free < more + reserve:
+            self.refused[ent.key] = time.monotonic() + COPY_REFUSED_HOLD_S
+            raise IOError("no room for it: larger than the size given")
 
     def refused_now(self, key):
         """Was this conversion refused as short lately? The tab then fetches it itself (and checks it)."""
@@ -736,11 +747,13 @@ class CopyCache:
                         buf += chunk
                         if len(buf) >= COPY_WRITE_BATCH:
                             data, buf = bytes(buf), bytearray()
+                            self.check_room(ent, fill, len(data))
                             await loop.run_in_executor(None, _write_all, f, data)
                             ix.feed(data)
                             fill.size += len(data)
                             fill.poke()
                     if buf:
+                        self.check_room(ent, fill, len(buf))
                         await loop.run_in_executor(None, _write_all, f, bytes(buf))
                         ix.feed(bytes(buf))
                         fill.size += len(buf)

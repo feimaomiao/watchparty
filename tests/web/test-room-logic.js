@@ -29,6 +29,23 @@ function finish() {
   }
   console.log('all room helper tests passed');
 }
+// ---- the room page's base address: never another host's ----
+{
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../web/room.html'), 'utf8');
+  const line = /window\.__WATCHPARTY_BASE = (location\.pathname[^;\n]*);/.exec(html)[1];
+  const base = address => new Function('location', 'return ' + line)(new URL(address));
+  eq(
+    'base: at the root, under a sub-path, and a //host address stays on this site',
+    [
+      base('https://wp.example/room/abc123'),
+      base('https://wp.example/'),
+      base('https://wp.example/wp/room/abc123'),
+      base('https://wp.example//evil.example/..%2fwp/room'),
+      base('https://wp.example/\\evil.example/room')
+    ],
+    ['', '', '/wp', '/evil.example/..%2fwp', '/evil.example']
+  );
+}
 const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i][1] });
 
 // ---- a viewer's settings for a room are that room's only (2026-11-24) ----
