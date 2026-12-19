@@ -14,8 +14,10 @@ from watchparty.wire import _CTRL_CHARS, read_json_body
 log = logging.getLogger("watchparty")
 TELEMETRY_MAX_BYTES = 5 * 1024 * 1024  # single rotation to .1 at this size
 TELEMETRY_BODY_MAX = 8192
-TELEMETRY_RATE_PER_MIN = 120  # global, all clients; excess -> 429
-TELEMETRY_RATE_PER_ADDR = 60  # one address's share of it, so a stranger can't take it all
+TELEMETRY_RATE_PER_MIN = 240  # global, all clients; excess -> 429
+# One address's share of it, so a stranger can't take it all. Several viewers can share an address (a
+# household, a proxy that names none): two of them starting episodes pass 60.
+TELEMETRY_RATE_PER_ADDR = 120
 
 WS_RTT_KEEP = 6  # rolling window the median / jitter are taken over
 WS_RTT_PENDING_MAX_S = 30  # an unanswered ping older than this is forgotten
