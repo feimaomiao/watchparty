@@ -4,6 +4,23 @@ Watch Jellyfin together. Jellyfin is the library, the streams and the sign-in; w
 server beside it (Python, one port, JSON state, no database) with its own party rooms. Nothing is
 installed into Jellyfin.
 
+## What it looks like
+
+![A room playing an episode: the picture with its subtitles, the call's cameras and the chat beside it](docs/screenshots/watching.jpg)
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/home.jpg" alt="The homepage: the room with people in it shown large with a Join button, and every room listed beside it"><br><b>The homepage</b>: who's in which room, and what they're watching.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/lobby.jpg" alt="A room before it starts: the movie's title and description, who is here, and the room's other movies"><br><b>A room's lobby</b>: press play once everyone is here.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/downloads.jpg" alt="The Shows panel: which episodes and movies this browser has downloaded, and how much storage they use"><br><b>Downloads ahead</b>: what each browser already holds.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/call.jpg" alt="A video call filling the screen, with the chat beside it"><br><b>Pure call</b>: the movie pauses and the call takes the screen.</td>
+  </tr>
+</table>
+
+The shows, movies and people here are made up.
+
 ## Features
 
 - **Party rooms**: a synced player. Everyone can play, pause and seek; a start waits until every
