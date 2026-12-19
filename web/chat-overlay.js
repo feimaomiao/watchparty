@@ -3600,9 +3600,11 @@
       });
   }
 
-  function ensureStyles() {
+  // onload: the styles are in (a browser's first visit: well after the dock is up)
+  function ensureStyles(onload) {
     if (document.querySelector('link[data-wp-style]')) return;
     var l = document.createElement('link');
+    l.addEventListener('load', onload);
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
     l.href = BASE + '/chat-overlay.css';
@@ -3876,7 +3878,6 @@
       localStorage.removeItem('wp_color');
     } catch (e) {}
     state.recentEmotes = loadRecent();
-    ensureStyles();
     ensureCall();
     window.addEventListener('wp-call-ready', function () {
       O.callBridge();
@@ -3898,6 +3899,9 @@
     };
     window.addEventListener('resize', onView);
     document.addEventListener('fullscreenchange', onView);
+    // Placed by its size, so again once it has its styles: without them the dock is as wide as the window,
+    // and it stayed at the left edge, over the room's words, until a resize (2026-12-19).
+    ensureStyles(onView);
     window.addEventListener('wp-callslot', function () {
       O.relayout();
     }); // the room's place for the call came or went
