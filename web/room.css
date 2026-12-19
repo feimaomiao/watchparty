@@ -619,9 +619,12 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
               linear-gradient(90deg, rgba(var(--wp-base-rgb), .9) 0%, rgba(var(--wp-base-rgb), .7) 32%, rgba(var(--wp-base-rgb), .12) 66%, rgba(var(--wp-base-rgb), 0) 84%); }
 .wp-hero-body { flex: 0 1 auto; min-height: 0; max-width: 46rem; }
 .wp-hero-invite .wp-hero-body { max-width: 38rem; }
-.wp-hero-title { margin: 0; font: 600 clamp(30px, min(6.6vw, 9vh), 92px)/1 var(--wp-serif);
+.wp-hero-title { margin: 0; font: 600 clamp(30px, min(6.6vw, 9vh), 92px)/1.06 var(--wp-serif);
   letter-spacing: -.018em; text-wrap: balance; text-shadow: 0 2px 28px rgba(0, 0, 0, .45); overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  /* room in the clipped box for the tails of the last line's letters (g, p, y), taken back below it; more
+     than this and the tops of a third, cut line would show */
+  padding-bottom: .085em; margin-bottom: -.085em; }
 .wp-hero-title .material-icons { font-size: .42em; color: var(--dim); vertical-align: .35em; margin-right: .18em; }
 .wp-hero-who { display: flex; align-items: center; gap: 10px; margin: clamp(8px, 1.6vh, 14px) 0 0; font-size: 15px; color: var(--dim);
   font-variant-numeric: tabular-nums; }
