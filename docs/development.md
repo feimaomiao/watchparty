@@ -147,9 +147,14 @@ the runner's environment names a command in `WATCHPARTY_DEPLOY` (the runner's `.
 called with the checkout's path. The command should do what a deploy by hand does: copy
 the files the image needs (the Deploying section in CLAUDE.md lists them), rebuild,
 check the server answers, and roll back if it doesn't. One deploy runs at a time,
-and a newer push that is waiting replaces an older one. A self-hosted runner runs whatever a
-workflow on a branch of this repository tells it to: keep the repository private, and give push
-access only to people you would let run commands on the host.
+and a newer push that is waiting replaces an older one.
+
+**Never register a self-hosted runner on a public repository.** It runs whatever a workflow tells it
+to, and a pull request from a fork brings its own copy of the workflow: the conditions on this job
+don't protect the host, only the absence of a runner does. The job therefore skips itself in a public
+repository. Deploy one of those from the host instead (a timer there that fetches main, checks that
+its CI passed and runs the same command), or from a private copy. In a private repository,
+give push access only to people you would let run commands on the host.
 
 ## File layout
 

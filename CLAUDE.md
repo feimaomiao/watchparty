@@ -66,7 +66,8 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 runs the lint, `./run-tests.sh` (browser harnesses included, on Linux) and a `docker build`; a
 skipped layer fails it. A green push to main is deployed by a self-hosted runner (label
 `watchparty-deploy`, the host's own `WATCHPARTY_DEPLOY` command) while the repository variable
-`DEPLOY_ON_MAIN` is `true`: pushing to main deploys, so run the manual checks above first.
+`DEPLOY_ON_MAIN` is `true` and the repository is private (a public one must have no self-hosted
+runner): pushing to main then deploys, so run the manual checks above first.
 
 Run the server locally with `.venv/bin/python watchparty_server.py` (the launcher; the code is the
 `watchparty/` package) and `--config <dir>/config.json` (also `--host`, `--port`). Every setting

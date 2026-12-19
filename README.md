@@ -54,7 +54,7 @@ media server.
 | **Friends on a tailnet** (simplest) | `tailscale serve --bg http://127.0.0.1:8770`, and Jellyfin on the tailnet over HTTPS too. Calls connect directly between tailnet members. |
 | **Public, behind a reverse proxy** (Caddy, nginx…) | Give it its own hostname (routes are at `/`; a sub-path must be stripped). Pass WebSocket upgrades. Set **Viewer address header** to a header your proxy sets. A proxy on another host needs `"8770:8770"` in `docker-compose.yml`. |
 | **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only, turn Rocket Loader off, and don't let `.js` be cached. Cloudflare's terms limit video on its CDN: turn party copies off, or read them first. |
-| **LAN or tailnet only, nothing outside** | Empty **STUN servers** in `/admin` → Calls: no outside server is contacted. |
+| **LAN or tailnet only, nothing outside** | In `/admin`, empty **STUN servers** (Calls) and turn **7TV emotes** off (Chat); leave the relay and the ntfy notices unset. Then nothing outside is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
 | **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd). |
 
@@ -88,12 +88,16 @@ scratch is a new server: save its address again, or empty `"jellyfinId"`.
 ## Security
 
 - Every chat socket and request that reads or changes anything private is checked with Jellyfin: the
-  page's token decides who someone is. Tokens are never logged or stored.
+  page's token decides who someone is. This server never logs or stores a token. The browser keeps its
+  own, and some stream addresses it asks **Jellyfin** for carry it (`api_key=`), as in Jellyfin's own web
+  player: if a proxy in front of Jellyfin logs whole addresses, leave the query out.
 - `/admin` is for Jellyfin's administrators only: a session cookie from the browser's own Jellyfin
   sign-in, or a name and password checked with Jellyfin (scripts: HTTP Basic). Wrong tries lock out
-  their address.
+  their address, told by **Viewer address header**: the proxy must set that header or add to it, and viewers
+  must not be able to reach the port around the proxy, or a guesser can claim any address.
 - `"jellyfinAuth": false` (only in `config.json`) trusts the name each browser claims: anyone can pose
-  as anyone. Only for a private network with no Jellyfin to ask.
+  as anyone. Only for a private network with no Jellyfin to ask. Other sites' pages are refused the chat
+  socket then, so a proxy must pass the `Host` header on (or set `X-Forwarded-Host`).
 - Calls are browser to browser, so callers can learn each other's public IP address (unless **Always
   use the relay** is on and a relay is handed out). Neither this server nor the STUN/TURN server can read a call.
 - Account pictures are shrunk in the browser to a small JPEG (the original, and any location in it, is
@@ -101,7 +105,32 @@ scratch is a new server: save its address again, or empty `"jellyfinId"`.
   signing in.
 - There is no moderation: the trust model is a private group.
 
+Found a hole? [SECURITY.md](SECURITY.md) says how to report it privately.
+
+## What it records, and who it contacts
+
+Nothing is sent to this project's authors. On your own server, beside `config.json`:
+
+- `telemetry.jsonl` (5 MB, then one older file): how playback, downloads and calls went. Rows name the
+  viewer, their device and IP address, and what they watched.
+- `watchparty.log` (20 MB files, rotated): the same events, with each request's address and browser.
+- `history.json` and `profiles.json`: each room's last messages; names, colors and pictures.
+
+There is no switch for it yet: tell your viewers. [docs/telemetry.md](docs/telemetry.md) describes the rows.
+
+With the default settings, viewers' browsers also contact Cloudflare's STUN server (in a call) and
+7TV's image server (for emotes), which see their IP addresses; this server asks 7TV for the emote sets.
+
 ## More
 
 - [`docs/development.md`](docs/development.md): tests, the pre-commit hook, the file layout.
 - [`docs/telemetry.md`](docs/telemetry.md): telemetry rows, log lines, party copies on the server.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): bug reports and pull requests.
+
+## License
+
+[MIT](LICENSE). The libraries and fonts vendored into `web/` keep their own licenses (Apache-2.0, MIT,
+BSD, LGPL-2.1+, OFL-1.1 and others): see the `web/*-NOTICE.txt` files. The Docker image also builds
+FFmpeg (LGPL-2.1+) and installs ffsubsync (MIT) and its dependencies.
+
+Not affiliated with Jellyfin or 7TV.

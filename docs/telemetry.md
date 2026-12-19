@@ -9,7 +9,9 @@ The party room page loads `stall-telemetry.js`. It posts to `/telemetry`: one re
 the moment it happened, so you can tell a starved link from a decode/seek hiccup) and a
 `sample` every 20 s (seconds buffered ahead, frontier growth rate, dropped frames, an
 in-page HTTP round-trip probe to this server, the page's device id). Everything lands in
-`telemetry.jsonl` as JSONL.
+`telemetry.jsonl` as JSONL, which moves to `telemetry.jsonl.1` at 5 MB (replacing the one before).
+The server stamps every row posted to `/telemetry` with the time and the viewer's IP address (`ip`),
+so the file says who watched what, and from where: treat it as private. There is no setting that turns it off.
 
 Rows from a party room name the viewer and device the room signed in with. Its `startup` rows
 start when the room loads an item (trigger `room-item`, or `room-reload` for the same item again),
@@ -134,6 +136,14 @@ the fastest of its last 3 `GET /healthz`, over the same path as the media (`prob
 rows). The second: the server pings each chat WebSocket every 10 s and times the browser's
 automatic pong, the median of the last 6 pings ± the mean change between consecutive pings
 (jitter); a call's `call-stats` rows carry it (`chatRttMs`, `chatJitterMs`).
+
+## Call rows
+
+In a call, each page reports on every other caller about every 30 s (`callstats` rows): the round
+trip, loss, rates and picture sizes each way, the quality limits in force and that viewer's own
+quality settings, the layout, and who the other caller is. `callevent` rows are joins, camera
+fallbacks and errors; `call` rows are the calls themselves, with who was in them. The fields are
+listed at the top of `watchparty/call/calltel.py`.
 
 ## The relay probe
 
