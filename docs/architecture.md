@@ -1,0 +1,234 @@
+# Architecture
+
+How watchparty fits together: the server, its protocols, the browser modules, and the constraints
+behind the design. For the full file tree, setup, and test layers see
+[docs/development.md](development.md); for telemetry schemas, emote polling, and party-copy server
+internals see [docs/telemetry.md](telemetry.md).
+
+## System topology
+
+watchparty is a single-port `aiohttp` server (`:8770`) that runs alongside Jellyfin. Nothing is
+installed into `jellyfin-web`: watchparty serves its own homepage (`/`) and party room page
+(`/room/<id>`), while Jellyfin remains the media library, stream/download origin, and sign-in
+provider.
+
+```mermaid
+flowchart LR
+  subgraph Browsers["Viewers' browsers"]
+    A["Browser A (room.html + ES5 modules)"]
+    B["Browser B (room.html + ES5 modules)"]
+  end
+
+  WP["watchparty server (:8770)\naiohttp + JSON state + copies/"]
+  JF["Jellyfin (:8096)\nQuick Connect, items, HLS, downloads"]
+  EXT["Optional external\n7TV emotes, STUN/TURN, ntfy"]
+
+  A <-->|"HTTPS + /ws (chat, timeline, call signaling)"| WP
+  B <-->|"HTTPS + /ws"| WP
+  A <-->|"HTTPS (CORS): Quick Connect, PlaybackInfo, streams, originals"| JF
+  B <-->|"HTTPS (CORS)"| JF
+  WP <-->|"HTTP: token verification, admin check, copy cache fetch"| JF
+  A <-->|"WebRTC mesh (UDP / TURN): voice & video media"| B
+  WP -.->|"7TV poll, Cloudflare TURN mint, ntfy notices"| EXT
+  A -.->|"STUN / TURN, 7TV emote images"| EXT
+```
+
+Key boundaries:
+- **Viewers' browsers talk directly to Jellyfin** (at `jellyfinPublicUrl`) for Quick Connect sign-in,
+  library browsing, `PlaybackInfo`, HLS/direct streams, progress reporting, and direct-play original
+  downloads.
+- **watchparty verifies identity with Jellyfin** (at `identity.JELLYFIN_URL`, discovered by
+  `identity.JellyfinFinder`: `jellyfinServerUrl`, else `jellyfinPublicUrl`, else local `:8096`
+  guesses matched by `jellyfinId`). Access tokens are never logged or persisted to disk.
+- **Call media never traverses watchparty**: `/ws` only introduces peers and relays SDP/ICE
+  signaling; audio and video travel browser-to-browser (or through an optional TURN relay).
+
+## Server (`watchparty/`)
+
+One `aiohttp` application on one port, wired in `watchparty/app.py`:
+- **`create_app(...)`** constructs the entire app with injectable dependencies (Jellyfin checks,
+  emote fetcher, TURN provider, `ffmpeg`/`ffsubsync`, notifier, and `*_path=None` for in-memory
+  state). Server tests call `create_app()` directly rather than mocking globals.
+- **`make_app()`** is the production wiring, reading `config.json` and CLI paths from
+  `watchparty/settings.py` (`beside_config()` places `profiles.json`, `history.json`,
+  `telemetry.jsonl`, `watchparty.log`, `pictures/`, `copies/`, and `subsync/` next to
+  `config.json`).
+- **Frozen `Application` rule**: because `aiohttp` freezes `app[...]` once started, mutable runtime
+  state lives inside pre-created dicts (`app["auth"]`, `app["config_state"]`, `app["admin_cache"]`,
+  `app["telemetry_state"]`).
+- **Atomic JSON persistence**: `config.py`, `profiles.py`, `HistoryStore` (`chat/hub.py`), and
+  `calltel.py` persist JSON files via `watchparty/jsonfile.py:write_json` (temp file + replace).
+  There is no database.
+
+Subsystems by package (see [docs/development.md](development.md#file-layout) for every file):
+- `watchparty/chat/` — `Hub`, `Room`, `HistoryStore`, per-socket `Outbox`, stickers, and 7TV emote
+  resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`).
+- `watchparty/room/` — `PartyRooms` lifecycle and HTTP (`rooms.py`), per-room state (`party.py`),
+  and the pure `Timeline` state machine (`timeline.py`).
+- `watchparty/call/` — `CallRelay` signaling and call photos (`calls.py`), the optional TCP relay
+  measurement probe (`relayprobe.py`), and call telemetry summaries (`calltel.py`).
+- `watchparty/media/` — party-copy conversion slot and server copy cache (`copies.py`,
+  `docs/telemetry.md#party-copies-the-server-side`), fMP4 fragment indexing (`fmp4.py`), and
+  `ffsubsync` subtitle alignment jobs (`subsync.py`).
+- Root modules — `config.py` (schema, `DEFAULTS`, `FILE_ONLY`, `SECRET_KEYS`), `identity.py`,
+  `admin.py`, `profiles.py`, `telemetry.py`, `wire.py`, `assets.py`, `settings.py`, `jsonfile.py`.
+
+### HTTP routes and authentication
+
+Source of truth: route registration in `watchparty/app.py`.
+
+| Auth level | Routes | Notes |
+| --- | --- | --- |
+| **Public (no sign-in)** | `GET /healthz`, `GET /`, `GET /room`, `GET /room/{rid}`, `GET /config.json`, `GET /emotes.json`, `GET /<web asset>`, `GET /pictures/{pid}.jpg`, `POST /telemetry` | `/config.json` serves only `config.public_subset` (no secrets). `/pictures/{pid}.jpg` uses unguessable random IDs. Static assets are served strictly from `WEB_ASSETS` in `watchparty/assets.py`. |
+| **Jellyfin token** (`X-Jellyfin-Token`, or `X-Watchparty-User` when `jellyfinAuth: false`) | `GET /rooms.json`, `POST /rooms`, `DELETE /rooms/{rid}`, `GET/POST /profile`, `POST/DELETE /profile/picture`, `POST /copies/slot`, `POST /copies/rooms`, `POST /subsync` | Token is verified via `Hub.ident` against Jellyfin. |
+| **Short-lived ticket / opaque key** | `GET /copies/file`, `GET /copies/index`, `GET /subsync/file/{name}`, `GET /subs/{item}/{msid}/{sub}.{fmt}`, `GET /probe/ws` | Tickets are minted after Jellyfin-authenticated requests (or `call-ok` for `/probe/ws`); query-string secrets (`t=`, `access_token=`, `api_key=`) are redacted from logs by `_RedactSecrets` in `app.py`. |
+| **Jellyfin administrator** (session cookie from `/admin/session`, or HTTP Basic) | `GET/POST /admin`, `POST /admin/refresh-emotes`, `GET /admin/calls.json`, `GET/POST/DELETE /admin/session` | When `jellyfinAuth: true`, requires a Jellyfin admin token or admin credentials verified with Jellyfin. `adminPassword` (scrypt hash; plain text in `config.json` is hashed on next start) applies **only** when `jellyfinAuth: false`. Failed attempts lock out per `wire.client_ip()`. |
+
+## WebSocket protocol (`/ws`)
+
+Source of truth: `Hub.handle()` and `Hub._frames` in `watchparty/chat/hub.py`.
+
+### Handshake and connection lifecycle
+1. A client connects to `/ws` (when `jellyfinAuth: false`, cross-origin `Origin` headers are
+   rejected with `403`).
+2. The first frame must be `{"type": "hello", "groupId": "room:<id>", ...}` within `HELLO_WAIT_S`
+   (20 s). Any non-room group ID is rejected with `bad-hello`; deleted or invite-only rooms are
+   refused by `PartyRooms.refuse()`. With `jellyfinAuth: true`, the hello's Jellyfin token
+   determines the user identity.
+3. The server replies with `{"type": "joined", ...}` containing the room's chat history, present
+   users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `streamOnly`,
+   server clock `now`, and `build` (`assets.web_build()`, so stale tabs offer a reload).
+4. Each socket writes through its own bounded `Outbox` queue so one slow reader never stalls a
+   room broadcast.
+5. The server disables `aiohttp` autoping and sends its own WebSocket pings: every 10 s for RTT
+   measurement (`chatRttMs` / `chatJitterMs`), and every 3 s for active room players so a silent
+   drop is detected in ~9 s (`PLAYER_PINGS_UNANSWERED = 2`). On server shutdown, `_close_sockets`
+   sends `1001` immediately so Docker does not wait on heartbeat timeouts before flushing state.
+
+### Frame groups
+
+Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}`):
+
+- **Chat & presence**: `msg`, `react`, `nick`, `color`, `typing` → broadcasts `msg`, `react`,
+  `profile`, `typing`, `present`. Server pushes `emotes` when 7TV sets change (`emotepoll.py`).
+- **Stickers**: `sticker`, `unsticker` → server validates rate/bounds (`chat/stickers.py`) and
+  broadcasts `sticker` (with `evicted` IDs) / `unsticker`, or `sticker-no` to the sender.
+- **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
+- **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
+  `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
+- **Clock sync**: `clock` → echoed with server `now` so each browser estimates clock offset.
+- **Playback timeline** (`TIMELINE_FRAMES`): `tl-load`, `tl-cmd`, `tl-ready`, `tl-wait`,
+  `tl-ended`, `tl-next`, `tl-player` → server broadcasts `timeline` and `tl-waiting`.
+- **Call signaling & photos** (`CallRelay` in `watchparty/call/calls.py`): `call-join`,
+  `call-leave`, `call-media`, `call-pure`, `rtc`, `call-photo-req`, `call-photo-part`,
+  `call-photo-end`, `call-photo-no` → server sends `call-ok` (with ICE servers + optional probe
+  ticket) / `call-error`, broadcasts `call-state`, and relays `rtc` / `call-photo-*` peer-to-peer.
+- **Call telemetry**: `call-stats`, `call-event` → recorded by `calltel.CallLog`.
+
+### Server-owned timeline (`watchparty/room/timeline.py`)
+
+`Timeline` is pure state (no sockets, no wall clock; `now` and the current player map are passed
+in). Phases:
+
+```
+idle ──(load)──► loading ──(all ready)──► paused
+                    │                       │
+                    │                    (play)
+                    ▼                       ▼
+                 waiting ◄──(stall/drop)── starting ──(all ready)──► playing
+                    │                       ▲                           │
+                    └──(all clear)──────────┘                           │
+                                            └────(seek / next item)─────┘
+```
+
+- When `playing`, the shared position is `pos + (now - at) / 1000` with `at` placed `START_LEAD_MS`
+  (250 ms) in the future so every player starts on the same instant and nudges `playbackRate`
+  instead of seeking for small drift.
+- **One vote per viewer**: a viewer with two tabs counts once—ready as soon as any of their tabs is
+  ready—so a background tab that never loads video cannot wedge a start.
+- **Drop grace and reconcile**: an abrupt socket drop while playing gets a short grace period
+  (`DROP_GRACE_S`) before pausing the room; when the viewer reconnects with their player's current
+  position (`play` in `hello`), `Timeline.back()` lets the room keep playing if they are on clock
+  or reconciles everyone to their position.
+- **Up next**: `next_at` is an item *position* (not a wall timer), so pauses and stalls freeze the
+  auto-advance countdown.
+
+## Browser (`web/`)
+
+All frontend code is plain ES5-style IIFEs with **no build step, no transpiler, and no bundler**.
+Every served file sits flat in `web/` (one URL namespace so modules load siblings beside
+themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
+
+### Boot chain and split-file namespaces
+
+1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
+   room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
+   `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-player.js` →
+   `room-info.js`. They share `window.__wpRoomApp` (`R`).
+2. After Jellyfin sign-in (`afterSignIn()` in `web/room.js`), `room.js` populates
+   `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
+   - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
+   - `chat-overlay.js` → loads `overlay-call.js` and `overlay-stickers.js` (shared
+     `window.__wpOverlayApp`), and lazy-loads `call.js` (`window.__wpCall`) when entering a call,
+     which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
+   - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
+     `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
+
+### The `window.__wpHost` contract
+
+`room.js` defines `window.__wpHost` before loading `chat-overlay.js` or `local-copy.js`, and every
+module reads it **at call time** (never at load time) so harnesses (`tests/harness/room-host-stub.js`)
+can stub it cleanly:
+
+| Member | Purpose |
+| --- | --- |
+| `group()`, `user()`, `token()` | Active `room:<id>`, signed-in Jellyfin username, and access token |
+| `apiClient()` | Minimal Jellyfin `ApiClient` shim (`accessToken`, `getUrl`, `getCurrentUserId`, `deviceId`, `getItem`, `_currentUser`) |
+| `socket()` | WebSocket-shaped channel multiplexed over the room's own `/ws` connection |
+| `nowItem()`, `source(v)`, `stream()`, `pause()` | Current Jellyfin item metadata, rolling-pieces source info, stream bitrate stats (`pipeBps`/`contentBps`), and timeline pause |
+| `roomSetting`, `pref`, `setPref`, `streamOnly()`, `setStreamOnly(on)` | Per-room browser prefs and server-backed streaming-only flag |
+| `settingsSlot()`, `openSettings(part)`, `settingsChanged()` | Mount point and hooks for overlay tabs inside the room's Settings sheet |
+| `callSlot()`, `infoUp()`, `picture()` | Layout handoff between the video stage, room info view, and call tiles |
+| `duckOn()`, `duck(depth)` | Audio ducking control while a call participant speaks |
+| `link()`, `linkSample(bps, src)`, `levels()` | Shared measured link speed (`wp_link`) and quality tier list |
+
+### Shared patterns and duplicated helpers
+- **Prototype-free maps**: dictionaries keyed by usernames, call IDs, or emote names use
+  `Object.create(null)` (`dict()`/`own()`) so keys like `hasOwnProperty` or `__proto__` never
+  collide.
+- **Node exports**: each core browser module ends with a `if (typeof module !== 'undefined')` block
+  exporting pure helpers for `tests/web/test-*-logic.js`.
+- **Intentionally duplicated helpers**: because modules load independently without a bundler, a few
+  small pure helpers are copied across files (`clipCurve`/`softClipCurve`, `connKind`, `ahead`,
+  `fallbackProfile`, `directSound`, and JS/Python `replyExcerpt`). The Node unit tests assert that
+  every copy stays identical.
+
+## Design decisions and browser/Jellyfin quirks
+
+- **WebRTC mesh only (no SFU or server media relay)**: watchparty targets small private groups on
+  tailnets or home connections. Browser-to-browser media keeps the server single-port, stateless
+  for media, and end-to-end encrypted; strict NATs use standard TURN (`/admin` → Calls).
+  `/probe/ws` (`relayprobe.py`) only measures TCP-relayed jitter/RTT to inform that tradeoff—it
+  never carries call media.
+- **No timeout on start/buffering waits**: waiting indefinitely until every active viewer is ready
+  (while dropping sockets that leave) avoids silently desyncing slow links; anyone can still press
+  play to override a dropped-viewer hold.
+- **Single server-wide conversion slot + rolling 32 MiB pieces**: Jellyfin writes a whole converted
+  movie into its transcode cache (~50–80 GB for 4K), so `/copies/slot` serializes conversions,
+  `CopyCache` fetches once for all viewers, and `local-copy-roll.js` + `fmp4.py` fetch movies in
+  rolling 32 MiB byte-range windows so viewers don't wait for multi-GB downloads before pressing
+  play.
+- **Jellyfin fMP4 `tfhd` `base-data-offset` vs. Chrome MSE**: Jellyfin's converted fragments carry
+  an absolute `base-data-offset` in each `tfhd` box, which Chrome MSE rejects. `mseFix()` in
+  `web/local-copy-roll.js` patches fragments in place (same byte length, replacing the offset with
+  `default-base-is-moof` and an 8-byte `free` box).
+- **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
+  segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/room.js` places
+  each fragment at its true media time (`tests/e2e_hls/stream_restart.js` verifies this).
+- **Hidden tabs in Chrome load no `<video>`**: a background tab that has never played cannot
+  decode/verify a finished downloaded copy itself, and Playwright pages are always reported as
+  visible. Cache-backed copies therefore rely on the server's integrity check, and hidden-tab
+  regressions are tested over raw CDP in `tests/e2e_sim/`.
+- **Jellyfin 10.11 track selection**: `PlaybackInfo` only honors `AudioStreamIndex` when
+  `MediaSourceId` is included in the request (`web/room-player.js`, `web/local-copy.js`); otherwise
+  Jellyfin falls back to the account's last remembered track.

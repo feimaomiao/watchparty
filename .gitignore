@@ -22,6 +22,7 @@ skills-lock.json
 .ruff_cache/
 .pytest_cache/
 CLAUDE.local.md
+AGENTS.local.md
 # the server's state, beside config.json (by default here)
 config.json.*
 /history.json*
