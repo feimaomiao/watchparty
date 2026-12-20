@@ -7,6 +7,32 @@ npm install                               # Playwright + prettier (dev-only)
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
+## Running locally
+
+Start the server directly from the checkout:
+
+```bash
+.venv/bin/python watchparty_server.py --config /tmp/wp-dev/config.json --port 8770
+```
+
+Two ways to develop locally, depending on what you are working on:
+
+- **Without Jellyfin** (fast loop for `/admin`, `/config.json`, `/emotes.json`, `/ws` clients,
+  and server/harness work): put `{"jellyfinAuth": false, "adminPassword": "dev"}` in your dev
+  `config.json` before starting. The server hashes `adminPassword` on start and trusts the `user`
+  name in each `/ws` `hello` (and `X-Watchparty-User` on HTTP routes). Note that `/` and
+  `/room/<id>` still require `jellyfinPublicUrl` in the browser (Quick Connect sign-in and media
+  items come from Jellyfin), so interactive room/player work needs a Jellyfin.
+- **With the throwaway Jellyfin** (full interactive rooms, playback, Quick Connect, party copies,
+  and `tests/e2e_room/`): run `bash tests/e2e_jellyfin/throwaway_jellyfin.sh up` with local Docker.
+  It starts Jellyfin on `http://127.0.0.1:18096` with generated test movies/episodes and two
+  accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). On Apple Silicon, keep the
+  default `WP_SPTEST_PLATFORM=linux/amd64` (the arm64 image has hit random SIGILL crashes under
+  some Linux VMs). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
+  `http://127.0.0.1:18096`. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+
+## Pre-commit hooks
+
 The commit hooks are [pre-commit](https://pre-commit.com) (`.pre-commit-config.yaml`, in the dev
 group), on every commit and every merge, over what is staged: file hygiene from
 [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks) (whitespace, final newlines, line
@@ -18,9 +44,9 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
 `--all-files`.
 
 - **Unstaged edits are set aside while the hooks run.** pre-commit saves the unstaged changes to tracked
-  files as a patch, runs on the staged content, then puts them back. Commit from your own worktree: in
-  a checkout another session is writing in, a write that lands during those ~45 s can be lost.
-  Untracked files are not set aside, so the tests see them.
+  files as a patch, runs on the staged content, then puts them back. Avoid committing in a checkout
+  that another editor or agent session is actively writing to, or a write that lands during those
+  ~45 s can be lost. Untracked files are not set aside, so the tests see them.
 - **Vendored files** (the `&vendored` exclude in the config, the same JS as `.prettierignore`) get no
   whitespace, newline or format fixes: `web/rnnoise-NOTICE.txt` pins `rnnoise-worklet.js`'s sha256.
 - **Versions**: `pre-commit autoupdate --repo https://github.com/pre-commit/pre-commit-hooks` moves
@@ -36,6 +62,9 @@ Without it they're reported as SKIPPED, never as passed:
 ```bash
 ./run-tests.sh
 ```
+
+On Linux, point `CHROME` at your Chrome/Chromium binary (e.g. `CHROME=/usr/bin/google-chrome
+./run-tests.sh`). On macOS it defaults to `/Applications/Google Chrome.app/...`.
 
 The layers, individually:
 
@@ -65,7 +94,7 @@ The layers, individually:
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
 
-Before deploying a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]`. It's
+Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]`. It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
@@ -124,6 +153,26 @@ More manual checks, for what no harness can fake:
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
 asserts the results. It is not collected by pytest.
+
+## Writing tests
+
+- **Server (`tests/server/test_*.py`)**: wire an app in memory with `watchparty.app.create_app()`
+  (passing injectable fakes for Jellyfin, 7TV, TURN, or `ffmpeg`, and leaving `*_path=None` so
+  nothing touches disk). `tests/server/helpers.py` starts the app on port 0 (`serve(app)`) and
+  provides `http()`, `join()`, `call_join()`, `recv_type()`, and `until_mark()`.
+- **Browser logic (`tests/web/test-*-logic.js`)**: export pure functions at the bottom of a `web/`
+  module under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
+  Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
+- **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
+  (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
+  `../../web/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
+  `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
+  15 s of virtual time.
+- **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` is on
+  `WEB_ASSETS` (or a `*-NOTICE.txt`) and every Python folder under `watchparty/` has an
+  `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
+  pointing `WP_DEPLOY_CONF` or `git config watchparty.deployConf` at it enables an extra parity
+  check; it skips automatically when unset.
 
 ## CI
 
@@ -228,5 +277,7 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
-docs/                           # development and telemetry notes; screenshots/ is the README's pictures
+AGENTS.md, CLAUDE.md            # agent-agnostic contributor/agent rules (CLAUDE.md imports AGENTS.md)
+.github/                        # CI workflow (ci.yml) and issue / PR templates
+docs/                           # architecture, development, and telemetry docs; screenshots/ is the README's pictures
 ```

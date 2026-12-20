@@ -99,7 +99,8 @@ calls** only measures what a server-relayed call would feel like ([docs/telemetr
 Everything is in `/admin`, kept in `config.json` beside the server's other files (`profiles.json`,
 `history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`). Secrets are write-only. Only these
 are set in `config.json` by hand, read at start: `ffmpeg` (the subtitle check's ffmpeg; empty: no
-check) and `jellyfinAuth` (see [Security](#security)).
+check) and `jellyfinAuth` (see [Security](#security)). Every key and its default is documented in
+[`watchparty/config.py`](watchparty/config.py).
 
 **Locked out of `/admin`** (Jellyfin unreachable, or no administrator can sign in): stop the server,
 set `"jellyfinAuth": false` and `"adminPassword": "<new one>"` in `config.json`, start it, sign in
@@ -144,9 +145,11 @@ With the default settings, viewers' browsers also contact Cloudflare's STUN serv
 
 ## More
 
-- [`docs/development.md`](docs/development.md): tests, the pre-commit hook, the file layout.
+- [`docs/architecture.md`](docs/architecture.md): system topology, WebSocket/HTTP protocols, browser module contracts, and design notes.
+- [`docs/development.md`](docs/development.md): running locally, tests, pre-commit hooks, CI, and file layout.
 - [`docs/telemetry.md`](docs/telemetry.md): telemetry rows, log lines, party copies on the server.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): bug reports and pull requests.
+- [`AGENTS.md`](AGENTS.md): coding rules and verification guide for contributors and coding agents.
 
 ## License
 
