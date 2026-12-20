@@ -14,19 +14,21 @@ _LONE_SURROGATES = re.compile("[%s-%s]" % (chr(0xD800), chr(0xDFFF)))
 
 # Where the client's own address is, behind the proxy in front of this server (config clientIpHeader):
 # tailscale serve and most reverse proxies put it in X-Forwarded-For; behind a Cloudflare Tunnel,
-# CF-Connecting-IP is the one Cloudflare sets itself. Display only (logs, telemetry rows), never a permission.
+# CF-Connecting-IP is the one Cloudflare sets itself. For logs, telemetry rows and the per-address limits
+# (/admin's wrong sign-ins, /telemetry); never a permission: a client that gets past the proxy can send any.
 CLIENT_IP_HEADER = "X-Forwarded-For"
 
 
 def client_ip(request):
     """The client's address: the configured header's LAST entry (the one the proxy nearest this
-    server added; earlier ones are whatever the client sent), else the socket's peer."""
+    server added; earlier ones, and earlier lines of the same header, are whatever the client sent),
+    else the socket's peer."""
     try:
         cfg = request.app["config"]
     except (KeyError, TypeError):
         cfg = None
     hdr = (cfg.get("clientIpHeader") if isinstance(cfg, dict) else None) or CLIENT_IP_HEADER
-    v = str(request.headers.get(hdr) or "").split(",")[-1].strip()
+    v = ",".join(request.headers.getall(hdr, [])).split(",")[-1].strip()
     return _CTRL_CHARS.sub("", v or str(request.remote or ""))[:64]
 
 

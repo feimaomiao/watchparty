@@ -4,11 +4,11 @@
 # stay manual. The deploy file list check in tests/server/test_manifest.py only runs where the
 # host's list is named (WP_DEPLOY_CONF), so it is not covered here.
 #
-# A push to main that passes is deployed by the `deploy` job, on a self-hosted runner the host
-# registers with the label `watchparty-deploy`. How it deploys is the host's own: the runner's
-# environment names a command (WATCHPARTY_DEPLOY), called with the checkout's path. The job runs
-# only while the repository variable DEPLOY_ON_MAIN is `true` (Settings -> Secrets and variables ->
-# Actions -> Variables), so a copy with no such runner never queues it. docs/development.md -> CI.
+# A push to main that passes publishes the image to the GitHub Container Registry
+# (ghcr.io/<owner>/<repo>: `latest`, and `sha-<commit>` for each), for linux/amd64 and linux/arm64.
+# Nothing is deployed from here: a host pulls the image itself (README -> Quickstart). Every job runs
+# on GitHub's own runners; never add a self-hosted one (a fork's pull request brings its own copy of
+# this file). docs/development.md -> CI.
 name: CI
 
 on:
@@ -75,21 +75,114 @@ jobs:
       - name: The image builds (Dockerfile, uv.lock)
         run: docker build -t watchparty-ci .
 
-  deploy:
+  # The image, on a green push to main (or Run workflow, which tags only sha-<commit> off main). Each
+  # platform is built on its own kind of runner (its ffmpeg would take hours emulated), pushed by
+  # digest, and `publish` joins them under one name. Pull requests never get here, and never get the
+  # token's packages: write.
+  image:
     needs: [test, docker]
-    if: vars.DEPLOY_ON_MAIN == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: [self-hosted, watchparty-deploy]
+    if: github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    # one at a time, never cut off mid-way; a newer push waiting replaces an older one waiting
-    concurrency:
-      group: deploy
-      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
-      - name: Deploy (the runner's own command)
+      - name: Image name (ghcr.io/<owner>/<repo>, lower case)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.image }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.platform }} by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+      - name: Keep the digest for publish
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    # one at a time, in the order pushed
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+      - name: Image name, and whether this commit is still main's newest (only then is it `latest`)
+        id: name
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "${WATCHPARTY_DEPLOY:-}" ]; then
-            echo "::error::this runner's environment has no WATCHPARTY_DEPLOY (the deploy command)"
-            exit 1
-          fi
-          "$WATCHPARTY_DEPLOY" "$GITHUB_WORKSPACE"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$head" = "$GITHUB_SHA" ]; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@v5
+        id: meta
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=raw,value=latest,enable=${{ steps.name.outputs.latest }}
+            type=sha,format=short
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join the platforms under the tags
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          args=()
+          while IFS= read -r t; do args+=(--tag "$t"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          while IFS= read -r a; do args+=(--annotation "$a"); done < <(jq -r '.annotations[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          for d in *; do args+=("$IMAGE@sha256:$d"); done
+          docker buildx imagetools create "${args[@]}"
+      - name: What was published
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"

@@ -709,6 +709,31 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
     asyncio.run(scenario())
 
 
+def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop():
+    async def scenario():
+        asked, gate = [], asyncio.Event()
+
+        async def slow(name, word):
+            asked.append(word)
+            await gate.wait()
+            return False
+
+        app = create_app(default_cfg(), scratch_path(), "", admin_login=slow, admin_check=_tokens(TOKENS))
+        n = admin.ADMIN_ALL_FAILS + 20
+        states = [
+            asyncio.ensure_future(admin._password_state(app, "203.0.113.%d" % i, "alice", "guess-%d" % i))
+            for i in range(n)
+        ]
+        await asyncio.sleep(0.05)
+        assert len(asked) == admin.ADMIN_ALL_FAILS + 1  # (the last of them trips the lock)
+        gate.set()
+        got = await asyncio.gather(*states)
+        assert got.count("locked") == n - len(asked) and app["admin_fails"]["until"] > 0
+        assert app["admin_fails"]["flying"] == {}
+
+    asyncio.run(scenario())
+
+
 def test_a_token_signed_out_on_the_pages_opens_no_session_for_a_while(monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])

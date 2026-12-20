@@ -64,9 +64,10 @@ Manual end-to-end checks, not part of `run-tests.sh` (their headers have the det
 
 **CI** (`.github/workflows/ci.yml`, `docs/development.md` → CI): every pull request and push to main
 runs the lint, `./run-tests.sh` (browser harnesses included, on Linux) and a `docker build`; a
-skipped layer fails it. A green push to main is deployed by a self-hosted runner (label
-`watchparty-deploy`, the host's own `WATCHPARTY_DEPLOY` command) while the repository variable
-`DEPLOY_ON_MAIN` is `true`: pushing to main deploys, so run the manual checks above first.
+skipped layer fails it. A green push to main publishes the image (`ghcr.io/<owner>/<repo>:latest`
+and `:sha-<commit>`, amd64 + arm64); nothing deploys from CI, and the repository has no self-hosted
+runner (a fork's pull request could run anything on one). Hosts pull the image, so run the manual
+checks above before merging.
 
 Run the server locally with `.venv/bin/python watchparty_server.py` (the launcher; the code is the
 `watchparty/` package) and `--config <dir>/config.json` (also `--host`, `--port`). Every setting
@@ -184,7 +185,8 @@ files and their NOTICEs may live in `web/`. `tests/server/test_manifest.py` chec
 ## Deploying
 
 How this copy is deployed is the host's own and stays out of the repo: put it in
-`CLAUDE.local.md` (gitignored, loaded beside this file). The image is the `Dockerfile`; a deploy
+`CLAUDE.local.md` (gitignored, loaded beside this file). The image is the `Dockerfile`, published by
+CI (`docker compose pull && docker compose up -d` takes the newest); a deploy
 that copies files rather than the whole checkout must carry `Dockerfile`, `pyproject.toml`,
 `uv.lock`, `watchparty_server.py`, the `watchparty/` package and `web/`, or the container
 crash-loops. `tests/server/test_manifest.py` checks such a file list (a bash `FILES=(...)` and

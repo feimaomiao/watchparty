@@ -750,3 +750,25 @@ def test_a_reader_waits_for_the_part_to_exist_and_follows_it_to_the_whole_file()
             pass
 
     asyncio.run(scenario())
+
+
+def test_a_fetch_bigger_than_the_size_given_stops_at_the_cap(monkeypatch):
+    """The size is the viewer's word: none, or one too small, must not fill the disk."""
+
+    async def scenario(size):
+        body = os.urandom(12 << 20)
+        jf, jrunner, app, runner, base, _, _, cdir = await _setup(monkeypatch, body, cap=6 << 20)
+        async with aiohttp.ClientSession() as s:
+            _, got = await _post(s, base, _take("tokenAlice-1234", size=size))
+            assert got["source"] == "jellyfin"
+            cache = app["copy_cache"]
+            fill = next(iter(cache.entries.values())).fill
+            await asyncio.wait_for(fill.task, 5)
+            assert "no room" in fill.error and fill.size <= 6 << 20
+            assert not cache.entries and not os.listdir(cdir)
+            assert cache.refused_now(fill.key)  # (not fetched again straight away)
+        await runner.cleanup()
+        await jrunner.cleanup()
+
+    asyncio.run(scenario(None))
+    asyncio.run(scenario(1000))

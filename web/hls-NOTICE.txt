@@ -1,5 +1,5 @@
 hls.js 1.7.4 (web/hls.min.js) — https://github.com/video-dev/hls.js
-Vendored from the npm package's dist/hls.min.js; only the trailing sourceMappingURL comment is removed. License: Apache-2.0 (below).
+Vendored from the npm package's dist/hls.min.js; only the trailing sourceMappingURL comment is removed. License: Apache-2.0 (notice below; the full text is in material-icons-NOTICE.txt, in this directory).
 
 Copyright (c) 2017 Dailymotion (http://www.dailymotion.com)
 

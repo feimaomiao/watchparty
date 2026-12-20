@@ -248,6 +248,11 @@ async def _password_state(app, ip, name, word):
         if asks:
             if state["flying"].get(ip, 0) >= max(1, ADMIN_FREE_TRIES - (fails["n"] if fails is not None else 0)):
                 return "locked"
+            # ... and the backstop counts the ones being asked about from every address together
+            while state["all"] and now - state["all"][0] > ADMIN_ALL_WINDOW_S:
+                state["all"].popleft()
+            if ip not in state["good"] and len(state["all"]) + sum(state["flying"].values()) > ADMIN_ALL_FAILS:
+                return "locked"
             state["flying"][ip] = state["flying"].get(ip, 0) + 1
         try:
             ok, fresh = await _jellyfin_login(app, name, word)
@@ -896,7 +901,7 @@ _ADMIN_CALLS = r"""
    box.appendChild(j.events.length?table(['When','Person','Event','How','Error'],j.events.map(function(e){
      return [ago(e.t,j.now),e.user,/fail|error/.test(e.ev)?{t:e.ev,c:'bad'}:e.ev==='join-fallback'?{t:e.ev,c:'warn'}:e.ev,e.method,e.detail||e.err];})):el('p','None.','muted'));
  }
- function load(){__wpAdminFetch(location.pathname.replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
+ function load(){__wpAdminFetch(location.pathname.replace(/^\/+/,'/').replace(/\/$/,'')+'/calls.json',{cache:'no-store'})
    .then(function(r){if(r.status===401)throw new Error('your sign-in here ended: reload the page');
      if(!r.ok)throw new Error(r.status);return r.json();}).then(render)
    .catch(function(e){box.textContent='';box.appendChild(el('p','Could not load call data ('+e.message+').','bad'));});}
@@ -1019,7 +1024,7 @@ _ADMIN_JS = r"""
  summary();
  // the two lines the server writes (the emotes it has, how callers connect), again after a save
  function refreshStatus(){
-   return __wpAdminFetch(location.pathname,{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(html){
+   return __wpAdminFetch(location.pathname.replace(/^\/+/,'/'),{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(html){
      if(!html)return; var doc=new DOMParser().parseFromString(html,'text/html');
      ['emoteStatus','iceStatus','sumEmotes','sumCalls','jfStatus','sumJellyfin'].forEach(function(id){var n=doc.getElementById(id);if(n)$(id).textContent=n.textContent;});
    }).catch(function(){});
@@ -1048,7 +1053,7 @@ _ADMIN_JS = r"""
  function signedOut(){
    [].forEach.call(document.querySelectorAll('.saveNote'),function(n){
      n.textContent='Not saved: your sign-in here ended. '; n.className='note saveNote bad';
-     var a=document.createElement('a'); a.href=location.pathname; a.target='_blank'; a.rel='noopener'; a.textContent='Sign in again';
+     var a=document.createElement('a'); a.href=location.pathname.replace(/^\/+/,'/'); a.target='_blank'; a.rel='noopener'; a.textContent='Sign in again';
      n.appendChild(a); n.appendChild(document.createTextNode(' (a new tab), then press Save here.'));
    });
  }
@@ -1076,7 +1081,7 @@ _ADMIN_JS = r"""
    var ask=body.jellyfinPublicUrl!==saved.jellyfinPublicUrl?jellyfinFromHere(body.jellyfinPublicUrl):Promise.resolve(null);
    ask.then(function(id){
      if(id!==null)body.jellyfinId=id;  // (null: the address didn't change, or this browser can't say: its Id stays)
-     return __wpAdminFetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+     return __wpAdminFetch(location.pathname.replace(/^\/+/,'/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    })
      .then(function(r){if(r.status===401)return {out:true};
        return r.json().then(function(j){return {ok:r.ok,j:j}},function(){return {ok:false,j:{error:'the server answered '+r.status}}})})
@@ -1103,7 +1108,7 @@ _ADMIN_JS = r"""
  $('reactionSet').addEventListener('input',renderPreview); renderPreview();
  $('refreshEmotes').addEventListener('click',function(){
    var b=this,m=$('refreshMsg'); b.disabled=true; m.textContent='Asking 7TV…'; m.className='note';
-   __wpAdminFetch(location.pathname.replace(/\/$/,'')+'/refresh-emotes',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(j){
+   __wpAdminFetch(location.pathname.replace(/^\/+/,'/').replace(/\/$/,'')+'/refresh-emotes',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(j){
      m.textContent=j.ok?(j.changed?('Updated to rev '+j.emoteRev+': '+j.count+' emotes. Viewers already have them.'):(j.count+' emotes, unchanged.')):'Refresh failed.';
      m.className='note '+(j.ok?'ok':'bad'); refreshStatus();
    }).catch(function(){m.textContent='Refresh failed.';m.className='note bad';}).then(function(){b.disabled=false;});
@@ -1119,7 +1124,7 @@ _ICON_LINK = '<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://w
 # session is short on purpose: ADMIN_SESSION_S).
 _ADMIN_NET = r"""
 (function(){
- var path=location.pathname.replace(/\/$/,''),going=null,refused='';
+ var path=location.pathname.replace(/^\/+/,'/').replace(/\/$/,''),going=null,refused='';
  // the sign-in page's marks: it got in, and the page (#calls) the address named when it did
  try{
    var at=sessionStorage.getItem('wp_admin_at');
@@ -1170,7 +1175,7 @@ _SIGNIN_JS = r"""
 (function(){
  var $=function(id){return document.getElementById(id)};
  var JELLYFIN=document.body.getAttribute('data-mode')==='jellyfin';
- var path=location.pathname.replace(/\/$/,''),S=path+'/session',form=$('signin');
+ var path=location.pathname.replace(/^\/+/,'/').replace(/\/$/,''),S=path+'/session',form=$('signin');
  function say(text,bad){var n=$('note');n.textContent=text||'';n.className='note'+(bad?' bad':'');}
  var QC=JELLYFIN&&document.body.getAttribute('data-qc')==='1';
  function ask(text,bad,signedIn){
@@ -1195,7 +1200,7 @@ _SIGNIN_JS = r"""
      sessionStorage.setItem('wp_admin_in',String(Date.now()));
      if(location.hash)sessionStorage.setItem('wp_admin_at',location.hash);
    }catch(e){}
-   location.replace(location.pathname+location.search);
+   location.replace(location.pathname.replace(/^\/+/,'/')+location.search);
  }
  var last=0; try{last=+sessionStorage.getItem('wp_admin_in')||0;sessionStorage.removeItem('wp_admin_in');}catch(e){}
  form.addEventListener('submit',function(e){
