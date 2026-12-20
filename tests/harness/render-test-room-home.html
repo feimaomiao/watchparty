@@ -467,6 +467,17 @@
           box.querySelector('a.wp-hero-go').getAttribute('href') === '/room/room0');
         ck('rooms: who\'s in a room is on its line', !!rows[0].querySelector('.wp-card-live') && !rows[1].querySelector('.wp-card-live') &&
           /Bob is here/.test(box.querySelector('.wp-hero-who').textContent));
+        // the title's box (it clips) holds the letters that hang below the line: g, p, y
+        var ti = box.querySelector('.wp-hero-title'), base = document.createElement('span'), pen = document.createElement('canvas').getContext('2d');
+        base.style.cssText = 'display:inline-block;width:0;height:0';
+        ti.appendChild(base);                                      // (an empty inline-block's foot is on the baseline)
+        pen.font = getComputedStyle(ti).font;
+        var hang = pen.measureText('gpy').actualBoundingBoxDescent, room = ti.getBoundingClientRect().bottom - base.getBoundingClientRect().bottom;
+        // a name too long for its two lines: the third, cut, shows nothing of itself in that space either
+        var above = parseFloat(getComputedStyle(ti).lineHeight) - pen.measureText('bdfhklT').actualBoundingBoxAscent;
+        ti.removeChild(base);
+        ck('rooms: the title\'s last line shows whole, the tails of its letters too', hang > 0 && room >= hang, [room, hang]);
+        ck('rooms: ...and no part of a line cut after it', room <= above, [room, above]);
         rows[0].focus();
         for (var k = 0; k < 3; k++) key(document.activeElement, 'ArrowDown');
         ck('rooms: ↓ moves down the listing', document.activeElement === rows[3], document.activeElement.textContent);

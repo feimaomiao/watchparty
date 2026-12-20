@@ -234,8 +234,25 @@
           ck('11 "Never": still full after the mouse stops', full());
           hide('10');
           ck('11 "After 10 s": stored, shown until then', full() && pref('wp_dock_hide') === '10');
-        } catch (e) { fails.push('threw (11c): ' + e.message); }
-        done();
+          hide('0');
+          // ---- 12 the styles come after the dock (a browser's first visit: nothing cached): unstyled, the
+          // dock is as wide as the window and lands at the left; once they're in, it's back in its place ----
+          $('link:not([data-wp-style])').disabled = true;                    // (this page's own link to the styles)
+          localStorage.setItem('wp_dock_pos', '1,0.5');
+          window.dispatchEvent(new Event('resize'));
+          var css = $('link[data-wp-style]'), href = css.href, spot = R(dock).left;
+          css.addEventListener('load', function bare() {
+            css.removeEventListener('load', bare);
+            window.dispatchEvent(new Event('resize'));                       // placed while it has no styles
+            ck('12 (no styles: the dock is at the left)', R(dock).left < 20 && spot > 100, [R(dock).left, spot].join());
+            css.addEventListener('load', function () {
+              ck('12 the styles are in: the dock is back in its place', R(dock).left === spot, [R(dock).left, spot].join());
+              done();
+            });
+            css.href = href;
+          });
+          css.href = 'data:text/css,';
+        } catch (e) { fails.push('threw (11c): ' + e.message); done(); }
         }, 3500);
         }, 3500);
         }, 3500);

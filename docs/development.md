@@ -233,5 +233,5 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
-docs/                           # development and telemetry notes
+docs/                           # development and telemetry notes; screenshots/ is the README's pictures
 ```
