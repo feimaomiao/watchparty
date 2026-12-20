@@ -43,8 +43,12 @@ The viewers' guide is on the server at `/help.html`.
 ## Quickstart (Docker)
 
 ```bash
-docker compose up -d
+docker compose pull && docker compose up -d
 ```
+
+This runs the published image (`ghcr.io/feimaomiao/watchparty`, amd64 and arm64; `:latest` is main,
+and `:sha-<commit>` pins one). The same two commands update it. To build it from this checkout
+instead: `docker compose up -d --build`.
 
 Then open `/admin`, sign in with a Jellyfin administrator's name and password, and set the
 **Jellyfin address**: the one viewers open Jellyfin at from their own devices (Jellyfin needs

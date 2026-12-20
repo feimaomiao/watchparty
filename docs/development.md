@@ -140,21 +140,16 @@ background tab), nor the deploy-list check in `tests/server/test_manifest.py` (i
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
-`deploy` runs after both pass, on a push to main (or *Run workflow* on main), when the repository
-variable `DEPLOY_ON_MAIN` is `true`. It runs on a self-hosted runner with the label
-`watchparty-deploy`, which the host registers on its own machine. How it deploys is the host's:
-the runner's environment names a command in `WATCHPARTY_DEPLOY` (the runner's `.env` file),
-called with the checkout's path. The command should do what a deploy by hand does: copy
-the files the image needs (the Deploying section in CLAUDE.md lists them), rebuild,
-check the server answers, and roll back if it doesn't. One deploy runs at a time,
-and a newer push that is waiting replaces an older one.
+`image` and `publish` run after both pass, on a push to main (or *Run workflow*): the image is built
+for linux/amd64 and linux/arm64, each on its own kind of GitHub runner (`ubuntu-24.04-arm` for arm64;
+the image's ffmpeg would take hours under emulation), and published to the GitHub Container Registry
+as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>` and, while that commit is still main's newest,
+`latest`. *Run workflow* on another branch publishes only its `sha-` tag. Pull requests never publish.
 
-**Never register a self-hosted runner on a public repository.** It runs whatever a workflow tells it
-to, and a pull request from a fork brings its own copy of the workflow: the conditions on this job
-don't protect the host, only the absence of a runner does. The job therefore skips itself in a public
-repository. Deploy one of those from the host instead (a timer there that fetches main, checks that
-its CI passed and runs the same command), or from a private copy. In a private repository,
-give push access only to people you would let run commands on the host.
+Nothing deploys from CI: a host pulls the image when it chooses to (README → Quickstart), and
+`docker compose up -d --build` builds from the checkout instead. **Never register a self-hosted
+runner on this repository**: it runs whatever a workflow tells it to, and a pull request from a fork
+brings its own copy of the workflow, so no condition in this file can protect the host.
 
 ## File layout
 

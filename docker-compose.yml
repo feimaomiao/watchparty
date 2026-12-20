@@ -1,7 +1,8 @@
 services:
   watchparty:
+    # the published image (docker compose pull); `docker compose up -d --build` builds this checkout instead
+    image: ghcr.io/feimaomiao/watchparty:latest
     build: .
-    image: watchparty-chat
     container_name: watchparty
     ports:
       # Loopback only: reach it via your reverse-proxy / tailscale serve on the host.
