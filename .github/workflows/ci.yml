@@ -149,6 +149,7 @@ jobs:
   image:
     needs: [test]
     if: >-
+      always() && !cancelled() &&
       github.event_name != 'pull_request' &&
       (needs.test.result == 'success' || needs.test.result == 'skipped')
     strategy:
