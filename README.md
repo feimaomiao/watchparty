@@ -1,17 +1,23 @@
 # watchparty
 
+[![CI](https://github.com/feimaomiao/watchparty/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/feimaomiao/watchparty/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Image: ghcr.io/feimaomiao/watchparty](https://img.shields.io/badge/image-ghcr.io%2Ffeimaomiao%2Fwatchparty-2496ED?logo=docker&logoColor=white)](https://github.com/feimaomiao/watchparty/pkgs/container/watchparty)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](.python-version)
+[![Tested with Jellyfin 10.11](https://img.shields.io/badge/tested%20with-Jellyfin%2010.11-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org)
+
 Watch Jellyfin together. Jellyfin is the library, the streams and the sign-in; watchparty is a small
 server beside it (Python, one port, JSON state, no database) with its own party rooms. Nothing is
 installed into Jellyfin.
 
 ## What it looks like
 
-![A room playing an episode: the picture with its subtitles, the call's cameras and the chat beside it](docs/screenshots/watching.jpg)
+![A room playing a movie: the picture with its subtitles, the call's cameras and the chat beside it](docs/screenshots/watching.jpg)
 
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/home.jpg" alt="The homepage: the room with people in it shown large with a Join button, and every room listed beside it"><br><b>The homepage</b>: who's in which room, and what they're watching.</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/lobby.jpg" alt="A room before it starts: the movie's title and description, who is here, and the room's other movies"><br><b>A room's lobby</b>: press play once everyone is here.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/lobby.jpg" alt="A room before it starts: the movie's title and description, who is here, and the room's movies and shows"><br><b>A room's lobby</b>: press play once everyone is here.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/downloads.jpg" alt="The Shows panel: which episodes and movies this browser has downloaded, and how much storage they use"><br><b>Downloads ahead</b>: what each browser already holds.</td>
@@ -19,7 +25,15 @@ installed into Jellyfin.
   </tr>
 </table>
 
-The shows, movies and people here are made up.
+The films are open movies: [_Sintel_](https://durian.blender.org/) (© copyright Blender Foundation |
+www.sintel.org, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and the three
+[_Caminandes_](https://www.caminandes.com/) episodes, _Llama Drama_ (Caminandes, www.caminandes.com,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), _Gran Dillama_ (Blender Foundation,
+www.caminandes.org, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and _Llamigos_
+(Blender Institute, caminandes.com, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Their
+posters and backgrounds here are frames from the films. The people on the call are stock photos from
+[Unsplash](https://unsplash.com) and [Pexels](https://www.pexels.com), and the chat is staged
+([how they're made](docs/screenshots/staging/README.md)).
 
 ## Features
 
