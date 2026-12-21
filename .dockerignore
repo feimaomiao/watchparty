@@ -5,6 +5,9 @@ venv
 tests
 docs
 .superpowers
+.claude
+.agents
+.impeccable
 **/__pycache__
 **/*.pyc
 config.json

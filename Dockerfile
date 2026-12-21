@@ -36,11 +36,17 @@ RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.
 # wasm in it is taken; fonts are compressed already and the NOTICE files are small.
 FROM python:3.13-slim AS compressed
 RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/*
+# Pre-compress the large vendored bundles in their own cached layer so routine JS/CSS edits don't
+# re-run brotli -q 11 on multi-megabyte wasm/js files.
+COPY web/*.wasm web/hls.min.js web/subtitles-octopus*.js web/libpgs*.js web/rnnoise-worklet.js /vendor/
+RUN cd /vendor && printf '%s\0' * | xargs -0 -n 1 -P "$(nproc)" brotli -k -q 11 \
+    && mkdir /out && mv *.br /out/
 WORKDIR /web
 COPY web ./
 RUN gzip -k -9 -n *.js *.css *.html *.wasm \
-    && for f in *.gz; do brotli -k -q 11 "${f%.gz}"; done \
-    && mkdir /out && mv *.gz *.br /out/
+    && for f in *.gz; do b="${f%.gz}"; [ -f "/out/$b.br" ] || printf '%s\0' "$b"; done \
+       | xargs -0 -r -n 1 -P "$(nproc)" brotli -k -q 11 \
+    && mv *.gz /out/ && find . -maxdepth 1 -name '*.br' -exec mv -t /out/ {} +
 
 FROM python:3.13-slim
 WORKDIR /app

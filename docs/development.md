@@ -176,24 +176,33 @@ asserts the results. It is not collected by pytest.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and every push to main, on GitHub's
-Ubuntu runners:
-- `test`: `uv sync --locked`, `npm ci`, the commit hooks over every tracked file
+`.github/workflows/ci.yml` runs on GitHub's Ubuntu runners:
+- **Pull requests** (`test` job): `uv sync --locked`, the commit hooks over every tracked file
   (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
-  `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
-  harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
-- `docker`: the image builds (`docker build .`: the Dockerfile, its ffmpeg, `uv.lock`).
+  path-gated checks based on the PR's changed files:
+  - Docs / agent-metadata-only PRs stop after the commit hooks.
+  - Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the server).
+  - PRs touching `web/`, `tests/harness/`, or `run-tests.sh` install `npm ci` and run the full
+    `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
+    harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
+  - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
+    `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
+    `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
 It does not run the manual checks above (they need a real Jellyfin, a live server or a real
 background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
-`image` and `publish` run after both pass, on a push to main (or *Run workflow*): the image is built
-for linux/amd64 and linux/arm64, each on its own kind of GitHub runner (`ubuntu-24.04-arm` for arm64;
-the image's ffmpeg would take hours under emulation), and published to the GitHub Container Registry
-as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>` and, while that commit is still main's newest,
-`latest`. *Run workflow* on another branch publishes only its `sha-` tag. Pull requests never publish.
+- **Pushes to `main`** (`image` + `publish`): triggered only when image inputs change (docs,
+  skills, and test-only merges trigger no workflow), skipping `test` since PRs already ran it
+  before merge. The image is built for `linux/amd64` and `linux/arm64`, each on its own kind of
+  GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
+  and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
+  and, while that commit is still `main`'s newest, `latest`.
+- **Manual *Run workflow*** (`workflow_dispatch`): runs the full `test` job first (which also warms
+  `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
+  tag only off `main`). Pull requests never publish.
 
 Nothing deploys from CI: a host pulls the image when it chooses to (README → Quickstart), and
 `docker compose up -d --build` builds from the checkout instead. **Never register a self-hosted
@@ -280,4 +289,5 @@ Dockerfile, docker-compose.yml
 AGENTS.md, CLAUDE.md            # agent-agnostic contributor/agent rules (CLAUDE.md imports AGENTS.md)
 .github/                        # CI workflow (ci.yml) and issue / PR templates
 docs/                           # architecture, development, and telemetry docs; screenshots/ is the README's pictures
+docs/screenshots/staging/       # retakes those pictures in the real app (run.sh; its README.md)
 ```
