@@ -99,7 +99,7 @@ and `uv.lock` (the Docker image installs from `uv.lock`).
 
 ## Agent skills
 
-The design skill [impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, v4.13.14) is vendored so
+The design skill [impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, v4.13.14; `LICENSE` and `NOTICE.md` inside it) is vendored so
 every machine and every agent gets it from git:
 
 - `.claude/skills/impeccable/`: the real skill (Claude Code and OpenCode read `.claude/skills/`).
