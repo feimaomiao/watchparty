@@ -1,8 +1,20 @@
 #!/bin/bash
 # Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
-# Usage: ./run-tests.sh [--no-browser]
+# Usage: ./run-tests.sh [--no-browser] [--coverage]
+#   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)
+#   --coverage    run pytest and the node helper tests under coverage (pytest-cov, c8) and print both
+#                 summaries; HTML in htmlcov/ and coverage/ (docs/development.md -> Coverage)
 set -u
 cd "$(dirname "$0")"
+browser=1
+coverage=
+for arg in "$@"; do
+  case "$arg" in
+    --no-browser) browser= ;;
+    --coverage) coverage=1 ;;
+    *) echo "usage: ./run-tests.sh [--no-browser] [--coverage]"; exit 1 ;;
+  esac
+done
 fail=0
 skipped=
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
@@ -10,11 +22,28 @@ PY=${PY:-.venv/bin/python}
 [ -x "$PY" ] || PY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../.venv/bin/python"
 [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
 "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
-"$PY" -m pytest -q || fail=1
+if [ -n "$coverage" ]; then
+  "$PY" -c 'import pytest_cov' 2>/dev/null || { echo "no pytest-cov in $PY: run uv sync"; exit 1; }
+  C8=node_modules/.bin/c8
+  [ -x "$C8" ] || C8="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../node_modules/.bin/c8"
+  [ -x "$C8" ] || { echo "no c8: run npm install"; exit 1; }
+  # [tool.coverage] in pyproject.toml: a total under fail_under fails pytest
+  "$PY" -m pytest -q --cov --cov-report=term --cov-report=html || fail=1
+  # node writes raw V8 coverage there; c8 (.c8rc.json) reads it back, and keeps no old runs' files
+  rm -rf coverage
+  export NODE_V8_COVERAGE="$PWD/coverage/tmp"
+else
+  "$PY" -m pytest -q || fail=1
+fi
 for t in tests/web/test-*.js; do
   node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }
 done
-if [ "${1:-}" != "--no-browser" ]; then
+if [ -n "$coverage" ]; then
+  unset NODE_V8_COVERAGE
+  echo "Node helper tests' coverage of web/*.js (lines only; the browser harnesses are not measured):"
+  "$C8" report || fail=1
+fi
+if [ -n "$browser" ]; then
   CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
   # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading

@@ -2,7 +2,7 @@
 
 ```bash
 uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
-npm install                               # Playwright + prettier (dev-only)
+npm install                               # Playwright, prettier, c8 (dev-only)
 .venv/bin/pre-commit install              # the commit hooks (.pre-commit-config.yaml); worktrees share them
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
@@ -154,6 +154,34 @@ After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / re
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
 asserts the results. It is not collected by pytest.
 
+### Coverage
+
+`./run-tests.sh --coverage` (combine it with `--no-browser` for the fast layers) runs pytest and the
+Node helper tests under coverage and prints both summaries. It needs `uv sync` (pytest-cov) and
+`npm install` (c8), and adds about a second to the run. The default run and the commit hook don't
+measure anything.
+
+- **Server**: pytest-cov, config `[tool.coverage.*]` in `pyproject.toml`. It measures the
+  `watchparty` package with branch coverage on. The launcher, `watchparty_server.py`, isn't measured
+  because no test imports it. The total combines lines and branches (91.9% when this was set: 93.4%
+  of lines, 88.1% of branches). It must stay at or above `fail_under` (91.5), or the run fails.
+  Only `--coverage` (or `pytest --cov`) checks this; a plain `pytest` doesn't. Raise `fail_under`
+  when the total rises for good. The report is in `htmlcov/index.html`.
+- **Browser code**: c8, config `.c8rc.json`. The Node tests write V8's raw coverage to
+  `coverage/tmp`, and `c8 report` reads it back for our own `web/*.js`. The vendored files are
+  excluded: the `&vendored` list in `.pre-commit-config.yaml`. With `all`, a file no Node test
+  loads is listed at 0%. The report is in `coverage/index.html`. Read the **lines** column (26.8%
+  when this was set). V8 counts only the branches in code that ran, so the branch column looks far
+  better than it is. There is no threshold here.
+- **What the browser number leaves out**:
+  - The headless-Chrome layers (`tests/harness/*`, run by Chrome from the command line) aren't
+    measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
+    here, such as `overlay-call.js` and `room-home.js`, are exercised by those harnesses.
+  - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. This is
+    part of `test-localcopy-logic.js`, so `local-copy*.js` reads low.
+- Coverage output (`.coverage`, `htmlcov/`, `coverage/`) is gitignored and stays out of the Docker
+  image (`.dockerignore`).
+
 ## Writing tests
 
 - **Server (`tests/server/test_*.py`)**: wire an app in memory with `watchparty.app.create_app()`
@@ -278,10 +306,11 @@ tests/
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
-run-tests.sh                    # every automated check (see above)
-pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, websockets, ruff, ty, pre-commit); pytest + ty config
+run-tests.sh                    # every automated check (see above); --coverage
+pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
-package.json                    # dev-only: Playwright for the harnesses, prettier
+package.json                    # dev-only: Playwright for the harnesses, prettier, c8
+.c8rc.json                      # c8: the Node tests' coverage of web/*.js (--coverage)
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame

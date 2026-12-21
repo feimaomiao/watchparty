@@ -17,6 +17,7 @@ dev = [
     "ruff==0.14.13",
     "ty==1.4.0",
     "pre-commit>=4.7.0",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.uv]
@@ -38,3 +39,15 @@ python-version = "3.13" # the Dockerfile's python:3.13-slim
 [tool.ty.src]
 # the server; the tests are not type-checked (yet)
 include = ["watchparty", "watchparty_server.py"]
+
+[tool.coverage.run]
+# ./run-tests.sh --coverage (pytest --cov). The server package only: the tests never import the
+# launcher, watchparty_server.py.
+source = ["watchparty"]
+branch = true
+
+[tool.coverage.report]
+# the total is lines and branches together (91.9 when set, from 93.4% of lines and 88.1% of
+# branches); a drop below this fails the --coverage run
+fail_under = 91.5
+precision = 1
