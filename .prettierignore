@@ -7,3 +7,6 @@ web/libpgs.worker.js
 # vendored and modified; rnnoise-NOTICE.txt pins its sha256
 web/rnnoise-worklet.js
 node_modules/
+# vendored agent skill (impeccable)
+.claude/skills/
+.agents/skills/
