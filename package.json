@@ -1,8 +1,9 @@
 {
   "name": "watchparty-dev",
   "private": true,
-  "description": "Dev-only: Playwright drives the real-time browser harnesses (tests/harness/realtime-*.html). Not needed to run the server.",
+  "description": "Dev-only: Playwright drives the real-time browser harnesses (tests/harness/realtime-*.html), prettier formats, c8 measures the Node tests' coverage (./run-tests.sh --coverage). Not needed to run the server.",
   "devDependencies": {
+    "c8": "^12.0.0",
     "playwright": "^1.55.0",
     "prettier": "3.9.8"
   }

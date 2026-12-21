@@ -35,3 +35,9 @@ profiles.json.*
 /subsync/
 .impeccable/hook.cache.json
 .impeccable/config.local.json
+
+# coverage (./run-tests.sh --coverage)
+.coverage
+.coverage.*
+htmlcov/
+/coverage/

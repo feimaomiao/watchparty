@@ -24,12 +24,13 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 
 ```bash
 uv sync                                        # .venv (Python 3.13) from uv.lock: aiohttp + dev group
-npm install                                    # dev-only: Playwright + prettier
+npm install                                    # dev-only: Playwright, prettier, c8
 .venv/bin/pre-commit install                   # commit + merge hooks
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ./run-tests.sh                                 # ty + pytest + Node + headless Chrome + real-time harnesses
 ./run-tests.sh --no-browser                    # fast layers only (ty + pytest + Node)
+./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check watchparty/ and watchparty_server.py
 .venv/bin/pytest -q                            # all server tests
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
