@@ -15,7 +15,11 @@ watchparty.log*
 node_modules/
 .playwright-mcp/
 .serena/
-.agents/
+# agent skills: only the shared ones are tracked (see AGENTS.md); local installs stay untracked
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/impeccable/
 skills-lock.json
 .claude/worktrees/
 .claude/settings.local.json
@@ -29,3 +33,5 @@ config.json.*
 profiles.json.*
 /copies/
 /subsync/
+.impeccable/hook.cache.json
+.impeccable/config.local.json
