@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 
@@ -120,6 +121,20 @@ def test_refresh_does_not_bump_rev_when_unchanged():
     asyncio.run(c.refresh(f, ["s1"]))
     assert asyncio.run(c.refresh(f, ["s1"])) is False
     assert c.rev == 1
+
+
+def test_the_emotes_json_body_is_encoded_once_per_map():
+    c = emotes.EmoteCache()
+    first = c.body()
+    assert json.loads(first) == {"rev": 0, "emotes": {}}
+    assert c.body() is first  # (the same bytes again: no second json.dumps)
+    asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
+    second = c.body()
+    assert second is not first and json.loads(second) == c.snapshot()
+    asyncio.run(c.refresh_rooms(_fetcher({"r1": [_emote("PogU", "p")]}), {"room:abc123": ["r1"]}))
+    room = c.body("room:abc123")
+    assert json.loads(room) == c.snapshot("room:abc123") and list(json.loads(room)["emotes"]) == ["PogU"]
+    assert c.body() is second  # (the server's own map keeps its body)
 
 
 def test_refresh_seeded_rev_keeps_counting_from_there():

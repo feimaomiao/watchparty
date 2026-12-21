@@ -364,7 +364,8 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
         await a1.send(json.dumps({"type": "copy-pref", "streamOnly": True}))
         assert (await _recv_type(a1, "copy-pref"))["streamOnly"] is True
         assert (await _recv_type(a2, "copy-pref"))["streamOnly"] is True
-        await b.send(json.dumps({"type": "typing", "state": False}))  # bob hears no copy-pref of hers
+        # (a change of bob's typing state: echoed to him, so the next frame he gets is known to come)
+        await b.send(json.dumps({"type": "typing", "state": True}))  # bob hears no copy-pref of hers
         m = json.loads(await asyncio.wait_for(b.recv(), 2))
         assert m["type"] != "copy-pref"
         assert app["hub"].rooms["room:" + ra].party.stream_only == {"alice"}

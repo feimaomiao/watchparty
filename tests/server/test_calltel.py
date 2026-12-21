@@ -180,6 +180,34 @@ def test_pure_switches_and_quality_settings_are_rows_and_log_lines(caplog):
     assert b.view()["recent"][0]["people"].keys() == {"Alice"}
 
 
+def test_call_rows_rotate_with_the_player_rows_and_a_failing_write_is_flagged(monkeypatch):
+    """One telemetry.jsonl, one writer (telemetry.append_telemetry): its rotation size, read at each
+    write; an unwritable file shows on the admin page until a write works again."""
+    import os
+    from watchparty import telemetry
+
+    path = scratch_path("telemetry.jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("x" * 2000 + "\n")
+    monkeypatch.setattr(telemetry, "TELEMETRY_MAX_BYTES", 1000)
+    log = calltel.CallLog(path, now=Clock(100.0))
+    log.joined("G", "Alice", False, True, 1)
+    assert os.path.getsize(path + ".1") > 2000  # the old file moved aside, at the player's size
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(ln) for ln in f]
+    assert [r["ev"] for r in rows] == ["start", "join"] and "Alice" in json.dumps(rows[1])
+
+    def broken(path, rec):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(telemetry, "append_telemetry", broken)
+    log.joined("G", "Bob", False, True, 2)
+    assert log.warned and log.view()["writeFailing"] is True
+    monkeypatch.undo()
+    log.left("G", "Bob", count=1)
+    assert not log.warned
+
+
 def test_load_tail_rebuilds_sessions_and_marks_a_cut_one():
     path = scratch_path("telemetry.jsonl")
     c = Clock(100.0)

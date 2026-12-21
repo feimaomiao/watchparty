@@ -335,8 +335,14 @@
       var n = stg.querySelector('[data-wp="popnote"]');
       if (n) n.hidden = true;
     }, 8000);
+    // a drag-resize (or fullscreen) fires resize many times a frame: lay out once per frame
+    var popRaf = 0;
     w.addEventListener('resize', function () {
-      relayout();
+      if (popRaf) return;
+      popRaf = w.requestAnimationFrame(function () {
+        popRaf = 0;
+        relayout();
+      });
     });
     // a hidden tab (another tab of its window in front) asks for the smallest picture
     d.addEventListener('visibilitychange', function () {
@@ -1534,7 +1540,8 @@
         an.getFloatTimeDomainData(buf);
         var sum = 0;
         for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-        bar.style.width = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 400)) + '%';
+        // a scale, not a width: the compositor moves it, no layout every frame
+        bar.style.transform = 'scaleX(' + Math.min(1, Math.round(Math.sqrt(sum / buf.length) * 400) / 100) + ')';
         O.meter.raf = requestAnimationFrame(step);
       };
       step();
@@ -1551,7 +1558,7 @@
     } catch (e) {}
     O.meter = null;
     var bar = callEl(state.panel, 'callmeter');
-    if (bar) bar.style.width = '0%';
+    if (bar) bar.style.transform = 'scaleX(0)';
   }
 
   // ---- devices, the pre-join mic test, per-person volume ----
@@ -1818,10 +1825,16 @@
       callEl(p, 'callbtnvoice').textContent = view.state === 'live' ? 'Join with voice only' : 'Voice only';
       callEl(p, 'callbtncam').textContent = view.state === 'live' ? 'Join with video' : 'Video';
     }
+    // Voice-only people's chips, keyed by peer id and updated in place (this runs on every level
+    // change while anyone talks): kept in peer order ahead of the .wp-more chips.
     var chips = callEl(p, 'callchips'),
-      firstMore = chips.querySelector('.wp-more');
+      voiceHave = dict(),
+      prevChip = null;
     [].slice.call(chips.children).forEach(function (c) {
-      if (!c.classList.contains('wp-more')) c.remove();
+      if (c.classList.contains('wp-more')) return;
+      var pid = c.getAttribute('data-peer');
+      if (pid != null && !voiceHave[pid]) voiceHave[pid] = c;
+      else c.remove();
     });
     if (inCall) {
       var eff = currentLayout(),
@@ -1831,14 +1844,23 @@
         var vp = snap.peers[id];
         if (vp.remoteCam) continue;
         // voice-only people (names via textContent)
-        var chip = document.createElement('span');
-        chip.className =
+        var chip = voiceHave[id];
+        if (chip) delete voiceHave[id];
+        else {
+          chip = document.createElement('span');
+          chip.setAttribute('data-peer', id);
+        }
+        var chipCls =
           'wp-call-chip' +
           (vp.level > 0.05 ? ' wp-speaking' : '') +
           (vp.state !== 'connected' ? ' wp-call-chip--wait' : '');
-        chip.textContent = vp.name || vp.user || 'guest';
+        if (chip.className !== chipCls) chip.className = chipCls;
+        var chipName = vp.name || vp.user || 'guest';
+        if (chip.textContent !== chipName) chip.textContent = chipName;
         setIcon(chip, vp.remoteMic ? '' : 'mic_off', true);
-        chips.insertBefore(chip, firstMore);
+        var slot = prevChip ? prevChip.nextSibling : chips.firstChild;
+        if (chip !== slot) chips.insertBefore(chip, slot);
+        prevChip = chip;
       }
       var mic = callEl(p, 'callmic'),
         cam = callEl(p, 'callcam');
@@ -1861,6 +1883,7 @@
       ob.setAttribute('aria-pressed', popOn ? 'true' : 'false');
       ob.title = popOn ? 'Bring the video back to this tab' : 'Video in a new tab (drag it to another screen)';
     }
+    for (var gone in voiceHave) voiceHave[gone].remove(); // left the call, turned a camera on, or we left
     callEl(p, 'callaudio').style.display = snap && snap.audioBlocked ? '' : 'none';
     callEl(p, 'callnote').textContent = snap && snap.pressure >= 2 ? 'Saving bandwidth for the movie' : '';
     renderDockLook(); // "Enable call audio" holds it open

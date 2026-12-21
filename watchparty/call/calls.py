@@ -329,6 +329,13 @@ class CallRelay:
                 await self.send_state(room)
             return
         if mtype == "call-join":
+            # The caller's TURN credentials first, OUTSIDE the lock: a Cloudflare mint takes up to
+            # TURN_MINT_TIMEOUT_S, and joins in one room would queue behind it. Under the lock,
+            # join -> ok asks again and gets them from Turn's cache (a failed mint: its retry hold).
+            rec = room.clients.get(ws)
+            turn = self.hub.turn
+            if rec is not None and turn is not None:
+                await turn.ice(rec["user"])
             async with room.join_lock:
                 await self.join(room, ws, m)
 

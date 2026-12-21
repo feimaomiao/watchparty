@@ -171,6 +171,8 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             assert st == 200 and j["ok"]
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
             assert j["ok"]
+            await asyncio.sleep(0.05)
+            assert len(cleaned) == 1  # (stopped once, when it was all here: not again at the free)
             # later: Cara gets it straight from the cache, its size known
             st, c = await _post(s, base, _take("tokenCara-1234", src=src(device="dev-cara-wpcopy", session="x")))
             assert c["source"] == "cache" and c["size"] == len(body) and "lease" not in c
@@ -219,8 +221,8 @@ def test_a_failed_fetch_cuts_the_readers_off_and_leaves_nothing(monkeypatch):
                 assert len(got) < len(body), "a cut-off fetch must never look whole"
             except aiohttp.ClientPayloadError:
                 pass
-            await _until(lambda: not app["copy_cache"].entries)
-            assert os.listdir(cdir) == []
+            # (the .part goes in a thread after the entry: the books first, then the disk)
+            await _until(lambda: not app["copy_cache"].entries and not os.listdir(cdir))
             assert cleaned == []  # (the tab frees its booking: that stops the encoding)
         await runner.cleanup()
         await jrunner.cleanup()
@@ -238,8 +240,8 @@ def test_stopping_the_booking_stops_the_fetch(monkeypatch):
             await _until(lambda: jf.hits == 1)
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "stopped"})
             assert j["ok"]
-            await _until(lambda: not app["copy_cache"].entries)
-            assert os.listdir(cdir) == []
+            # (the .part goes in a thread after the entry: the books first, then the disk)
+            await _until(lambda: not app["copy_cache"].entries and not os.listdir(cdir))
             jf.gate.set()
         await runner.cleanup()
         await jrunner.cleanup()
@@ -459,7 +461,10 @@ def _fill(monkeypatch, body, **take):
             assert st == 200 and a["source"] == "jellyfin"
             got = await _fetch_all(s, base, a)
             cache = app["copy_cache"]
-            await _until(lambda: all(e.fill is None for e in cache.entries.values()))
+            await _until(
+                lambda: all(e.fill is None for e in cache.entries.values())
+                and not any(n.endswith(".part") for n in os.listdir(cdir))
+            )
             out = (dict(cache.entries), sorted(os.listdir(cdir)), got)
         await runner.cleanup()
         await jrunner.cleanup()
@@ -772,3 +777,92 @@ def test_a_fetch_bigger_than_the_size_given_stops_at_the_cap(monkeypatch):
 
     asyncio.run(scenario(None))
     asyncio.run(scenario(1000))
+
+
+def test_a_cache_of_0_gb_starts_nothing():
+    cache = copies.CopyCache(tempfile.mkdtemp(dir=os.path.dirname(scratch_path())), 0, reserve=0).load()
+    assert asyncio.run(cache.can_start(0)) is False and asyncio.run(cache.can_start(1000)) is False
+    cache.cap = 10**9
+    assert asyncio.run(cache.can_start(1000)) is True
+
+
+def test_eviction_keeps_the_books_at_once_and_deletes_in_a_thread(monkeypatch):
+    """A dropped copy is out of total() at once; its multi-GB file goes off the event loop, and the disk
+    is asked how much is free only after it has gone."""
+    cdir = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+    for k in ("a" * 32, "b" * 32):
+        with open(os.path.join(cdir, k + ".mp4"), "wb") as f:
+            f.write(b"x" * 1000)
+        with open(os.path.join(cdir, k + ".json"), "w") as f:
+            f.write("{}")
+    cache = copies.CopyCache(cdir, 10**9, reserve=0).load()
+    now = time.time()  # (within copyCacheDays: only the cap evicts)
+    cache.entries["a" * 32].used, cache.entries["b" * 32].used = now - 20, now - 10
+    old = os.path.join(cdir, "a" * 32 + ".mp4")
+    seen = []
+    real = copies.shutil.disk_usage
+
+    def disk_usage(path):
+        seen.append(os.path.exists(old))
+        return real(path)
+
+    monkeypatch.setattr(copies.shutil, "disk_usage", disk_usage)
+
+    async def scenario():
+        cache.cap = 1500
+        gone = cache.evict(0)  # (what /admin does, from its handler: no await)
+        assert "a" * 32 not in cache.entries and cache.total() == 1000 and len(gone) == 2
+        await asyncio.gather(*gone)
+        assert not os.path.exists(old) and not os.path.exists(os.path.join(cdir, "a" * 32 + ".json"))
+        assert await cache.can_start(1000)  # b goes to make room, before the disk is asked
+        assert seen == [False] and not cache.entries and os.listdir(cdir) == []
+
+    asyncio.run(scenario())
+    # no event loop (load() before serving): deleted there and then
+    with open(old, "wb") as f:
+        f.write(b"x" * 1000)
+    cache = copies.CopyCache(cdir, 500).load()
+    assert not cache.entries and os.listdir(cdir) == []
+
+
+def test_a_fetch_stopped_mid_write_closes_its_file_after_the_write(monkeypatch):
+    """A cancel lands while a thread is writing: the file is closed once that write is through, never
+    under it, and the .part goes."""
+    steps = []
+    write, close = copies._write_all, copies._close_quietly
+
+    def slow_write(f, b):
+        steps.append("write")
+        time.sleep(0.3)
+        write(f, b)
+        steps.append("written")
+
+    def closing(f):
+        steps.append("close")
+        close(f)
+
+    monkeypatch.setattr(copies, "_write_all", slow_write)
+    monkeypatch.setattr(copies, "_close_quietly", closing)
+    monkeypatch.setattr(copies, "COPY_WRITE_BATCH", 1000)
+
+    async def scenario():
+        body = os.urandom(300000)
+        jf, jrunner, app, runner, base, cleaned, seen, cdir = await _setup(monkeypatch, body)
+        jf.gate.clear()  # the first chunk comes, then Jellyfin waits
+        async with aiohttp.ClientSession() as s:
+            st, a = await _post(s, base, _take("tokenAlice-1234"))
+            await _until(lambda: steps == ["write"])
+            fill = next(iter(app["copy_cache"].entries.values())).fill
+            st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "stopped"})
+            assert j["ok"]
+            try:
+                await asyncio.wait_for(fill.task, 5)
+            except asyncio.CancelledError:
+                pass
+            assert steps == ["write", "written", "close"] and fill.error == "stopped"
+            assert not app["copy_cache"].entries and os.listdir(cdir) == []
+            jf.gate.set()
+        await runner.cleanup()
+        await jrunner.cleanup()
+
+    asyncio.run(scenario())

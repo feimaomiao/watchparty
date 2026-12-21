@@ -21,7 +21,7 @@
   --wp-line-soft: rgba(255, 255, 255, .05);
   --wp-text: #e9e9ef;
   --wp-dim: rgba(233, 233, 239, .55);
-  --wp-faint: rgba(233, 233, 239, .38);
+  --wp-faint: rgba(233, 233, 239, .50);
   --wp-accent: rgb(var(--wp-accent-rgb));
   --wp-accent-soft: rgba(var(--wp-accent-rgb), .14);
   --wp-accent-hi: #ffc373;
@@ -203,8 +203,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   pointer-events: none; max-width: min(560px, calc(100vw - 32px));
 }
 .wp-notice {
-  background: rgba(20, 21, 24, .92); color: #fff; padding: 8px 14px; border-radius: 18px;
-  font: 13px system-ui, sans-serif; text-align: center; transition: opacity .4s;
+  background: rgba(var(--wp-base-rgb), .92); color: var(--wp-text); padding: 8px 14px; border-radius: 999px;
+  font: 13px var(--wp-sans); text-align: center; transition: opacity .4s;
   animation: wp-in .16s ease-out backwards;     /* (not both: a held end would block the fade-out) */
 }
 .wp-notice-out { opacity: 0; }
@@ -238,7 +238,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   outline: none; border-color: rgba(var(--wp-accent-rgb), .55); background: rgba(0, 0, 0, .5);
 }
 .wp-emote-btn {
-  flex: 0 0 auto; border: 1px solid var(--wp-line); background: var(--wp-elev); color: #fff;
+  flex: 0 0 auto; border: 1px solid var(--wp-line); background: var(--wp-elev); color: var(--wp-text);
   cursor: pointer; border-radius: 8px; font-size: 16px; line-height: 1; padding: 8px 9px;
   transition: background .12s, border-color .12s;
 }
@@ -375,12 +375,11 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-chip:hover { background: rgba(255, 255, 255, .1); }
 .wp-chip--mine { border-color: rgba(var(--wp-accent-rgb), .55); background: var(--wp-accent-soft); color: var(--wp-accent-text); }
 .wp-react-add {
-  position: absolute; top: 1px; right: 2px; display: none; border: 1px solid var(--wp-line);
+  position: absolute; top: 1px; right: 2px; opacity: 0; border: 1px solid var(--wp-line);
   background: var(--wp-elev); color: var(--wp-dim); border-radius: 5px; cursor: pointer;
   font-size: 12px; line-height: 16px; padding: 2px 4px;
 }
 .wp-react-add::before, .wp-reply-add::before { font-size: 14px; }
-.wp-msg:hover .wp-react-add { display: block; }
 .wp-react-add:hover { color: var(--wp-text); background: var(--wp-elev-2); }
 .wp-react-picker { display: flex; gap: 4px; margin-top: 4px; }
 .wp-react-picker button {
@@ -402,12 +401,16 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-quote .wp-emote { height: 1.15em; }
 .wp-quote .wp-emoji { font-size: 1em; }
 .wp-reply-add {
-  position: absolute; top: 1px; right: 29px; display: none; border: 1px solid var(--wp-line);
+  position: absolute; top: 1px; right: 29px; opacity: 0; border: 1px solid var(--wp-line);
   background: var(--wp-elev); color: var(--wp-dim); border-radius: 5px; cursor: pointer;
   font-size: 12px; line-height: 16px; padding: 2px 4px;
 }
-.wp-msg:hover .wp-reply-add { display: block; }
 .wp-reply-add:hover { color: var(--wp-text); background: var(--wp-elev-2); }
+/* React / Reply: invisible until the row is hovered, but always in the tab order (tabbing onto one,
+   or into its row, shows them) and always shown where there's no hover at all (touch). */
+.wp-msg:hover .wp-react-add, .wp-msg:hover .wp-reply-add,
+.wp-msg:focus-within .wp-react-add, .wp-msg:focus-within .wp-reply-add { opacity: 1; }
+@media (hover: none) { .wp-react-add, .wp-reply-add { opacity: 1; } }
 /* Jump target: a brief warm wash so the eye lands on the right row. Brighter than
    --wp-accent-soft on purpose — that's the exact resting background of .wp-msg--mention,
    so flashing a row that pinged you would otherwise read as a fade-out, not a flash. */
@@ -515,6 +518,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   opacity: 0; transition: opacity .12s;
 }
 .wp-tile:hover .wp-tile-pip, .wp-tile-pip:focus-visible { opacity: 1; }
+@media (hover: none) { .wp-tile-pip { opacity: 1; } }   /* touch: nothing to hover to find it */
 .wp-tile-pip::before { font-size: 14px; }
 .wp-tile--self video { transform: scaleX(-1); object-fit: cover; }   /* a mirror, like every call app */
 /* a picture this viewer turned (data-turn, from setCamTurn). On its side, the video's box is the tile's
@@ -572,7 +576,10 @@ button.wp-more:hover { background: rgba(255, 255, 255, .12); }
 .wp-call-leave { color: #fff; background: rgba(255, 77, 109, .22); border-color: rgba(255, 77, 109, .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(255, 77, 109, .38); }
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
-.wp-q-meter i { display: block; height: 100%; width: 0; background: var(--wp-live); transition: width .08s linear; }
+.wp-q-meter i {   /* scaled, not resized, every frame (overlay-call.js startMicMeter): no layout */
+  display: block; height: 100%; width: 100%; background: var(--wp-live);
+  transform-origin: left; transform: scaleX(0);
+}
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
 
 /* ---- per-viewer layouts: chat and video each Sidebar or Floating ---- */
@@ -649,6 +656,7 @@ body.wp-open .wp-camcol.wp-in-call { display: flex; }
   background: linear-gradient(225deg, transparent 50%, rgba(255, 255, 255, .35) 50%);
 }
 .wp-vbox:hover .wp-box-size, .wp-vbox.wp-box--drag .wp-box-size { opacity: 1; }
+@media (hover: none) { .wp-box-size { opacity: 1; } }
 .wp-box--grip-left .wp-tile-name { left: auto; right: 5px; }
 
 /* Floating chat: a see-through box over the movie, draggable by its header and resizable from
@@ -770,13 +778,13 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-stk-ghost--cool { opacity: .35; filter: grayscale(1); }
 .wp-stk-cost {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px;
-  font: 600 11px var(--wp-sans); color: #fff; white-space: nowrap; padding: 2px 6px;
+  font: 600 11px var(--wp-sans); color: var(--wp-text); white-space: nowrap; padding: 2px 6px;
   border-radius: 4px; background: rgba(0, 0, 0, .72);
 }
 .wp-stk-ghost--over .wp-stk-cost { color: var(--wp-accent); }
 .wp-stk-note {
   position: fixed; z-index: 2147483004; pointer-events: none; padding: 6px 10px; border-radius: 6px;
-  background: rgba(0, 0, 0, .8); color: #fff; font: 600 12px var(--wp-sans);
+  background: rgba(0, 0, 0, .8); color: var(--wp-text); font: 600 12px var(--wp-sans);
   animation: wp-stk-who 2.2s forwards;
 }
 .wp-stktray {
@@ -801,7 +809,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 }
 .wp-toast {
   box-sizing: border-box; max-width: 100%; padding: 8px 12px; border-radius: 4px;
-  background: rgba(0, 0, 0, .72); color: #fff; font-size: 14px; line-height: 1.35;
+  background: rgba(0, 0, 0, .72); color: var(--wp-text); font-size: 14px; line-height: 1.35;
   box-shadow: 0 .0725em .29em 0 rgba(0, 0, 0, .37); border-left: 3px solid transparent;
   animation: wp-toast-in 220ms ease-out; transition: opacity 300ms, transform 300ms;
 }
@@ -902,9 +910,11 @@ body.wp-callpop .wp-stage { display: none; }
 .wp-tile-shot:disabled { opacity: .45; cursor: progress; }
 .wp-tile--flash::after {
   content: ''; position: absolute; inset: 0; z-index: 5; background: #fff; pointer-events: none;
-  animation: wp-flash .45s ease-out forwards;
+  animation: wp-shutter .45s ease-out forwards;
 }
-@keyframes wp-flash { from { opacity: .85; } to { opacity: 0; } }
+/* (not "wp-flash": that name is the jump-to-message wash above, and a later @keyframes of the same
+   name replaces it — the jumped-to row would fade out instead of lighting up) */
+@keyframes wp-shutter { from { opacity: .85; } to { opacity: 0; } }
 .wp-shots {
   position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483004;
   display: grid; gap: 8px; pointer-events: none;

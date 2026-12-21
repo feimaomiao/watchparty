@@ -1168,6 +1168,11 @@
       box.className = 'wp-notices';
       document.body.appendChild(box);
     }
+    if (!box.hasAttribute('role')) {
+      // a live region: a screen reader reads each notice out as it appears
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+    }
     return box;
   }
   // icon: a Material icon's name, drawn before the text (chat-overlay.css [data-wp-icon]); none: no icon
@@ -1583,11 +1588,22 @@
     var el = acEl(p);
     return !!(el && el.style.display !== 'none' && state.acItems.length);
   }
+  // The textarea is a combobox over the .wp-ac listbox: aria-expanded says whether the list shows,
+  // aria-activedescendant names the highlighted option (focus never leaves the textarea).
+  function acAria(p) {
+    var ta = p.querySelector('[data-wp="input"]');
+    if (!ta) return;
+    var open = acOpen(p);
+    ta.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && state.acIndex >= 0) ta.setAttribute('aria-activedescendant', 'wp-ac-opt-' + state.acIndex);
+    else ta.removeAttribute('aria-activedescendant');
+  }
   function hideAc(p) {
     var el = acEl(p);
     if (el) el.style.display = 'none';
     state.acItems = [];
     state.acIndex = -1;
+    acAria(p);
   }
   function renderAc(p) {
     var el = acEl(p);
@@ -1596,6 +1612,9 @@
     state.acItems.forEach(function (it, i) {
       var row = document.createElement('div');
       row.className = 'wp-ac-item' + (i === state.acIndex ? ' wp-ac-item--active' : '');
+      row.id = 'wp-ac-opt-' + i;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === state.acIndex ? 'true' : 'false');
       if (it.char) {
         // emoticon: a glyph, not an image
         var sp = document.createElement('span');
@@ -1621,6 +1640,7 @@
       el.appendChild(row);
     });
     el.style.display = '';
+    acAria(p);
   }
   function updateAc(p) {
     var ta = p.querySelector('[data-wp="input"]');
@@ -1644,7 +1664,19 @@
   function moveAc(p, d) {
     if (!state.acItems.length) return;
     state.acIndex = (state.acIndex + d + state.acItems.length) % state.acItems.length;
-    renderAc(p);
+    // Move the highlight on the rows already there; rebuilding would refetch every <img>.
+    var el = acEl(p);
+    var rows = el ? el.children : [];
+    if (rows.length !== state.acItems.length) {
+      renderAc(p);
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var on = i === state.acIndex;
+      rows[i].classList.toggle('wp-ac-item--active', on);
+      rows[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    acAria(p);
   }
   function acceptAc(p) {
     var ta = p.querySelector('[data-wp="input"]');
@@ -1680,12 +1712,13 @@
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
       '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
       '<div class="wp-emote-scroll" data-wp="emotescroll"></div></div>' +
-      '<div class="wp-ac" data-wp="ac" style="display:none"></div>' +
+      '<div class="wp-ac" data-wp="ac" id="wp-ac-list" role="listbox" aria-label="Emote suggestions" style="display:none"></div>' +
       '<div class="wp-replychip" data-wp="replychip" style="display:none"></div>' +
       '<div class="wp-typing" data-wp="typing"></div>' +
       '<div class="wp-input-row">' +
       '<textarea class="wp-input" data-wp="input" autocomplete="off" rows="1" ' +
-      'placeholder="Message…" maxlength="2000" aria-label="Message"></textarea>' +
+      'placeholder="Message…" maxlength="2000" aria-label="Message" aria-autocomplete="list" ' +
+      'aria-controls="wp-ac-list" aria-expanded="false"></textarea>' +
       '<button type="button" class="wp-emote-btn" data-wp="emotebtn" title="Emotes" aria-label="Emotes" data-wp-icon="mood"></button>' +
       '</div></form>';
     document.body.appendChild(p);
@@ -1952,6 +1985,8 @@
       chip.type = 'button';
       chip.className = 'wp-chip' + (v.mine ? ' wp-chip--mine' : '');
       chip.textContent = emoji + ' ' + v.count;
+      chip.setAttribute('aria-pressed', v.mine ? 'true' : 'false');
+      chip.setAttribute('aria-label', emoji + ' ' + v.count + (v.mine ? ', you reacted' : ''));
       chip.addEventListener('click', function (e) {
         e.stopPropagation();
         sendReact(row.dataset.wpId, emoji);
@@ -2252,7 +2287,9 @@
   function addMessage(m, replay) {
     if (!state.panel) return;
     var box = state.panel.querySelector('[data-wp="msgs"]');
-    var atBottom = nearBottom(box);
+    // History replay (onJoined) scrolls and redraws the badge once after the whole backlog, so
+    // no per-row layout read here.
+    var atBottom = !replay && nearBottom(box);
     var dn = displayName(m.nick, m.user);
     var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0, reply: !!m.replyTo };
     var grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
@@ -2335,6 +2372,10 @@
     });
     row.appendChild(rep);
     renderReacts(row);
+    if (replay) {
+      O.maybeToast(m, replay);
+      return;
+    }
     if (atBottom) {
       box.scrollTop = box.scrollHeight;
     } else if (state.open) {
@@ -2344,7 +2385,7 @@
     if (!chatVisible()) {
       state.unread++;
       renderBadge();
-      if (!replay) wakeDock();
+      wakeDock();
     } else wakeChat(true);
     O.maybeToast(m, replay);
   }
@@ -3387,6 +3428,7 @@
     (m.history || []).forEach(function (hm) {
       addMessage(hm, true);
     });
+    box.scrollTop = box.scrollHeight; // one layout pass for the whole backlog
     state.unread = 0;
     renderBadge();
     clearNewbar(state.panel);
@@ -3526,10 +3568,15 @@
   // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
     if (typeof fetch !== 'function') return;
-    fetch(BASE + '/config.json')
-      .then(function (r) {
-        return r.json();
-      })
+    // the page's shared copy when the host offers one (window.__wpHost.config()), else our own fetch
+    var h = window.__wpHost;
+    var cfgP =
+      h && typeof h.config === 'function'
+        ? h.config()
+        : fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
+            return r.json();
+          });
+    Promise.resolve(cfgP)
       .then(function (cfg) {
         if (cfg) noteBuild(cfg.build);
         if (cfg) pageReport(cfg);
@@ -3869,6 +3916,34 @@
     loadParts(startRest);
   }
   // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
+  // A burst of events (a drag-resize, a fullscreen change) runs fn at once for the first, then at most
+  // once more, on the next animation frame, for any that came in between: one layout pass a frame,
+  // not one an event. (The leading call keeps a single event's effect synchronous.)
+  function oncePerFrame(fn) {
+    var pending = false,
+      again = false,
+      at = 0;
+    return function () {
+      // (a frame that never comes, e.g. a background tab, can't swallow later events)
+      if (pending && Date.now() - at < 250) {
+        again = true;
+        return;
+      }
+      pending = typeof requestAnimationFrame === 'function';
+      again = false;
+      at = Date.now();
+      if (pending) {
+        requestAnimationFrame(function () {
+          pending = false;
+          if (again) {
+            again = false;
+            fn();
+          }
+        });
+      }
+      fn();
+    };
+  }
   function startRest() {
     state.nick = '';
     state.color = ''; // until the server's `joined`/`profile` says
@@ -3878,6 +3953,7 @@
       localStorage.removeItem('wp_color');
     } catch (e) {}
     state.recentEmotes = loadRecent();
+    noticeBox(); // mounted (and so a live region) before the first notice, which a reader then announces
     ensureCall();
     window.addEventListener('wp-call-ready', function () {
       O.callBridge();
@@ -3897,8 +3973,9 @@
       O.placeFx();
       O.placeTray();
     };
-    window.addEventListener('resize', onView);
-    document.addEventListener('fullscreenchange', onView);
+    var onResize = oncePerFrame(onView);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onResize);
     // Placed by its size, so again once it has its styles: without them the dock is as wide as the window,
     // and it stayed at the left edge, over the room's words, until a resize (2026-12-19).
     ensureStyles(onView);

@@ -145,3 +145,119 @@ def test_the_token_never_reaches_the_log(caplog):
     text = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith(("watchparty", "aiohttp")))
     assert "join group=room:group1 user=Alice" in text  # the records were captured at all
     assert "tok-alice-0001" not in text and "tok-unknown-99" not in text
+
+
+def test_callers_asking_about_one_token_at_once_share_one_question():
+    from watchparty.identity import Identity
+
+    async def scenario():
+        calls, gate = [], asyncio.Event()
+
+        async def check(token):
+            calls.append(token)
+            await gate.wait()
+            return TOKENS.get(token, "")
+
+        ident = Identity(check)
+        waiting = [asyncio.ensure_future(ident.whoami("tok-alice-0001")) for _ in range(5)]
+        other = asyncio.ensure_future(ident.whoami("tok-bob-00002"))
+        await asyncio.sleep(0)
+        waiting[0].cancel()  # one caller gone: the question goes on for the others
+        gate.set()
+        assert [await w for w in waiting[1:]] == ["Alice"] * 4 and await other == "Bob"
+        assert sorted(calls) == ["tok-alice-0001", "tok-bob-00002"] and not ident._pending
+        assert await ident.whoami("tok-alice-0001") == "Alice" and len(calls) == 2  # (cached)
+
+        # forgotten while being asked (Jellyfin moved): the answer reaches its caller, but isn't kept
+        gate.clear()
+        late = asyncio.ensure_future(ident.whoami("tok-mallory-3"))
+        while "tok-mallory-3" not in calls:  # (asked of Jellyfin, and waiting on it)
+            await asyncio.sleep(0)
+        ident.forget()
+        gate.set()
+        assert await late == "Mallory"
+        assert not ident._cache and not ident._pending
+
+        # a check that raises: every waiter hears it, and nothing is left pending
+        async def broken(token):
+            await asyncio.sleep(0)
+            raise RuntimeError("boom")
+
+        ident.check = broken
+        got = await asyncio.gather(*(ident.whoami("tok-bob-00002") for _ in range(3)), return_exceptions=True)
+        assert all(isinstance(g, RuntimeError) for g in got) and not ident._pending
+
+    asyncio.run(scenario())
+
+
+def test_the_room_list_asks_jellyfin_once_per_token_for_name_and_admin(monkeypatch):
+    """/Users/Me says who a token is and whether they are an administrator in one answer: the room
+    list's admin link costs no second question."""
+    import aiohttp
+    from aiohttp import web
+    from watchparty import identity
+
+    async def scenario():
+        hits = []
+        answers = {
+            "tok-admin-0001": (200, {"Name": "Ann", "Policy": {"IsAdministrator": True}}),
+            "tok-viewer-002": (200, {"Name": "Vic", "Policy": {}}),
+        }
+
+        async def me(request):
+            tok = request.headers.get("X-Emby-Token", "")
+            hits.append(tok)
+            status, body = answers.get(tok, (401, None))
+            return web.json_response(body, status=status) if body is not None else web.Response(status=status)
+
+        jf = web.Application()
+        jf.router.add_get("/Users/Me", me)
+        jf_runner, jf_base = await serve(jf)
+        monkeypatch.setattr(identity, "JELLYFIN_URL", jf_base)
+        app = create_app(default_cfg(), scratch_path(), "", identity_check=identity.jellyfin_whoami)
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            for tok, admin in (("tok-admin-0001", True), ("tok-viewer-002", False)):
+                for _ in range(2):
+                    r = await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": tok})
+                    assert r.status == 200 and (await r.json())["admin"] is admin
+                assert hits.count(tok) == 1, hits
+            r = await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "tok-nobody-03"})
+            assert r.status == 401
+        # a definite no is kept as long as a yes; a "can't say" never is
+        assert identity.ADMIN_CACHE_BAD_S == identity.ADMIN_CACHE_OK_S == 60
+        await runner.cleanup()
+        await jf_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_jellyfin_questions_share_one_session_while_the_app_runs(monkeypatch):
+    from aiohttp import web
+    from watchparty import identity
+
+    async def scenario():
+        async def info(request):
+            return web.json_response({"Id": "abc", "ServerName": "JF", "Version": "10"})
+
+        jf = web.Application()
+        jf.router.add_get("/System/Info/Public", info)
+        jf_runner, jf_base = await serve(jf)
+        cfg = dict(default_cfg(), jellyfinServerUrl=jf_base)
+        finder = identity.JellyfinFinder(cfg)
+        keep = identity.JELLYFIN_URL
+        try:
+            app = create_app(cfg, scratch_path(), "", jellyfin_finder=finder)
+            runner, _ = await serve(app)
+            session = identity.SESSION
+            assert session is not None and not session.closed and finder.state["url"] == jf_base
+            assert (await identity.jellyfin_public_info(jf_base))["name"] == "JF"
+            await runner.cleanup()
+            assert identity.SESSION is None and session.closed
+            # with none open, each question opens its own
+            assert (await identity.jellyfin_public_info(jf_base))["id"] == "abc"
+        finally:
+            identity.JELLYFIN_URL = keep
+            await jf_runner.cleanup()
+
+    asyncio.run(scenario())

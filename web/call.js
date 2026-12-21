@@ -2566,6 +2566,10 @@
     var gesture = !navigator.userActivation || navigator.userActivation.isActive;
     var viAc = S.vi.want && gesture ? viContext() : null;
     if (gesture && VOL_DEFAULT > 1) boostContext(); // the boosted voices need a running context: made in the click
+    // the one a leave suspended (teardown), woken again; with no click (an automatic rejoin) only once
+    // the page has had one, else the first click does it (boostOnClick)
+    var woke = gesture || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    if (woke && boostCtx && boostCtx.state === 'suspended') boostCtx.resume().then(null, function () {});
     var gen = ++S.joinGen;
     var w = getMedia(true, wantCam)
       .then(null, function (e) {
@@ -2648,6 +2652,8 @@
     S.vi.gen++;
     S.vi.state = 'off';
     stopLocal();
+    // out of the call nothing plays through the boost context: stop its audio thread (join resumes it)
+    if (boostCtx && boostCtx.state === 'running') boostCtx.suspend().then(null, function () {});
     if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
     S.inCall = false;
     S.id = null;

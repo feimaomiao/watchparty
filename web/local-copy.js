@@ -4230,10 +4230,15 @@
   }
 
   function start() {
-    fetch(BASE + '/config.json', { cache: 'no-store' })
-      .then(function (r) {
+    var h = host(),
+      cp = h && h.config ? h.config() : null; // (the page's /config.json, already asked for)
+    (
+      cp ||
+      fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
         return r.json();
       })
+    )
       .then(
         function (c) {
           st.enabled = !!(c && c.partyCopies) && supports('browser');

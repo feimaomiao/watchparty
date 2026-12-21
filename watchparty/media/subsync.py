@@ -12,7 +12,7 @@ import secrets
 import shutil
 import tempfile
 import time
-from aiohttp import ClientSession, ClientTimeout, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from watchparty import identity
 from watchparty.identity import _TOKEN_RE
@@ -252,19 +252,21 @@ def real_runner(tools):
                 async with s.get(url, headers={"X-Emby-Token": token}) as r:
                     if r.status != 200:
                         raise SubsyncError("subtitle", "Jellyfin %d" % r.status)
-                    body = b""
+                    body = bytearray()  # (+= on bytes copies all of it each chunk: quadratic)
                     async for chunk in r.content.iter_chunked(65536):
                         body += chunk
                         if len(body) > SUB_MAX_BYTES:
                             break
-        except (OSError, asyncio.TimeoutError) as e:
-            raise SubsyncError("subtitle", str(e)) from e
+        except (ClientError, OSError, asyncio.TimeoutError) as e:
+            raise SubsyncError("subtitle", str(e) or type(e).__name__) from e
         if not body or len(body) > SUB_MAX_BYTES:
             raise SubsyncError("subtitle", "%d bytes" % len(body))
-        return body
+        return bytes(body)
 
     async def run(token, item, msid, sub, pos, fmt):
-        body = trim_srt(await fetch(token, item, msid, sub, "srt"))
+        loop = asyncio.get_running_loop()
+        # (a fansub's SRT runs to tens of thousands of cues: parsed off the event loop)
+        body = await loop.run_in_executor(None, trim_srt, await fetch(token, item, msid, sub, "srt"))
         tmp = tempfile.mkdtemp(prefix="wp-subsync-")
         try:
             sub_in, sub_out, wav = (os.path.join(tmp, n) for n in ("in.srt", "out.srt", "sound.wav"))
@@ -282,7 +284,8 @@ def real_runner(tools):
                 raise SubsyncError("mismatch", "offset %+.2f x%.4f fit %.3f" % (*got, fit))
             if fmt == "ass":
                 ass = (await fetch(token, item, msid, sub, "ass")).decode("utf-8-sig", "replace")
-                data = shift_ass(ass, got[1], got[0]).encode("utf-8")
+                shifted = await loop.run_in_executor(None, shift_ass, ass, got[1], got[0])
+                data = shifted.encode("utf-8")
             else:
                 with open(sub_out, "rb") as f:
                     data = f.read()
@@ -458,19 +461,30 @@ async def subsync_post(request):
     return _json({"ok": True, "state": job["state"]})
 
 
+def _read_file(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 async def subsync_file(request):
-    """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability), gzipped."""
+    """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability), gzipped.
+    A key names one file that never changes (a new answer gets a new key), so its ETag is the key
+    and a revalidation is answered without reading the file."""
     m = _FILE_RE.match(request.match_info.get("name", ""))
     ss = request.app["subsync"]
     if not m or ss["store"] is None:
         return web.Response(status=404)
     path = ss["store"].file(m.group(1), m.group(2))
+    etag = '"file-%s"' % m.group(0)
+    if request.headers.get("If-None-Match") == etag:
+        if not os.path.exists(path):  # (dropped since: gone, not "still yours")
+            return web.Response(status=404)
+        return web.Response(status=304, headers=_sub_headers(etag))
     try:
-        with open(path, "rb") as f:
-            body = f.read()
+        body = await asyncio.get_running_loop().run_in_executor(None, _read_file, path)
     except OSError:
         return web.Response(status=404)
-    return await _sub_response(request, "file:" + m.group(0), body)
+    return await _sub_response(request, "file:" + m.group(0), body, etag=etag)
 
 
 # ---- /subs: a subtitle track the party room plays through libass, gzipped ----
@@ -484,15 +498,26 @@ SUBS_GZ_KEEP = 6
 _SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
 
 
-async def _sub_response(request, src, body):
-    """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept)."""
-    etag = '"%s"' % hashlib.sha1(body).hexdigest()
-    headers = {
+def _sub_headers(etag):
+    return {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "private, max-age=86400",
         "ETag": etag,
         "Vary": "Accept-Encoding",
     }
+
+
+def _sha1_etag(body):
+    return '"%s"' % hashlib.sha1(body).hexdigest()
+
+
+async def _sub_response(request, src, body, etag=None):
+    """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept).
+    etag None: the body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB)."""
+    loop = asyncio.get_running_loop()
+    if etag is None:
+        etag = await loop.run_in_executor(None, _sha1_etag, body)
+    headers = _sub_headers(etag)
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
     if "gzip" not in request.headers.get("Accept-Encoding", ""):
@@ -500,7 +525,7 @@ async def _sub_response(request, src, body):
     cache, key = request.app["subs_gz"], (src, etag)
     gz = cache.get(key)
     if gz is None:
-        gz = await asyncio.get_running_loop().run_in_executor(None, gzip.compress, body, 6)
+        gz = await loop.run_in_executor(None, gzip.compress, body, 6)
         cache[key] = gz
         while len(cache) > SUBS_GZ_KEEP:
             cache.popitem(last=False)
@@ -531,14 +556,14 @@ async def subs_file(request):
             async with s.get(url, headers={"X-Emby-Token": token}) as r:
                 if r.status != 200:
                     return web.Response(status=r.status if r.status in (401, 403, 404) else 502)
-                body = b""
+                buf = bytearray()  # (+= on bytes copies all of it each chunk: quadratic)
                 async for chunk in r.content.iter_chunked(65536):
-                    body += chunk
-                    if len(body) > SUB_MAX_BYTES:
+                    buf += chunk
+                    if len(buf) > SUB_MAX_BYTES:
                         return web.Response(status=413)
-    except (OSError, asyncio.TimeoutError):
+    except (ClientError, OSError, asyncio.TimeoutError):
         return web.Response(status=502)
-    return await _sub_response(request, "%s:%s:%s:%s" % (item, msid, sub, fmt), body)
+    return await _sub_response(request, "%s:%s:%s:%s" % (item, msid, sub, fmt), bytes(buf))
 
 
 async def subsync_shutdown(app):

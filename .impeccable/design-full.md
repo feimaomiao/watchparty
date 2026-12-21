@@ -11,7 +11,7 @@ colors:
   raised-hover: '#2b2b36'
   marquee-white: '#e9e9ef'
   text-dim: 'rgba(233, 233, 239, .55)'
-  text-faint: 'rgba(233, 233, 239, .38)'
+  text-faint: 'rgba(233, 233, 239, .50)'
   hairline: 'rgba(255, 255, 255, .085)'
   hairline-soft: 'rgba(255, 255, 255, .05)'
   projector-amber: '#ffb454'
@@ -246,7 +246,7 @@ off-white text, and one projector-amber light.
   of controls (buttons, selects, inputs, chips, the dock).
 - **Marquee White** (#e9e9ef, `--wp-text`): all primary text. Warm-neutral; pure white is kept
   for text on Tally Red (badges, the "new messages" bar).
-- **Text Dim** (55%, `--wp-dim`) and **Text Faint** (38%, `--wp-faint`): secondary lines, labels
+- **Text Dim** (55%, `--wp-dim`) and **Text Faint** (50%, `--wp-faint`): secondary lines, labels
   and timestamps; faint is for placeholders, separators and system lines.
 - **Hairline** (8.5% white, `--wp-line`) and **Hairline Soft** (5%, `--wp-line-soft`): every
   border and rule.

@@ -23,7 +23,7 @@
   --wp-line: rgba(255, 255, 255, .085);
   --wp-text: #e9e9ef;
   --wp-dim: rgba(233, 233, 239, .55);
-  --wp-faint: rgba(233, 233, 239, .38);
+  --wp-faint: rgba(233, 233, 239, .50);
   --wp-accent: rgb(var(--wp-accent-rgb));
   --wp-accent-soft: rgba(var(--wp-accent-rgb), .14);
   --wp-on-accent: rgb(var(--wp-base-rgb));
@@ -504,7 +504,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-settings .wp-person:last-child { border-bottom: 0; }
 .wp-set-name { flex: 1 1 0; min-width: 0; line-height: 1.4; }
 .wp-set-name small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--dim); }
-.wp-set-name small.wp-lc-warn, #wp-settings .wp-set-warn { color: #fbbf24; }
+.wp-set-name small.wp-lc-warn, #wp-settings .wp-set-warn { color: var(--wp-accent-text, #ffd7a1); }
 label.wp-set-item { cursor: pointer; }
 label.wp-set-item:has(input:disabled) { cursor: default; }
 label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }

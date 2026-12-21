@@ -151,7 +151,7 @@
       "text-faint": {
         "role": "neutral",
         "displayName": "Text Faint",
-        "canonical": "rgba(233, 233, 239, .38)",
+        "canonical": "rgba(233, 233, 239, .50)",
         "purpose": "Placeholders, separators, system lines, timestamps (--wp-faint).",
         "tonalRamp": [
           "#0b0b0c",
@@ -565,7 +565,7 @@
       "refersTo": "input-chat",
       "description": "The chat's message field: darkened, amber border on focus.",
       "html": "<textarea class=\"ds-input\" rows=\"1\" placeholder=\"Message\"></textarea>",
-      "css": ".ds-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--wp-line, rgba(255,255,255,.085)); background: rgba(0,0,0,.35); color: var(--wp-text, #e9e9ef); font: 13.5px/1.4 ui-sans-serif, -apple-system, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, sans-serif; resize: none; transition: border-color .14s, background .14s; } .ds-input::placeholder { color: var(--wp-faint, rgba(233,233,239,.38)); } .ds-input:hover { border-color: rgba(255,255,255,.16); } .ds-input:focus-visible, .ds-input:focus { outline: none; border-color: rgba(255,180,84,.55); background: rgba(0,0,0,.5); }"
+      "css": ".ds-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--wp-line, rgba(255,255,255,.085)); background: rgba(0,0,0,.35); color: var(--wp-text, #e9e9ef); font: 13.5px/1.4 ui-sans-serif, -apple-system, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, sans-serif; resize: none; transition: border-color .14s, background .14s; } .ds-input::placeholder { color: var(--wp-faint, rgba(233,233,239,.50)); } .ds-input:hover { border-color: rgba(255,255,255,.16); } .ds-input:focus-visible, .ds-input:focus { outline: none; border-color: rgba(255,180,84,.55); background: rgba(0,0,0,.5); }"
     },
     {
       "name": "Chat Messages",
@@ -573,7 +573,7 @@
       "refersTo": "chat-panel",
       "description": "Messages in the chat panel, including a mention (Amber Soft and a 2px amber bar).",
       "html": "<div class=\"ds-msgs\"><div class=\"ds-msg\"><span class=\"ds-time\">21:04</span><span class=\"ds-user\" style=\"color:#7cc4ff\">sam</span><span class=\"ds-sep\">: </span>that intro again</div><div class=\"ds-msg ds-msg--mention\"><span class=\"ds-time\">21:05</span><span class=\"ds-user\" style=\"color:#ff9ad5\">alex</span><span class=\"ds-sep\">: </span><span class=\"ds-mention\">@sam</span> skip it</div><div class=\"ds-sys\">sam paused</div></div>",
-      "css": ".ds-msgs { width: 306px; padding: 10px 12px; background: linear-gradient(180deg, var(--wp-bg-2, #16161c) 0%, var(--wp-bg, #101014) 42%); color: var(--wp-text, #e9e9ef); font: 13.5px/1.5 ui-sans-serif, -apple-system, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, sans-serif; } .ds-msg { padding: 3px 8px; margin: 0 -8px; border-radius: 6px; } .ds-msg:hover { background: rgba(255,255,255,.035); } .ds-time { color: var(--wp-faint, rgba(233,233,239,.38)); font-size: 10.5px; margin-right: 6px; font-variant-numeric: tabular-nums; } .ds-user { font-weight: 650; } .ds-sep { color: var(--wp-faint, rgba(233,233,239,.38)); } .ds-msg--mention { background: var(--wp-accent-soft, rgba(255,180,84,.14)); box-shadow: inset 2px 0 0 var(--wp-accent, #ffb454); } .ds-msg--mention:hover { background: rgba(255,180,84,.2); } .ds-mention { color: var(--wp-accent, #ffb454); font-weight: 650; background: rgba(255,180,84,.13); border-radius: 3px; padding: 0 2px; } .ds-sys { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 11px; letter-spacing: .035em; color: var(--wp-faint, rgba(233,233,239,.38)); } .ds-sys::before, .ds-sys::after { content: \"\"; flex: 1; height: 1px; background: rgba(255,255,255,.05); }"
+      "css": ".ds-msgs { width: 306px; padding: 10px 12px; background: linear-gradient(180deg, var(--wp-bg-2, #16161c) 0%, var(--wp-bg, #101014) 42%); color: var(--wp-text, #e9e9ef); font: 13.5px/1.5 ui-sans-serif, -apple-system, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, sans-serif; } .ds-msg { padding: 3px 8px; margin: 0 -8px; border-radius: 6px; } .ds-msg:hover { background: rgba(255,255,255,.035); } .ds-time { color: var(--wp-faint, rgba(233,233,239,.50)); font-size: 10.5px; margin-right: 6px; font-variant-numeric: tabular-nums; } .ds-user { font-weight: 650; } .ds-sep { color: var(--wp-faint, rgba(233,233,239,.50)); } .ds-msg--mention { background: var(--wp-accent-soft, rgba(255,180,84,.14)); box-shadow: inset 2px 0 0 var(--wp-accent, #ffb454); } .ds-msg--mention:hover { background: rgba(255,180,84,.2); } .ds-mention { color: var(--wp-accent, #ffb454); font-weight: 650; background: rgba(255,180,84,.13); border-radius: 3px; padding: 0 2px; } .ds-sys { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 11px; letter-spacing: .035em; color: var(--wp-faint, rgba(233,233,239,.50)); } .ds-sys::before, .ds-sys::after { content: \"\"; flex: 1; height: 1px; background: rgba(255,255,255,.05); }"
     },
     {
       "name": "Invitation Card",

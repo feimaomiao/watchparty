@@ -166,7 +166,7 @@
       list.appendChild(el);
       noted();
       if (!info)
-        jf('/Users/' + R.A.user + '/Items/' + movie).then(
+        R.item(movie).then(
           function (it) {
             nm.textContent = it.Name;
             var now = kind(it);
@@ -209,7 +209,7 @@
       rows.push(r);
       list.appendChild(el);
       if (!info)
-        jf('/Users/' + R.A.user + '/Items/' + series).then(
+        R.item(series).then(
           function (it) {
             nm.textContent = it.Name;
           },
@@ -248,29 +248,31 @@
           }
         );
       }
-      jf('/Shows/' + series + '/Seasons?userId=' + R.A.user).then(
-        function (j) {
-          var seasons = j.Items || [];
+      // the seasons and the next episode's season at once; then that season's episodes
+      var nextAt = r.next;
+      Promise.all([
+        jf('/Shows/' + series + '/Seasons?userId=' + R.A.user),
+        nextAt
+          ? R.item(nextAt).then(
+              function (it) {
+                return it.SeasonId;
+              },
+              function () {
+                return null;
+              }
+            )
+          : null
+      ]).then(
+        function (got) {
+          var seasons = got[0].Items || [],
+            sid = got[1];
           seasons.forEach(function (x) {
             season.appendChild(new Option(x.Name || 'Season ' + x.IndexNumber, x.Id));
           });
-          return (
-            r.next
-              ? jf('/Users/' + R.A.user + '/Items/' + r.next).then(
-                  function (it) {
-                    return it.SeasonId;
-                  },
-                  function () {
-                    return null;
-                  }
-                )
-              : Promise.resolve(null)
-          ).then(function (sid) {
-            sid = sid || (seasons[0] && seasons[0].Id);
-            if (!sid) return;
-            season.value = sid;
-            return episodes(sid, r.next);
-          });
+          sid = sid || (seasons[0] && seasons[0].Id);
+          if (!sid) return;
+          season.value = sid;
+          return episodes(sid, r.next);
         },
         function () {}
       );
@@ -285,15 +287,18 @@
       if (x.movie) addMovieRow(x.movie, showInfo[x.movie]);
       else addRow(x.series, x.next, showInfo[x.series]);
     });
-    var t = null;
+    var t = null,
+      seq = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
     q.addEventListener('input', function () {
       clearTimeout(t);
       var term = q.value.trim();
       if (term.length < 2) {
+        seq++;
         res.hidden = true;
         return;
       }
       t = setTimeout(function () {
+        var my = ++seq;
         jf(
           '/Items?userId=' +
             R.A.user +
@@ -302,6 +307,7 @@
             '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear'
         ).then(
           function (j) {
+            if (my !== seq || q.value.trim() !== term) return;
             res.innerHTML = '';
             (j.Items || []).forEach(function (it) {
               var movie = it.Type === 'Movie';
@@ -312,6 +318,7 @@
                     ? 'Add it: everyone downloads it ahead, in parts or whole'
                     : 'Add it, starting at your Jellyfin Next Up',
                   function () {
+                    seq++;
                     res.hidden = true;
                     q.value = '';
                     if (movie) {
@@ -726,7 +733,13 @@
       $('wp-roomlist').parentNode.insertBefore(note, $('wp-roomlist'));
     }
     loadRooms();
-    setInterval(loadRooms, 15000);
+    // (not while the tab is hidden: it catches up the moment it shows again)
+    setInterval(function () {
+      if (!document.hidden) loadRooms();
+    }, 15000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && document.body.classList.contains('wp-home-mode')) loadRooms();
+    });
   }
   // The side panel: closed, it is off the page's edge (room.css) and inert, so out of the tab order at once.
   function navOpen() {

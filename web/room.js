@@ -2324,7 +2324,11 @@
     })
       .then(function (r) {
         if (r.status === 401) throw err('auth');
-        if (!r.ok) throw err('http', path.split('?')[0] + ' ' + r.status);
+        if (!r.ok) {
+          var he = err('http', path.split('?')[0] + ' ' + r.status);
+          he.status = r.status;
+          throw he;
+        }
         return r.status === 204
           ? null
           : r.text().then(function (t) {
@@ -2342,6 +2346,27 @@
         }
       );
   }
+
+  // One item, as this user sees it (the full item: MediaSources, UserData). Callers asking for the same
+  // item while a request for it is out share that request; nothing is kept after it answers (UserData,
+  // a resume position, must be fresh on the next ask). Keyed by an id from the room: prototype-free.
+  var itemsOut = Object.create(null);
+  function item(id) {
+    var k = (R.A && R.A.user) + '/' + id;
+    if (itemsOut[k]) return itemsOut[k];
+    var pr = (itemsOut[k] = jf('/Users/' + (R.A && R.A.user) + '/Items/' + id).then(
+      function (it) {
+        if (itemsOut[k] === pr) delete itemsOut[k];
+        return it;
+      },
+      function (e) {
+        if (itemsOut[k] === pr) delete itemsOut[k];
+        throw e;
+      }
+    ));
+    return pr;
+  }
+  R.item = item;
 
   // -- sign-in: Quick Connect, once per browser --
   function loadAuth() {
@@ -2432,8 +2457,13 @@
                 }
               );
             })
-            .catch(function () {
-              setTimeout(signIn, 3000);
+            .catch(function (e) {
+              // Jellyfin turned the secret down (unknown, expired): a fresh code. A blip on the network
+              // (a timeout, a 5xx, offline) keeps the code the viewer may be typing in, and asks again.
+              var rejected =
+                  e && (e.code === 'auth' || (e.code === 'http' && [400, 401, 403, 404].indexOf(e.status) !== -1)),
+                expired = Date.now() - t0 > 9 * 60 * 1000;
+              setTimeout(rejected || expired ? signIn : poll, 3000);
             });
         })();
       })
@@ -3037,15 +3067,18 @@
     }, 1000);
     var search = $('wp-search'),
       results = $('wp-results'),
-      timer = null;
+      timer = null,
+      q = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
     search.addEventListener('input', function () {
       clearTimeout(timer);
       var term = search.value.trim();
       if (term.length < 2) {
+        q++;
         results.hidden = true;
         return;
       }
       timer = setTimeout(function () {
+        var my = ++q;
         jf(
           '/Items?userId=' +
             R.A.user +
@@ -3055,6 +3088,7 @@
             '&Fields=ProductionYear'
         )
           .then(function (r) {
+            if (my !== q || search.value.trim() !== term) return;
             results.innerHTML = '';
             (r.Items || []).forEach(function (it) {
               var row = document.createElement('div'),
@@ -3070,6 +3104,7 @@
               b.appendChild(small);
               b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
               b.addEventListener('click', function () {
+                q++;
                 results.hidden = true;
                 search.value = '';
                 R.startItem(it.Id, it.Type === 'Series');
@@ -3084,6 +3119,7 @@
                 addm.title =
                   "Add to the room's list: every browser downloads the start of it ahead, as much as its storage allows";
                 addm.addEventListener('click', function () {
+                  q++;
                   results.hidden = true;
                   search.value = '';
                   R.addMovie(it.Id);
@@ -3101,6 +3137,7 @@
                     ? "Add to the room's shows (from your Next Up); everyone downloads the next episodes"
                     : "Add this show to the room's shows, starting at this episode";
                 add.addEventListener('click', function () {
+                  q++;
                   results.hidden = true;
                   search.value = '';
                   R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
@@ -3262,13 +3299,17 @@
       },
       deviceId: deviceId,
       getItem: function (uid, id) {
-        return jf('/Users/' + uid + '/Items/' + id);
+        return uid === (R.A && R.A.user) ? item(id) : jf('/Users/' + uid + '/Items/' + id);
       },
       get _currentUser() {
         return { Name: R.A && R.A.name };
       } // (at call time: signed in after this is made)
     };
     window.__wpHost = {
+      // the server's /config.json (the one boot read: room.html asks for it first thing), a promise
+      config: function () {
+        return configP;
+      },
       group: function () {
         return 'room:' + R.roomId;
       },
@@ -3387,6 +3428,10 @@
     loadScriptOnce('stall-telemetry.js').then(telReady, telReady); // (nothing is kept if it can't load)
     connect();
     window.addEventListener('online', reconnectNow);
+    // back to the tab: a socket a sleeping tab lost comes back now, not at its backoff (no-op while open)
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && !(ws && ws.readyState === 0)) reconnectNow(); // (one still connecting: let it)
+    });
     loadScriptOnce('chat-overlay.js').catch(function () {}); // chat, call and stickers, in room mode
     // party copies (local-copy.js, room mode): the room's shows download ahead
     loadScriptOnce('local-copy.js').then(
@@ -3439,13 +3484,19 @@
     } catch (e) {}
     window.__wpNotice.show(slowText(o), 'slow', 'network_check');
   }
+  // /config.json: asked for in room.html's <head> (window.__wpConfigP) while the scripts load, once for
+  // the page: boot and the overlay and local-copy.js (window.__wpHost.config) share it
+  var configP = null;
   function boot() {
     R.roomId = roomIdFrom(location.pathname);
     wireUi();
-    fetch(BASE + '/config.json', { cache: 'no-store' })
-      .then(function (r) {
+    configP =
+      window.__wpConfigP ||
+      fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
         return r.json();
-      })
+      });
+    configP
       .then(function (cfg) {
         R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
         R.subsyncOn = !!cfg.subsync;
@@ -3465,6 +3516,27 @@
         try {
           sessionStorage.removeItem('wp_admin_qc'); // (signed in already: nothing will take /admin's mark)
         } catch (e) {}
+        var saved = R.A;
+        if (saved.user && saved.name) {
+          // Who this is, kept from the sign-in: the page comes up now, and Jellyfin is asked alongside (a
+          // renamed account, a sign-in it has since dropped). A dropped one is forgotten and the page loaded
+          // again, which closes the socket and anything playing, and shows the sign-in.
+          afterSignIn();
+          jf('/Users/Me').then(
+            function (u) {
+              if (R.A !== saved) return; // (signed in again meanwhile: the room's socket said auth)
+              saved.name = u.Name;
+              saved.user = u.Id;
+            },
+            function (e) {
+              if (e.code !== 'auth' || R.A !== saved) return;
+              setPref('wp_room_auth', null);
+              R.A = null;
+              location.reload();
+            }
+          );
+          return;
+        }
         jf('/Users/Me')
           .then(function (u) {
             R.A.name = u.Name;

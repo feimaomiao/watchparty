@@ -11,7 +11,7 @@ colors:
   raised-hover: '#2b2b36'
   marquee-white: '#e9e9ef'
   text-dim: 'rgba(233, 233, 239, .55)'
-  text-faint: 'rgba(233, 233, 239, .38)'
+  text-faint: 'rgba(233, 233, 239, .50)'
   hairline: 'rgba(255, 255, 255, .085)'
   hairline-soft: 'rgba(255, 255, 255, .05)'
   projector-amber: '#ffb454'

@@ -42,7 +42,8 @@
   // -- the manager, a dialog: every copy held here. The download settings are in the page's Settings
   // (room-home.js), drawn by settingsInto; the dialog's Settings link opens them there --
   LC.dlg = null;
-  var dlgT = null;
+  var dlgT = null,
+    focusClose = false; // (the first render after openManager puts focus on its ×)
   function openManager() {
     ensureStyles();
     if (!LC.dlg) {
@@ -68,18 +69,31 @@
       var f = document.activeElement;
       if (LC.dlg && !st.job && !(f && f.tagName === 'SELECT' && LC.dlg.contains(f))) renderManager();
     }, 5000);
+    focusClose = !(document.activeElement && LC.dlg.contains(document.activeElement));
     renderManager();
   }
-  function close() {
+  // keep: focus stays where it goes next (the page's Settings); else it goes back to the room's Shows
+  // button, which the dialog is opened from (when it's on the page)
+  function close(keep) {
     clearInterval(dlgT);
+    focusClose = false;
     if (LC.dlg) {
+      var had = LC.dlg.contains(document.activeElement);
       LC.dlg.remove();
       LC.dlg = null;
+      var back = document.getElementById('wp-showsbtn');
+      if (
+        !keep &&
+        (had || !document.activeElement || document.activeElement === document.body) &&
+        back &&
+        back.getClientRects().length
+      )
+        back.focus();
     }
   }
   // The dialog's Settings: the page's own, at its downloads (the dialog closes: the sheet is under it)
   function openSettings() {
-    close();
+    close(true);
     window.__wpHost.openSettings('downloads');
   }
   function onClick(e) {
@@ -196,12 +210,14 @@
       top = was ? was.scrollTop : 0; // (kept: a rebuild mustn't scroll it back up)
     var box = el('div', 'wp-lc-dlg');
     box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', 'Party copies');
     var head = box.appendChild(el('div', 'wp-lc-head'));
     head.appendChild(el('b', null, 'Party copies'));
     var x = head.appendChild(el('button', 'wp-lc-x'));
     x.appendChild(el('span', 'material-icons', 'close')).setAttribute('aria-hidden', 'true'); // (the page's icon font)
     x.setAttribute('data-lc', 'close');
+    x.setAttribute('data-focus', 'close');
     x.setAttribute('aria-label', 'Close');
     var intro = box.appendChild(
       el(
@@ -235,7 +251,15 @@
 
     var panel = box.appendChild(el('div', 'wp-lc-panel'));
     renderCopiesTab(panel, streamOnly());
-    if (was && looks(was) === looks(box)) return;
+    if (focusClose) focus = 'close';
+    focusClose = false;
+    if (was && looks(was) === looks(box)) {
+      if (focus === 'close' && !LC.dlg.contains(document.activeElement)) {
+        var fx = LC.dlg.querySelector('[data-lc="close"]');
+        if (fx) fx.focus({ preventScroll: true });
+      }
+      return;
+    }
     LC.dlg.innerHTML = '';
     LC.dlg.appendChild(box);
     box.scrollTop = top;

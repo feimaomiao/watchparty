@@ -342,6 +342,46 @@ def test_typing_names_the_sender_and_clears_on_stop_and_on_disconnect():
     asyncio.run(scenario())
 
 
+def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing():
+    async def scenario():
+        runner, url = await _start()
+        async with websockets.connect(url) as b, websockets.connect(url) as a:
+            await _join(b, "room:group1", "Bob")
+            await _join(a, "room:group1", "Alice")
+            await _recv_type(b, "present")  # Alice joined
+            await a.send(json.dumps({"type": "typing", "state": True}))
+            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            # the same state again, and a stop from someone who wasn't typing: nothing to tell
+            await a.send(json.dumps({"type": "typing", "state": True}))
+            await b.send(json.dumps({"type": "typing", "state": False}))
+            await a.send(json.dumps({"type": "msg", "text": "hi"}))
+            while True:
+                m = json.loads(await asyncio.wait_for(b.recv(), timeout=2))
+                assert m["type"] != "typing", m
+                if m["type"] == "msg":
+                    break
+            # someone joining now hears who is typing straight after `joined`
+            async with websockets.connect(url) as c:
+                await c.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "Cara"}))
+                frames = []
+                while not frames or frames[-1]["type"] != "typing":
+                    frames.append(json.loads(await asyncio.wait_for(c.recv(), timeout=2)))
+                assert frames[0]["type"] == "joined"
+                assert frames[-1]["users"] == [{"user": "Alice", "name": "Alice"}]
+                # Bob leaving wasn't typing: Cara hears presence, but no typing frame
+                await b.close()
+                await _recv_type(c, "present")
+                await a.send(json.dumps({"type": "msg", "text": "still here"}))
+                while True:
+                    m = json.loads(await asyncio.wait_for(c.recv(), timeout=2))
+                    assert m["type"] != "typing", m
+                    if m["type"] == "msg":
+                        break
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_emotes_json_serves_map_and_rev():
     async def scenario():
         cfg = default_cfg()

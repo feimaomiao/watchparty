@@ -21,6 +21,8 @@ import re
 import time
 from collections import deque
 
+from watchparty import telemetry
+
 SESSION_KEEP = 30  # finished calls kept for the page
 STATS_KEEP = 300  # recent stats rows kept (the page shows the latest per pair)
 EVENTS_KEEP = 200
@@ -188,13 +190,8 @@ class CallLog:
         if not self.path:
             return
         try:
-            try:
-                if os.path.getsize(self.path) > 20 * 1024 * 1024:
-                    os.replace(self.path, self.path + ".1")
-            except OSError:
-                pass
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            # the player's rows' own writer: one file, one rotation size (telemetry.TELEMETRY_MAX_BYTES)
+            telemetry.append_telemetry(self.path, rec)
             self.warned = False
         except OSError:
             self.warned = True

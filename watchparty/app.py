@@ -117,7 +117,7 @@ async def emotes_json(request):
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
-    resp = web.json_response(cache.snapshot(group), headers=headers)
+    resp = web.Response(body=cache.body(group), content_type="application/json", headers=headers)
     resp.enable_compression()
     return resp
 
@@ -252,11 +252,15 @@ def create_app(
         history=HistoryStore(history_path),
         identify=identity_check,
     )
+    if admin_check is None:
+        # Jellyfin's own admin check: the hello's /Users/Me already says whether the token is an
+        # administrator's, so the room list's admin link asks nothing more (identity.Identity._ask)
+        app["hub"].ident.admin_cache = app["admin_cache"]
     if jellyfin_finder is not None:
         # another address may be another Jellyfin (with no Id to check): what the old one said about
         # who is who, and who is an administrator, is forgotten
         def _jellyfin_moved():
-            app["hub"].ident._cache.clear()
+            app["hub"].ident.forget()
             app["admin_cache"].clear()
 
         jellyfin_finder.on_move = _jellyfin_moved

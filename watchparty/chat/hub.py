@@ -1044,11 +1044,13 @@ class Hub:
         await self.tell_profile(c.room, c.user, False)
 
     async def _typing_frame(self, c, m, raw):
+        before = c.ws in c.room.typing
         if m.get("state"):
             c.room.typing.add(c.ws)
         else:
             c.room.typing.discard(c.ws)
-        await self._broadcast(c.room, self._typing_payload(c.room))
+        if (c.ws in c.room.typing) != before:  # (a page repeats its state while typing: nothing new)
+            await self._broadcast(c.room, self._typing_payload(c.room))
 
     # Call telemetry: stored for the admin page, never relayed to anyone. Stats need call
     # membership; events don't (a join can fail before there is any).
@@ -1164,6 +1166,8 @@ class Hub:
                     }
                 )
             )
+            if room.typing:  # (typing frames go out only on a change: who is typing already)
+                box.put(json.dumps(self._typing_payload(room)))
             await self._broadcast(room, self._present_frame(room), exclude=ws)
             # (back: a reconnecting room page's own account of how it lost its last socket)
             log.info(
@@ -1214,9 +1218,11 @@ class Hub:
             if room is not None and ws in room.clients:
                 rec = room.clients.pop(ws, None)
                 room.active_at = time.time()
+                was_typing = ws in room.typing
                 room.typing.discard(ws)
                 await self._broadcast(room, self._present_frame(room))
-                await self._broadcast(room, self._typing_payload(room))
+                if was_typing:
+                    await self._broadcast(room, self._typing_payload(room))
                 log.info(
                     "leave group=%s user=%s clients=%d %s", group, user, len(room.clients), self._leave_detail(ws, lat)
                 )

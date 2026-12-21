@@ -1,10 +1,13 @@
 """Who a Jellyfin token belongs to (the hello, the room list, copies), and whether it's an admin's."""
 
 import asyncio
+import contextlib
+import contextvars
 import hashlib
 import logging
 import re
 import time
+from collections.abc import Callable
 import aiohttp
 from watchparty.wire import _clean_field
 
@@ -18,8 +21,34 @@ IDENTITY_CACHE_MAX = 256
 # Is a token a Jellyfin administrator's (Jellyfin /Users/Me's IsAdministrator): /admin, and the pages'
 # link to it. No shared secret to deploy, and nobody below administrator gets in.
 ADMIN_CACHE_OK_S = 60  # verified-admin verdicts are cached this long per token
-ADMIN_CACHE_BAD_S = 15
+ADMIN_CACHE_BAD_S = 60  # a definite no (401/403, or not an administrator); can't-ask is never cached
 ADMIN_CACHE_MAX = 64
+# One connection pool for every question this module asks Jellyfin (who a token is, is it an admin's,
+# /admin's sign-in, where Jellyfin is): opened and closed by _jellyfin_ctx, read at call time. None
+# (tests, or before start-up): each question opens a session of its own.
+SESSION: aiohttp.ClientSession | None = None
+# While Identity asks jellyfin_whoami, where /Users/Me's own IsAdministrator goes (the same answer
+# jellyfin_is_admin would fetch again): the room list's admin link then costs no second question.
+_ADMIN_SEEN: contextvars.ContextVar[Callable[[bool], None] | None] = contextvars.ContextVar(
+    "watchparty_admin_seen", default=None
+)
+
+
+@contextlib.asynccontextmanager
+async def _client():
+    """The shared session when there is one, else a session for this question alone."""
+    shared = SESSION
+    if shared is not None and not shared.closed:
+        yield shared
+        return
+    async with aiohttp.ClientSession() as s:
+        yield s
+
+
+def _seen_admin(ok):
+    sink = _ADMIN_SEEN.get()
+    if sink is not None:
+        sink(ok)
 
 
 async def jellyfin_whoami(token):
@@ -28,16 +57,21 @@ async def jellyfin_whoami(token):
     5xx) -- the hello is refused either way, but only a verdict is cached."""
     timeout = aiohttp.ClientTimeout(total=5)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.get(JELLYFIN_URL + "/Users/Me", headers={"X-Emby-Token": token}) as r:
+        async with _client() as s:
+            hdr = {"X-Emby-Token": token}
+            async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):
+                    _seen_admin(False)  # (jellyfin_is_admin's no for the same answer)
                     return ""
                 if r.status != 200:
                     return None
                 data = await r.json(content_type=None)
     except Exception:
         return None
-    return str(data.get("Name") or "") if isinstance(data, dict) else ""
+    if not isinstance(data, dict):
+        return ""
+    _seen_admin(bool((data.get("Policy") or {}).get("IsAdministrator")))
+    return str(data.get("Name") or "")
 
 
 async def jellyfin_is_admin(token):
@@ -46,8 +80,9 @@ async def jellyfin_is_admin(token):
     it does not have; "no" here would tell a real administrator they aren't one)."""
     timeout = aiohttp.ClientTimeout(total=5)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.get(JELLYFIN_URL + "/Users/Me", headers={"X-Emby-Token": token}) as r:
+        async with _client() as s:
+            hdr = {"X-Emby-Token": token}
+            async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):  # 401 bad token, 400 API key (no user) -> not admin
                     return False
                 if r.status != 200:
@@ -70,11 +105,12 @@ async def jellyfin_admin_login(username, password):
     is kept here."""
     timeout = aiohttp.ClientTimeout(total=8)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with _client() as s:
             async with s.post(
                 JELLYFIN_URL + "/Users/AuthenticateByName",
                 json={"Username": username, "Pw": password},
                 headers={"Authorization": _ADMIN_CLIENT},
+                timeout=timeout,
             ) as r:
                 if r.status in (400, 401, 403):
                     return False
@@ -85,7 +121,7 @@ async def jellyfin_admin_login(username, password):
             if isinstance(token, str) and _TOKEN_RE.match(token):
                 try:
                     hdr = {"Authorization": '%s, Token="%s"' % (_ADMIN_CLIENT, token)}
-                    async with s.post(JELLYFIN_URL + "/Sessions/Logout", headers=hdr):
+                    async with s.post(JELLYFIN_URL + "/Sessions/Logout", headers=hdr, timeout=timeout):
                         pass
                 except Exception:
                     pass  # (the session then ends by Jellyfin's own rules)
@@ -106,10 +142,16 @@ async def check_admin_token(app, token, now=None):
         return hit[0]
     ok = await app["admin_check"](token)
     if ok is not None:
-        if len(cache) >= ADMIN_CACHE_MAX:
-            cache.clear()
-        cache[key] = (ok, now + (ADMIN_CACHE_OK_S if ok else ADMIN_CACHE_BAD_S))
+        remember_admin(cache, key, ok, now)
     return ok
+
+
+def remember_admin(cache, key, ok, now=None):
+    """Keep an admin verdict (check_admin_token's cache, keyed by the token's hash)."""
+    now = time.time() if now is None else now
+    if len(cache) >= ADMIN_CACHE_MAX:
+        cache.clear()
+    cache[key] = (bool(ok), now + (ADMIN_CACHE_OK_S if ok else ADMIN_CACHE_BAD_S))
 
 
 def refusal_status(why):
@@ -125,14 +167,26 @@ class Identity:
     def __init__(self, check):
         self.check = check
         self._cache = {}  # sha256(token) -> (name, expires)
+        self._pending = {}  # sha256(token) -> the question being asked of Jellyfin for it now
+        self._gen = 0  # bumped by forget(): an answer to a question asked before is not kept
+        # check_admin_token's verdicts (app["admin_cache"]), when the admin check is Jellyfin's own:
+        # /Users/Me's answer to `check` says whether the token is an administrator's too
+        self.admin_cache = None
 
     @property
     def on(self):
         return self.check is not None
 
+    def forget(self):
+        """Drop every cached name (Jellyfin moved, or sign-in changed); questions already asked
+        still answer their callers, but what they say is not kept."""
+        self._gen += 1
+        self._cache.clear()
+        self._pending.clear()
+
     async def whoami(self, token):
         """Its account name, "" to refuse, or None when Jellyfin can't be asked -- never cached, so the
-        next try asks."""
+        next try asks. Callers asking about the same token at once share one question."""
         if not isinstance(token, str) or not _TOKEN_RE.match(token):
             return ""
         now = time.monotonic()
@@ -140,10 +194,36 @@ class Identity:
         hit = self._cache.get(key)
         if hit is not None and hit[1] > now:
             return hit[0]
-        name = await self.check(token)
+        fut = self._pending.get(key)
+        if fut is None:
+            fut = self._pending[key] = asyncio.ensure_future(self._ask(token, key))
+            fut.add_done_callback(lambda f: self._settled(key, f))
+        return await asyncio.shield(fut)
+
+    def _settled(self, key, fut):
+        if self._pending.get(key) is fut:
+            del self._pending[key]
+        if not fut.cancelled():
+            fut.exception()  # (retrieved: every waiter may have gone)
+
+    async def _ask(self, token, key):
+        gen, admin_cache = self._gen, self.admin_cache
+
+        def seen(ok):
+            if admin_cache is not None and gen == self._gen:
+                remember_admin(admin_cache, key, ok)
+
+        mark = _ADMIN_SEEN.set(seen)
+        try:
+            name = await self.check(token)
+        finally:
+            _ADMIN_SEEN.reset(mark)
         if name is None:
             return None
         name = _clean_field(name, 64)
+        if gen != self._gen:
+            return name  # (asked of what was forgotten since: answers, but isn't kept)
+        now = time.monotonic()
         self._cache.pop(key, None)
         if len(self._cache) >= IDENTITY_CACHE_MAX:
             for k in [k for k, v in self._cache.items() if v[1] <= now]:
@@ -180,8 +260,8 @@ async def jellyfin_public_info(url):
     when nothing there answers as a Jellyfin."""
     timeout = aiohttp.ClientTimeout(total=4)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as s:
-            async with s.get(url.rstrip("/") + "/System/Info/Public", allow_redirects=False) as r:
+        async with _client() as s:
+            async with s.get(url.rstrip("/") + "/System/Info/Public", allow_redirects=False, timeout=timeout) as r:
                 if r.status != 200:
                     return None
                 data = await r.json(content_type=None)
@@ -268,15 +348,22 @@ class JellyfinFinder:
 
 
 async def _jellyfin_ctx(app):
+    global SESSION
     finder = app["jellyfin_finder"]
     if finder is None:
         yield
         return
-    await finder.look()  # before the first request: a sign-in must not be asked of the wrong place
-    task = asyncio.ensure_future(finder.run())
-    yield
-    task.cancel()
+    session = SESSION = aiohttp.ClientSession()
     try:
-        await task
-    except asyncio.CancelledError:
-        pass
+        await finder.look()  # before the first request: a sign-in must not be asked of the wrong place
+        task = asyncio.ensure_future(finder.run())
+        yield
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    finally:
+        if SESSION is session:
+            SESSION = None
+        await session.close()

@@ -459,7 +459,7 @@ async def copies_slot_post(request):
     if src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
         refused = cache.refused_now(src[1])
-        if not refused and cache.can_start(need) and token:
+        if not refused and token and await cache.can_start(need):
             # (the runtime the tab has for this item: a tab that lies only refuses its own fill or skips
             # the check on it, and an overlay cached from before sends none: the mfra rule still holds)
             ticks = _copy_size(data.get("runTicks"))
@@ -656,14 +656,25 @@ class CopyCache:
         return sum(max(e.need, e.fill.size) if e.fill else e.size for e in self.entries.values())
 
     def _drop(self, e):
+        """Out of the cache at once (total() counts it no more); its files go in a thread when an event
+        loop runs (unlinking a 50-80 GB file can take seconds) -> those deletions' futures, else []."""
         self.entries.pop(e.key, None)
-        _unlink(e.path)
-        _unlink(os.path.join(self.dir, e.key + ".json"))
         log.info("copy cache: dropped %s (%s)", e.name or e.key, _fmt_size(e.size))
+        paths = (e.path, os.path.join(self.dir, e.key + ".json"))
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # (no loop: load() before serving, a plain test)
+            for path in paths:
+                _unlink(path)
+            return []
+        return [loop.run_in_executor(None, _unlink, path) for path in paths]
 
     def evict(self, need):
         """Room for `need` more bytes, least recently read first; never one being read or fetched, nor
-        one read in pieces in the last COPY_PIN_S (a movie being watched: its next part is asked for later)."""
+        one read in pieces in the last COPY_PIN_S (a movie being watched: its next part is asked for later).
+        -> the futures of the file deletions still under way (_drop): await them before asking the disk
+        how much is free; a caller that only needs the books right (total()) can leave them."""
+        gone = []
         now = time.time()
         idle = sorted(
             (e for e in self.entries.values() if e.fill is None and e.readers == 0 and now - e.rolled > COPY_PIN_S),
@@ -671,17 +682,20 @@ class CopyCache:
         )
         for e in idle:
             if self.max_age and now - e.used > self.max_age:
-                self._drop(e)
+                gone += self._drop(e)
         for e in idle:
             if self.total() + need <= self.cap:
                 break
             if e.key in self.entries:
-                self._drop(e)
+                gone += self._drop(e)
+        return gone
 
-    def can_start(self, need):
-        if self.closing:
+    async def can_start(self, need):
+        if self.closing or self.cap <= 0:  # (copyCacheGb 0: off)
             return False
-        self.evict(need)
+        gone = self.evict(need)
+        if gone:
+            await asyncio.gather(*gone)  # (the disk's free space counts the files just dropped)
         if self.total() + need > self.cap:
             return False
         try:
@@ -691,12 +705,14 @@ class CopyCache:
         reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
         return free >= 2 * need + reserve  # (Jellyfin writes its own file beside ours)
 
-    def check_room(self, ent, fill, more):
+    async def check_room(self, ent, fill, more):
         """Raise if a fetch that has outgrown the size its tab gave for it (or gave none) no longer fits:
         that size is the viewer's word, and the disk is shared with the server's own state."""
         if fill.size + more <= ent.need:
             return  # (can_start made room for this much)
-        self.evict(more)
+        gone = self.evict(more)
+        if gone:
+            await asyncio.gather(*gone)
         reserve = COPY_CACHE_RESERVE if self.reserve is None else self.reserve
         if self.total() + more > self.cap or shutil.disk_usage(self.dir).free < more + reserve:
             self.refused[ent.key] = time.monotonic() + COPY_REFUSED_HOLD_S
@@ -732,6 +748,7 @@ class CopyCache:
 
     async def _run(self, ent, fill, on_end):
         loop, tmp, f = asyncio.get_running_loop(), ent.path + ".part", None
+        write_fut = None  # a write under way in a thread: f is closed only after it (a cancel doesn't stop it)
         t0 = time.monotonic()
         try:
             f = await loop.run_in_executor(None, lambda: open(tmp, "wb", buffering=0))
@@ -747,16 +764,21 @@ class CopyCache:
                         buf += chunk
                         if len(buf) >= COPY_WRITE_BATCH:
                             data, buf = bytes(buf), bytearray()
-                            self.check_room(ent, fill, len(data))
-                            await loop.run_in_executor(None, _write_all, f, data)
+                            await self.check_room(ent, fill, len(data))
+                            write_fut = loop.run_in_executor(None, _write_all, f, data)
+                            await asyncio.shield(write_fut)  # (a cancel must not cancel it: see below)
+                            write_fut = None
                             ix.feed(data)
                             fill.size += len(data)
                             fill.poke()
                     if buf:
-                        self.check_room(ent, fill, len(buf))
-                        await loop.run_in_executor(None, _write_all, f, bytes(buf))
-                        ix.feed(bytes(buf))
-                        fill.size += len(buf)
+                        data = bytes(buf)
+                        await self.check_room(ent, fill, len(data))
+                        write_fut = loop.run_in_executor(None, _write_all, f, data)
+                        await asyncio.shield(write_fut)  # (a cancel must not cancel it: see below)
+                        write_fut = None
+                        ix.feed(data)
+                        fill.size += len(data)
             if not fill.size:
                 raise IOError("Jellyfin sent nothing")
             short = fill_short(ix, fill.run_s)
@@ -776,12 +798,14 @@ class CopyCache:
             fill.error = "stopped" if isinstance(e, asyncio.CancelledError) else (str(e) or type(e).__name__)
             if self.entries.get(ent.key) is ent:
                 del self.entries[ent.key]
+            # The file is closed only once its last write is through (closing it under a thread still
+            # writing to it races), then the .part goes, all in threads: a multi-GB unlink blocks.
+            # Shielded: a second cancel (shutdown) stops this wait, never the close or the unlink.
+            # Every wait here is plain once the first cancel has been delivered.
+            await _shielded(write_fut)
             if f is not None:
-                try:
-                    f.close()
-                except OSError:
-                    pass
-            _unlink(tmp)
+                await _shielded(loop.run_in_executor(None, _close_quietly, f))
+            await _shielded(loop.run_in_executor(None, _unlink, tmp))
             if not isinstance(e, asyncio.CancelledError):
                 log.warning("copy cache: fetching %s failed after %s: %s", ent.name, _fmt_size(fill.size), fill.error)
             if isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
@@ -813,6 +837,23 @@ def _unlink(path):
     try:
         os.remove(path)
     except OSError:
+        pass
+
+
+def _close_quietly(f):
+    try:
+        f.close()
+    except OSError:
+        pass
+
+
+async def _shielded(fut):
+    """Wait for a thread's work, whatever it raised (a failed write is already the fetch's failure)."""
+    if fut is None:
+        return
+    try:
+        await asyncio.shield(fut)
+    except Exception:
         pass
 
 
@@ -849,7 +890,12 @@ def _copy_fill_done(app, fill, done):
     free -- the viewer's tab reads on from this server at whatever pace it likes."""
     if not done:
         return
-    app["copy_slot"].retire(fill.lease_id)
+    slot = app["copy_slot"]
+    if slot.retire(fill.lease_id):
+        # this stops the encoding now: its booking, when it ends, must not ask Jellyfin a second time
+        lease = slot.retired[fill.lease_id]
+        if lease.get("dl") == fill.dl:
+            lease.pop("dl", None)
     if fill.dl and fill.token:
         task = asyncio.ensure_future(app["copy_cleanup"](fill.token, fill.dl["device"], fill.dl["session"]))
         app["copy_tasks"].add(task)

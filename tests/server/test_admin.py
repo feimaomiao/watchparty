@@ -96,6 +96,27 @@ def test_admin_post_validates_and_persists():
     asyncio.run(scenario())
 
 
+def test_lowering_history_size_trims_the_rooms_there_now():
+    async def scenario():
+        app, runner = _serve(admin_pw="pw")
+        base = await _start(runner)
+        hub = app["hub"]
+        room = hub.room("room:group1")
+        for i in range(30):
+            room.history.append({"id": i, "user": "Alice", "text": str(i)})
+        loop = asyncio.get_running_loop()
+        got = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"historySize": 10}, "pw"))
+        assert got[0] == 200
+        room = hub.rooms["room:group1"]
+        assert room.history.maxlen == 10 and [e["id"] for e in room.history] == list(range(20, 30))
+        room.history.append({"id": 30, "user": "Alice", "text": "30"})
+        assert len(room.history) == 10  # (and it keeps the new number from now on)
+        assert hub._save_timer is not None  # the trimmed history goes to disk too
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_emoterev():
     # The fetcher returns the SAME map whatever the set: the refetch a new list triggers is real
     # but changes nothing, which is what exercises "emoteRev preserved, not reset".

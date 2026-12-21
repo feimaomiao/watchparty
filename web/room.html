@@ -21,6 +21,15 @@
     window.__wpEmotesPrefetch = { url: url, p: fetch(url) };
     window.__wpEmotesPrefetch.p.catch(function () {});    // (the chat sees a failure itself and asks again)
   })();
+  // The server's settings, asked for now rather than once the scripts are in: room.js's boot takes this
+  // over, and hands the same answer to the chat and local-copy.js (window.__wpHost.config()).
+  if (typeof fetch === 'function') {
+    window.__wpConfigP = fetch(window.__WATCHPARTY_BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    });
+    window.__wpConfigP.catch(function () {});             // (boot sees a failure itself and says so)
+  }
 </script>
 </head><body>
 <div id="wp-home" hidden>

@@ -237,7 +237,7 @@ async def _password_state(app, ip, name, word):
     if now < state["until"] and ip not in state["good"]:
         return "locked"
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
-    ok = bool(pw) and password_ok(pw, word)
+    ok = bool(pw) and await asyncio.to_thread(password_ok, pw, word)  # (scrypt: off the event loop)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
     if not ok and key:
         # Guesses sent at once are held to the lock as guesses sent in turn are: the lock is looked
@@ -538,11 +538,16 @@ def apply_settings(app, before, saver=""):
         app["auth"]["login"] = login if on else None
         app["auth"]["pw"] = cfg["adminPassword"]
         hub.ident.check = whoami if on else None
-        hub.ident._cache.clear()
+        hub.ident.forget()
         app["admin_cache"].clear()
         app["admin_logins"]["ok"].clear()
         if "jellyfinAuth" in changed:
             log.warning("admin: Jellyfin sign-in turned %s", "on" if on else "OFF (names are trusted)")
+    if "historySize" in changed:
+        # every room keeps the new number from now on (a lower one drops its oldest messages at once)
+        for r in hub.rooms.values():
+            r.history = deque(r.history, maxlen=cfg["historySize"])
+        hub.save_history()
     if changed & set(_TURN_KEYS):
         hub.turn = callsmod.turn_from_config(cfg)
     cache = app["copy_cache"]
@@ -580,7 +585,7 @@ async def admin_post(request):
             word = None  # (a lone surrogate: JSON lets one through)
         if word is None or len(word) > 1024:
             return web.json_response({"error": "adminPassword must be text, up to 1024 chars"}, status=400)
-        data["adminPassword"] = hash_password(word)
+        data["adminPassword"] = await asyncio.to_thread(hash_password, word)
     async with app["admin_save_lock"]:
         return await _save(request, app, data)
 

@@ -156,6 +156,37 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins():
     asyncio.run(scenario())
 
 
+def test_a_slow_mint_does_not_hold_up_another_callers_join():
+    """Two callers joining one room at once: Cloudflare is asked for both together, not one after the
+    other behind the room's join lock (a mint can take TURN_MINT_TIMEOUT_S)."""
+
+    async def scenario():
+        asking, both, gate = [], asyncio.Event(), asyncio.Event()
+
+        async def mint(key_id, token, ttl):
+            asking.append(ttl)
+            if len(asking) == 2:
+                both.set()
+            await gate.wait()
+            return CF_ANSWER
+
+        t = Turn(key_id="k", key_token="t", urls=[], secret="", mint=mint)
+        runner, base = await _start(t)
+        async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
+            await join(a, "room:group0", "Alice")
+            await join(b, "room:group0", "Bob")
+            ja = asyncio.ensure_future(call_join(a, A))
+            jb = asyncio.ensure_future(call_join(b, B))
+            await asyncio.wait_for(both.wait(), 1)  # (serially, the second waits on the first's gate)
+            gate.set()
+            ok_a, ok_b = await ja, await jb
+            assert ok_a["type"] == ok_b["type"] == "call-ok" and len(asking) == 2  # (the joins: from the cache)
+            assert any(s.get("username") for s in ok_a["ice"]) and any(s.get("username") for s in ok_b["ice"])
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_always_use_the_relay_forces_only_when_a_relay_is_handed_out():
     async def scenario():
         mine = Turn(key_id="", key_token="", urls=["turn:t.example:3478"], secret="s3cret")

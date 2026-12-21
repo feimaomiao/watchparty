@@ -293,7 +293,7 @@
   }
   // -- what a load asks, for the item the room is on and for the one after it --
   function itemOf(id) {
-    return jf('/Users/' + R.A.user + '/Items/' + id);
+    return R.item(id); // (one request with room-info.js's and local-copy.js's for the same item)
   }
   // The tracks to play it with. Sound: the one asked for if it's one of this source's (a pick carried from the
   // room's timeline), or the show's in this episode, else none: Jellyfin's own pick for the account
@@ -414,7 +414,8 @@
       sub: tl.sub == null ? null : tl.sub,
       at: Date.now()
     });
-    Promise.all([itemOf(id), measureBitrate()])
+    var known = R.itemInfo ? R.itemInfo(id) : null; // (room-info.js has it already: the same full item)
+    Promise.all([known || itemOf(id), measureBitrate()])
       .then(function (r) {
         if (ahead !== a) return null;
         a.info = r[0];
@@ -990,10 +991,13 @@
   function wireVideo(v) {
     v.addEventListener('loadedmetadata', function () {
       if (!R.P || R.P.v !== v) return;
-      var p = R.P; // (setSub may load it again, with a subtitle burned in)
+      var p = R.P, // (setSub may load it again, with a subtitle burned in)
+        first = !p.meta; // (hls.recoverMediaError() fires it again: keep the subtitles and the message)
       p.meta = true;
-      msg('');
-      setSub(currentSub());
+      if (first) {
+        msg('');
+        setSub(currentSub());
+      }
       stopping.then(function () {
         if (R.P !== p || p.reported) return;
         p.reported = true;
@@ -1244,6 +1248,7 @@
     if (kind === 'text') {
       fetch(url)
         .then(function (r) {
+          if (!r.ok) throw new Error(r.status);
           return r.text();
         })
         .then(function (t) {
@@ -1251,6 +1256,9 @@
             p.cues = parseVtt(t);
             startTextSubs();
           }
+        })
+        .catch(function () {
+          if (R.P === p && p.subNow === index) msg('These subtitles failed to load.');
         });
     } else if (kind === 'ass') {
       var assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
@@ -1298,8 +1306,10 @@
     }
   }
   function applyOffset() {
-    var off = subOffset();
-    $('wp-offv').textContent = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
+    var off = subOffset(),
+      offv = $('wp-offv'),
+      ot = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
+    if (offv.textContent !== ot) offv.textContent = ot; // (4×/s from renderBar: skip writes that change nothing)
     renderSync();
     if (!R.P) return;
     if (R.P.octo) R.P.octo.timeOffset = off;
@@ -1689,7 +1699,9 @@
     var ppi = $('wp-pp').firstChild,
       pp = R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting') ? 'pause' : 'play_arrow';
     if (ppi.textContent !== pp) ppi.textContent = pp;
-    $('wp-time').textContent = fmtTime(pos) + ' / ' + fmtTime(dur);
+    var tm = $('wp-time'),
+      tt = fmtTime(pos) + ' / ' + fmtTime(dur);
+    if (tm.textContent !== tt) tm.textContent = tt;
     renderEnds(R.TL && R.TL.item ? R.itemEnd() : 0);
     if (!R.dragging && dur) $('wp-seek').value = String(Math.round((1000 * pos) / dur));
     renderNextBtn();
@@ -1724,10 +1736,10 @@
   function setMediaSession() {
     if (!('mediaSession' in navigator) || !R.P || !R.P.info) return;
     try {
-      navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: R.P.info.Name,
-        artist: R.P.info.SeriesName || ''
-      });
+      var art = R.imageUrl && R.infoArt ? R.imageUrl(R.JF, R.infoArt(R.P.info).thumb, 512) : null,
+        md = { title: R.P.info.Name, artist: R.P.info.SeriesName || '' };
+      if (art) md.artwork = [{ src: art }];
+      navigator.mediaSession.metadata = new window.MediaMetadata(md);
       navigator.mediaSession.setActionHandler('play', function () {
         R.mediaKey('play');
       });
@@ -1739,6 +1751,11 @@
       });
       navigator.mediaSession.setActionHandler('seekforward', function () {
         R.seekRoom(R.curPos() + 10);
+      });
+    } catch (e) {}
+    try {
+      navigator.mediaSession.setActionHandler('nexttrack', function () {
+        if (R.playNext) R.playNext();
       });
     } catch (e) {}
   }

@@ -51,7 +51,8 @@
   function getItem(id) {
     if (!id || got[id] || asked[id] || !R.A) return;
     asked[id] = true;
-    jf('/Users/' + R.A.user + '/Items/' + id).then(
+    // (room.js's R.item: one request with the player's for the same item; a page without it asks itself)
+    (R.item ? R.item(id) : jf('/Users/' + R.A.user + '/Items/' + id)).then(
       function (it) {
         got[id] = it;
         gotN++;

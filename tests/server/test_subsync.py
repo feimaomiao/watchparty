@@ -394,3 +394,80 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
         await jf_runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_a_subtitle_track_cut_off_or_large_comes_through_or_fails_cleanly(monkeypatch):
+    big = b"[Script Info]\n" + b"Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,line\n" * 60000  # ~3.3 MB
+
+    async def stream(request):
+        sub = request.match_info["sub"]
+        resp = web.StreamResponse(headers={"Content-Type": "text/x-ssa"})
+        if sub == "1":  # Jellyfin goes away mid-body: aiohttp's ClientPayloadError, not an OSError
+            resp.content_length = 100000
+            await resp.prepare(request)
+            await resp.write(b"[Script Info]\n")
+            request.transport.abort()
+            return resp
+        body = big if sub == "2" else big + big  # (3: past the limit)
+        await resp.prepare(request)  # chunked, in many small pieces
+        for i in range(0, len(body), 8192):
+            await resp.write(body[i : i + 8192])
+        await resp.write_eof()
+        return resp
+
+    async def scenario():
+        monkeypatch.setattr(subsync, "SUB_MAX_BYTES", 5 * 1024 * 1024)
+        jf = web.Application()
+        jf.router.add_get("/Videos/{item}/{msid}/Subtitles/{sub}/0/Stream.ass", stream)
+        jf_runner, jf_base = await serve(jf)
+        monkeypatch.setattr(identity, "JELLYFIN_URL", jf_base)
+        runner, base = await serve(_app(FakeRun()))
+        url = base + "/subs/%s/%s/%%d.ass" % (ITEM, MS)
+        hdr = {"X-WP-Token": "tokenAlice-1234", "Accept-Encoding": "identity"}
+        async with aiohttp.ClientSession() as s:
+            assert (await s.get(url % 1, headers=hdr)).status == 502
+            r = await s.get(url % 2, headers=hdr)
+            assert r.status == 200 and await r.read() == big
+            assert (await s.get(url % 3, headers=hdr)).status == 413
+        # the sync job's own fetch says "subtitle" for a cut-off one, as for any other failed fetch
+        run = subsync.real_runner({"ffmpeg": "/x/ffmpeg", "ffsubsync": "/x/ffsubsync"})
+        with pytest.raises(subsync.SubsyncError) as e:
+            await run("tokenAlice-1234", ITEM, MS, 1, 0, "srt")
+        assert e.value.why == "subtitle"
+        await runner.cleanup()
+        await jf_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_synced_file_is_revalidated_by_its_key_without_reading_it(monkeypatch):
+    reads = []
+    read = subsync._read_file
+
+    def counted(path):
+        reads.append(path)
+        return read(path)
+
+    monkeypatch.setattr(subsync, "_read_file", counted)
+
+    async def scenario():
+        run = FakeRun()
+        run.gate.set()
+        app = _app(run)
+        runner, base = await serve(app)
+        async with aiohttp.ClientSession() as s:
+            await _post(s, base, _body())
+            j = await _until(s, base, _body(), "done")
+            url = base + "/subsync/file/%s.srt" % j["key"]
+            r = await s.get(url)
+            etag = r.headers["ETag"]
+            assert r.status == 200 and await r.read() == SRT and etag == '"file-%s.srt"' % j["key"]
+            assert len(reads) == 1
+            r = await s.get(url, headers={"If-None-Match": etag})
+            assert r.status == 304 and r.headers["ETag"] == etag and len(reads) == 1  # not read again
+            assert (await s.get(url, headers={"If-None-Match": '"stale"'})).status == 200 and len(reads) == 2
+            os.remove(app["subsync"]["store"].file(j["key"], "srt"))  # dropped since: gone, not "unchanged"
+            assert (await s.get(url, headers={"If-None-Match": etag})).status == 404
+        await runner.cleanup()
+
+    asyncio.run(scenario())

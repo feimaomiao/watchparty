@@ -752,7 +752,7 @@
         })
         .then(function (ep) {
           if (!ep) throw err('empty', 'this series has no episodes');
-          return jf('/Users/' + R.A.user + '/Items/' + ep.Id);
+          return R.item(ep.Id);
         });
     }
     // any other folder (a season, a collection: an old Watch together link) is nothing the room can load
@@ -761,7 +761,7 @@
   }
   function startItem(id0, resume) {
     var id = id0;
-    jf('/Users/' + R.A.user + '/Items/' + id0)
+    R.item(id0)
       .then(playableItem)
       .then(function (it) {
         id = it.Id;

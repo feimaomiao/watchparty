@@ -16,9 +16,10 @@ const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
-const PY = require('fs').existsSync(path.join(ROOT, '.venv/bin/python'))
-  ? path.join(ROOT, '.venv/bin/python')
-  : 'python3';
+const PY =
+  ['.venv/bin/python', '.venv/Scripts/python.exe']
+    .map(p => path.join(ROOT, p))
+    .find(p => require('fs').existsSync(p)) || (process.platform === 'win32' ? 'python' : 'python3');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;

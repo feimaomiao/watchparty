@@ -1510,6 +1510,7 @@ eq(
         err: (c, m) => new Error(m),
         itemTitle: r.itemTitle,
         jf: () => Promise.resolve({}),
+        item: () => Promise.resolve({}),
         startAhead: r.startAhead,
         resumeDue: r.resumeDue,
         seekStuck: r.seekStuck,
@@ -2838,7 +2839,9 @@ function playerPage() {
       }
       if (/\/Items\//.test(path)) return Promise.resolve(page.item);
       return Promise.resolve({});
-    }
+    },
+    // room.js's R.item: the same answer (it shares one request between callers)
+    item: id => R.jf('/Users/u/Items/' + id)
   });
   const win = { __wpRoomApp: R };
   class Option {
@@ -3603,6 +3606,7 @@ const noCopyHere = (why, extra) =>
       $: el,
       BASE: '',
       jf: () => Promise.resolve({}),
+      item: () => Promise.resolve({}),
       msg() {},
       send() {},
       status() {},

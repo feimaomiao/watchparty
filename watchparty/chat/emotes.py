@@ -92,6 +92,20 @@ class EmoteCache:
         # with none, or not resolved yet, gets the default map above.
         self.rooms = {}
         self.room_per_set = {}  # set_id -> last-known-good, for ids only rooms use
+        # /emotes.json's body, encoded once per map: (hash, rev) -> UTF-8 JSON bytes. A changed map
+        # has a new hash or rev, so an old body is never served; the bound drops ones no room uses.
+        self._bodies = {}
+
+    def body(self, group=None):
+        """snapshot(group) as UTF-8 JSON bytes, encoded once per (hash, rev)."""
+        merged, h, rev = self.view(group)
+        key = (h, rev)
+        got = self._bodies.get(key)
+        if got is None:
+            if len(self._bodies) >= max(8, 2 * (len(self.rooms) + 1)):
+                self._bodies.clear()
+            got = self._bodies[key] = json.dumps({"rev": rev, "emotes": merged}).encode("utf-8")
+        return got
 
     def view(self, group=None):
         """(merged, hash, rev) that `group`'s viewers get: its own sets' map, else the default."""

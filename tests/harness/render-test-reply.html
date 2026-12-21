@@ -96,6 +96,12 @@
       // Clicking a quote flashes the parent row it points at...
       quotes[0].click();
       res.flashed = rows[0].className.indexOf('wp-flash') !== -1;        // want true
+      // ...and the flash is the amber wash, not the call-photo shutter's fade to nothing: a second
+      // @keyframes of the same name would replace the wash and start the row at opacity .85.
+      var flashCS = getComputedStyle(rows[0]);
+      res.flashName = flashCS.animationName;
+      res.flashOpacity = flashCS.opacity;
+      res.flashVisible = flashCS.animationName === 'wp-flash' && flashCS.opacity === '1';
       // ...and clicking one whose parent is gone (id 9 was never rendered) is a no-op.
       try { quotes[1].click(); res.threw = false; } catch (e) { res.threw = true; }
 
@@ -162,7 +168,7 @@
            res.replyButtons === 5 && res.quoteIsFirstChild === true &&
            res.longOneLine === true && res.longOverflowing === true &&
            res.quoteFrozenColor === true && res.noMentionInQuote === true &&
-           res.flashed === true && res.threw === false &&
+           res.flashed === true && res.flashVisible === true && res.threw === false &&
            res.chipShown === true && res.pending === true && res.chipCleared === true &&
            res.pending2 === true && res.replyKeptOnFailedSend === true &&
            res.inputKeptOnFailedSend === true && res.escapeClearsReply === true &&
