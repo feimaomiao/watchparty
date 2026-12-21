@@ -6,28 +6,42 @@
 # Run it ON the docker host as a file: this machine's own docker (WP_SPTEST_PLATFORM=linux/arm64;
 # what tests/e2e_room/room.js wants, see there), or another host's (scp it there, then ssh <host> bash
 # wp-sptest.sh; NOT `bash -s < file`: docker run would eat the rest of the script from stdin),
-# then tunnel 18096 back here. Nothing outside $DIR and the container "wp-sptest" is touched.
+# then tunnel 18096 back here. Nothing outside $DIR, the container "wp-sptest" and its two volumes is
+# touched. Jellyfin's own files are in the volumes: on a Windows folder its database kills it (exit 135).
+# On Windows run it in Git Bash, with Docker Desktop.
 # On an Apple M4 host whose Linux VM advertises SME the arm64 image died with SIGILL (exit 132)
 # at random moments, later at every start, with .NET's hardware intrinsics off too (2026-10-11):
 # there it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
 # images are made for the movies either: nothing a test needs.
-#   up   (default)  create and configure it        down  remove the container and $DIR
+#   up   (default)  create and configure it        down  remove the container, its volumes and $DIR
 set -eu
 DIR=${WP_SPTEST_DIR:-$HOME/wp-sptest}
 IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:10.11.11}
 PLATFORM=${WP_SPTEST_PLATFORM:-linux/amd64}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
 URL=http://127.0.0.1:18096
+case "$(uname -s)" in
+  MINGW* | MSYS*) # Git Bash: the paths below are the container's, not to be made into Windows ones
+    export MSYS_NO_PATHCONV=1
+    DIR=$(cygpath -m "$DIR") ;;
+esac
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-setup", Version="1.0"'
 
 if [ "${1:-up}" = down ]; then
   docker rm -f wp-sptest >/dev/null 2>&1 || true
-  rm -rf "$DIR"
-  echo "removed wp-sptest and $DIR"
+  docker volume rm wp-sptest-config wp-sptest-cache >/dev/null 2>&1 || true
+  if [ -n "${MSYS_NO_PATHCONV:-}" ]; then
+    # Docker Desktop keeps a list of the folders it has shared and won't start again with one missing
+    [ ! -d "$DIR" ] || find "$DIR" -type f -delete
+    echo "removed wp-sptest and emptied $DIR"
+  else
+    rm -rf "$DIR"
+    echo "removed wp-sptest and $DIR"
+  fi
   exit 0
 fi
 
-mkdir -p "$DIR/config" "$DIR/cache" "$DIR/media" "$DIR/tv"
+mkdir -p "$DIR/media" "$DIR/tv"
 for spec in "A (2001)|440" "B (2002)|660"; do
   name=${spec%%|*}; hz=${spec##*|}
   f="$DIR/media/WP Test $name.mp4"
@@ -96,7 +110,7 @@ done
 
 docker rm -f wp-sptest >/dev/null 2>&1 || true
 docker run -d --name wp-sptest --platform "$PLATFORM" -p 127.0.0.1:18096:8096 -e DOTNET_EnableHWIntrinsic=0 \
-  -v "$DIR/config:/config" -v "$DIR/cache:/cache" -v "$DIR/media:/media:ro" -v "$DIR/tv:/tv:ro" "$IMAGE" >/dev/null </dev/null
+  -v wp-sptest-config:/config -v wp-sptest-cache:/cache -v "$DIR/media:/media:ro" -v "$DIR/tv:/tv:ro" "$IMAGE" >/dev/null </dev/null
 # /health answers 200 before the server is done loading: wait for the public info instead
 info=
 for i in $(seq 1 120); do

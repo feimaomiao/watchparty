@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import time
 import aiohttp
 from aiohttp import web
@@ -857,19 +858,32 @@ async def _shielded(fut):
         pass
 
 
+def _open_read(path):
+    """open(path, "rb") for a file that may be renamed or deleted while it is read. Windows refuses both
+    for a file opened the plain way, and a .part becomes the whole copy under its readers."""
+    if sys.platform != "win32":
+        return open(path, "rb")
+    import _winapi
+    import msvcrt
+
+    share_all = 0x1 | 0x2 | 0x4  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    handle = _winapi.CreateFile(path, _winapi.GENERIC_READ, share_all, 0, _winapi.OPEN_EXISTING, 0, 0)
+    return open(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")
+
+
 async def _open_copy(ent, fill, loop):
     """The copy's file for a reader: its .part while the server still fetches it, else the whole one.
     A reader can come before the fetch has made the .part (that open runs in a thread), or while the
     .part becomes the whole file: it waits for the fetch's next step instead of a 404 (seen on Linux,
     2026-12-11: CI's first run). A fetch that failed, or 30 s without the file, raises OSError."""
     if fill is None:
-        return await loop.run_in_executor(None, open, ent.path, "rb")
+        return await loop.run_in_executor(None, _open_read, ent.path)
     deadline = loop.time() + 30
     while True:
         ev = fill.changed  # (taken before the try: a step between the try and the wait is not missed)
         name = ent.path if fill.done else ent.path + ".part"
         try:
-            return await loop.run_in_executor(None, open, name, "rb")
+            return await loop.run_in_executor(None, _open_read, name)
         except FileNotFoundError:
             if fill.error or loop.time() >= deadline:
                 raise

@@ -384,6 +384,8 @@ def _log_to_file(path):
     if not path:
         return
     try:
+        # (a first start with a new --config directory: config.json, which makes it, is written later)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         h = logging.handlers.RotatingFileHandler(
             path, maxBytes=settings.LOG_MAX_BYTES, backupCount=settings.LOG_KEEP, encoding="utf-8"
         )

@@ -488,7 +488,7 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_pa
     r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)  # not a ticket
     f.filter(r)
     assert r.getMessage() == "GET /emotes.json?at=7"
-    path = str(tmp_path / "watchparty.log")
+    path = str(tmp_path / "new" / "watchparty.log")  # (a first start: its directory is not there yet)
     root = logging.getLogger()
     before = list(root.handlers)
     try:

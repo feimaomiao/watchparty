@@ -200,8 +200,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # always(), as on `image`: a push skips `test`, and a job is skipped by default when anything before it
+  # was, however far back
   publish:
     needs: [image]
+    if: always() && !cancelled() && needs.image.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

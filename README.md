@@ -57,19 +57,27 @@ The viewers' guide is on the server at `/help.html`.
 ## Quickstart (Docker)
 
 ```bash
-docker compose pull && docker compose up -d
+git clone https://github.com/feimaomiao/watchparty.git
+cd watchparty
+docker compose pull
+docker compose up -d
 ```
 
 This runs the published image (`ghcr.io/feimaomiao/watchparty`, amd64 and arm64; `:latest` is main,
-and `:sha-<commit>` pins one). The same two commands update it. To build it from this checkout
-instead: `docker compose up -d --build`.
+and `:sha-<commit>` pins one). To update, run the last two commands again. To build it from this
+checkout instead: `docker compose up -d --build`.
 
-Then open `/admin`, sign in with a Jellyfin administrator's name and password, and set the
-**Jellyfin address**: the one viewers open Jellyfin at from their own devices (Jellyfin needs
-Quick Connect on). Rooms are off until it is set.
+Then open <http://127.0.0.1:8770/admin>, sign in with a Jellyfin administrator's name and password,
+and set the **Jellyfin address**: the one viewers open Jellyfin at from their own devices (Jellyfin
+needs Quick Connect on). Rooms are off until it is set.
 
 - On a first start the server looks for Jellyfin only at `:8096` on its own host. If yours is
-  elsewhere, put `"jellyfinServerUrl": "http://<jellyfin>:8096"` in `config.json` first.
+  elsewhere, before `docker compose up` put `WATCHPARTY_DATA=./data` in `.env` and
+  `{"jellyfinServerUrl": "http://<jellyfin>:8096"}` in `data/config.json`.
+- On Linux and in WSL a container can't reach a Jellyfin that listens on `127.0.0.1` only (or is
+  published as `127.0.0.1:8096:8096`): let it listen on all interfaces, its default.
+- On Windows, use Docker Desktop or Docker in WSL. WSL stops, and the server with it, soon after its
+  last session closes: keep one open.
 - Compose publishes port 8770 on the host's loopback only; put a proxy, tunnel or tailnet in front
   ([Self-hosting](#self-hosting)).
 - State is the `watchparty-config` volume. In `.env`: `WATCHPARTY_DATA=./data` for a host directory
@@ -91,7 +99,7 @@ media server.
 | **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only, turn Rocket Loader off, and don't let `.js` be cached. Cloudflare's terms limit video on its CDN: turn party copies off, or read them first. |
 | **LAN or tailnet only, nothing outside** | In `/admin`, empty **STUN servers** (Calls) and turn **7TV emotes** off (Chat); leave the relay and the ntfy notices unset. Then nothing outside is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
-| **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd). |
+| **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run --no-dev watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd, Windows Task Scheduler). |
 
 ### A relay for strict networks
 

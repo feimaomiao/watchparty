@@ -757,6 +757,29 @@ def test_a_reader_waits_for_the_part_to_exist_and_follows_it_to_the_whole_file()
     asyncio.run(scenario())
 
 
+def test_a_copy_becomes_whole_while_a_reader_has_its_part_open():
+    # Windows refuses to rename or delete a file someone has open the plain way: downloads ahead never
+    # finished there (elsewhere this always passes)
+    async def scenario():
+        d = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
+        ent = copies.CopyEntry("k", os.path.join(d, "k.mp4"))
+        fill = ent.fill = copies.CopyFill("k", "/src", "alice", "tok", "lease", "dl")
+        loop = asyncio.get_running_loop()
+        with open(ent.path + ".part", "wb") as w:
+            w.write(b"whole copy")
+        f = await copies._open_copy(ent, fill, loop)
+        assert f.read(5) == b"whole"
+        copies._finish_copy(ent.path + ".part", ent.path, os.path.join(d, "k.json"), "{}")
+        assert f.read() == b" copy"
+        f.close()
+        f = await copies._open_copy(ent, None, loop)
+        copies._unlink(ent.path)  # evicted under a reader
+        assert not os.path.exists(ent.path) and f.read() == b"whole copy"
+        f.close()
+
+    asyncio.run(scenario())
+
+
 def test_a_fetch_bigger_than_the_size_given_stops_at_the_cap(monkeypatch):
     """The size is the viewer's word: none, or one too small, must not fill the disk."""
 
