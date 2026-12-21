@@ -210,6 +210,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read # the list of runs, below
     # one at a time, in the order pushed
     concurrency:
       group: publish
@@ -220,14 +221,21 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
           merge-multiple: true
-      - name: Image name, and whether this commit is still main's newest (only then is it `latest`)
+      # `latest` is for the newest run on main, not the newest commit: a docs commit merged while the
+      # image builds starts no run of its own, so nothing would tag `latest`. A newer run that failed
+      # published nothing and doesn't count.
+      - name: Image name, and whether this is still main's newest run (only then is it `latest`)
         id: name
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$head" = "$GITHUB_SHA" ]; then latest=true; else latest=false; fi
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&per_page=100" --jq "
+            [.workflow_runs[]
+             | select(.event == \"push\" or .event == \"workflow_dispatch\")
+             | select(.status != \"completed\" or .conclusion == \"success\")
+             | select(.run_number > $GITHUB_RUN_NUMBER)] | length")
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$newer" = 0 ]; then latest=true; else latest=false; fi
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
       - uses: docker/metadata-action@v5
         id: meta

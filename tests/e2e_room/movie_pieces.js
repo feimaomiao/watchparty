@@ -16,7 +16,7 @@
 //      when the room seeks past it -- that browser streams the rest, the movie doesn't end, and the
 //      server goes on converting
 // Manual, not in run-tests.sh. Run on the laptop's docker:
-//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_jellyfin/throwaway_jellyfin.sh
+//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/movie_pieces.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
 const { chromium } = require('playwright');

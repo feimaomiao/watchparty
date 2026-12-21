@@ -30,7 +30,7 @@
 //   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
-//   WP_SPTEST_PLATFORM=linux/arm64 bash tests/e2e_jellyfin/throwaway_jellyfin.sh
+//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
 const { chromium } = require('playwright');

@@ -11,7 +11,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
 W=${WP_SHOTS_DIR:-$HOME/wp-shots}
 IMAGE=${WP_SHOTS_IMAGE:-jellyfin/jellyfin:10.11.11}
-PLATFORM=${WP_SHOTS_PLATFORM:-linux/amd64} # see tests/e2e_jellyfin/throwaway_jellyfin.sh (Apple M4)
 PW=wp-shots-only                           # throwaway accounts on a loopback-only server
 JF=http://127.0.0.1:18097
 WP=http://127.0.0.1:8799
@@ -30,6 +29,7 @@ fi
 mkdir -p "$W/jf/config" "$W/jf/cache"
 if ! docker ps --format '{{.Names}}' | grep -qx wp-shots; then
   docker rm -f wp-shots >/dev/null 2>&1 || true
+  PLATFORM=${WP_SHOTS_PLATFORM:-$(WP_SPTEST_IMAGE=$IMAGE bash "$REPO/tests/e2e_jellyfin/throwaway_jellyfin.sh" platform)}
   docker run -d --name wp-shots --platform "$PLATFORM" -p 127.0.0.1:18097:8096 -e DOTNET_EnableHWIntrinsic=0 \
     -v "$W/jf/config:/config" -v "$W/jf/cache:/cache" -v "$W/jf/media:/media:ro" -v "$W/jf/tv:/tv:ro" \
     "$IMAGE" >/dev/null </dev/null

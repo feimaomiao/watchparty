@@ -26,9 +26,8 @@ Two ways to develop locally, depending on what you are working on:
 - **With the throwaway Jellyfin** (full interactive rooms, playback, Quick Connect, party copies,
   and `tests/e2e_room/`): run `bash tests/e2e_jellyfin/throwaway_jellyfin.sh up` with local Docker.
   It starts Jellyfin on `http://127.0.0.1:18096` with generated test movies/episodes and two
-  accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). On Apple Silicon, keep the
-  default `WP_SPTEST_PLATFORM=linux/amd64` (the arm64 image has hit random SIGILL crashes under
-  some Linux VMs). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
+  accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
+  image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
   `http://127.0.0.1:18096`. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
 
 ## Pre-commit hooks
@@ -227,7 +226,7 @@ never showed (`/copies/file` before the server's fetch had made its `.part`, a 4
   before merge. The image is built for `linux/amd64` and `linux/arm64`, each on its own kind of
   GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
   and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
-  and, while that commit is still `main`'s newest, `latest`.
+  and, unless a newer run on `main` has published or is under way, `latest`.
 - **Manual *Run workflow*** (`workflow_dispatch`): runs the full `test` job first (which also warms
   `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
   tag only off `main`). Pull requests never publish.

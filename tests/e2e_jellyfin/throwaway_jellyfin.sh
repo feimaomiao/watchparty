@@ -3,21 +3,23 @@
 # jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 of the docker host,
 # generated test movies (three 10-minute ones and a 1-minute one) and a five-episode show, and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
-# Run it ON the docker host as a file: this machine's own docker (WP_SPTEST_PLATFORM=linux/arm64;
-# what tests/e2e_room/room.js wants, see there), or another host's (scp it there, then ssh <host> bash
+# Run it ON the docker host as a file: this machine's own docker (what tests/e2e_room/room.js wants,
+# see there), or another host's (scp it there, then ssh <host> bash
 # wp-sptest.sh; NOT `bash -s < file`: docker run would eat the rest of the script from stdin),
 # then tunnel 18096 back here. Nothing outside $DIR, the container "wp-sptest" and its two volumes is
 # touched. Jellyfin's own files are in the volumes: on a Windows folder its database kills it (exit 135).
 # On Windows run it in Git Bash, with Docker Desktop.
-# On an Apple M4 host whose Linux VM advertises SME the arm64 image died with SIGILL (exit 132)
-# at random moments, later at every start, with .NET's hardware intrinsics off too (2026-10-11):
-# there it runs as linux/amd64 under Rosetta instead (WP_SPTEST_PLATFORM), intrinsics still off. No
-# images are made for the movies either: nothing a test needs.
+# It runs on the docker host's own platform, except where that is arm64 and the Linux VM advertises SME:
+# there the arm64 image died with SIGILL (exit 132) at random moments, later at every start, with .NET's
+# hardware intrinsics off too (Apple M4, 2026-10-11), so it runs as linux/amd64, emulated. The same
+# host was fine once its VM stopped advertising SME (2026-12-21). WP_SPTEST_PLATFORM overrides the
+# choice. The movies are always made on the host's own platform: emulated, one took 117 s instead of 8.
+# No images are made for the movies: nothing a test needs.
 #   up   (default)  create and configure it        down  remove the container, its volumes and $DIR
+#   platform        print the platform it would run on
 set -eu
 DIR=${WP_SPTEST_DIR:-$HOME/wp-sptest}
 IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:10.11.11}
-PLATFORM=${WP_SPTEST_PLATFORM:-linux/amd64}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
 URL=http://127.0.0.1:18096
 case "$(uname -s)" in
@@ -41,12 +43,26 @@ if [ "${1:-up}" = down ]; then
   exit 0
 fi
 
+NATIVE=linux/$(docker version -f '{{.Server.Arch}}')
+PLATFORM=${WP_SPTEST_PLATFORM:-}
+if [ -z "$PLATFORM" ]; then
+  PLATFORM=$NATIVE
+  if [ "$NATIVE" = linux/arm64 ] &&
+    docker run --rm --platform "$NATIVE" --entrypoint grep "$IMAGE" -qw sme /proc/cpuinfo </dev/null; then
+    PLATFORM=linux/amd64
+  fi
+fi
+if [ "${1:-up}" = platform ]; then
+  echo "$PLATFORM"
+  exit 0
+fi
+
 mkdir -p "$DIR/media" "$DIR/tv"
 for spec in "A (2001)|440" "B (2002)|660"; do
   name=${spec%%|*}; hz=${spec##*|}
   f="$DIR/media/WP Test $name.mp4"
   [ -s "$f" ] && continue
-  docker run --rm --platform "$PLATFORM" -v "$DIR/media:/media" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
+  docker run --rm --platform "$NATIVE" -v "$DIR/media:/media" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
     -nostdin -hide_banner -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=25" \
     -f lavfi -i "sine=frequency=$hz:sample_rate=48000" -t 600 -c:v libx264 -preset veryfast \
     -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart "/media/WP Test $name.mp4" </dev/null
@@ -61,7 +77,7 @@ if [ ! -s "$f" ]; then
     printf '%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nline %d at %d:%02d\n\n' $((i + 1)) \
       $((i * 10 / 60)) $((i * 10 % 60 + 1)) $((i * 10 / 60)) $((i * 10 % 60 + 8)) $((i + 1)) $((i * 10 / 60)) $((i * 10 % 60))
   done > "$DIR/gen/c.srt"
-  docker run --rm --platform "$PLATFORM" -v "$DIR/media:/media" -v "$DIR/gen:/gen" \
+  docker run --rm --platform "$NATIVE" -v "$DIR/media:/media" -v "$DIR/gen:/gen" \
     --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" -nostdin -hide_banner -loglevel error \
     -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=550:sample_rate=48000" \
     -f lavfi -i "sine=frequency=330:sample_rate=48000" -i /gen/c.srt -t 600 \
@@ -85,7 +101,7 @@ if [ ! -s "$f" ]; then
       printf 'Dialogue: 0,0:00:%02d.00,0:00:%02d.99,Main,{\\pos(160,60)\\frz10}SIGN %d\n' $i $i $i
     done
   } > "$DIR/gen/d.ass"
-  docker run --rm --platform "$PLATFORM" -v "$DIR/media:/media" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
+  docker run --rm --platform "$NATIVE" -v "$DIR/media:/media" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
     -nostdin -hide_banner -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=25" \
     -f lavfi -i "sine=frequency=770:sample_rate=48000" -i /gen/d.ass -t 60 -map 0:v -map 1:a -map 2:s \
     -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -c:s ass -metadata:s:s:0 language=eng \
@@ -99,7 +115,7 @@ mkdir -p "$DIR/tv/WP Show/Season 01"
 for n in 1 2 3 4 5; do
   f="$DIR/tv/WP Show/Season 01/WP Show - S01E0$n.mkv"
   [ -s "$f" ] && continue
-  docker run --rm --platform "$PLATFORM" -v "$DIR/tv:/tv" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
+  docker run --rm --platform "$NATIVE" -v "$DIR/tv:/tv" -v "$DIR/gen:/gen" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg "$IMAGE" \
     -nostdin -hide_banner -loglevel error -f lavfi -i "testsrc2=size=640x360:rate=25" \
     -f lavfi -i "sine=frequency=$((300 + n * 100)):sample_rate=48000" -f lavfi -i "sine=frequency=330:sample_rate=48000" \
     -i /gen/c.srt -t 120 -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 \
@@ -111,13 +127,22 @@ done
 docker rm -f wp-sptest >/dev/null 2>&1 || true
 docker run -d --name wp-sptest --platform "$PLATFORM" -p 127.0.0.1:18096:8096 -e DOTNET_EnableHWIntrinsic=0 \
   -v wp-sptest-config:/config -v wp-sptest-cache:/cache -v "$DIR/media:/media:ro" -v "$DIR/tv:/tv:ro" "$IMAGE" >/dev/null </dev/null
+# from here on a failure says what became of Jellyfin, not only which request got no answer
+failed() {
+  [ $? -ne 0 ] || return 0
+  echo "setup failed; wp-sptest ($PLATFORM): $(docker inspect -f '{{.State.Status}}, exit code {{.State.ExitCode}}' wp-sptest). Its last lines:" >&2
+  docker logs --tail 15 wp-sptest >&2
+}
+trap failed EXIT
 # /health answers 200 before the server is done loading: wait for the public info instead
 info=
 for i in $(seq 1 120); do
   info=$(curl -s "$URL/System/Info/Public" || true)
   case "$info" in *StartupWizardCompleted*) break ;; esac
+  [ "$(docker inspect -f '{{.State.Running}}' wp-sptest)" = true ] || break
   sleep 1
 done
+case "$info" in *StartupWizardCompleted*) ;; *) exit 1 ;; esac
 
 j() { curl -sSf -H "Content-Type: application/json" -H "Authorization: $AUTH${TOKEN:+, Token=\"$TOKEN\"}" "$@"; }
 TOKEN=
