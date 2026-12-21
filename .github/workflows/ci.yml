@@ -1,20 +1,31 @@
-# Every automated check on each pull request and each push to main: the same hooks as
-# .pre-commit-config.yaml + ./run-tests.sh (the browser harnesses included), over the whole tree.
-# The manual e2e checks (tests/e2e_*, deploy_smoke.py) need a real Jellyfin or a live server and
-# stay manual. The deploy file list check in tests/server/test_manifest.py only runs where the
-# host's list is named (WP_DEPLOY_CONF), so it is not covered here.
+# Pull requests run the commit hooks (.pre-commit-config.yaml), ./run-tests.sh (path-gated: docs
+# PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
+# and a cached Docker build check when image inputs change. The manual e2e checks (tests/e2e_*,
+# deploy_smoke.py) need a real Jellyfin or a live server and stay manual. The deploy file list check
+# in tests/server/test_manifest.py only runs where the host's list is named (WP_DEPLOY_CONF), so it
+# is not covered here.
 #
-# A push to main that passes publishes the image to the GitHub Container Registry
-# (ghcr.io/<owner>/<repo>: `latest`, and `sha-<commit>` for each), for linux/amd64 and linux/arm64.
-# Nothing is deployed from here: a host pulls the image itself (README -> Quickstart). Every job runs
-# on GitHub's own runners; never add a self-hosted one (a fork's pull request brings its own copy of
-# this file). docs/development.md -> CI.
+# Pushes to main only trigger when files copied into the container image change, skipping `test`
+# (PRs run it before merge) and publishing the image to the GitHub Container Registry
+# (ghcr.io/<owner>/<repo>: `latest`, and `sha-<commit>` for each) for linux/amd64 and linux/arm64.
+# Manual *Run workflow* runs `test` first and then builds/publishes. Nothing is deployed from here:
+# a host pulls the image itself (README -> Quickstart). Every job runs on GitHub's own runners;
+# never add a self-hosted one (a fork's pull request brings its own copy of this file).
+# docs/development.md -> CI.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - pyproject.toml
+      - uv.lock
+      - watchparty_server.py
+      - 'watchparty/**'
+      - 'web/**'
   workflow_dispatch:
 
 permissions:
@@ -25,11 +36,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Runs on every pull request (path-gated) and on manual Run workflow (full suite). Skipped on
+  # pushes to main since PRs already ran the suite before merge.
   test:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # depth 2 includes both parents of the PR merge commit so HEAD^1..HEAD is the exact PR diff
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] || ! git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            printf 'tests=true\nbrowser=true\ndocker=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          echo "Changed files:"
+          printf '%s\n' "$files"
+          tests=false
+          browser=false
+          docker=false
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              *.md|docs/*|.claude/*|.agents/*|.impeccable/*|LICENSE|.gitignore|.git-blame-ignore-revs|.gitattributes|.github/ISSUE_TEMPLATE/*)
+                ;;
+              *)
+                tests=true
+                ;;
+            esac
+            case "$f" in
+              web/*|tests/harness/*|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
+                browser=true
+                ;;
+            esac
+            case "$f" in
+              Dockerfile|.dockerignore|pyproject.toml|uv.lock|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
+                docker=true
+                ;;
+            esac
+          done <<< "$files"
+          printf 'tests=%s\nbrowser=%s\ndocker=%s\n' "$tests" "$browser" "$docker" | tee -a "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -42,46 +94,63 @@ jobs:
           node-version: 22
           cache: npm
       - name: Node dev dependencies (package-lock.json)
+        if: steps.changes.outputs.browser == 'true'
         run: npm ci
 
       # the commit hooks (.pre-commit-config.yaml) over every tracked file: file hygiene, ruff,
       # prettier. A fixer that changes a file fails the step, and the diff shows what it would fix.
-      # The tests hook is skipped here: the next step runs all of ./run-tests.sh.
+      # The tests hook is skipped here: the next step runs ./run-tests.sh when non-doc files changed.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: |
+            pre-commit-${{ runner.os }}-
       - name: Hooks (pre-commit run --all-files)
         env:
           SKIP: run-tests
         run: .venv/bin/pre-commit run --all-files --show-diff-on-failure --color always
 
       # the render harnesses run Chrome itself, the real-time ones through Playwright's 'chrome'
-      # channel: both use the runner's own Google Chrome, so no Playwright browser is installed
+      # channel: both use the runner's own Google Chrome, so no Playwright browser is installed.
+      # Server-only PRs run --no-browser (all browser harnesses stub the server).
       - name: Tests (./run-tests.sh)
+        if: steps.changes.outputs.tests == 'true'
         env:
           CHROME: /usr/bin/google-chrome
         run: |
           set -o pipefail
-          ./run-tests.sh 2>&1 | tee run-tests.log
+          args=()
+          if [ "${{ steps.changes.outputs.browser }}" != "true" ]; then
+            args+=(--no-browser)
+          fi
+          ./run-tests.sh "${args[@]}" 2>&1 | tee run-tests.log
           # run-tests.sh passes with "SKIPPED: ..." when a layer cannot run; in CI that is a failure
           if grep -q 'SKIPPED' run-tests.log; then echo '::error::a test layer was skipped'; exit 1; fi
 
-  docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
+      # On PRs touching image inputs, verify the Dockerfile builds using main's BuildKit cache
+      # (read-only, inside this job so it doesn't boot a second runner). On workflow_dispatch, the
+      # downstream `image` job builds and pushes both platforms instead.
+      - uses: docker/setup-buildx-action@v3
+        if: github.event_name == 'pull_request' && steps.changes.outputs.docker == 'true'
       - name: The image builds (Dockerfile, uv.lock)
-        run: docker build -t watchparty-ci .
+        if: github.event_name == 'pull_request' && steps.changes.outputs.docker == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=linux/amd64
 
-  # The image, on a green push to main (or Run workflow, which tags only sha-<commit> off main). Each
-  # platform is built on its own kind of runner (its ffmpeg would take hours emulated), pushed by
-  # digest, and `publish` joins them under one name. Pull requests never get here, and never get the
-  # token's packages: write.
+  # The image, on a push to main touching image inputs (or Run workflow, which runs `test` first and
+  # tags only sha-<commit> off main). Each platform is built on its own kind of runner (its ffmpeg
+  # would take hours emulated), pushed by digest, and `publish` joins them under one name. Pull
+  # requests never get here, and never get the token's packages: write.
   image:
-    needs: [test, docker]
-    if: github.event_name != 'pull_request'
+    needs: [test]
+    if: >-
+      github.event_name != 'pull_request' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped')
     strategy:
       matrix:
         include:
@@ -165,7 +234,6 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ steps.name.outputs.latest }}
             type=sha,format=short
-      - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
