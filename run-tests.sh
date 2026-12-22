@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
 # Usage: ./run-tests.sh [--no-browser] [--coverage]
 #   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)

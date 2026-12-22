@@ -242,7 +242,7 @@
   }
 
   // Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre), only while the
-  // chat isn't on screen: there the message is already (user 12-15). What happens in the party (chat-overlay.js
+  // chat isn't on screen: there the message is already (12-15). What happens in the party (chat-overlay.js
   // notice) is never in the chat, so it pops up either way.
   function maybeToast(m, replay) {
     if (O.chatVisible() || !fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;

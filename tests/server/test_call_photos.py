@@ -195,7 +195,7 @@ def test_size_cap_and_expiry(monkeypatch):
     asyncio.run(scenario())
 
 
-# ---- pure call is the whole call's mode (user, 10-10: one switches, everyone switches) ----
+# ---- pure call is the whole call's mode (10-10: one switches, everyone switches) ----
 def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
     async def scenario():
         runner, url, _ = await _start()

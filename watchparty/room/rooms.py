@@ -204,7 +204,7 @@ class PartyRooms:
 
     def list_for(self, user):
         """The homepage's room list: every party room `user` may join, people-in-it first, then the most
-        recently used (user 10-31: all rooms, to anyone signed in)."""
+        recently used (10-31: all rooms, to anyone signed in)."""
         cards = [self.card(g[len(tlmod.ROOM_PREFIX) :], r) for g, r in self.hub.rooms.items() if r.party.lets_in(user)]
         cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
         return cards

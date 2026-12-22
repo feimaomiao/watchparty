@@ -595,7 +595,7 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
   eq(`display tier: ${px} px, ceiling ${ceil} -> ${want}`, c.tierForDisplay(px, ceil), want)
 );
 eq('receive ceiling: 720p unless pure call or a free link', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
-// a free link (user 10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
+// a free link (10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
 [
   ['playing a copy, nothing downloading', { srcKind: 'copy' }, null, true],
   ['a paused copy counts too', { srcKind: 'copy', playing: false }, null, true],

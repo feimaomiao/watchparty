@@ -1,5 +1,5 @@
 """The git commands that took other agents' work with them (.claude/hooks/git-guard.js), and the way to do
-without: tests/on-commit.js. `git stash` to see a test fail on old code was the habit; files of
+without: tests/on-commit.js. `git stash` was the habit for seeing a test fail on old code, and files of
 another agent were swept into a commit, or put back to the last commit, more than once."""
 
 import json
@@ -45,7 +45,7 @@ def refused(repo, command, at="main"):
 @pytest.mark.parametrize(
     "command",
     [
-        # as they were run
+        # as they were typed
         "git stash -q && .venv/Scripts/python -m pytest -q tests/server/test_copy_cache.py",
         "node t.js | tail -15; git stash -q && (node t.js && echo BASE_OK || echo BASE_FAIL); git stash pop -q",
         'echo "== main\'s code"; git stash push -q watchparty && $P -m pytest -q',
@@ -97,6 +97,19 @@ def test_refused_only_where_agents_share_the_files(repo, command):
 )
 def test_left_alone(repo, command):
     assert not refused(repo, command)
+
+
+def test_a_branch_unrelated_to_main_is_not_pushed(repo):
+    main = repo / "main"
+    git(main, "branch", "old")
+    git(repo / "tree", "commit", "-q", "--allow-empty", "-m", "new history")
+    git(repo / "tree", "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo / "tree", "commit", "-q", "--allow-empty", "-m", "work")
+    git(repo / "tree", "branch", "new")
+    for command in ("git push", "git push -u origin old", "git push origin HEAD:old", "git push --all origin"):
+        assert refused(repo, command), command
+    for command in ("git push -u origin new", "git push origin --delete old", "git push origin :old"):
+        assert not refused(repo, command, "tree"), command
 
 
 def test_claude_runs_it_on_both_shells():

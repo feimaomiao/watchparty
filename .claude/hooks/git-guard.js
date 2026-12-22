@@ -87,6 +87,27 @@ function wrong(sub, args) {
   return null;
 }
 
+// A branch that shares only the first commit with main was not made from it, and would publish its whole
+// history beside main's. Returns the first one that `git push <args>` would send.
+function unrelated(dir, args) {
+  const ask = (...a) =>
+    execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  if (args.includes('--delete') || args.includes('-d')) return null;
+  const names = args.filter(a => !a.startsWith('-')).slice(1);
+  try {
+    const all = args.includes('--all') || args.includes('--mirror');
+    const refs = all
+      ? ask('for-each-ref', '--format=%(refname)', 'refs/heads').split('\n')
+      : names.map(n => n.replace(/^\+/, '').split(':')[0]).filter(Boolean);
+    const main = 'refs/remotes/origin/main';
+    const first = ask('rev-list', '--max-parents=0', main);
+    if (first === ask('rev-parse', main)) return null;
+    return (refs.length || names.length ? refs : ['HEAD']).find(r => ask('merge-base', r, main) === first) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function check(line, cwd, project) {
   const home = gitDirs(project);
   if (!home) return null;
@@ -106,11 +127,17 @@ function check(line, cwd, project) {
       else if (words[i] === '-c') unhooked = /^core\.hookspath=/i.test(words[++i] || '') || unhooked;
     }
     const bad = unhooked ? wrong('commit', ['--no-verify']) : wrong(words[i], words.slice(i + 1));
-    if (!bad || at === null) continue;
+    if ((!bad && words[i] !== 'push') || at === null) continue;
     const here = gitDirs(at);
     if (!here || here.common !== home.common) continue; // another repository
-    if (bad.always) return bad.always;
-    if (here.own === here.common) return bad.shared;
+    if (bad && bad.always) return bad.always;
+    if (bad && here.own === here.common && bad.shared) return bad.shared;
+    const old = words[i] === 'push' && unrelated(at, words.slice(i + 1));
+    if (old)
+      return (
+        `${old} shares only its first commit with origin/main: a push publishes all of its history too. ` +
+        'Start a branch from origin/main and cherry-pick what is still needed.'
+      );
   }
   return null;
 }

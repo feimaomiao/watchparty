@@ -15,7 +15,7 @@ Phases:
     paused    at `pos`
     waiting   paused at `pos` because someone is buffering or dropped; when nobody is, back to `starting`
 
-Waiting has no time cap (user, 2026-10-30): a start waits for every viewer, and a socket that
+Waiting has no time cap (2026-10-30): a start waits for every viewer, and a socket that
 leaves stops counting. A viewer counts once however many tabs they have in the room (2026-11-09: a
 second tab in the background never loaded its video and held a start for good): they are ready
 when any of their tabs is, and a stall holds the room only from a tab that got ready in this item,

@@ -818,7 +818,7 @@
     if (n > 0) return { state: 'live', text: 'Join · ' + n, title: n + ' in the call — join', disabled: false };
     return { state: 'idle', text: 'Call', title: 'Start a voice call (camera optional)', disabled: false };
   }
-  // The call's people for the join / leave pop-ups (user, 12-10): Jellyfin user -> the name shown,
+  // The call's people for the join / leave pop-ups (12-10): Jellyfin user -> the name shown,
   // without this viewer (by call id, and by name: their own join is their own click).
   function callRoster(members, selfId, selfUser) {
     var out = dict();
@@ -1154,7 +1154,7 @@
   }
   // What happened in the party (who paused, renamed the room, synced subtitles, joined the call...):
   // a black pop-up at the bottom, like the copies' "Downloading ahead", not a line in the chat
-  // (user 10-31). The chat keeps what answers the viewer (/help, nick, not connected, auth, reload).
+  // (10-31). The chat keeps what answers the viewer (/help, nick, not connected, auth, reload).
   // A key folds a notice into the one still showing with that key (playback's coalescing; the
   // copies' single toast). window.__wpNotice is the stack, for local-copy.js too.
   var NOTICE_MS = 5000,
@@ -2490,7 +2490,7 @@
       view: prefGet('wp_video_view', 'everyone') === 'speaker' ? 'speaker' : 'everyone',
       camMax: CAM_MAX.indexOf(mx) !== -1 ? mx : 4,
       pick: camPicks(),
-      // pure call is the CALL's mode, not a per-viewer setting (user, 10-10)
+      // pure call is the CALL's mode, not a per-viewer setting (10-10)
       pure: !!(state.callSnap && state.callSnap.roomPure && state.callSnap.roomPure.on)
     };
   }

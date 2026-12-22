@@ -6,7 +6,8 @@
 # commit: look at the change, stage it, commit again. Versions: `pre-commit autoupdate` for
 # pre-commit-hooks; ruff's rev and prettier's version follow uv.lock and package-lock.json
 # (tests/server/test_precommit.py fails until they agree).
-default_install_hook_types: [pre-commit, pre-merge-commit]
+default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg]
+default_stages: [pre-commit, pre-merge-commit] # commit-msg runs only the hook that names it
 minimum_pre_commit_version: "4.4.0" # language: unsupported
 
 # Vendored files stay byte for byte as upstream ships them (rnnoise-NOTICE.txt pins
@@ -50,6 +51,15 @@ repos:
 
   - repo: local
     hooks:
+      # the host's own setup, in a file or in the commit message: this repository is public
+      - id: private-details
+        name: private details (tests/private_details.py)
+        language: python
+        entry: python tests/private_details.py
+        types: [text]
+        exclude: *vendored
+        stages: [pre-commit, pre-merge-commit, commit-msg]
+
       - id: prettier
         name: prettier
         language: node
