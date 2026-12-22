@@ -221,7 +221,11 @@ too (`windows` job):
     `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
-It does not run the manual checks above (they need a real Jellyfin, a live server or a real
+`.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
+without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `stream_restart.js`)
+on pull requests that touch `web/`, `watchparty/` or the scripts, and by hand (*Run workflow*).
+
+CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
 background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).

@@ -1,7 +1,7 @@
 # Pull requests run the commit hooks (.pre-commit-config.yaml), ./run-tests.sh (path-gated: docs
 # PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
-# and a cached Docker build check when image inputs change. The manual e2e checks (tests/e2e_*,
-# deploy_smoke.py) need a real Jellyfin or a live server and stay manual. The deploy file list check
+# and a cached Docker build check when image inputs change. e2e.yml runs the end-to-end scripts that
+# need no Jellyfin; the others, and deploy_smoke.py against a live server, stay manual. The deploy file list check
 # in tests/server/test_manifest.py only runs where the host's list is named (WP_DEPLOY_CONF), so it
 # is not covered here.
 #

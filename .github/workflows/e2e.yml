@@ -1,0 +1,57 @@
+# The end-to-end scripts that need neither a Jellyfin nor macOS, each in a job of its own. They were
+# run by hand only, so they broke along with the UI they click through and nobody knew until the next
+# person needed one. The rest stay manual (docs/development.md -> Manual checks): tests/e2e_room and
+# e2e_sim want a throwaway Jellyfin with films, voicegate_check.js wants macOS's `say`.
+# WebKit's part of e2e_call.js is skipped here (it says so): run that one on a Mac.
+name: E2E
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'watchparty/**'
+      - 'tests/e2e_call/**'
+      - 'tests/e2e_hls/**'
+      - tests/toolchain.js
+      - package-lock.json
+      - uv.lock
+      - .github/workflows/e2e.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        script:
+          - tests/e2e_call/e2e_call.js
+          - tests/e2e_call/relayprobe_check.js
+          - tests/e2e_call/devices_check.js
+          - tests/e2e_call/weak_link.js
+          - tests/e2e_hls/stream_restart.js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - if: matrix.script == 'tests/e2e_hls/stream_restart.js'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: node ${{ matrix.script }}
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node ${{ matrix.script }}
