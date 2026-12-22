@@ -1,7 +1,8 @@
 services:
   watchparty:
-    # the published image (docker compose pull); `docker compose up -d --build` builds this checkout instead
-    image: ghcr.io/feimaomiao/watchparty:latest
+    # the published image (docker compose pull); `docker compose up -d --build` builds this checkout instead.
+    # latest is the newest build of main; set WATCHPARTY_VERSION=<release> (in .env) to stay on a release.
+    image: ghcr.io/feimaomiao/watchparty:${WATCHPARTY_VERSION:-latest}
     build: .
     container_name: watchparty
     ports:

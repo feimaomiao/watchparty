@@ -236,6 +236,28 @@ Nothing deploys from CI: a host pulls the image when it chooses to (README → Q
 runner on this repository**: it runs whatever a workflow tells it to, and a pull request from a fork
 brings its own copy of the workflow, so no condition in this file can protect the host.
 
+## Releases
+
+A release is a version tag (`v1.2.3`) on a commit of `main`, with notes on GitHub:
+
+```bash
+git fetch origin
+gh release create v1.2.3 --target "$(git rev-parse origin/main)" --title v1.2.3 --generate-notes --draft
+```
+
+Edit the draft on GitHub and publish it; the tag is made then. Add `--prerelease` for a version like
+`v1.2.3-rc.1`. The version is only the tag: `pyproject.toml` stays at `0.0.0`.
+
+Publishing it starts `.github/workflows/release.yml`, which builds nothing: it gives the image CI
+already published for that code the tags `1.2.3` and, unless it is a pre-release or an older patch,
+`1.2`. A commit that changed no image input has no image of its own, so it takes the newest earlier
+one built from the same files, and it waits up to 30 minutes for a build still under way. A version's
+image never changes afterwards, and `latest` stays the newest build of `main`, released or not.
+
+To fix an old release without the rest of `main`: branch from its tag (`git switch -c release/1.2
+v1.2.3`), cherry-pick the fix, push, and start *Run workflow* for CI on that branch (it runs the tests
+and publishes `sha-<commit>`). Then release `v1.2.4` with `--target release/1.2`.
+
 ## File layout
 
 The server is the `watchparty/` package, grouped by feature; `web/` holds exactly the files the
@@ -315,7 +337,7 @@ ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
 Dockerfile, docker-compose.yml
 AGENTS.md, CLAUDE.md            # agent-agnostic contributor/agent rules (CLAUDE.md imports AGENTS.md)
-.github/                        # CI workflow (ci.yml) and issue / PR templates
+.github/                        # workflows (ci.yml, release.yml) and issue / PR templates
 docs/                           # architecture, development, and telemetry docs; screenshots/ is the README's pictures
 docs/screenshots/staging/       # retakes those pictures in the real app (run.sh; its README.md)
 ```

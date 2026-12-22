@@ -63,9 +63,18 @@ docker compose pull
 docker compose up -d
 ```
 
-This runs the published image (`ghcr.io/feimaomiao/watchparty`, amd64 and arm64; `:latest` is main,
-and `:sha-<commit>` pins one). To update, run the last two commands again. To build it from this
-checkout instead: `docker compose up -d --build`.
+This runs the published image (`ghcr.io/feimaomiao/watchparty`, amd64 and arm64). To update, run the
+last two commands again. To build it from this checkout instead: `docker compose up -d --build`.
+
+You get `:latest`, the newest build of `main`, released or not. To choose what you run, put
+`WATCHPARTY_VERSION` in `.env` and run the same two commands:
+
+| `WATCHPARTY_VERSION=` | What you run |
+| --- | --- |
+| `latest` (the default) | The newest build of `main`. |
+| `1.2` | The newest 1.2.x [release](https://github.com/feimaomiao/watchparty/releases). |
+| `1.2.3` | That release, and nothing else. |
+| `sha-<commit>` | One build of `main`. |
 
 Then open <http://127.0.0.1:8770/admin>, sign in with a Jellyfin administrator's name and password,
 and set the **Jellyfin address**: the one viewers open Jellyfin at from their own devices (Jellyfin
@@ -81,7 +90,7 @@ needs Quick Connect on). Rooms are off until it is set.
 - Compose publishes port 8770 on the host's loopback only; put a proxy, tunnel or tailnet in front
   ([Self-hosting](#self-hosting)).
 - State is the `watchparty-config` volume. In `.env`: `WATCHPARTY_DATA=./data` for a host directory
-  (owned by uid 1000), `WATCHPARTY_HOST_PORT`, `TZ`.
+  (owned by uid 1000), `WATCHPARTY_VERSION` (above), `WATCHPARTY_HOST_PORT`, `TZ`.
 - The server finds Jellyfin itself: at the Jellyfin address, else the same Jellyfin at
   `http://host.docker.internal:8096` or `http://127.0.0.1:8096`. Set **Address this server uses**
   in `/admin` only when it finds none.
