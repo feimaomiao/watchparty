@@ -346,5 +346,6 @@ async def room_page(request):
     if rid is not None and not _ROOM_ID_RE.match(rid):
         raise web.HTTPNotFound()
     return web.FileResponse(
-        os.path.join(settings.WEB_DIR, "room.html"), headers=dict(PAGE_HEADERS, **{"Cache-Control": "no-cache"})
+        os.path.join(settings.WEB_DIR, "room.html"),
+        headers=dict(PAGE_HEADERS, **{"Cache-Control": "private, no-cache"}),
     )

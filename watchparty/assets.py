@@ -7,8 +7,10 @@ from watchparty import settings
 from watchparty.room.rooms import PAGE_HEADERS
 
 # no-cache: the browser keeps a copy but revalidates each load (304 when unchanged), so a deploy
-# reaches a viewer at their next load.
-_ASSET_HEADERS = {"Cache-Control": "no-cache"}
+# reaches a viewer at their next load. private: Cloudflare otherwise puts its zone's Browser Cache TTL
+# (4 hours unless changed) in place of the no-cache on scripts, styles and fonts, and browsers then ran the
+# old scripts that long after a deploy, a reload included (2026-12-21); what is private it passes on as is.
+_ASSET_HEADERS = {"Cache-Control": "private, no-cache"}
 
 # Everything the pages load from us, served from web/ at the same basename.
 WEB_ASSETS = (

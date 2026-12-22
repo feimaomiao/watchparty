@@ -171,7 +171,7 @@ def test_config_json_public_subset():
         body = json.loads(resp.read())
         # same-origin only now (no Jellyfin page fetches it), and never a stale copy
         assert "Access-Control-Allow-Origin" not in resp.headers
-        assert resp.headers.get("Cache-Control") == "no-cache"
+        assert resp.headers.get("Cache-Control") == "private, no-cache"
         assert body["instanceName"] == "Movie Night"
         assert "reactionSet" not in body
         assert body["build"] == assets.web_build() and len(body["build"]) == 12
@@ -188,7 +188,7 @@ def test_web_build_follows_the_served_bytes(tmp_path):
     assert assets.web_build(("a.js", "missing.js"), str(tmp_path)) != b1
 
 
-def test_every_web_file_is_served_as_it_is_on_disk_no_cache_same_origin():
+def test_every_web_file_is_served_as_it_is_on_disk_private_no_cache_same_origin():
     # The server serves web/ from an allowlist (assets.WEB_ASSETS; test_manifest pins it to web/) and
     # every browser harness loads the files from file://, so only this notices a file the server won't serve.
     from watchparty.room.rooms import PAGE_HEADERS
@@ -200,7 +200,8 @@ def test_every_web_file_is_served_as_it_is_on_disk_no_cache_same_origin():
             for name in assets.WEB_ASSETS:
                 r = await s.get(base + "/" + name)
                 assert r.status == 200, name
-                assert r.headers.get("Cache-Control") == "no-cache", name
+                # private too: without it Cloudflare lets browsers keep the file for hours (assets.py)
+                assert r.headers.get("Cache-Control") == "private, no-cache", name
                 assert "Access-Control-Allow-Origin" not in r.headers, name  # same-origin only
                 if name.endswith(".html"):  # a page: no framing by other sites
                     assert all(r.headers.get(k) == v for k, v in PAGE_HEADERS.items()), name
