@@ -1,6 +1,7 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
 
 import asyncio
+import ipaddress
 import json
 import logging
 import logging.handlers
@@ -63,7 +64,7 @@ from watchparty.room.rooms import (
     rooms_json,
 )
 from watchparty.room import timeline as tlmod
-from watchparty import settings
+from watchparty import settings, wire
 from watchparty.telemetry import telemetry_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -100,7 +101,7 @@ async def config_json(request):
     pub = cfgmod.public_subset(request.app["config"])
     pub["subsync"] = request.app["subsync"]["run"] is not None  # the party room can line subtitles up with the sound
     pub["build"] = request.app["hub"].build
-    return web.json_response(pub, headers={"Cache-Control": "no-cache"})
+    return web.json_response(pub, headers={"Cache-Control": "private, no-cache"})
 
 
 async def emotes_json(request):
@@ -114,7 +115,7 @@ async def emotes_json(request):
     # rev too: a restart bumps it with the map unchanged, and a hash-only ETag answered 304 --
     # the browser kept the old rev and refetched on every reconnect
     etag = '"%s-%d"' % (h, rev)
-    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
     if request.headers.get("If-None-Match") == etag:
         return web.Response(status=304, headers=headers)
     resp = web.Response(body=cache.body(group), content_type="application/json", headers=headers)
@@ -126,13 +127,25 @@ async def healthz(request):
     return web.Response(text="ok")
 
 
+def _address(v):
+    """The IP address in one entry of a proxy's header, without a port or a zone; "" when it is none."""
+    host = v[1:].split("]")[0] if v.startswith("[") else v.split(":")[0] if v.count(":") == 1 else v
+    try:
+        return str(ipaddress.ip_address(host.split("%")[0]))
+    except ValueError:
+        return ""
+
+
 class AccessLog(AccessLogger):
     """aiohttp's access log minus the health checks that pass: the container's HEALTHCHECK and the
     ops probes were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged.
 
     Each line carries how long the request took, in seconds, after the bytes sent (`%Tf`; the line is
     written when the response ends, so a WebSocket's is how long the socket was open and a download's
-    how long it ran). Before 2026-12-11 the log had no server-side timing at all."""
+    how long it ran). Before 2026-12-11 the log had no server-side timing at all.
+
+    The address is the viewer's (wire.client_ip), not the proxy's that carried the request; a header
+    that holds no address (a client that got past the proxy can send anything) leaves the socket's peer."""
 
     FORMAT = '%a %t "%r" %s %b %Tfs "%{Referer}i" "%{User-Agent}i"'
 
@@ -143,6 +156,14 @@ class AccessLog(AccessLogger):
         if request.path == "/healthz" and response.status == 200:
             return
         super().log(request, response, time)
+
+    def _format_line(self, request, response, time):
+        # (aiohttp looks its _format_a up on its own class, so overriding that one does nothing)
+        try:
+            ip = _address(wire.client_ip(request))
+        except (AssertionError, AttributeError):  # not HTTP at all: logged, but never matched to the app
+            ip = ""
+        return [(k, ip or v if k == "remote_address" else v) for k, v in super()._format_line(request, response, time)]
 
 
 async def _history_ctx(app):

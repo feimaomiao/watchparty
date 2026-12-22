@@ -127,7 +127,9 @@ Each request's line in `watchparty.log` says how long it took, in seconds, right
 sent: `"GET /config.json HTTP/1.1" 200 1173 0.000812s "referer" "agent"`. The line is written when
 the response ends, so a WebSocket's (`/ws`, `/probe/ws`) is how long the socket was open and a
 `/copies/file` download's how long it ran. A `200 0` is an aborted response, not an empty one.
-Passing health checks aren't logged.
+Passing health checks aren't logged. The address it starts with is the viewer's, as **Viewer address
+header** in `/admin` tells it; without that header, or with no address in it, the one that connected
+(the proxy's).
 
 ## Round trip
 

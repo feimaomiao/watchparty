@@ -105,7 +105,7 @@ media server.
 | --- | --- |
 | **Friends on a tailnet** (simplest) | `tailscale serve --bg http://127.0.0.1:8770`, and Jellyfin on the tailnet over HTTPS too. Calls connect directly between tailnet members. |
 | **Public, behind a reverse proxy** (Caddy, nginx…) | Give it its own hostname (routes are at `/`; a sub-path must be stripped). Pass WebSocket upgrades. Set **Viewer address header** to a header your proxy sets. A proxy on another host needs `"8770:8770"` in `docker-compose.yml`. |
-| **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only, turn Rocket Loader off, and don't let `.js` be cached. Cloudflare's terms limit video on its CDN: turn party copies off, or read them first. |
+| **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only (paths `admin` and `admin/*`). Rocket Loader isn't needed: if a page misbehaves, turn it off first. Cloudflare's terms limit video on its CDN: read them first. With Jellyfin behind the tunnel too, the movies themselves go through Cloudflare; turning party copies off keeps only this server's copies out of it. |
 | **LAN or tailnet only, nothing outside** | In `/admin`, empty **STUN servers** (Calls) and turn **7TV emotes** off (Chat); leave the relay and the ntfy notices unset. Then nothing outside is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
 | **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run --no-dev watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd, Windows Task Scheduler). On Windows keep `<dir>` inside your user folder: `config.json` holds secrets, and there the folder decides who can read it. |
@@ -166,7 +166,8 @@ Nothing is sent to this project's authors. On your own server, beside `config.js
 
 - `telemetry.jsonl` (5 MB, then one older file): how playback, downloads and calls went. Rows name the
   viewer, their device and IP address, and what they watched.
-- `watchparty.log` (20 MB files, rotated): the same events, with each request's address and browser.
+- `watchparty.log` (20 MB files, rotated): the same events, with each request's address (told by **Viewer
+  address header**) and browser.
 - `history.json` and `profiles.json`: each room's last messages; names, colors and pictures.
 
 There is no switch for it yet: tell your viewers. [docs/telemetry.md](docs/telemetry.md) describes the rows.

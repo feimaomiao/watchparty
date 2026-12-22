@@ -195,6 +195,50 @@ def test_access_log_leaves_out_passing_health_checks(caplog):
     assert re.search(r'HTTP/1\.1" 200 \d+ \d+\.\d{6}s "', cfg_line), cfg_line
 
 
+def test_access_log_has_the_viewers_address_not_the_proxys(caplog):
+    peer = "127.0.0.1"
+    cases = (
+        ("/v4", "203.0.113.7", "203.0.113.7"),
+        ("/v4-port", "203.0.113.7:5123", "203.0.113.7"),
+        ("/v6", "2001:db8::7", "2001:db8::7"),
+        ("/v6-port", "[2001:db8::7]:5123", "2001:db8::7"),
+        ("/none", None, peer),
+        # no address in it: whoever connected
+        ("/word", "unknown", peer),
+        ("/forged", '203.0.113.9 [now] "GET /admin', peer),
+        ("/long", "a" * 70 + ' [now] "GET /admin', peer),
+        ("/bracket", '[2001:db8::7] [now] "GET /admin', "2001:db8::7"),
+        ("/zone", 'fe80::1%x" "GET', "fe80::1"),
+    )
+
+    async def scenario():
+        cfg = dict(default_cfg(), clientIpHeader="CF-Connecting-IP")
+        runner = web.AppRunner(create_app(cfg, scratch_path(), ""), access_log_class=srv.AccessLog)
+        base = await start(runner)
+        with caplog.at_level("INFO", logger="aiohttp.access"):
+            async with aiohttp.ClientSession() as s:
+                for path, value, _ in cases:
+                    headers = {"X-Forwarded-For": "198.51.100.1"}  # (not the header that is set)
+                    if value is not None:
+                        headers["CF-Connecting-IP"] = value
+                    assert (await s.get(base + path, headers=headers)).status == 404
+            # not HTTP at all: aiohttp answers and logs it without the app having seen it
+            host, port = base.rsplit("/", 1)[1].split(":")
+            reader, writer = await asyncio.open_connection(host, int(port))
+            writer.write(b"nonsense\r\n\r\n")
+            assert b" 400 " in await reader.readline()
+            writer.close()
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+    records = [r for r in caplog.records if r.name == "aiohttp.access"]
+    lines = [r.getMessage() for r in records]
+    got = {p: next(ln for ln in lines if '"GET %s HTTP' % p in ln).split(" ")[0] for p, _, _ in cases}
+    assert got == {p: want for p, _, want in cases}
+    assert any(" 400 " in ln and ln.startswith(peer + " ") for ln in lines), lines
+    assert not [r for r in records if r.levelname == "ERROR"]
+
+
 def test_post_accepts_beacon_content_type_and_writes_row():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
