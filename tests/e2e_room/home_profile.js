@@ -27,7 +27,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME } = require('../toolchain');
 const JF = (process.env.WP_SPTEST_URL || 'http://127.0.0.1:18096').replace(/\/$/, ''),
   WP = 'http://127.0.0.1:8798';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -138,7 +138,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
   );
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
-  const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED });
+  const browser = await chromium.launch({ executablePath: CHROME, headless: !process.env.HEADED });
   try {
     if (!(await until(() => fetch(WP + '/healthz').then(r => r.ok), 15000)))
       throw new Error('the server did not start');

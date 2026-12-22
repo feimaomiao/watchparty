@@ -36,6 +36,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
+node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
 ```

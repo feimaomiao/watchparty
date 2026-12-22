@@ -11,6 +11,7 @@
 //   node tests/e2e_call/voicegate_check.js            VG_TABLE=1 for the per-phrase numbers;
 //   VG_GATE='{"loudDb":99}' tries other gate settings (processorOptions.gate) against the same checks
 const { chromium } = require('playwright');
+const { CHROME } = require('../toolchain');
 const { execFileSync } = require('child_process');
 const http = require('http'),
   fs = require('fs'),
@@ -207,7 +208,7 @@ const db = r => 20 * Math.log10(r);
 (async () => {
   const fx = fixture();
   const srv = await serve(fx.mix);
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch({ executablePath: CHROME });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + srv.address().port + '/');
   const off = await render(page, undefined),

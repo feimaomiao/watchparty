@@ -15,11 +15,7 @@ const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
-const PY =
-  ['.venv/bin/python', '.venv/Scripts/python.exe']
-    .map(p => path.join(ROOT, p))
-    .find(p => require('fs').existsSync(p)) || (process.platform === 'win32' ? 'python' : 'python3');
+const { PY, CHROME } = require('../toolchain');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;
@@ -138,11 +134,11 @@ const portTaken = port =>
   await startShells();
   // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
-  const cr = await chromium.launch({ channel: 'chrome', args: flags });
+  const cr = await chromium.launch({ executablePath: CHROME, args: flags });
   // Bob gets his own Chrome: like real people, his own camera. Two pages of ONE browser share its
   // fake camera, and Chrome won't restart a shared camera at a bigger size (pure call's 1080p,
   // a photo at the camera's best) -- checked 2026-10-10.
-  const cr2 = await chromium.launch({ channel: 'chrome', args: flags });
+  const cr2 = await chromium.launch({ executablePath: CHROME, args: flags });
   let wk = null;
   try {
     wk = await webkit.launch();

@@ -1,5 +1,6 @@
-# Shell scripts run in Linux too (WSL, a container) from a Windows checkout with core.autocrlf=true
-*.sh text eol=lf
+# LF everywhere, whatever core.autocrlf says: Windows' CRLF checkouts failed the prettier and line-ending
+# hooks on files nobody had changed, and shell scripts run in Linux too (WSL, a container)
+* text=auto eol=lf
 # Vendored agent skill (impeccable): keep upstream's bytes, so the sh script stays LF and the .cmd CRLF
 # on Windows checkouts with core.autocrlf=true.
 .claude/skills/** -text

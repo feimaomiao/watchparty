@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME } = require('../toolchain');
 const BASE = 'http://127.0.0.1:8797';
 process.env.WP_E2E_PROBE = '1';
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-probe-')), 'telemetry.jsonl');
@@ -79,8 +79,8 @@ async function open(browser, user) {
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
-  const browsers = [await chromium.launch({ channel: 'chrome', args: flags })];
-  browsers.push(await chromium.launch({ channel: 'chrome', args: flags }));
+  const browsers = [await chromium.launch({ executablePath: CHROME, args: flags })];
+  browsers.push(await chromium.launch({ executablePath: CHROME, args: flags }));
   try {
     const A = await open(browsers[0], 'Alice'),
       B = await open(browsers[1], 'Bob');

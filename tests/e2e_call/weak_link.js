@@ -11,8 +11,7 @@ const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME } = require('../toolchain');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TEL = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wp-weak-')), 'telemetry.jsonl');
 process.env.WP_E2E_TEL = TEL;
@@ -74,7 +73,7 @@ const live = l => l.state === 'connected' && l.video && l.note === '' && l.still
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);
   const opt = {
-    channel: 'chrome',
+    executablePath: CHROME,
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio']
   };
   const cr = await chromium.launch(opt);

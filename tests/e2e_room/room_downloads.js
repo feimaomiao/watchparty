@@ -28,7 +28,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -227,7 +227,7 @@ const shot = async (p, n) => {
   };
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     headless: !process.env.HEADED,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio']
   });

@@ -17,7 +17,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8796';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
@@ -123,7 +123,7 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     headless: !process.env.HEADED,
     // (the machine's own media keys stay out of it: one pressed while this ran paused the room)
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-features=HardwareMediaKeyHandling']

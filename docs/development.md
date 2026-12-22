@@ -62,8 +62,10 @@ Without it they're reported as SKIPPED, never as passed:
 ./run-tests.sh
 ```
 
-On Linux, point `CHROME` at your Chrome/Chromium binary (e.g. `CHROME=/usr/bin/google-chrome
-./run-tests.sh`). On macOS it defaults to `/Applications/Google Chrome.app/...`.
+It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a
+worktree uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
+instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A script outside the
+repository, or in a worktree without `node_modules`, runs with `node tests/toolchain.js run <script>`.
 
 The layers, individually:
 
@@ -211,7 +213,7 @@ measure anything.
   - Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the server).
   - PRs touching `web/`, `tests/harness/`, or `run-tests.sh` install `npm ci` and run the full
     `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
-    harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
+    harnesses start the same one through Playwright). A layer reported SKIPPED fails the job.
   - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
     `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).

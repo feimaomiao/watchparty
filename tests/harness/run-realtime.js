@@ -13,6 +13,7 @@ try {
   console.log('SKIP realtime harnesses: playwright not installed (npm install)');
   process.exit(2);
 }
+const { CHROME } = require('../toolchain');
 const dir = __dirname;
 const files = process.argv.slice(2).length
   ? process.argv.slice(2)
@@ -22,7 +23,7 @@ const files = process.argv.slice(2).length
       .map(f => path.join(dir, f));
 (async () => {
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     args: [
       '--use-fake-device-for-media-stream',
       '--use-fake-ui-for-media-stream',

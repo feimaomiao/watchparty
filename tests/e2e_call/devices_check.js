@@ -8,10 +8,8 @@
 //   node tests/e2e_call/devices_check.js
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
-const fs = require('fs'),
-  path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const path = require('path');
+const { PY, CHROME } = require('../toolchain');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -25,7 +23,7 @@ const ck = (n, c, info) => {
     sh = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' });
   await sleep(3500);
   const cr = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     args: [
       '--use-fake-device-for-media-stream=device-count=2',
       '--use-fake-ui-for-media-stream',
