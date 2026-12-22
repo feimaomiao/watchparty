@@ -72,7 +72,8 @@ reactions) and quick starts matter, but they give way to playback that holds tog
 
 - `README.md` (host), `web/help.html` (viewers), `docs/telemetry.md` (telemetry rows and log lines).
 - Real usage telemetry and logs on the production server (call stats, copy rows, stalls).
-- No screenshots, logo, testimonials or usage numbers for outside use. Don't invent them.
+- The README's screenshots (`docs/screenshots/`) are the only ones for outside use. No logo, testimonials or usage
+  numbers: don't invent them.
 
 ## Product Principles
 

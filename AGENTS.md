@@ -44,64 +44,71 @@ node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, 
 Add Python packages with `uv add <pkg>` (or `uv add --dev <pkg>`) and commit both `pyproject.toml`
 and `uv.lock` (the Docker image installs from `uv.lock`).
 
-## Rules and invariants
+## Rules and what enforces them
 
-**Git, lint, and formatting**
-- Several agents share these checkouts. Work in a worktree of your own (`git worktree add`), stage files
-  by name, and never `git stash`: run a test on older code with
-  `node tests/on-commit.js <commit> [--with <new test>] -- <command>`. Claude Code refuses the commands
-  that take other agents' files (`.claude/hooks/git-guard.js`); with any other agent this is on you.
-- Never commit with `--no-verify`. Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore`,
-  or `.pre-commit-config.yaml` (including `&vendored`), and never add `# noqa` or blanket type
-  ignores to get a commit through—fix the code. If a rule is genuinely wrong, change it in its own
-  commit explaining why.
-- Pre-commit fixers (`ruff`, `prettier`, whitespace) edit staged files in place and fail the
-  commit: review the diff, re-stage, and commit again. Because pre-commit stashes unstaged edits to
-  tracked files while running, avoid committing in a checkout another process is actively editing.
-- Keep `ruff` and `prettier` hook versions in `.pre-commit-config.yaml` aligned with `uv.lock` and
-  `package-lock.json` (`tests/server/test_precommit.py` enforces this).
+Every rule names the check that catches a break. "You" means nothing does: a review is the only thing
+between the mistake and `main`. When a "You" rule gets broken, fix it and give it a check in the same
+change, and when a mistake can't happen any more, drop its row. An exception goes on the offending line
+with the reason, a date it ends, and who approved it.
+
+**Git and shared checkouts** (several agents work in the same checkouts)
+
+| Rule | Enforced by |
+| --- | --- |
+| Work in a worktree of your own (`git worktree add`) and stage files by name. No `git stash`, `add -A`/`-u`, or checkout over uncommitted files: they take other agents' work | `.claude/hooks/git-guard.js` in Claude Code; you in any other agent |
+| Run a test on older code with `node tests/on-commit.js <commit> [--with <new test>] -- <command>` | the guard names it when it refuses a stash |
+| Never commit with `--no-verify`, never push a branch that was not made from `origin/main` | the guard; you in any other agent |
+| Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore` or `.pre-commit-config.yaml` (`&vendored` included), or add `# noqa` or a blanket type ignore, to get a commit through. A wrong rule changes in a commit of its own that says why | You |
+| `ruff` and `prettier` hook versions match `uv.lock` and `package-lock.json` | `test_precommit.py` |
+| No home folders, private addresses, host names or remarks about people in files or commit messages. Host notes go in `AGENTS.local.md` (gitignored) | `tests/private_details.py` (commit hook, CI). It knows shapes; names only from your own `git config watchparty.privateWords` |
+
+The fixer hooks (`ruff`, `prettier`, whitespace) edit staged files and fail the commit: review the diff,
+stage again, commit again. They set unstaged edits aside while they run, so don't commit in a checkout
+another process is editing.
+
+**Scripts and tests**
+
+| Rule | Enforced by |
+| --- | --- |
+| Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
+| A script that starts a server calls `portsFree()` first | `test_toolchain.py` |
+| `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
+| The end-to-end scripts still match the UI they drive | `e2e.yml` for the five that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
+| Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
+| A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
+| A workflow job after a skipped one says when it runs | `test_workflows.py` |
 
 **Server (`watchparty/`)**
-- Read values that tests monkeypatch through their home module at call time
-  (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value.
-- Declare module globals that a function reassigns (`global X`) with their type at module level so
-  `ty check` stays clean.
-- Mutate container dicts inside `app[...]` rather than assigning new keys after startup (`aiohttp`
-  freezes `Application`).
-- Persist JSON state files beside `config.json` via `jsonfile.write_json` (atomic writes).
-- The server reads no environment variables of its own; every runtime setting is a `config.json`
-  key validated in `watchparty/config.py`.
-- A new Python subpackage needs an `__init__.py` (`tests/server/test_manifest.py` checks this).
+
+| Rule | Enforced by |
+| --- | --- |
+| Read values that tests monkeypatch through their home module at call time (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value | You |
+| Module globals a function reassigns (`global X`) are declared with their type at module level | `ty check` |
+| Mutate the containers in `app[...]`; don't assign new keys after startup (`aiohttp` freezes `Application`) | You |
+| JSON state files live beside `config.json` and are written by `jsonfile.write_json` (atomic) | You |
+| The server reads no environment variables of its own: every setting is a `config.json` key validated in `watchparty/config.py` | You |
+| A new subpackage has an `__init__.py` | `test_manifest.py` |
 
 **Browser (`web/`)**
-- Browser code is plain ES5-style IIFEs with no build step, no bundler, and no runtime npm
-  dependencies. Do not introduce a build pipeline or UI framework.
-- Read `window.__wpHost` at call time, never at module load. Split modules share one namespace on
-  `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order
-  matters.
-- Use prototype-free maps (`Object.create(null)`, `dict()`/`own()`) for any key chosen by users or
-  peers (usernames, call IDs, emote names).
-- Some pure helpers are deliberately duplicated across standalone modules (e.g., `softClipCurve`,
-  `connKind`, `ahead`, `fallbackProfile`, `directSound`, and JS/Python `replyExcerpt`). When you
-  change one copy, update every copy—the Node tests assert they agree.
-- `web/` is flat and holds **only** served files and their `*-NOTICE.txt` files. Register every new
-  served file in `WEB_ASSETS` in `watchparty/assets.py` (`tests/server/test_manifest.py` fails
-  otherwise).
-- Never reformat or edit vendored files in `web/` (`.prettierignore` / `&vendored`):
-  `web/rnnoise-NOTICE.txt` pins `rnnoise-worklet.js`'s SHA-256, and all vendored files stay
-  byte-for-byte upstream. Any new vendored library needs a `<name>-NOTICE.txt` beside it with
-  version, source, and license text.
+
+| Rule | Enforced by |
+| --- | --- |
+| Plain ES5-style IIFEs: no build step, bundler, UI framework or runtime npm dependency | You |
+| Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
+| Maps start as `Object.create(null)` or `dict()`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
+| Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
+| Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
+| `web/` is flat and holds only served files, listed in `WEB_ASSETS` (`watchparty/assets.py`), and their `*-NOTICE.txt` | `test_manifest.py` |
+| Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off; you for the rest |
 
 **Product, privacy, and infrastructure**
-- Call media is browser-to-browser (WebRTC mesh); the server only relays signaling. Do not add a
-  server-side media relay or SFU (see [docs/architecture.md](docs/architecture.md)).
-- Never log or store a Jellyfin access token. `watchparty.log` and `telemetry.jsonl` contain
-  usernames, IPs, and watch history—never paste them unredacted into issues, PRs, or tests.
-- Update [web/help.html](web/help.html) for any viewer-visible behavior change, and
-  [README.md](README.md) for any setting or security-model change.
-- Never register a self-hosted GitHub Actions runner on this repository (see
-  [docs/development.md](docs/development.md#ci)).
-- Keep private, host-specific notes out of tracked files (`AGENTS.local.md` is gitignored).
+
+| Rule | Enforced by |
+| --- | --- |
+| Call media is browser-to-browser (WebRTC mesh); the server only relays signaling. No server-side media relay or SFU (see [docs/architecture.md](docs/architecture.md)) | You |
+| Never log or store a Jellyfin access token. `watchparty.log` and `telemetry.jsonl` hold usernames, IPs and watch history: never paste them unredacted into issues, PRs or tests | You |
+| [web/help.html](web/help.html) follows any change viewers see, [README.md](README.md) any setting or security change | You |
+| Never register a self-hosted GitHub Actions runner here (see [docs/development.md](docs/development.md#ci)) | You |
 
 ## Agent skills
 
