@@ -99,7 +99,7 @@ media server.
 | **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only, turn Rocket Loader off, and don't let `.js` be cached. Cloudflare's terms limit video on its CDN: turn party copies off, or read them first. |
 | **LAN or tailnet only, nothing outside** | In `/admin`, empty **STUN servers** (Calls) and turn **7TV emotes** off (Chat); leave the relay and the ntfy notices unset. Then nothing outside is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
-| **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run --no-dev watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd, Windows Task Scheduler). |
+| **No Docker** | With [uv](https://docs.astral.sh/uv/): `uv sync --no-dev`, then `uv run --no-dev watchparty_server.py --config <dir>/config.json` (`--host`, default `127.0.0.1`; `--port`, default `8770`). The subtitle check also needs `ffmpeg` and `ffsubsync` on the `PATH`. Keep it running with your system's service manager (systemd, launchd, Windows Task Scheduler). On Windows keep `<dir>` inside your user folder: `config.json` holds secrets, and there the folder decides who can read it. |
 
 ### A relay for strict networks
 

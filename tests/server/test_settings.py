@@ -95,9 +95,11 @@ def test_the_command_line_says_where_the_state_is_and_where_to_listen():
     try:
         settings.parse_args(["--config", "/data/x/config.json", "--host", "0.0.0.0", "--port", "9000"])
         assert (settings.HOST, settings.PORT) == ("0.0.0.0", 9000)
-        assert settings.PROFILES_PATH == "/data/x/profiles.json"
-        assert settings.PICTURES_DIR == "/data/x/pictures"
-        assert settings.HISTORY_PATH == "/data/x/history.json" and settings.LOG_PATH == "/data/x/watchparty.log"
+        beside = os.path.abspath("/data/x")  # (on Windows with its drive and backslashes)
+        assert settings.PROFILES_PATH == os.path.join(beside, "profiles.json")
+        assert settings.PICTURES_DIR == os.path.join(beside, "pictures")
+        assert settings.HISTORY_PATH == os.path.join(beside, "history.json")
+        assert settings.LOG_PATH == os.path.join(beside, "watchparty.log")
     finally:
         settings.parse_args(["--config", keep[0], "--host", keep[1], "--port", str(keep[2])])
 
@@ -112,9 +114,9 @@ def test_no_module_reads_the_environment():
                     # (settings.py only names the old variables still set, in the log at start)
                     if word in text and f != "settings.py":
                         raise AssertionError("%s reads the environment (%s)" % (f, word))
-    assert "os.environ" not in open(os.path.join(root, "settings.py")).read().replace("os.environ.get(k)]", ""), (
-        "settings.py reads the environment beyond naming the old variables"
-    )
+    assert "os.environ" not in open(os.path.join(root, "settings.py"), encoding="utf-8").read().replace(
+        "os.environ.get(k)]", ""
+    ), "settings.py reads the environment beyond naming the old variables"
 
 
 # ---- /admin: secrets, saves, the lockout guards ----
@@ -142,7 +144,7 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out():
             assert app["config"]["ntfyToken"] == "tk_s3cret" and app["config"]["turnSecret"] == "c_s3cret"
             assert (await post({"turnSecret": ""}))[0] == 200
             assert app["config"]["turnSecret"] == "" and app["config"]["ntfyToken"] == "tk_s3cret"
-            assert json.load(open(path))["ntfyToken"] == "tk_s3cret"
+            assert json.load(open(path, encoding="utf-8"))["ntfyToken"] == "tk_s3cret"
             # a kept secret goes only where it went: a new address needs it typed again (or cleared)
             st, out = await post({"ntfyUrl": "http://elsewhere.example"})
             assert st == 400 and out["error"].startswith("ntfyToken")

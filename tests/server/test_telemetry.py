@@ -137,7 +137,7 @@ def test_append_rotates_once_at_cap(monkeypatch):
         append_telemetry(path, {"a": "x" * 120})
         append_telemetry(path, {"b": 1})  # first is over cap -> rotates
         assert os.path.exists(path + ".1")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             rows = [json.loads(line) for line in f]
         assert rows == [{"b": 1}]
 
@@ -205,7 +205,7 @@ def test_post_accepts_beacon_content_type_and_writes_row():
                 r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
                 assert r.status == 204
                 assert "Access-Control-Allow-Origin" not in r.headers  # only this server's own pages send it
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 row = json.loads(f.readline())
             assert row["user"] == "bob" and row["type"] == "stall"
             assert isinstance(row["sv_ts"], int) and "ip" in row
@@ -240,7 +240,7 @@ def test_rate_limit_429_after_burst(monkeypatch):
                 for _ in range(3):
                     assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 204
                 assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 429
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 assert len(f.readlines()) == 3
             await runner.cleanup()
 
@@ -351,7 +351,7 @@ def test_absurd_numbers_are_dropped_not_a_500():
             async with aiohttp.ClientSession() as s:
                 r = await s.post(base + "/telemetry", data=body, headers={"Content-Type": "text/plain"})
                 assert r.status == 204
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 row = json.loads(f.readline())
             assert "ahead" not in row and row["pos"] == 12.5
             await runner.cleanup()
@@ -496,7 +496,7 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_pa
         logging.getLogger("watchparty").warning("kept across deploys")
         for h in root.handlers:
             h.flush()
-        assert "kept across deploys" in open(path).read()
+        assert "kept across deploys" in open(path, encoding="utf-8").read()
     finally:
         for h in root.handlers[:]:
             if h not in before:
@@ -747,7 +747,7 @@ def test_each_row_is_stored_and_its_log_line_says_what_the_night_needs(caplog):
                     with caplog.at_level("INFO", logger="watchparty"):
                         r = await s.post(base + "/telemetry", data=json.dumps(row), headers={"User-Agent": UA})
                         assert r.status == 204, await r.text()
-                    with open(path) as f:
+                    with open(path, encoding="utf-8") as f:
                         stored = json.loads(f.readlines()[-1])
                     for k, v in kept.items():
                         assert stored.get(k, GONE) == v if v is not GONE else k not in stored, (row["type"], k)

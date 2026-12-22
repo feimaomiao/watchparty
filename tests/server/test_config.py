@@ -34,7 +34,7 @@ def test_a_file_with_settings_since_removed_loads_without_them():
         assert cfg["instanceName"] == "Movie Night"  # kept, not a defaults fallback
         assert not [k for k in cfg if k == "netSampler" or k.startswith("tailscale")]
         c.save_config(p, cfg)
-        assert "netSampler" not in json.load(open(p))
+        assert "netSampler" not in json.load(open(p, encoding="utf-8"))
 
 
 def test_a_bad_value_is_refused_by_name():
@@ -80,7 +80,7 @@ def test_load_missing_returns_defaults_and_save_roundtrip():
         assert cfg["historySize"] == 50
         cfg["instanceName"] = "Roundtrip"
         c.save_config(p, cfg)  # creates dirs
-        assert json.load(open(p))["instanceName"] == "Roundtrip"
+        assert json.load(open(p, encoding="utf-8"))["instanceName"] == "Roundtrip"
         assert c.load_config(p)["instanceName"] == "Roundtrip"
 
 
@@ -178,6 +178,7 @@ def test_call_stun_has_a_built_in_default_and_can_be_emptied():
     assert "callStun" not in c.public_subset(c.validate_config({})[0])  # callers get it in call-ok
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no permission modes: the folder decides who can read")
 def test_config_json_is_readable_by_its_owner_only():
     path = scratch_path()
     c.save_config(path, c.validate_config({})[0])  # (it holds the TURN and ntfy secrets)

@@ -86,7 +86,7 @@ def test_admin_post_validates_and_persists():
                 None, lambda: _post(base + "/admin", {"instanceName": "Friday", "historySize": 25}, "pw")
             )
             assert good[0] == 200
-            with open(p) as _f:
+            with open(p, encoding="utf-8") as _f:
                 assert json.load(_f)["instanceName"] == "Friday"
             assert app["config"]["historySize"] == 25  # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
@@ -143,7 +143,7 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             assert (await post({"instanceName": "X", "sevenTv": seven}))[0] == 200
             assert "setA" in calls  # a changed list is fetched at once
             assert app["config"]["emoteRev"] == 1  # preserved, not reset
-            assert app["config"]["sevenTv"] == seven and json.load(open(p))["sevenTv"] == seven
+            assert app["config"]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
             await runner.cleanup()
@@ -179,7 +179,7 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
-            assert app["config"]["emoteRev"] == 2 and json.load(open(path))["emoteRev"] == 2
+            assert app["config"]["emoteRev"] == 2 and json.load(open(path, encoding="utf-8"))["emoteRev"] == 2
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -223,10 +223,10 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             assert status == 200
             assert app["config_state"]["on_disk_ok"] is True
             assert app["emotes"].rev > rev0
-            assert json.load(open(p))["emoteRev"] == app["emotes"].rev
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
             # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
             await refresh_emotes(app)
-            assert json.load(open(p))["emoteRev"] == app["emotes"].rev
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
             await runner.cleanup()
 
     asyncio.run(scenario())

@@ -510,7 +510,7 @@ def test_invalid_disk_config_not_overwritten_by_refresh():
             changed = await refresh_emotes(app)
             assert changed is True
             assert app["config"]["emoteRev"] == app["emotes"].rev == 1  # in-memory rev advances
-            with open(p) as f:
+            with open(p, encoding="utf-8") as f:
                 assert f.read() == invalid_raw  # NOT overwritten
             loop = asyncio.get_running_loop()
             status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
