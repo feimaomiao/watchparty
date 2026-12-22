@@ -13,7 +13,7 @@
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
 // Manual, not in run-tests.sh (~3 min). Needs the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

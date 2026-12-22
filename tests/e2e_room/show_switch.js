@@ -12,7 +12,7 @@
 //      switching back to it from the show's card starts it there
 // Manual, not in run-tests.sh (~1 min). Needs the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/show_switch.js        HEADED=1 shows the browser; WP_SHOT=dir saves screenshots.
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

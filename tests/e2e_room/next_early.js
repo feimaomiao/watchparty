@@ -10,7 +10,7 @@
 // Prints how long each change took (the room's frame -> the new picture moving) and each load's own time.
 // Manual, not in run-tests.sh (~6 min). Needs the throwaway Jellyfin with WP Plain (tests/e2e_sim/plain_show.sh):
 //   node tests/e2e_room/next_early.js        HEADED=1 shows the browsers
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

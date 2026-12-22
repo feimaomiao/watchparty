@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { CHROME } = require('../toolchain');
 
 const OLD = process.argv.includes('--old');

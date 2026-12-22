@@ -20,7 +20,7 @@
 // Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/home_profile.js [screenshot-dir]
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

@@ -33,7 +33,7 @@
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

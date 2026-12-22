@@ -12,7 +12,7 @@
 const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
 const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
-const { chromium, webkit } = require('playwright');
+const { chromium, webkit } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
 const { PY, CHROME, portsFree } = require('../toolchain');

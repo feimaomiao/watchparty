@@ -11,7 +11,9 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OWNER = "tests/toolchain.js"
-HARD_CODED = re.compile(r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome")
+HARD_CODED = re.compile(
+    r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome|require\(['\"]playwright"
+)
 
 
 def scripts():
@@ -25,7 +27,7 @@ def scripts():
     return [f for f in got.stdout.split() if f != OWNER and not f.startswith((".claude/skills/", ".agents/"))]
 
 
-def test_no_script_names_its_own_python_or_chrome():
+def test_no_script_finds_its_own_python_chrome_or_playwright():
     assert "run-tests.sh" in scripts()
     bad = []
     for f in scripts():
@@ -35,8 +37,8 @@ def test_no_script_names_its_own_python_or_chrome():
                 if HARD_CODED.search(code):
                     bad.append("%s:%d" % (f, n))
     assert not bad, (
-        "a path that exists on one system only: use `const { PY, CHROME } = require('../toolchain')`, or "
-        "`node tests/toolchain.js python` in a shell script, in place of the ones at %s" % bad
+        "found on one system or in the main checkout only: use `const { PY, CHROME, playwright } = "
+        "require('../toolchain')`, or `node tests/toolchain.js python` in a shell script, at %s" % bad
     )
 
 

@@ -1,6 +1,6 @@
 // The one place that knows where this checkout's Python and Google Chrome are, on macOS, Linux and
 // Windows. Every script that starts either asks here; tests/server/test_toolchain.py fails on a copy.
-//   const { PY, CHROME, portsFree } = require('../toolchain');
+//   const { PY, CHROME, playwright, portsFree } = require('../toolchain');
 //   await portsFree(8797);      before a script starts a server there
 //   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
@@ -65,6 +65,9 @@ module.exports = {
   portsFree,
   get PY() {
     return need('.venv', python(), 'run uv sync');
+  },
+  get playwright() {
+    return require(path.join(need('node_modules', modules(), 'run npm install'), 'playwright'));
   },
   get CHROME() {
     return need('Google Chrome', chrome(), 'install it, or set CHROME to its path');

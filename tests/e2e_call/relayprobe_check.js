@@ -5,7 +5,7 @@
 // a Blob on the room page), the real WebSocket and the ticket together.
 // Manual, not in run-tests.sh (needs ports 8797/8810 free and about a minute).
 // Usage (repo root): node tests/e2e_call/relayprobe_check.js
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

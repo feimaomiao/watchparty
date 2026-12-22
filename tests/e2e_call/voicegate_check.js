@@ -10,7 +10,7 @@
 // Manual, not in run-tests.sh (needs macOS `say`). Usage (repo root):
 //   node tests/e2e_call/voicegate_check.js            VG_TABLE=1 for the per-phrase numbers;
 //   VG_GATE='{"loudDb":99}' tries other gate settings (processorOptions.gate) against the same checks
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { CHROME } = require('../toolchain');
 const { execFileSync } = require('child_process');
 const http = require('http'),

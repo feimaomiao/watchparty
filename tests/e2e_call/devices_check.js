@@ -6,7 +6,7 @@
 // saved mic that no longer exists falls back to the default with a note.
 // Manual, not in run-tests.sh (needs ports 8797/8810 free). Usage (repo root):
 //   node tests/e2e_call/devices_check.js
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
 const { PY, CHROME, portsFree } = require('../toolchain');

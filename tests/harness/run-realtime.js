@@ -8,7 +8,7 @@ const fs = require('fs'),
   path = require('path');
 let chromium;
 try {
-  ({ chromium } = require('playwright'));
+  ({ chromium } = require('../toolchain').playwright);
 } catch (e) {
   console.log('SKIP realtime harnesses: playwright not installed (npm install)');
   process.exit(2);

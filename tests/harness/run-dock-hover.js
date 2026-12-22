@@ -15,7 +15,7 @@ const http = require('http'),
   path = require('path');
 let chromium;
 try {
-  ({ chromium } = require('playwright'));
+  ({ chromium } = require('../toolchain').playwright);
 } catch (e) {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
