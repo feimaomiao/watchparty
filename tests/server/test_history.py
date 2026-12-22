@@ -73,7 +73,7 @@ def test_empty_room_is_wiped_after_the_grace(monkeypatch):
             await _say(a, "bye")
         await asyncio.sleep(0.4)
         assert app["hub"].rooms == {}
-        assert json.load(open(path)) == {}
+        assert json.load(open(path, encoding="utf-8")) == {}
         async with websockets.connect(url) as a:
             assert (await _join(a, "room:group0", "Alice"))["history"] == []
         await runner.cleanup()

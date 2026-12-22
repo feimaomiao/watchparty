@@ -81,7 +81,7 @@ def test_touch_does_not_write_but_save_does():
         s.touch("alice")
         assert not os.path.exists(_path(d))
         s.save()
-        assert json.load(open(_path(d)))["profiles"]["alice"]["seen"] > 0
+        assert json.load(open(_path(d), encoding="utf-8"))["profiles"]["alice"]["seen"] > 0
 
 
 def test_save_leaves_no_tmp_file_behind():
