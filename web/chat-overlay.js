@@ -1037,7 +1037,7 @@
     color: '',
     setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (ensureSettings)
     present: [],
-    pics: {}, // account pictures: user -> id ('' for none), of everyone here and in the chat's history
+    pics: dict(), // account pictures: user -> id ('' for none), of everyone here and in the chat's history
     open: false,
     unread: 0,
     newInPanel: 0,
@@ -1051,7 +1051,7 @@
     backoff: 1000,
     panel: null,
     btn: null,
-    emoteMap: {},
+    emoteMap: dict(),
     allGrids: {},
     acItems: [],
     acIndex: -1,

@@ -382,7 +382,7 @@
   // Tray items: {name: what goes on the wire, url/srcset for 7TV, char for a glyph, title}.
   function trayItems(q) {
     var out = [],
-      seen = {},
+      seen = Object.create(null), // (by name, which a viewer chose)
       add = function (sec, it) {
         if (seen[it.name]) return;
         seen[it.name] = 1;

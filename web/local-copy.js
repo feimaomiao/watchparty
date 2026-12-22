@@ -420,7 +420,7 @@
   // The copies list: movies by name, then series by name -> seasons -> episodes in order.
   function groupCopies(recs) {
     var movies = [],
-      by = {};
+      by = Object.create(null); // (by a show's name)
     recs.forEach(function (rec) {
       var m = copyMeta(rec);
       if (m.kind !== 'episode') {

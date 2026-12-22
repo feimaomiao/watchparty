@@ -528,6 +528,11 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     ]
   );
   eq(
+    'groupCopies: a show named like an object method is a show',
+    h.groupCopies([ep('x1', 'Constructor', 1, 1, 'Pilot', 3)]).series.map(s => [s.name, s.count]),
+    [['Constructor', 1]]
+  );
+  eq(
     'groupCopies: seasons in order, episodes in order',
     g.series[1].seasons.map(s => [s.season, s.bytes, s.rows.map(r => r.episode)]),
     [

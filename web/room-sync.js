@@ -123,7 +123,7 @@
   }
   // -- how this player is doing, told to the room; how the others' are, said in the status line --
   var health = { sent: null, now: { state: 'ok', eta: null }, seen: [], p: null, rev: -1, revAt: 0 };
-  var others = {}; // user -> {state, at: since when}
+  var others = Object.create(null); // user -> {state, at: since when}
   var linesAt = 0; // when the lines that count seconds were last drawn
   // a Jellyfin stream's pieces: {s: what one takes to come in, by the speed it has had lately, dur: how much
   // it plays, at: when the last one came}; null: not known
@@ -187,7 +187,7 @@
   }
   function heardStates() {
     var now = Date.now(),
-      next = {};
+      next = Object.create(null);
     (R.HOLDERS || []).forEach(function (u) {
       var s = stateOf(R.HOLDERS, u.user, now, now),
         was = others[u.user];
@@ -201,8 +201,8 @@
     if (R.offline) return 'Reconnecting…'; // (what the others do isn't known now)
     if (!tl || !tl.item) return '';
     var now = Date.now(),
-      states = {},
-      since = {};
+      states = Object.create(null),
+      since = Object.create(null);
     if (health.rev !== tl.item + tl.phase) {
       health.rev = tl.item + tl.phase;
       health.revAt = now;
@@ -527,7 +527,7 @@
     R.rewaitAt = R.P && R.P.v ? Date.now() + 1000 : 0;
     health.sent = null; // (and how this player is doing)
     R.HOLDERS = [];
-    others = {};
+    others = Object.create(null);
   }
   // every 250 ms: the drift loop, the ready check, a stall that cleared
   function tick() {
