@@ -153,7 +153,9 @@ More manual checks, for what no harness can fake:
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
-asserts the results. It is not collected by pytest.
+asserts the results. With sign-in on it needs `WP_SMOKE_TOKEN`; without one it checks only that a
+tokenless join is refused, prints `SMOKE PARTIAL` and exits 3. `tests/server/test_deploy_smoke.py`
+runs the whole script against a server of its own.
 
 ### Coverage
 
@@ -329,7 +331,7 @@ tests/
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
-  deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
+  deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
