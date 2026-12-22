@@ -64,7 +64,7 @@ jobs:
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
-              *.md|docs/*|.claude/*|.agents/*|.impeccable/*|LICENSE|.gitignore|.git-blame-ignore-revs|.gitattributes|.github/ISSUE_TEMPLATE/*)
+              *.md|docs/*|.claude/skills/*|.claude/agents/*|.agents/*|.impeccable/*|LICENSE|.gitignore|.git-blame-ignore-revs|.gitattributes|.github/ISSUE_TEMPLATE/*)
                 ;;
               *)
                 tests=true

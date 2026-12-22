@@ -47,6 +47,10 @@ and `uv.lock` (the Docker image installs from `uv.lock`).
 ## Rules and invariants
 
 **Git, lint, and formatting**
+- Several agents share these checkouts. Work in a worktree of your own (`git worktree add`), stage files
+  by name, and never `git stash`: run a test on older code with
+  `node tests/on-commit.js <commit> [--with <new test>] -- <command>`. Claude Code refuses the commands
+  that take other agents' files (`.claude/hooks/git-guard.js`); with any other agent this is on you.
 - Never commit with `--no-verify`. Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore`,
   or `.pre-commit-config.yaml` (including `&vendored`), and never add `# noqa` or blanket type
   ignores to get a commit through—fix the code. If a rule is genuinely wrong, change it in its own
