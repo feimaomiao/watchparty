@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TEL = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wp-weak-')), 'telemetry.jsonl');
 process.env.WP_E2E_TEL = TEL;
@@ -69,6 +69,7 @@ async function watch(p, ms, until) {
 }
 const live = l => l.state === 'connected' && l.video && l.note === '' && l.still < 1500;
 (async () => {
+  await portsFree(8797, 8810);
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);

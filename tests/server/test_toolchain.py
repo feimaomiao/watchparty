@@ -4,6 +4,7 @@ neither the tests nor the commit hook ran there, and a fix to one e2e script lef
 
 import os
 import re
+import socket
 import subprocess
 
 import pytest
@@ -37,6 +38,30 @@ def test_no_script_names_its_own_python_or_chrome():
         "a path that exists on one system only: use `const { PY, CHROME } = require('../toolchain')`, or "
         "`node tests/toolchain.js python` in a shell script, in place of the ones at %s" % bad
     )
+
+
+def test_every_e2e_script_looks_for_a_leftover_server_first():
+    """One left on the port answered in place of the script's own, and its checks ran on old code."""
+    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and f.endswith(".js")]
+    bad = []
+    for f in e2e:
+        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+            code = fh.read()
+        if re.search(r"spawn\(\s*PY\b", code) and "await portsFree(" not in code:
+            bad.append(f)
+    assert not bad, "`await portsFree(<port>)` (tests/toolchain.js) goes before the server starts in %s" % bad
+
+
+def test_a_taken_port_stops_the_script():
+    js = "require('./tests/toolchain').portsFree(+process.argv[1]).then(() => console.log('free'))"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = str(s.getsockname()[1])
+        got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
+        assert got.returncode == 2 and port in got.stderr
+    got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
+    assert got.stdout.strip() == "free"
 
 
 def test_a_scratch_script_finds_what_the_repo_uses(tmp_path):

@@ -23,7 +23,7 @@ const fs = require('fs'),
 const { Browser, sleep } = require('./cdp');
 const MAIN = path.join(__dirname, '..', '..');
 const ROOT = process.env.WP_SIM_ROOT || MAIN; // whose server and web files run
-const { PY } = require('../toolchain');
+const { PY, portsFree } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-sim", Device="approver", DeviceId="wp-sim-' + process.pid + '", Version="1.0"'; // (a device id has ONE token per user)
@@ -106,6 +106,7 @@ async function startServer(port, jfPublic, cfg) {
       )
     )
   );
+  await portsFree(port);
   const proc = spawn(
     PY,
     [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],

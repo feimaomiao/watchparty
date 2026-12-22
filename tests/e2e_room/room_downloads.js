@@ -28,7 +28,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -205,6 +205,7 @@ const shot = async (p, n) => {
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
+  await portsFree(8799);
   const srv = spawn(
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
@@ -732,6 +733,7 @@ const shot = async (p, n) => {
       path.join(dir9, 'config.json'),
       JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: slow.url, ffmpeg: '', emotePollMin: 1440 })
     );
+    await portsFree(8797);
     const srv9 = spawn(
       PY,
       [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir9, 'config.json'), '--port', '8797'],

@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const BASE = 'http://127.0.0.1:8797';
 process.env.WP_E2E_PROBE = '1';
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-probe-')), 'telemetry.jsonl');
@@ -25,15 +25,6 @@ const ck = (name, ok, info) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   if (!ok) fails++;
 };
-const portTaken = port =>
-  new Promise(res => {
-    const c = require('net').connect(port, '127.0.0.1');
-    c.on('connect', () => {
-      c.destroy();
-      res(true);
-    });
-    c.on('error', () => res(false));
-  });
 async function open(browser, user) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
   await ctx.grantPermissions(['camera', 'microphone']);
@@ -70,11 +61,7 @@ async function open(browser, user) {
   return p;
 }
 (async () => {
-  for (const port of [8797, 8810])
-    if (await portTaken(port)) {
-      console.error(`port ${port} is in use (a leftover e2e server? lsof -nP -iTCP:${port})`);
-      process.exit(2);
-    }
+  await portsFree(8797, 8810);
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);

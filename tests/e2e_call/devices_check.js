@@ -9,7 +9,7 @@
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -19,6 +19,7 @@ const ck = (n, c, info) => {
 };
 
 (async () => {
+  await portsFree(8797, 8810);
   const srv = spawn(PY, [SRV], { stdio: 'ignore' }),
     sh = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' });
   await sleep(3500);

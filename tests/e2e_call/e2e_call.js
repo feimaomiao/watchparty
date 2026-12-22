@@ -15,7 +15,7 @@ const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 const { chromium, webkit } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;
@@ -113,23 +113,8 @@ const ck = (n, c, info) => {
   console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   if (!c) fails.push(n);
 };
-// A server left over from an earlier run would answer instead of ours (ours can't bind and exits
-// silently), and the checks then run against its stale rooms and telemetry: refuse to start.
-const portTaken = port =>
-  new Promise(res => {
-    const c = require('net').connect(port, '127.0.0.1');
-    c.on('connect', () => {
-      c.destroy();
-      res(true);
-    });
-    c.on('error', () => res(false));
-  });
 (async () => {
-  for (const port of [8797, 8810])
-    if (await portTaken(port)) {
-      console.error(`port ${port} is in use (a leftover e2e server? lsof -nP -iTCP:${port})`);
-      process.exit(2);
-    }
+  await portsFree(8797, 8810);
   await startServer();
   await startShells();
   // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
