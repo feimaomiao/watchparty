@@ -142,6 +142,25 @@ jobs:
           push: false
           cache-from: type=gha,scope=linux/amd64
 
+  # The same command as above on Windows, where assumptions made on Linux and macOS
+  # surfaced only once someone ran it there. The browser layers stay on Linux.
+  windows:
+    if: github.event_name != 'push'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests (./run-tests.sh --no-browser)
+        shell: bash
+        run: ./run-tests.sh --no-browser
+
   # The image, on a push to main touching image inputs (or Run workflow, which runs `test` first and
   # tags only sha-<commit> off main). Each platform is built on its own kind of runner (its ffmpeg
   # would take hours emulated), pushed by digest, and `publish` joins them under one name. Pull

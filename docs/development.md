@@ -205,7 +205,8 @@ measure anything.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on GitHub's Ubuntu runners:
+`.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
+too (`windows` job):
 - **Pull requests** (`test` job): `uv sync --locked`, the commit hooks over every tracked file
   (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
   path-gated checks based on the PR's changed files:

@@ -307,12 +307,13 @@ def test_a_bad_setting_in_config_json_is_at_its_default_and_the_rest_is_kept():
         path = os.path.join(d, "config.json")
         hashed = admin.hash_password("kept")
         json.dump(
-            {"instanceName": "Friday", "turnTtlS": 5, "jellyfinAuth": False, "adminPassword": hashed}, open(path, "w")
+            {"instanceName": "Friday", "turnTtlS": 5, "jellyfinAuth": False, "adminPassword": hashed},
+            open(path, "w", encoding="utf-8"),
         )
         cfg = cfgmod.load_config(path)
         assert (cfg["instanceName"], cfg["jellyfinAuth"], cfg["adminPassword"]) == ("Friday", False, hashed)
         assert cfg["turnTtlS"] == 86400
-        open(path, "w").write("{not json")
+        open(path, "w", encoding="utf-8").write("{not json")
         assert cfgmod.load_config(path) == cfgmod.DEFAULTS
 
 

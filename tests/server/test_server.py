@@ -501,7 +501,7 @@ def test_invalid_disk_config_not_overwritten_by_refresh():
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
             invalid_raw = '{"historySize": 9999}'  # what make_app would have rejected
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:
                 f.write(invalid_raw)
             cfg = default_cfg()  # server is running with in-memory defaults
             app = create_app(
@@ -531,7 +531,7 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
 
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "config.json")
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8") as f:
             f.write('{"historySize": 9999}')  # fails validate_config
         orig_path = settings.CONFIG_PATH
         settings.CONFIG_PATH = p
@@ -742,7 +742,7 @@ def test_profile_save_failure_warns_once_per_transition(caplog):
 
         with tempfile.TemporaryDirectory() as d:
             bad = os.path.join(d, "nope")
-            open(bad, "w").close()  # a FILE where profiles.json needs a DIRECTORY
+            open(bad, "w", encoding="utf-8").close()  # a FILE where profiles.json needs a DIRECTORY
             store = profmod.ProfileStore(os.path.join(bad, "profiles.json")).load()
             runner, url = await _start(profiles=store)
             with caplog.at_level(logging.WARNING, logger="watchparty"):

@@ -302,7 +302,7 @@ def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
         d = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))
         open(os.path.join(d, "k1.mp4.part"), "wb").write(b"x")
         open(os.path.join(d, "k2.mp4"), "wb").write(b"abc")
-        open(os.path.join(d, "k3.json"), "w").write("{}")
+        open(os.path.join(d, "k3.json"), "w", encoding="utf-8").write("{}")
         c = copies.CopyCache(d, 10**9).load()
         assert sorted(os.listdir(d)) == ["k2.mp4"] and c.entries["k2"].size == 3
 
@@ -311,7 +311,7 @@ def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
 
 def test_an_unusable_cache_dir_leaves_the_cache_off():
     f = scratch_path("not-a-dir")
-    open(f, "w").write("x")  # a file where the folder should be
+    open(f, "w", encoding="utf-8").write("x")  # a file where the folder should be
     app = create_app(
         default_cfg(), scratch_path(), "", copy_cache_dir=os.path.join(f, "copies"), copy_cache_bytes=10**9
     )
@@ -615,7 +615,7 @@ def test_a_copy_cached_before_the_check_stays(monkeypatch):
         key = copies.copy_src(src(), ITEM)[1]
         with open(os.path.join(cdir, key + ".mp4"), "wb") as f:
             f.write(body)
-        with open(os.path.join(cdir, key + ".json"), "w") as f:
+        with open(os.path.join(cdir, key + ".json"), "w", encoding="utf-8") as f:
             json.dump({"item": ITEM, "name": "Dune", "size": len(body), "ver": "oldver"}, f)
         jrunner, jbase = await serve(FakeJellyfin(b"").app())
         monkeypatch.setattr(identity, "JELLYFIN_URL", jbase)
@@ -816,7 +816,7 @@ def test_eviction_keeps_the_books_at_once_and_deletes_in_a_thread(monkeypatch):
     for k in ("a" * 32, "b" * 32):
         with open(os.path.join(cdir, k + ".mp4"), "wb") as f:
             f.write(b"x" * 1000)
-        with open(os.path.join(cdir, k + ".json"), "w") as f:
+        with open(os.path.join(cdir, k + ".json"), "w", encoding="utf-8") as f:
             f.write("{}")
     cache = copies.CopyCache(cdir, 10**9, reserve=0).load()
     now = time.time()  # (within copyCacheDays: only the cap evicts)

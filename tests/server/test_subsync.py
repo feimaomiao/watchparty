@@ -267,7 +267,7 @@ def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch):
     again.put("q3", 0.0, 1.0, "srt", SRT)
     assert list(again.recs) == ["q2", "q3"] and not os.path.exists(again.file(a["key"], "srt"))
     assert os.path.exists(again.file(b["key"], "ass"))
-    with open(os.path.join(path, "index.json"), "w") as f:  # a damaged index starts empty, not dead
+    with open(os.path.join(path, "index.json"), "w", encoding="utf-8") as f:  # a damaged index starts empty, not dead
         f.write("{nope")
     assert subsync.SubsyncStore(path).load().recs == {}
 
