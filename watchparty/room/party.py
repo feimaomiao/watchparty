@@ -1,5 +1,8 @@
-"""A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
-join), its shows and its GIFs. `Room.party` holds one: every chat room is a party room (`room:<id>`)."""
+"""A party room's own state (spec 2026-10-30), pure.
+
+Its timeline, its meta (name, creator, who may join), its shows and its GIFs. `Room.party` holds one: every chat
+room is a party room (`room:<id>`).
+"""
 
 from __future__ import annotations
 
@@ -116,7 +119,9 @@ def room_allowed(v: object) -> list[str]:
 
 def clean_emote_sets(v: object) -> list[str]:
     """A room's 7TV emote set ids, no repeats, at most EMOTE_SETS_MAX; [] = the server's own sets.
-    Stricter than /admin's: anyone in a room sets these, and each id is fetched from 7tv.io."""
+
+    Stricter than /admin's: anyone in a room sets these, and each id is fetched from 7tv.io.
+    """
     out: list[str] = []
     for x in v if isinstance(v, list) else []:
         x = x.strip() if isinstance(x, str) else ""
@@ -126,8 +131,10 @@ def clean_emote_sets(v: object) -> list[str]:
 
 
 def clean_duck(v: object) -> Duck | None:
-    """Lower the movie while your partner talks: {on, db}, db decibels in range. None for the default
-    (on at DUCK_DB) or anything else: only a difference is stored."""
+    """Lower the movie while your partner talks: {on, db}, db decibels in range.
+
+    None for the default (on at DUCK_DB) or anything else: only a difference is stored.
+    """
     if not isinstance(v, dict):
         return None
     on, db = v.get("on") is not False, v.get("db")
@@ -138,8 +145,11 @@ def clean_duck(v: object) -> Duck | None:
 
 
 def clean_sub_style(v: object) -> SubStyle | None:
-    """How the room's text subtitles look, {font, size, color, bg, opacity, pos}: only what differs from the
-    defaults, so None when nothing does. Anything unreadable is left out (the default)."""
+    """How the room's text subtitles look, {font, size, color, bg, opacity, pos}.
+
+    Only what differs from the defaults, so None when nothing does. Anything unreadable is left out (the
+    default).
+    """
     if not isinstance(v, dict):
         return None
     out: SubStyle = {}
@@ -161,12 +171,14 @@ def clean_sub_style(v: object) -> SubStyle | None:
 
 
 def room_meta(d: object) -> RoomMeta:
-    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set. A name keeps the room
-    until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
-    name once dropped the creator and the guest list, so any guest could take an invite-only room).
-    access "list": only `by` and the names in `allowed` may join (10-31); else anyone signed in.
-    dropPause is stored only as False, duck and subStyle only when they aren't the default (spec
-    2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set.
+
+    A name keeps the room until it's deleted; `by` (its creator) and who may join don't depend on it (review
+    R1: clearing the name once dropped the creator and the guest list, so any guest could take an
+    invite-only room). access "list": only `by` and the names in `allowed` may join (10-31); else anyone
+    signed in. dropPause is stored only as False, duck and subStyle only when they aren't the default (spec
+    2026-11-06), emoteSets only when the room has its own (else it uses the server's).
+    """
     if not isinstance(d, dict):
         return {}
     m: RoomMeta = {}
@@ -193,10 +205,13 @@ def room_meta(d: object) -> RoomMeta:
 
 
 def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
-    """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
-    settings (dropPause, duck, emoteSets, subStyle); only its creator takes the name away (no name makes it a passing room
-    again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
-    Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
+    """Edit room's room-meta frame applied to `meta`: the new meta.
+
+    Anyone renames it and changes its settings (dropPause, duck, emoteSets, subStyle); only its creator
+    takes the name away (no name makes it a passing room again: wiped once empty, so a guest could get round
+    creator-only delete) or changes who may join. Its creator (`by`) is set before anyone can edit it: by
+    create, or by the hello that made it.
+    """
     new: dict[str, object] = {**meta}  # (room_meta cleans it)
     creator = meta.get("by", "")
     if "name" in m and (room_name(m["name"]) or user == creator):
@@ -215,8 +230,10 @@ def show_key(x: Mapping[str, object]) -> object:
 
 
 def clean_shows(v: object) -> list[Listed]:
-    """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by} (each browser
-    downloads a movie's first stretch ahead, in pieces: web/local-copy-roll.js)."""
+    """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by}.
+
+    Each browser downloads a movie's first stretch ahead, in pieces (web/local-copy-roll.js).
+    """
     if not isinstance(v, list):
         return []
     out: list[Listed] = []
@@ -271,14 +288,17 @@ class PartyRoom:
         movie: object = None,
         now: int | None = None,
     ) -> bool:
-        """The `shows` frame: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the
-        next episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
-        added it, then moved on as the room watches, or set by hand). Not playback: nobody's timeline
-        changes. add (an id already there: False), next (set the episode), set (the whole list at once:
-        Edit room's Save, the only way to remove or reorder; `shows` [{series, next} | {movie}], each
-        keeping its `by` when it was already listed). A movie (`movie` instead of `series`) is added the
-        same way; it has no next. False for a bad or no-op edit. A show whose next changes
-        (added, or a new next) is stamped `now` in next_at; a Save that keeps it keeps its stamp."""
+        """The `shows` frame: the room's list of shows (spec 2026-10-30 §12).
+
+        Every browser downloads the next episodes of each, from the show's `next` (the episode the room
+        is up to: Next Up of whoever added it, then moved on as the room watches, or set by hand). Not
+        playback: nobody's timeline changes. add (an id already there: False), next (set the episode),
+        set (the whole list at once: Edit room's Save, the only way to remove or reorder; `shows`
+        [{series, next} | {movie}], each keeping its `by` when it was already listed). A movie (`movie`
+        instead of `series`) is added the same way; it has no next. False for a bad or no-op edit. A
+        show whose next changes (added, or a new next) is stamped `now` in next_at; a Save that keeps it
+        keeps its stamp.
+        """
         now = wire.now_ms() if now is None else now
         if op == "set":
             if not isinstance(shows, list):
@@ -338,8 +358,10 @@ class PartyRoom:
         return [ShowWire(**x, nextAt=self.next_at[x["series"]]) if "series" in x else ShowWire(**x) for x in self.shows]
 
     def to_json(self, now: int, active: float) -> SavedParty | None:
-        """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
-        last use (the homepage sorts by it)."""
+        """history.json's "party" section, or None when there's nothing to keep.
+
+        `active` is the room's last use (the homepage sorts by it).
+        """
         tl = self.timeline.to_json(now)
         if tl is None and not self.meta and not self.shows and not self.stream_only and not self.gifs:
             return None

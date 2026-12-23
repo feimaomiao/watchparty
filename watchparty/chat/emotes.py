@@ -95,8 +95,11 @@ def merge_emote_sets(maps: list[EmoteMap] | None) -> EmoteMap:
 
 
 def map_hash(emote_map: EmoteMap | None) -> str:
-    """Stable digest of a merged map. Drives change detection and the /emotes.json ETag,
-    so it must be deterministic across restarts — a restart is not a change."""
+    """Stable digest of a merged map.
+
+    Drives change detection and the /emotes.json ETag, so it must be deterministic across restarts — a
+    restart is not a change.
+    """
     blob = json.dumps(emote_map or {}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -205,14 +208,16 @@ class EmoteCache:
     async def refresh_rooms(
         self, fetcher: Fetcher, room_sets: dict[str, list[str]], enabled: bool = True, only: str | None = None
     ) -> list[str]:
-        """Resolve each party room's own sets (`room_sets`: group -> [set ids]); returns the groups
-        whose map changed (new, different, or back to the default). `only`: fetch just that group's
-        ids now (its Edit room just changed them); the others keep what they have.
+        """Resolve each party room's own sets (`room_sets`: group -> [set ids]).
+
+        Returns the groups whose map changed (new, different, or back to the default). `only`: fetch
+        just that group's ids now (its Edit room just changed them); the others keep what they have.
 
         Ids the default list has come from `per_set` (refresh just fetched them). At most
         ROOM_SET_IDS_MAX other ids are fetched in all, so rooms can't make the server poll 7tv.io
-        without bound. A room's rev comes from its map's hash: deterministic across restarts and
-        unequal to the last one whenever the map changes (viewers compare revs with !==)."""
+        without bound. A room's rev comes from its map's hash: deterministic across restarts and unequal
+        to the last one whenever the map changes (viewers compare revs with !==).
+        """
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:

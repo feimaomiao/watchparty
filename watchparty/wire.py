@@ -83,9 +83,11 @@ class BadBody(NamedTuple):
 
 
 def client_ip(request: web.Request) -> str:
-    """The client's address: the configured header's LAST entry (the one the proxy nearest this
-    server added; earlier ones, and earlier lines of the same header, are whatever the client sent),
-    else the socket's peer."""
+    """The client's address, as the nearest proxy or the socket gives it.
+
+    The client's address: the configured header's LAST entry (the one the proxy nearest this server added;
+    earlier ones, and earlier lines of the same header, are whatever the client sent), else the socket's peer.
+    """
     try:
         cfg = request.app[keys.CONFIG]
     except (KeyError, TypeError):
@@ -106,9 +108,12 @@ def _clean_field(value: object, cap: int) -> str:
 
 
 def _normalize_color(value: object) -> str:
-    """Validate a client-supplied #rrggbb color and lift dark colors toward white so they
-    stay legible on the dark panel. Returns a #rrggbb hex, or '' if absent/invalid.
-    Legibility math lives here (authoritative); the named-color table lives on the client."""
+    """Check a client's color, and make it light enough to read.
+
+    Validate a client-supplied #rrggbb color and lift dark colors toward white so they stay legible on the
+    dark panel. Returns a #rrggbb hex, or '' if absent/invalid. Legibility math lives here (authoritative);
+    the named-color table lives on the client.
+    """
     s = str(value or "").strip().lower()
     if not re.match(r"^#[0-9a-f]{6}$", s):
         return ""
@@ -129,10 +134,12 @@ _WS_RUN = re.compile(r"\s+")
 
 
 def reply_excerpt(text: object) -> str:
-    """Message text -> the one-line quote a reply carries. Control chars (newlines
-    included) become spaces and runs collapse, so a quote can never be more than one line
-    tall no matter what was typed. The JS mirror is replyExcerpt() in chat-overlay.js;
-    both count code points so an emoji is never cut in half."""
+    """Message text -> the one-line quote a reply carries.
+
+    Control chars (newlines included) become spaces and runs collapse, so a quote can never be more than one
+    line tall no matter what was typed. The JS mirror is replyExcerpt() in chat-overlay.js; both count code
+    points so an emoji is never cut in half.
+    """
     s = _WS_RUN.sub(" ", _CTRL_CHARS.sub(" ", str(text if text is not None else ""))).strip()
     if len(s) <= REPLY_EXCERPT_MAX:
         return s
@@ -140,12 +147,15 @@ def reply_excerpt(text: object) -> str:
 
 
 def reply_wire(room: Room, mid: object) -> Reply | None:
-    """Parent id -> the frozen quote stamped onto the replying message, or None when the
-    id is unusable or its message has already aged out of the room buffer.
+    """The frozen quote for a reply, or None when there is nothing to quote.
 
-    The quote is denormalized on purpose: history is a bounded deque, clients trim rows at
-    400, and Room.next_id() restarts at 1 once an empty room is wiped -- so an id reference would
-    dangle in normal use and could even resolve to the WRONG message in a later sitting."""
+    Parent id -> the frozen quote stamped onto the replying message, or None when the id is unusable or its
+    message has already aged out of the room buffer.
+
+    The quote is denormalized on purpose: history is a bounded deque, clients trim rows at 400, and
+    Room.next_id() restarts at 1 once an empty room is wiped -- so an id reference would dangle in normal use
+    and could even resolve to the WRONG message in a later sitting.
+    """
     if not isinstance(mid, str):
         return None
     mid = mid.strip()[:64]
@@ -194,12 +204,14 @@ _BACK_HOW = ("close", "dead", "connect")
 
 
 def back_note(back: object) -> str:
-    """A reconnecting room page's own account of how it lost its last socket (hello.back, room.js
-    backNote) -> the join line's tail, or "". how: close (the browser reported the close), dead
-    (the page gave a quiet socket up itself), connect (a socket that never opened). back: how long
-    the page was without a socket; open: how long the lost one had been open; quiet: how long it
-    had heard nothing when it went; code: the browser's close code. Untrusted: known keys only,
-    numbers clamped."""
+    """What a returning page says of its lost socket (hello.back), as the join line's tail.
+
+    A reconnecting room page's own account of how it lost its last socket (hello.back, room.js backNote) ->
+    the join line's tail, or "". how: close (the browser reported the close), dead (the page gave a quiet
+    socket up itself), connect (a socket that never opened). back: how long the page was without a socket;
+    open: how long the lost one had been open; quiet: how long it had heard nothing when it went; code: the
+    browser's close code. Untrusted: known keys only, numbers clamped.
+    """
     if not isinstance(back, dict) or back.get("how") not in _BACK_HOW:
         return ""
 
@@ -223,9 +235,12 @@ def back_note(back: object) -> str:
 
 
 def clean_play(play: object) -> Play | None:
-    """A reconnecting room page's player as it was when its hello went (hello.play, room.js playNote):
-    {item, pos (s), at (server ms the pos was read), playing} -> the same, checked, or None. Untrusted:
-    it can only line the room up again at a place between the drop and now (timeline.py _recon)."""
+    """Check what a returning page says of where its player was (hello.play).
+
+    A reconnecting room page's player as it was when its hello went (hello.play, room.js playNote): {item, pos
+    (s), at (server ms the pos was read), playing} -> the same, checked, or None. Untrusted: it can only line
+    the room up again at a place between the drop and now (timeline.py _recon).
+    """
     if not isinstance(play, dict):
         return None
     item, pos, at = play.get("item"), play.get("pos"), play.get("at")
@@ -287,8 +302,10 @@ _ITEM_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 async def read_body(request: web.Request, limit: int) -> tuple[bytes | None, str | None]:
-    """A request's body, at most `limit` bytes: (bytes, None), (None, "size") or (None, "body"). A body
-    cut off mid-way (a closing tab's beacon) is "body"."""
+    """A request's body, at most `limit` bytes: (bytes, None), (None, "size") or (None, "body").
+
+    A body cut off mid-way (a closing tab's beacon) is "body".
+    """
     if request.content_length is not None and request.content_length > limit:
         return None, "size"
     buf = bytearray()
@@ -306,8 +323,11 @@ async def read_body(request: web.Request, limit: int) -> tuple[bytes | None, str
 
 
 async def read_json_body(request: web.Request, limit: int) -> tuple[Json, str | None]:
-    """read_body as JSON, whatever its Content-Type says (the pages send text/plain: a simple request, no
-    preflight): (data, None), (None, "size") or (None, "body")."""
+    """A request's body read as JSON, or why it can't be.
+
+    read_body as JSON, whatever its Content-Type says (the pages send text/plain: a simple request, no
+    preflight): (data, None), (None, "size") or (None, "body").
+    """
     raw, why = await read_body(request, limit)
     if raw is None:
         return None, why
@@ -318,8 +338,11 @@ async def read_json_body(request: web.Request, limit: int) -> tuple[Json, str | 
 
 
 async def read_json_object(request: web.Request, limit: int) -> dict[str, Json] | BadBody:
-    """read_json_body for an endpoint whose body must be an object: it, or the BadBody to answer
-    {"ok": False, "error": error} with: too big is 413 "size", anything else 400 "body"."""
+    """A request's JSON body when it must be an object, or why it is refused.
+
+    read_json_body for an endpoint whose body must be an object: it, or the BadBody to answer {"ok": False,
+    "error": error} with: too big is 413 "size", anything else 400 "body".
+    """
     data, why = await read_json_body(request, limit)
     if why == "size":
         return BadBody("size", 413)

@@ -1,6 +1,9 @@
-"""A room's own GIFs: added and removed over HTTP (POST /rooms/<id>/gifs, DELETE /rooms/<id>/gifs/<gif>),
-their files (GET /gifs/<gif>.<ext>), and what the room hears of it. The rules are chat/gifs.py's; the
-list is PartyRoom.gifs, which travels on the signed-in chat socket only (`joined`, `gifs`)."""
+"""A room's own GIFs over HTTP: added, removed, their files, and what the room hears of it.
+
+POST /rooms/<id>/gifs adds, DELETE /rooms/<id>/gifs/<gif> removes, GET /gifs/<gif>.<ext> serves a file. The
+rules are chat/gifs.py's; the list is PartyRoom.gifs, which travels on the signed-in chat socket only (`joined`,
+`gifs`).
+"""
 
 from __future__ import annotations
 
@@ -25,8 +28,11 @@ log = logging.getLogger("watchparty")
 
 
 class RoomGifs:
-    """Hub.gifs. A file is written before a list names it, and deleted only once no saved list does: a
-    crash in between leaves a file nobody names, which the next start sweeps."""
+    """The rooms' own GIFs and their files (Hub.gifs).
+
+    A file is written before a list names it, and deleted only once no saved list does: a crash in between
+    leaves a file nobody names, which the next start sweeps.
+    """
 
     def __init__(self, hub: Hub, folder: str | None = None) -> None:
         self.hub = hub
@@ -82,8 +88,10 @@ class RoomGifs:
         await self._tell(room, "remove", gif["name"], user)
 
     def forget(self, gifs: list[Gif]) -> None:
-        """The rooms' lists as they are now are saved, then the files of `gifs`, which none names any more,
-        go. Not saved: history.json still names them, so they stay (the sweep has them later)."""
+        """The rooms' lists as they are now are saved, then the files of `gifs`, which none names any more, go.
+
+        Not saved: history.json still names them, so they stay (the sweep has them later).
+        """
         if gifs and self.hub.flush_history():
             for g in gifs:
                 self.files.drop(g["id"], g["ext"])

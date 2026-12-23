@@ -68,7 +68,7 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
 
 
 def picture_ok(data: bytes) -> bool:
-    """Is this an account picture as the page makes them: a JPEG, small in bytes and in pixels?"""
+    """Whether this is an account picture as the page makes them: a JPEG, small in bytes and in pixels."""
     size = jpeg_size(data) if len(data) <= PICTURE_MAX else None
     return size is not None and max(size) <= PICTURE_SIDE_MAX
 
@@ -79,7 +79,8 @@ def _clean(rec: object) -> StoredProfile | None:
     `nick`/`color` are kept ONLY when the raw record actually contains that key --
     absence must survive cleaning, not get manufactured into "". `seen` is always
     present: a record can only exist because `_rec()` stamped it, or because it
-    round-tripped through `save()`, which always writes it."""
+    round-tripped through `save()`, which always writes it.
+    """
     if not isinstance(rec, dict):
         return None
     seen = rec.get("seen", 0)
@@ -102,8 +103,11 @@ def _clean(rec: object) -> StoredProfile | None:
 
 
 class ProfileStore:
-    """Load/mutate/save the profile map. `path=None` is a memory-only store (used by tests
-    and by any Hub built without a config path); so is `pictures_dir=None` for the pictures."""
+    """Load/mutate/save the profile map.
+
+    `path=None` is a memory-only store (used by tests and by any Hub built without a config path); so is
+    `pictures_dir=None` for the pictures.
+    """
 
     def __init__(self, path: str | None, pictures_dir: str | None = None) -> None:
         self.path = path
@@ -145,9 +149,11 @@ class ProfileStore:
         return self
 
     def _quarantine(self, path: str) -> None:
-        """Move an unreadable profiles.json aside and start empty. Deliberately unlike
-        config.json, which is hand-edited and so is left untouched for the operator: this
-        file is machine-owned, and never writing again would silently kill persistence."""
+        """Move an unreadable profiles.json aside and start empty.
+
+        Deliberately unlike config.json, which is hand-edited and so is left untouched for the operator: this
+        file is machine-owned, and never writing again would silently kill persistence.
+        """
         bad = path + ".bad"
         try:
             os.replace(path, bad)
@@ -169,8 +175,10 @@ class ProfileStore:
         return rec
 
     def set_nick(self, user: str, nick: str) -> None:
-        """Like set_color and touch, writes nothing: the next save() does (the server debounces
-        them). Setting the value a record already has doesn't even mark it changed."""
+        """Like set_color and touch, writes nothing: the next save() does (the server debounces them).
+
+        Setting the value a record already has doesn't even mark it changed.
+        """
         self._set(user, "nick", str(nick or "")[:NICK_MAX])
 
     def set_color(self, user: str, color: str) -> None:
@@ -178,9 +186,11 @@ class ProfileStore:
         self._set(user, "color", c if _HEX.match(c) else "")
 
     def set_picture(self, user: str, data: bytes | None) -> str:
-        """Their picture from now on (`data`: one that is picture_ok), or none (None). OSError when it
-        can't be written: the one they had stays. -> the id of the one it replaces ("" for none), which the
-        caller drops from `pictures` once this is saved."""
+        """Their picture from now on (`data`: one that is picture_ok), or none (None).
+
+        OSError when it can't be written: the one they had stays. -> the id of the one it replaces ("" for
+        none), which the caller drops from `pictures` once this is saved.
+        """
         old = self.get(user)["pic"]
         if old or data is not None:
             self._set(user, "pic", "" if data is None else self.pictures.add(data))
@@ -194,8 +204,11 @@ class ProfileStore:
         self._dirty = True
 
     def touch(self, user: str) -> None:
-        """Mark this user seen. Marks dirty but does NOT write -- joins (and reconnect
-        storms) must not turn into a disk write each. Persisted by the next save."""
+        """Mark this user seen.
+
+        Marks dirty but does NOT write -- joins (and reconnect storms) must not turn into a disk write each.
+        Persisted by the next save.
+        """
         self._rec(user)["seen"] = int(time.time())
         self._dirty = True
 
@@ -210,8 +223,11 @@ class ProfileStore:
 
     # ---- save ----
     def save(self) -> bool:
-        """Atomic write. Records rather than raises on failure: a small chat losing its
-        nickname file is a log line, not a reason to drop the WebSocket."""
+        """Atomic write.
+
+        Records rather than raises on failure: a small chat losing its nickname file is a log line, not a
+        reason to drop the WebSocket.
+        """
         if not self.path or not self._dirty:
             return False
         self._evict()

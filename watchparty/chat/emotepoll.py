@@ -27,16 +27,16 @@ EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a
 
 async def refresh_emotes(app: web.Application) -> bool:
     """One refresh cycle: the default sets (/admin), then every party room's own (Edit room).
-    Persists the new default rev and tells the rooms on the default map, but only when it actually
-    changed; a room with its own sets is told when its map changed. Returns whether the default did.
 
-    If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see
-    make_app), skip the save: make_app's log promises the operator their bad file is left
-    untouched to fix, and the poll loop's first refresh always looks like a change ({} ->
-    populated), so without this guard that promise breaks within seconds of every restart.
-    The in-memory rev still advances and the map is still broadcast/served either way --
-    losing rev persistence in that degraded state is harmless, since clients compare rev
-    with !==, not >, so a rev that resets on restart still triggers a refetch.
+    Persists the new default rev and tells the rooms on the default map, but only when it actually changed;
+    a room with its own sets is told when its map changed. Returns whether the default did.
+
+    If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see make_app), skip the
+    save: make_app's log promises the operator their bad file is left untouched to fix, and the poll loop's
+    first refresh always looks like a change ({} -> populated), so without this guard that promise breaks
+    within seconds of every restart. The in-memory rev still advances and the map is still broadcast/served
+    either way -- losing rev persistence in that degraded state is harmless, since clients compare rev with
+    !==, not >, so a rev that resets on restart still triggers a refetch.
     """
     fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
@@ -73,7 +73,7 @@ async def refresh_emotes(app: web.Application) -> bool:
 
 
 def room_sets(hub: Hub) -> dict[str, list[str]]:
-    """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
+    """{group: its own 7TV set ids}, for every party room that has some (Edit room)."""
     return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items()) if r.party.meta.get("emoteSets")}
 
 
@@ -87,8 +87,10 @@ async def tell_room(hub: Hub, cache: EmoteCache, group: str) -> None:
 
 
 async def refresh_room_emotes(app: web.Application, group: str) -> None:
-    """A room's own sets just changed (Edit room, or a new room with some): resolve them now
-    rather than at the next poll, and tell the room."""
+    """Resolve a room's own sets now rather than at the next poll, and tell the room.
+
+    They just changed (Edit room, or a new room with some).
+    """
     fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
         return

@@ -257,8 +257,10 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
 
 
 def overlay(current: Config, changes: object) -> dict[str, Json]:
-    """What /admin's save makes of the config: the keys it sent over the current ones. A key it left
-    out keeps its value (a page that predates a setting, a secret nobody retyped)."""
+    """What /admin's save makes of the config: the keys it sent over the current ones.
+
+    A key it left out keeps its value (a page that predates a setting, a secret nobody retyped).
+    """
     out: dict[str, Json] = {**copy.deepcopy(current)}
     if isinstance(changes, dict):
         for k, v in changes.items():
@@ -277,9 +279,12 @@ def public_subset(cfg: Config) -> PublicConfig:
 
 
 def load_config(path: str) -> Config:
-    """Load + validate; always returns a complete config. No file, or not JSON: the defaults. A setting
-    that fails its check is at its default (and logged); the others are kept, so one bad hand edit
-    can't take the admin password, Jellyfin sign-in being off or Jellyfin's Id with it."""
+    """Load + validate; always returns a complete config.
+
+    No file, or not JSON: the defaults. A setting that fails its check is at its default (and logged); the
+    others are kept, so one bad hand edit can't take the admin password, Jellyfin sign-in being off or
+    Jellyfin's Id with it.
+    """
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)

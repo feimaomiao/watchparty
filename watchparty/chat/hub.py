@@ -224,10 +224,13 @@ class Room:
 
 
 class HistoryStore:
-    """history.json = {group: {"seq": n, "entries": [hist_wire(e), ...], "party": PartyRoom.to_json}};
-    path None = memory only.
-    seq is kept so ids keep counting up: a reply quote or reaction held by a client never
-    points at a different message after a restart."""
+    """history.json: every room's messages and party state (path None = memory only).
+
+    It holds {group: {"seq": n, "entries": [hist_wire(e), ...], "party": PartyRoom.to_json}}.
+
+    seq is kept so ids keep counting up: a reply quote or reaction held by a client never points at a
+    different message after a restart.
+    """
 
     def __init__(self, path: str | None) -> None:
         self.path = path
@@ -274,12 +277,14 @@ class HistoryStore:
 
 
 class Outbox:
-    """One chat socket's outgoing frames, sent in order by their own task. A receiver that reads
-    slowly (a call photo on a thin link) or not at all (a frozen tab, a wedged proxy) used to park
-    the SENDER's read loop inside send_str, and with it every broadcast to the rest of the room.
-    Now only this queue waits. Past OUTBOX_MAX_BYTES queued, or a frame not taken in
-    OUTBOX_SEND_TIMEOUT_S, the socket is aborted -- abort, not close: close() waits for a write
-    buffer that will never drain -- and its handler cleans up as for any other disconnect."""
+    """One chat socket's outgoing frames, sent in order by their own task.
+
+    A receiver that reads slowly (a call photo on a thin link) or not at all (a frozen tab, a wedged proxy)
+    used to park the SENDER's read loop inside send_str, and with it every broadcast to the rest of the
+    room. Now only this queue waits. Past OUTBOX_MAX_BYTES queued, or a frame not taken in
+    OUTBOX_SEND_TIMEOUT_S, the socket is aborted -- abort, not close: close() waits for a write buffer that
+    will never drain -- and its handler cleans up as for any other disconnect.
+    """
 
     def __init__(self, ws: web.WebSocketResponse, abort: Callable[[], object], label: str = "") -> None:
         self.ws, self._abort, self.label = ws, abort, label
@@ -335,8 +340,7 @@ class Outbox:
         self.task.cancel()
 
     async def flush(self, timeout: float) -> None:
-        """Wait (up to timeout s) until everything queued has been sent (size counts a frame until
-        its send returns)."""
+        """Wait (up to timeout s) until everything queued has been sent (size counts a frame until its send returns)."""
         end = time.monotonic() + timeout
         while self.size > 0 and not self.dead and time.monotonic() < end:
             await asyncio.sleep(0.02)
@@ -375,9 +379,12 @@ def _sec(pos: float) -> str:
 def timeline_note(
     before: tuple[str | None, str, float, str, int], tl: Timeline, now: int, mtype: str, op: object = None
 ) -> str:
-    """One log line's worth of what a timeline frame changed, or "" for a change not worth a line: the
-    room starting to play once everyone is ready, or again after a stall (the same item and why, only
-    the phase moved on to playing). before: (item, phase, position, why, rev) just before the change."""
+    """One log line's worth of what a timeline frame changed, or "" for a change not worth a line.
+
+    Not worth one: the room starting to play once everyone is ready, or again after a stall (the same item
+    and why, only the phase moved on to playing). before: (item, phase, position, why, rev) just before the
+    change.
+    """
     item, phase, pos, why, rev = before
     if tl.rev == rev:
         return ""
@@ -399,8 +406,10 @@ def timeline_note(
 
 
 def shows_note(was: list[ShowWire], now: list[ShowWire]) -> str:
-    """What a shows edit changed, for its log line: each show by key (series or movie), +added -removed,
-    and next old>new."""
+    """What a shows edit changed, for its log line.
+
+    Each show by key (series or movie), +added -removed, and next old>new.
+    """
 
     def key(x: ShowWire) -> str:
         return x.get("series") or x.get("movie") or "?"
@@ -459,12 +468,14 @@ class Hub:
         self._bg: set[asyncio.Task[None]] = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self) -> None:
-        """Warn once on the transition into a failing profiles.json -- not on every nick/color
-        write, or an unwritable path floods the log. Mirrors refresh_emotes' use of
-        config_state["warned_unpersisted"]. This failure is otherwise silent: each browser
-        re-seeds nick/color from localStorage on every hello, so a single-device session looks
-        and survives restarts fine either way -- the only real symptom is that cross-device
-        sync, the entire point of profiles.json, never happens."""
+        """Warn once on the transition into a failing profiles.json.
+
+        Not on every nick/color write, or an unwritable path floods the log. Mirrors refresh_emotes' use
+        of config_state["warned_unpersisted"]. This failure is otherwise silent: each browser re-seeds
+        nick/color from localStorage on every hello, so a single-device session looks and survives
+        restarts fine either way -- the only real symptom is that cross-device sync, the entire point of
+        profiles.json, never happens.
+        """
         if self.profiles.last_error:
             if not self._profile_warned_unpersisted:
                 log.warning(
@@ -477,8 +488,10 @@ class Hub:
             self._profile_warned_unpersisted = False
 
     def save_profiles(self) -> None:
-        """profiles.json once a burst of /nick, /color and hello seeds has settled: each used to
-        rewrite the whole file synchronously on the event loop, as fast as frames arrived."""
+        """Write profiles.json once a burst of /nick, /color and hello seeds has settled.
+
+        Each used to rewrite the whole file synchronously on the event loop, as fast as frames arrived.
+        """
         if self._profile_timer is None:
             self._profile_timer = asyncio.get_running_loop().call_later(PROFILE_SAVE_DELAY_S, self.flush_profiles)
 
@@ -490,8 +503,11 @@ class Hub:
         self._note_profile_persist()
 
     def _log_refusal(self, reason: str, group: str, ip: str) -> None:
-        """Once a minute per address and reason: a tab still running an overlay from before
-        identity checks retries every couple of seconds until it is reloaded."""
+        """Log a refusal once a minute per address and reason.
+
+        A tab still running an overlay from before identity checks retries every couple of seconds until
+        it is reloaded.
+        """
         now, key = time.monotonic(), (ip, reason)
         if now - self._refused_logged.get(key, -1e9) < 60:
             return
@@ -501,8 +517,10 @@ class Hub:
         log.info("hello refused (%s) group=%s ip=%s", reason, group, ip)
 
     async def _send_profile(self, room: Room, user: str) -> None:
-        """Push the authoritative profile to every connection of `user` in this room, and
-        re-sync their per-connection records so the roster and later messages agree."""
+        """Push the authoritative profile to every connection of `user` in this room.
+
+        Also re-sync their per-connection records so the roster and later messages agree.
+        """
         prof = self.profiles.get(user)
         data = dump({"type": "profile", "nick": prof["nick"], "color": prof["color"]})
         for ws, rec in list(room.clients.items()):
@@ -563,8 +581,11 @@ class Hub:
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
     async def _suboffset_frame(self, c: Conn, m: SuboffsetIn) -> None:
-        """One subtitle offset per item for the whole room: kept (for a page that joins later) and sent
-        to everyone, the sender too -- two people tuning at once both end on the server's last word."""
+        """One subtitle offset per item for the whole room.
+
+        Kept (for a page that joins later) and sent to everyone, the sender too -- two people tuning at
+        once both end on the server's last word.
+        """
         room, ws, user = c.room, c.ws, c.user
         item, s = m.get("item"), sub_offset(m.get("s"))
         if not (isinstance(item, str) and _ITEM_ID_RE.match(item)) or s is None:
@@ -579,9 +600,11 @@ class Hub:
         )
 
     async def _subfile_frame(self, c: Conn, m: SubfileIn) -> None:
-        """A party room plays one of an item's subtitles from its synced copy (subsync.py: a fix that
-        changes speed, which an offset can't), or (key None) Jellyfin's again. For everyone, like the
-        offset; the key names a file /subsync/file serves, so a made-up one just finds nothing."""
+        """A party room plays one of an item's subtitles from its synced copy, or (key None) Jellyfin's again.
+
+        The synced copy is subsync.py's: a fix that changes speed, which an offset can't. For everyone,
+        like the offset; the key names a file /subsync/file serves, so a made-up one just finds nothing.
+        """
         room, ws, user = c.room, c.ws, c.user
         item, sub, key, fmt = m.get("item"), m.get("sub"), m.get("key"), m.get("fmt")
         if not (isinstance(item, str) and _ITEM_ID_RE.match(item)):
@@ -686,10 +709,12 @@ class Hub:
         return TimelineOut(**room.party.timeline.wire(), type="timeline", now=now, waitingFor=self._waiting_for(room))
 
     async def _watch_gate(self, room: Room, sent: list[Waiting] | None = None) -> None:
-        """After anything that can change who a start waits for: tell the pages when that changed (a
-        tl-ready that doesn't open the gate, a join, a leave send no timeline frame), and log a start
-        that waited GATE_LOG_S or more, naming who held it last. sent: the waitingFor a timeline frame
-        just carried."""
+        """After anything that can change who a start waits for: tell the pages, and log a long wait.
+
+        The pages are told when that changed (a tl-ready that doesn't open the gate, a join, a leave
+        send no timeline frame). The log gets a start that waited GATE_LOG_S or more, naming who held it
+        last. sent: the waitingFor a timeline frame just carried.
+        """
         tl = room.party.timeline
         waiting = self._waiting_for(room) if sent is None else sent
         if sent is not None:
@@ -716,9 +741,11 @@ class Hub:
             g["users"] = [w["user"] for w in waiting]
 
     def _dropped(self, room: Room, rec: Client | None) -> tuple[str, str] | None:
-        """(user, nick) when the socket that just closed, `rec`, is a drop for the timeline, else None:
-        a player's, its user's last one in the room, someone who can come back (not one Edit room just
-        let go), in a room that pauses for it. Whether others remain is Timeline.leave's."""
+        """(user, nick) when the socket that just closed, `rec`, is a drop for the timeline, else None.
+
+        A drop is a player's, its user's last one in the room, someone who can come back (not one Edit
+        room just let go), in a room that pauses for it. Whether others remain is Timeline.leave's.
+        """
         if not rec or not rec.get("player") or not room.party.drop_pause or not room.party.lets_in(rec["user"]):
             return None
         if any(r.get("player") and r["user"] == rec["user"] for r in room.clients.values()):
@@ -726,10 +753,13 @@ class Hub:
         return rec["user"], _display_name(rec)
 
     async def _timeline_leave(self, room: Room, ws: web.WebSocketResponse, rec: Client | None, lat: SocketLat) -> None:
-        """A socket left a party room. A player's drop with no goodbye (the server's own silent close, a
-        connection that just ended: not 1000/1001, which a reload or a closed tab sends) gets the
-        timeline's grace while the room plays: it plays on, and DROP_GRACE_S later grace_over holds it
-        if they aren't back (2026-11-10: the socket died while their copy, call and HTTP carried on)."""
+        """A socket left a party room.
+
+        A player's drop with no goodbye (the server's own silent close, a connection that just ended:
+        not 1000/1001, which a reload or a closed tab sends) gets the timeline's grace while the room
+        plays: it plays on, and DROP_GRACE_S later grace_over holds it if they aren't back (2026-11-10:
+        the socket died while their copy, call and HTTP carried on).
+        """
         tl, now = room.party.timeline, wire.now_ms()
         dropped = self._dropped(room, rec)
         pong = lat.get("pong_at")
@@ -806,8 +836,10 @@ class Hub:
             await self.send_shows(c.room)
 
     async def _copy_pref_frame(self, c: Conn, m: CopyPrefIn) -> None:
-        """A member's own party-copies choice for this party room (Streaming only, or download); every
-        page of theirs in the room hears it."""
+        """A member's own party-copies choice for this party room (Streaming only, or download).
+
+        Every page of theirs in the room hears it.
+        """
         on = m.get("streamOnly")
         if c.rec is None or not isinstance(on, bool):
             return
@@ -820,12 +852,15 @@ class Hub:
                 await self._send(ws, data)
 
     async def _copy_state_frame(self, c: Conn, m: CopyStateIn) -> None:
-        """What a page holds of what the room plays (web/local-copy-roll.js: a movie in pieces, as much
-        as that browser's storage budget allows): {item, mode stream|copy|pieces, ahead s here past
-        the room, held bytes, budget bytes}. The room hears everyone's (copy-states), so who would be
-        next to stall shows before it happens. A page that stops sending drops out with its socket.
-        And how its player is doing: state (PLAYER_STATES), eta s until that's over (for low, until it runs
-        dry), None when it can't tell: the others' pages say so while the room waits, or plays on."""
+        """What a page holds of what the room plays, and how its player is doing.
+
+        {item, mode stream|copy|pieces, ahead s here past the room, held bytes, budget bytes}
+        (web/local-copy-roll.js: a movie in pieces, as much as that browser's storage budget allows).
+        The room hears everyone's (copy-states), so who would be next to stall shows before it happens.
+        A page that stops sending drops out with its socket. How its player is doing: state
+        (PLAYER_STATES), eta s until that's over (for low, until it runs dry), None when it can't tell:
+        the others' pages say so while the room waits, or plays on.
+        """
         if c.rec is None:
             return
         item = m.get("item")
@@ -863,8 +898,11 @@ class Hub:
         await self._broadcast(room, {"type": "shows", "shows": room.party.shows_wire()})
 
     def let_go(self, ws: web.WebSocketResponse, frame: ServerMessage) -> None:
-        """Send one last frame, then close the socket: in a task of its own, so whoever caused it (an
-        editor's read loop, an HTTP handler) isn't held while the frame drains (review R6)."""
+        """Send one last frame, then close the socket.
+
+        In a task of its own, so whoever caused it (an editor's read loop, an HTTP handler) isn't held
+        while the frame drains (review R6).
+        """
         box = self.outboxes.get(ws)
         if box is not None:
             box.put(dump(frame))
@@ -943,8 +981,11 @@ class Hub:
         return list(names.values())
 
     def who(self, room: Room) -> list[Present]:
-        """_present with whose each name is: [{user, name, pic}], in its order (pic: the id of their
-        account picture, "" for none). Beside the names, not instead: a tab from before this reads those."""
+        """_present with whose each name is: [{user, name, pic}], in its order.
+
+        pic: the id of their account picture, "" for none. Beside the names, not instead: a tab from
+        before this reads those.
+        """
         out: dict[str, Present] = {}
         for rec in room.clients.values():
             u = rec["user"]
@@ -969,8 +1010,11 @@ class Hub:
         return {"type": "typing", "users": users}
 
     async def _send(self, ws: web.WebSocketResponse, data: str) -> None:
-        """Queue one frame for `ws` on its Outbox: never waits for the receiver. A socket that
-        can't take its frames is aborted there, and its own handler removes it from the room."""
+        """Queue one frame for `ws` on its Outbox: never waits for the receiver.
+
+        A socket that can't take its frames is aborted there, and its own handler removes it from the
+        room.
+        """
         box = self.outboxes.get(ws)
         if box is not None:
             box.put(data)
@@ -982,13 +1026,15 @@ class Hub:
                 await self._send(ws, data)
 
     def _silence_detail(self, ws: web.WebSocketResponse, lat: SocketLat) -> str:
-        """What the silent-close line says about why. A browser answers pings from its network
-        service, so a page that is busy, hidden, frozen or even navigated away keeps ponging; it goes
-        quiet only when its link is gone (the machine slept, Wi-Fi dropped) or when its main thread
-        is stuck while more than ~100 KB of frames wait for it (Chrome stops reading the socket
-        then; measured 11-09). buffered: bytes the kernel would not take, and queued: the Outbox's
-        backlog. Both can grow only in the second case, and only if tailscale serve, which sits in
-        between, stops reading too."""
+        """What the silent-close line says about why.
+
+        A browser answers pings from its network service, so a page that is busy, hidden, frozen or even
+        navigated away keeps ponging; it goes quiet only when its link is gone (the machine slept, Wi-Fi
+        dropped) or when its main thread is stuck while more than ~100 KB of frames wait for it (Chrome
+        stops reading the socket then; measured 11-09). buffered: bytes the kernel would not take, and
+        queued: the Outbox's backlog. Both can grow only in the second case, and only if tailscale
+        serve, which sits in between, stops reading too.
+        """
         now = time.monotonic()
         box = self.outboxes.get(ws)
         transport = getattr(getattr(ws, "_req", None), "transport", None)
@@ -1008,11 +1054,13 @@ class Hub:
 
     @staticmethod
     def _leave_detail(ws: web.WebSocketResponse, lat: SocketLat) -> str:
-        """What the leave line says about how a socket ended. code: the close code as this end saw
-        it (1000/1001 = the page said goodbye; 1006 = the connection ended with no goodbye, this
-        server's own silent close included: its line comes just before). after: how long it was
-        open. last_pong: how long since the page last answered a ping (a socket that was fine until
-        the moment it closed, or one already quiet)."""
+        """What the leave line says about how a socket ended.
+
+        code: the close code as this end saw it (1000/1001 = the page said goodbye; 1006 = the
+        connection ended with no goodbye, this server's own silent close included: its line comes just
+        before). after: how long it was open. last_pong: how long since the page last answered a ping (a
+        socket that was fine until the moment it closed, or one already quiet).
+        """
         now = time.monotonic()
         pong = lat.get("pong_at")
         return "code=%s after=%ds last_pong=%s rtt=%s" % (
@@ -1133,14 +1181,19 @@ class Hub:
         self.save_profiles()
 
     def set_color(self, user: str, color: object) -> None:
-        """As a client sent it -> #rrggbb, a dark one lifted until it reads on the dark panel; anything
-        else is "", the default color again."""
+        """As a client sent it -> #rrggbb, a dark one lifted until it reads on the dark panel.
+
+        Anything else is "", the default color again.
+        """
         self.profiles.set_color(user, _normalize_color(color))
         self.save_profiles()
 
     async def tell_profile(self, room: Room, user: str, nick: bool) -> None:
-        """What `room` hears once `user`'s profile was set: their own sockets there get it (a `profile`
-        frame), and after a name (`nick`) everyone's list of who's here is sent again."""
+        """What `room` hears once `user`'s profile was set.
+
+        Their own sockets there get it (a `profile` frame), and after a name (`nick`) everyone's list of
+        who's here is sent again.
+        """
         await self._send_profile(room, user)
         if nick:
             await self._broadcast(room, self._present_frame(room))
@@ -1150,10 +1203,13 @@ class Hub:
         return [r for r in self.rooms.values() if any(rec["user"] == user for rec in r.clients.values())]
 
     async def edit_picture(self, user: str, data: bytes | None) -> Profile:
-        """Their account picture (`data`: a JPEG that is profiles.picture_ok; None: none again), saved at
-        once: the picture it replaces is deleted, and must not be one profiles.json still names after a
-        crash. Every room they are in hears it: who's here (with pictures) is sent again. OSError: it can't
-        be written, and nothing changed. -> their profile now."""
+        """Set their account picture, saved at once, and return their profile now.
+
+        `data`: a JPEG that is profiles.picture_ok; None: none again. Saved at once: the picture it
+        replaces is deleted, and must not be one profiles.json still names after a crash. Every room
+        they are in hears it: who's here (with pictures) is sent again. OSError: it can't be written,
+        and nothing changed.
+        """
         old = self.profiles.set_picture(user, data)
         self.flush_profiles()
         if not self.profiles.last_error:
@@ -1163,8 +1219,10 @@ class Hub:
         return self.profiles.get(user)
 
     async def edit_profile(self, user: str, changes: Mapping[str, object]) -> Profile:
-        """POST /profile: `changes` holds "nick" and/or "color", each as its frame would carry it. Every
-        room `user` has a socket in hears it as after that frame. -> their profile now."""
+        """POST /profile: `changes` holds "nick" and/or "color", each as its frame would carry it.
+
+        Every room `user` has a socket in hears it as after that frame. -> their profile now.
+        """
         if "nick" in changes:
             self.set_nick(user, changes["nick"])
         if "color" in changes:
@@ -1197,9 +1255,12 @@ class Hub:
     # Call telemetry: stored for the admin page, never relayed to anyone. Stats need call
     # membership; events don't (a join can fail before there is any).
     async def _call_stats_frame(self, c: Conn, m: CallStatsIn) -> None:
-        """A member's report on one of its links. `peer` must be someone else in this call (a
-        member in grace counts: the report can trail a leave): any other name would be a made-up
-        pair on /admin, and a new row in calllog.latest per name (review 2026-10-10 #8)."""
+        """A member's report on one of its links.
+
+        `peer` must be someone else in this call (a member in grace counts: the report can trail a
+        leave): any other name would be a made-up pair on /admin, and a new row in calllog.latest per
+        name (review 2026-10-10 #8).
+        """
         mine = self.calls.owned(c.room, c.ws)
         data = m.get("data")
         peer = data.get("peer") if isinstance(data, dict) else None
@@ -1217,8 +1278,11 @@ class Hub:
             await self._send(c.ws, dump({"type": "clock", "c": t, "s": wire.now_ms()}))
 
     async def handle(self, ws: web.WebSocketResponse, ip: str = "", abort: Callable[[], object] | None = None) -> None:
-        """One chat socket, hello to goodbye. abort: drops the connection at once (the Outbox's
-        last resort for a socket that stopped reading)."""
+        """One chat socket, hello to goodbye.
+
+        abort: drops the connection at once (the Outbox's last resort for a socket that stopped
+        reading).
+        """
         group = user = None
         room = None
         lat = SocketLat(**rtt_new(), unanswered=0, since=time.monotonic(), pong_at=None)
@@ -1379,7 +1443,7 @@ class Hub:
 
 # ---- HTTP routes ----
 def _other_site(request: web.Request) -> bool:
-    """Is this socket opened by a page of another site? (No Origin: not a browser's page.)"""
+    """Whether a page of another site opened this socket (no Origin: not a browser's page)."""
     origin = request.headers.get("Origin")
     if origin is None:
         return False
@@ -1412,9 +1476,11 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
 
 
 async def _close_sockets(app: web.Application) -> None:
-    """Shutdown: close every open WebSocket now (1001 going away). Left open, each held the
-    shutdown until its heartbeat gave up (~30 s); Docker SIGKILLs after 10 s, before the
-    history/profile flushes in the cleanup contexts ran."""
+    """Shutdown: close every open WebSocket now (1001 going away).
+
+    Left open, each held the shutdown until its heartbeat gave up (~30 s); Docker SIGKILLs after 10 s,
+    before the history/profile flushes in the cleanup contexts ran.
+    """
 
     async def close(ws: web.WebSocketResponse) -> None:
         try:

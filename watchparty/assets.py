@@ -67,9 +67,11 @@ WEB_ASSETS = (
 
 
 def web_build(names: Iterable[str] = WEB_ASSETS, web_dir: str | None = None) -> str:
-    """A short hash of every served web file. A room tab open across a deploy keeps running the
-    old scripts; the overlay compares this (config.json, joined) with the one it started on and
-    offers a reload."""
+    """A short hash of every served web file.
+
+    A room tab open across a deploy keeps running the old scripts; the overlay compares this (config.json,
+    joined) with the one it started on and offers a reload.
+    """
     h = hashlib.sha256()
     for name in sorted(names):
         h.update(name.encode() + b"\0")

@@ -1,8 +1,9 @@
-"""The messages on /ws, each with its shape: what a page sends (PageMessage) and what the server sends
-(ServerMessage). docs/architecture.md says what they are for.
+"""The messages on /ws, each with its shape: what a page sends (PageMessage) and what the server sends (ServerMessage).
 
-A page's message can hold anything. read_message checks that it is an object of a known type and nothing
-more, so every other field is Unchecked: it may be missing or of another type until its handler has looked.
+docs/architecture.md says what they are for.
+
+A page's message can hold anything. read_message checks that it is an object of a known type and nothing more,
+so every other field is Unchecked: it may be missing or of another type until its handler has looked.
 """
 
 import json
@@ -30,8 +31,11 @@ type Unchecked[T] = Json  # a T from an honest page
 
 # ---- what a page sends ----
 class HelloIn(TypedDict, total=False):
-    """The first message, and only that. back: how a reconnecting page lost its last socket (wire.back_note),
-    play: where its player is (wire.clean_play)."""
+    """The first message, and only that.
+
+    back: how a reconnecting page lost its last socket (wire.back_note), play: where its player is
+    (wire.clean_play).
+    """
 
     type: Required[Literal["hello"]]
     groupId: Unchecked[str]
@@ -386,8 +390,11 @@ class JoinedTimeline(TimelineWire):
 
 
 class JoinedOut(TypedDict):
-    """The answer to a hello: the room as it is. present: the names of `who`, for a page from before it.
-    pics: {user: picture id} of the history's writers. now: the server's clock, in ms."""
+    """The answer to a hello: the room as it is.
+
+    present: the names of `who`, for a page from before it. pics: {user: picture id} of the history's
+    writers. now: the server's clock, in ms.
+    """
 
     type: Literal["joined"]
     room: str
@@ -534,8 +541,10 @@ class CopyPrefOut(TypedDict):
 
 
 class CopyUser(TypedDict):
-    """What someone's page holds of what the room plays (hub.CopyState). state "away": their connection just
-    died while the room plays on, and there are no amounts."""
+    """What someone's page holds of what the room plays (hub.CopyState).
+
+    state "away": their connection just died while the room plays on, and there are no amounts.
+    """
 
     user: str
     name: str

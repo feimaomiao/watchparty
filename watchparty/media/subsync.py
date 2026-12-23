@@ -155,9 +155,11 @@ _SRT_TIME_RE = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->\s*(\d+):(\d\d
 
 
 def trim_srt(body: bytes) -> bytes:
-    """An SRT without its cues shorter than SRT_MIN_CUE_S: what a fansub's karaoke and typesetting
-    become in SRT (one cue per frame, tens of thousands), which isn't speech for ffsubsync to line up.
-    Anything it can't read as cues is returned as it came."""
+    """An SRT without its cues shorter than SRT_MIN_CUE_S.
+
+    Those are what a fansub's karaoke and typesetting become in SRT (one cue per frame, tens of thousands),
+    which isn't speech for ffsubsync to line up. Anything it can't read as cues is returned as it came.
+    """
     try:
         text = body.decode("utf-8-sig")
     except (UnicodeDecodeError, AttributeError):
@@ -180,7 +182,9 @@ def trim_srt(body: bytes) -> bytes:
 
 def find_tools(ffmpeg: str = "ffmpeg") -> Tools | None:
     """-> {ffmpeg, ffsubsync} paths when both are installed, else None (the room offers no sync).
-    `ffmpeg`: config ffmpeg ("" or "none": none)."""
+
+    `ffmpeg`: config ffmpeg ("" or "none": none).
+    """
     ff = shutil.which(ffmpeg) if ffmpeg and ffmpeg != "none" else None
     fs = shutil.which("ffsubsync")
     return {"ffmpeg": ff, "ffsubsync": fs} if ff and fs else None
@@ -278,7 +282,7 @@ def shift_ass(text: str, scale: float, offset: float) -> str:
 
 
 def parse_result(text: str | None) -> tuple[float, float] | None:
-    """ffsubsync's log -> (offset seconds, speed scale), or None when it found neither."""
+    """The log of ffsubsync -> (offset seconds, speed scale), or None when it found neither."""
     o, s = _OFFSET_RE.findall(text or ""), _SCALE_RE.findall(text or "")
     if not o or not s:
         return None
@@ -286,15 +290,21 @@ def parse_result(text: str | None) -> tuple[float, float] | None:
 
 
 def parse_fit(text: str, seconds: float) -> float | None:
-    """ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement
-    frame by frame, so it grows with the length): None when it printed none."""
+    """The fit that ffsubsync's log gives, or None.
+
+    ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement frame
+    by frame, so it grows with the length): None when it printed none.
+    """
     s = _SCORE_RE.findall(text or "")
     return round(float(s[-1]) / (seconds * 100), 3) if s and seconds > 0 else None
 
 
 def mismatch(offset: float, scale: float, fit: float | None) -> bool:
-    """The lines aren't this sound's (another episode's): a poor fit, and only after a long move and a
-    change of speed, which is what ffsubsync does to find anything at all in them."""
+    """Whether the lines aren't this sound's (another episode's).
+
+    A poor fit, and only after a long move and a change of speed, which is what ffsubsync does to find
+    anything at all in them.
+    """
     return fit is not None and fit < FIT_MIN and abs(offset) >= FIT_MOVE_S and abs(scale - 1) >= 0.0005
 
 
@@ -391,8 +401,11 @@ def _kept(v: Json) -> Kept | None:
 
 
 class SubsyncStore:
-    """Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json.
-    path None: in memory only (tests), files in a temp dir."""
+    """The kept results of the subtitle sync, by job key.
+
+    Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json. path
+    None: in memory only (tests), files in a temp dir.
+    """
 
     def __init__(self, path: str | None) -> None:
         self.path = path
@@ -414,8 +427,11 @@ class SubsyncStore:
         return os.path.join(self.dir, "%s.%s" % (key, fmt))
 
     def get(self, src: str) -> Kept | None:
-        """The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which
-        may be a mismatch, so it's worked out again."""
+        """The kept answer, or None when there is none to rely on.
+
+        The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which may be a
+        mismatch, so it's worked out again.
+        """
         rec = self.recs.get(src)
         if rec and "fit" not in rec and mismatch(rec["offset"], rec["scale"], 0):
             return None
@@ -509,7 +525,9 @@ async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncA
 
 async def subsync_post(request: web.Request) -> web.Response:
     """{token, item, msid, sub, pos, fmt} -> {ok, state: queued|running|done|failed, offset, scale, key, fmt, error}.
-    Asked again while it runs (the room polls): the same job's state, never a second job."""
+
+    Asked again while it runs (the room polls): the same job's state, never a second job.
+    """
     app = request.app
     ss = app[keys.SUBSYNC]
     sync = ss["sync"]
@@ -564,8 +582,10 @@ def _read_file(path: str) -> bytes:
 
 async def subsync_file(request: web.Request) -> web.Response:
     """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability), gzipped.
-    A key names one file that never changes (a new answer gets a new key), so its ETag is the key
-    and a revalidation is answered without reading the file."""
+
+    A key names one file that never changes (a new answer gets a new key), so its ETag is the key and a
+    revalidation is answered without reading the file.
+    """
     m = _FILE_RE.match(request.match_info.get("name", ""))
     sync = request.app[keys.SUBSYNC]["sync"]
     if not m or sync is None:
@@ -608,8 +628,11 @@ def _sha1_etag(body: bytes) -> str:
 
 
 async def _sub_response(request: web.Request, src: str, body: bytes, etag: str | None = None) -> web.Response:
-    """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept).
-    etag None: the body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB)."""
+    """The response that carries a subtitle.
+
+    The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept). etag None: the
+    body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB).
+    """
     loop = asyncio.get_running_loop()
     if etag is None:
         etag = await loop.run_in_executor(None, _sha1_etag, body)
@@ -632,10 +655,12 @@ async def _sub_response(request: web.Request, src: str, body: bytes, etag: str |
 
 
 async def subs_file(request: web.Request) -> web.Response:
-    """GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track
-    from Jellyfin, gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin
-    itself serves subtitle streams to any token (checked 2026-11-11). Jellyfin's 401/403/404
-    come back as they are."""
+    """One subtitle track from Jellyfin, gzipped, for a signed-in viewer.
+
+    GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track from Jellyfin,
+    gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin itself serves subtitle
+    streams to any token (checked 2026-11-11). Jellyfin's 401/403/404 come back as they are.
+    """
     mi = request.match_info
     item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")
     if not (_ITEM_ID_RE.match(item) and _ITEM_ID_RE.match(msid) and _SUBS_SUB_RE.match(sub) and fmt in SUBS_FMTS):

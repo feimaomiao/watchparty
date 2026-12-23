@@ -89,7 +89,7 @@ class RosterEntry(TypedDict):
 
 
 def clean_stun(v: object) -> list[str]:
-    """config callStun as handed out: its stun: URLs (validated on save; a hand-made config isn't)."""
+    """The config's callStun as handed out: its stun: URLs (validated on save; a hand-made config isn't)."""
     if not isinstance(v, list):
         return []
     return [u for u in v if isinstance(u, str) and u.startswith("stun:") and _ICE_URL_RE.match(u)][:4]
@@ -97,7 +97,9 @@ def clean_stun(v: object) -> list[str]:
 
 def clean_ice_servers(v: object) -> list[IceServer] | None:
     """A list of RTCIceServer dicts fit to hand a browser ({urls, username?, credential?}), or None.
-    TURN without credentials is dropped (it can't allocate)."""
+
+    TURN without credentials is dropped (it can't allocate).
+    """
     if not isinstance(v, list):
         return None
     out: list[IceServer] = []
@@ -122,8 +124,11 @@ def clean_ice_servers(v: object) -> list[IceServer] | None:
 
 
 def shared_secret_ice(urls: list[str], secret: str, user: str, ttl: int, now: float) -> list[IceServer]:
-    """TURN REST credentials (coturn use-auth-secret): username '<expiry>:<name>', password
-    base64(HMAC-SHA1(secret, username)). The name is cleaned: coturn splits the username on ':'."""
+    """TURN REST credentials for one name, made from the shared secret.
+
+    TURN REST credentials (coturn use-auth-secret): username '<expiry>:<name>', password
+    base64(HMAC-SHA1(secret, username)). The name is cleaned: coturn splits the username on ':'.
+    """
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(user or ""))[:32] or "viewer"
     username = "%d:%s" % (int(now) + int(ttl), name)
     cred = base64.b64encode(hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest())
@@ -148,11 +153,13 @@ async def cloudflare_mint(key_id: str, key_token: str, ttl: int) -> Json:
 
 
 class Turn:
-    """The ICE servers a relay adds to the STUN servers (config turn*): Cloudflare Realtime TURN
-    (key id + token: minted per caller by Cloudflare's API), a TURN server of your own (URLs + shared
-    secret: minted here), or more STUN (URLs alone). Credentials are cached per user while more than
-    half their life is left. A failed mint never fails the join: the call goes without TURN. Never
-    logged, never in telemetry."""
+    """The ICE servers a relay adds to the STUN servers (config turn*).
+
+    Cloudflare Realtime TURN (key id + token: minted per caller by Cloudflare's API), a TURN server of your
+    own (URLs + shared secret: minted here), or more STUN (URLs alone). Credentials are cached per user while
+    more than half their life is left. A failed mint never fails the join: the call goes without TURN. Never
+    logged, never in telemetry.
+    """
 
     def __init__(
         self,
@@ -242,8 +249,11 @@ NO_TURN = (
 
 
 def has_relay(ice: list[IceServer] | None) -> bool:
-    """Whether these ICE servers include a TURN server with credentials: what "Always use the relay"
-    (config turnForce) needs, since a pair told to use only a relay it doesn't have never connects."""
+    """Whether these ICE servers include a TURN server with credentials.
+
+    What "Always use the relay" (config turnForce) needs, since a pair told to use only a relay it doesn't
+    have never connects.
+    """
     return any(
         s.get("username") and s.get("credential") and any(not u.startswith("stun:") for u in s.get("urls", []))
         for s in ice or []
@@ -251,10 +261,12 @@ def has_relay(ice: list[IceServer] | None) -> bool:
 
 
 def turn_from_config(cfg: Config, mint: Mint | None = None) -> Turn | None:
-    """The relay the settings describe (config turn*), or None when there is none. With Jellyfin
-    sign-in off it is withheld (only its STUN URLs are handed out): Cloudflare's own advice is
-    credentials for a signed-in user only, and with sign-in off anyone who reaches the socket says who
-    they are, so TURN would be a free relay for the internet."""
+    """The relay the settings describe (config turn*), or None when there is none.
+
+    With Jellyfin sign-in off it is withheld (only its STUN URLs are handed out): Cloudflare's own advice is
+    credentials for a signed-in user only, and with sign-in off anyone who reaches the socket says who they
+    are, so TURN would be a free relay for the internet.
+    """
     turn = Turn(
         key_id=cfg.get("turnKeyId", ""),
         key_token=cfg.get("turnKeyToken", ""),
@@ -288,9 +300,11 @@ def ice_status(config: Config, turn: Turn | None) -> str:
 
 
 class CallRelay:
-    """The call half of the hub (review S2): who's in each room's call, the signaling and photo
-    relays, the grace a dropped member keeps. The hub routes the frames here and keeps the
-    sockets, the rooms and the broadcasts (self.hub)."""
+    """The call half of the hub (review S2).
+
+    Who's in each room's call, the signaling and photo relays, the grace a dropped member keeps. The hub
+    routes the frames here and keeps the sockets, the rooms and the broadcasts (self.hub).
+    """
 
     def __init__(self, hub: Hub) -> None:
         self.hub = hub
@@ -440,14 +454,17 @@ class CallRelay:
         return len(room.call) >= 2 and all(e.get("photos") for e in room.call.values())
 
     async def photo_frame(self, c: Conn, m: PhotoIn) -> None:
-        """Call photos. call-photo-req {to, rid} from the photographer: forwarded to the subject
-        (with the photographer's server-stamped name) only when both are in the call, the subject
-        isn't in grace and EVERYONE in the call has photos on, within a per-photographer rate;
-        else call-photo-no back. The subject answers with call-photo-part {rid, seq, data}... and
-        call-photo-end {rid, w, h}, or call-photo-no {rid, reason}: relayed only for a request
-        this server forwarded, from its subject, in sequence and size-capped, to the requester.
-        p2p (both on current code, mesh): the requester's req says it takes the bytes on the pair's
-        own data channel; the subject then sends them there and only call-photo-end {p2p} here."""
+        """Relay the frames of a call photo between its photographer and its subject.
+
+        Call photos. call-photo-req {to, rid} from the photographer: forwarded to the subject (with the
+        photographer's server-stamped name) only when both are in the call, the subject isn't in grace and
+        EVERYONE in the call has photos on, within a per-photographer rate; else call-photo-no back. The
+        subject answers with call-photo-part {rid, seq, data}... and call-photo-end {rid, w, h}, or
+        call-photo-no {rid, reason}: relayed only for a request this server forwarded, from its subject, in
+        sequence and size-capped, to the requester. p2p (both on current code, mesh): the requester's req says
+        it takes the bytes on the pair's own data channel; the subject then sends them there and only
+        call-photo-end {p2p} here.
+        """
         room, ws = c.room, c.ws
         mine = self.owned(room, ws)
         rid = m.get("rid")
@@ -556,8 +573,11 @@ class CallRelay:
         return ok
 
     async def ice(self, user: str) -> list[IceServer]:
-        """The ICE servers this caller's pairs use: the STUN servers from /admin (config callStun),
-        then what the environment adds (Turn: more STUN, TURN credentials for this caller)."""
+        """The ICE servers this caller's pairs use.
+
+        The STUN servers from /admin (config callStun), then what the environment adds (Turn: more STUN, TURN
+        credentials for this caller).
+        """
         turn = self.hub.turn
         more = (await turn.ice(user) if turn is not None else None) or []
         have = {u for s in more for u in s["urls"]}
@@ -566,9 +586,12 @@ class CallRelay:
         return ours + more
 
     async def disconnect(self, room: Room, ws: web.WebSocketResponse) -> None:
-        """The chat socket went away. Media may still be flowing peer-to-peer, so the member
-        keeps its slot (and counts toward the limit) for CALL_GRACE_S, awaiting a rejoin with
-        the same id. A socket whose entry was already taken over owns nothing: no-op."""
+        """The chat socket went away.
+
+        Media may still be flowing peer-to-peer, so the member keeps its slot (and counts toward the limit)
+        for CALL_GRACE_S, awaiting a rejoin with the same id. A socket whose entry was already taken over owns
+        nothing: no-op.
+        """
         cid = self.owned(room, ws)
         if cid is None:
             return

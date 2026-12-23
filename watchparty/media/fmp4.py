@@ -84,8 +84,11 @@ def _find(b: bytes, off: int, end: int, path: Sequence[bytes]) -> tuple[int, int
 
 
 def parse_moov(b: bytes) -> Moov:
-    """moov box bytes (header included) -> {track id: {"timescale", "kind" ('vide'|'soun'|...), "dur"}}
-    plus the trex default sample durations, under the key "defaults"."""
+    """Read a moov box: its tracks and their default sample durations.
+
+    moov box bytes (header included) -> {track id: {"timescale", "kind" ('vide'|'soun'|...), "dur"}} plus the
+    trex default sample durations, under the key "defaults".
+    """
     tracks: dict[int, Track] = {}
     defaults: dict[int, int] = {}
     top = _boxes(b, 0, len(b))
@@ -115,7 +118,7 @@ def parse_moov(b: bytes) -> Moov:
 
 
 def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tuple[int, int]]:
-    """moof box bytes -> {track id: (base decode time, summed sample durations)}."""
+    """A moof box's bytes -> {track id: (base decode time, summed sample durations)}."""
     out: dict[int, tuple[int, int]] = {}
     top = _boxes(b, 0, len(b))
     if not top or top[0][0] != b"moof":
@@ -158,8 +161,11 @@ def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tu
 
 
 class FragIndex:
-    """Fed a file's bytes in order (any chunking), records init_end (the init bytes: ftyp + moov) and
-    each complete fragment [offset, length, start s, length s] (rounded to ms)."""
+    """The index of a fragmented mp4, made as its bytes go by.
+
+    Fed a file's bytes in order (any chunking), records init_end (the init bytes: ftyp + moov) and each
+    complete fragment [offset, length, start s, length s] (rounded to ms).
+    """
 
     def __init__(self) -> None:
         self.pos = 0  # bytes fed so far
@@ -181,8 +187,11 @@ class FragIndex:
         self.mfra_end: int | None = None  # where the mfra box ends: ffmpeg writes it last, on a conversion it finished
 
     def feed(self, data: bytes) -> None:
-        """Never raises: the index is a passenger on the copy cache's fetch (copies.py), and a box it
-        can't read only stops the index (bad), never the fetch."""
+        """Read the file's next bytes into the index, and never raise.
+
+        Never raises: the index is a passenger on the copy cache's fetch (copies.py), and a box it can't read
+        only stops the index (bad), never the fetch.
+        """
         if self.bad is not None:
             self.pos += len(data)
             return
@@ -296,10 +305,13 @@ class FragIndex:
         return last.start + last.dur if last else 0
 
     def view(self, done: bool, since: int = 0) -> IndexView:
-        """What /copies/index answers: {init, frags (from `since` on), n, end, done, secs, whole}.
-        secs: where the last complete fragment ends, in seconds; whole: the closing mfra is in (the
-        conversion wasn't cut off). With done they are what a tab's own check of its copy looks for
-        (web/local-copy.js cacheVerdict), for a tab that can't look itself."""
+        """What /copies/index answers.
+
+        {init, frags (from `since` on), n, end, done, secs, whole}. secs: where the last complete fragment
+        ends, in seconds; whole: the closing mfra is in (the conversion wasn't cut off). With done they are
+        what a tab's own check of its copy looks for (web/local-copy.js cacheVerdict), for a tab that can't
+        look itself.
+        """
         frags = self.complete()
         return {
             "init": self.init_end,

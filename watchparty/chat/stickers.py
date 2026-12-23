@@ -60,10 +60,13 @@ class StickerWire(TypedDict):
 def sticker_ok(
     e: object, emote_names: Container[str] = (), reaction_set: Container[str] = (), gif_names: Container[str] = ()
 ) -> TypeGuard[str]:
-    """Only what the sticker tray can produce: a 7TV name, a reactionSet entry, an emoticon
-    glyph, one of the room's GIFs. A looser "looks like emoji" test let free text be pinned over everyone's movie.
-    No length cap: those lists already bound it, and 7TV names run to 100 characters (a cap
-    of 64 refused the live set's two campfire emotes as "Can't stick that")."""
+    """Only what the sticker tray can produce.
+
+    That is a 7TV name, a reactionSet entry, an emoticon glyph, one of the room's GIFs. A looser "looks like
+    emoji" test let free text be pinned over everyone's movie. No length cap: those lists already bound it,
+    and 7TV names run to 100 characters (a cap of 64 refused the live set's two campfire emotes as "Can't
+    stick that").
+    """
     if not isinstance(e, str) or not e:
         return False
     return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names or e in gif_names
@@ -104,9 +107,10 @@ def plan_sticker(
 ) -> tuple[bool, list[str]]:
     """Where a new sticker of `cost` fits on a live `board` (oldest first) -> (ok, evict_ids).
 
-    Full board: the dropper's own stickers go first (oldest first), then other people's,
-    oldest first -- except each other person's NEWEST stickers up to `floor` area, which are
-    protected, so nobody can wipe everyone else. Nothing is evicted unless the drop fits."""
+    Full board: the dropper's own stickers go first (oldest first), then other people's, oldest first --
+    except each other person's NEWEST stickers up to `floor` area, which are protected, so nobody can wipe
+    everyone else. Nothing is evicted unless the drop fits.
+    """
     eps = 1e-9
     used = sum(st["cost"] for st in board)
     need = used + cost - budget
@@ -136,9 +140,11 @@ def plan_sticker(
 
 
 def sticker_gate(rate: StickerRate, now: float) -> int:
-    """Per-user cooldown check -> 0 if a drop may go ahead, else ms until it may. `rate` is
-    {"times": [drop times], "until": cooldown end}; a refused attempt past the limit starts
-    the cooldown. Only sticker_note() records a drop (a "screen full" refusal is free)."""
+    """Per-user cooldown check -> 0 if a drop may go ahead, else ms until it may.
+
+    `rate` is {"times": [drop times], "until": cooldown end}; a refused attempt past the limit starts the
+    cooldown. Only sticker_note() records a drop (a "screen full" refusal is free).
+    """
     if now < rate["until"]:
         return int((rate["until"] - now) * 1000) + 1
     rate["times"] = [t for t in rate["times"] if now - t < STICKER_RATE_WIN_S]

@@ -48,8 +48,11 @@ type PlayerRowType = Literal[
 
 
 class PlayerRow(TypedDict, total=False):
-    """A row of telemetry.jsonl that a page sent (POST /telemetry), and the contract it is held to: a string
-    is cut at its length here, a number is clamped, and a field that isn't here is dropped."""
+    """A row of telemetry.jsonl that a page sent (POST /telemetry).
+
+    The contract it is held to: a string is cut at its length here, a number is clamped, and a field that
+    isn't here is dropped.
+    """
 
     type: Required[PlayerRowType]
     ts: Annotated[str, 40]
@@ -288,9 +291,11 @@ def sanitize_telemetry(data: object) -> tuple[PlayerRow, None] | tuple[None, str
 
 
 def append_telemetry(path: str | None, rec: Mapping[str, object]) -> None:
-    """Append one JSONL row, rotating path -> path.1 once at TELEMETRY_MAX_BYTES. path None =
-    no sink (an app built without one: tests). Raises OSError on an unwritable path (caller
-    logs, warn-once)."""
+    """Append one JSONL row, rotating a file that has grown full.
+
+    Append one JSONL row, rotating path -> path.1 once at TELEMETRY_MAX_BYTES. path None = no sink (an app
+    built without one: tests). Raises OSError on an unwritable path (caller logs, warn-once).
+    """
     if not path:
         return
     try:
@@ -320,8 +325,10 @@ def rtt_next_ping(lat: Lat, now: float) -> bytes:
 
 
 def rtt_note_pong(lat: Lat, payload: bytes | bytearray, now: float) -> float | None:
-    """Fold a pong in; returns the round trip in ms, or None for a pong that is not ours
-    (aiohttp's own heartbeat pings carry an empty payload)."""
+    """Fold a pong in, and return its round trip.
+
+    In ms, or None for a pong that is not ours (aiohttp's own heartbeat pings carry an empty payload).
+    """
     sent = lat["pending"].pop(bytes(payload or b""), None)
     if sent is None:
         return None
@@ -343,8 +350,11 @@ def rtt_summary(rtts: Collection[float]) -> RttSummary | None:
 
 
 def _short_device(dev: object) -> str:
-    """A device id for a log line: whole up to 28 characters (a room page's own, wproom-…), else by its
-    last 8, which is what tells two browsers apart."""
+    """A device id, short enough for a log line.
+
+    Whole up to 28 characters (a room page's own, wproom-…), else by its last 8, which is what tells two
+    browsers apart.
+    """
     dev = str(dev or "")
     return dev if len(dev) <= 28 else "…" + dev[-8:]
 
@@ -372,10 +382,12 @@ def _level_note(rec: PlayerRow) -> str:
 
 
 async def telemetry_post(request: web.Request) -> web.Response:
-    """Stall/error telemetry sink. Body is read as raw bytes and parsed as JSON whatever
-    the Content-Type says (navigator.sendBeacon sends text/plain). The CSRF
-    posture that /admin needs does not apply here: this endpoint grants nothing and stores
-    only what sanitize_telemetry lets through."""
+    """Stall/error telemetry sink.
+
+    Body is read as raw bytes and parsed as JSON whatever the Content-Type says (navigator.sendBeacon sends
+    text/plain). The CSRF posture that /admin needs does not apply here: this endpoint grants nothing and
+    stores only what sanitize_telemetry lets through.
+    """
     state = request.app[keys.TELEMETRY_STATE]
     now = time.time()
     times = state["times"]

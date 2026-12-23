@@ -86,8 +86,11 @@ type EventKind = Literal[
 
 
 class StatsReport(TypedDict, total=False):
-    """What a page says of one of its links (`call-stats`), and the contract it is held to: a number outside
-    (least, most) and a word that isn't listed are dropped. peer: whom the link is with."""
+    """What a page says of one of its links (`call-stats`), and which values are kept.
+
+    The contract it is held to: a number outside (least, most) and a word that isn't listed are dropped. peer:
+    whom the link is with.
+    """
 
     peer: Required[str]
     rttMs: Annotated[float, 0, 60000]
@@ -280,8 +283,10 @@ def _s(v: object, cap: int) -> str:
 
 
 def sanitize_stats(data: object) -> StatsReport | None:
-    """Client call-stats payload -> clean dict, or None. `peer` is the other person's
-    user name (whom this connection is with)."""
+    """Client call-stats payload -> clean dict, or None.
+
+    `peer` is the other person's user name (whom this connection is with).
+    """
     if not isinstance(data, dict):
         return None
     peer = _s(data.get("peer") or "", 64)
@@ -348,8 +353,10 @@ class CallLog:
             self.warned = True
 
     def load_tail(self) -> None:
-        """Rebuild recent sessions/events from the end of telemetry.jsonl. A session with no
-        end row was cut by a restart: closed at its last row and labelled."""
+        """Rebuild recent sessions/events from the end of telemetry.jsonl.
+
+        A session with no end row was cut by a restart: closed at its last row and labelled.
+        """
         if not self.path:
             return
         rows: list[CallRow | EventRow] = []
@@ -426,8 +433,11 @@ class CallLog:
             _apply(self.live[group], "media", self._row(group, "media", user=user, cam=bool(cam), mic=bool(mic)))
 
     def pure(self, group: str, user: str, on: bool, paused: bool = False, why: str = "switched") -> None:
-        """Pure call went on or off for the whole call (the server's own state, as it changed).
-        why: switched | resume (a rejoin after a server restart brought it back)."""
+        """Pure call went on or off for the whole call.
+
+        It is the server's own state, as it changed. why: switched | resume (a rejoin after a server restart
+        brought it back).
+        """
         log.info(
             "call pure %s group=%s user=%s why=%s%s",
             "on" if on else "off",

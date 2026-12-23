@@ -122,9 +122,11 @@ async def config_json(request: web.Request) -> web.Response:
 
 
 async def emotes_json(request: web.Request) -> web.Response:
-    """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
-    cheap 304 — the global set is ~1500 emotes. ?room=<id>: that party room's map (its own sets
-    from Edit room), else the server's."""
+    """The resolved 7TV emote map.
+
+    ETagged on the map hash so repeat page loads are a cheap 304 — the global set is ~1500 emotes. ?room=<id>:
+    that party room's map (its own sets from Edit room), else the server's.
+    """
     cache = request.app[keys.EMOTES]
     rid = request.query.get("room", "")
     group = tlmod.ROOM_PREFIX + rid if re.fullmatch(r"[a-z0-9]{6,32}", rid) else None
@@ -154,15 +156,18 @@ def _address(v: str) -> str:
 
 
 class AccessLog(AccessLogger):
-    """aiohttp's access log minus the health checks that pass: the container's HEALTHCHECK and the
-    ops probes were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged.
+    """The access log: no passing health checks, the viewer's own address, and how long each request took.
 
-    Each line carries how long the request took, in seconds, after the bytes sent (`%Tf`; the line is
-    written when the response ends, so a WebSocket's is how long the socket was open and a download's
-    how long it ran). Before 2026-12-11 the log had no server-side timing at all.
+    aiohttp's access log minus the health checks that pass: the container's HEALTHCHECK and the ops probes
+    were 92% of its lines (2026-10-21..28, 24k of 26k). A failing one is still logged.
 
-    The address is the viewer's (wire.client_ip), not the proxy's that carried the request; a header
-    that holds no address (a client that got past the proxy can send anything) leaves the socket's peer."""
+    Each line carries how long the request took, in seconds, after the bytes sent (`%Tf`; the line is written
+    when the response ends, so a WebSocket's is how long the socket was open and a download's how long it
+    ran). Before 2026-12-11 the log had no server-side timing at all.
+
+    The address is the viewer's (wire.client_ip), not the proxy's that carried the request; a header that
+    holds no address (a client that got past the proxy can send anything) leaves the socket's peer.
+    """
 
     FORMAT = '%a %t "%r" %s %b %Tfs "%{Referer}i" "%{User-Agent}i"'
 
@@ -223,9 +228,12 @@ def create_app(
     jellyfin_finder: JellyfinFinder | None = None,
     jellyfin_info: AskInfo | None = None,
 ) -> web.Application:
-    """The whole server. Every *_path (and *_dir) left None keeps that state in memory only (tests);
-    identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
-    as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
+    """The whole server.
+
+    Every *_path (and *_dir) left None keeps that state in memory only (tests); identity_check None trusts
+    each hello's user name (see identity.Identity; make_app wires Jellyfin, as config jellyfinAuth says).
+    jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests).
+    """
     app = web.Application()
     app[keys.CONFIG] = cfg
     app[keys.CONFIG_PATH] = config_path

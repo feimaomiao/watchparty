@@ -1,4 +1,4 @@
-"""The relay probe: what would a call routed through this server feel like on a real link?
+"""The relay probe: what a call routed through this server would feel like on a real link.
 
 Calls go browser to browser (calls.py). Routing them through this server instead, over the one
 HTTPS address every setup already has (Tailscale Serve, a reverse proxy, a Cloudflare Tunnel),
@@ -15,7 +15,8 @@ link at the same moment. A relayed pair's round trip would be about one caller's
 other's.
 
 Open to callers only: a ticket from the call-join (call-ok) is the socket's first frame. Bounded:
-small frames, a frame rate, a few sockets."""
+small frames, a frame rate, a few sockets.
+"""
 
 from __future__ import annotations
 
@@ -63,8 +64,7 @@ class RelayProbe:
 
 
 async def probe_ws(request: web.Request) -> web.StreamResponse:
-    """GET /probe/ws (a WebSocket): first frame the ticket (text), then every binary frame comes
-    straight back."""
+    """GET /probe/ws (a WebSocket): first frame the ticket (text), then every binary frame comes straight back."""
     app = request.app
     probe, socks = app[keys.PROBE], app[keys.PROBE_SOCKS]
     if not app[keys.CONFIG].get("relayProbe"):

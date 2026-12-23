@@ -1,6 +1,8 @@
-"""Where things are: the port, the web files, and the runtime state beside config.json. Set from the
-command line (watchparty_server.py --config / --host / --port, `parse_args`); everything else the
-server is told is a setting in config.json, edited in /admin. No environment variable is read."""
+"""Where things are: the port, the web files, and the runtime state beside config.json.
+
+Set from the command line (watchparty_server.py --config / --host / --port, `parse_args`); everything else the
+server is told is a setting in config.json, edited in /admin. No environment variable is read.
+"""
 
 from __future__ import annotations
 
@@ -24,8 +26,11 @@ HISTORY_PATH: str
 
 
 def beside_config(name: str) -> str:
-    """Runtime state lives beside config.json, not beside the code: an operator who moves config.json
-    with --config expects its sibling state to follow. None of it is deployed."""
+    """The path of a runtime state file, beside config.json.
+
+    Runtime state lives beside config.json, not beside the code: an operator who moves config.json with
+    --config expects its sibling state to follow. None of it is deployed.
+    """
     return os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), name)
 
 
@@ -49,8 +54,10 @@ _paths()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """The command line: where config.json is (its folder holds the rest of the state) and where to
-    listen. Sets this module's values."""
+    """The command line: where config.json is (its folder holds the rest of the state) and where to listen.
+
+    Sets this module's values.
+    """
     global CONFIG_PATH, HOST, PORT
     p = argparse.ArgumentParser(prog="watchparty_server.py", description="Run the Watch Party server.")
     p.add_argument("--config", default=CONFIG_PATH, help="config.json; the server's other state goes beside it")

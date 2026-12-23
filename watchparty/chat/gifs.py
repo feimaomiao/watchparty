@@ -1,6 +1,8 @@
-"""A room's own GIFs: which files are taken, what they may be called, how many a room keeps (pure
-helpers). The room owns the list, [{name, id, ext, w, h, size, by}] in the order they were added
-(PartyRoom.gifs, saved with it); room/roomgifs.py keeps the files and answers for them."""
+"""A room's own GIFs: which files are taken, what they may be called, how many a room keeps (pure helpers).
+
+The room owns the list, [{name, id, ext, w, h, size, by}] in the order they were added (PartyRoom.gifs, saved
+with it); room/roomgifs.py keeps the files and answers for them.
+"""
 
 from __future__ import annotations
 
@@ -39,9 +41,11 @@ class GifRefused(Exception):
 
 
 def _gif_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) a GIF87a/89a is drawn at, or None. Its screen's, or its first frame's when that
-    is larger (browsers grow the screen to it, so a 1x1 screen could hide a huge one). Reads up to that
-    frame's header: a file cut off before it is no picture."""
+    """(width, height) a GIF87a/89a is drawn at, or None.
+
+    Its screen's, or its first frame's when that is larger (browsers grow the screen to it, so a 1x1 screen
+    could hide a huge one). Reads up to that frame's header: a file cut off before it is no picture.
+    """
     w, h = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
     if len(data) < 13:
         return None

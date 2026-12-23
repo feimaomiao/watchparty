@@ -1,6 +1,9 @@
-"""Pictures viewers upload, kept as files of their own beside config.json: profiles.py's account pictures
-(pictures/) and the rooms' GIFs (gifs/). What a file is and who may add one is the caller's; the JSON
-state that names a file (profiles.json, history.json) is the only list of what is in use."""
+"""Pictures viewers upload, kept as files of their own.
+
+Pictures viewers upload, kept as files of their own beside config.json: profiles.py's account pictures
+(pictures/) and the rooms' GIFs (gifs/). What a file is and who may add one is the caller's; the JSON state
+that names a file (profiles.json, history.json) is the only list of what is in use.
+"""
 
 from __future__ import annotations
 
@@ -13,9 +16,11 @@ FILE_ID_RE = re.compile(r"[0-9a-f]{32}")
 
 
 class FileStore:
-    """One <id>.<ext> each in `folder` (None: in memory, for tests). Every file gets a new random id: an
-    address never changes what it shows, so browsers keep it for good, and nobody can guess one. `exts`:
-    the kinds it keeps, the first one the default."""
+    """One <id>.<ext> each in `folder` (None: in memory, for tests).
+
+    Every file gets a new random id: an address never changes what it shows, so browsers keep it for good, and
+    nobody can guess one. `exts`: the kinds it keeps, the first one the default.
+    """
 
     def __init__(self, folder: str | None, exts: Iterable[str]) -> None:
         self.folder = folder
@@ -72,8 +77,11 @@ class FileStore:
             self._unlink(os.path.join(self.folder, name))
 
     def sweep(self, keep: Container[str]) -> None:
-        """Delete the files nothing names (`keep`: the ids in use): a crash between writing a file and
-        saving what names it leaves one. Only files named as this store names them."""
+        """Delete the files nothing names.
+
+        `keep`: the ids in use. A crash between writing a file and saving what names it leaves one. Only files
+        named as this store names them.
+        """
         if not self.folder:
             return
         try:
