@@ -1,5 +1,7 @@
-"""The shapes of the messages on /ws (watchparty/messages.py). helpers.recv holds every message the
-other tests get to its shape."""
+"""The shapes of the messages on /ws (watchparty/messages.py).
+
+helpers.recv holds every message the other tests get to its shape.
+"""
 
 import json
 from pathlib import Path

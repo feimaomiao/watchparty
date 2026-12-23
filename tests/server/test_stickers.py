@@ -1,11 +1,23 @@
 """Stickers: emotes dropped onto the movie (spec 2026-09-30-watchparty-video-reactions-toasts)."""
 
+from __future__ import annotations
+
 import asyncio
 import json
+import os
+import re
+from typing import TYPE_CHECKING
+
 import websockets
-from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
+from aiohttp import web
+from helpers import chat_ws, default_cfg, scratch_path, serve, until_mark
+from helpers import join as _join
+from helpers import recv_type as _recv_type
+
 from watchparty import keys
+from watchparty.app import create_app
 from watchparty.chat.stickers import (
+    EMOTICON_GLYPHS,
     STICKER_COOLDOWN_S,
     STICKER_TTL_S,
     plan_sticker,
@@ -15,18 +27,34 @@ from watchparty.chat.stickers import (
     sticker_note,
     sticker_ok,
 )
-from watchparty.app import create_app
 from watchparty.messages import StickerNoOut, StickerOut, UnstickerOut
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
-def st(sid, user, cost, t=0.0):
-    return {"id": sid, "user": user, "cost": cost, "t": t}
+    from watchparty.chat.stickers import Sticker, StickerRate
+    from watchparty.config import Config
+
+
+def st(sid: str, user: str, cost: float, t: float = 0.0) -> Sticker:
+    return {
+        "id": sid,
+        "e": "KEKW",
+        "x": 0.5,
+        "y": 0.5,
+        "s": 1.0,
+        "cost": cost,
+        "user": user,
+        "nick": user,
+        "color": "#fff",
+        "t": t,
+    }
 
 
 # ---- pure helpers ----
 
 
-def test_sticker_ok_whitelist():
+def test_sticker_ok_whitelist() -> None:
     camp = "owosittingcomfortablyaroundanowocampfirewiththeirowofriendsallowoingtogethertomakealovelyowogroup"
     names = {"KEKW": {}, "PETPET": {}, camp: {}}
     rs = ["👍", "🔥"]
@@ -39,7 +67,7 @@ def test_sticker_ok_whitelist():
         assert not sticker_ok(bad, names, rs), bad
 
 
-def test_snap_scale():
+def test_snap_scale() -> None:
     assert snap_scale(1) == 1.0
     assert snap_scale(1.13) == 1.25
     assert snap_scale(0.1) == 0.5
@@ -49,17 +77,17 @@ def test_snap_scale():
         assert snap_scale(bad) is None
 
 
-def test_plan_fits_without_evicting():
+def test_plan_fits_without_evicting() -> None:
     assert plan_sticker([st("a", "A", 1), st("b", "B", 2)], "C", 2) == (True, [])
 
 
-def test_plan_evicts_droppers_own_first():
+def test_plan_evicts_droppers_own_first() -> None:
     board = [st("b1", "B", 2), st("a1", "A", 1), st("a2", "A", 1), st("b2", "B", 1)]
     # used 5, A drops 1 -> needs 1: A's own oldest goes, not B's older sticker
     assert plan_sticker(board, "A", 1) == (True, ["a1"])
 
 
-def test_plan_evicts_oldest_over_floor_of_others():
+def test_plan_evicts_oldest_over_floor_of_others() -> None:
     board = [st("b1", "B", 1), st("b2", "B", 1), st("b3", "B", 1), st("c1", "C", 1), st("d1", "D", 1)]
     ok, ev = plan_sticker(board, "E", 1)
     assert ok and ev == ["b1"]  # B's newest (b3) is protected, b1 is the oldest
@@ -67,31 +95,31 @@ def test_plan_evicts_oldest_over_floor_of_others():
     assert plan_sticker(board, "E", 2.25) == (False, [])  # b3, c1, d1 are protected
 
 
-def test_plan_never_evicts_within_floor_of_others():
+def test_plan_never_evicts_within_floor_of_others() -> None:
     board = [st("b", "B", 1), st("c", "C", 1), st("d", "D", 1), st("e", "E", 1), st("f", "F", 1)]
     assert plan_sticker(board, "G", 1) == (False, [])
     assert plan_sticker(board, "G", 0.25) == (False, [])
 
 
-def test_plan_big_sticker_is_not_protected():
+def test_plan_big_sticker_is_not_protected() -> None:
     board = [st("big", "B", 4)]  # one 2x sticker exceeds the floor on its own
     assert plan_sticker(board, "C", 4) == (True, ["big"])
 
 
-def test_plan_refusal_evicts_nothing():
+def test_plan_refusal_evicts_nothing() -> None:
     board = [st("a", "A", 0.25), st("b", "B", 1), st("c", "C", 1), st("d", "D", 1), st("e", "E", 1)]
     # A needs 4: own 0.25 is not enough and B..E are all within their floor
     assert plan_sticker(board, "A", 4) == (False, [])
 
 
-def test_prune_drops_expired():
+def test_prune_drops_expired() -> None:
     board = [st("old", "A", 1, t=0.0), st("new", "A", 1, t=10.0)]
     prune_stickers(board, STICKER_TTL_S + 1)
     assert [x["id"] for x in board] == ["new"]
 
 
-def test_gate_three_per_window_then_cooldown():
-    r = {"times": [], "until": 0.0}
+def test_gate_three_per_window_then_cooldown() -> None:
+    r: StickerRate = {"times": [], "until": 0.0}
     for t in (0.0, 1.0, 2.0):
         assert sticker_gate(r, t) == 0
         sticker_note(r, t)
@@ -101,8 +129,8 @@ def test_gate_three_per_window_then_cooldown():
     assert sticker_gate(r, 13.5) == 0
 
 
-def test_gate_refusal_for_full_is_free():
-    r = {"times": [], "until": 0.0}
+def test_gate_refusal_for_full_is_free() -> None:
+    r: StickerRate = {"times": [], "until": 0.0}
     for _ in range(10):  # checked but never noted -> never limited
         assert sticker_gate(r, 0.0) == 0
 
@@ -110,15 +138,15 @@ def test_gate_refusal_for_full_is_free():
 # ---- over the wire ----
 
 
-async def _start(cfg=None, names=()):
+async def _start(cfg: Config | None = None, names: Iterable[str] = ()) -> tuple[web.AppRunner, str, web.Application]:
     app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
-    app[keys.EMOTES].merged = {n: {"url": "x"} for n in names}
+    app[keys.EMOTES].merged = {n: {"url": "x", "srcset": "x 1x", "zw": False} for n in names}
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
 
-def test_sticker_broadcast_with_stamped_identity():
-    async def scenario():
+def test_sticker_broadcast_with_stamped_identity() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start(names=["KEKW"])
         app[keys.HUB].profiles.set_nick("Alice", "Ali")
         async with websockets.connect(url) as a, websockets.connect(url) as b:
@@ -140,8 +168,8 @@ def test_sticker_broadcast_with_stamped_identity():
     asyncio.run(scenario())
 
 
-def test_bad_emote_refused_to_sender_only():
-    async def scenario():
+def test_bad_emote_refused_to_sender_only() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
@@ -155,8 +183,8 @@ def test_bad_emote_refused_to_sender_only():
     asyncio.run(scenario())
 
 
-def test_cooldown_shared_across_one_users_sockets():
-    async def scenario():
+def test_cooldown_shared_across_one_users_sockets() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a1, websockets.connect(url) as a2:
             await _join(a1, "room:group0", "Alice")
@@ -172,8 +200,8 @@ def test_cooldown_shared_across_one_users_sockets():
     asyncio.run(scenario())
 
 
-def test_full_board_evicts_and_reports():
-    async def scenario():
+def test_full_board_evicts_and_reports() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
@@ -189,8 +217,8 @@ def test_full_board_evicts_and_reports():
     asyncio.run(scenario())
 
 
-def test_unsticker_owner_only_and_board_on_join_not_history():
-    async def scenario():
+def test_unsticker_owner_only_and_board_on_join_not_history() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
@@ -211,13 +239,11 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
     asyncio.run(scenario())
 
 
-def test_emoticon_glyphs_match_the_overlay():
-    """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js -- a drifted glyph (e.g.
-    a heart without U+FE0F) would have its sticker refused as "bad"."""
-    import os
-    import re
-    from watchparty.chat.stickers import EMOTICON_GLYPHS
+def test_emoticon_glyphs_match_the_overlay() -> None:
+    """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js.
 
+    A drifted glyph (e.g. a heart without U+FE0F) would have its sticker refused as "bad".
+    """
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "chat-overlay.js"), encoding="utf-8").read()
     table = src[src.index("var EMOTICONS = [") : src.index("];", src.index("var EMOTICONS = ["))]
     js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", table)}

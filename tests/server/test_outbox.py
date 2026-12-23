@@ -1,5 +1,10 @@
-"""Per-connection send queues (review 2026-10-10 #4). A socket that reads slowly, or not at all,
-must delay only its own frames: never the sender's read loop, never the rest of the room."""
+"""Per-connection send queues (review 2026-10-10 #4).
+
+A socket that reads slowly, or not at all, must delay only its own frames: never the sender's read loop, never the
+rest of the room.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -8,15 +13,31 @@ import os
 import socket
 import struct
 import time
+from typing import TYPE_CHECKING, NotRequired, TypedDict
+
+import pytest
 import websockets
-from helpers import default_cfg, scratch_path, serve, join as _join, chat_ws
+from aiohttp import web
+from helpers import chat_ws, default_cfg, scratch_path, serve
+from helpers import join as _join
+
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.call import calls
 from watchparty.chat import hub
 
+if TYPE_CHECKING:
+    from websockets.asyncio.client import ClientConnection
 
-def _mask_frame(payload, opcode=0x1):
+
+class Count(TypedDict):
+    """The chat messages a socket got, and when the last one came."""
+
+    n: int
+    last: NotRequired[float]
+
+
+def _mask_frame(payload: bytes, opcode: int = 0x1) -> bytes:
     hdr = bytes([0x80 | opcode])
     n = len(payload)
     if n < 126:
@@ -29,7 +50,7 @@ def _mask_frame(payload, opcode=0x1):
     return hdr + key + bytes(b ^ key[i % 4] for i, b in enumerate(payload))
 
 
-def _stuck_client(port, group, user):
+def _stuck_client(port: int, group: str, user: str) -> socket.socket:
     """A raw WebSocket that says hello and then never reads again (a frozen tab, a wedged proxy)."""
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
@@ -48,14 +69,14 @@ def _stuck_client(port, group, user):
     return s
 
 
-async def _start():
+async def _start() -> tuple[web.AppRunner, str, int, web.Application]:
     app = create_app(default_cfg(), scratch_path(), "")
     runner, base = await serve(app)
     port = int(base.rsplit(":", 1)[1])
     return runner, chat_ws(base), port, app
 
 
-async def _count_msgs(ws, want, out):
+async def _count_msgs(ws: ClientConnection, want: int, out: Count) -> None:
     while out["n"] < want:
         m = json.loads(await ws.recv())
         if m["type"] == "msg":
@@ -63,8 +84,8 @@ async def _count_msgs(ws, want, out):
             out["last"] = time.monotonic()
 
 
-def test_a_socket_that_stops_reading_does_not_stall_the_room():
-    async def scenario():
+def test_a_socket_that_stops_reading_does_not_stall_the_room() -> None:
+    async def scenario() -> None:
         runner, url, port, app = await _start()
         stuck = await asyncio.to_thread(_stuck_client, port, "room:group1", "Frozen")
         try:
@@ -73,7 +94,7 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room():
                 await _join(b, "room:group1", "Bob")
                 await asyncio.sleep(0.2)
                 n = 1500  # ~3 MB to the frozen socket: far past its buffers
-                got_a, got_b = {"n": 0}, {"n": 0}
+                got_a, got_b = Count(n=0), Count(n=0)
                 ta = asyncio.create_task(_count_msgs(a, n, got_a))
                 tb = asyncio.create_task(_count_msgs(b, n, got_b))
                 text = "x" * 1990
@@ -89,11 +110,11 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room():
     asyncio.run(scenario())
 
 
-def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
+def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch: pytest.MonkeyPatch) -> None:
     # a cap well above what a reading socket ever holds mid-burst (one read stretch, ~64 KB)
     monkeypatch.setattr(hub, "OUTBOX_MAX_BYTES", 1_000_000)
 
-    async def scenario():
+    async def scenario() -> None:
         runner, url, port, app = await _start()
         stuck = await asyncio.to_thread(_stuck_client, port, "room:group1", "Frozen")
         try:
@@ -102,7 +123,7 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
                 await asyncio.sleep(0.2)
                 room = app[keys.HUB].rooms["room:group1"]
                 assert sorted(r["user"] for r in room.clients.values()) == ["Alice", "Frozen"]
-                got = {"n": 0}
+                got = Count(n=0)
                 reader = asyncio.create_task(_count_msgs(a, 10**9, got))
                 # ~4 MB for the frozen socket, paced: the test's client shares the server's event
                 # loop, and an unpaced burst piles up in Alice's queue before her reader runs
@@ -124,6 +145,6 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_the_send_cap_holds_every_photo_a_viewer_may_have_open():
+def test_the_send_cap_holds_every_photo_a_viewer_may_have_open() -> None:
     # A slow viewer with PHOTO_OPEN_MAX whole photos in flight must not be cut off for it.
     assert hub.OUTBOX_MAX_BYTES > calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + 2 * calls.PHOTO_PART_MAX

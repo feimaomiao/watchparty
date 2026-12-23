@@ -1,19 +1,22 @@
+from __future__ import annotations
+
 # fmp4.py: where each moment of a converted party copy is in its bytes (spec 2026-11-02 movie chunks).
 # The fixture is shaped like Jellyfin's conversion: ffmpeg -movflags frag_keyframe+empty_moov+delay_moov
 # (8 s, a keyframe each second; tfhd with an absolute base-data-offset, an mfra at the end).
 import os
 import random
+
 from watchparty.media import fmp4
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "frag.mp4")
 
 
-def _body():
+def _body() -> bytes:
     with open(FIXTURE, "rb") as f:
         return f.read()
 
 
-def test_the_whole_file_scanned_gives_every_fragment_in_order():
+def test_the_whole_file_scanned_gives_every_fragment_in_order() -> None:
     body = _body()
     ix = fmp4.scan_file(FIXTURE)
     frags = ix.complete()
@@ -27,7 +30,7 @@ def test_the_whole_file_scanned_gives_every_fragment_in_order():
     assert ix.tracks[1]["kind"] == "vide" and ix.tracks[2]["kind"] == "soun"
 
 
-def test_fed_in_any_pieces_it_finds_the_same_and_only_complete_fragments():
+def test_fed_in_any_pieces_it_finds_the_same_and_only_complete_fragments() -> None:
     body, want = _body(), fmp4.scan_file(FIXTURE).complete()
     rnd = random.Random(7)
     for sizes in ([1], [7], [8], [1 << 20], None):
@@ -43,7 +46,7 @@ def test_fed_in_any_pieces_it_finds_the_same_and_only_complete_fragments():
         assert seen == sorted(seen)
 
 
-def test_mid_fetch_the_view_has_what_is_here_from_a_given_fragment_on():
+def test_mid_fetch_the_view_has_what_is_here_from_a_given_fragment_on() -> None:
     body = _body()
     ix = fmp4.FragIndex()
     ix.feed(body[:30000])
@@ -56,7 +59,7 @@ def test_mid_fetch_the_view_has_what_is_here_from_a_given_fragment_on():
     assert v["n"] == 8 and v["from"] == 6 and len(v["frags"]) == 2 and v["frags"][0][2] == 6.0 and v["done"]
 
 
-def test_the_view_says_how_long_it_is_and_whether_it_is_whole():
+def test_the_view_says_how_long_it_is_and_whether_it_is_whole() -> None:
     # web/local-copy.js cacheVouches: a hidden tab saves its copy on these (2026-11-09)
     body = _body()
     ix = fmp4.FragIndex()
@@ -68,7 +71,7 @@ def test_the_view_says_how_long_it_is_and_whether_it_is_whole():
     assert v["whole"] is True and v["secs"] == 8.0 and v["frags"] == []
 
 
-def test_not_a_fragmented_mp4_stops_reading_and_says_why():
+def test_not_a_fragmented_mp4_stops_reading_and_says_why() -> None:
     ix = fmp4.FragIndex()
     ix.feed(b"\x00\x00\x00\x03junk" + b"\x00" * 64)
     assert ix.bad == "box size" and ix.complete() == []
@@ -81,11 +84,11 @@ def test_not_a_fragmented_mp4_stops_reading_and_says_why():
     assert ix.view(False)["init"] is None
 
 
-def test_a_box_it_cannot_read_stops_the_index_never_the_feed():
+def test_a_box_it_cannot_read_stops_the_index_never_the_feed() -> None:
     # the index rides on the copy cache's fetch (copies.py _run): a raise there would fail the download
     import struct
 
-    def box(t, payload=b""):
+    def box(t: bytes, payload: bytes = b"") -> bytes:
         return struct.pack(">I4s", 8 + len(payload), t) + payload
 
     hdlr = box(b"hdlr", b"\0" * 8 + b"vide" + b"\0" * 12)
@@ -99,7 +102,7 @@ def test_a_box_it_cannot_read_stops_the_index_never_the_feed():
     assert ix.view(False)["bad"] == ix.bad
 
 
-def test_it_notes_a_whole_mfra_and_where_the_fragments_end():
+def test_it_notes_a_whole_mfra_and_where_the_fragments_end() -> None:
     body = _body()
     ix = fmp4.FragIndex()
     assert not ix.whole() and ix.end_s() == 0

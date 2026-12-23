@@ -1,18 +1,31 @@
 """The party room's subtitle sync: /subsync jobs (a fake runner), their kept results, the room's subfile frame."""
 
+from __future__ import annotations
+
 import asyncio
+import gzip
 import json
 import os
+from typing import TYPE_CHECKING
+
 import aiohttp
 import pytest
 import websockets
 from aiohttp import web
-from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
+from helpers import chat_ws, default_cfg, scratch_path, serve
+from helpers import recv_type as _recv_type
+
+from watchparty import identity, keys
 from watchparty.app import create_app
-from watchparty import keys
-from watchparty import identity
 from watchparty.media import subsync
 from watchparty.messages import JoinedOut, SubfileOut
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from websockets.asyncio.client import ClientConnection
+
+    from watchparty.media.subsync import JobReply, SyncArgs, Synced, Tools
 
 ITEM, MS = "fcf3c324f4291930596c5898f52c4779", "fcf3c324f4291930596c5898f52c4779"
 ROOM = "room:k3x9q2m7pa"
@@ -26,14 +39,14 @@ LOG = """[21:43:20] INFO     extracting speech segments from reference     ffsub
 """
 
 
-def test_the_log_gives_offset_and_speed():
+def test_the_log_gives_offset_and_speed() -> None:
     assert subsync.parse_result(LOG) == (-46.58, 1.0)
     assert subsync.parse_result(LOG.replace("1.000", "1.0427")) == (-46.58, 1.0427)
     assert subsync.parse_result("offset seconds: 2.5\n") is None  # no speed: not an answer
     assert subsync.parse_result("") is None and subsync.parse_result(None) is None
 
 
-def test_another_episodes_lines_are_told_from_late_ones():
+def test_another_episodes_lines_are_told_from_late_ones() -> None:
     log = "INFO     score: 6552.000       ffsubsync.py:255\n" + LOG
     assert subsync.parse_fit(log, 1351.3) == 0.048 and subsync.parse_fit(LOG, 1351.3) is None
     # measured 2026-12-17: a multi-part series with another episode's lines, then right subtitles
@@ -52,9 +65,9 @@ def test_another_episodes_lines_are_told_from_late_ones():
         assert not subsync.mismatch(*right), right
 
 
-def test_the_job_refuses_another_episodes_subtitle(monkeypatch):
-    async def scenario():
-        async def proc(cmd, timeout, why):
+def test_the_job_refuses_another_episodes_subtitle(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        async def proc(cmd: list[str], timeout: int, why: str) -> str:
             if why == "sound":
                 with open(cmd[-1], "wb") as f:
                     f.truncate(100 * subsync.WAV_BYTES_S)
@@ -63,7 +76,7 @@ def test_the_job_refuses_another_episodes_subtitle(monkeypatch):
                 f.write(SRT)
             return "score: %s\n" % score + LOG.replace("1.000", "0.960")
 
-        async def jellyfin(request):
+        async def jellyfin(request: web.Request) -> web.Response:
             return web.Response(body=SRT)
 
         app = web.Application()
@@ -99,7 +112,7 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,before the start
 """
 
 
-def test_an_ass_subtitle_gets_ffsubsyncs_change_on_its_times_and_nothing_else():
+def test_an_ass_subtitle_gets_ffsubsyncs_change_on_its_times_and_nothing_else() -> None:
     out = subsync.shift_ass(ASS, 0.999, -9.59)
     lines = out.splitlines()
     assert lines[:9] == ASS.splitlines()[:9]  # headers, styles, the Format line untouched
@@ -115,52 +128,56 @@ def test_an_ass_subtitle_gets_ffsubsyncs_change_on_its_times_and_nothing_else():
     assert subsync.shift_ass(ssa, 1.0, 2.5).splitlines()[2] == "Dialogue: Marked=0,0:00:07.50,0:00:08.50,Default,hi"
 
 
-def test_the_commands_read_the_picked_track_of_the_original_with_the_viewers_token(monkeypatch):
+def test_the_commands_read_the_picked_track_of_the_original_with_the_viewers_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(identity, "JELLYFIN_URL", "http://jf:8096")
     cmd = subsync.decode_cmd("/usr/local/bin/ffmpeg", "tok-123456789", ITEM, 1, "/t/sound.wav")
     assert cmd[:3] == ["nice", "-n", "10"] and "X-Emby-Token: tok-123456789\r\n" in cmd
     assert cmd[cmd.index("-i") + 1] == "http://jf:8096/Items/%s/Download" % ITEM
     assert cmd[cmd.index("-map") + 1] == "0:a:1" and cmd[-1] == "/t/sound.wav" and "pcm_s16le" in cmd
-    tools = {"ffmpeg": "/usr/local/bin/ffmpeg", "ffsubsync": "/usr/local/bin/ffsubsync"}
+    tools: Tools = {"ffmpeg": "/usr/local/bin/ffmpeg", "ffsubsync": "/usr/local/bin/ffsubsync"}
     s = subsync.sync_cmd(tools, "/t/sound.wav", "/t/in.srt", "/t/out.srt")
     assert s[3:8] == ["/usr/local/bin/ffsubsync", "/t/sound.wav", "-i", "/t/in.srt", "-o"]
     assert s[s.index("--ffmpeg-path") + 1] == "/usr/local/bin" and s[s.index("--max-offset-seconds") + 1] == "60"
 
 
-async def _who(token):
+async def _who(token: str) -> str | None:
     return None if token == "tokenDown-1234" else {"tokenAlice-1234": "alice", "tokenBob-12345": "bob"}.get(token, "")
 
 
 class FakeRun:
     """A runner the test lets finish: calls recorded, each answer set before release()."""
 
-    def __init__(self):
-        self.calls, self.gate, self.answer = [], asyncio.Event(), {"offset": -46.58, "scale": 1.0, "data": SRT}
+    def __init__(self) -> None:
+        self.calls: list[SyncArgs] = []
+        self.gate = asyncio.Event()
+        self.answer: Synced | Exception = {"offset": -46.58, "scale": 1.0, "fit": None, "data": SRT}
 
-    async def __call__(self, *args):
-        self.calls.append(args)
+    async def __call__(self, token: str, item: str, msid: str, sub: int, pos: int, fmt: str) -> Synced:
+        self.calls.append((token, item, msid, sub, pos, fmt))
         await self.gate.wait()
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
 
 
-def _app(run, path=None):
+def _app(run: FakeRun, path: str | None = None) -> web.Application:
     return create_app(default_cfg(), scratch_path(), "", identity_check=_who, subsync_run=run, subsync_dir=path)
 
 
-def _body(**kw):
-    b = {"token": "tokenAlice-1234", "item": ITEM, "msid": MS, "sub": 0, "pos": 0, "fmt": "srt"}
+def _body(**kw: object) -> dict[str, object]:
+    b: dict[str, object] = {"token": "tokenAlice-1234", "item": ITEM, "msid": MS, "sub": 0, "pos": 0, "fmt": "srt"}
     b.update(kw)
     return b
 
 
-async def _post(s, base, body):
+async def _post(s: aiohttp.ClientSession, base: str, body: Mapping[str, object]) -> tuple[int, JobReply]:
     r = await s.post(base + "/subsync", data=json.dumps(body))
     return r.status, await r.json()
 
 
-async def _until(s, base, body, state, n=100):
+async def _until(s: aiohttp.ClientSession, base: str, body: Mapping[str, object], state: str, n: int = 100) -> JobReply:
     for _ in range(n):
         st, j = await _post(s, base, body)
         if j.get("state") == state:
@@ -169,8 +186,8 @@ async def _until(s, base, body, state, n=100):
     raise AssertionError("never %s: %s" % (state, j))
 
 
-def test_off_without_the_tools():
-    async def scenario():
+def test_off_without_the_tools() -> None:
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who)
         app[keys.SUBSYNC]["sync"] = None  # (whatever this machine has installed)
         runner, base = await serve(app)
@@ -182,8 +199,8 @@ def test_off_without_the_tools():
     asyncio.run(scenario())
 
 
-def test_one_job_per_question_polled_to_its_answer_and_the_file_served():
-    async def scenario():
+def test_one_job_per_question_polled_to_its_answer_and_the_file_served() -> None:
+    async def scenario() -> None:
         run = FakeRun()
         runner, base = await serve(_app(run))
         async with aiohttp.ClientSession() as s:
@@ -203,7 +220,7 @@ def test_one_job_per_question_polled_to_its_answer_and_the_file_served():
             assert (await s.get(base + "/subsync/file/..%2Fconfig.json")).status == 404
             assert (await _post(s, base, _body()))[1]["key"] == j["key"] and len(run.calls) == 1  # kept
             # another track of the same file is another question
-            run.answer = {"offset": -15.64, "scale": 1.0427, "data": b"[Script Info]\n"}
+            run.answer = {"offset": -15.64, "scale": 1.0427, "fit": None, "data": b"[Script Info]\n"}
             await _post(s, base, _body(pos=1, fmt="ass"))
             j2 = await _until(s, base, _body(pos=1, fmt="ass"), "done")
             assert j2["scale"] == 1.0427 and j2["key"] != j["key"] and len(run.calls) == 2
@@ -212,8 +229,8 @@ def test_one_job_per_question_polled_to_its_answer_and_the_file_served():
     asyncio.run(scenario())
 
 
-def test_bad_questions_and_sign_ins_are_refused():
-    async def scenario():
+def test_bad_questions_and_sign_ins_are_refused() -> None:
+    async def scenario() -> None:
         run = FakeRun()
         runner, base = await serve(_app(run))
         async with aiohttp.ClientSession() as s:
@@ -238,8 +255,8 @@ def test_bad_questions_and_sign_ins_are_refused():
     asyncio.run(scenario())
 
 
-def test_a_failed_job_says_why_and_is_tried_again_later(monkeypatch):
-    async def scenario():
+def test_a_failed_job_says_why_and_is_tried_again_later(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
         run = FakeRun()
         run.answer = subsync.SubsyncError("sound", "ffmpeg: 404")
         run.gate.set()
@@ -250,7 +267,7 @@ def test_a_failed_job_says_why_and_is_tried_again_later(monkeypatch):
             assert j["ok"] is False and j["error"] == "sound"
             assert (await _post(s, base, _body()))[1]["error"] == "sound" and len(run.calls) == 1  # not at once
             monkeypatch.setattr(subsync, "SUBSYNC_RETRY_S", 0)
-            run.answer = {"offset": 0.02, "scale": 1.0, "data": SRT}
+            run.answer = {"offset": 0.02, "scale": 1.0, "fit": None, "data": SRT}
             await _post(s, base, _body())
             assert (await _until(s, base, _body(), "done"))["offset"] == 0.02 and len(run.calls) == 2
         await runner.cleanup()
@@ -258,7 +275,7 @@ def test_a_failed_job_says_why_and_is_tried_again_later(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch):
+def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch: pytest.MonkeyPatch) -> None:
     path = os.path.dirname(scratch_path()) + "/subsync"
     st = subsync.SubsyncStore(path).load()
     a = st.put("q1", -1.0, 1.0, "srt", SRT)
@@ -274,7 +291,7 @@ def test_results_are_kept_across_a_restart_and_the_oldest_go(monkeypatch):
     assert subsync.SubsyncStore(path).load().recs == {}
 
 
-def test_a_move_kept_before_fits_were_is_worked_out_again():
+def test_a_move_kept_before_fits_were_is_worked_out_again() -> None:
     st = subsync.SubsyncStore(os.path.dirname(scratch_path()) + "/subsync").load()
     moved, still = st.put("moved", 34.83, 1.001, "srt", SRT), st.put("still", 0.13, 1.0, "srt", SRT)
     del moved["fit"], still["fit"]
@@ -283,13 +300,13 @@ def test_a_move_kept_before_fits_were_is_worked_out_again():
     assert st.get("moved") is new and not os.path.exists(st.file(moved["key"], "srt"))
 
 
-async def _join(ws, group, user):
+async def _join(ws: ClientConnection, group: str, user: str) -> JoinedOut:
     await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "player": True}))
     return await _recv_type(ws, JoinedOut)
 
 
-def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later():
-    async def scenario():
+def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later() -> None:
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "")
         app[keys.HUB].profiles.set_nick("alice", "ali")  # (its name is the server's, never the hello's)
         runner, base = await serve(app)
@@ -328,7 +345,7 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
     asyncio.run(scenario())
 
 
-def test_karaoke_frames_are_trimmed_from_the_srt_ffsubsync_reads():
+def test_karaoke_frames_are_trimmed_from_the_srt_ffsubsync_reads() -> None:
     srt = (
         b"1\n00:00:12,380 --> 00:00:16,420\nI'm gonna go back\n\n"
         b"2\n00:01:30,000 --> 00:01:30,042\nk\n\n"  # one frame of OP karaoke
@@ -344,14 +361,11 @@ def test_karaoke_frames_are_trimmed_from_the_srt_ffsubsync_reads():
     )  # not all of it
 
 
-def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(monkeypatch):
-    import gzip
-    from aiohttp import web
-
+def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(monkeypatch: pytest.MonkeyPatch) -> None:
     ASS = b"[Script Info]\n" + b"Dialogue: 0,0:01:30.00,0:01:30.04,OP-E,,0,0,0,,{\\clip(1,2,3,4)}k\n" * 5000
-    seen = []
+    seen: list[tuple[str, str | None]] = []
 
-    async def stream(request):
+    async def stream(request: web.Request) -> web.Response:
         seen.append((request.match_info["sub"], request.headers.get("X-Emby-Token")))
         if request.headers.get("X-Emby-Token") != "tokenAlice-1234":
             return web.Response(status=401)
@@ -359,7 +373,7 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
             return web.Response(status=404)
         return web.Response(body=ASS, content_type="text/x-ssa")
 
-    async def scenario():
+    async def scenario() -> None:
         jf = web.Application()
         jf.router.add_get("/Videos/{item}/{msid}/Subtitles/{sub}/0/Stream.ass", stream)
         jf_runner, jf_base = await serve(jf)
@@ -398,16 +412,17 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
     asyncio.run(scenario())
 
 
-def test_a_subtitle_track_cut_off_or_large_comes_through_or_fails_cleanly(monkeypatch):
+def test_a_subtitle_track_cut_off_or_large_comes_through_or_fails_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     big = b"[Script Info]\n" + b"Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,line\n" * 60000  # ~3.3 MB
 
-    async def stream(request):
+    async def stream(request: web.Request) -> web.StreamResponse:
         sub = request.match_info["sub"]
         resp = web.StreamResponse(headers={"Content-Type": "text/x-ssa"})
         if sub == "1":  # Jellyfin goes away mid-body: aiohttp's ClientPayloadError, not an OSError
             resp.content_length = 100000
             await resp.prepare(request)
             await resp.write(b"[Script Info]\n")
+            assert request.transport is not None
             request.transport.abort()
             return resp
         body = big if sub == "2" else big + big  # (3: past the limit)
@@ -417,7 +432,7 @@ def test_a_subtitle_track_cut_off_or_large_comes_through_or_fails_cleanly(monkey
         await resp.write_eof()
         return resp
 
-    async def scenario():
+    async def scenario() -> None:
         monkeypatch.setattr(subsync, "SUB_MAX_BYTES", 5 * 1024 * 1024)
         jf = web.Application()
         jf.router.add_get("/Videos/{item}/{msid}/Subtitles/{sub}/0/Stream.ass", stream)
@@ -442,17 +457,17 @@ def test_a_subtitle_track_cut_off_or_large_comes_through_or_fails_cleanly(monkey
     asyncio.run(scenario())
 
 
-def test_a_synced_file_is_revalidated_by_its_key_without_reading_it(monkeypatch):
-    reads = []
+def test_a_synced_file_is_revalidated_by_its_key_without_reading_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[str] = []
     read = subsync._read_file
 
-    def counted(path):
+    def counted(path: str) -> bytes:
         reads.append(path)
         return read(path)
 
     monkeypatch.setattr(subsync, "_read_file", counted)
 
-    async def scenario():
+    async def scenario() -> None:
         run = FakeRun()
         run.gate.set()
         app = _app(run)

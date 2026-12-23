@@ -1,11 +1,15 @@
-"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin (identity.jellyfin_admin_login,
-identity.jellyfin_is_admin and the /admin routes on top of them: HTTP Basic, and the browser's session
-from /admin/session). The pytest suite injects a fake Jellyfin; this is the check that the real one
+"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin.
+
+identity.jellyfin_admin_login, identity.jellyfin_is_admin and the /admin routes on top of them: HTTP Basic,
+and the browser's session from /admin/session. The pytest suite injects a fake Jellyfin; this is the check that the real one
 answers as that code expects, and that the sign-in leaves no session behind.
 Manual, not in run-tests.sh. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
 administrator, and wp-bob) or any Jellyfin with those two accounts.
 Usage (repo root): .venv/bin/python tests/e2e_jellyfin/admin_login.py
-  WP_SPTEST_URL (default http://127.0.0.1:18096), WP_E2E_JF_PW (default: the throwaway's)."""
+  WP_SPTEST_URL (default http://127.0.0.1:18096), WP_E2E_JF_PW (default: the throwaway's).
+"""
+
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -15,28 +19,61 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
+from typing import Literal, TypedDict, overload
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 from aiohttp import web
 
-from watchparty import keys
-from watchparty import config as cfgmod, identity
+from watchparty import config as cfgmod
+from watchparty import identity, keys
 from watchparty.app import create_app
 
 URL = os.environ.get("WP_SPTEST_URL", "http://127.0.0.1:18096").rstrip("/")
 PW = os.environ.get("WP_E2E_JF_PW", "wp-e2e-test")
 SETUP = 'MediaBrowser Client="wp-e2e", Device="admin-login-check", DeviceId="wp-e2e-admin-login", Version="1.0"'
-fails = []
+fails: list[str] = []
 
 
-def ck(name, ok, info=None):
+class SignIn(TypedDict):
+    AccessToken: str
+
+
+class Device(TypedDict, total=False):
+    Id: str
+    Name: str
+
+
+class Devices(TypedDict, total=False):
+    Items: list[Device]
+
+
+class Session(TypedDict, total=False):
+    DeviceId: str
+    DeviceName: str
+
+
+type Body = Mapping[str, object] | None
+
+
+def ck(name: str, ok: bool, info: object = None) -> None:
     print(("ok   " if ok else "FAIL ") + name + ("" if info is None else " " + json.dumps(info)))
     if not ok:
         fails.append(name)
 
 
-def jf(path, token=None, body=None):
+@overload
+def jf(
+    path: Literal["/Users/AuthenticateByName"], token: str | None = None, body: Body = None
+) -> tuple[int, SignIn | None]: ...
+@overload
+def jf(path: Literal["/Devices"], token: str | None = None, body: Body = None) -> tuple[int, Devices | None]: ...
+@overload
+def jf(path: Literal["/Sessions"], token: str | None = None, body: Body = None) -> tuple[int, list[Session] | None]: ...
+@overload
+def jf(path: str, token: str | None = None, body: Body = None) -> tuple[int, object]: ...
+def jf(path: str, token: str | None = None, body: Body = None) -> tuple[int, object]:
     """The test's own Jellyfin client (never the code under test) -> (status, parsed JSON or None)."""
     hdr = {"Authorization": SETUP + (', Token="%s"' % token if token else ""), "Content-Type": "application/json"}
     data = json.dumps(body).encode() if body is not None else None
@@ -49,7 +86,7 @@ def jf(path, token=None, body=None):
         return e.code, None
 
 
-def session(base, token=None, body=None):
+def session(base: str, token: str | None = None, body: Body = None) -> tuple[int, str]:
     """POST /admin/session as the pages do -> (status, the cookie it set as a browser sends it back)."""
     hdr = {"Content-Type": "application/json"}
     if token:
@@ -62,7 +99,7 @@ def session(base, token=None, body=None):
         return e.code, (e.headers.get("Set-Cookie") or "").split(";")[0]
 
 
-def get(url, name=None, word=None, cookie=None):
+def get(url: str, name: str | None = None, word: str | None = None, cookie: str | None = None) -> int:
     hdr = {}
     if name is not None:
         hdr["Authorization"] = "Basic " + base64.b64encode(("%s:%s" % (name, word)).encode()).decode()
@@ -75,11 +112,11 @@ def get(url, name=None, word=None, cookie=None):
         return e.code
 
 
-async def main():
+async def main() -> int:
     identity.JELLYFIN_URL = URL
     loop = asyncio.get_running_loop()
     st, me = jf("/Users/AuthenticateByName", body={"Username": "wp-alice", "Pw": PW})
-    if st != 200:
+    if st != 200 or me is None:
         print("no Jellyfin with wp-alice at %s (status %s): start tests/e2e_jellyfin/throwaway_jellyfin.sh" % (URL, st))
         return 2
     token = me["AccessToken"]
@@ -108,8 +145,10 @@ async def main():
 
     # the /admin route itself, on a real server wired the way make_app wires it
     with tempfile.TemporaryDirectory() as d:
+        cfg, why = cfgmod.validate_config({})
+        assert cfg is not None, why
         app = create_app(
-            cfgmod.validate_config({})[0],
+            cfg,
             os.path.join(d, "config.json"),
             "",
             admin_login=identity.jellyfin_admin_login,
@@ -131,10 +170,10 @@ async def main():
         identity.JELLYFIN_URL = URL
 
         # the browser's way in: a session for the Jellyfin sign-in it already has, or one typed into the page
-        def ses(**kw):
-            return loop.run_in_executor(None, lambda: session(base, **kw))
+        def ses(token: str | None = None, body: Body = None) -> asyncio.Future[tuple[int, str]]:
+            return loop.run_in_executor(None, lambda: session(base, token, body))
 
-        def page(cookie):
+        def page(cookie: str) -> asyncio.Future[int]:
             return loop.run_in_executor(None, lambda: get(base + "/admin", cookie=cookie))
 
         _, bob = jf("/Users/AuthenticateByName", body={"Username": "wp-bob", "Pw": PW})

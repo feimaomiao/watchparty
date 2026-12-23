@@ -1,15 +1,21 @@
-"""Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:8797 (fresh temp config), plus a stand-in
-party room page at its /e2e that loads the app's overlay (no player of their own); with the argument "shells",
-:8810, the address the scripts open, which sends each browser on to that page."""
+"""Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:8797 (fresh temp config).
 
-import sys
-import tempfile
-import os
+Plus a stand-in party room page at its /e2e that loads the app's overlay (no player of their own); with the
+argument "shells", :8810, the address the scripts open, which sends each browser on to that page.
+"""
+
+from __future__ import annotations
+
 import asyncio
 import json
+import os
+import sys
+import tempfile
+from typing import NoReturn
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from aiohttp import web
+
 from watchparty import config as c
 from watchparty.app import create_app
 from watchparty.call import calls
@@ -54,27 +60,27 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 </script></body></html>"""
 
 
-async def shell(req):
+async def shell(req: web.Request) -> web.Response:
     u = req.query.get("u", "guest")
     return web.Response(text=SHELL % {"u": u, "uj": json.dumps(u)}, content_type="text/html")
 
 
-async def style(req):
+async def style(req: web.Request) -> web.FileResponse:
     return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e.css"))
 
 
 # :8810/?u=X -> the app's /e2e?u=X, on the host the browser asked for
-async def to_shell(req):
+async def to_shell(req: web.Request) -> NoReturn:
     raise web.HTTPFound("http://%s:8797/e2e?%s" % (req.url.host, req.query_string))
 
 
 # The hello's Jellyfin token, checked the production way (identity_check) by a stand-in for
 # Jellyfin's /Users/Me: each shell page's token is "e2etok-<its user>".
-async def whoami(token):
+async def whoami(token: str) -> str:
     return token[len("e2etok-") :] if token.startswith("e2etok-") else ""
 
 
-async def main():
+async def main() -> None:
     d = tempfile.mkdtemp()
     if "shells" in sys.argv:
         a2 = web.Application()
@@ -98,17 +104,19 @@ async def main():
             urls=os.environ.get("WP_E2E_TURN_URLS", "turn:127.0.0.1:3479").split(","),
             secret=os.environ.get("WP_E2E_TURN_SECRET", "e2e-secret"),
         )
+    cfg, why = c.validate_config(
+        {
+            # no STUN: the test's browsers are on one machine, and it must not need the internet
+            "callStun": [],
+            "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
+            # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.js checks the pairs)
+            "turnForce": os.environ.get("WP_E2E_TURN_FORCE") == "1",
+            "partyCopies": False,
+        }
+    )
+    assert cfg is not None, why
     app = create_app(
-        c.validate_config(
-            {
-                # no STUN: the test's browsers are on one machine, and it must not need the internet
-                "callStun": [],
-                "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
-                # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.js checks the pairs)
-                "turnForce": os.environ.get("WP_E2E_TURN_FORCE") == "1",
-                "partyCopies": False,
-            }
-        )[0],
+        cfg,
         os.path.join(d, "config.json"),
         os.environ.get("WP_E2E_ADMIN", "e2e"),
         telemetry_path=tel,

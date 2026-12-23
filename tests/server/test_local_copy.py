@@ -1,20 +1,34 @@
-import asyncio
-import aiohttp
-from helpers import default_cfg, scratch_path, serve
-from watchparty import keys
-from watchparty.app import create_app
+from __future__ import annotations
 
+import asyncio
 
 # ---- /copies/slot: one conversion at a time ----
 import json
 import time
+from typing import TYPE_CHECKING, TypedDict
+
+import aiohttp
+import pytest
+from aiohttp import web
+from helpers import default_cfg, scratch_path, serve
+
+from watchparty import keys
+from watchparty.app import create_app
 from watchparty.media import copies
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from watchparty.config import Config
+    from watchparty.identity import Whoami
+    from watchparty.jsonfile import Json
+    from watchparty.media.copies import Download, Lease, Notice, SlotView
+
 ITEM_A, ITEM_B = "85bf5a793047af6ad04258be4ff9ffb2", "38e9bc40b37a1fc0fd03cb49220692e3"
-DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
+DL: Download = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
 
 
-def test_copy_slot_rules():
+def test_copy_slot_rules() -> None:
     s = copies.CopySlot(ttl=90)
     assert s.view(0) == {"busy": False}
     booked = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 100)
@@ -37,14 +51,33 @@ def test_copy_slot_rules():
     assert s.free("not-a-lease-id-at-all") is None and s.free(b["id"]) is b and s.lease is None
 
 
-def _slot_app(identity=None, cfg=None):
-    calls = []
+class SlotReply(TypedDict, total=False):
+    """What /copies/slot answers: which keys are there depends on the op and how it went."""
 
-    async def cleanup(token, device, session):
+    ok: bool
+    error: str
+    busy: SlotView
+    lease: str
+    ttl: float
+
+
+def _lease(app: web.Application) -> Lease:
+    """The booking that has the slot now."""
+    lease = app[keys.COPY_SLOT].lease
+    assert lease is not None
+    return lease
+
+
+def _slot_app(
+    identity: Whoami | None = None, cfg: Config | None = None
+) -> tuple[web.Application, list[tuple[str, str, str]]]:
+    calls: list[tuple[str, str, str]] = []
+
+    async def cleanup(token: str, device: str, session: str) -> int:
         calls.append((token, device, session))
         return 204
 
-    async def whoami(token):
+    async def whoami(token: str) -> str | None:
         return (
             {"tokenAlice-1234": "alice", "tokenBob-12345": "bob"}.get(token, "") if token != "tokenDown-1234" else None
         )
@@ -53,13 +86,13 @@ def _slot_app(identity=None, cfg=None):
     return app, calls
 
 
-def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
-    async def scenario():
+def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse() -> None:
+    async def scenario() -> None:
         app, calls = _slot_app()
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
 
-            async def post(body):
+            async def post(body: Mapping[str, object]) -> tuple[int, SlotReply]:
                 # what local-copy.js sends: a text/plain string body
                 r = await s.post(
                     base + "/copies/slot", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"}
@@ -67,7 +100,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
                 assert r.headers.get("Cache-Control") == "no-store"
                 return r.status, await r.json()
 
-            def get():  # who holds the slot (the booking's own view; a refused take carries it as `busy`)
+            def get() -> SlotView:  # who holds the slot (the booking's own view; a refused take carries it as `busy`)
                 return app[keys.COPY_SLOT].view(time.monotonic())
 
             assert get() == {"busy": False}
@@ -104,7 +137,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
                 }
             )
             assert st == 200
-            app[keys.COPY_SLOT].lease["expires"] = 0
+            _lease(app)["expires"] = 0
             assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 404  # every slot request lapses it first
             assert get() == {"busy": False}
             await asyncio.sleep(0.05)
@@ -113,15 +146,15 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
             st, j = await post(
                 {"op": "take", "token": "tokenBob-12345", "item": ITEM_B, "dl": {"device": "bad id!", "session": "s"}}
             )
-            assert st == 200 and app[keys.COPY_SLOT].lease["dl"] is None
+            assert st == 200 and _lease(app)["dl"] is None
             assert (await post({"op": "free", "lease": j["lease"]}))[1]["ok"] and len(calls) == 2
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_copy_slot_off_with_party_copies_off():
-    async def scenario():
+def test_copy_slot_off_with_party_copies_off() -> None:
+    async def scenario() -> None:
         cfg = default_cfg()
         cfg["partyCopies"] = False
         app, _ = _slot_app(cfg=cfg)
@@ -136,15 +169,15 @@ def test_copy_slot_off_with_party_copies_off():
     asyncio.run(scenario())
 
 
-def test_copy_slot_without_jellyfin_auth_trusts_the_name():
-    async def scenario():
+def test_copy_slot_without_jellyfin_auth_trusts_the_name() -> None:
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "", identity_check=None)
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
             r = await s.post(
                 base + "/copies/slot", data=json.dumps({"op": "take", "user": "carol", "item": ITEM_A, "name": "Dune"})
             )
-            assert r.status == 200 and app[keys.COPY_SLOT].lease["user"] == "carol"
+            assert r.status == 200 and _lease(app)["user"] == "carol"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -153,58 +186,89 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name():
 # ---- party-copy notices (ntfy) ----
 
 
-def test_copy_notice_texts():
-    lease = {"user": "alice", "name": "Dune", "size": 5.69e8, "since": 0}
-    assert copies.copy_notice("taken", lease, 0) == (
+def _booked(size: int | None = None) -> Lease:
+    return {
+        "id": "x" * 24,
+        "user": "alice",
+        "token": None,
+        "item": ITEM_A,
+        "name": "Dune",
+        "size": size,
+        "since": 0,
+        "expires": copies.COPY_SLOT_TTL_S,
+        "auto": False,
+    }
+
+
+def _notice(
+    event: str,
+    lease: Lease,
+    secs: float,
+    again: bool = False,
+    outcome: str | None = None,
+    detail: str = "",
+    size: float | None = None,
+) -> Notice:
+    """copy_notice for an event that has something to say."""
+    note = copies.copy_notice(event, lease, secs, again, outcome, detail, size)
+    assert note is not None
+    return note
+
+
+def test_copy_notice_texts() -> None:
+    lease = _booked(569_000_000)
+    auto = _booked(569_000_000)
+    auto["auto"] = True
+    assert _notice("taken", lease, 0) == (
         "alice started a party copy",
         "Dune (about 569 MB)",
         2,
         ["arrow_down"],
     )
-    assert copies.copy_notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
-    assert copies.copy_notice("taken", dict(lease, auto=True), 0)[:2] == (
+    assert _notice("taken", lease, 0, again=True)[0] == "alice is converting a party copy again"
+    assert _notice("taken", auto, 0)[:2] == (
         "alice is downloading the next episode",
         "Dune (about 569 MB)",
     )
-    t, m, p, _ = copies.copy_notice("lapsed", lease, 180)
+    t, m, p, _ = _notice("lapsed", lease, 180)
     assert t == "alice's party copy stopped checking in" and "after 3 min" in m and p == 3
-    assert copies.copy_notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == (
+    assert _notice("freed", lease, 610, outcome="done", size=4.2e9)[:2] == (
         "alice's party copy is ready",
         "Dune (4.2 GB in 10 min)",
     )
-    assert copies.copy_notice("freed", lease, 40, outcome="stopped")[:3] == (
+    assert _notice("freed", lease, 40, outcome="stopped")[:3] == (
         "alice stopped a party copy",
         "Dune, after 40 s",
         2,
     )
     assert (
-        copies.copy_notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1]
+        _notice("freed", lease, 40, outcome="failed", detail="out of storage space.")[1]
         == "Dune: out of storage space., after 40 s"
     )
     assert copies.copy_notice("replaced", lease, 40) is None
 
 
-def test_copy_slot_notices_follow_the_booking():
-    async def scenario():
-        sent = []
+def test_copy_slot_notices_follow_the_booking() -> None:
+    async def scenario() -> None:
+        sent: list[str] = []
 
-        async def notify(title, message, priority, tags):
+        async def notify(title: str, message: str, priority: int, tags: list[str]) -> None:
             sent.append(title)
 
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop, copy_notify=notify)
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
 
-            async def post(body):
+            async def post(body: Mapping[str, object]) -> tuple[int, SlotReply]:
                 r = await s.post(base + "/copies/slot", data=json.dumps(body))
                 return r.status, await r.json()
 
             take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
             _, j = await post(dict(take, item=ITEM_B, auto=True))  # the overlay's next-episode download
-            assert app[keys.COPY_SLOT].lease["auto"] is True
+            assert _lease(app)["auto"] is True
             await post({"op": "free", "lease": j["lease"], "outcome": "done"})
             _, j = await post(dict(take, auto="yes"))  # only a JSON true counts
-            assert app[keys.COPY_SLOT].lease["auto"] is False
+            assert _lease(app)["auto"] is False
             await post({"op": "free", "lease": j["lease"], "outcome": "stopped"})
             app[keys.COPY_ENDED].clear()
             _, j = await post(take)
@@ -214,7 +278,7 @@ def test_copy_slot_notices_follow_the_booking():
             _, j = await post(take)  # a reload while booked: replaced
             await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})  # unknown: stopped
             _, j = await post(take)
-            app[keys.COPY_SLOT].lease["expires"] = 0
+            _lease(app)["expires"] = 0
             await post({"op": "renew", "lease": j["lease"]})  # lapses it (every slot request does first)
             await asyncio.sleep(0.05)
             assert sent == [
@@ -235,14 +299,14 @@ def test_copy_slot_notices_follow_the_booking():
     asyncio.run(scenario())
 
 
-def test_copy_slot_log_says_why_a_copy_failed(caplog):
+def test_copy_slot_log_says_why_a_copy_failed(caplog: pytest.LogCaptureFixture) -> None:
     # 2026-11-08: the log said only outcome=failed; the why ('probe') was in the push notice alone
-    async def scenario():
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop)
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
 
-            async def post(body):
+            async def post(body: Mapping[str, object]) -> SlotReply:
                 r = await s.post(base + "/copies/slot", data=json.dumps(body))
                 return await r.json()
 
@@ -268,9 +332,9 @@ def test_copy_slot_log_says_why_a_copy_failed(caplog):
     assert freed[1].endswith("outcome=done")
 
 
-def test_copy_slot_works_when_ntfy_is_down():
-    async def scenario():
-        async def notify(*a):
+def test_copy_slot_works_when_ntfy_is_down() -> None:
+    async def scenario() -> None:
+        async def notify(title: str, message: str, priority: int, tags: list[str]) -> None:
             raise OSError("ntfy down")
 
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop, copy_notify=notify)
@@ -289,37 +353,35 @@ def test_copy_slot_works_when_ntfy_is_down():
     asyncio.run(scenario())
 
 
-def test_no_notices_without_ntfy_configured():
+def test_no_notices_without_ntfy_configured() -> None:
     # the default sends to the ntfy server /admin names, read at each notice: none named, none sent
     app = create_app(default_cfg(), scratch_path(), "")
     assert app[keys.COPY_NOTIFY] is None and not app[keys.CONFIG]["ntfyUrl"]
-    lease = {"user": "alice", "name": "Dune", "since": 0, "auto": False}
-    copies._copy_notify(app, "taken", lease, 5)
+    copies._copy_notify(app, "taken", _booked(), 5)
     assert not app[keys.COPY_TASKS]
 
 
-async def _who(token):
+async def _who(token: str) -> str:
     return {"tokenAlice-1234": "alice"}.get(token, "")
 
 
-async def _nop(*a):
+async def _nop(token: str, device: str, session: str) -> int:
     return 204
 
 
-def test_ntfy_publish_wire_format():
-    from aiohttp import web
+def test_ntfy_publish_wire_format() -> None:
+    async def scenario() -> None:
+        got: list[tuple[str, str | None, Json]] = []
 
-    async def scenario():
-        got = []
-
-        async def root(request):
+        async def root(request: web.Request) -> web.Response:
             got.append((request.path, request.headers.get("Authorization"), await request.json()))
             return web.json_response({"id": "x"})
 
         app = web.Application()
         app.add_routes([web.post("/", root)])
         runner, base = await serve(app)
-        cfg = dict(default_cfg(), ntfyUrl=base, ntfyToken="tk_secret", ntfyTopic="watchparty")
+        cfg = default_cfg()
+        cfg["ntfyUrl"], cfg["ntfyToken"], cfg["ntfyTopic"] = base, "tk_secret", "watchparty"
         assert await copies.ntfy_publish(cfg, "alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
         cfg["ntfyUrl"] = "http://127.0.0.1:9"  # nothing listens: no raise
         assert await copies.ntfy_publish(cfg, "t", "m", 3, []) is None
@@ -343,8 +405,8 @@ def test_ntfy_publish_wire_format():
 
 
 # ---- /copies/rooms: what the party rooms are on (a watched copy of one stays) ----
-def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
-    async def scenario():
+def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join() -> None:
+    async def scenario() -> None:
         app, _ = _slot_app()
         runner, base = await serve(app)
         hub = app[keys.HUB]
@@ -357,7 +419,7 @@ def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
         hub.rooms["room:" + private].party.timeline.load(1, set(), ("alice", ""), "b" * 32)
         async with aiohttp.ClientSession() as s:
 
-            async def post(body):
+            async def post(body: dict[str, str]) -> tuple[int, Json]:
                 r = await s.post(
                     base + "/copies/rooms", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"}
                 )

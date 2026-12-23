@@ -1,45 +1,68 @@
-"""Voice/video call signaling relay (plan 2026-09-27, Task 3). The server only introduces peers:
-a per-room call roster keyed by connection id, and rtc frames relayed to exactly one target.
-Media never touches it."""
+"""Voice/video call signaling relay (plan 2026-09-27, Task 3).
+
+The server only introduces peers: a per-room call roster keyed by connection id, and rtc frames relayed to
+exactly one target. Media never touches it.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import json
+from typing import TYPE_CHECKING, cast
+
+import pytest
 import websockets
+from aiohttp import web
 from helpers import (
+    call_join as _call_join,
+)
+from helpers import (
+    chat_ws,
     default_cfg,
     scratch_path,
     serve,
-    call_join as _call_join,
-    join as _join,
-    recv_type as _recv_type,
-    state_where as _state_where,
     try_call_join,
-    chat_ws,
 )
+from helpers import (
+    join as _join,
+)
+from helpers import (
+    recv_type as _recv_type,
+)
+from helpers import (
+    state_where as _state_where,
+)
+
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.call import calls
 from watchparty.messages import CallStateOut, RtcOut
 
+if TYPE_CHECKING:
+    from websockets.asyncio.client import ClientConnection
 
-async def _start(cfg=None):
+    from watchparty.config import Config
+    from watchparty.messages import ServerMessage
+
+
+async def _start(cfg: Config | None = None) -> tuple[web.AppRunner, str, web.Application]:
     cfg = cfg if cfg is not None else default_cfg()
     app = create_app(cfg, scratch_path(), "")
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
 
-async def _frames_until_marker(ws, marker):
+async def _frames_until_marker(ws: ClientConnection, marker: str) -> list[ServerMessage]:
     """Every frame up to (not including) the chat msg whose text == marker."""
-    out = []
+    out: list[ServerMessage] = []
     while True:
-        m = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+        m: ServerMessage = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
         if m["type"] == "msg" and m["text"] == marker:
             return out
         out.append(m)
 
 
-def _rtc(to, kind="offer", data=None):
+def _rtc(to: str, kind: str = "offer", data: dict[str, str] | None = None) -> str:
     return json.dumps({"type": "rtc", "to": to, "kind": kind, "data": data or {"sdp": "v=0"}})
 
 
@@ -47,8 +70,8 @@ A, B, C, D = "call-aaaa1111", "call-bbbb2222", "call-cccc3333", "call-dddd4444"
 DEFAULT_ICE = [{"urls": ["stun:stun.cloudflare.com:3478"]}]
 
 
-def test_join_ok_peers_and_state_reaches_non_members():
-    async def scenario():
+def test_join_ok_peers_and_state_reaches_non_members() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             ja = await _join(a, "room:group0", "Alice")
@@ -71,8 +94,8 @@ def test_join_ok_peers_and_state_reaches_non_members():
     asyncio.run(scenario())
 
 
-def test_bad_ids_are_refused():
-    async def scenario():
+def test_bad_ids_are_refused() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "room:group0", "Alice")
@@ -87,7 +110,7 @@ def test_bad_ids_are_refused():
                 "constructor",
                 "toLocaleString",
             ):  # no "-": a JS built-in
-                r = await try_call_join(a, bad)
+                r = await try_call_join(a, cast("str", bad))
                 assert r == {"type": "call-error", "reason": "bad-id"}, bad
             assert app[keys.HUB].rooms["room:group0"].call == {}
         await runner.cleanup()
@@ -95,8 +118,8 @@ def test_bad_ids_are_refused():
     asyncio.run(scenario())
 
 
-def test_call_join_is_idempotent_and_one_entry_per_socket():
-    async def scenario():
+def test_call_join_is_idempotent_and_one_entry_per_socket() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "room:group0", "Alice")
@@ -110,8 +133,8 @@ def test_call_join_is_idempotent_and_one_entry_per_socket():
     asyncio.run(scenario())
 
 
-def test_rtc_goes_only_to_target_with_server_stamped_from():
-    async def scenario():
+def test_rtc_goes_only_to_target_with_server_stamped_from() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             await _join(a, "room:group0", "Alice")
@@ -132,8 +155,8 @@ def test_rtc_goes_only_to_target_with_server_stamped_from():
     asyncio.run(scenario())
 
 
-def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
-    async def scenario():
+def test_rtc_dropped_for_non_members_bad_kind_and_oversize() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             await _join(a, "room:group0", "Alice")
@@ -157,8 +180,8 @@ def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
     asyncio.run(scenario())
 
 
-def test_no_participant_limit_and_two_tabs_are_two_members():
-    async def scenario():
+def test_no_participant_limit_and_two_tabs_are_two_members() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with (
             websockets.connect(url) as a1,
@@ -176,15 +199,15 @@ def test_no_participant_limit_and_two_tabs_are_two_members():
     asyncio.run(scenario())
 
 
-def test_call_media_updates_roster():
-    async def scenario():
+def test_call_media_updates_roster() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
             await _call_join(a, A)
             await a.send(json.dumps({"type": "call-media", "cam": 1, "mic": False}))
-            st = await _state_where(b, lambda s: s["members"] and s["members"][0]["cam"] is True)
+            st = await _state_where(b, lambda s: bool(s["members"]) and s["members"][0]["cam"] is True)
             assert st["members"][0] == {
                 "id": A,
                 "user": "Alice",
@@ -199,8 +222,8 @@ def test_call_media_updates_roster():
     asyncio.run(scenario())
 
 
-def test_leave_removes_without_grace():
-    async def scenario():
+def test_leave_removes_without_grace() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
@@ -214,8 +237,8 @@ def test_leave_removes_without_grace():
     asyncio.run(scenario())
 
 
-def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
-    async def scenario():
+def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as b, websockets.connect(url) as c:
             a = await websockets.connect(url)
@@ -239,9 +262,9 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over():
     asyncio.run(scenario())
 
 
-def test_takeover_while_old_socket_still_open():
+def test_takeover_while_old_socket_still_open() -> None:
     # Wi-Fi drop: the client reconnects before the server notices the old socket is dead.
-    async def scenario():
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as b:
             a_old = await websockets.connect(url)
@@ -265,8 +288,8 @@ def test_takeover_while_old_socket_still_open():
     asyncio.run(scenario())
 
 
-def test_same_id_from_another_user_is_refused():
-    async def scenario():
+def test_same_id_from_another_user_is_refused() -> None:
+    async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as m:
             await _join(a, "room:group0", "Alice")
@@ -282,10 +305,10 @@ def test_same_id_from_another_user_is_refused():
     asyncio.run(scenario())
 
 
-def test_grace_expires_and_is_announced(monkeypatch):
+def test_grace_expires_and_is_announced(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(calls, "CALL_GRACE_S", 0.2)
 
-    async def scenario():
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as b:
             a = await websockets.connect(url)
@@ -302,11 +325,11 @@ def test_grace_expires_and_is_announced(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_room_cleanup_with_pending_grace(monkeypatch):
+def test_room_cleanup_with_pending_grace(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(calls, "CALL_GRACE_S", 0.2)
 
-    async def scenario():
-        runner, url, app = await _start(dict(default_cfg(), roomGraceMin=0.1 / 60))
+    async def scenario() -> None:
+        runner, url, app = await _start(default_cfg() | {"roomGraceMin": cast("int", 0.1 / 60)})
         a = await websockets.connect(url)
         await _join(a, "room:group0", "Alice")
         await _call_join(a, A)

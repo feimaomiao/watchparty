@@ -1,31 +1,45 @@
-"""Call photos (spec 2026-10-10 §3): the roster carries each member's `photos` setting; a photo
-request reaches its subject only when EVERYONE in the call has it on, and the subject's still is
-relayed (never stored) to the requester alone: in order, size-capped, only for a request the
-server forwarded, only from that request's subject."""
+"""Call photos (spec 2026-10-10 §3).
+
+The roster carries each member's `photos` setting; a photo request reaches its subject only when EVERYONE in
+the call has it on, and the subject's still is relayed (never stored) to the requester alone: in order,
+size-capped, only for a request the server forwarded, only from that request's subject.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import base64
 import json
+from typing import TYPE_CHECKING
+
 import pytest
 import websockets
 from helpers import until_mark
-from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
+from test_call import A, B, C, _call_join, _join, _recv_type, _start, _state_where
+
 from watchparty.call import calls
 from watchparty.messages import PhotoEndOut, PhotoNoOut, PhotoPartOut, PhotoReqOut
 
+if TYPE_CHECKING:
+    from websockets.asyncio.client import ClientConnection
+
 
 @pytest.fixture(autouse=True)
-def _quick_photo_rate(monkeypatch):
+def _quick_photo_rate(monkeypatch: pytest.MonkeyPatch) -> None:
     # one request per photographer every 2 s: the tests wait out the limit between requests
     monkeypatch.setattr(calls, "PHOTO_EVERY_S", 0.1)
 
 
-async def _no_frame(ws, types, sender):
+async def _no_frame(
+    ws: ClientConnection,
+    types: tuple[str, ...],
+    sender: ClientConnection,
+) -> bool:
     """True when nothing `sender` sent so far made the server send `ws` a frame of these types."""
     return not [f for f in await until_mark(ws, sender) if f["type"] in types]
 
 
-async def _room(url, *people):
+async def _room(url: str, *people: tuple[str, str, bool]) -> list[ClientConnection]:
     """Connect, say hello and join the call: [(ws, user, call id, photos)] -> sockets."""
     socks = []
     for user, cid, photos in people:
@@ -38,12 +52,12 @@ async def _room(url, *people):
     return socks
 
 
-def _req(to, rid="ph-0001"):
+def _req(to: str, rid: str = "ph-0001") -> str:
     return json.dumps({"type": "call-photo-req", "to": to, "rid": rid})
 
 
-def test_roster_carries_photos_and_call_media_changes_it():
-    async def scenario():
+def test_roster_carries_photos_and_call_media_changes_it() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, False))
         st = await _state_where(a, lambda s: len(s["members"]) == 2)
@@ -60,8 +74,8 @@ def test_roster_carries_photos_and_call_media_changes_it():
     asyncio.run(scenario())
 
 
-def test_request_needs_everyone_in_the_call():
-    async def scenario():
+def test_request_needs_everyone_in_the_call() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         # Cara (photos off) is in the call too: Alice may not photograph Bob even though both allow it
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, False))
@@ -83,8 +97,8 @@ def test_request_needs_everyone_in_the_call():
     asyncio.run(scenario())
 
 
-def test_photo_parts_relayed_in_order_to_the_requester_only():
-    async def scenario():
+def test_photo_parts_relayed_in_order_to_the_requester_only() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, True))
         await a.send(_req(B, "ph-r1"))
@@ -113,8 +127,8 @@ def test_photo_parts_relayed_in_order_to_the_requester_only():
     asyncio.run(scenario())
 
 
-def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
-    async def scenario():
+def test_only_the_subject_answers_and_out_of_order_or_junk_aborts() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, True))
         await a.send(_req(B, "ph-x1"))
@@ -140,8 +154,8 @@ def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
     asyncio.run(scenario())
 
 
-def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
-    async def scenario():
+def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(_req(B, "ph-d1"))
@@ -168,10 +182,10 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_size_cap_and_expiry(monkeypatch):
+def test_size_cap_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(calls, "PHOTO_TOTAL_MAX", 8000)
 
-    async def scenario():
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(_req(B, "ph-s1"))
@@ -196,8 +210,8 @@ def test_size_cap_and_expiry(monkeypatch):
 
 
 # ---- pure call is the whole call's mode (10-10: one switches, everyone switches) ----
-def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
-    async def scenario():
+def test_pure_call_switches_everyone_and_resets_when_the_call_empties() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, False), ("Bob", B, False))
         watcher = await websockets.connect(url)  # in the room, not in the call
@@ -214,7 +228,7 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
         assert (await _join(late, "room:group0", "Eve"))["call"]["pure"] is True
         # anyone in the call turns it off for everyone (paused is only ever said for "on")
         await b.send(json.dumps({"type": "call-pure", "on": False, "paused": True}))
-        st = await _state_where(a, lambda s: not s["pure"] and s["pureBy"])  # (older states may be queued)
+        st = await _state_where(a, lambda s: not s["pure"] and bool(s["pureBy"]))  # (older states may be queued)
         assert (st["pureBy"], st["purePaused"]) == ("Bob", False)
         # on again, then everyone leaves: the next call starts without it
         await b.send(json.dumps({"type": "call-pure", "on": True}))
@@ -230,8 +244,8 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties():
     asyncio.run(scenario())
 
 
-def test_pure_call_survives_a_server_restart_via_the_first_resume():
-    async def scenario():
+def test_pure_call_survives_a_server_restart_via_the_first_resume() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
@@ -252,8 +266,8 @@ def test_pure_call_survives_a_server_restart_via_the_first_resume():
     asyncio.run(scenario())
 
 
-def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
-    async def scenario():
+def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request() -> None:
+    async def scenario() -> None:
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(json.dumps({"type": "call-photo-req", "to": B, "rid": "ph-p1", "p2p": True}))

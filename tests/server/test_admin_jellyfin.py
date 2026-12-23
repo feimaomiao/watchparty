@@ -1,26 +1,50 @@
-"""/admin is for Jellyfin's administrators, and nobody else (admin.py). A browser gets in with the
-Jellyfin sign-in it already has on this site, or a name and password typed into the sign-in page:
-either opens a session (a cookie), and no browser password prompt ever shows. A script sends the name
-and password as HTTP Basic. Jellyfin is asked once while a sign-in stays in use, a Jellyfin that
-can't be asked is not a wrong sign-in, wrong ones lock the address, and the shared password counts
-only where there is no Jellyfin to ask."""
+"""/admin is for Jellyfin's administrators, and nobody else (admin.py).
+
+A browser gets in with the Jellyfin sign-in it already has on this site, or a name and password typed into
+the sign-in page: either opens a session (a cookie), and no browser password prompt ever shows. A script
+sends the name and password as HTTP Basic. Jellyfin is asked once while a sign-in stays in use, a Jellyfin
+that can't be asked is not a wrong sign-in, wrong ones lock the address, and the shared password counts
+only where there is no Jellyfin to ask.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import base64
 import json
+from typing import TYPE_CHECKING, Protocol
 
+import pytest
+from aiohttp import web
 from helpers import default_cfg, http, scratch_path, serve
 
-from watchparty import keys
-from watchparty import admin
+from watchparty import admin, keys
 from watchparty.app import create_app
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from email.message import Message
 
-def _jellyfin(users, asked=None):
-    """A fake Jellyfin sign-in: {(name, password): True (an administrator) / False (a viewer) / None
-    (can't be asked) / an Exception to raise}; anyone else's is a wrong sign-in."""
+    from watchparty.config import Config
+    from watchparty.identity import AdminCheck, AdminLogin
 
-    async def login(name, word):
+type Answer = tuple[int, Message, str]  # helpers.http's
+type Users = Mapping[tuple[str, str], bool | None | Exception]  # what _jellyfin says of each
+type Tokens = Mapping[str, bool | None]  # what _tokens says of each
+
+
+class Get(Protocol):
+    def __call__(self, headers: dict[str, str] | None = None, path: str = "/admin") -> asyncio.Future[Answer]: ...
+
+
+def _jellyfin(users: Users, asked: list[str] | None = None) -> AdminLogin:
+    """A fake Jellyfin sign-in.
+
+    {(name, password): True (an administrator) / False (a viewer) / None (can't be asked) / an Exception to
+    raise}; anyone else's is a wrong sign-in.
+    """
+
+    async def login(name: str, word: str) -> bool | None:
         if asked is not None:
             asked.append(name)
         verdict = users.get((name, word), False)
@@ -31,14 +55,14 @@ def _jellyfin(users, asked=None):
     return login
 
 
-def _as(name, word):
+def _as(name: str, word: str) -> dict[str, str]:
     return {"Authorization": "Basic " + base64.b64encode((name + ":" + word).encode()).decode()}
 
 
-def _tokens(verdicts, asked=None):
+def _tokens(verdicts: Tokens, asked: list[str] | None = None) -> AdminCheck:
     """A fake "whose token is this": {token: True (an administrator's) / False / None (can't be asked)}."""
 
-    async def check(token):
+    async def check(token: str) -> bool | None:
         if asked is not None:
             asked.append(token)
         return verdicts.get(token, False)
@@ -51,7 +75,13 @@ ADMIN_TOKEN, VIEWER_TOKEN, DOWN_TOKEN = "tok-admin-0001", "tok-viewer-001", "tok
 TOKENS = {ADMIN_TOKEN: True, VIEWER_TOKEN: False, DOWN_TOKEN: None}
 
 
-async def _start(users, admin_pw="", asked=None, tokens=None, cfg=None):
+async def _start(
+    users: Users,
+    admin_pw: str = "",
+    asked: list[str] | None = None,
+    tokens: Tokens | None = None,
+    cfg: Config | None = None,
+) -> tuple[web.Application, web.AppRunner, str, Get]:
     app = create_app(
         cfg or default_cfg(),
         scratch_path(),
@@ -62,13 +92,21 @@ async def _start(users, admin_pw="", asked=None, tokens=None, cfg=None):
     runner, base = await serve(app)
     loop = asyncio.get_running_loop()
 
-    def get(headers=None, path="/admin"):
+    def get(headers: dict[str, str] | None = None, path: str = "/admin") -> asyncio.Future[Answer]:
         return loop.run_in_executor(None, lambda: http(base + path, headers=headers or {}))
 
     return app, runner, base, get
 
 
-def _session(base, token=None, body=None, cookie=None, method="POST", headers=None, raw=None):
+def _session(
+    base: str,
+    token: str | None = None,
+    body: Mapping[str, object] | None = None,
+    cookie: str | None = None,
+    method: str = "POST",
+    headers: dict[str, str] | None = None,
+    raw: bytes | None = None,
+) -> asyncio.Future[tuple[int, Message, str, str]]:
     """POST (or DELETE) /admin/session as the pages do: (status, headers, body, the cookie it set)."""
     hdr = dict({"Content-Type": "application/json"}, **(headers or {}))
     if token:
@@ -77,20 +115,20 @@ def _session(base, token=None, body=None, cookie=None, method="POST", headers=No
         hdr["Cookie"] = cookie
     data = raw if raw is not None else json.dumps(body or {}).encode()
 
-    def go():
+    def go() -> tuple[int, Message, str, str]:
         st, h, text = http(base + "/admin/session", data, hdr, method)
         return st, h, text, (h.get("Set-Cookie") or "")
 
     return asyncio.get_running_loop().run_in_executor(None, go)
 
 
-def _cookie(set_cookie):
+def _cookie(set_cookie: str) -> str:
     """'wp_admin=<id>; HttpOnly; ...' -> the Cookie header a browser sends back."""
     return set_cookie.split(";")[0]
 
 
-def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in():
-    async def scenario():
+def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in() -> None:
+    async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         st, h, body = await get()
         assert st == 401 and 'id="signin"' in body  # (the sign-in page: see the tests below)
@@ -112,8 +150,8 @@ def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in():
     asyncio.run(scenario())
 
 
-def test_without_jellyfin_sign_in_and_without_a_password_admin_is_off():
-    async def scenario():
+def test_without_jellyfin_sign_in_and_without_a_password_admin_is_off() -> None:
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "")  # (Jellyfin sign-in off, no password)
         runner, base = await serve(app)
         loop = asyncio.get_running_loop()
@@ -124,11 +162,11 @@ def test_without_jellyfin_sign_in_and_without_a_password_admin_is_off():
     asyncio.run(scenario())
 
 
-def test_jellyfin_is_asked_once_while_the_sign_in_stays_in_use(monkeypatch):
+def test_jellyfin_is_asked_once_while_the_sign_in_stays_in_use(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         asked = []
         app, runner, _, get = await _start(USERS, asked=asked)
         me = _as("alice", "hunter2")
@@ -151,11 +189,11 @@ def test_jellyfin_is_asked_once_while_the_sign_in_stays_in_use(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_role_or_password_changed_in_jellyfin_shows_at_the_next_ask(monkeypatch):
+def test_a_role_or_password_changed_in_jellyfin_shows_at_the_next_ask(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         users = dict(USERS)
         _, runner, _, get = await _start(users)
         assert (await get(_as("alice", "hunter2")))[0] == 200
@@ -168,11 +206,11 @@ def test_a_role_or_password_changed_in_jellyfin_shows_at_the_next_ask(monkeypatc
     asyncio.run(scenario())
 
 
-def test_one_page_load_is_one_question_to_jellyfin():
-    async def scenario():
+def test_one_page_load_is_one_question_to_jellyfin() -> None:
+    async def scenario() -> None:
         asked, gate = [], asyncio.Event()
 
-        async def slow(name, word):
+        async def slow(name: str, word: str) -> bool:
             asked.append(name)
             await gate.wait()
             return True
@@ -195,8 +233,8 @@ def test_one_page_load_is_one_question_to_jellyfin():
     asyncio.run(scenario())
 
 
-def test_the_shared_password_opens_nothing_where_jellyfin_is_asked():
-    async def scenario():
+def test_the_shared_password_opens_nothing_where_jellyfin_is_asked() -> None:
+    async def scenario() -> None:
         asked = []
         _, runner, base, get = await _start(USERS, admin_pw="s3cret", asked=asked)
         st, _, body = await get()
@@ -212,8 +250,8 @@ def test_the_shared_password_opens_nothing_where_jellyfin_is_asked():
     asyncio.run(scenario())
 
 
-def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in():
-    async def scenario():
+def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in() -> None:
+    async def scenario() -> None:
         users = {("alice", "hunter2"): None, ("boom", "x"): OSError("down"), ("mira", "pw"): True}
         app, runner, base, get = await _start(users, admin_pw="s3cret")
         st, _, _, held = await _session(base, body={"name": "mira", "password": "pw"})
@@ -237,11 +275,11 @@ def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in():
     asyncio.run(scenario())
 
 
-def test_wrong_jellyfin_sign_ins_lock_the_address_like_wrong_passwords(monkeypatch):
+def test_wrong_jellyfin_sign_ins_lock_the_address_like_wrong_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         asked = []
         _, runner, _, get = await _start(USERS, asked=asked)
         for _ in range(admin.ADMIN_FREE_TRIES + 1):
@@ -260,8 +298,8 @@ def test_wrong_jellyfin_sign_ins_lock_the_address_like_wrong_passwords(monkeypat
 # ---- the browser's way in: a session (a cookie), opened without a browser prompt ----
 
 
-def test_with_no_sign_in_admin_is_the_sign_in_page_and_never_a_browser_prompt():
-    async def scenario():
+def test_with_no_sign_in_admin_is_the_sign_in_page_and_never_a_browser_prompt() -> None:
+    async def scenario() -> None:
         cfg = default_cfg()
         cfg["jellyfinPublicUrl"] = "https://jf.secret.example"
         _, runner, _, get = await _start(USERS, cfg=cfg)
@@ -284,8 +322,8 @@ def test_with_no_sign_in_admin_is_the_sign_in_page_and_never_a_browser_prompt():
     asyncio.run(scenario())
 
 
-def test_the_jellyfin_sign_in_this_browser_has_opens_a_session():
-    async def scenario():
+def test_the_jellyfin_sign_in_this_browser_has_opens_a_session() -> None:
+    async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         loop = asyncio.get_running_loop()
         st, _, body, set_cookie = await _session(base, token=ADMIN_TOKEN)
@@ -315,8 +353,8 @@ def test_the_jellyfin_sign_in_this_browser_has_opens_a_session():
     asyncio.run(scenario())
 
 
-def test_a_viewers_token_opens_nothing_and_is_never_counted_as_a_wrong_sign_in():
-    async def scenario():
+def test_a_viewers_token_opens_nothing_and_is_never_counted_as_a_wrong_sign_in() -> None:
+    async def scenario() -> None:
         asked = []
         app = create_app(
             default_cfg(), scratch_path(), "", admin_login=_jellyfin(USERS), admin_check=_tokens(TOKENS, asked)
@@ -337,11 +375,11 @@ def test_a_viewers_token_opens_nothing_and_is_never_counted_as_a_wrong_sign_in()
     asyncio.run(scenario())
 
 
-def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(monkeypatch):
+def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         tokens = dict(TOKENS)
         app, runner, base, get = await _start(USERS, tokens=tokens)
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
@@ -378,11 +416,11 @@ def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(mon
     asyncio.run(scenario())
 
 
-def test_a_name_and_password_typed_into_the_page_open_a_session(monkeypatch):
+def test_a_name_and_password_typed_into_the_page_open_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         asked = []
         app, runner, base, get = await _start(USERS, asked=asked)
         st, _, _, set_cookie = await _session(base, body={"name": "alice", "password": "hunter2", "path": "/admin"})
@@ -413,11 +451,11 @@ def test_a_name_and_password_typed_into_the_page_open_a_session(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_wrong_sign_ins_typed_into_the_page_lock_the_address_too(monkeypatch):
+def test_wrong_sign_ins_typed_into_the_page_lock_the_address_too(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         _, runner, base, get = await _start(USERS)
         _, _, _, set_cookie = await _session(base, body={"name": "alice", "password": "hunter2"})
         held = {"Cookie": _cookie(set_cookie)}
@@ -436,8 +474,8 @@ def test_wrong_sign_ins_typed_into_the_page_lock_the_address_too(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_the_session_request_must_be_json_and_small():
-    async def scenario():
+def test_the_session_request_must_be_json_and_small() -> None:
+    async def scenario() -> None:
         app, runner, base, _ = await _start(USERS)
         st, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN, headers={"Content-Type": "text/plain"})
         assert st == 415 and set_cookie == ""  # (what a form on another site could send)
@@ -451,8 +489,8 @@ def test_the_session_request_must_be_json_and_small():
     asyncio.run(scenario())
 
 
-def test_signing_out_ends_the_session():
-    async def scenario():
+def test_signing_out_ends_the_session() -> None:
+    async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         me = {"Cookie": _cookie(set_cookie)}
@@ -466,8 +504,8 @@ def test_signing_out_ends_the_session():
     asyncio.run(scenario())
 
 
-def test_the_cookie_is_secure_over_https_and_follows_a_sub_path():
-    async def scenario():
+def test_the_cookie_is_secure_over_https_and_follows_a_sub_path() -> None:
+    async def scenario() -> None:
         _, runner, base, _ = await _start(USERS)
         for hdr in ({"Origin": "https://wp.example"}, {"X-Forwarded-Proto": "https"}):
             _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN, headers=hdr)
@@ -487,13 +525,13 @@ def test_the_cookie_is_secure_over_https_and_follows_a_sub_path():
     asyncio.run(scenario())
 
 
-def test_without_jellyfin_sign_in_the_page_asks_for_the_password_alone():
-    async def scenario():
+def test_without_jellyfin_sign_in_the_page_asks_for_the_password_alone() -> None:
+    async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "s3cret", admin_check=_tokens(TOKENS))  # (JELLYFIN_AUTH=off)
         runner, base = await serve(app)
         loop = asyncio.get_running_loop()
 
-        def get(headers=None):
+        def get(headers: dict[str, str] | None = None) -> asyncio.Future[Answer]:
             return loop.run_in_executor(None, lambda: http(base + "/admin", headers=headers or {}))
 
         st, h, body = await get()
@@ -515,8 +553,8 @@ def test_without_jellyfin_sign_in_the_page_asks_for_the_password_alone():
     asyncio.run(scenario())
 
 
-def test_the_sessions_kept_stay_bounded():
-    async def scenario():
+def test_the_sessions_kept_stay_bounded() -> None:
+    async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         first = _cookie((await _session(base, body={"name": "alice", "password": "hunter2"}))[3])
         for _ in range(admin.ADMIN_SESSIONS_MAX + 5):
@@ -528,8 +566,8 @@ def test_the_sessions_kept_stay_bounded():
     asyncio.run(scenario())
 
 
-def test_quick_connect_is_offered_where_party_rooms_have_their_jellyfin_address():
-    async def scenario():
+def test_quick_connect_is_offered_where_party_rooms_have_their_jellyfin_address() -> None:
+    async def scenario() -> None:
         cfg = default_cfg()
         cfg["jellyfinPublicUrl"] = "https://jf.example"
         _, runner, _, get = await _start(USERS, cfg=cfg)
@@ -548,9 +586,9 @@ def test_quick_connect_is_offered_where_party_rooms_have_their_jellyfin_address(
     asyncio.run(scenario())
 
 
-def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrators():
-    async def scenario():
-        async def whoami(token):
+def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrators() -> None:
+    async def scenario() -> None:
+        async def whoami(token: str) -> str:
             return {ADMIN_TOKEN: "alice", VIEWER_TOKEN: "viewer"}.get(token, "")  # ("": nobody's)
 
         app = create_app(
@@ -576,18 +614,20 @@ def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrato
 # ---- what the review of this sign-in found ----
 
 
-def test_a_jellyfin_that_answers_5xx_cannot_say_who_is_an_administrator(monkeypatch):
-    """jellyfin_is_admin against a Jellyfin that is starting up (503): "can't say", never "no". A "no"
-    told a real administrator they weren't one, and the open admin page stopped renewing."""
+def test_a_jellyfin_that_answers_5xx_cannot_say_who_is_an_administrator(monkeypatch: pytest.MonkeyPatch) -> None:
+    """jellyfin_is_admin against a Jellyfin that is starting up (503): "can't say", never "no".
+
+    A "no" told a real administrator they weren't one, and the open admin page stopped renewing.
+    """
     from aiohttp import web
 
     from watchparty import identity
 
-    async def scenario():
+    async def scenario() -> None:
         answers = {"up": (200, {"Policy": {"IsAdministrator": True}}), "viewer": (200, {"Policy": {}})}
         answers.update({"starting": (503, None), "gateway": (502, None), "nobody": (401, None), "apikey": (400, None)})
 
-        async def me(request):
+        async def me(request: web.Request) -> web.Response:
             status, body = answers[request.headers.get("X-Emby-Token", "")]
             return web.json_response(body, status=status) if body is not None else web.Response(status=status)
 
@@ -602,11 +642,11 @@ def test_a_jellyfin_that_answers_5xx_cannot_say_who_is_an_administrator(monkeypa
     asyncio.run(scenario())
 
 
-def test_a_jellyfin_that_cannot_say_whose_token_it_is_is_a_503_not_a_refusal():
-    async def scenario():
+def test_a_jellyfin_that_cannot_say_whose_token_it_is_is_a_503_not_a_refusal() -> None:
+    async def scenario() -> None:
         asked = []
 
-        async def whoami(token):
+        async def whoami(token: str) -> str | None:
             return {ADMIN_TOKEN: "alice", DOWN_TOKEN: None}.get(token, "")
 
         app = create_app(
@@ -633,11 +673,13 @@ def test_a_jellyfin_that_cannot_say_whose_token_it_is_is_a_503_not_a_refusal():
     asyncio.run(scenario())
 
 
-def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(monkeypatch):
+def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         _, runner, base, get = await _start(USERS)
         for _ in range(admin.ADMIN_FREE_TRIES + 1):
             assert (await get(_as("alice", "guess"), "/admin/calls.json"))[0] == 401
@@ -653,14 +695,14 @@ def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(
     asyncio.run(scenario())
 
 
-def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(monkeypatch):
+def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         asked, gate = [], asyncio.Event()
 
-        async def slow(name, word):
+        async def slow(name: str, word: str) -> bool:
             asked.append(word)
             await gate.wait()
             return (name, word) == ("alice", "hunter2")
@@ -668,9 +710,9 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
         app = create_app(default_cfg(), scratch_path(), "", admin_login=slow, admin_check=_tokens(TOKENS))
         runner, base = await serve(app)
 
-        async def burst(n, tag):
+        async def burst(n: int, tag: str, expect: int) -> list[int]:
             tries = [_session(base, body={"name": "alice", "password": "%s-%d" % (tag, i)}) for i in range(n)]
-            while len(asked) < burst.expect:
+            while len(asked) < expect:
                 await asyncio.sleep(0.01)
             await asyncio.sleep(0.2)  # (every request has arrived: the rest were turned away unasked)
             gate.set()
@@ -679,14 +721,12 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
             return got
 
         # a fresh address: its free tries may be with Jellyfin at once, and no more
-        burst.expect = admin.ADMIN_FREE_TRIES
-        got = await burst(30, "a")
+        got = await burst(30, "a", expect=admin.ADMIN_FREE_TRIES)
         assert got == [401] * admin.ADMIN_FREE_TRIES + [429] * (30 - admin.ADMIN_FREE_TRIES)
         assert len(asked) == admin.ADMIN_FREE_TRIES and app[keys.ADMIN_FAILS]["flying"] == {}
         assert app[keys.ADMIN_FAILS]["by"]["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
         # past them: one at a time, each wrong one locking the address before the next is heard
-        burst.expect = admin.ADMIN_FREE_TRIES + 1
-        got = await burst(30, "b")
+        got = await burst(30, "b", expect=admin.ADMIN_FREE_TRIES + 1)
         assert got == [401] + [429] * 29 and len(asked) == admin.ADMIN_FREE_TRIES + 1
         clock[0] += 0.5
         assert (await _session(base, body={"name": "alice", "password": "c"}))[0] == 429  # (locked for 1 s)
@@ -710,11 +750,11 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
     asyncio.run(scenario())
 
 
-def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop():
-    async def scenario():
+def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop() -> None:
+    async def scenario() -> None:
         asked, gate = [], asyncio.Event()
 
-        async def slow(name, word):
+        async def slow(name: str, word: str) -> bool:
             asked.append(word)
             await gate.wait()
             return False
@@ -735,11 +775,11 @@ def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop():
     asyncio.run(scenario())
 
 
-def test_a_token_signed_out_on_the_pages_opens_no_session_for_a_while(monkeypatch):
+def test_a_token_signed_out_on_the_pages_opens_no_session_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         me = _cookie(set_cookie)

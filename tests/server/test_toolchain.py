@@ -1,11 +1,17 @@
-"""One lookup of the checkout's Python and of Google Chrome, tests/toolchain.js. Each script used to carry
-its own, right on the machine it was written on: on Windows ./run-tests.sh said there was no .venv, so
-neither the tests nor the commit hook ran there, and a fix to one e2e script left eleven copies behind."""
+"""One lookup of the checkout's Python and of Google Chrome, tests/toolchain.js.
+
+Each script used to carry its own, right on the machine it was written on: on Windows ./run-tests.sh said
+there was no .venv, so neither the tests nor the commit hook ran there, and a fix to one e2e script left
+eleven copies behind.
+"""
+
+from __future__ import annotations
 
 import os
 import re
 import socket
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -16,7 +22,7 @@ HARD_CODED = re.compile(
 )
 
 
-def scripts():
+def scripts() -> list[str]:
     got = subprocess.run(
         ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "*.js", "*.sh"],
         capture_output=True,
@@ -27,7 +33,7 @@ def scripts():
     return [f for f in got.stdout.split() if f != OWNER and not f.startswith((".claude/skills/", ".agents/"))]
 
 
-def test_no_script_finds_its_own_python_chrome_or_playwright():
+def test_no_script_finds_its_own_python_chrome_or_playwright() -> None:
     assert "run-tests.sh" in scripts()
     bad = []
     for f in scripts():
@@ -42,7 +48,7 @@ def test_no_script_finds_its_own_python_chrome_or_playwright():
     )
 
 
-def test_every_e2e_script_looks_for_a_leftover_server_first():
+def test_every_e2e_script_looks_for_a_leftover_server_first() -> None:
     """One left on the port answered in place of the script's own, and its checks ran on old code."""
     e2e = [f for f in scripts() if f.startswith("tests/e2e_") and f.endswith(".js")]
     bad = []
@@ -54,7 +60,7 @@ def test_every_e2e_script_looks_for_a_leftover_server_first():
     assert not bad, "`await portsFree(<port>)` (tests/toolchain.js) goes before the server starts in %s" % bad
 
 
-def test_a_taken_port_stops_the_script():
+def test_a_taken_port_stops_the_script() -> None:
     js = "require('./tests/toolchain').portsFree(+process.argv[1]).then(() => console.log('free'))"
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -66,7 +72,7 @@ def test_a_taken_port_stops_the_script():
     assert got.stdout.strip() == "free"
 
 
-def test_a_scratch_script_finds_what_the_repo_uses(tmp_path):
+def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
     """Scripts written outside the repo kept meeting "Cannot find module 'playwright'"."""
     if not subprocess.run(["node", os.path.join(ROOT, OWNER), "modules"], capture_output=True).stdout.strip():
         pytest.skip("npm install not run (CI's server-only runs)")
@@ -80,7 +86,7 @@ def test_a_scratch_script_finds_what_the_repo_uses(tmp_path):
         assert (got.returncode, got.stdout.strip()) == (0, said), got.stderr
 
 
-def test_the_python_it_finds_runs_the_server():
+def test_the_python_it_finds_runs_the_server() -> None:
     env = {k: v for k, v in os.environ.items() if k != "PY"}
     got = subprocess.run(["node", os.path.join(ROOT, OWNER), "python"], capture_output=True, text=True, env=env)
     assert got.returncode == 0, "no .venv found: run uv sync"

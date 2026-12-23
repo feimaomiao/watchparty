@@ -1,12 +1,17 @@
-"""The git commands that took other agents' work with them (.claude/hooks/git-guard.js), and the way to do
-without: tests/on-commit.js. `git stash` was the habit for seeing a test fail on old code, and files of
-another agent were swept into a commit, or put back to the last commit, more than once."""
+"""The git commands that took other agents' work with them (.claude/hooks/git-guard.js).
+
+And the way to do without: tests/on-commit.js. `git stash` was the habit for seeing a test fail on old code,
+and files of another agent were swept into a commit, or put back to the last commit, more than once.
+"""
+
+from __future__ import annotations
 
 import json
 import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -14,12 +19,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 GUARD = os.path.join(".claude", "hooks", "git-guard.js")
 
 
-def git(at, *args):
+def git(at: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
 
 
 @pytest.fixture(scope="module")
-def repo(tmp_path_factory):
+def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A repository with the guard in it, a worktree of it, and another repository."""
     top = tmp_path_factory.mktemp("guard")
     main = top / "main"
@@ -34,7 +39,7 @@ def repo(tmp_path_factory):
     return top
 
 
-def refused(repo, command, at="main"):
+def refused(repo: Path, command: str, at: str = "main") -> bool:
     call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo / at)}
     got = subprocess.run(
         ["node", str(repo / "main" / GUARD)], input=json.dumps(call), capture_output=True, text=True, encoding="utf-8"
@@ -58,7 +63,7 @@ def refused(repo, command, at="main"):
         "git -c core.hooksPath=/dev/null merge x",
     ],
 )
-def test_refused_in_every_checkout(repo, command):
+def test_refused_in_every_checkout(repo: Path, command: str) -> None:
     assert refused(repo, command) and refused(repo, command, "tree")
     assert not refused(repo, command, "other"), "another repository is not ours to guard"
 
@@ -77,7 +82,7 @@ def test_refused_in_every_checkout(repo, command):
         "git clean -fd",
     ],
 )
-def test_refused_only_where_agents_share_the_files(repo, command):
+def test_refused_only_where_agents_share_the_files(repo: Path, command: str) -> None:
     assert refused(repo, command)
     assert not refused(repo, command, "tree"), "a worktree is one agent's own"
     assert refused(repo, "cd ../main && " + command, "tree") and refused(repo, "git -C ../main" + command[3:], "tree")
@@ -97,11 +102,11 @@ def test_refused_only_where_agents_share_the_files(repo, command):
         'cd "$S/clone" && git add . && git commit -qam x',
     ],
 )
-def test_left_alone(repo, command):
+def test_left_alone(repo: Path, command: str) -> None:
     assert not refused(repo, command)
 
 
-def test_a_branch_unrelated_to_main_is_not_pushed(repo):
+def test_a_branch_unrelated_to_main_is_not_pushed(repo: Path) -> None:
     main = repo / "main"
     git(main, "branch", "old")
     git(repo / "tree", "commit", "-q", "--allow-empty", "-m", "new history")
@@ -114,14 +119,14 @@ def test_a_branch_unrelated_to_main_is_not_pushed(repo):
         assert not refused(repo, command, "tree"), command
 
 
-def test_claude_runs_it_on_both_shells():
+def test_claude_runs_it_on_both_shells() -> None:
     with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
         (entry,) = json.load(f)["hooks"]["PreToolUse"]
     assert set(entry["matcher"].split("|")) == {"Bash", "PowerShell"}
     assert entry["hooks"][0]["args"] == ["${CLAUDE_PROJECT_DIR}/" + GUARD.replace(os.sep, "/")]
 
 
-def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path):
+def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> None:
     """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
     here = tmp_path / "repo"
     (here / "tests").mkdir(parents=True)
@@ -132,7 +137,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path):
     git(here, "commit", "-q", "-m", "old")
     (here / "tests" / "new.py").write_text("", encoding="utf-8")
 
-    def run(*args):
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, PY=sys.executable)
         return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
 
@@ -144,7 +149,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path):
     assert run("HEAD").returncode == 2
 
 
-def test_the_tests_leave_the_repository_being_committed_to_alone(tmp_path):
+def test_the_tests_leave_the_repository_being_committed_to_alone(tmp_path: Path) -> None:
     """As in a commit hook (conftest.py): this file's own `git init` marked the real repository bare."""
     git(tmp_path, "init", "-q")
     config = (tmp_path / ".git" / "config").read_text(encoding="utf-8")

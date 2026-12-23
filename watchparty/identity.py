@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 # Where this server reaches Jellyfin now: set by JellyfinFinder (below) from the settings, and read at
 # call time (tests set it). Who each chat socket is, and who is an administrator, are asked of it.
-JELLYFIN_URL = "http://127.0.0.1:8096"
+JELLYFIN_URL: str = "http://127.0.0.1:8096"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's shape
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15
@@ -87,9 +87,11 @@ def _seen_admin(ok: bool) -> None:
 
 
 async def jellyfin_whoami(token: str) -> str | None:
-    """The Jellyfin account an access token belongs to: its name; "" when Jellyfin says the token
-    is no user's (401/403, or an API key's 400); None when Jellyfin could not be asked (down,
-    5xx) -- the hello is refused either way, but only a verdict is cached."""
+    """The name of the Jellyfin account an access token belongs to.
+
+    "" when Jellyfin says the token is no user's (401/403, or an API key's 400); None when Jellyfin could not
+    be asked (down, 5xx) -- the hello is refused either way, but only a verdict is cached.
+    """
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
@@ -110,9 +112,12 @@ async def jellyfin_whoami(token: str) -> str | None:
 
 
 async def jellyfin_is_admin(token: str) -> bool | None:
-    """Ask Jellyfin who `token` is. True/False, or None when Jellyfin could not say: unreachable, or
-    answering 5xx as it does while it starts (the caller answers 503 rather than caching a verdict
-    it does not have; "no" here would tell a real administrator they aren't one)."""
+    """Ask Jellyfin who `token` is.
+
+    True/False, or None when Jellyfin could not say: unreachable, or answering 5xx as it does while it starts
+    (the caller answers 503 rather than caching a verdict it does not have; "no" here would tell a real
+    administrator they aren't one).
+    """
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
@@ -134,10 +139,12 @@ _ADMIN_CLIENT = 'MediaBrowser Client="Watch Party", Device="Admin page", DeviceI
 
 
 async def jellyfin_admin_login(username: str, password: str) -> bool | None:
-    """/admin's sign-in: is this a Jellyfin administrator's name and password? True; False when
-    Jellyfin refuses them or the account is no administrator; None when Jellyfin could not be asked
-    (down, 5xx). The session Jellyfin opens for the check is signed out again at once: nothing of it
-    is kept here."""
+    """Whether a name and password are a Jellyfin administrator's, or None when Jellyfin can't say.
+
+    /admin's sign-in: is this a Jellyfin administrator's name and password? True; False when Jellyfin refuses
+    them or the account is no administrator; None when Jellyfin could not be asked (down, 5xx). The session
+    Jellyfin opens for the check is signed out again at once: nothing of it is kept here.
+    """
     timeout = aiohttp.ClientTimeout(total=8)
     try:
         async with _client() as s:
@@ -195,9 +202,12 @@ def refusal_status(why: str | None) -> int:
 
 
 class Identity:
-    """Who a Jellyfin access token belongs to, for the hello and every HTTP route that acts for someone
-    (the room list, the copies slot): `check` (jellyfin_whoami) asked once per token
-    and cached by the token's hash. check None trusts the name the caller claims (config jellyfinAuth off)."""
+    """Who a Jellyfin access token belongs to.
+
+    For the hello and every HTTP route that acts for someone (the room list, the copies slot): `check`
+    (jellyfin_whoami) asked once per token and cached by the token's hash. check None trusts the name the
+    caller claims (config jellyfinAuth off).
+    """
 
     def __init__(self, check: Whoami | None) -> None:
         self.check = check
@@ -214,15 +224,20 @@ class Identity:
         return self.check is not None
 
     def forget(self) -> None:
-        """Drop every cached name (Jellyfin moved, or sign-in changed); questions already asked
-        still answer their callers, but what they say is not kept."""
+        """Drop every cached name.
+
+        Jellyfin moved, or sign-in changed. Questions already asked still answer their callers, but what they
+        say is not kept.
+        """
         self._gen += 1
         self._cache.clear()
         self._pending.clear()
 
     async def whoami(self, token: object) -> str | None:
-        """Its account name, "" to refuse, or None when Jellyfin can't be asked -- never cached, so the
-        next try asks. Callers asking about the same token at once share one question."""
+        """Its account name, "" to refuse, or None when Jellyfin can't be asked -- never cached, so the next try asks.
+
+        Callers asking about the same token at once share one question.
+        """
         if not isinstance(token, str) or not _TOKEN_RE.match(token):
             return ""
         now = time.monotonic()
@@ -273,8 +288,10 @@ class Identity:
         return name
 
     async def user(self, token: object, claimed: object, unnamed: str) -> tuple[str | None, str | None]:
-        """(name, None), or (None, "jellyfin") when Jellyfin can't be asked / (None, "auth") when the
-        token is nobody's. With checks off, the claimed name (or `unnamed`)."""
+        """(name, None), or (None, "jellyfin") when Jellyfin can't be asked / (None, "auth") when the token is nobody's.
+
+        With checks off, the claimed name (or `unnamed`).
+        """
         if self.check is None:
             return _clean_field(claimed, 64) or unnamed, None
         name = await self.whoami(token)
@@ -295,8 +312,11 @@ log = logging.getLogger("watchparty")
 
 
 async def jellyfin_public_info(url: str) -> JellyfinInfo | None:
-    """Jellyfin's own public answer at `url` (/System/Info/Public): {"id", "name", "version"}, or None
-    when nothing there answers as a Jellyfin."""
+    """What the Jellyfin at `url` says of itself to anyone, or None.
+
+    Jellyfin's own public answer at `url` (/System/Info/Public): {"id", "name", "version"}, or None when
+    nothing there answers as a Jellyfin.
+    """
     timeout = aiohttp.ClientTimeout(total=4)
     try:
         async with _client() as s:
@@ -316,8 +336,10 @@ async def jellyfin_public_info(url: str) -> JellyfinInfo | None:
 
 
 def jellyfin_candidates(cfg: Config) -> list[str]:
-    """The addresses to try, in order: the one set for the server alone, else the browsers' and then
-    the usual places."""
+    """The addresses to try, in order.
+
+    The one set for the server alone, else the browsers' and then the usual places.
+    """
     own = cfg.get("jellyfinServerUrl") or ""
     if own:
         return [own]
@@ -326,9 +348,12 @@ def jellyfin_candidates(cfg: Config) -> list[str]:
 
 
 async def find_jellyfin(cfg: Config, info: AskInfo = jellyfin_public_info) -> JellyfinState:
-    """-> {"url", "id", "name", "version", "how"} for the first address where the settings' Jellyfin
-    answers ("how": "set" = jellyfinServerUrl, "same" = the browsers' address, "found" = a usual
-    place), or {"url": None, "error"} when none does."""
+    """Look for the settings' Jellyfin at each address it may have.
+
+    -> {"url", "id", "name", "version", "how"} for the first address where the settings' Jellyfin answers
+    ("how": "set" = jellyfinServerUrl, "same" = the browsers' address, "found" = a usual place), or {"url":
+    None, "error"} when none does.
+    """
     want = cfg.get("jellyfinId") or ""
     own, pub = cfg.get("jellyfinServerUrl") or "", cfg.get("jellyfinPublicUrl") or ""
     tried = jellyfin_candidates(cfg)
@@ -352,11 +377,13 @@ async def find_jellyfin(cfg: Config, info: AskInfo = jellyfin_public_info) -> Je
 
 
 class JellyfinFinder:
-    """Keeps identity.JELLYFIN_URL on the settings' Jellyfin: looked for at start and after each save in
-    /admin, then every JELLYFIN_CHECK_S again while it is not found or only found at a usual place (so
-    the address set wins back once it answers), else only when the one in use stops answering. `state`
-    is what /admin shows; `on_move()` runs when the address changes (the app forgets what the old one
-    said about whom)."""
+    """Finds the settings' Jellyfin, and finds it again when it moves.
+
+    Keeps identity.JELLYFIN_URL on the settings' Jellyfin: looked for at start and after each save in /admin,
+    then every JELLYFIN_CHECK_S again while it is not found or only found at a usual place (so the address set
+    wins back once it answers), else only when the one in use stops answering. `state` is what /admin shows;
+    `on_move()` runs when the address changes (the app forgets what the old one said about whom).
+    """
 
     def __init__(
         self, config: Config, info: AskInfo = jellyfin_public_info, on_move: Callable[[], object] | None = None

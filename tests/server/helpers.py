@@ -1,5 +1,8 @@
-"""Shared test plumbing: a real AppRunner on port 0, a blocking HTTP helper, 7TV stubs, and the chat
-socket's first steps (hello, a call join, waiting for a frame)."""
+"""What the server's tests share.
+
+A real AppRunner on port 0, a blocking HTTP helper, 7TV stubs, and the chat socket's first steps (hello, a call
+join, waiting for a frame).
+"""
 
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from email.message import Message
-from typing import TYPE_CHECKING, get_args, get_origin, NotRequired, get_type_hints
+from typing import TYPE_CHECKING, NotRequired, cast, get_args, get_origin, get_type_hints
 
 from aiohttp import web
 
@@ -68,7 +71,9 @@ def http(
     url: str, data: bytes | None = None, headers: dict[str, str] | None = None, method: str | None = None
 ) -> tuple[int, Message, str]:
     """Blocking request -> (status, headers, body text); HTTP errors are returned, not raised.
-    Call it via run_in_executor from inside a scenario."""
+
+    Call it via run_in_executor from inside a scenario.
+    """
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         r = urllib.request.urlopen(req)
@@ -108,7 +113,7 @@ async def recv_type[M: ServerMessage](ws: ClientConnection, shape: type[M], time
     while True:
         m = await recv(ws, timeout)
         if m["type"] in want:
-            return m
+            return cast(M, m)
 
 
 async def join(ws: ClientConnection, group: str, user: str) -> JoinedOut:
@@ -137,10 +142,12 @@ _marks = itertools.count()
 
 
 async def until_mark(ws: ClientConnection, sender: ClientConnection | None = None) -> list[ServerMessage]:
-    """Every frame `ws` gets before a chat message `sender` (default: ws itself) sends now. The server
-    handles a socket's frames in order and sends each socket its frames in order, so whatever an
-    earlier frame made it send is in the list: "nothing came" needs no timeout. (The other sockets
-    in the room get the message too; each mark is its own text.)"""
+    """Every frame `ws` gets before a chat message that `sender` (default: ws itself) sends now.
+
+    The server handles a socket's frames in order and sends each socket its frames in order, so whatever an
+    earlier frame made it send is in the list: "nothing came" needs no timeout. (The other sockets in the room
+    get the message too; each mark is its own text.)
+    """
     text = "mark-%d" % next(_marks)
     await (sender or ws).send(json.dumps({"type": "msg", "text": text}))
     out: list[ServerMessage] = []

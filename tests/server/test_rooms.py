@@ -1,23 +1,52 @@
 """The homepage's rooms (GET /rooms.json, POST /rooms, DELETE /rooms/<id>) and room-meta (Edit room)."""
 
+from __future__ import annotations
+
 import asyncio
 import json
-import websockets
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, TypedDict
+
 import aiohttp
-from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
+import pytest
+import websockets
+from aiohttp import web
+from helpers import chat_ws, default_cfg, scratch_path, serve
+from helpers import recv_type as _recv_type
+
 from watchparty import keys
 from watchparty.app import create_app
-from watchparty.room import rooms
 from watchparty.messages import CopyPrefOut, CopyStatesOut, ErrorOut, JoinedOut, RoomDeletedOut, RoomMetaOut, ShowsOut
+from watchparty.room import rooms
+
+if TYPE_CHECKING:
+    from websockets.asyncio.client import ClientConnection
+
+    from watchparty.config import Config
+    from watchparty.identity import AdminCheck, Whoami
+    from watchparty.room.rooms import RoomCard
+
+
+class RoomsJson(TypedDict):
+    """GET /rooms.json."""
+
+    rooms: list[RoomCard]
+    admin: bool
+
 
 S1, E1 = "1" * 32, "e" * 32
 
 
-async def _nobody_is_admin(token):
+async def _nobody_is_admin(token: str) -> bool:
     return False
 
 
-async def _start(history_path=None, identity_check=None, cfg=None, admin_check=_nobody_is_admin):
+async def _start(
+    history_path: str | None = None,
+    identity_check: Whoami | None = None,
+    cfg: Config | None = None,
+    admin_check: AdminCheck = _nobody_is_admin,
+) -> tuple[web.AppRunner, str, web.Application]:
     """admin_check: /rooms.json asks it once sign-in checks are on (a fake: the real one asks Jellyfin)."""
     app = create_app(
         cfg or default_cfg(),
@@ -31,10 +60,10 @@ async def _start(history_path=None, identity_check=None, cfg=None, admin_check=_
     return runner, base, app
 
 
-def test_create_list_rename_and_delete_a_room(caplog):
+def test_create_list_rename_and_delete_a_room(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="watchparty")
 
-    async def scenario():
+    async def scenario() -> None:
         runner, base, app = await _start()
         H = {"X-Watchparty-User": "alice"}
         async with aiohttp.ClientSession() as s:
@@ -88,9 +117,9 @@ def test_create_list_rename_and_delete_a_room(caplog):
     asyncio.run(scenario())
 
 
-def test_the_room_list_needs_a_jellyfin_sign_in():
-    async def scenario():
-        async def identify(token):
+def test_the_room_list_needs_a_jellyfin_sign_in() -> None:
+    async def scenario() -> None:
+        async def identify(token: str) -> str:
             return {"g00dtoken0123456789": "alice"}.get(token, "")
 
         runner, base, _ = await _start(identity_check=identify)
@@ -115,25 +144,27 @@ def test_the_room_list_needs_a_jellyfin_sign_in():
     asyncio.run(scenario())
 
 
-def test_the_room_list_says_whether_the_caller_is_a_jellyfin_administrator():
-    """`admin` (the pages then link to /admin): Jellyfin's word for the caller's own token; false while
-    Jellyfin can't be asked."""
+def test_the_room_list_says_whether_the_caller_is_a_jellyfin_administrator() -> None:
+    """`admin` (the pages then link to /admin): Jellyfin's word for the caller's own token.
+
+    False while Jellyfin can't be asked.
+    """
     ADMIN, USER, UNSURE = "adm1ntoken0123456789", "us3rtoken0123456789", "unsur3token0123456789"
 
-    async def scenario():
+    async def scenario() -> None:
         asked = []
 
-        async def identify(token):
+        async def identify(token: str) -> str:
             return {ADMIN: "root", USER: "alice", UNSURE: "carol"}.get(token, "")
 
-        async def admin_check(token):
+        async def admin_check(token: str) -> bool | None:
             asked.append(token)
             return {ADMIN: True, USER: False}.get(token)  # (None: Jellyfin could not be asked)
 
         runner, base, _ = await _start(identity_check=identify, admin_check=admin_check)
         async with aiohttp.ClientSession() as s:
 
-            async def listed(token):
+            async def listed(token: str) -> RoomsJson:
                 r = await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": token})
                 assert r.status == 200
                 return await r.json()
@@ -155,11 +186,11 @@ def test_the_room_list_says_whether_the_caller_is_a_jellyfin_administrator():
     asyncio.run(scenario())
 
 
-def test_with_sign_in_checks_off_nobody_is_an_administrator():
-    async def scenario():
+def test_with_sign_in_checks_off_nobody_is_an_administrator() -> None:
+    async def scenario() -> None:
         asked = []
 
-        async def admin_check(token):
+        async def admin_check(token: str) -> bool:
             asked.append(token)
             return True
 
@@ -176,8 +207,8 @@ def test_with_sign_in_checks_off_nobody_is_an_administrator():
 # ---- who can join (10-31: chosen at creation; only the creator changes it) ----
 
 
-def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():
-    async def scenario():
+def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else() -> None:
+    async def scenario() -> None:
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
             r = await (
@@ -213,8 +244,8 @@ def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():
     asyncio.run(scenario())
 
 
-def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
-    async def scenario():
+def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go() -> None:
+    async def scenario() -> None:
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
             rid = (
@@ -269,10 +300,10 @@ def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
 # ---- review fixes (2026-10-31) ----
 
 
-def test_a_deleted_rooms_id_is_refused_for_a_while():
+def test_a_deleted_rooms_id_is_refused_for_a_while() -> None:
     """R5: a tab reconnecting after the delete re-made the room."""
 
-    async def scenario():
+    async def scenario() -> None:
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
             rid = (
@@ -291,11 +322,11 @@ def test_a_deleted_rooms_id_is_refused_for_a_while():
     asyncio.run(scenario())
 
 
-def test_named_rooms_are_capped(monkeypatch):
+def test_named_rooms_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
     """R7: history.json is rewritten whole at every save."""
     monkeypatch.setattr(rooms, "ROOMS_MAX", 2)
 
-    async def scenario():
+    async def scenario() -> None:
         runner, base, _ = await _start()
         async with aiohttp.ClientSession() as s:
             for i, want in ((1, 200), (2, 200), (3, 409)):
@@ -307,14 +338,14 @@ def test_named_rooms_are_capped(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
+def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused() -> None:
     # wire.read_json_body: one read can hand back part of a body (a handler once took that as all)
-    async def scenario():
+    async def scenario() -> None:
         runner, base, app = await _start()
         H = {"X-Watchparty-User": "alice"}
         body = json.dumps({"name": "Pieces", "shows": [{"series": S1, "next": E1}]}).encode()
 
-        async def pieces():
+        async def pieces() -> AsyncIterator[bytes]:
             for k in range(0, len(body), 7):
                 yield body[k : k + 7]
                 await asyncio.sleep(0.01)
@@ -327,7 +358,7 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
             )
             assert r.status == 413
 
-            async def huge():
+            async def huge() -> AsyncIterator[bytes]:
                 for _ in range(40):
                     yield b" " * 1024
 
@@ -337,19 +368,21 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused():
     asyncio.run(scenario())
 
 
-def test_the_room_id_alphabets_agree():
+def test_the_room_id_alphabets_agree() -> None:
     # room.js makes ids for Watch together (newRoomId), the server for the homepage: one alphabet
     import os
     import re
 
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "room.js"), encoding="utf-8").read()
-    js = re.search(r"var ID_CHARS = '([^']+)'", src).group(1)
+    found = re.search(r"var ID_CHARS = '([^']+)'", src)
+    assert found is not None
+    js = found.group(1)
     assert js == rooms._ROOM_ID_CHARS
     assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)  # and every id made of it is one the server takes
 
 
-def test_streaming_only_is_each_members_own_choice_for_each_room():
-    async def scenario():
+def test_streaming_only_is_each_members_own_choice_for_each_room() -> None:
+    async def scenario() -> None:
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
             H = {"X-Watchparty-User": "alice"}
@@ -357,7 +390,7 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
             rb = (await (await s.post(base + "/rooms", json={"name": "B"}, headers=H)).json())["id"]
         ws_url = chat_ws(base)
 
-        async def join(group, user):
+        async def join(group: str, user: str) -> tuple[ClientConnection, JoinedOut]:
             w = await websockets.connect(ws_url)
             await w.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
             return w, await _recv_type(w, JoinedOut)
@@ -390,9 +423,9 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
     asyncio.run(scenario())
 
 
-def test_each_member_says_how_much_of_the_movie_their_browser_holds():
+def test_each_member_says_how_much_of_the_movie_their_browser_holds() -> None:
     # 2026-11-02 movies in pieces: each browser's own budget decides how much it holds; the room hears all
-    async def scenario():
+    async def scenario() -> None:
         runner, base, app = await _start()
         async with aiohttp.ClientSession() as s:
             rid = (
@@ -400,7 +433,7 @@ def test_each_member_says_how_much_of_the_movie_their_browser_holds():
             )["id"]
         ws_url = chat_ws(base)
 
-        async def join(group, user):
+        async def join(group: str, user: str) -> ClientConnection:
             w = await websockets.connect(ws_url)
             await w.send(json.dumps({"type": "hello", "groupId": group, "user": user}))
             await _recv_type(w, JoinedOut)
