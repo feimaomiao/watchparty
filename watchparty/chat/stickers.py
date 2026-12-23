@@ -17,14 +17,14 @@ EMOTICON_GLYPHS = frozenset(
 )
 
 
-def sticker_ok(e, emote_names=(), reaction_set=()):
+def sticker_ok(e, emote_names=(), reaction_set=(), gif_names=()):
     """Only what the sticker tray can produce: a 7TV name, a reactionSet entry, an emoticon
-    glyph. A looser "looks like emoji" test let free text be pinned over everyone's movie.
+    glyph, one of the room's GIFs. A looser "looks like emoji" test let free text be pinned over everyone's movie.
     No length cap: those lists already bound it, and 7TV names run to 100 characters (a cap
     of 64 refused the live set's two campfire emotes as "Can't stick that")."""
     if not isinstance(e, str) or not e:
         return False
-    return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names
+    return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names or e in gif_names
 
 
 def snap_scale(s):

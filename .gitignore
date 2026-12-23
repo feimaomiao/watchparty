@@ -9,6 +9,7 @@ config.json
 data/
 profiles.json
 /pictures/
+/gifs/
 telemetry.jsonl*
 watchparty.log*
 *.log

@@ -19,7 +19,7 @@ from watchparty.room import timeline as tlmod
 from watchparty.call import calls
 from watchparty.identity import Identity
 from watchparty.jsonfile import write_json
-from watchparty.room import rooms
+from watchparty.room import roomgifs, rooms
 from watchparty.room.party import PartyRoom, room_meta, room_name
 from watchparty.chat.stickers import (
     clamp01,
@@ -129,6 +129,7 @@ class HistoryStore:
     def __init__(self, path):
         self.path = path
         self._warned = False
+        self.was_read = False  # load() found a history.json it could read: what isn't in it is in no room
 
     def load(self):
         if not self.path:
@@ -141,11 +142,13 @@ class HistoryStore:
         except Exception as e:
             log.warning("history.json unreadable (%s); starting with empty chat", e)
             return {}
-        return data if isinstance(data, dict) else {}
+        self.was_read = isinstance(data, dict)
+        return data if self.was_read else {}
 
     def write(self, rooms):
+        """Whether what is on disk is `rooms` now (memory only: it always is)."""
         if not self.path:
-            return
+            return True
         data = {}
         for g, r in rooms.items():
             p = r.party.to_json(wire.now_ms(), r.active_at)
@@ -157,10 +160,12 @@ class HistoryStore:
             # backslashreplace: a lone surrogate used to fail every write, all rooms'
             write_json(self.path, data, errors="backslashreplace", ensure_ascii=False)
             self._warned = False
+            return True
         except (OSError, ValueError) as e:
             if not self._warned:
                 log.warning("cannot write %s (%s); chat history will not survive a restart", self.path, e)
                 self._warned = True
+            return False
 
 
 class Outbox:
@@ -306,7 +311,9 @@ def shows_note(was, now):
 class Hub:
     """Transport-agnostic room routing. `config` is the live config dict (read each use)."""
 
-    def __init__(self, config, profiles=None, calllog=None, history=None, identify=None, turn=None, probe=None):
+    def __init__(
+        self, config, profiles=None, calllog=None, history=None, identify=None, turn=None, probe=None, gifs_dir=None
+    ):
         self.config = config
         self.rooms = {}
         self.history = history if history is not None else HistoryStore(None)
@@ -357,6 +364,7 @@ class Hub:
             self._frames[t] = self._timeline_frame
         self.sticker_rate = {}  # user -> sticker_gate state; per USER so extra tabs don't help
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
+        self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
         self._bg = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
@@ -434,6 +442,8 @@ class Hub:
             if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
                 r.active_at = float(p["active"])
             self._arm_expire(r.group, r)  # (nobody's in a room just restored; a named one isn't armed)
+        if self.history.was_read:  # (else no room is known, and every GIF would look like nobody's)
+            self.gifs.sweep()
 
     def save_history(self):
         if self._save_timer is None:
@@ -443,7 +453,7 @@ class Hub:
         if self._save_timer is not None:
             self._save_timer.cancel()
             self._save_timer = None
-        self.history.write(self.rooms)
+        return self.history.write(self.rooms)
 
     def _arm_expire(self, group, room):
         if room.expire is not None:
@@ -457,6 +467,7 @@ class Hub:
             if not room.clients and self.rooms.get(group) is room:
                 self.rooms.pop(group, None)
                 self.save_history()
+                self.gifs.forget(room.party.gifs)
 
         grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
@@ -528,13 +539,14 @@ class Hub:
                 await self._broadcast(room, {"type": "unsticker", "id": sid})
             return
         names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
+        gifs = [g["name"] for g in room.party.gifs]
         e = m.get("e")
         scale = snap_scale(m.get("s"))
 
         async def no(reason, retry_ms=0):
             await self._send(ws, json.dumps({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
 
-        if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", [])):
+        if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", []), gifs):
             return await no("bad")
         rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
         wait = sticker_gate(rate, now)
@@ -1161,6 +1173,7 @@ class Hub:
                         "timeline": dict(room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
                         "meta": dict(room.party.meta),
                         "shows": room.party.shows_wire(),
+                        "gifs": room.party.gifs,
                         "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }

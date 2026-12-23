@@ -1,11 +1,12 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
-join) and its shows. `Room.party` holds one: every chat room is a party room (`room:<id>`)."""
+join), its shows and its GIFs. `Room.party` holds one: every chat room is a party room (`room:<id>`)."""
 
 import logging
 import math
 import re
 from watchparty.room import timeline as tlmod
 from watchparty import wire
+from watchparty.chat.gifs import clean_gifs
 from watchparty.wire import _clean_field
 
 log = logging.getLogger("watchparty")
@@ -178,6 +179,7 @@ class PartyRoom:
         # marked played after this (room.js healNext: Show B S2E19, left at 96% on 11-10 before leftShow
         # existed); one picked by hand later than its last play (a rewatch) stays. Every listed show has one.
         self.next_at = {}
+        self.gifs = []  # the room's own GIFs, oldest first (chat/gifs.py; roomgifs.py adds and removes)
 
     @property
     def drop_pause(self):
@@ -265,11 +267,13 @@ class PartyRoom:
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
         last use (the homepage sorts by it)."""
         tl = self.timeline.to_json(now)
-        if tl is None and not self.meta and not self.shows and not self.stream_only:
+        if tl is None and not self.meta and not self.shows and not self.stream_only and not self.gifs:
             return None
         d = {"meta": dict(self.meta), "shows": self.shows_wire(), "active": active}
         if self.stream_only:
             d["streamOnly"] = sorted(self.stream_only)
+        if self.gifs:
+            d["gifs"] = list(self.gifs)
         if tl is not None:
             d["timeline"] = tl
         return d
@@ -296,4 +300,5 @@ class PartyRoom:
                 at = stamps.get(x["series"])
                 p.next_at[x["series"]] = at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else 0
         p.stream_only = set(user_names(d.get("streamOnly"), STREAM_ONLY_MAX))
+        p.gifs = clean_gifs(d.get("gifs"))
         return p
