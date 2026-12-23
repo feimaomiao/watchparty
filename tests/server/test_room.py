@@ -113,6 +113,25 @@ def test_a_subtitle_style_reaches_everyone_and_whoever_joins_later():
     asyncio.run(scenario())
 
 
+def test_the_rooms_colors_reach_everyone_and_whoever_joins_later():
+    async def scenario():
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as a, websockets.connect(url) as b:
+            await _join(a, "alice")
+            await _join(b, "bob")
+            await _send(b, type="room-meta", theme={"accent": "#93B5FF", "bg": "nope"})  # anyone can
+            for ws in (a, b):
+                m = await _recv_type(ws, "room-meta")
+                assert m["meta"]["theme"] == {"accent": "#93b5ff"} and m["user"] == "bob"
+            async with websockets.connect(url) as c:
+                assert (await _join(c, "carol"))["meta"]["theme"] == {"accent": "#93b5ff"}
+            await _send(a, type="room-meta", theme=None)
+            assert "theme" not in (await _recv_type(b, "room-meta"))["meta"]
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 async def _playing(a, b):
     """alice and bob both playing A; the frames they saw on the way are read."""
     await _send(a, type="tl-load", item=A)
@@ -461,7 +480,12 @@ def test_a_room_and_everything_it_holds_survive_a_restart():
             await _join(a, "alice", group)
             await _join(b, "bob", group)
             await _send(
-                b, type="room-meta", dropPause=False, duck={"on": True, "db": 99}, gifFilter="high"
+                b,
+                type="room-meta",
+                dropPause=False,
+                duck={"on": True, "db": 99},
+                gifFilter="high",
+                theme={"bg": "#102030"},
             )  # anyone can
             m = await _recv_type(a, "room-meta")
             assert m["meta"]["dropPause"] is False and m["meta"]["duck"] == {"on": True, "db": 30}
@@ -491,6 +515,7 @@ def test_a_room_and_everything_it_holds_survive_a_restart():
             j = await _join(b, "bob", group)
             assert j["meta"]["dropPause"] is False and j["meta"]["duck"] == {"on": True, "db": 30}
             assert j["meta"]["emoteSets"] == ["abc123"] and j["meta"]["gifFilter"] == "high"
+            assert j["meta"]["theme"] == {"bg": "#102030"}
             assert j["shows"] == [{"series": S1, "next": E2, "by": "alice", "nextAt": at}]
             t = j["timeline"]
             assert (t["item"], t["pos"], t["phase"], t["audio"]) == (A, 30, "paused", 2) and "shows" not in t

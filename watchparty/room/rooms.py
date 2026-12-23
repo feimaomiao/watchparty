@@ -89,7 +89,9 @@ class PartyRooms:
         if self.hub.emote_sets_changed is not None:
             self.hub.emote_sets_changed(group)
 
-    def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None, emote_sets=None):
+    def create(
+        self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None, emote_sets=None, theme=None
+    ):
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if self.full():
@@ -110,6 +112,7 @@ class PartyRooms:
                 "dropPause": drop_pause,
                 "duck": duck,
                 "emoteSets": emote_sets,
+                "theme": theme,
             }
         )
         room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
@@ -201,6 +204,7 @@ class PartyRooms:
             "item": tl.item,
             "phase": tl.phase,
             "shows": [dict(x) for x in p.shows],
+            "theme": p.meta.get("theme"),
             "active": int(room.active_at),
         }
 
@@ -223,7 +227,7 @@ async def rooms_json(request):
 
 async def rooms_create(request):
     """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed,
-    dropPause, duck, emoteSets} -> {id, name}."""
+    dropPause, duck, emoteSets, theme} -> {id, name}."""
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
     if why == "size":
@@ -240,6 +244,7 @@ async def rooms_create(request):
             body.get("dropPause"),
             body.get("duck"),
             body.get("emoteSets"),
+            body.get("theme"),
         )
     except ValueError as e:
         raise web.HTTPConflict(text=str(e)) from None
