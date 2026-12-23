@@ -2,6 +2,7 @@
 who hears of it, and that a file lives exactly as long as a room lists it."""
 
 import asyncio
+import dataclasses
 import json
 import os
 import time
@@ -93,9 +94,9 @@ def test_a_bad_saved_entry_costs_only_itself():
         entry("yes", 13, size=True),
         {"name": "bare"},
     ]
-    assert g.clean_gifs([good[0], *bad, dict(good[1], junk=1)]) == good
-    assert g.clean_gifs({"cat": 1}) == [] and g.clean_gifs(None) == []
-    assert len(g.clean_gifs([entry("g%d" % n, n) for n in range(80)])) == g.ROOM_GIFS_MAX
+    assert g.clean_gifs(g.ROOM, [good[0], *bad, dict(good[1], junk=1)]) == good
+    assert g.clean_gifs(g.ROOM, {"cat": 1}) == [] and g.clean_gifs(g.ROOM, None) == []
+    assert len(g.clean_gifs(g.ROOM, [entry("g%d" % n, n) for n in range(80)])) == g.ROOM.most
 
 
 # ---- over the wire ----
@@ -201,10 +202,10 @@ def test_a_room_keeps_so_many_and_so_much(monkeypatch):
         runner, base, app = await _start()
         party = app["hub"].rooms["room:" + RID].party
         async with aiohttp.ClientSession() as s:
-            monkeypatch.setattr(g, "ROOM_GIFS_BYTES_MAX", 2 * len(gif()))
+            monkeypatch.setattr(g, "ROOM", dataclasses.replace(g.ROOM, bytes_max=2 * len(gif())))
             assert [(await post(s, base, n))[0] for n in ("g1", "g2", "g3")] == [200, 200, 409]
             monkeypatch.undo()
-            party.gifs = [entry("g%d" % n, n) for n in range(g.ROOM_GIFS_MAX)]
+            party.gifs = [entry("g%d" % n, n) for n in range(g.ROOM.most)]
             status, says = await post(s, base, "more")
             assert status == 409 and "50 GIFs already" in says
         await runner.cleanup()

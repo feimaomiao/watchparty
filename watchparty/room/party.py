@@ -6,7 +6,7 @@ import math
 import re
 from watchparty.room import timeline as tlmod
 from watchparty import wire
-from watchparty.chat.gifs import clean_gifs
+from watchparty.chat import gifs as gifrules
 from watchparty.wire import _clean_field
 
 log = logging.getLogger("watchparty")
@@ -300,5 +300,5 @@ class PartyRoom:
                 at = stamps.get(x["series"])
                 p.next_at[x["series"]] = at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else 0
         p.stream_only = set(user_names(d.get("streamOnly"), STREAM_ONLY_MAX))
-        p.gifs = clean_gifs(d.get("gifs"))
+        p.gifs = gifrules.clean_gifs(gifrules.ROOM, d.get("gifs"))
         return p
