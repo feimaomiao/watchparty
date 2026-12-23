@@ -1,0 +1,312 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- Downloads in a call (the real local-copy.js and local-copy-roll.js) over a link whose speed changes:
+     how much of the link they take, second by second, and so what is left for the call. The network and the
+     disk are fakes; everything between them is the real thing. -->
+    <meta name="virtual-time-budget" content="1500000" />
+    <title>running</title>
+  </head>
+  <body>
+    <script src="room-host-stub.js"></script>
+    <script>
+      var MB = 1e6,
+        // the link: what it carries (bytes/s), what it has carried, and what the browser takes in of a response
+        // that the page isn't reading (Chrome: ~60 MB, measured 2026-12-23)
+        link = { bps: 4 * MB, sent: 0, room: 60 * MB, flows: [] },
+        ASK_MS = 60, // from a request to its answer
+        CHUNK = 131072,
+        TICK = 20;
+      setInterval(function () {
+        var live = link.flows.filter(function (f) {
+          return f.waiting < link.room && f.left > 0;
+        });
+        live.forEach(function (f) {
+          var n = Math.floor(Math.min((link.bps * TICK) / 1000 / live.length, link.room - f.waiting, f.left));
+          f.waiting += n;
+          f.left -= n;
+          link.sent += n;
+          f.wake();
+        });
+      }, TICK);
+      function flow(bytes, signal) {
+        var f = { waiting: 0, left: bytes, want: null },
+          some = new Uint8Array(CHUNK);
+        function over() {
+          f.left = 0;
+          if (link.flows.indexOf(f) >= 0) link.flows.splice(link.flows.indexOf(f), 1);
+        }
+        f.wake = function () {
+          if (!f.want || (!f.waiting && f.left)) return;
+          var w = f.want,
+            n = Math.min(f.waiting, CHUNK);
+          f.want = null;
+          f.waiting -= n;
+          if (!n) over();
+          w.res(n ? { done: false, value: some.subarray(0, n) } : { done: true });
+        };
+        signal.addEventListener('abort', function () {
+          over();
+          if (f.want) f.want.rej(new DOMException('stopped', 'AbortError'));
+        });
+        link.flows.push(f);
+        return {
+          getReader: function () {
+            return {
+              cancel: function () {
+                over();
+                return Promise.resolve();
+              },
+              read: function () {
+                return new Promise(function (res, rej) {
+                  f.want = { res: res, rej: rej };
+                  f.wake();
+                });
+              }
+            };
+          }
+        };
+      }
+
+      // the disk: remembers names and sizes only
+      function dir() {
+        var kids = {};
+        function get(make) {
+          return function (name, o) {
+            if (!kids[name] && !(o && o.create)) return Promise.reject(new DOMException(name, 'NotFoundError'));
+            return Promise.resolve((kids[name] = kids[name] || make()));
+          };
+        }
+        return {
+          kind: 'directory',
+          values: async function* () {
+            yield* Object.values(kids);
+          },
+          getDirectoryHandle: get(dir),
+          getFileHandle: get(function () {
+            var text = '';
+            return {
+              getFile: function () {
+                return Promise.resolve({
+                  text: function () {
+                    return Promise.resolve(text);
+                  }
+                });
+              },
+              createWritable: function () {
+                return Promise.resolve({
+                  write: function (x) {
+                    if (typeof x === 'string') text = x;
+                    return Promise.resolve();
+                  },
+                  close: function () {
+                    return Promise.resolve();
+                  },
+                  abort: function () {
+                    return Promise.resolve();
+                  }
+                });
+              }
+            };
+          }),
+          removeEntry: function (name) {
+            delete kids[name];
+            return Promise.resolve();
+          }
+        };
+      }
+      var disk = dir();
+      navigator.storage.getDirectory = function () {
+        return Promise.resolve(disk);
+      };
+      navigator.storage.estimate = function () {
+        return Promise.resolve({ quota: 1e13, usage: 0 });
+      };
+      // (one tab; and the browser answers for these in real time, which this page's clock runs ahead of)
+      Object.defineProperty(navigator, 'locks', { value: undefined });
+      navigator.storage.persist = function () {
+        return Promise.resolve(true);
+      };
+
+      // the server: an episode that comes as it is, and a movie the server has all of, in 5 s pieces of 5 MB
+      var EPISODE = 'e'.repeat(32),
+        MOVIE = 'f'.repeat(32),
+        SIZE = 1e11,
+        frags = [];
+      for (var i = 0; i < 4000; i++) frags.push([1000 + i * 5 * MB, 5 * MB, i * 5, 5]);
+      var movieSize = 1000 + 4000 * 5 * MB;
+      function bytes(n, status, signal) {
+        return new Promise(function (res, rej) {
+          setTimeout(function () {
+            if (signal.aborted) rej(new DOMException('stopped', 'AbortError'));
+            else res({ ok: true, status: status, body: flow(n, signal) });
+          }, ASK_MS);
+        });
+      }
+      function json(j) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: function () {
+            return Promise.resolve(j);
+          }
+        });
+      }
+      window.fetch = function (url, o) {
+        url = String(url);
+        var q = new URL(url, 'http://x/').searchParams;
+        if (/PlaybackInfo/.test(url))
+          return json({
+            MediaSources: [
+              url.indexOf(MOVIE) < 0
+                ? { Id: 'm1', SupportsDirectPlay: true, Size: SIZE, Container: 'mp4', MediaStreams: [] }
+                : { Id: 'm2', TranscodingUrl: '/v/stream.mp4?AudioCodec=aac', Container: 'mkv', MediaStreams: [] }
+            ]
+          });
+        if (/config\.json/.test(url)) return json({ partyCopies: true });
+        if (/copies\/slot/.test(url)) return json({ ok: true, file: 'ticket', ver: 'v1', source: 'cache' });
+        if (/copies\/index/.test(url))
+          return json({
+            ok: true,
+            ver: 'v1',
+            init: 1000,
+            from: +q.get('from'),
+            frags: frags.slice(+q.get('from')),
+            end: movieSize,
+            size: movieSize,
+            done: true
+          });
+        if (/copies\/file/.test(url)) return bytes(q.get('to') - q.get('from'), 206, o.signal);
+        if (/Download/.test(url)) {
+          var r = /bytes=(\d+)-(\d*)/.exec(o.headers.Range || '');
+          return bytes(r ? (r[2] ? +r[2] + 1 : SIZE) - r[1] : SIZE, r ? 206 : 200, o.signal);
+        }
+        return json({});
+      };
+
+      var rs = window.__wpHost,
+        prefs = { wp_lc_quality: 'full', wp_lc_budget_gb: '1000' };
+      rs.roomSetting = function () {
+        return true;
+      };
+      rs.pref = function (k, d) {
+        return k in prefs ? prefs[k] : d;
+      };
+      rs.setPref = function (k, v) {
+        prefs[k] = v;
+      };
+      rs.streamOnly = function () {
+        return false;
+      };
+      rs.levels = function () {
+        return [];
+      };
+      rs.apiClient = function () {
+        return {
+          deviceId: function () {
+            return 'harness-dev';
+          },
+          accessToken: function () {
+            return 'harness-token';
+          },
+          getUrl: function (p) {
+            return 'http://jellyfin.invalid/' + p;
+          },
+          getCurrentUserId: function () {
+            return 'u1';
+          },
+          getItem: function (u, id) {
+            return Promise.resolve({
+              Id: id,
+              Name: id === MOVIE ? 'Movie' : 'Episode',
+              Type: id === MOVIE ? 'Movie' : 'Episode',
+              RunTimeTicks: 2e11,
+              MediaSources: [{ Id: id === MOVIE ? 'm2' : 'm1', MediaStreams: [] }]
+            });
+          }
+        };
+      };
+    </script>
+    <script src="../../web/local-copy.js"></script>
+    <script src="../../web/local-copy-roll.js"></script>
+    <script>
+      var fails = [],
+        said = [],
+        inCall = false;
+      window.__wpCall = {
+        inCall: function () {
+          return inCall;
+        }
+      };
+      function wait(s) {
+        return new Promise(function (r) {
+          setTimeout(r, s * 1000);
+        });
+      }
+      // the share of the link the downloads take over the next s seconds
+      async function share(s) {
+        var a = link.sent,
+          t = Date.now();
+        await wait(s);
+        return (link.sent - a) / ((Date.now() - t) / 1000) / link.bps;
+      }
+      function check(name, got, lo, hi) {
+        var pct = Math.round(got * 100) + '%';
+        said.push(name + ': ' + pct);
+        if (!(got >= lo && got <= hi)) fails.push(name + ' (' + pct + ')');
+      }
+      // The same story for each kind of download. By 12 s after the link slows down, half of it is the call's.
+      async function story(kind) {
+        link.bps = 4 * MB;
+        inCall = false;
+        await wait(60);
+        check(kind + ', no call: takes the whole link', await share(10), 0.95, 1.05);
+        inCall = true;
+        await wait(12);
+        check(kind + ', a call: takes half', await share(20), 0.4, 0.6);
+        link.bps = 0.6 * MB;
+        await wait(12);
+        check(kind + ', the link falls to 0.6 MB/s: half of that', await share(20), 0.4, 0.6);
+
+        link.bps = 4 * MB;
+        inCall = false;
+        await wait(60);
+        inCall = true;
+        await wait(12);
+        link.bps = 2.4 * MB; // (just over what the downloads were let have, then just under it)
+        await wait(12);
+        check(kind + ', the link falls to 2.4 MB/s: half of that', await share(20), 0.4, 0.6);
+        link.bps = 1.8 * MB;
+        await wait(12);
+        check(kind + ', the link falls to 1.8 MB/s: half of that', await share(20), 0.4, 0.6);
+
+        link.bps = 0.2 * MB;
+        await wait(20);
+        check(kind + ', the link falls to 0.2 MB/s: half of that', await share(20), 0.3, 0.7);
+        link.bps = 4 * MB; // (a bad spell over: not held down for the rest of the call)
+        await wait(60);
+        check(kind + ', the link is back for a minute: takes half again', await share(20), 0.4, 0.6);
+      }
+      (async function () {
+        var copies = window.__wpLocalCopy;
+        copies.setRoomList([{ Id: EPISODE, Name: 'Episode', Type: 'Episode' }]);
+        for (var n = 0; n < 60 && !copies.job(); n++) await wait(1);
+        if (!copies.job()) throw new Error('the episode did not start');
+        await story('an episode ahead');
+        copies.setRoomList([]);
+        window.__wpLocalCopyApp.stop('test');
+        await wait(5);
+
+        if (!(await copies.roll(MOVIE, { pos: 0 }))) throw new Error('the movie did not open: ' + copies.rollWhy());
+        await story('a movie in pieces');
+
+        if (uncaught.length) fails.push(uncaught.join('; '));
+        document.body.textContent = said.join('\n');
+        document.title = fails.length ? 'CALLPACE_FAIL: ' + fails.join('; ') : 'CALLPACE_OK';
+      })().catch(function (e) {
+        document.title = 'CALLPACE_FAIL: threw ' + e.message;
+      });
+    </script>
+  </body>
+</html>
