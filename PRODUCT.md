@@ -59,8 +59,8 @@ reactions) and quick starts matter, but they give way to playback that holds tog
   open, not targeted).
 - Browser code is plain ES5-style IIFEs with no build step; `web/` is a flat URL space of served
   files only. Each module loads on its own.
-- Terminology: _room_, _party copies_ (downloads ahead), _pure call_, _Edit room_, _Shows_, _Download
-  now_, _Keep watching_, _Quick Connect_. Use the names the UI and `help.html` already use.
+- Terminology: _room_, _party copies_ (downloads ahead), _pure call_, _Shows_ and _This room_ (in Settings),
+  _Download now_, _Keep watching_, _Quick Connect_. Use the names the UI and `help.html` already use.
 - A user-visible feature change updates `web/help.html`.
 
 ## Brand Commitments

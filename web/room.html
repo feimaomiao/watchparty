@@ -63,7 +63,7 @@
   <header class="wp-home-top">
     <button id="wp-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" title="Menu: rooms, settings, sign out" aria-label="Menu"><span class="material-icons">menu</span></button>
     <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
-    <!-- opens the room editor as a dialog (#wp-edit below; room-home.js openCreate) -->
+    <!-- opens the New room dialog (#wp-edit below; room-home.js openCreate) -->
     <button id="wp-newroom" type="button" aria-haspopup="dialog" title="Start a room: a name, and what you'll watch"><span class="material-icons" aria-hidden="true">add</span>New room</button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
   </header>
@@ -85,8 +85,8 @@
   <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
 </nav>
 <!-- Settings: every setting there is, in a sheet from the left edge over the page (room-home.js): a list of
-     its parts by whose they are (the account's: you, with your name, picture, color and GIFs; everyone's in the room: this room; this browser's:
-     downloads, then the chat's own, which chat-overlay.js puts in #wp-set-overlay), and beside it the one
+     its parts by whose they are (the account's: you, with your name, picture, color and GIFs; everyone's in the room: its shows, then the
+     rest of this room; this browser's: downloads, then the chat's own, which chat-overlay.js puts in #wp-set-overlay), and beside it the one
      part picked. On a phone the list comes first and a part takes its place. A part's data-jump is its
      name in the list, data-icon its icon there, data-group the heading it goes under. -->
 <aside id="wp-settings" aria-labelledby="wp-settings-h" tabindex="-1" hidden>
@@ -105,13 +105,37 @@
       <div id="wp-you"></div>
       <div id="wp-mygifs"></div>
     </section>
+    <section id="wp-set-shows" class="wp-set-part" data-jump="Shows" data-icon="video_library" data-group="Everyone here" aria-labelledby="wp-set-shows-h" hidden>
+      <h3 id="wp-set-shows-h">Shows</h3>
+      <p class="wp-set-lede">Everyone here shares this list. Each browser downloads what comes next on it.</p>
+      <p id="wp-upempty" class="wp-dim" hidden>Nothing on it yet: add what you'll watch.</p>
+      <!-- a row per show or movie, adding one, and what this browser and the others hold (room-shows.js) -->
+      <div id="wp-showlist"></div>
+      <p id="wp-showsaid" role="status"></p>
+      <div id="wp-showadd"></div>
+      <div id="wp-holders" hidden></div>
+      <div id="wp-upfoot">
+        <span id="wp-used"></span>
+        <button id="wp-dlnow" class="wp-set-btn" type="button">Download now</button>
+        <button id="wp-copies" class="wp-set-btn" type="button" title="This browser's party copies">Copies…</button>
+      </div>
+    </section>
     <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" aria-labelledby="wp-set-room-h" hidden>
       <h3 id="wp-set-room-h">This room</h3>
-      <p class="wp-set-lede">Everyone here shares these. Its name, shows and guests are in Edit room.</p>
+      <p class="wp-set-lede">Everyone here shares these.</p>
+      <div class="wp-set-item"><label class="wp-set-name" for="wp-set-roomname">Name<small>A room with a name stays until its creator deletes it.</small></label>
+        <input id="wp-set-roomname" class="wp-set-sel" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Friday Movie Night"></div>
       <!-- the room's colors (room-colors.js): apart from the rest, which is built anew as Settings opens -->
       <div id="wp-roomcolors"></div>
       <div id="wp-roomset"></div>
       <div id="wp-roomgifs"></div>
+      <!-- its creator's: who can join, the one setting with a Save of its own (room-home.js renderGuests) -->
+      <div id="wp-roomowner" hidden>
+        <div id="wp-roomguests"></div>
+        <div class="wp-guests-save"><span id="wp-guests-note" role="status"></span><button id="wp-guests-save" class="wp-set-btn" type="button" disabled>Save</button></div>
+        <div class="wp-set-item wp-set-del"><span class="wp-set-name">Delete this room<small>Its chat, shows, GIFs and place go too, for everyone.</small></span>
+          <button id="wp-delroom" class="wp-set-btn wp-danger" type="button">Delete room</button></div>
+      </div>
     </section>
     <!-- light or dark (room-colors.js): on the homepage too -->
     <section id="wp-set-appearance" class="wp-set-part" data-jump="Appearance" data-icon="brightness_6" data-group="This browser" aria-labelledby="wp-set-appearance-h">
@@ -128,11 +152,11 @@
     <div id="wp-set-overlay"></div>
   </div>
 </aside>
-<!-- the room editor as a dialog: Edit room in a room, New room on the homepage (room-home.js) -->
+<!-- New room, on the homepage (room-home.js openCreate) -->
 <div id="wp-edit" hidden>
   <div class="wp-edit-box" role="dialog" aria-modal="true" aria-labelledby="wp-edit-title">
-    <h2 id="wp-edit-title">Edit room</h2>
-    <p id="wp-edit-note" class="wp-dim" hidden></p>
+    <h2 id="wp-edit-title">New room</h2>
+    <p id="wp-edit-note" class="wp-dim">Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.</p>
     <div id="wp-editor"></div>
   </div>
 </div>
@@ -144,20 +168,7 @@
     <span id="wp-title"></span>
     <span class="wp-sp"></span>
     <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
-    <div id="wp-upwrap"><button id="wp-showsbtn" type="button" title="The room's shows and movies: each browser downloads their next episodes, and each movie (in parts, or the whole of it), ahead">Shows</button>
-      <div id="wp-shows" hidden>
-        <div id="wp-showlist"></div>
-        <div id="wp-holders" hidden></div>
-        <div id="wp-upfoot">
-          <span id="wp-used"></span>
-          <span><button id="wp-dlnow" type="button">Download now</button>
-          <button id="wp-copies" type="button" title="This browser's party copies">Copies…</button>
-          <!-- this browser's own download settings: in Settings (room-home.js openSettings) -->
-          <button id="wp-dlsetbtn" class="wp-icon" type="button" title="Download settings: how many episodes ahead, storage, quality" aria-label="Download settings"><span class="material-icons">settings</span></button></span>
-        </div>
-      </div>
-    </div>
-    <button id="wp-editbtn" type="button" title="Rename the room, choose its shows and where each starts, or delete it">Edit room</button>
+    <button id="wp-showsbtn" type="button" title="The room's shows and movies: play one, add more, and what's downloaded">Shows</button>
     <button id="wp-copy" class="wp-icon" type="button" title="Copy this room's link" aria-label="Copy link"><span class="material-icons">link</span></button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
   </header>

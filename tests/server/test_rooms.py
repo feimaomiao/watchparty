@@ -1,4 +1,4 @@
-"""The homepage's rooms (GET /rooms.json, POST /rooms, DELETE /rooms/<id>) and room-meta (Edit room)."""
+"""The homepage's rooms (GET /rooms.json, POST /rooms, DELETE /rooms/<id>) and room-meta (its Settings)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def test_create_list_rename_and_delete_a_room(caplog: pytest.LogCaptureFixture) 
                 await _recv_type(b, JoinedOut)
                 listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
                 assert listed[0]["id"] == rid and sorted(listed[0]["people"]) == ["alice", "bob"]  # people-in-it first
-                # Edit room's Save: the name and the whole list in one frame
+                # the name and the whole list in one frame
                 await b.send(json.dumps({"type": "room-meta", "name": "Film Fridays", "shows": []}))
                 assert (await _recv_type(a, RoomMetaOut))["meta"]["name"] == "Film Fridays"
                 assert (await _recv_type(a, ShowsOut))["shows"] == [] and (await _recv_type(b, ShowsOut))["shows"] == []

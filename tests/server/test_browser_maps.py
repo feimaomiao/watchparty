@@ -21,7 +21,7 @@ LEFT = {
     "local-copy.js": 20,
     "overlay-call.js": 8,
     "overlay-stickers.js": 1,
-    "room-home.js": 5,
+    "room-home.js": 4,
     "room-info.js": 2,
     "room-player.js": 1,
     "room-shows.js": 3,

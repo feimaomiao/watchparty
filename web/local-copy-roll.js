@@ -1420,7 +1420,7 @@
     if (n) saveIndex();
     if (id) settle(id);
   }
-  // the movie's state for the room's panel: {held bytes, pct of it here, aheadS (when open), open}
+  // the movie's state for Settings, Shows: {held bytes, pct of it here, aheadS (when open), open}
   function status(itemId) {
     var id = String(itemId || '').toLowerCase(),
       r = rolls()[id];

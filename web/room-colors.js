@@ -379,9 +379,8 @@
   // once, and stays while the server answers (it says nothing to one that changes nothing). One picked while
   // the room can't be reached is not kept for later: others may have picked since.
   var block = colorsBlock(null, previewTheme, function (theme) {
-    var sent = R.send({ type: 'room-meta', theme: theme });
+    var sent = R.sendChange({ type: 'room-meta', theme: theme });
     if (sent) showTheme(theme);
-    else R.notice("The room can't be reached right now: its colors weren't changed", 'palette');
     previewTheme(undefined);
     return sent;
   });

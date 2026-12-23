@@ -1,5 +1,6 @@
-/* Party room: the room's shows and movies, and the Shows panel (what every browser downloads ahead:
- * the next episodes of each show, whole, and the start of each movie, in pieces -- local-copy-roll.js).
+/* Party room: the room's shows and movies, and their part of Settings (Shows): the list, adding to it, and
+ * what every browser downloads ahead (the next episodes of each show, whole, and the start of each movie,
+ * in pieces -- local-copy-roll.js).
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
@@ -12,7 +13,6 @@
     epLabel = R.epLabel,
     fmtTime = R.fmtTime,
     jf = R.jf,
-    msg = R.msg,
     pref = R.pref,
     send = R.send,
     showInfo = R.showInfo;
@@ -28,6 +28,7 @@
     var sig = JSON.stringify(R.SHOWS);
     if (sig !== showsSig) {
       showsSig = sig;
+      renderShows(); // (at once: what a new one's rows need is still to be asked for)
       refreshShows();
       R.renderInfo();
     }
@@ -40,12 +41,12 @@
     for (var i = 0; i < l.length; i++) if (keyOf(l[i]) === series) return l[i];
     return null;
   }
+  // (adding: false when it couldn't be done, which was said)
   function addMovie(id) {
-    if (!showOf(id)) send({ type: 'shows', op: 'add', movie: id });
-    toggleShows(true);
+    return !!showOf(id) || R.sendChange({ type: 'shows', op: 'add', movie: id });
   }
-  // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded (the panel's select is
-  // built first), the same setting read here
+  // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded, the same setting read
+  // here
   function aheadN() {
     var lc = window.__wpLocalCopy;
     if (lc && lc.ahead) return lc.ahead();
@@ -63,20 +64,53 @@
           });
     });
   }
+  // (next: the episode it starts at; none: the viewer's own Next Up)
   function addShow(series, next) {
-    if (showOf(series)) {
-      toggleShows(true);
-      return;
-    }
-    (next ? Promise.resolve(next) : myNextUp(series)).then(
+    if (showOf(series)) return Promise.resolve(true);
+    return (next ? Promise.resolve(next) : myNextUp(series)).then(
       function (n) {
-        send({ type: 'shows', op: 'add', series: series, next: n || null });
-        toggleShows(true);
+        return R.sendChange({ type: 'shows', op: 'add', series: series, next: n || null });
       },
       function () {
-        msg("Couldn't look that show up.");
+        R.notice("Couldn't look that show up.");
+        return false;
       }
     );
+  }
+  // The whole list, as it is at this click but for one show moved or gone: a removal and a new order have no
+  // frame of their own. -> whether it was sent
+  function saveList(list) {
+    return R.sendChange({
+      type: 'room-meta',
+      shows: list.map(function (x) {
+        return x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null };
+      })
+    });
+  }
+  function takeOff(key) {
+    var ok = saveList(
+      roomShows().filter(function (x) {
+        return keyOf(x) !== key;
+      })
+    );
+    if (ok) said(nameOf(key) + ' is off the list');
+  }
+  function moveUp(key) {
+    var list = roomShows().slice(),
+      i = list.indexOf(showOf(key));
+    if (i < 1) return;
+    list.splice(i - 1, 0, list.splice(i, 1)[0]);
+    if (saveList(list)) said(nameOf(key) + ' is number ' + i + ' of ' + list.length);
+  }
+  // (for a screen reader: what a click did to the list, which the eye sees)
+  function said(text) {
+    $('wp-showsaid').textContent = text;
+  }
+  function nameOf(key) {
+    var info = showInfo[key];
+    return !info
+      ? '…'
+      : info.Name + (info.Type === 'Movie' && info.ProductionYear ? ' (' + info.ProductionYear + ')' : '');
   }
   function setNext(series, next) {
     if (next) send({ type: 'shows', op: 'next', series: series, next: next });
@@ -218,7 +252,7 @@
       )
     );
   }
-  // What this page holds of what the room plays, for everyone's Shows panel (the copy-state frame):
+  // What this page holds of what the room plays, for everyone's Settings, Shows (the copy-state frame):
   // a movie in pieces, how far past the room its parts reach; a whole copy, the rest of it; a stream,
   // what the player has buffered. And how the player is doing (room-sync.js healthNow): state, eta.
   function sendCopyState() {
@@ -267,15 +301,6 @@
   function gb(n) {
     return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB';
   }
-  function toggleShows(force) {
-    var el = $('wp-shows'),
-      open = force === undefined ? el.hidden : force;
-    el.hidden = !open;
-    if (open) {
-      $('wp-results').hidden = true;
-      refreshShows();
-    }
-  }
   function mkIconBtn(icon, title, fn, cls) {
     var b = mkBtn('', title, fn);
     b.className = 'wp-icon' + (cls ? ' ' + cls : '');
@@ -294,39 +319,213 @@
     });
     return b;
   }
-  var fedN = 0; // the episodes ahead last looked up: Streaming only off, or a new count, looks again
-  function renderShows() {
-    var box = $('wp-showlist'),
-      list = roomShows(),
-      lc = window.__wpLocalCopy,
-      n = Math.max(1, aheadN());
-    if (n !== fedN) {
-      fedN = n;
-      refreshShows();
-    }
-    $('wp-showsbtn').textContent = list.length ? 'Shows (' + list.length + ')' : 'Shows';
-    if ($('wp-shows').hidden) return;
-    var used = $('wp-used');
-    // (how full this browser's storage for copies is: every room's together)
-    if (lc && lc.usedBytes)
-      used.textContent =
-        gb(lc.usedBytes()) +
-        ' of ' +
-        (lc.budgetSet ? lc.budgetSet() : +R.pref('wp_lc_budget_gb', 10) || 10) +
-        ' GB used';
-    // who holds how much of what's on (each browser's own storage decides): from the copy-states frame
-    var hold = $('wp-holders'),
-      on = (R.HOLDERS || []).filter(function (u) {
-        return R.TL && u.item === R.TL.item;
+  // -- Settings, Shows. Each listed show or movie has one row for as long as it is listed, brought up to date
+  // where it stands: a redraw (every 2 s while it's on show: the badges move) leaves an open list, the
+  // keyboard's place and a button being pressed alone --
+  var rows = Object.create(null), // series or movie id -> {el, up, update(x, first)}
+    onShow = false, // Settings is up at Shows
+    again = false; // it has just come up: the episode lists' words (watched, where it was left) may be old
+  function mkRow(x) {
+    var key = keyOf(x),
+      el = document.createElement('div'),
+      name = document.createElement('b'),
+      line = document.createElement('div'), // a show's badges; a movie's one line
+      whole = null, // (a movie's)
+      at = null, // (a show's)
+      drawn = '';
+    var play = mkIconBtn(
+        'play_arrow',
+        x.movie ? 'Play it for the room' : 'Play this episode for the room',
+        function () {
+          var now = showOf(key);
+          if (!now) return;
+          R.closeSettings();
+          R.startItem(now.movie || now.next, !now.movie);
+        },
+        'wp-play'
+      ),
+      up = mkIconBtn('arrow_upward', 'Earlier in the list (it downloads first)', function () {
+        moveUp(key);
+      }),
+      off = mkIconBtn('close', 'Take it off the list', function () {
+        takeOff(key);
       });
-    hold.hidden = !on.length;
-    hold.textContent = on.length ? 'Now playing — ' + on.map(holderLine).join(' · ') : '';
+    el.className = 'wp-ed-row wp-show' + (x.movie ? ' wp-ed-movie' : '');
+    el.setAttribute('role', 'group');
+    el.tabIndex = -1; // (the keyboard's place when one of its buttons goes: keepFocus)
+    [name, play, up, off].forEach(function (n) {
+      el.appendChild(n);
+    });
+    if (x.movie) {
+      whole = wholeSelect(function (on) {
+        var lc = window.__wpLocalCopy;
+        if (lc && lc.setWhole) lc.setWhole(key, on);
+        else R.setPref('wp_lc_whole:' + key, on ? 'on' : 'off');
+        renderShows();
+      });
+      el.appendChild(whole.el);
+      line.className = 'wp-show-n';
+    } else {
+      at = episodePicker(key, function (id) {
+        return R.sendChange({ type: 'shows', op: 'next', series: key, next: id });
+      });
+      el.appendChild(at.season);
+      el.appendChild(at.ep);
+      line.className = 'wp-eps';
+    }
+    el.appendChild(line);
+    function badges(eps, lc) {
+      var sig = [];
+      eps.forEach(function (ep) {
+        var st = lc.status(ep.Id);
+        sig.push([
+          'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st),
+          epLabel(ep) + ': ' + (BADGE_SAYS[st.state] || 'not downloaded yet'),
+          st.state === 'done'
+        ]);
+      });
+      if (JSON.stringify(sig) === drawn) return;
+      drawn = JSON.stringify(sig);
+      line.innerHTML = '';
+      sig.forEach(function (b) {
+        var e = document.createElement('span');
+        e.className = 'wp-badge-dl' + (b[2] ? ' wp-done' : '');
+        e.textContent = b[0];
+        e.title = b[1];
+        line.appendChild(e);
+      });
+    }
+    return {
+      el: el,
+      up: up,
+      update: function (now, first) {
+        var lc = window.__wpLocalCopy,
+          called = nameOf(key);
+        if (name.textContent !== called) {
+          name.textContent = name.title = called;
+          el.setAttribute('aria-label', called);
+          [play, up, off].forEach(function (b) {
+            b.setAttribute('aria-label', b.title + ': ' + called);
+          });
+        }
+        up.disabled = first;
+        if (now.movie) {
+          // (one that plays as it is has no parts: it comes whole, nothing to pick)
+          whole.el.hidden = !!(lc && lc.movieHow && lc.movieHow(key) === 'original');
+          whole.set(R.pref('wp_lc_whole:' + key, '') === 'on', showInfo[key]);
+          put(line, movieState(key, lc));
+        } else {
+          play.hidden = !now.next;
+          at.follow(now.next, again);
+          badges(lc && lc.status ? showList(now) : [], lc);
+        }
+      }
+    };
+  }
+  var BADGE_SAYS = { done: 'downloaded here', downloading: 'downloading', partial: 'partly downloaded' };
+  function put(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+  // how much of a listed movie is here (in pieces: as much as the storage allows)
+  function movieState(id, lc) {
+    return R.movieLine({
+      want: !!(lc && lc.whole && lc.whole(id)),
+      how: lc && lc.movieHow ? lc.movieHow(id) : '',
+      roll: lc && lc.rollStatus ? lc.rollStatus(id) : null,
+      copy: lc && lc.status ? lc.status(id) : null,
+      streamOnly: !!(lc && lc.streamOnly && lc.streamOnly())
+    });
+  }
+  // the rows, in the list's order. Only a real new order moves any, and then around the one in use: a node
+  // that is moved loses the keyboard and closes its open list
+  function placeRows(list) {
+    var box = $('wp-showlist'),
+      held = -1;
+    var els = list.map(function (x, i) {
+      var r = rows[keyOf(x)] || (rows[keyOf(x)] = mkRow(x));
+      if (r.el.parentNode !== box) box.appendChild(r.el);
+      if (r.el.contains(document.activeElement)) held = i;
+      return r.el;
+    });
+    var moved = els.some(function (el, i) {
+      return box.children[i] !== el;
+    });
+    if (!moved) return;
+    els.forEach(function (el, i) {
+      if (i !== held) box.insertBefore(el, i < held ? els[held] : null);
+    });
+  }
+  // the keyboard's row went: on to the one in its place (the last; with none, the search)
+  function keepFocus(at, list) {
+    var next = list[Math.min(at, list.length - 1)];
+    (next ? rows[keyOf(next)].el : $('wp-showadd').querySelector('input')).focus();
+  }
+  function drawList() {
+    var list = roomShows(),
+      box = $('wp-showlist'),
+      lost = -1;
+    Object.keys(rows).forEach(function (key) {
+      if (showOf(key)) return;
+      var el = rows[key].el;
+      if (el.contains(document.activeElement)) lost = [].indexOf.call(box.children, el);
+      box.removeChild(el);
+      delete rows[key];
+    });
+    $('wp-upempty').hidden = list.length > 0;
+    placeRows(list);
+    list.forEach(function (x, i) {
+      var r = rows[keyOf(x)],
+        had = document.activeElement === r.up;
+      r.update(x, i === 0);
+      if (had && r.up.disabled) r.el.focus(); // (at the top now)
+    });
+    again = false;
+    if (lost >= 0) keepFocus(lost, list);
+  }
+  // who holds how much of what's on (each browser's own storage decides), from the copy-states frame; and how
+  // full this browser's storage for copies is (every room's together)
+  function drawStorage(lc) {
+    var on = (R.HOLDERS || []).filter(function (u) {
+      return R.TL && u.item === R.TL.item;
+    });
+    $('wp-holders').hidden = !on.length;
+    put($('wp-holders'), on.length ? 'Now playing — ' + on.map(holderLine).join(' · ') : '');
+    if (lc && lc.usedBytes)
+      put(
+        $('wp-used'),
+        gb(lc.usedBytes()) +
+          ' of ' +
+          (lc.budgetSet ? lc.budgetSet() : +R.pref('wp_lc_budget_gb', 10) || 10) +
+          ' GB used'
+      );
+  }
+  // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so on
+  // the button, and a second within DLNOW_CONFIRM_MS goes ahead
+  var DLNOW_CONFIRM_MS = 4000,
+    sureUntil = 0;
+  function nowState() {
+    var lc = window.__wpLocalCopy;
+    return lc && lc.nowState ? lc.nowState() : { can: false, why: 'off' };
+  }
+  function downloadNow() {
+    var lc = window.__wpLocalCopy;
+    if (nowState().why === 'streamonly' && Date.now() >= sureUntil) {
+      sureUntil = Date.now() + DLNOW_CONFIRM_MS;
+      setTimeout(renderShows, DLNOW_CONFIRM_MS + 100);
+    } else {
+      sureUntil = 0;
+      if (lc && lc.downloadNow) lc.downloadNow().then(renderShows, renderShows);
+    }
+    renderShows();
+  }
+  function drawNow() {
     var dn = $('wp-dlnow'),
-      ns = lc && lc.nowState ? lc.nowState() : { can: false, why: 'off' };
+      ns = nowState();
     dn.disabled = !ns.can;
-    var sure = ns.why === 'streamonly' && Date.now() < (R.dlConfirmUntil || 0); // (room.js: the first click)
-    var label = sure ? 'Turn off Streaming only and download?' : 'Download now';
-    if (dn.textContent !== label) dn.textContent = label;
+    put(
+      dn,
+      ns.why === 'streamonly' && Date.now() < sureUntil ? 'Turn off Streaming only and download?' : 'Download now'
+    );
     dn.title =
       ns.why === 'streamonly'
         ? "Streaming only is on for you in this room: Download now turns it off and downloads what's next"
@@ -341,102 +540,56 @@
               : ns.why === 'off'
                 ? "Party copies aren't ready here"
                 : "Download the next episode (or movie) of the room's list now, even while you stream";
-    // built aside, and put in only where it changed: the panel redraws every 2 s while it's open (the
-    // badges and a movie's "ahead" move), and a Play button replaced between mousedown and mouseup lost
-    // the click. Each row keeps its head (name, Play) while the same list is shown: its button acts on
-    // that row's entry.
-    var out = document.createElement('div');
-    if (!list.length) {
-      var e = document.createElement('div');
-      e.id = 'wp-upempty';
-      e.textContent =
-        'Nothing listed yet: Edit room adds shows and movies (or + Show, + Movie in the search). Every browser here downloads the next episodes of each show, and each movie: the start of it, or the whole movie where you pick that.';
-      out.appendChild(e);
+  }
+  var fedN = 0; // the episodes ahead last looked up: Streaming only off, or a new count, looks again
+  function renderShows() {
+    var n = Math.max(1, aheadN()),
+      count = roomShows().length;
+    if (n !== fedN) {
+      fedN = n;
+      refreshShows();
     }
-    list.forEach(function (x, i) {
-      if (x.movie) {
-        out.appendChild(movieRow(x, lc));
-        return;
-      }
-      var info = showInfo[x.series],
-        eps = showList(x),
-        first = showList(x, 1)[0],
-        row = document.createElement('div');
-      row.className = 'wp-show';
-      var h = document.createElement('div');
-      h.className = 'wp-show-h';
-      var name = document.createElement('b');
-      name.textContent = info ? info.Name : '…';
-      h.appendChild(name);
-      if (x.next)
-        h.appendChild(
-          mkIconBtn(
-            'play_arrow',
-            'Play the next episode for the room',
-            function () {
-              toggleShows(false);
-              R.startItem(x.next, true);
-            },
-            'wp-play'
-          )
-        );
-      row.appendChild(h);
-      var n = document.createElement('div');
-      n.className = 'wp-show-n';
-      var lbl = document.createElement('span');
-      lbl.textContent = x.next
-        ? 'Next: ' + (first ? epLabel(first) + R.epWhere(first, R.TL, R.sNow()) : '…')
-        : 'All watched';
-      n.appendChild(lbl);
-      row.appendChild(n);
-      if (eps.length && lc && lc.status) {
-        var d = document.createElement('div');
-        d.className = 'wp-eps';
-        eps.forEach(function (ep) {
-          var st = lc.status(ep.Id),
-            b = document.createElement('span');
-          b.className = 'wp-badge-dl' + (st.state === 'done' ? ' wp-done' : '');
-          b.textContent = 'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st);
-          b.title =
-            epLabel(ep) +
-            ' — ' +
-            (st.state === 'done'
-              ? 'downloaded here'
-              : st.state === 'downloading'
-                ? 'downloading'
-                : st.state === 'partial'
-                  ? 'partly downloaded'
-                  : 'not downloaded yet');
-          d.appendChild(b);
+    put($('wp-showsbtn'), count ? 'Shows (' + count + ')' : 'Shows');
+    if (!onShow) return;
+    drawList();
+    drawStorage(window.__wpLocalCopy);
+    drawNow();
+  }
+  // in a room (room.js wireUi): the part's own controls, and the ways to it
+  function wireShows() {
+    var open = function () {
+      R.openSettings('shows');
+    };
+    $('wp-showsbtn').addEventListener('click', open);
+    $('wp-dl').addEventListener('click', open);
+    $('wp-showadd').appendChild(
+      showSearch(function (it) {
+        Promise.resolve(it.Type === 'Movie' ? addMovie(it.Id) : addShow(it.Id)).then(function (ok) {
+          if (ok) said(it.Name + ' is on the list');
         });
-        row.appendChild(d);
-      }
-      out.appendChild(row);
+      }, 'Nothing in Jellyfin by that name')
+    );
+    $('wp-dlnow').addEventListener('click', downloadNow);
+    $('wp-copies').addEventListener('click', function () {
+      if (window.__wpLocalCopy) window.__wpLocalCopy.open();
     });
-    var key = JSON.stringify(list);
-    if (box.wpKey !== key || box.children.length !== out.children.length) {
-      box.wpKey = key;
-      box.innerHTML = '';
-      while (out.firstChild) box.appendChild(out.firstChild);
-      return;
-    }
-    var olds = [].slice.call(box.children),
-      news = [].slice.call(out.children); // (moving a node out of `out` reindexes it)
-    news.forEach(function (now, i) {
-      var was = olds[i],
-        wh = was.firstChild,
-        nh = now.firstChild;
-      if (was.outerHTML === now.outerHTML) return;
-      if (wh && nh && wh.className === 'wp-show-h' && wh.outerHTML === nh.outerHTML) {
-        while (was.childNodes.length > 1) was.removeChild(was.lastChild);
-        while (now.childNodes.length > 1) was.appendChild(now.childNodes[1]);
-      } else box.replaceChild(now, was);
+    window.addEventListener('wp-settings', function (e) {
+      var up = e.detail.open && e.detail.part === 'shows';
+      if (up === onShow) return;
+      onShow = again = up;
+      if (!up) return;
+      renderShows();
+      refreshShows();
     });
+    setInterval(function () {
+      if (onShow) renderShows();
+    }, 2000);
   }
 
-  // -- the parts of New room (room-home.js) and of the Shows panel that are the same --
-  // A search of Jellyfin for a show or a movie to add. onPick(item).
-  function showSearch(onPick) {
+  // -- the parts of New room (room-home.js) and of Settings, Shows that are the same --
+  // A search of Jellyfin for a show or a movie to add: onPick(item). none: what to say when it finds nothing
+  // (left out: nothing is said).
+  function showSearch(onPick, none) {
     var box = document.createElement('div'),
       q = document.createElement('input'),
       res = document.createElement('div'),
@@ -481,7 +634,8 @@
           items.forEach(function (it) {
             res.appendChild(result(it));
           });
-          res.hidden = !items.length;
+          if (!items.length && none) res.innerHTML = '<p class="wp-dim" role="status">' + none + '</p>';
+          res.hidden = !res.firstChild;
         },
         function () {}
       );
@@ -634,83 +788,40 @@
     };
   }
 
-  // How much of a movie this viewer downloads, in this room: in pieces as it's watched, or the whole of it
-  function wholeSelect(id, on, info, fn) {
-    var s = document.createElement('select'),
-      secs = info && info.RunTimeTicks ? info.RunTimeTicks / 1e7 : 0;
+  // How much of a movie this viewer downloads, in this room: in pieces as it's watched, or the whole of it.
+  // fn(whole) on a pick; set(whole, the movie's item) shows it, but not under a list in use
+  var WHOLE_BPS = 5.4e6; // the Smaller quality with its sound (a room's default)
+  function wholeSelect(fn) {
+    var s = document.createElement('select');
     s.className = 'wp-whole';
     s.title = 'What this browser downloads of it, in this room (the others pick their own)';
     s.setAttribute('aria-label', 'How much of it to download');
-    [
-      ['part', 'In parts'],
-      ['whole', 'Whole movie']
-    ].forEach(function (o) {
-      var op = document.createElement('option');
-      op.value = o[0];
-      op.textContent = o[1] + (o[0] === 'whole' && secs ? ' (up to ~' + gb((secs * WHOLE_BPS) / 8) + ')' : '');
-      if ((o[0] === 'whole') === on) op.setAttribute('selected', ''); // (the attribute: renderShows compares markup)
-      s.appendChild(op);
-    });
-    s.addEventListener('click', function (e) {
-      e.stopPropagation();
-    });
+    s.appendChild(new Option('In parts', 'part'));
+    s.appendChild(new Option('Whole movie', 'whole'));
     s.addEventListener('change', function () {
       fn(s.value === 'whole');
     });
-    return s;
-  }
-  var WHOLE_BPS = 5.4e6; // the Smaller quality with its sound (a room's default)
-
-  // a listed movie: its name, Play, and how much of it is here (in pieces: as much as the storage allows)
-  function movieRow(x, lc) {
-    var info = showInfo[x.movie],
-      row = document.createElement('div'),
-      h = document.createElement('div');
-    row.className = 'wp-show';
-    h.className = 'wp-show-h';
-    var name = document.createElement('b');
-    name.textContent = (info ? info.Name : '…') + (info && info.ProductionYear ? ' (' + info.ProductionYear + ')' : '');
-    h.appendChild(name);
-    // (one that plays as it is has no parts: it comes whole, nothing to pick)
-    if (!(lc && lc.movieHow && lc.movieHow(x.movie) === 'original'))
-      h.appendChild(
-        wholeSelect(x.movie, R.pref('wp_lc_whole:' + x.movie, '') === 'on', null, function (on) {
-          var lc2 = window.__wpLocalCopy;
-          if (lc2 && lc2.setWhole) lc2.setWhole(x.movie, on);
-          else R.setPref('wp_lc_whole:' + x.movie, on ? 'on' : 'off');
-          renderShows();
-        })
-      );
-    h.appendChild(
-      mkIconBtn(
-        'play_arrow',
-        'Play it for the room',
-        function () {
-          toggleShows(false);
-          R.startItem(x.movie, false);
-        },
-        'wp-play'
-      )
-    );
-    row.appendChild(h);
-    var n = document.createElement('div'),
-      st = lc && lc.rollStatus ? lc.rollStatus(x.movie) : null,
-      whole = lc && lc.status ? lc.status(x.movie) : null;
-    n.className = 'wp-show-n';
-    n.textContent = R.movieLine({
-      want: !!(lc && lc.whole && lc.whole(x.movie)),
-      how: lc && lc.movieHow ? lc.movieHow(x.movie) : '',
-      roll: st,
-      copy: whole,
-      streamOnly: !!(lc && lc.streamOnly && lc.streamOnly())
-    });
-    row.appendChild(n);
-    return row;
+    return {
+      el: s,
+      set: function (whole, info) {
+        if (s === document.activeElement) return;
+        var secs = info && info.RunTimeTicks ? info.RunTimeTicks / 1e7 : 0;
+        put(s.options[1], 'Whole movie' + (secs ? ' (up to ~' + gb((secs * WHOLE_BPS) / 8) + ')' : ''));
+        s.value = whole ? 'whole' : 'part';
+      }
+    };
   }
 
-  R.addMovie = addMovie;
+  // from elsewhere on the page (its search): added, and seen in the list
+  R.addMovie = function (id) {
+    if (addMovie(id)) R.openSettings('shows');
+  };
   R.sendCopyState = sendCopyState;
-  R.addShow = addShow;
+  R.addShow = function (series, next) {
+    addShow(series, next).then(function (ok) {
+      if (ok) R.openSettings('shows');
+    });
+  };
   R.advanceShow = advanceShow;
   R.showOf = showOf;
   R.feedCopies = feedCopies;
@@ -723,6 +834,6 @@
   R.onShows = onShows;
   R.renderShows = renderShows;
   R.roomShows = roomShows;
-  R.toggleShows = toggleShows;
+  R.wireShows = wireShows;
   R.ready('shows');
 })();

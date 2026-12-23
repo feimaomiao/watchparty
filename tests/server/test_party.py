@@ -16,7 +16,7 @@ S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
 
 def saved(meta: RoomMeta, user: str, changes: Mapping[str, object]) -> RoomMeta:
-    """The meta after `user` saves these changes in Edit room (a room-meta message without its type)."""
+    """The meta after `user` saves these changes in Settings (a room-meta message without its type)."""
     return edit_meta(meta, user, cast("RoomMetaIn", changes))
 
 
@@ -102,7 +102,7 @@ def test_movies_go_on_the_rooms_list_beside_shows() -> None:
     assert not p.shows_edit("add", movie=M1)  # already there
     assert not p.shows_edit("next", movie=M1, next_ep=E2)  # a movie has no next episode
     assert not p.shows_edit("add", movie="junk")
-    # Edit room's Save: movies and shows together, each keeping who listed it
+    # the whole list: movies and shows together, each keeping who listed it
     p.shows_edit("add", movie=M2, who="cara")
     assert p.shows_edit(
         "set", who="dan", shows=[{"movie": M2}, {"series": S1, "next": E1}, {"movie": M1}, {"movie": M2}]
@@ -260,7 +260,7 @@ def test_room_settings_survive_a_save_and_restore() -> None:
 def test_a_shows_next_is_stamped_when_it_changes_and_only_then() -> None:
     """next_at (room.js healNext): when each show's next last changed.
 
-    A Save that keeps a show's next keeps its stamp (else saving Edit room over a stale next would make it look
+    A list that keeps a show's next keeps its stamp (else moving another show over a stale next would make it look
     freshly picked).
     """
     M1 = "a" * 32
@@ -296,7 +296,7 @@ def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them() -> None:
 
 
 def test_rooms_settings_are_their_own() -> None:
-    """Two rooms: what one sets (Edit room, its shows, who streams only) is never the other's."""
+    """Two rooms: what one sets (its settings, its shows, who streams only) is never the other's."""
     a, b = PartyRoom(), PartyRoom()
     a.meta = saved(
         room_meta({"by": "alice", "created": 1}),

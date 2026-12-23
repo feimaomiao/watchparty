@@ -367,7 +367,7 @@ heavy, dark and ambient, because they sit over a dark picture.
 
 **Shadow Vocabulary**
 
-- **Popover** (`0 12px 32px rgba(0, 0, 0, .5)`): search results, the Shows menu, editor results.
+- **Popover** (`0 12px 32px rgba(0, 0, 0, .5)`): search results, editor results.
 - **Sheet edge** (`12px 0 32px rgba(0, 0, 0, .5)`; the chat panel `-14px 0 34px rgba(0, 0, 0, .55)`):
   the side panel, Settings and the docked chat, cast away from the edge they slide from.
 - **Floating control** (`0 6px 20px rgba(0, 0, 0, .55)`): the dock and the floating chat button.
@@ -488,7 +488,7 @@ shows), then who's here in sans: the live dot and their initials in green, or "N
 used 2 h ago". Join reads "Join them" when someone else is in. In the room, who's here closes the
 action row in every state: their initials (26px, in their chat colors), then the words, Text Dim
 until someone else is in and then On-Air Green. A show the room has finished offers "Choose an
-episode" (Edit room) as its action, never a dead end. The art settles in on first draw (opacity plus a 1.04 → 1 scale over
+episode" (Settings, Shows) as its action, never a dead end. The art settles in on first draw (opacity plus a 1.04 → 1 scale over
 2.2s) and the words rise 14px after it.
 
 ### Chat panel and messages

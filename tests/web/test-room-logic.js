@@ -534,7 +534,7 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
   );
 }
 
-// ---- a listed movie's line in the Shows panel ----
+// ---- a listed movie's line in Settings, Shows ----
 {
   const L = r.movieLine,
     GB = 1073741824;
@@ -1888,25 +1888,6 @@ eq(
     'Bob, Carol and 2 others are in a call'
   ]
 );
-
-// ---- Edit room's Save: only what the dialog changed, on the list as it is now ----
-{
-  const S1 = { series: 's1', next: 'e1' },
-    S2 = { series: 's2', next: 'x' },
-    M = { movie: 'm' };
-  const nx = next => ({ series: 's1', next });
-  [
-    ['added meanwhile survives a rename', [S1], [S1], [S1, M], [S1, M]],
-    ['moved on meanwhile survives a rename', [S1], [S1], [nx('e2')], [nx('e2')]],
-    ['a next changed here wins', [S1], [nx('e9')], [nx('e2')], [nx('e9')]],
-    ['taken off here stays off', [S1, S2], [S2], [S1, S2], [S2]],
-    ['taken off meanwhile stays off', [S1, S2], [S1, S2], [S2], [S2]],
-    ['added here', [S1], [S1, M], [S1], [S1, M]],
-    ['order here wins', [S1, S2], [S2, S1], [S1, S2], [S2, S1]],
-    ['a next nobody set', [{ series: 's1' }], [nx(null)], [nx('e1')], [nx('e1')]],
-    ['a show id like a built-in', [], [{ movie: 'constructor' }], [], [{ movie: 'constructor' }]]
-  ].forEach(([name, was, here, now, want]) => eq('mergeShows: ' + name, r.mergeShows(was, here, now), want));
-}
 
 // ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
 {

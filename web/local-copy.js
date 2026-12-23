@@ -3658,7 +3658,7 @@
     s.id = 'wp-lc-style';
     s.textContent =
       // the manager's dialog: the page's own palette where it has one (a party room's, room.css), so the
-      // dialog is of a piece with the room; above the room's panels and the chat's dock, as Edit room is
+      // dialog is of a piece with the room; above the page's Settings and the chat's dock, as New room is
       '.wp-lc-back{position:fixed;inset:0;z-index:2147483100;background:rgba(5,5,8,calc(.7*var(--wp-scrim,1)));display:flex;align-items:center;justify-content:center;font:14px/1.45 var(--wp-sans,system-ui,-apple-system,sans-serif);accent-color:var(--wp-accent,#00a4dc);color-scheme:var(--wp-scheme,dark)}' +
       '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,calc(.5*var(--wp-shadow,1)))}' +
       '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.wp-lc-head b{font:600 18px var(--wp-serif,inherit)}' +
@@ -3820,7 +3820,7 @@
       how = movieHow(id);
     return how === 'original' || (how === 'convert' && wantWhole(id) && !!(LC.rollNoCache && LC.rollNoCache(id)));
   }
-  // Whole (the Shows panel, Create a room, Edit room): this viewer's pick for this movie in this room
+  // Whole (Settings, Shows; New room): this viewer's pick for this movie in this room
   // (wp_lc_whole:<id>): all of it comes down and stays, instead of as much as fits ahead of the room.
   function wantWhole(itemId) {
     return pref('wp_lc_whole:' + String(itemId).toLowerCase(), '') === 'on';
@@ -3836,7 +3836,7 @@
     if (LC.rollForget) LC.rollForget(id);
     emit();
   }
-  // Download now (the room's Shows panel): the first item of the list not saved here, downloaded at once
+  // Download now (Settings, Shows): the first item of the list not saved here, downloaded at once
   // as if picked by hand -- no quiet wait, and a stream doesn't pause it. The same item already coming
   // down ahead just stops being pausable. Nothing else holds it back (10-31): Streaming only is turned
   // off for this user in the room (they asked for copies), and items of the list deleted here by hand
@@ -4035,7 +4035,7 @@
       listeners.push(f);
     },
     isCopyUrl: isCopyUrl, // stall-telemetry.js: a copy, not hls.js's MediaSource
-    ahead: ahead, // episodes of each show kept ahead (the room's Shows panel)
+    ahead: ahead, // episodes of each show kept ahead (Settings, Shows)
     streamOnly: streamOnly, // nothing downloads here (the dialog sets it)
     prefChanged: prefChanged, // room.js: this user's choice for the room came in
     // the party room (room.js): its Up next list ([{Id, Name, Type, SeriesName}], first = next),
