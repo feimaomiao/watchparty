@@ -29,11 +29,12 @@ ROOMS_BODY_MAX = 16384  # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_AL
 PROFILE_BODY_MAX = 2048  # POST /profile: a name (64 characters at most) and a color
 
 
-async def _rooms_user(request):
+async def _rooms_user(request, fresh=False):
     """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
+    fresh: Jellyfin is asked now, not taken at its word of up to a minute ago.
     With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
     user, why = await request.app["hub"].ident.user(
-        request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest"
+        request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest", fresh
     )
     if why == "jellyfin":
         raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")

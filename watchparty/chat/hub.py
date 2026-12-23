@@ -19,7 +19,7 @@ from watchparty.room import timeline as tlmod
 from watchparty.call import calls
 from watchparty.identity import Identity
 from watchparty.jsonfile import write_json
-from watchparty.room import mygifs, roomgifs, rooms
+from watchparty.room import gifsearch, mygifs, roomgifs, rooms
 from watchparty.room.party import PartyRoom, room_meta, room_name
 from watchparty.chat.gifs import attach
 from watchparty.chat.stickers import (
@@ -367,6 +367,7 @@ class Hub:
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
         self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
         self.my_gifs = mygifs.MyGifs(self)  # people's own, kept with their profiles
+        self.gif_search = gifsearch.GifSearch(self)  # who gets the host's KLIPY key
         self._bg = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
@@ -1193,6 +1194,7 @@ class Hub:
                         "gifs": room.party.gifs,
                         "myGifs": self.profiles.gifs(user),
                         "goneGifs": self.my_gifs.gone(room),
+                        "gifSearch": self.gif_search.id,
                         "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }

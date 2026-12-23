@@ -23,6 +23,7 @@ from watchparty import wire
 
 from watchparty.call import calls as callsmod
 from watchparty.chat.emotepoll import refresh_emotes
+from watchparty.room import gifsearch
 from watchparty.room.rooms import PAGE_HEADERS
 
 log = logging.getLogger("watchparty")
@@ -651,6 +652,8 @@ async def _save(request, app, data):
     app["config"].clear()
     app["config"].update(cfg)  # live apply (Hub holds the same dict)
     apply_settings(app, before, saver=request.cookies.get(ADMIN_COOKIE, ""))
+    if any(cfg[k] != before.get(k) for k in gifsearch.SETTINGS):
+        await app["hub"].gif_search.renew()
     finder = app["jellyfin_finder"]
     if finder is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
         await finder.look()
