@@ -61,12 +61,12 @@
     };
   }
   // What KLIPY said (a status, and its JSON or null) -> {items, more}, or {say}: why there are none. Its docs
-  // don't say what a refusal looks like, so the status decides.
+  // don't say what a refusal looks like, so the status decides (a key it doesn't know is a 404).
   function answerOf(status, j) {
     var ok = status >= 200 && status < 300,
       d = (ok && j && j.data) || {};
     if (status === 429) return { say: 'many' };
-    if ((status >= 400 && status < 500) || (ok && j && j.result === false)) return { say: 'refused' };
+    if ([401, 403, 404].indexOf(status) >= 0 || (ok && j && j.result === false)) return { say: 'refused' };
     if (!Array.isArray(d.data)) return { say: 'away' };
     return { items: d.data.map(gifOf).filter(Boolean), more: d.has_next === true };
   }

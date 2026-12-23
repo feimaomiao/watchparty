@@ -84,7 +84,8 @@ const urls = item => {
   [
     [429, null, 'many'],
     [429, page([cat], false), 'many'],
-    [400, null, 'refused'],
+    [400, null, 'away'],
+    [422, {}, 'away'],
     [401, {}, 'refused'],
     [403, {}, 'refused'],
     [404, null, 'refused'],
