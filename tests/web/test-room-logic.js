@@ -62,6 +62,163 @@ function finish() {
   const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/chat/gifs.py'), 'utf8');
   eq("GIF_MAX is the server's", eval(/^GIF_MAX = ([\d *]+)/m.exec(py)[1]), g.GIF_MAX);
 }
+// ---- the room's colors ----
+{
+  const fs = require('fs'),
+    path = require('path');
+  const read = p => fs.readFileSync(path.join(__dirname, '../..', p), 'utf8');
+  const nums = c => c.split(', ').map(Number);
+  const hex = rgb => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+  // WCAG's contrast, of [r, g, b]
+  const light = rgb =>
+    rgb
+      .map(v => v / 255)
+      .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => {
+    const [hi, lo] = [light(a) + 0.05, light(b) + 0.05].sort((x, y) => y - x);
+    return hi / lo;
+  };
+  const mix = (top, under, share) => under.map((v, i) => Math.round(v + (top[i] - v) * share));
+
+  const amber = { accent: '255, 180, 84', base: '16, 16, 20' };
+  eq(
+    'themeColors: nothing picked, or amber: exactly the default',
+    [null, undefined, {}, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(r.themeColors),
+    [amber, amber, amber, amber, amber]
+  );
+  eq(
+    'themeColors: the suggestions are used as they are',
+    r.ACCENTS.map(a => hex(nums(r.themeColors({ accent: a[1] }).accent))),
+    r.ACCENTS.map(a => a[1])
+  );
+  eq(
+    'themeColors: the background follows the accent, until one is picked',
+    [
+      r.themeColors({ accent: '#93b5ff' }).base !== r.themeColors({ accent: '#f7a1cf' }).base,
+      r.themeColors({ accent: '#93b5ff', bg: '#302010' }).base ===
+        r.themeColors({ accent: '#f7a1cf', bg: '#302010' }).base
+    ],
+    [true, true]
+  );
+  // 216 colors over the whole cube: each as the accent alone, and with each as the background
+  const grid = [];
+  for (const R of [0, 51, 102, 153, 204, 255])
+    for (const G of [0, 51, 102, 153, 204, 255]) for (const B of [0, 51, 102, 153, 204, 255]) grid.push(hex([R, G, B]));
+  // [what, on what, at least]: --wp-raised is the background with 8% white, --wp-dim is --wp-text at 55%
+  const TEXT = [233, 233, 239];
+  const least = { accent: 99, accentRaised: 99, text: 99, dim: 99 };
+  const see = (k, c) => (least[k] = Math.min(least[k], c));
+  for (const accent of grid)
+    for (const bg of [undefined, ...grid]) {
+      const c = r.themeColors({ accent, bg }),
+        a = nums(c.accent),
+        b = nums(c.base),
+        raised = mix([255, 255, 255], b, 0.08);
+      see('accent', contrast(a, b));
+      see('accentRaised', contrast(a, raised));
+      see('text', contrast(TEXT, raised));
+      see('dim', contrast(mix(TEXT, b, 0.55), b));
+    }
+  for (const [k, min] of Object.entries({ accent: 7, accentRaised: 5, text: 9, dim: 4.5 }))
+    eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${least[k].toFixed(2)})`, least[k] >= min, true);
+
+  eq(
+    'themeWith: only what differs from the default is kept, the other color as it was',
+    [
+      r.themeWith(null, 'accent', '#93b5ff'),
+      r.themeWith({ accent: '#93b5ff' }, 'bg', '#101820'),
+      r.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'accent', '#ffb454'),
+      r.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'bg', ''),
+      r.themeWith({ accent: '#93b5ff' }, 'accent', '#ffb454'),
+      r.themeWith(null, 'bg', '')
+    ],
+    [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
+  );
+  // room.html's first script, before the first paint, in the room at `path`: [property, value]s it sets
+  const early = (at, store) => {
+    const code = /\(function \(\) \{\s*try \{\s*var id = [\s\S]*?\}\)\(\);/.exec(read('web/room.html'))[0],
+      set = [];
+    new Function('location', 'localStorage', 'document', code)(
+      { pathname: at },
+      { getItem: k => store[k] ?? null },
+      { documentElement: { style: { setProperty: (k, v) => set.push([k, v]) } } }
+    );
+    return set;
+  };
+  const kept = {};
+  const ls = { getItem: k => kept[k] ?? null, setItem: (k, v) => (kept[k] = v), key: i => Object.keys(kept)[i] };
+  r.roomSettingPut(ls, 'abc123', 'wp_room_theme', r.keptColors({ accent: '#93b5ff' }), 1);
+  const auth = JSON.stringify({ user: 'u1', name: 'alice', token: 't' });
+  eq(
+    'a reload: the kept colors before anything is painted; none signed out, in another room, on the homepage',
+    [
+      early('/wp/room/abc123', { ...kept, wp_room_auth: auth }),
+      early('/room/abc123', kept),
+      early('/room/other1', { ...kept, wp_room_auth: auth }),
+      early('/', { ...kept, wp_room_auth: auth }),
+      r.keptColors(null)
+    ],
+    [
+      [
+        ['--wp-accent-rgb', '147, 181, 255'],
+        ['--wp-base-rgb', r.themeColors({ accent: '#93b5ff' }).base]
+      ],
+      [],
+      [],
+      [],
+      null
+    ]
+  );
+  const has = (...names) => names.map(n => ({ theme: n ? { accent: r.ACCENTS.find(a => a[0] === n)[1] } : undefined }));
+  const next = rooms => r.ACCENTS.find(a => a[1] === r.leastUsedAccent(rooms))[0];
+  eq(
+    'leastUsedAccent: the first nobody uses; the fewest; a tie: the first; no rooms: amber',
+    [
+      next(has('')),
+      next(has('', 'Blue', 'Lemon')),
+      next(has('', 'Blue', 'Rose', 'Lemon', 'Violet', 'Coral', 'Blue', '')),
+      next(has('', 'Blue', 'Rose', 'Lemon', 'Violet', 'Coral')),
+      next(has('Blue')),
+      next([{ theme: { bg: '#101820' } }, { theme: { accent: '#123456' } }]),
+      next([]),
+      next(undefined)
+    ],
+    ['Blue', 'Rose', 'Rose', 'Amber', 'Amber', 'Blue', 'Amber', 'Amber']
+  );
+
+  // The page (room.css) and the chat (chat-overlay.css) are one palette, each with its own copy of it
+  const css = ['web/room.css', 'web/chat-overlay.css'].map(read);
+  const tokens = text =>
+    Object.fromEntries([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(m => [m[1], m[2]]));
+  const roots = css.map(text => tokens(/^:root \{([^}]*)\}/m.exec(text)[1]));
+  const shared = Object.keys(roots[0]).filter(k => k in roots[1]);
+  const only = (own, keys) => Object.fromEntries(keys.map(k => [k, own[k]]));
+  eq('palette: the same :root colors in both files', only(roots[0], shared), only(roots[1], shared));
+  eq(
+    'palette: ...none missing on the page',
+    Object.keys(roots[1]).filter(k => !(k in roots[0])),
+    []
+  );
+  const shades = css.map(text => tokens(/^@supports \(color: color-mix[^{]*\{\s*:root \{([^}]*)\}/m.exec(text)[1]));
+  eq('palette: the same shades made from them', shades[0], shades[1]);
+  eq('palette: ...eight of them', Object.keys(shades[0]).length, 8);
+  eq(
+    'palette: no colors picked = the two in the files, and where the homepage fade starts',
+    [
+      [roots[0]['--wp-accent-rgb'], roots[0]['--wp-base-rgb']],
+      ['accent', 'bg'].map(
+        k => new RegExp(`@property --wp-${k} \\{[^}]*initial-value: rgb\\(([^)]*)\\)`).exec(css[0])[1]
+      )
+    ],
+    [Object.values(amber), Object.values(amber)]
+  );
+  eq(
+    "palette: the default accent is the server's",
+    /^ACCENT = "(#[0-9a-f]{6})"/m.exec(read('watchparty/room/party.py'))[1],
+    r.ACCENTS[0][1]
+  );
+}
 // ---- the room page's base address: never another host's ----
 {
   const html = require('fs').readFileSync(require('path').join(__dirname, '../../web/room.html'), 'utf8');

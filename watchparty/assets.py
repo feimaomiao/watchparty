@@ -37,6 +37,7 @@ WEB_ASSETS = (
     "room-shows.js",
     "room-home.js",
     "room-gifs.js",
+    "room-colors.js",
     "room-player.js",
     "room-info.js",
     "room.css",

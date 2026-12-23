@@ -954,6 +954,135 @@
   function gifFilter(meta) {
     return (meta && meta.gifFilter) || GIF_FILTER;
   }
+  // -- the room's colors (its meta's `theme`: party.py clean_theme) --
+  // {accent, bg}, what people picked, or none. The suggestions, [name, color], in the order new rooms take
+  // them; the first is a room's accent until someone picks one (party.py ACCENT).
+  var ACCENTS = [
+      ['Amber', '#ffb454'],
+      ['Blue', '#93b5ff'],
+      ['Rose', '#f7a1cf'],
+      ['Lemon', '#eedb6c'],
+      ['Violet', '#b9a0ff'],
+      ['Coral', '#ff9a7d']
+    ],
+    THEME_DEFAULT = { accent: '255, 180, 84', base: '16, 16, 20' }; // (as in room.css and chat-overlay.css)
+  // A color is worked on as {l, c, h} (OKLCH): how light it looks, 0..1; how colorful; its hue, in radians.
+  var ACCENT_CONTRAST = 7, // the accent on the background, at least (WCAG's ratio)
+    ACCENT_L_MAX = 0.93, // lighter than this and it is white, whatever its hue
+    ACCENT_L_STEP = 0.01,
+    AUTO_L = 0.176, // a background nobody picked: as light as the default's black,
+    AUTO_C_SHARE = 0.15, // with this much of the accent's color,
+    AUTO_C_MAX = 0.022, // and no more than this
+    BG_L_MIN = 0.15, // one that was picked: dark, but not black (raised shades and hairlines are lighter),
+    BG_L_MAX = 0.24, // nor so light that text on it fades
+    BG_C_MAX = 0.07,
+    GAMUT_C_STEP = 0.004,
+    GAMUT_SLACK = 0.0005; // (rounding: a color a screen has may come back this far outside 0..1)
+  function hexRgb(hex) {
+    return [1, 3, 5].map(function (i) {
+      return parseInt(hex.slice(i, i + 2), 16);
+    });
+  }
+  // a channel, 0..255, as light, 0..1; and back
+  function toLight(v) {
+    v /= 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+  function fromLight(x) {
+    x = clamp(x, 0, 1);
+    return Math.round(255 * (x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055));
+  }
+  function luminance(rgb) {
+    return 0.2126 * toLight(rgb[0]) + 0.7152 * toLight(rgb[1]) + 0.0722 * toLight(rgb[2]);
+  }
+  function contrast(a, b) {
+    var x = luminance(a) + 0.05,
+      y = luminance(b) + 0.05;
+    return Math.max(x, y) / Math.min(x, y);
+  }
+  // sRGB <-> OKLCH, with the numbers of its author (bottosson.github.io/posts/oklab)
+  function toLch(rgb) {
+    var r = toLight(rgb[0]),
+      g = toLight(rgb[1]),
+      b = toLight(rgb[2]),
+      l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
+      m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+      s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b),
+      a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return {
+      l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      c: Math.sqrt(a * a + bb * bb),
+      h: Math.atan2(bb, a)
+    };
+  }
+  function lchLight(L, c, h) {
+    var a = c * Math.cos(h),
+      b = c * Math.sin(h),
+      l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3),
+      m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3),
+      s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+    ];
+  }
+  // as [r, g, b]: a color no screen has loses color, never its lightness or its hue
+  function fromLch(L, c, h) {
+    for (;;) {
+      var light = lchLight(L, c, h),
+        fits = light.every(function (x) {
+          return x >= -GAMUT_SLACK && x <= 1 + GAMUT_SLACK;
+        });
+      if (fits || c === 0) return light.map(fromLight);
+      c = Math.max(0, c - GAMUT_C_STEP);
+    }
+  }
+  // The two colors every shade of the page comes from (--wp-accent-rgb and --wp-base-rgb, "r, g, b"): the
+  // picks, made readable. The background is held dark, or takes a little of the accent's color when nobody
+  // picked one; then the accent is made lighter until it stands out on it.
+  function themeColors(theme) {
+    var pick = validColor(theme && theme.accent) || ACCENTS[0][1],
+      bg = validColor(theme && theme.bg);
+    if (!bg && pick === ACCENTS[0][1]) return { accent: THEME_DEFAULT.accent, base: THEME_DEFAULT.base };
+    var a = toLch(hexRgb(pick)),
+      b = bg ? toLch(hexRgb(bg)) : null,
+      base = b
+        ? fromLch(clamp(b.l, BG_L_MIN, BG_L_MAX), Math.min(b.c, BG_C_MAX), b.h)
+        : fromLch(AUTO_L, Math.min(a.c * AUTO_C_SHARE, AUTO_C_MAX), a.h),
+      L = Math.min(ACCENT_L_MAX, a.l),
+      accent = fromLch(L, a.c, a.h);
+    while (contrast(accent, base) < ACCENT_CONTRAST && L < ACCENT_L_MAX) {
+      L += ACCENT_L_STEP;
+      accent = fromLch(L, a.c, a.h);
+    }
+    return { accent: accent.join(', '), base: base.join(', ') };
+  }
+  // `theme` with one of its colors picked ('': none, the default), as party.py clean_theme keeps it: only what
+  // differs from the default, and null when nothing does
+  function themeWith(theme, key, hex) {
+    var out = Object.create(null),
+      accent = key === 'accent' ? hex : (theme || {}).accent,
+      bg = key === 'bg' ? hex : (theme || {}).bg;
+    if (accent && accent !== ACCENTS[0][1]) out.accent = accent;
+    if (bg) out.bg = bg;
+    return out.accent || out.bg ? out : null;
+  }
+  // What wp_room_theme holds for a theme: the two colors above (null: the default ones, nothing kept)
+  function keptColors(theme) {
+    return theme ? JSON.stringify(themeColors(theme)) : null;
+  }
+  // A new room's accent: the suggestion the fewest of these rooms (cards of /rooms.json) have, the first in
+  // the list on a tie
+  function leastUsedAccent(rooms) {
+    var used = ACCENTS.map(function (a) {
+      return (rooms || []).filter(function (c) {
+        return ((c.theme && c.theme.accent) || ACCENTS[0][1]) === a[1];
+      }).length;
+    });
+    return ACCENTS[used.indexOf(Math.min.apply(null, used))][1];
+  }
   // How text subtitles look in the room (party.py clean_sub_style: the same names, limits and defaults,
   // and only what differs from them is stored). A font is [its name here, font-family, font-weight]:
   // ones a Mac and a PC already have.
@@ -975,12 +1104,7 @@
   // That style as room.css's --wp-sub-* ('' = the look without one). The text's edge is dark round light
   // text and light round dark text, so it reads on any picture.
   function subStyleVars(s) {
-    var rgb = function (c) {
-        return [1, 3, 5].map(function (i) {
-          return parseInt(c.slice(i, i + 2), 16);
-        });
-      },
-      t = rgb(s.color),
+    var t = hexRgb(s.color),
       f = SUB_FONTS[s.font];
     return {
       font: f[1],
@@ -989,7 +1113,7 @@
       pos: s.pos + '%',
       color: s.color,
       edge: 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2] < 110 ? '#fff' : '#000',
-      bg: 'rgba(' + rgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
+      bg: 'rgba(' + hexRgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
     };
   }
   // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
@@ -1843,6 +1967,11 @@
     gifFilter: gifFilter,
     subStyle: subStyle,
     subStyleVars: subStyleVars,
+    ACCENTS: ACCENTS,
+    themeColors: themeColors,
+    themeWith: themeWith,
+    leastUsedAccent: leastUsedAccent,
+    keptColors: keptColors,
     parseEmoteSets: parseEmoteSets,
     wheelSteps: wheelSteps,
     dropHeld: dropHeld,
@@ -1921,7 +2050,7 @@
   var SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
   var ROOM_SETTING =
-    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|theme$|audio_|sub_))/;
   function roomSetting(k) {
     return ROOM_SETTING.test(k);
   }
@@ -2152,7 +2281,7 @@
   R.bitrate = null; // measured once per page (or the quality picker's choice)
   R.noteWaiting = null; // a load's chat line waiting for its title
   var showInfo = {}; // series id -> item
-  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle} (named: kept until deleted)
+  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle, theme} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
   R.who = []; // the same people as [{user, name, pic}] (whoOf)
@@ -2413,6 +2542,8 @@
     return true;
   }
   function signIn() {
+    R.previewTheme(undefined);
+    R.showTheme(null); // (no room's colors here)
     $('wp-signin').hidden = false;
     var note = $('wp-signin-note');
     note.textContent = '';
@@ -2504,14 +2635,22 @@
         );
     }, 1500);
   }
-  // Someone else changed how the subtitles look: one pop-up once they're done trying things
-  var styleNoteT = null;
-  function styleNote(user) {
+  // Someone else changed `what`: one pop-up once they're done trying things
+  var changeNoteT = Object.create(null);
+  function changeNote(user, what, icon) {
     if (!user || user === R.me) return;
-    clearTimeout(styleNoteT);
-    styleNoteT = setTimeout(function () {
-      R.notice(user + ' changed how the subtitles look', 'subtitles');
+    clearTimeout(changeNoteT[what]);
+    changeNoteT[what] = setTimeout(function () {
+      R.notice(user + ' changed ' + what, icon);
     }, 1500);
+  }
+  // The room's colors, from its meta; kept in this browser's settings for the room too, as they are drawn, so
+  // that a reload starts in them (room.html's first script)
+  function roomTheme() {
+    var theme = R.roomMeta.theme || null,
+      kept = keptColors(theme);
+    R.showTheme(theme);
+    if (pref('wp_room_theme', null) !== kept) setPref('wp_room_theme', kept);
   }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
@@ -2635,6 +2774,7 @@
           took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now());
         } catch (x) {}
         if (took || !R.joined) showSettings();
+        roomTheme(); // (after the seeding: a room with a setting of its own takes nothing over)
         copyPref(m.streamOnly === true);
         R.renderRoomName();
         R.renderGifs(m.gifs || []);
@@ -2664,13 +2804,16 @@
         R.renderInfo();
       } else if (m.type === 'room-meta') {
         var oldName = R.roomMeta.name || '',
-          oldStyle = JSON.stringify(subStyle(R.roomMeta));
+          oldStyle = JSON.stringify(subStyle(R.roomMeta)),
+          oldTheme = JSON.stringify(R.roomMeta.theme);
         R.roomMeta = m.meta || {};
+        roomTheme();
+        if (JSON.stringify(R.roomMeta.theme) !== oldTheme) changeNote(m.user, "the room's colors", 'palette');
         R.renderRoomName();
         R.renderGifs();
         if (JSON.stringify(subStyle(R.roomMeta)) !== oldStyle) {
           R.renderSubStyle();
-          styleNote(m.user);
+          changeNote(m.user, 'how the subtitles look', 'subtitles');
         }
         var who = m.user === R.me ? 'You' : m.user;
         if ((R.roomMeta.name || '') !== oldName)
@@ -3666,6 +3809,11 @@
   R.gifFilter = gifFilter;
   R.subStyle = subStyle;
   R.subStyleVars = subStyleVars;
+  R.ACCENTS = ACCENTS;
+  R.themeColors = themeColors;
+  R.themeWith = themeWith;
+  R.leastUsedAccent = leastUsedAccent;
+  R.keptColors = keptColors;
   R.parseEmoteSets = parseEmoteSets;
   R.colorSwatches = colorSwatches;
   R.validColor = validColor;
@@ -3694,7 +3842,7 @@
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'gifs', 'player', 'info'],
+  var PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
     have = {};
   R.ready = function (part) {
     have[part] = true;
