@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <!-- The downloads dialog and the download settings (the real local-copy.js and local-copy-dialog.js), redrawn
      again and again under somebody using them. Both are asked to draw every few seconds and on every change:
-     nothing that is in use may be replaced (a select closes, a click on a replaced button is lost, the list jumps). -->
+     nothing that is in use may be replaced (a select closes, a click on a replaced button is lost, the list jumps).
+     And whether a call is on, which slows downloads down: known at once. -->
     <meta name="virtual-time-budget" content="40000" />
     <title>running</title>
     <link rel="stylesheet" href="render-test-downloads.css" />
@@ -57,6 +58,20 @@
       (async function () {
         st.idx = { v: 1, copies: {} };
         for (var n = 1; n <= 30; n++) st.idx.copies[rec(n).itemId] = rec(n);
+
+        // whether a call is on is asked for every chunk of a download: the answer is never an old one
+        var inCall = false;
+        window.__wpCall = {
+          inCall: function () {
+            return inCall;
+          }
+        };
+        check('no call yet', LC.callOn() === false);
+        inCall = true;
+        check('a call is known as soon as it begins', LC.callOn() === true);
+        inCall = false;
+        check('and as soon as it ends', LC.callOn() === false);
+        delete window.__wpCall;
 
         // the dialog, scrolled, with the keyboard on a row's button
         LC.openManager();
