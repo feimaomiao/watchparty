@@ -1,0 +1,4 @@
+.wp-lc-dlg {
+  max-height: 220px !important;
+  overflow: auto;
+}

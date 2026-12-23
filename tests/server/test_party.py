@@ -1,11 +1,26 @@
 """A party room's own state as pure data (party.py): its shows, its meta, what it saves."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
+
 from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, clean_theme, edit_meta, room_meta
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from watchparty.messages import RoomMetaIn
+    from watchparty.room.party import RoomMeta
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
 
-def test_the_rooms_shows_are_edited_without_touching_playback():
+def saved(meta: RoomMeta, user: str, changes: Mapping[str, object]) -> RoomMeta:
+    """The meta after `user` saves these changes in Edit room (a room-meta message without its type)."""
+    return edit_meta(meta, user, cast("RoomMetaIn", changes))
+
+
+def test_the_rooms_shows_are_edited_without_touching_playback() -> None:
     p = PartyRoom()
     assert p.timeline.load(1, set(), ("alice", "Ali"), "a" * 32, 0)
     rev = p.timeline.rev
@@ -21,7 +36,7 @@ def test_the_rooms_shows_are_edited_without_touching_playback():
     assert p.timeline.rev == rev  # nobody's player was told anything new
 
 
-def test_edit_room_saves_the_whole_list_at_once_keeping_who_added_each():
+def test_edit_room_saves_the_whole_list_at_once_keeping_who_added_each() -> None:
     p = PartyRoom()
     p.shows_edit("add", S1, E1, who="alice")
     assert p.shows_edit(
@@ -38,7 +53,7 @@ def test_edit_room_saves_the_whole_list_at_once_keeping_who_added_each():
     ]
 
 
-def test_what_a_room_saves_and_loads_back():
+def test_what_a_room_saves_and_loads_back() -> None:
     p = PartyRoom()
     assert p.to_json(0, 0) is None  # nothing to keep
     p.shows_edit("add", S1, E1, who="alice")
@@ -51,21 +66,21 @@ def test_what_a_room_saves_and_loads_back():
     assert PartyRoom.from_json("junk").shows == [] and PartyRoom.from_json({"meta": 3, "timeline": 4}).meta == {}
 
 
-def test_who_may_join_and_who_may_change_it():
-    m = edit_meta(
+def test_who_may_join_and_who_may_change_it() -> None:
+    m = saved(
         room_meta({"by": "alice", "created": 5}),
         "alice",
         {"name": "Fridays", "access": "list", "allowed": ["bob", "bob", ""]},
     )
     assert m == {"name": "Fridays", "by": "alice", "created": 5, "access": "list", "allowed": ["bob"]}
-    assert edit_meta(m, "bob", {"access": "anyone"}) == m  # only the creator opens it up
-    assert "access" not in edit_meta(m, "alice", {"access": "anyone"})
+    assert saved(m, "bob", {"access": "anyone"}) == m  # only the creator opens it up
+    assert "access" not in saved(m, "alice", {"access": "anyone"})
     p = PartyRoom()
     p.meta = m
     assert p.lets_in("alice") and p.lets_in("bob") and not p.lets_in("carol")
 
 
-def test_each_member_chooses_streaming_only_for_this_room_alone():
+def test_each_member_chooses_streaming_only_for_this_room_alone() -> None:
     p = PartyRoom()
     assert p.set_stream_only("bob", True) and p.stream_only == {"bob"}
     assert not p.set_stream_only("bob", True)  # already
@@ -78,7 +93,7 @@ def test_each_member_chooses_streaming_only_for_this_room_alone():
     assert PartyRoom.from_json({"streamOnly": "bob"}).stream_only == set()
 
 
-def test_movies_go_on_the_rooms_list_beside_shows():
+def test_movies_go_on_the_rooms_list_beside_shows() -> None:
     # 2026-11-02: a movie listed is downloaded ahead in pieces by every browser (web/local-copy-roll.js)
     M1, M2 = "a" * 32, "b" * 32
     p = PartyRoom()
@@ -106,7 +121,7 @@ def test_movies_go_on_the_rooms_list_beside_shows():
 
 
 # ---- room settings (spec 2026-11-06) ----
-def test_room_settings_default_to_on_and_store_only_a_difference():
+def test_room_settings_default_to_on_and_store_only_a_difference() -> None:
     p = PartyRoom()
     assert p.drop_pause
     assert room_meta({"name": "x"}) == {"name": "x"}
@@ -120,7 +135,7 @@ def test_room_settings_default_to_on_and_store_only_a_difference():
         assert "dropPause" not in room_meta({"dropPause": junk}), junk
 
 
-def test_duck_is_clamped_and_junk_reads_as_the_default():
+def test_duck_is_clamped_and_junk_reads_as_the_default() -> None:
     assert clean_duck({"on": True, "db": 1}) == {"on": True, "db": 3}
     assert clean_duck({"on": True, "db": 99}) == {"on": True, "db": 30}
     assert clean_duck({"on": True, "db": 15.6}) == {"on": True, "db": 16}
@@ -139,7 +154,7 @@ def test_duck_is_clamped_and_junk_reads_as_the_default():
         assert clean_duck(junk) is None, junk
 
 
-def test_sub_style_stores_only_a_difference_clamped_and_junk_reads_as_the_default():
+def test_sub_style_stores_only_a_difference_clamped_and_junk_reads_as_the_default() -> None:
     default = {"font": "sans", "size": 100, "color": "#ffffff", "bg": "#000000", "opacity": 0, "pos": 6}
     assert clean_sub_style(default) is None
     assert room_meta({"name": "x", "subStyle": default}) == {"name": "x"}
@@ -165,16 +180,16 @@ def test_sub_style_stores_only_a_difference_clamped_and_junk_reads_as_the_defaul
         assert clean_sub_style(junk) is None, junk
 
 
-def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart():
+def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart() -> None:
     p = PartyRoom()
-    p.meta = edit_meta(room_meta({"name": "x", "by": "alice"}), "bob", {"subStyle": {"pos": 20, "opacity": 75}})
-    p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+    p.meta = saved(room_meta({"name": "x", "by": "alice"}), "bob", {"subStyle": {"pos": 20, "opacity": 75}})
+    p.meta = saved(p.meta, "bob", {"name": "y"})
     assert p.meta["subStyle"] == {"pos": 20, "opacity": 75}
     assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
-    assert "subStyle" not in edit_meta(p.meta, "alice", {"subStyle": None})  # Reset
+    assert "subStyle" not in saved(p.meta, "alice", {"subStyle": None})  # Reset
 
 
-def test_a_theme_stores_only_a_difference_and_junk_reads_as_the_default():
+def test_a_theme_stores_only_a_difference_and_junk_reads_as_the_default() -> None:
     assert clean_theme({"accent": "#ffb454"}) is None  # the default accent, its own background
     assert room_meta({"name": "x", "theme": {"accent": "#FFB454"}}) == {"name": "x"}
     assert clean_theme({"accent": "#93B5FF", "bg": "#10101A"}) == {"accent": "#93b5ff", "bg": "#10101a"}
@@ -197,44 +212,42 @@ def test_a_theme_stores_only_a_difference_and_junk_reads_as_the_default():
         assert clean_theme(junk) is None, junk
 
 
-def test_anyone_changes_the_colors_all_at_once_and_they_outlive_a_rename_and_a_restart():
+def test_anyone_changes_the_colors_all_at_once_and_they_outlive_a_rename_and_a_restart() -> None:
     p = PartyRoom()
-    p.meta = edit_meta(
-        room_meta({"name": "x", "by": "alice"}), "bob", {"theme": {"accent": "#93b5ff", "bg": "#102030"}}
-    )
-    p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+    p.meta = saved(room_meta({"name": "x", "by": "alice"}), "bob", {"theme": {"accent": "#93b5ff", "bg": "#102030"}})
+    p.meta = saved(p.meta, "bob", {"name": "y"})
     assert p.meta["theme"] == {"accent": "#93b5ff", "bg": "#102030"}
     assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
     # a frame's theme replaces the whole of it: one without a bg is a background that follows the accent
-    assert edit_meta(p.meta, "alice", {"theme": {"accent": "#f7a1cf"}})["theme"] == {"accent": "#f7a1cf"}
-    assert "theme" not in edit_meta(p.meta, "alice", {"theme": None})
+    assert saved(p.meta, "alice", {"theme": {"accent": "#f7a1cf"}})["theme"] == {"accent": "#f7a1cf"}
+    assert "theme" not in saved(p.meta, "alice", {"theme": None})
     assert PartyRoom.from_json({"meta": {"name": "x", "theme": {"accent": "url(x)"}}}).meta == {"name": "x"}
 
 
-def test_the_gif_filter_is_one_of_klipys_and_the_default_is_not_stored():
+def test_the_gif_filter_is_one_of_klipys_and_the_default_is_not_stored() -> None:
     for v in ("off", "low", "high"):
         p = PartyRoom()
-        p.meta = edit_meta(room_meta({"name": "x", "by": "alice"}), "bob", {"gifFilter": v})
-        p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+        p.meta = saved(room_meta({"name": "x", "by": "alice"}), "bob", {"gifFilter": v})
+        p.meta = saved(p.meta, "bob", {"name": "y"})
         assert p.meta["gifFilter"] == v
         assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
-        assert "gifFilter" not in edit_meta(p.meta, "alice", {"gifFilter": "medium"})
+        assert "gifFilter" not in saved(p.meta, "alice", {"gifFilter": "medium"})
         for junk in ("OFF", "none", "", None, True, 0, ["off"], {"off": 1}):
-            assert "gifFilter" not in edit_meta(p.meta, "alice", {"gifFilter": junk}), junk
+            assert "gifFilter" not in saved(p.meta, "alice", {"gifFilter": junk}), junk
             assert PartyRoom.from_json({"meta": {"name": "x", "gifFilter": junk}}).meta == {"name": "x"}, junk
 
 
-def test_anyone_changes_the_settings_and_they_outlive_a_rename():
+def test_anyone_changes_the_settings_and_they_outlive_a_rename() -> None:
     meta = room_meta({"name": "x", "by": "alice", "created": 5})
-    m = edit_meta(meta, "bob", {"dropPause": False, "duck": {"on": False, "db": 20}})
+    m = saved(meta, "bob", {"dropPause": False, "duck": {"on": False, "db": 20}})
     assert m["dropPause"] is False and m["duck"] == {"on": False, "db": 20} and m["by"] == "alice"
-    m = edit_meta(m, "bob", {"name": "y"})
+    m = saved(m, "bob", {"name": "y"})
     assert m["name"] == "y" and m["dropPause"] is False and m["duck"] == {"on": False, "db": 20}
-    m = edit_meta(m, "alice", {"dropPause": True, "duck": {"on": True, "db": 12}})
+    m = saved(m, "alice", {"dropPause": True, "duck": {"on": True, "db": 12}})
     assert "dropPause" not in m and "duck" not in m
 
 
-def test_room_settings_survive_a_save_and_restore():
+def test_room_settings_survive_a_save_and_restore() -> None:
     p = PartyRoom()
     p.meta = room_meta({"name": "x", "dropPause": False, "duck": {"on": True, "db": 18}})
     r = PartyRoom.from_json(p.to_json(0, 0))
@@ -244,9 +257,12 @@ def test_room_settings_survive_a_save_and_restore():
     assert r.meta == {"name": "x", "duck": {"on": True, "db": 30}} and r.drop_pause
 
 
-def test_a_shows_next_is_stamped_when_it_changes_and_only_then():
-    """next_at (room.js healNext): when each show's next last changed. A Save that keeps a show's next
-    keeps its stamp (else saving Edit room over a stale next would make it look freshly picked)."""
+def test_a_shows_next_is_stamped_when_it_changes_and_only_then() -> None:
+    """next_at (room.js healNext): when each show's next last changed.
+
+    A Save that keeps a show's next keeps its stamp (else saving Edit room over a stale next would make it look
+    freshly picked).
+    """
     M1 = "a" * 32
     p = PartyRoom()
     assert p.shows_edit("add", S1, E1, who="a", now=100) and p.next_at == {S1: 100}
@@ -264,8 +280,8 @@ def test_a_shows_next_is_stamped_when_it_changes_and_only_then():
     assert bad.shows_wire() == [{"series": S1, "next": E1, "by": "a", "nextAt": 0}]  # (a stamp a hand edit broke)
 
 
-def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them():
-    from watchparty.room.party import clean_emote_sets, EMOTE_SETS_MAX
+def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them() -> None:
+    from watchparty.room.party import EMOTE_SETS_MAX, clean_emote_sets
 
     assert clean_emote_sets([" 01ABCdef ", "global", "global", "", "../x", "a/b", 7, "x" * 41]) == [
         "01ABCdef",
@@ -273,16 +289,16 @@ def test_a_rooms_emote_sets_are_plain_7tv_ids_and_anyone_sets_them():
     ]
     assert len(clean_emote_sets(["s%d" % i for i in range(9)])) == EMOTE_SETS_MAX
     assert clean_emote_sets("global") == []
-    m = edit_meta({"by": "alice", "created": 1}, "bob", {"emoteSets": ["abc"]})
+    m = saved({"by": "alice", "created": 1}, "bob", {"emoteSets": ["abc"]})
     assert m["emoteSets"] == ["abc"]
-    assert "emoteSets" not in edit_meta(m, "bob", {"emoteSets": []})  # empty: the server's
+    assert "emoteSets" not in saved(m, "bob", {"emoteSets": []})  # empty: the server's
     assert "emoteSets" not in room_meta({"emoteSets": ["no way"]})
 
 
-def test_rooms_settings_are_their_own():
+def test_rooms_settings_are_their_own() -> None:
     """Two rooms: what one sets (Edit room, its shows, who streams only) is never the other's."""
     a, b = PartyRoom(), PartyRoom()
-    a.meta = edit_meta(
+    a.meta = saved(
         room_meta({"by": "alice", "created": 1}),
         "alice",
         {
@@ -298,6 +314,6 @@ def test_rooms_settings_are_their_own():
     a.set_stream_only("bob", True)
     assert (b.meta, b.shows, b.stream_only, b.drop_pause) == ({}, [], set(), True)
     back = PartyRoom.from_json(a.to_json(1, 1))
-    b.meta = edit_meta(b.meta, "bob", {"name": "B", "dropPause": True})
+    b.meta = saved(b.meta, "bob", {"name": "B", "dropPause": True})
     assert back.meta == a.meta and a.meta["dropPause"] is False and "dropPause" not in b.meta
     assert back.stream_only == {"bob"} and "duck" not in b.meta and "emoteSets" not in b.meta

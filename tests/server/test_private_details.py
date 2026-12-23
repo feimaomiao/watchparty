@@ -1,8 +1,11 @@
 """tests/private_details.py on the shapes that were published, and on the look-alikes that may stay."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +15,7 @@ SCRIPT = os.path.join(ROOT, "tests", "private_details.py")
 HOME, WIN, NET = "/Users/" + "somebody/projects", "C:\\Users\\" + "somebody\\x", "some-tailnet" + ".ts.net"
 
 
-def run(tmp_path, text, words=None):
+def run(tmp_path: Path, text: str, words: str | None = None) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ, GIT_CONFIG_COUNT="0")
     if words is not None:
         (tmp_path / "words").write_text(words, encoding="utf-8")
@@ -35,7 +38,7 @@ def run(tmp_path, text, words=None):
         "// (user 10" + "-31): ...",
     ],
 )
-def test_found(tmp_path, text):
+def test_found(tmp_path: Path, text: str) -> None:
     assert run(tmp_path, "fine\n" + text).stdout.startswith(str(tmp_path / "f.md") + ":2: ")
 
 
@@ -50,11 +53,11 @@ def test_found(tmp_path, text):
         "a user 5-10 m away",
     ],
 )
-def test_left_alone(tmp_path, text):
+def test_left_alone(tmp_path: Path, text: str) -> None:
     got = run(tmp_path, text)
     assert (got.returncode, got.stdout) == (0, "")
 
 
-def test_the_machines_own_names_are_found_and_not_repeated(tmp_path):
+def test_the_machines_own_names_are_found_and_not_repeated(tmp_path: Path) -> None:
     got = run(tmp_path, "it runs on Zanzibar.\nzanzibars", words="# machines\nzanzibar\n")
     assert got.returncode == 1 and got.stdout.count("own list") == 1 and "anzibar" not in got.stdout

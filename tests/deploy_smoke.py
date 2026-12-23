@@ -18,13 +18,20 @@ Usage:
   WP_SMOKE_TOKEN=<a Jellyfin access token> .venv/bin/python tests/deploy_smoke.py
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import os
 import random
 import string
 import sys
+from typing import TYPE_CHECKING
+
 import aiohttp
+
+if TYPE_CHECKING:
+    from watchparty.jsonfile import Json
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8770/ws"
 # a party room id ([a-z0-9]{6,32}: the server refuses any other group), new each run: a deleted room's
@@ -36,7 +43,7 @@ TOKEN = os.environ.get("WP_SMOKE_TOKEN", "")
 PARTIAL = 3  # the exit code when only the refusal was checked (1 is a failed check)
 
 
-async def recv(ws, want, timeout=5):
+async def recv(ws: aiohttp.ClientWebSocketResponse, want: str, timeout: float = 5) -> dict[str, Json]:
     while True:
         msg = await asyncio.wait_for(ws.receive(), timeout=timeout)
         if msg.type != aiohttp.WSMsgType.TEXT:
@@ -46,7 +53,7 @@ async def recv(ws, want, timeout=5):
             return m
 
 
-async def main():
+async def main() -> int:
     out = {}
     async with aiohttp.ClientSession() as s:
         async with s.ws_connect(URL) as ws:
@@ -103,7 +110,7 @@ async def main():
             out["room_deleted"] = r.status
     print(json.dumps(out, indent=2, ensure_ascii=False))
     assert out["profile_color"] not in ("", "#000010"), "dark color was not lifted"
-    assert out["replyTo"] and out["replyTo"]["id"] == out["parent_id"], "reply lost its quote"
+    assert isinstance(out["replyTo"], dict) and out["replyTo"]["id"] == out["parent_id"], "reply lost its quote"
     assert out["orphan_replyTo"] is None, "unknown parent id produced a quote"
     assert out["room_deleted"] == 204, "the throwaway room was not deleted"
     print("SMOKE OK")

@@ -1,5 +1,7 @@
 """The party room's subtitle sync: one subtitle track aligned to the sound track picked, by ffsubsync."""
 
+from __future__ import annotations
+
 import asyncio
 import collections
 import gzip
@@ -12,12 +14,18 @@ import secrets
 import shutil
 import tempfile
 import time
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict
+
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from watchparty import identity
+from watchparty import identity, keys
 from watchparty.identity import _TOKEN_RE
 from watchparty.jsonfile import write_json
-from watchparty.wire import _ITEM_ID_RE, read_json_object
+from watchparty.wire import _ITEM_ID_RE, BadBody, read_json_object
+
+if TYPE_CHECKING:
+    from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
 
@@ -66,10 +74,79 @@ _SCORE_RE = re.compile(r"\bscore:\s*(-?\d+(?:\.\d+)?)")
 _ERR_TAIL = 600
 
 
+class Tools(TypedDict):
+    ffmpeg: str
+    ffsubsync: str
+
+
+class Synced(TypedDict):
+    """A job's answer. fit: ffsubsync's score per 10 ms of sound (parse_fit), data: the synced file."""
+
+    offset: float
+    scale: float
+    fit: float | None
+    data: bytes
+
+
+class Kept(TypedDict):
+    """An answer as index.json keeps it. key: its file's name; fit is absent from ones kept before 2026-12-17."""
+
+    key: str
+    offset: float
+    scale: float
+    fit: NotRequired[float | None]
+    fmt: str
+    at: int
+
+
+type SubsyncIndex = dict[str, Kept]  # index.json (SubsyncStore)
+
+
+class JobReply(TypedDict):
+    """What POST /subsync answers. The rest of a Kept: once it is done."""
+
+    ok: bool
+    state: NotRequired[Literal["queued", "running", "done", "failed"]]
+    error: NotRequired[str | None]
+    offset: NotRequired[float]
+    scale: NotRequired[float]
+    key: NotRequired[str]
+    fmt: NotRequired[str]
+
+
+class Job(TypedDict):
+    """A job not done yet. why and at (monotonic): a failed one's."""
+
+    state: Literal["queued", "running", "failed"]
+    user: str
+    why: NotRequired[str]
+    at: NotRequired[float]
+
+
+type SyncArgs = tuple[str, str, str, int, int, str]  # (token, item, msid, sub, pos, fmt)
+type Runner = Callable[[str, str, str, int, int, str], Awaitable[Synced]]
+
+
+class Sync(NamedTuple):
+    """How subtitles are synced here, and where the answers are kept."""
+
+    run: Runner
+    store: SubsyncStore
+
+
+class SyncState(TypedDict):
+    """app[keys.SUBSYNC]. sync: None where there is none. jobs: by the store's key."""
+
+    sync: Sync | None
+    jobs: dict[str, Job]
+    lock: asyncio.Lock
+    tasks: set[asyncio.Task[None]]
+
+
 class SubsyncError(Exception):
     """A job that ended without an answer; .why is the short reason the room shows."""
 
-    def __init__(self, why, detail=""):
+    def __init__(self, why: str, detail: str = "") -> None:
         super().__init__(why)
         self.why, self.detail = why, detail
 
@@ -77,10 +154,12 @@ class SubsyncError(Exception):
 _SRT_TIME_RE = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->\s*(\d+):(\d\d):(\d\d)[,.](\d{1,3})")
 
 
-def trim_srt(body):
-    """An SRT without its cues shorter than SRT_MIN_CUE_S: what a fansub's karaoke and typesetting
-    become in SRT (one cue per frame, tens of thousands), which isn't speech for ffsubsync to line up.
-    Anything it can't read as cues is returned as it came."""
+def trim_srt(body: bytes) -> bytes:
+    """An SRT without its cues shorter than SRT_MIN_CUE_S.
+
+    Those are what a fansub's karaoke and typesetting become in SRT (one cue per frame, tens of thousands),
+    which isn't speech for ffsubsync to line up. Anything it can't read as cues is returned as it came.
+    """
     try:
         text = body.decode("utf-8-sig")
     except (UnicodeDecodeError, AttributeError):
@@ -101,15 +180,17 @@ def trim_srt(body):
     return ("\n\n".join(kept) + "\n").encode("utf-8")
 
 
-def find_tools(ffmpeg="ffmpeg"):
+def find_tools(ffmpeg: str = "ffmpeg") -> Tools | None:
     """-> {ffmpeg, ffsubsync} paths when both are installed, else None (the room offers no sync).
-    `ffmpeg`: config ffmpeg ("" or "none": none)."""
+
+    `ffmpeg`: config ffmpeg ("" or "none": none).
+    """
     ff = shutil.which(ffmpeg) if ffmpeg and ffmpeg != "none" else None
     fs = shutil.which("ffsubsync")
     return {"ffmpeg": ff, "ffsubsync": fs} if ff and fs else None
 
 
-def decode_cmd(ffmpeg, token, item, pos, wav):
+def decode_cmd(ffmpeg: str, token: str, item: str, pos: int, wav: str) -> list[str]:
     return [
         "nice",
         "-n",
@@ -139,7 +220,7 @@ def decode_cmd(ffmpeg, token, item, pos, wav):
     ]
 
 
-def sync_cmd(tools, wav, sub_in, sub_out):
+def sync_cmd(tools: Tools, wav: str, sub_in: str, sub_out: str) -> list[str]:
     return [
         "nice",
         "-n",
@@ -160,23 +241,24 @@ def sync_cmd(tools, wav, sub_in, sub_out):
 _ASS_T = re.compile(r"^(\d+):(\d{2}):(\d{2})\.(\d{2})$")
 
 
-def _ass_s(t):
+def _ass_s(t: str) -> float:
     m = _ASS_T.match(t)
     if not m:
         raise ValueError(t)
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 100
 
 
-def _ass_t(x):
+def _ass_t(x: float) -> str:
     cs = int(round(max(0.0, x) * 100))
     h, cs = divmod(cs, 360000)
     m, cs = divmod(cs, 6000)
     return "%d:%02d:%02d.%02d" % (h, m, cs // 100, cs % 100)
 
 
-def shift_ass(text, scale, offset):
+def shift_ass(text: str, scale: float, offset: float) -> str:
     """An ASS/SSA subtitle with every event's Start and End moved to scale * t + offset (not before 0)."""
-    out, fields, events = [], None, False
+    out: list[str] = []
+    fields, events = None, False
     for line in text.splitlines(keepends=True):
         st = line.strip()
         if st.startswith("["):
@@ -199,28 +281,34 @@ def shift_ass(text, scale, offset):
     return "".join(out)
 
 
-def parse_result(text):
-    """ffsubsync's log -> (offset seconds, speed scale), or None when it found neither."""
+def parse_result(text: str | None) -> tuple[float, float] | None:
+    """The log of ffsubsync -> (offset seconds, speed scale), or None when it found neither."""
     o, s = _OFFSET_RE.findall(text or ""), _SCALE_RE.findall(text or "")
     if not o or not s:
         return None
     return round(float(o[-1]), 3), round(float(s[-1]), 4)
 
 
-def parse_fit(text, seconds):
-    """ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement
-    frame by frame, so it grows with the length): None when it printed none."""
+def parse_fit(text: str, seconds: float) -> float | None:
+    """The fit that ffsubsync's log gives, or None.
+
+    ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement frame
+    by frame, so it grows with the length): None when it printed none.
+    """
     s = _SCORE_RE.findall(text or "")
     return round(float(s[-1]) / (seconds * 100), 3) if s and seconds > 0 else None
 
 
-def mismatch(offset, scale, fit):
-    """The lines aren't this sound's (another episode's): a poor fit, and only after a long move and a
-    change of speed, which is what ffsubsync does to find anything at all in them."""
+def mismatch(offset: float, scale: float, fit: float | None) -> bool:
+    """Whether the lines aren't this sound's (another episode's).
+
+    A poor fit, and only after a long move and a change of speed, which is what ffsubsync does to find
+    anything at all in them.
+    """
     return fit is not None and fit < FIT_MIN and abs(offset) >= FIT_MOVE_S and abs(scale - 1) >= 0.0005
 
 
-async def _run_proc(cmd, timeout, why):
+async def _run_proc(cmd: list[str], timeout: float, why: str) -> str:
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
@@ -242,10 +330,10 @@ async def _run_proc(cmd, timeout, why):
     return text
 
 
-def real_runner(tools):
+def real_runner(tools: Tools) -> Runner:
     """The job itself: (token, item, msid, sub, pos, fmt) -> {offset, scale, fit, data (the synced file)}."""
 
-    async def fetch(token, item, msid, sub, fmt):
+    async def fetch(token: str, item: str, msid: str, sub: int, fmt: str) -> bytes:
         url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, sub, fmt)
         try:
             async with ClientSession(timeout=ClientTimeout(total=60)) as s:
@@ -263,7 +351,7 @@ def real_runner(tools):
             raise SubsyncError("subtitle", "%d bytes" % len(body))
         return bytes(body)
 
-    async def run(token, item, msid, sub, pos, fmt):
+    async def run(token: str, item: str, msid: str, sub: int, pos: int, fmt: str) -> Synced:
         loop = asyncio.get_running_loop()
         # (a fansub's SRT runs to tens of thousands of cues: parsed off the event loop)
         body = await loop.run_in_executor(None, trim_srt, await fetch(token, item, msid, sub, "srt"))
@@ -296,37 +384,60 @@ def real_runner(tools):
     return run
 
 
-class SubsyncStore:
-    """Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json.
-    path None: in memory only (tests), files in a temp dir."""
+def _kept(v: Json) -> Kept | None:
+    """An answer read back from index.json, or None: not one."""
+    if not isinstance(v, dict):
+        return None
+    key, offset, scale, fmt, at = v.get("key"), v.get("offset"), v.get("scale"), v.get("fmt"), v.get("at")
+    if not (isinstance(key, str) and _KEY_RE.match(key) and isinstance(fmt, str) and fmt in FMTS):
+        return None
+    if not (isinstance(offset, (int, float)) and isinstance(scale, (int, float))):
+        return None
+    rec: Kept = {"key": key, "offset": offset, "scale": scale, "fmt": fmt, "at": at if isinstance(at, int) else 0}
+    if "fit" in v:
+        fit = v["fit"]
+        rec["fit"] = fit if isinstance(fit, (int, float)) else None
+    return rec
 
-    def __init__(self, path):
+
+class SubsyncStore:
+    """The kept results of the subtitle sync, by job key.
+
+    Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json. path
+    None: in memory only (tests), files in a temp dir.
+    """
+
+    def __init__(self, path: str | None) -> None:
         self.path = path
         self.dir = path or tempfile.mkdtemp(prefix="wp-subsync-store-")
-        self.recs = {}
+        self.recs: SubsyncIndex = {}
 
-    def load(self):
+    def load(self) -> SubsyncStore:
         try:
             os.makedirs(self.dir, exist_ok=True)
             with open(os.path.join(self.dir, "index.json"), encoding="utf-8") as f:
-                recs = json.load(f)
-            self.recs = {k: v for k, v in recs.items() if isinstance(v, dict) and _KEY_RE.match(str(v.get("key", "")))}
+                recs: Json = json.load(f)
+            kept = {k: _kept(v) for k, v in recs.items()} if isinstance(recs, dict) else {}
+            self.recs = {k: v for k, v in kept.items() if v is not None}
         except (OSError, ValueError):
             self.recs = {}
         return self
 
-    def file(self, key, fmt):
+    def file(self, key: str, fmt: str) -> str:
         return os.path.join(self.dir, "%s.%s" % (key, fmt))
 
-    def get(self, src):
-        """The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which
-        may be a mismatch, so it's worked out again."""
+    def get(self, src: str) -> Kept | None:
+        """The kept answer, or None when there is none to rely on.
+
+        The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which may be a
+        mismatch, so it's worked out again.
+        """
         rec = self.recs.get(src)
         if rec and "fit" not in rec and mismatch(rec["offset"], rec["scale"], 0):
             return None
         return rec
 
-    def _drop(self, src):
+    def _drop(self, src: str) -> None:
         old = self.recs.pop(src, None)
         if old:
             try:
@@ -334,7 +445,7 @@ class SubsyncStore:
             except OSError:
                 pass
 
-    def put(self, src, offset, scale, fmt, data, fit=None):
+    def put(self, src: str, offset: float, scale: float, fmt: str, data: bytes, fit: float | None = None) -> Kept:
         key = secrets.token_urlsafe(18)
         with open(self.file(key, fmt), "wb") as f:
             f.write(data)
@@ -347,27 +458,26 @@ class SubsyncStore:
         return self.recs[src]
 
 
-def setup(app, run=None, path=None, ffmpeg="ffmpeg"):
+def setup(app: web.Application, run: Runner | None = None, path: str | None = None, ffmpeg: str = "ffmpeg") -> None:
     """create_app's part: run None finds ffmpeg + ffsubsync (none: no sync); path None keeps it in memory."""
     if run is None:
         tools = find_tools(ffmpeg)
         run = real_runner(tools) if tools else None
-    store = None
+    sync = None
     if run is not None:
         try:
-            store = SubsyncStore(path).load()
+            sync = Sync(run, SubsyncStore(path).load())
         except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("subtitle sync off: can't use %s (%s)", path, e)
-            run = None
-    app["subsync"] = {"run": run, "store": store, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
-    app["subs_gz"] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
+    app[keys.SUBSYNC] = {"sync": sync, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
+    app[keys.SUBS_GZ] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
 
 
-def _json(d, status=200):
+def _json(d: JobReply, status: int = 200) -> web.Response:
     return web.json_response(d, status=status, headers={"Cache-Control": "no-store"})
 
 
-def _done(rec):
+def _done(rec: Kept) -> JobReply:
     return {
         "ok": True,
         "state": "done",
@@ -378,13 +488,13 @@ def _done(rec):
     }
 
 
-async def _job(app, src, job, args):
-    ss = app["subsync"]
+async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncArgs) -> None:
+    ss = app[keys.SUBSYNC]
     async with ss["lock"]:
         job["state"], t0 = "running", time.monotonic()
         try:
-            got = await ss["run"](*args)
-            rec = ss["store"].put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
+            got = await sync.run(*args)
+            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
             ss["jobs"].pop(src, None)
             log.info(
                 "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f fit=%s in %.0f s",
@@ -413,21 +523,25 @@ async def _job(app, src, job, args):
             log.exception("subsync item=%s: %s", args[1], e)
 
 
-async def subsync_post(request):
+async def subsync_post(request: web.Request) -> web.Response:
     """{token, item, msid, sub, pos, fmt} -> {ok, state: queued|running|done|failed, offset, scale, key, fmt, error}.
-    Asked again while it runs (the room polls): the same job's state, never a second job."""
+
+    Asked again while it runs (the room polls): the same job's state, never a second job.
+    """
     app = request.app
-    ss = app["subsync"]
-    if ss["run"] is None:
+    ss = app[keys.SUBSYNC]
+    sync = ss["sync"]
+    if sync is None:
         return _json({"ok": False, "error": "off"}, 403)
-    data, bad = await read_json_object(request, SUBSYNC_BODY_MAX)
-    if bad:
-        return _json({"ok": False, "error": bad[0]}, bad[1])
+    data = await read_json_object(request, SUBSYNC_BODY_MAX)
+    if isinstance(data, BadBody):
+        return _json({"ok": False, "error": data.error}, data.status)
     item, msid, token = str(data.get("item") or "").lower(), str(data.get("msid") or "").lower(), data.get("token")
     sub, pos, fmt = data.get("sub"), data.get("pos"), data.get("fmt")
     if not (
         _ITEM_ID_RE.match(item)
         and _ITEM_ID_RE.match(msid)
+        and isinstance(fmt, str)
         and fmt in FMTS
         and isinstance(sub, int)
         and not isinstance(sub, bool)
@@ -439,11 +553,11 @@ async def subsync_post(request):
         return _json({"ok": False, "error": "body"}, 400)
     if not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _json({"ok": False, "error": "auth"}, 400)
-    user, why = await app["hub"].ident.user(token, data.get("user"), "someone")
-    if why:
+    user, why = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
+    if user is None:
         return _json({"ok": False, "error": why}, identity.refusal_status(why))
     src = "%s:%s:%d:%d:%s" % (item, msid, sub, pos, fmt)
-    rec = ss["store"].get(src)
+    rec = sync.store.get(src)
     if rec:
         return _json(_done(rec))
     job = ss["jobs"].get(src)
@@ -452,8 +566,8 @@ async def subsync_post(request):
     if job is None:
         if sum(1 for j in ss["jobs"].values() if j["state"] == "queued") >= SUBSYNC_QUEUE_MAX:
             return _json({"ok": False, "state": "failed", "error": "busy"}, 503)
-        job = ss["jobs"][src] = {"state": "queued", "user": user}
-        task = asyncio.ensure_future(_job(app, src, job, (token, item, msid, sub, pos, fmt)))
+        job = ss["jobs"][src] = Job(state="queued", user=user)
+        task = asyncio.ensure_future(_job(app, sync, src, job, (token, item, msid, sub, pos, fmt)))
         ss["tasks"].add(task)
         task.add_done_callback(ss["tasks"].discard)
     if job["state"] == "failed":
@@ -461,20 +575,22 @@ async def subsync_post(request):
     return _json({"ok": True, "state": job["state"]})
 
 
-def _read_file(path):
+def _read_file(path: str) -> bytes:
     with open(path, "rb") as f:
         return f.read()
 
 
-async def subsync_file(request):
+async def subsync_file(request: web.Request) -> web.Response:
     """GET /subsync/file/<key>.<srt|ass>: a synced subtitle (the key is the capability), gzipped.
-    A key names one file that never changes (a new answer gets a new key), so its ETag is the key
-    and a revalidation is answered without reading the file."""
+
+    A key names one file that never changes (a new answer gets a new key), so its ETag is the key and a
+    revalidation is answered without reading the file.
+    """
     m = _FILE_RE.match(request.match_info.get("name", ""))
-    ss = request.app["subsync"]
-    if not m or ss["store"] is None:
+    sync = request.app[keys.SUBSYNC]["sync"]
+    if not m or sync is None:
         return web.Response(status=404)
-    path = ss["store"].file(m.group(1), m.group(2))
+    path = sync.store.file(m.group(1), m.group(2))
     etag = '"file-%s"' % m.group(0)
     if request.headers.get("If-None-Match") == etag:
         if not os.path.exists(path):  # (dropped since: gone, not "still yours")
@@ -498,7 +614,7 @@ SUBS_GZ_KEEP = 6
 _SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
 
 
-def _sub_headers(etag):
+def _sub_headers(etag: str) -> dict[str, str]:
     return {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "private, max-age=86400",
@@ -507,13 +623,16 @@ def _sub_headers(etag):
     }
 
 
-def _sha1_etag(body):
+def _sha1_etag(body: bytes) -> str:
     return '"%s"' % hashlib.sha1(body).hexdigest()
 
 
-async def _sub_response(request, src, body, etag=None):
-    """The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept).
-    etag None: the body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB)."""
+async def _sub_response(request: web.Request, src: str, body: bytes, etag: str | None = None) -> web.Response:
+    """The response that carries a subtitle.
+
+    The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept). etag None: the
+    body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB).
+    """
     loop = asyncio.get_running_loop()
     if etag is None:
         etag = await loop.run_in_executor(None, _sha1_etag, body)
@@ -522,7 +641,7 @@ async def _sub_response(request, src, body, etag=None):
         return web.Response(status=304, headers=headers)
     if "gzip" not in request.headers.get("Accept-Encoding", ""):
         return web.Response(body=body, headers=headers)
-    cache, key = request.app["subs_gz"], (src, etag)
+    cache, key = request.app[keys.SUBS_GZ], (src, etag)
     gz = cache.get(key)
     if gz is None:
         gz = await loop.run_in_executor(None, gzip.compress, body, 6)
@@ -535,11 +654,13 @@ async def _sub_response(request, src, body, etag=None):
     return web.Response(body=gz, headers=headers)
 
 
-async def subs_file(request):
-    """GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track
-    from Jellyfin, gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin
-    itself serves subtitle streams to any token (checked 2026-11-11). Jellyfin's 401/403/404
-    come back as they are."""
+async def subs_file(request: web.Request) -> web.Response:
+    """One subtitle track from Jellyfin, gzipped, for a signed-in viewer.
+
+    GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track from Jellyfin,
+    gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin itself serves subtitle
+    streams to any token (checked 2026-11-11). Jellyfin's 401/403/404 come back as they are.
+    """
     mi = request.match_info
     item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")
     if not (_ITEM_ID_RE.match(item) and _ITEM_ID_RE.match(msid) and _SUBS_SUB_RE.match(sub) and fmt in SUBS_FMTS):
@@ -547,7 +668,7 @@ async def subs_file(request):
     token = request.headers.get("X-WP-Token", "")
     if not _TOKEN_RE.match(token):
         return web.Response(status=401)
-    user, why = await request.app["hub"].ident.user(token, None, "someone")
+    user, why = await request.app[keys.HUB].ident.user(token, None, "someone")
     if why:
         return web.Response(status=identity.refusal_status(why))
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
@@ -566,6 +687,6 @@ async def subs_file(request):
     return await _sub_response(request, "%s:%s:%s:%s" % (item, msid, sub, fmt), bytes(buf))
 
 
-async def subsync_shutdown(app):
-    for t in list(app["subsync"]["tasks"]):
+async def subsync_shutdown(app: web.Application) -> None:
+    for t in list(app[keys.SUBSYNC]["tasks"]):
         t.cancel()

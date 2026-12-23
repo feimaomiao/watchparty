@@ -1,22 +1,40 @@
-"""GIF search on KLIPY (room/gifsearch.py): who is handed the host's key and who isn't, what the rooms
-hear when it changes, that it is written nowhere but config.json, and which picked GIFs a message or a
-sticker may carry (chat/gifs.py). Every key here is made up, and KLIPY is never called."""
+"""GIF search on KLIPY: the host's key, and the GIFs picked with it.
+
+Who is handed the host's key and who isn't (room/gifsearch.py), what the rooms hear when it changes, that it
+is written nowhere but config.json, and which picked GIFs a message or a sticker may carry (chat/gifs.py).
+Every key here is made up, and KLIPY is never called.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
 import logging
 import os
+from typing import TYPE_CHECKING
+
 import aiohttp
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, recv_type, scratch_path, start, until_mark
+from helpers import chat_ws, checked_cfg, recv_type, scratch_path, start, until_mark
 from test_settings import _basic
+
 from watchparty import config as cfgmod
-from watchparty import wire
+from watchparty import keys, wire
 from watchparty.app import AccessLog, create_app
 from watchparty.chat.gifs import clean_attached
+from watchparty.messages import GifSearchOut, JoinedOut, MsgOut, StickerNoOut, StickerOut
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Awaitable, Callable
+
+    from websockets.asyncio.client import ClientConnection
+
+    from watchparty.chat.gifs import KlipyAttached
+    from watchparty.room.gifsearch import KeyReply
+    from watchparty.wire import HistoryWire
 
 KEY, KEY2 = "MADEUPkey-one_111", "MADEUPkey-two_222"
 TOKENS = {"tok-alice-0001": "alice", "tok-bob-00002": "bob", "tok-carol-0003": "carol"}
@@ -26,38 +44,60 @@ ALICE, BOB, CAROL = TOKENS
 class Server:
     """The app with sign-in on, asking `jellyfin` ({token: name}; None: it can't be asked) who a token is."""
 
-    def __init__(self, base, app, s):
-        self.base, self.app, self.s = base, app, s
-        self.jellyfin: dict | None = dict(TOKENS)
+    base: str
+    app: web.Application
 
-    async def whoami(self, token):
+    def __init__(self, s: aiohttp.ClientSession) -> None:
+        self.s = s
+        self.jellyfin: dict[str, str] | None = dict(TOKENS)
+
+    async def whoami(self, token: str) -> str | None:
         return None if self.jellyfin is None else self.jellyfin.get(token, "")
 
-    async def ask(self, token, rid="group1", **headers):
+    async def ask(self, token: str, rid: str = "group1", **headers: str) -> tuple[int, KeyReply | str]:
         h = {"X-Jellyfin-Token": token, **headers} if token else headers
         r = await self.s.post(self.base + "/rooms/%s/gif-search" % rid, headers=h)
         return r.status, (await r.json() if r.status == 200 else await r.text())
 
-    async def save(self, **settings):
+    async def key(self, token: str) -> KeyReply:
+        """What someone who may have the key is handed."""
+        status, got = await self.ask(token)
+        assert status == 200 and not isinstance(got, str), got
+        return got
+
+    async def save(self, **settings: object) -> tuple[int, str]:
         r = await self.s.post(self.base + "/admin", json=settings, headers=_basic("pw"))
         return r.status, await r.text()
 
     @contextlib.asynccontextmanager
-    async def page(self, token, rid="group1"):
+    async def page(self, token: str, rid: str = "group1") -> AsyncGenerator[tuple[ClientConnection, JoinedOut]]:
         """A room page's socket, and its `joined`."""
         async with websockets.connect(chat_ws(self.base)) as ws:
             await ws.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "token": token}))
-            yield ws, await recv_type(ws, "joined")
+            yield ws, await recv_type(ws, JoinedOut)
 
 
-def run(scenario, key=KEY, signed_in=True, **kw):
-    async def main():
-        cfg = dict(default_cfg(), klipyKey=key)
-        kw.setdefault("config", scratch_path())
-        path = kw.pop("config")
+def run(
+    scenario: Callable[[Server], Awaitable[None]],
+    key: str = KEY,
+    signed_in: bool = True,
+    config: str | None = None,
+    history_path: str | None = None,
+    profiles_path: str | None = None,
+    telemetry_path: str | None = None,
+) -> None:
+    async def main() -> None:
         async with aiohttp.ClientSession() as s:
-            srv = Server("", None, s)
-            srv.app = create_app(cfg, path, "pw", identity_check=srv.whoami if signed_in else None, **kw)
+            srv = Server(s)
+            srv.app = create_app(
+                checked_cfg({"klipyKey": key}),
+                config or scratch_path(),
+                "pw",
+                identity_check=srv.whoami if signed_in else None,
+                history_path=history_path,
+                profiles_path=profiles_path,
+                telemetry_path=telemetry_path,
+            )
             runner = web.AppRunner(srv.app, access_log_class=AccessLog)
             srv.base = await start(runner)
             try:
@@ -68,8 +108,8 @@ def run(scenario, key=KEY, signed_in=True, **kw):
     asyncio.run(main())
 
 
-def test_someone_in_the_room_gets_the_key_and_the_pages_only_its_id():
-    async def scenario(srv):
+def test_someone_in_the_room_gets_the_key_and_the_pages_only_its_id() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (_, j):
             r = await srv.s.post(srv.base + "/rooms/group1/gif-search", headers={"X-Jellyfin-Token": ALICE})
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
@@ -79,8 +119,8 @@ def test_someone_in_the_room_gets_the_key_and_the_pages_only_its_id():
     run(scenario)
 
 
-def test_nobody_else_gets_it():
-    async def scenario(srv):
+def test_nobody_else_gets_it() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _):
             for token, headers in (("", {}), ("", {"X-Watchparty-User": "alice"}), ("tok-nobody-09", {})):
                 assert (await srv.ask(token, **headers))[0] == 401
@@ -93,7 +133,7 @@ def test_nobody_else_gets_it():
             async with srv.page(BOB) as (b, _):
                 assert (await srv.ask(BOB))[0] == 200
                 # invite-only now: he may not join, even while his socket is still being closed
-                srv.app["hub"].rooms["room:group1"].party.meta.update(access="list", allowed=[], by="alice")
+                srv.app[keys.HUB].rooms["room:group1"].party.meta.update(access="list", allowed=[], by="alice")
                 assert (await srv.ask(BOB))[0] == 403 and not b.close_code
                 assert (await srv.ask(ALICE))[0] == 200
             await until_mark(a)
@@ -101,12 +141,13 @@ def test_nobody_else_gets_it():
     run(scenario)
 
 
-def test_jellyfin_is_asked_afresh_each_time():
-    async def scenario(srv):
+def test_jellyfin_is_asked_afresh_each_time() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(BOB), srv.page(ALICE):
             assert (await srv.ask(BOB))[0] == 200
+            assert srv.jellyfin is not None
             del srv.jellyfin[BOB]  # the host disables his account
-            assert (await srv.app["hub"].ident.whoami(BOB)) == "bob"  # (the other routes still know him)
+            assert (await srv.app[keys.HUB].ident.whoami(BOB)) == "bob"  # (the other routes still know him)
             assert (await srv.ask(BOB))[0] == 401
             srv.jellyfin = None
             assert (await srv.ask(ALICE))[0] == 503
@@ -114,13 +155,14 @@ def test_jellyfin_is_asked_afresh_each_time():
     run(scenario)
 
 
-def test_an_answer_from_before_he_was_disabled_does_not_count():
-    async def scenario(srv):
+def test_an_answer_from_before_he_was_disabled_does_not_count() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(BOB):
-            ident, asked, arrives = srv.app["hub"].ident, asyncio.Event(), asyncio.Event()
+            ident, asked, arrives = srv.app[keys.HUB].ident, asyncio.Event(), asyncio.Event()
             whoami = ident.check
+            assert whoami is not None
 
-            async def on_its_way(token):
+            async def on_its_way(token: str) -> str | None:
                 name = await whoami(token)
                 asked.set()
                 await arrives.wait()
@@ -131,6 +173,7 @@ def test_an_answer_from_before_he_was_disabled_does_not_count():
             earlier = asyncio.create_task(ident.whoami(BOB))
             await asked.wait()
             ident.check = whoami
+            assert srv.jellyfin is not None
             del srv.jellyfin[BOB]
             assert (await asyncio.wait_for(srv.ask(BOB), 2))[0] == 401
             arrives.set()
@@ -139,32 +182,33 @@ def test_an_answer_from_before_he_was_disabled_does_not_count():
     run(scenario)
 
 
-def test_what_changed_while_jellyfin_was_asked_counts():
-    async def scenario(srv):
+def test_what_changed_while_jellyfin_was_asked_counts() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, j):
-            whoami, saves = srv.app["hub"].ident.check, [{"klipyKey": KEY2}, {"klipyKey": ""}]
+            whoami, saves = srv.app[keys.HUB].ident.check, [{"klipyKey": KEY2}, {"klipyKey": ""}]
+            assert whoami is not None
 
-            async def slow(token):
+            async def slow(token: str) -> str | None:
                 assert (await srv.save(**saves.pop(0)))[0] == 200
                 return await whoami(token)
 
-            srv.app["hub"].ident.check = slow
-            status, got = await srv.ask(ALICE)
-            assert status == 200 and got == {"key": KEY2, "id": (await recv_type(a, "gif-search"))["id"]}
+            srv.app[keys.HUB].ident.check = slow
+            got = await srv.key(ALICE)
+            assert got == {"key": KEY2, "id": (await recv_type(a, GifSearchOut))["id"]}
             assert got["id"] != j["gifSearch"]
             assert (await srv.ask(ALICE))[0] == 404
 
     run(scenario)
 
 
-def test_changing_or_clearing_the_key_tells_every_room():
-    async def scenario(srv):
+def test_changing_or_clearing_the_key_tells_every_room() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, j), srv.page(BOB, "group2") as (b, j2):
             ids = [j["gifSearch"]]
             assert j2["gifSearch"] == ids[0]
             for key in (KEY2, KEY):  # (the first one again: a new id all the same)
                 assert (await srv.save(klipyKey=key))[0] == 200
-                heard = [await recv_type(ws, "gif-search") for ws in (a, b)]
+                heard = [await recv_type(ws, GifSearchOut) for ws in (a, b)]
                 assert heard[0] == heard[1] == {"type": "gif-search", "id": heard[0]["id"]}
                 ids.append(heard[0]["id"])
                 assert (await srv.ask(ALICE))[1] == {"key": key, "id": ids[-1]}
@@ -177,7 +221,7 @@ def test_changing_or_clearing_the_key_tells_every_room():
             assert "gif-search" not in [f["type"] for f in await until_mark(a)]
             assert (await srv.save(klipyKey=""))[0] == 200
             for ws in (a, b):
-                assert await recv_type(ws, "gif-search") == {"type": "gif-search", "id": None}
+                assert await recv_type(ws, GifSearchOut) == {"type": "gif-search", "id": None}
             assert (await srv.ask(ALICE))[0] == 404
             async with srv.page(CAROL) as (_, j3):
                 assert j3["gifSearch"] is None
@@ -186,60 +230,60 @@ def test_changing_or_clearing_the_key_tells_every_room():
 
 
 @pytest.mark.parametrize("key, signed_in", [("", True), (KEY, False)])
-def test_no_key_or_no_sign_in_is_no_search(key, signed_in):
-    async def scenario(srv):
+def test_no_key_or_no_sign_in_is_no_search(key: str, signed_in: bool) -> None:
+    async def scenario(srv: Server) -> None:
         async with websockets.connect(chat_ws(srv.base)) as ws:
             await ws.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice", "token": ALICE}))
-            assert (await recv_type(ws, "joined"))["gifSearch"] is None
+            assert (await recv_type(ws, JoinedOut))["gifSearch"] is None
             status, says = await srv.ask(ALICE, **{"X-Watchparty-User": "alice"})
             assert status == 404 and KEY not in says
 
     run(scenario, key, signed_in)
 
 
-def test_turning_the_sign_in_on_brings_the_search():
-    async def scenario(srv):
-        srv.app["config"]["jellyfinAuth"] = False
+def test_turning_the_sign_in_on_brings_the_search() -> None:
+    async def scenario(srv: Server) -> None:
+        srv.app[keys.CONFIG]["jellyfinAuth"] = False
         async with websockets.connect(chat_ws(srv.base)) as ws:
             await ws.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "alice"}))
-            await recv_type(ws, "joined")
+            await recv_type(ws, JoinedOut)
             assert (await srv.save(jellyfinAuth=True))[0] == 200
-            assert (await recv_type(ws, "gif-search"))["id"]
+            assert (await recv_type(ws, GifSearchOut))["id"]
 
     run(scenario, signed_in=False)
 
 
-def test_the_log_says_who_got_which_key_once(caplog):
+def test_the_log_says_who_got_which_key_once(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
 
-    def given():
+    def given() -> list[str]:
         return [r.getMessage().split("given ")[1] for r in caplog.records if "key given" in r.getMessage()]
 
-    async def scenario(srv):
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (_, j), srv.page(BOB):
             for token in (ALICE, ALICE, BOB, ALICE):
                 assert (await srv.ask(token))[0] == 200
             assert given() == ["user=%s key-id=%s" % (u, j["gifSearch"]) for u in ("alice", "bob")]
             await srv.save(klipyKey=KEY2)
-            _, got = await srv.ask(ALICE)
+            got = await srv.key(ALICE)
             assert given()[2:] == ["user=alice key-id=%s" % got["id"]]
 
     run(scenario)
 
 
-def test_the_key_is_written_nowhere_but_the_settings_file(caplog):
+def test_the_key_is_written_nowhere_but_the_settings_file(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     config = scratch_path()
     folder = os.path.dirname(config)
     at = lambda name: os.path.join(folder, name)
-    said = []
+    said: list[str] = []
 
-    async def scenario(srv):
+    async def scenario(srv: Server) -> None:
         assert (await srv.save(klipyKey=KEY))[0] == 200
         async with srv.page(ALICE) as (a, j):
-            assert (await srv.ask(ALICE))[1]["key"] == KEY
+            assert (await srv.key(ALICE))["key"] == KEY
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            said.append(json.dumps([j, await recv_type(a, "msg")]))
+            said.append(json.dumps([j, await recv_type(a, MsgOut)]))
             for path, headers in (
                 ("/config.json", {}),
                 ("/rooms.json", {"X-Jellyfin-Token": ALICE}),
@@ -257,7 +301,7 @@ def test_the_key_is_written_nowhere_but_the_settings_file(caplog):
             row = {"type": "startup", "trigger": "room-item", "res": "pbinfo@1+2"}
             assert (await srv.s.post(srv.base + "/telemetry", json=row)).status == 204
             await srv.save(klipyKey=KEY2)
-            said.append(json.dumps(await recv_type(a, "gif-search")))
+            said.append(json.dumps(await recv_type(a, GifSearchOut)))
 
     run(
         scenario,
@@ -288,8 +332,8 @@ def test_the_key_is_written_nowhere_but_the_settings_file(caplog):
 # ---- a picked GIF ----
 
 URL = "https://static.klipy.com/ii/0f1e/ab/cd/party-cat.gif"
-PICK = {"kind": "klipy", "id": "party-cat-4xY_1", "url": URL, "w": 498, "h": 280, "name": "Party Cat"}
-BAD_PICKS = [
+PICK: KlipyAttached = {"kind": "klipy", "id": "party-cat-4xY_1", "url": URL, "w": 498, "h": 280, "name": "Party Cat"}
+BAD_PICKS: list[dict[str, object]] = [
     *(
         dict(PICK, url=url)
         for url in (
@@ -328,26 +372,26 @@ BAD_PICKS = [
 ]
 
 
-async def say(ws, gif, **more):
+async def say(ws: ClientConnection, gif: object, **more: object) -> None:
     await ws.send(json.dumps({"type": "msg", "gif": gif, **more}))
 
 
-async def stick(ws, gif, **more):
+async def stick(ws: ClientConnection, gif: object, **more: object) -> None:
     await ws.send(json.dumps({"type": "sticker", "gif": gif, "x": 0.5, "y": 0.5, "s": 1, **more}))
 
 
-def test_a_picked_gif_in_a_message_and_a_sticker():
-    async def scenario(srv):
+def test_a_picked_gif_in_a_message_and_a_sticker() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _), srv.page(BOB) as (b, _):
             await say(a, dict(PICK, by="mallory", ext="exe"), text="something else", item="S1E1")
-            m = await recv_type(b, "msg")
+            m = await recv_type(b, MsgOut)
             assert m["gif"] == PICK and m["text"] == "Party Cat" and m["user"] == "alice" and m["item"] == "S1E1"
             await b.send(json.dumps({"type": "msg", "text": "ha", "replyTo": m["id"]}))
-            quote = (await recv_type(b, "msg"))["replyTo"]
-            assert quote["text"] == "Party Cat" and quote["gif"] is True
+            quote = (await recv_type(b, MsgOut))["replyTo"]
+            assert quote is not None and quote["text"] == "Party Cat" and quote["gif"] is True
             # its title is anybody's words: never what a sticker says over the movie on an older tab
             await stick(a, PICK, e="🙂")
-            st = await recv_type(b, "sticker")
+            st = await recv_type(b, StickerOut)
             assert st["gif"] == PICK and st["e"] == "GIF" and st["user"] == "alice"
             async with srv.page(CAROL) as (_, j):
                 assert [e.get("gif") for e in j["history"]] == [PICK, None] and j["stickers"][0]["gif"] == PICK
@@ -366,66 +410,68 @@ def test_a_picked_gif_in_a_message_and_a_sticker():
         ("Fête 🎉", "Fête 🎉"),
     ],
 )
-def test_its_title_is_cleaned(title, shown):
-    async def scenario(srv):
+def test_its_title_is_cleaned(title: str, shown: str) -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _):
             await say(a, dict(PICK, name=title))
-            m = await recv_type(a, "msg")
+            m = await recv_type(a, MsgOut)
             assert m["text"] == m["gif"]["name"] == shown
 
     run(scenario)
 
 
-def test_what_the_search_cannot_have_given_is_refused():
-    async def scenario(srv):
+def test_what_the_search_cannot_have_given_is_refused() -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _):
             for bad in BAD_PICKS:
                 await say(a, bad, text="cat")
                 await stick(a, bad, e="🙂")
-                assert (await recv_type(a, "sticker-no"))["reason"] == "bad", bad
+                assert (await recv_type(a, StickerNoOut))["reason"] == "bad", bad
             assert not [f for f in await until_mark(a) if f["type"] in ("msg", "sticker")]
 
     run(scenario)
 
 
 @pytest.mark.parametrize("key, signed_in", [("", True), (KEY, False)])
-def test_without_the_search_a_picked_gif_is_refused(key, signed_in):
-    async def scenario(srv):
+def test_without_the_search_a_picked_gif_is_refused(key: str, signed_in: bool) -> None:
+    async def scenario(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _):
             await say(a, PICK)
             await stick(a, PICK)
-            assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
+            assert (await recv_type(a, StickerNoOut))["reason"] == "bad"
             assert not [f for f in await until_mark(a) if f["type"] in ("msg", "sticker")]
 
     run(scenario, key, signed_in)
 
 
-def test_a_restart_keeps_it_with_or_without_the_search():
-    kw = {"config": scratch_path(), "history_path": scratch_path("history.json")}
+def test_a_restart_keeps_it_with_or_without_the_search() -> None:
+    config, history = scratch_path(), scratch_path("history.json")
 
-    async def posted(srv):
+    async def posted(srv: Server) -> None:
         async with srv.page(ALICE) as (a, _):
             await say(a, PICK)
-            await recv_type(a, "msg")
+            await recv_type(a, MsgOut)
 
-    async def still_there(srv):
+    async def still_there(srv: Server) -> None:
         async with srv.page(ALICE) as (_, j):
             assert j["history"][0]["gif"] == PICK and j["goneGifs"] == []
 
-    run(posted, **kw)
-    run(still_there, "", **kw)
+    run(posted, config=config, history_path=history)
+    run(still_there, "", config=config, history_path=history)
 
 
-def test_klipys_other_picture_hosts():
+def test_klipys_other_picture_hosts() -> None:
     for host in ("static1.klipy.com", "static2.klipy.com"):
         pick = dict(PICK, url=URL.replace("static.klipy.com", host))
         assert clean_attached(pick) == pick
 
 
-def test_a_saved_one_goes_through_the_same_check():
-    def back(gif):
+def test_a_saved_one_goes_through_the_same_check() -> None:
+    def back(gif: object) -> HistoryWire:
         saved = {"id": "1", "user": "alice", "text": "Party Cat", "ts": 1, "reactions": {}, "gif": gif}
-        return wire.hist_wire(wire._restore_entry(json.loads(json.dumps(saved))))
+        entry = wire._restore_entry(json.loads(json.dumps(saved)))
+        assert entry is not None
+        return wire.hist_wire(entry)
 
     assert back(dict(PICK, size=9))["gif"] == PICK
     assert back(dict(PICK, name="a\nb"))["gif"]["name"] == "a b"

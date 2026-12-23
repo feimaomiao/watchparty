@@ -1,6 +1,7 @@
-"""The host's own setup stays out of this public repository. A review is
-no place to find out. The commit hooks run this over the staged files and over the commit message, and CI
-over every file:
+"""The host's own setup stays out of this public repository.
+
+A review is no place to find out. The commit hooks run this over the staged files and over the commit
+message, and CI over every file:
 
     python tests/private_details.py <file>...
 
@@ -11,10 +12,13 @@ keeps its own list, one per line, and points to it:
     git config watchparty.privateWords ~/somewhere/private-words.txt
 """
 
+from __future__ import annotations
+
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable, Sequence
 
 SHAPES = [
     (
@@ -34,7 +38,7 @@ SHAPES = [
 ]
 
 
-def own_words():
+def own_words() -> list[str]:
     got = subprocess.run(
         ["git", "config", "--path", "--get", "watchparty.privateWords"], capture_output=True, text=True
     )
@@ -45,7 +49,7 @@ def own_words():
         return [w for w in (line.strip() for line in f) if w and not w.startswith("#")]
 
 
-def found(text, words=()):
+def found(text: str, words: Iterable[str] = ()) -> list[tuple[int, str]]:
     """[(line number, what it is)]. A listed name is not repeated: this output may be published too."""
     shapes = [(re.compile(p), what) for p, what in SHAPES]
     shapes += [
@@ -54,7 +58,7 @@ def found(text, words=()):
     return [(n, what) for n, line in enumerate(text.splitlines(), 1) for rx, what in shapes if rx.search(line)]
 
 
-def main(paths):
+def main(paths: Sequence[str]) -> int:
     words, bad = own_words(), 0
     for path in paths:
         if not os.path.isfile(path):

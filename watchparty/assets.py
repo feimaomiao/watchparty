@@ -1,8 +1,13 @@
 """The web files the pages load from us: which they are, the build hash over them, and how each is served."""
 
+from __future__ import annotations
+
 import hashlib
 import os
+from collections.abc import Awaitable, Callable, Iterable
+
 from aiohttp import web
+
 from watchparty import settings
 from watchparty.room.rooms import PAGE_HEADERS
 
@@ -43,6 +48,9 @@ WEB_ASSETS = (
     "room.css",
     # the viewers' guide, linked from the homepage, the room and the sign-in screen
     "help.html",
+    "help.css",
+    # /admin's and its sign-in page's (admin.py writes the HTML)
+    "admin.css",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",
@@ -60,10 +68,12 @@ WEB_ASSETS = (
 )
 
 
-def web_build(names=WEB_ASSETS, web_dir=None):
-    """A short hash of every served web file. A room tab open across a deploy keeps running the
-    old scripts; the overlay compares this (config.json, joined) with the one it started on and
-    offers a reload."""
+def web_build(names: Iterable[str] = WEB_ASSETS, web_dir: str | None = None) -> str:
+    """A short hash of every served web file.
+
+    A room tab open across a deploy keeps running the old scripts; the overlay compares this (config.json,
+    joined) with the one it started on and offers a reload.
+    """
     h = hashlib.sha256()
     for name in sorted(names):
         h.update(name.encode() + b"\0")
@@ -75,12 +85,12 @@ def web_build(names=WEB_ASSETS, web_dir=None):
     return h.hexdigest()[:12]
 
 
-def web_asset(name):
+def web_asset(name: str) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
     path = os.path.join(settings.WEB_DIR, name)
     # a page (room.html, the same one room_page serves) gets the page headers too: no framing by other sites
     headers = dict(_ASSET_HEADERS, **PAGE_HEADERS) if name.endswith(".html") else _ASSET_HEADERS
 
-    async def handler(request):
+    async def handler(request: web.Request) -> web.FileResponse:
         return web.FileResponse(path, headers=headers)
 
     return handler
