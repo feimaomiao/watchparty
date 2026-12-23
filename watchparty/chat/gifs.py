@@ -1,17 +1,31 @@
-"""A room's own GIFs: which files are taken, what they may be called, how many a room keeps (pure
-helpers). The room owns the list, [{name, id, ext, w, h, size, by}] in the order they were added
-(PartyRoom.gifs, saved with it); room/roomgifs.py keeps the files and answers for them."""
+"""GIFs people add, to a room or to their own profile: which files are taken, what they may be called, how
+many a set keeps, and how a message or a sticker names one (pure helpers). A set is a list in the order
+they were added: [{name, id, ext, w, h, size, by}] is a room's (PartyRoom.gifs; room/roomgifs.py), and
+the same without `by` a person's (ProfileStore.gifs; room/mygifs.py)."""
 
 import re
+from dataclasses import dataclass
 from watchparty.filestore import FILE_ID_RE
 
 GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}  # ext -> what it is served as
 GIF_MAX = 8 * 1024 * 1024  # bytes, one file (web/room-gifs.js says so before it sends one)
 GIF_HEAD_MAX = 256 * 1024  # how far into a GIF its first frame may start: comments can go on for megabytes
 GIF_SIDE_MAX = 2048  # px: a small file can still unpack into a huge picture in every viewer's tab
-ROOM_GIFS_MAX = 50
-ROOM_GIFS_BYTES_MAX = 100 * 1024 * 1024
 _NAME_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")  # one word of a message: it is sent as its name, like an emote
+
+
+@dataclass(frozen=True)
+class GifSet:
+    """One kind of set: how much it holds, and how a refusal speaks of it."""
+
+    most: int
+    bytes_max: int
+    has: str
+    its: str
+
+
+ROOM = GifSet(50, 100 * 1024 * 1024, "This room has", "This room's GIFs")
+MINE = GifSet(30, 50 * 1024 * 1024, "You have", "Your GIFs")
 
 
 class GifRefused(Exception):
@@ -84,38 +98,66 @@ def too_big():
     return GifRefused(413, "That file is over %d MB." % (GIF_MAX >> 20))
 
 
-def check_room(gifs, name, size=0):
-    """GifRefused unless a room with `gifs` can take one more called `name`, of `size` bytes."""
+def check_set(kind, gifs, name, size=0):
+    """GifRefused unless `gifs`, a set of that `kind`, can take one more called `name`, of `size` bytes."""
     if not _NAME_RE.fullmatch(name):
         raise GifRefused(400, "A name is 2 to 32 letters, digits, _ or -.")
     if any(g["name"].lower() == name.lower() for g in gifs):
-        raise GifRefused(409, "This room has a GIF called %s already." % name)
-    if len(gifs) >= ROOM_GIFS_MAX:
-        raise GifRefused(409, "This room has %d GIFs already. Remove one first." % ROOM_GIFS_MAX)
-    if sum(g["size"] for g in gifs) + size > ROOM_GIFS_BYTES_MAX:
-        raise GifRefused(409, "This room's GIFs would be over %d MB. Remove one first." % (ROOM_GIFS_BYTES_MAX >> 20))
+        raise GifRefused(409, "%s a GIF called %s already." % (kind.has, name))
+    if len(gifs) >= kind.most:
+        raise GifRefused(409, "%s %d GIFs already. Remove one first." % (kind.has, kind.most))
+    if sum(g["size"] for g in gifs) + size > kind.bytes_max:
+        raise GifRefused(409, "%s would be over %d MB. Remove one first." % (kind.its, kind.bytes_max >> 20))
 
 
 def _whole(v, most):
     return isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= most
 
 
-def clean_gifs(v):
-    """A saved list as the room holds it: a bad entry, or a name or file listed twice, costs only itself."""
+def _picture(g):
+    """{name, id, ext, w, h} of a saved GIF, or None for anything the server can't have written."""
+    if not isinstance(g, dict):
+        return None
+    name, fid, ext = (g.get(k) for k in ("name", "id", "ext"))
+    if not (isinstance(name, str) and _NAME_RE.fullmatch(name) and isinstance(ext, str) and ext in GIF_TYPES):
+        return None
+    if not (isinstance(fid, str) and FILE_ID_RE.fullmatch(fid)):
+        return None
+    if not (_whole(g.get("w"), GIF_SIDE_MAX) and _whole(g.get("h"), GIF_SIDE_MAX)):
+        return None
+    return {"name": name, "id": fid, "ext": ext, "w": g["w"], "h": g["h"]}
+
+
+def clean_gifs(kind, v):
+    """A saved set as it is held: a bad entry, or a name or file listed twice, costs only itself."""
     out, seen = [], set()
     for g in v if isinstance(v, list) else []:
-        if not isinstance(g, dict):
+        gif = _picture(g)
+        if gif is None or not _whole(g.get("size"), GIF_MAX) or seen & {gif["name"].lower(), gif["id"]}:
             continue
-        name, fid, ext, by = (g.get(k) for k in ("name", "id", "ext", "by"))
-        if not (isinstance(name, str) and _NAME_RE.fullmatch(name) and isinstance(ext, str) and ext in GIF_TYPES):
-            continue
-        if not (isinstance(fid, str) and FILE_ID_RE.fullmatch(fid) and _whole(g.get("size"), GIF_MAX)):
-            continue
-        if not (_whole(g.get("w"), GIF_SIDE_MAX) and _whole(g.get("h"), GIF_SIDE_MAX)):
-            continue
-        if name.lower() in seen or fid in seen:
-            continue
-        seen |= {name.lower(), fid}
-        by = by[:64] if isinstance(by, str) else ""
-        out.append({"name": name, "id": fid, "ext": ext, "w": g["w"], "h": g["h"], "size": g["size"], "by": by})
-    return out[:ROOM_GIFS_MAX]
+        seen |= {gif["name"].lower(), gif["id"]}
+        gif["size"] = g["size"]
+        if kind is ROOM:
+            gif["by"] = g["by"][:64] if isinstance(g.get("by"), str) else ""
+        out.append(gif)
+    return out[: kind.most]
+
+
+# ---- a GIF attached to a message or a sticker ----
+# {"kind": "mine", name, id, ext, w, h}: one of the sender's own (GET /profile-gifs/<id>.<ext>). `kind` says
+# whose it is and so where its picture comes from. A room's GIF needs none of this: its name draws it.
+
+
+def attach(asked, mine):
+    """What a client asks to attach -> what the room gets, or None. Only its kind and id are read: the rest
+    is what the sender's own set (`mine`) says."""
+    if not isinstance(asked, dict) or asked.get("kind") != "mine":
+        return None
+    gif = next((g for g in mine if g["id"] == asked.get("id")), None)
+    return None if gif is None else {"kind": "mine", **{k: gif[k] for k in ("name", "id", "ext", "w", "h")}}
+
+
+def clean_attached(v):
+    """A saved message's `gif`, or None."""
+    gif = _picture(v)
+    return None if gif is None or v.get("kind") != "mine" else {"kind": "mine", **gif}

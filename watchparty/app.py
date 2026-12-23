@@ -63,6 +63,7 @@ from watchparty.room.rooms import (
     rooms_delete,
     rooms_json,
 )
+from watchparty.room.mygifs import my_gif_delete, my_gif_get, my_gif_post
 from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
 from watchparty.room import timeline as tlmod
 from watchparty import settings, wire
@@ -188,6 +189,7 @@ def create_app(
     config_on_disk_ok=True,
     profiles_path=None,
     pictures_dir=None,
+    profile_gifs_dir=None,
     gifs_dir=None,
     telemetry_path=None,
     admin_check=None,
@@ -256,7 +258,7 @@ def create_app(
     app["copy_access"] = copy_access or jellyfin_can_see
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir, ffmpeg=cfg.get("ffmpeg", "ffmpeg"))
-    store = profilesmod.ProfileStore(profiles_path, pictures_dir).load()
+    store = profilesmod.ProfileStore(profiles_path, pictures_dir, profile_gifs_dir).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
     if store.dropped:
@@ -329,7 +331,10 @@ def create_app(
             web.post("/profile", profile_post),
             web.post("/profile/picture", profile_picture_post),
             web.delete("/profile/picture", profile_picture_delete),
+            web.post("/profile/gifs", my_gif_post),
+            web.delete("/profile/gifs/{gid}", my_gif_delete),
             web.get("/pictures/{pid}.jpg", picture_get),
+            web.get("/profile-gifs/{gid}.{ext}", my_gif_get),
             web.get("/room", room_page),
             web.get("/room/{rid}", room_page),
             web.get("/config.json", config_json),
@@ -395,6 +400,7 @@ def make_app():
         config_on_disk_ok=config_on_disk_ok,
         profiles_path=settings.PROFILES_PATH,
         pictures_dir=settings.PICTURES_DIR,
+        profile_gifs_dir=settings.PROFILE_GIFS_DIR,
         gifs_dir=settings.GIFS_DIR,
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,

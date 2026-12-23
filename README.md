@@ -45,7 +45,8 @@ posters and backgrounds here are frames from the films. The people on the call a
   doesn't stall the party. Movies come in parts. The server keeps a cache of converted copies.
 - **Subtitles**: text, ASS and PGS; room-wide timing and (for text ones) look, and a check against the speech that offers a
   fix.
-- **Chat**: reactions, replies, stickers, 7TV emotes (per room if you like), each room's own GIFs, mentions.
+- **Chat**: reactions, replies, stickers, 7TV emotes (per room if you like), GIFs (each room's, and
+  each person's own for every room), mentions.
 - **Voice and video call**: browser to browser (WebRTC), encrypted end to end, with voice isolation
   and the movie turned down while someone talks.
 - **Who can join**: anyone signed in, or only the people you pick (hidden from everyone else).
@@ -104,7 +105,7 @@ media server.
 | Situation | What to do |
 | --- | --- |
 | **Friends on a tailnet** (simplest) | `tailscale serve --bg http://127.0.0.1:8770`, and Jellyfin on the tailnet over HTTPS too. Calls connect directly between tailnet members. |
-| **Public, behind a reverse proxy** (Caddy, nginx…) | Give it its own hostname (routes are at `/`; a sub-path must be stripped). Pass WebSocket upgrades, and request bodies up to 8 MB (GIFs added to a room; nginx: `client_max_body_size 8m;`). Set **Viewer address header** to a header your proxy sets. A proxy on another host needs `"8770:8770"` in `docker-compose.yml`. |
+| **Public, behind a reverse proxy** (Caddy, nginx…) | Give it its own hostname (routes are at `/`; a sub-path must be stripped). Pass WebSocket upgrades, and request bodies up to 8 MB (GIFs people add; nginx: `client_max_body_size 8m;`). Set **Viewer address header** to a header your proxy sets. A proxy on another host needs `"8770:8770"` in `docker-compose.yml`. |
 | **Public, Cloudflare Tunnel** | As above, with **Viewer address header** = `CF-Connecting-IP`. Put Access on `/admin` only (paths `admin` and `admin/*`). Rocket Loader isn't needed: if a page misbehaves, turn it off first. Cloudflare's terms limit video on its CDN: read them first. With Jellyfin behind the tunnel too, the movies themselves go through Cloudflare; turning party copies off keeps only this server's copies out of it. |
 | **LAN or tailnet only, nothing outside** | In `/admin`, empty **STUN servers** (Calls) and turn **7TV emotes** off (Chat); leave the relay and the ntfy notices unset. Then nothing outside is contacted. |
 | **Callers on strict networks** (some offices, campuses, carriers) | Add a relay in `/admin` → Calls → **Relay (TURN)** ([below](#a-relay-for-strict-networks)). |
@@ -128,10 +129,10 @@ calls** only measures what a server-relayed call would feel like ([docs/telemetr
 ## Settings
 
 Everything is in `/admin`, kept in `config.json` beside the server's other files (`profiles.json`,
-`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`, `gifs/`). Secrets are write-only. Only these
-are set in `config.json` by hand, read at start: `ffmpeg` (the subtitle check's ffmpeg; empty: no
-check) and `jellyfinAuth` (see [Security](#security)). Every key and its default is documented in
-[`watchparty/config.py`](watchparty/config.py).
+`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`, `gifs/`, `profile-gifs/`).
+Secrets are write-only. Only these are set in `config.json` by hand, read at start: `ffmpeg` (the
+subtitle check's ffmpeg; empty: no check) and `jellyfinAuth` (see [Security](#security)). Every key and
+its default is documented in [`watchparty/config.py`](watchparty/config.py).
 
 **Locked out of `/admin`** (Jellyfin unreachable, or no administrator can sign in): stop the server,
 set `"jellyfinAuth": false` and `"adminPassword": "<new one>"` in `config.json`, start it, sign in
@@ -159,6 +160,10 @@ scratch is a new server: save its address again, or empty `"jellyfinId"`.
 - GIFs added to a room are kept in `gifs/` unchanged, any information inside the file included. Only people
   let into the room are told of them and can add one, but anyone with a GIF's long random address can open
   it without signing in. They are deleted when they are removed, or with their room.
+- GIFs people keep for themselves are in `profile-gifs/`, unchanged too. The list goes to its owner alone, and
+  only they can post or remove one; the rooms they post one in get its address, which opens as above. They are
+  deleted when their owner removes them, or with a profile long unused (the server keeps the 500 last seen).
+  A browser that has shown one may still hold a copy.
 - There is no moderation: the trust model is a private group.
 
 Found a hole? [SECURITY.md](SECURITY.md) says how to report it privately.
@@ -172,7 +177,7 @@ Nothing is sent to this project's authors. On your own server, beside `config.js
 - `watchparty.log` (20 MB files, rotated): the same events, with each request's address (told by **Viewer
   address header**) and browser.
 - `history.json` and `profiles.json`: each room's last messages and the list of its GIFs, with who added
-  each; names, colors and pictures.
+  each; names, colors, pictures and the list of each person's own GIFs.
 
 There is no switch for it yet: tell your viewers. [docs/telemetry.md](docs/telemetry.md) describes the rows.
 

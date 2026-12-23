@@ -117,4 +117,5 @@ def sticker_wire(st, now, ttl=STICKER_TTL_S):
         "nick": st["nick"],
         "color": st["color"],
         "ttl_ms": max(0, int((ttl - (now - st["t"])) * 1000)),
+        **({"gif": st["gif"]} if st.get("gif") else {}),
     }

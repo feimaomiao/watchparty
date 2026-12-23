@@ -1029,5 +1029,25 @@ console.log('review 2026-10-10 overlay helpers ok');
 
   const sizes = [[320, 240], [2048, 100], [100, 2048], [1, 2048], [20, 10], [48, 48]]; // prettier-ignore
   assert.deepStrictEqual(sizes.map(s => o.gifWidth(...s)), [213, 2048, 8, 1, 96, 48]); // prettier-ignore
-  console.log('room GIFs ok');
+
+  // one attached to a message (`gif`): where its picture is goes by its kind, and by nothing it says itself
+  const att = { kind: 'mine', name: 'cat', id: id(3), ext: 'webp', w: 100, h: 50 };
+  assert.deepStrictEqual(o.asMine([{ ...att, kind: 'x', size: 9, junk: 1 }]), [att]);
+  assert.deepStrictEqual(o.asMine(undefined), []);
+  assert.strictEqual(o.gifPath(att), '/profile-gifs/' + id(3) + '.webp');
+  const later = [
+    { ...att, kind: 'search' },
+    { ...att, kind: 'constructor' },
+    { ...att, id: '../x' },
+    { ...att, ext: 'svg' }
+  ];
+  assert.deepStrictEqual([...new Set(later.map(o.gifPath))], ['']);
+  const drawn = o.gifTokens(att, 'https://x.test/wp');
+  assert.strictEqual(drawn[0].url, 'https://x.test/wp/profile-gifs/' + id(3) + '.webp');
+  assert.strictEqual(o.onlyGif(drawn), drawn[0]); // large, as a room's is alone
+  assert.deepStrictEqual([drawn[0].w, drawn[0].h], [100, 50]);
+  // its name when there is no picture: a word, never the room's GIF of that name
+  for (const t of [o.gifTokens(att, '', true), o.gifTokens(later[0], '')])
+    assert.deepStrictEqual(t, [{ type: 'text', value: 'cat' }]);
+  console.log("room and people's GIFs ok");
 }

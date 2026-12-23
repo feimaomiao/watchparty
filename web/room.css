@@ -575,8 +575,8 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-roomset .wp-ed-sets { padding: 7px 9px; }
 #wp-roomset .wp-ed-note { margin-top: 6px; font-size: 12.5px; }
 
-/* its GIFs (room-gifs.js), and the form that adds one, which the chat's picker shows too */
-#wp-roomgifs .wp-gif-row { border-bottom: 1px solid var(--line); gap: 12px; }
+/* a set of GIFs, the room's or yours (room-gifs.js), and the form that adds one, which the chat's picker shows too */
+#wp-settings .wp-gif-row { border-bottom: 1px solid var(--line); gap: 12px; }
 .wp-gif-row img { flex: none; width: 64px; height: 44px; object-fit: contain; border-radius: 4px; background: var(--raised); }
 .wp-gif-row .wp-set-name { overflow-wrap: anywhere; }
 .wp-gifform { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 10px 0; font-size: 13px; }

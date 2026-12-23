@@ -1,4 +1,4 @@
-"""Per-user profiles (nickname, color, account picture), persisted beside config.json.
+"""Per-user profiles (nickname, color, account picture, GIFs), persisted beside config.json.
 
 The store is keyed on the user a chat socket is: its Jellyfin account, verified at join (or,
 with config jellyfinAuth off, the name the client asserts -- see README Security). A
@@ -7,12 +7,15 @@ profile is display state, never a permission.
 The pictures are files of their own (filestore.py, the pictures/ folder beside profiles.json); a
 profile holds its picture's id. The page crops and shrinks what the viewer picked to a small JPEG
 (room-home.js), so that is all the server takes: it checks one, and never decodes it.
+A person's own GIFs (chat/gifs.py, room/mygifs.py) are kept the same way in profile-gifs/, a folder of
+their own: each folder's files are listed by one JSON file, which is what its sweep goes by.
 """
 
 import json
 import os
 import re
 import time
+from watchparty.chat import gifs as gifrules
 from watchparty.filestore import FILE_ID_RE, FileStore
 from watchparty.jsonfile import write_json
 
@@ -50,7 +53,7 @@ def picture_ok(data):
 
 
 def _clean(rec):
-    """One raw record -> {[nick], [color], [pic], seen}, or None when unusable.
+    """One raw record -> {[nick], [color], [pic], [gifs], seen}, or None when unusable.
 
     `nick`/`color` are kept ONLY when the raw record actually contains that key --
     absence must survive cleaning, not get manufactured into "". `seen` is always
@@ -74,16 +77,22 @@ def _clean(rec):
         out["color"] = color
     if isinstance(rec.get("pic"), str) and FILE_ID_RE.fullmatch(rec["pic"]):  # (a bad one costs the picture only)
         out["pic"] = rec["pic"]
+    gifs = gifrules.clean_gifs(gifrules.MINE, rec.get("gifs"))
+    if gifs:
+        out["gifs"] = gifs
     return out
 
 
 class ProfileStore:
     """Load/mutate/save the profile map. `path=None` is a memory-only store (used by tests
-    and by any Hub built without a config path); so is `pictures_dir=None` for the pictures."""
+    and by any Hub built without a config path); so is `*_dir=None` for the files.
+    A file is deleted only once the profiles.json on disk no longer names it (_drop)."""
 
-    def __init__(self, path, pictures_dir=None):
+    def __init__(self, path, pictures_dir=None, gifs_dir=None):
         self.path = path
         self.pictures = FileStore(pictures_dir, ("jpg",))
+        self.gif_files = FileStore(gifs_dir, gifrules.GIF_TYPES)
+        self._unlisted = []  # [(store, id, ext)]: files no profile has any more, deleted by the next save
         self.profiles = {}
         self.dropped = 0  # malformed entries discarded at load; the caller logs the count
         self.recovered = ""  # path of the quarantined file, when one was moved aside
@@ -115,9 +124,10 @@ class ProfileStore:
                 self.dropped += 1
                 continue
             self.profiles[user] = clean
-        self._evict()
         # (only here, after a file that could be read: a profiles.json set aside may be put back by hand)
         self.pictures.sweep({rec["pic"] for rec in self.profiles.values() if rec.get("pic")})
+        self.gif_files.sweep({g["id"] for rec in self.profiles.values() for g in rec.get("gifs", ())})
+        self._evict()
         return self
 
     def _quarantine(self):
@@ -138,6 +148,10 @@ class ProfileStore:
             return dict(_EMPTY)
         return {k: rec.get(k, "") for k in _EMPTY}
 
+    def gifs(self, user):
+        """Their own GIFs, oldest first. Theirs alone: not in get(), whose answers others see parts of."""
+        return list(self.profiles.get(user, {}).get("gifs", ()))
+
     # ---- mutate ----
     def _rec(self, user):
         rec = self.profiles.get(user)
@@ -157,12 +171,32 @@ class ProfileStore:
 
     def set_picture(self, user, data):
         """Their picture from now on (`data`: one that is picture_ok), or none (None). OSError when it
-        can't be written: the one they had stays. -> the id of the one it replaces ("" for none), which the
-        caller drops from `pictures` once this is saved."""
+        can't be written: the one they had stays."""
         old = self.get(user)["pic"]
         if old or data is not None:
             self._set(user, "pic", "" if data is None else self.pictures.add(data))
-        return old
+            self._drop(self.pictures, old)
+
+    def add_gif(self, user, gif):
+        """`gif`: its entry, its file in gif_files already."""
+        self._set(user, "gifs", [*self.gifs(user), gif])
+
+    def remove_gif(self, user, fid):
+        """-> the entry they had by that id, or None."""
+        had = self.gifs(user)
+        gif = next((g for g in had if g["id"] == fid), None)
+        if gif is not None:
+            self._set(user, "gifs", [g for g in had if g is not gif])
+            self._drop(self.gif_files, fid, gif["ext"])
+        return gif
+
+    def _drop(self, store, fid, ext=None):
+        """Delete a file no profile has any more, once that is saved (memory only: it is). A profile that
+        can't be saved keeps it: profiles.json still names it, and must find it after a restart."""
+        if self.path:
+            self._unlisted.append((store, fid, ext))
+        else:
+            store.drop(fid, ext)
 
     def _set(self, user, field, value):
         rec = self._rec(user)
@@ -184,7 +218,9 @@ class ProfileStore:
         oldest = sorted(self.profiles.items(), key=lambda kv: kv[1]["seen"])[:over]
         for user, rec in oldest:
             self.profiles.pop(user, None)
-            self.pictures.drop(rec.get("pic"))
+            self._drop(self.pictures, rec.get("pic"))
+            for g in rec.get("gifs", ()):
+                self._drop(self.gif_files, g["id"], g["ext"])
 
     # ---- save ----
     def save(self):
@@ -208,4 +244,7 @@ class ProfileStore:
             return False
         self._dirty = False
         self.last_error = ""
+        for store, fid, ext in self._unlisted:
+            store.drop(fid, ext)
+        self._unlisted = []
         return True

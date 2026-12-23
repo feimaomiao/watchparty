@@ -19,8 +19,9 @@ from watchparty.room import timeline as tlmod
 from watchparty.call import calls
 from watchparty.identity import Identity
 from watchparty.jsonfile import write_json
-from watchparty.room import roomgifs, rooms
+from watchparty.room import mygifs, roomgifs, rooms
 from watchparty.room.party import PartyRoom, room_meta, room_name
+from watchparty.chat.gifs import attach
 from watchparty.chat.stickers import (
     clamp01,
     plan_sticker,
@@ -365,6 +366,7 @@ class Hub:
         self.sticker_rate = {}  # user -> sticker_gate state; per USER so extra tabs don't help
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
         self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
+        self.my_gifs = mygifs.MyGifs(self)  # people's own, kept with their profiles
         self._bg = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
@@ -540,13 +542,16 @@ class Hub:
             return
         names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
         gifs = [g["name"] for g in room.party.gifs]
-        e = m.get("e")
+        asked = m.get("gif")
+        gif = attach(asked, self.profiles.gifs(user))
+        e = m.get("e") if asked is None else gif and gif["name"]  # (the name: what a tab from before `gif` shows)
         scale = snap_scale(m.get("s"))
 
         async def no(reason, retry_ms=0):
             await self._send(ws, json.dumps({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
 
-        if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", []), gifs):
+        ok = bool(gif) if asked is not None else sticker_ok(e, names, self.config.get("reactionSet", []), gifs)
+        if scale is None or not ok:
             return await no("bad")
         rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
         wait = sticker_gate(rate, now)
@@ -562,6 +567,7 @@ class Hub:
         st = {
             "id": "s%d" % room._sticker_seq,
             "e": e,
+            "gif": gif,
             "x": clamp01(m.get("x")),
             "y": clamp01(m.get("y")),
             "s": scale,
@@ -959,7 +965,12 @@ class Hub:
     # ---- the frames a joined socket sends (self._frames) ----
     async def _msg_frame(self, c, m, raw):
         room, user = c.room, c.user
-        text = _clean_text(m.get("text", "")).strip()[:2000]
+        # an attached GIF is one of the sender's own, whatever else the frame says; its name is the text
+        asked = m.get("gif")
+        gif = attach(asked, self.profiles.gifs(user))
+        if asked is not None and gif is None:
+            return
+        text = gif["name"] if gif else _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
             return
         # item is display-only and sanitized. user, nick and color
@@ -970,6 +981,7 @@ class Hub:
             "id": room.next_id(),
             "user": user,
             "text": text,
+            "gif": gif,
             "nick": rec.get("nick", ""),
             "item": item,
             "color": rec.get("color", ""),
@@ -1019,15 +1031,20 @@ class Hub:
         """The rooms `user` has a socket in."""
         return [r for r in self.rooms.values() if any(rec["user"] == user for rec in r.clients.values())]
 
+    async def send_to(self, user, obj):
+        """To every chat socket of `user`, in every room."""
+        data = json.dumps(obj)
+        for room in self._rooms_of(user):
+            for ws, rec in list(room.clients.items()):
+                if rec["user"] == user:
+                    await self._send(ws, data)
+
     async def edit_picture(self, user, data):
         """Their account picture (`data`: a JPEG that is profiles.picture_ok; None: none again), saved at
-        once: the picture it replaces is deleted, and must not be one profiles.json still names after a
-        crash. Every room they are in hears it: who's here (with pictures) is sent again. OSError: it can't
-        be written, and nothing changed. -> their profile now."""
-        old = self.profiles.set_picture(user, data)
+        once, and the one it replaces deleted. Every room they are in hears it: who's here (with
+        pictures) is sent again. OSError: it can't be written, and nothing changed. -> their profile now."""
+        self.profiles.set_picture(user, data)
         self.flush_profiles()
-        if not self.profiles.last_error:
-            self.profiles.pictures.drop(old)
         for room in self._rooms_of(user):
             await self._broadcast(room, self._present_frame(room))
         return self.profiles.get(user)
@@ -1174,6 +1191,8 @@ class Hub:
                         "meta": dict(room.party.meta),
                         "shows": room.party.shows_wire(),
                         "gifs": room.party.gifs,
+                        "myGifs": self.profiles.gifs(user),
+                        "goneGifs": self.my_gifs.gone(room),
                         "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }

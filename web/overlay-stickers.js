@@ -19,7 +19,10 @@
     facePic = O.facePic,
     emoticonList = O.emoticonList,
     filterAll = O.filterAll,
-    gifGrid = O.gifGrid,
+    gifSets = O.gifSets,
+    gifAsk = O.gifAsk,
+    gifGone = O.gifGone,
+    attachedTokens = O.attachedTokens,
     plainEmote = O.plainEmote,
     mentionsMe = O.mentionsMe,
     mkEmoteHead = O.mkEmoteHead,
@@ -121,29 +124,36 @@
       placeFx();
     }, 500);
   }
-  // An emote name (7TV, or one of the room's GIFs) or a glyph -> the element that draws it.
-  function stickerFace(e) {
-    var m = state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, e) && state.emoteMap[e];
-    if (m) {
-      var img = mkEmoteImg({ name: e, url: m.url, srcset: m.srcset });
+  // What a sticker is -> the element that draws it. {e}: an emote's name (7TV, or one of the room's GIFs) or a
+  // glyph. {e, gif}: one of its sender's own GIFs, and its name.
+  function stickerFace(st) {
+    var m = st.gif
+      ? attachedTokens(st.gif)[0]
+      : Object.prototype.hasOwnProperty.call(state.emoteMap, st.e) && state.emoteMap[st.e];
+    if (m && m.url) {
+      var img = mkEmoteImg({ name: st.e, url: m.url, srcset: m.srcset });
       img.className = 'wp-stk-img';
       img.alt = '';
+      if (st.gif)
+        img.onerror = function () {
+          gifGone(st.gif.id);
+        };
       return img;
     }
     var sp = document.createElement('span');
     sp.className = 'wp-stk-glyph';
-    sp.textContent = e; // textContent — XSS-safe
+    sp.textContent = st.e; // textContent — XSS-safe
     return sp;
   }
   // The board replays with `joined`, usually before /emotes.json lands, so an emote sticker was
   // drawn as its name; and a GIF can be added or removed under one. Each face is swapped when it is no
-  // longer what its name draws (emotesChanged calls this).
+  // longer what its sticker draws (redrawEmotes calls this).
   function refreshStickerFaces() {
     Object.keys(state.stickers).forEach(function (id) {
       var st = state.stickers[id],
         old = st.el && st.el.firstChild;
       if (!old) return;
-      var face = stickerFace(st.e);
+      var face = stickerFace(st);
       if (face.className !== old.className || face.src !== old.src) st.el.replaceChild(face, old);
     });
   }
@@ -169,7 +179,7 @@
     var f = ensureFx(),
       el = document.createElement('div');
     el.className = 'wp-stk' + (mine ? ' wp-stk--mine' : '');
-    el.appendChild(stickerFace(m.e));
+    el.appendChild(stickerFace(m));
     var who = document.createElement('span');
     who.className = 'wp-stk-who';
     who.textContent = displayName(m.nick, m.user);
@@ -191,6 +201,7 @@
       el: el,
       user: m.user,
       e: m.e,
+      gif: m.gif,
       cost: stickerCost(snapScale(m.s)),
       timers: []
     };
@@ -271,7 +282,8 @@
     body.appendChild(who);
     facePic(who, m.user);
     body.appendChild(document.createTextNode(': '));
-    appendTokens(body, tokenizeEmotes(m.text, state.emoteMap), names);
+    // (an attached GIF: its name, only a word)
+    appendTokens(body, m.gif ? [{ type: 'text', value: m.text }] : tokenizeEmotes(m.text, state.emoteMap), names);
     t.appendChild(body);
     box.appendChild(t);
     var all = box.querySelectorAll('.wp-toast:not(.wp-toast--out)');
@@ -414,29 +426,32 @@
     out.push({ head: q ? '' : 'All emotes', all: true, items: [] });
     return out;
   }
+  // the sticker a cell of the tray makes
+  function cellSticker(hit) {
+    var g = hit.el._wpGif;
+    return g && g.kind ? { e: g.name, gif: g } : { e: hit.name };
+  }
   function trayButtons(grid) {
     grid.addEventListener('pointerdown', function (ev) {
       var hit = pickedName(ev, grid);
-      if (hit) startStickDrag(ev, hit.name, hit.el);
+      if (hit) startStickDrag(ev, cellSticker(hit), hit.el);
     });
     grid.addEventListener('keydown', function (ev) {
       var hit = pickedName(ev, grid);
       if (hit && (ev.key === 'Enter' || ev.key === ' ')) {
         ev.preventDefault();
-        dropSticker(hit.name, 0.5, 0.5, 1, null);
+        dropSticker(cellSticker(hit), 0.5, 0.5, 1, null);
       }
     });
     var imgs = grid.querySelectorAll('img');
     for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
   }
-  // The room's GIFs, above the rest (chat-overlay.js gifGrid): how many the search leaves.
+  // The room's GIFs and the viewer's own, above the rest
   function trayGifs() {
-    var c = gifGrid('tray', trayButtons),
-      n = filterAll(c, ensureTray().querySelector('[data-wp="stksearch"]').value);
-    c.el.style.display = n ? '' : 'none';
+    var sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
     // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
     if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
-    return n;
+    return sets;
   }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
@@ -448,9 +463,9 @@
       secs = secs.filter(function (sec) {
         return !sec.all;
       });
-    var nGifs = trayGifs();
-    sc.appendChild(state.gifGrids.tray.el);
-    if (!secs.length && !nGifs) {
+    var gifs = trayGifs();
+    sc.appendChild(gifs.el);
+    if (!secs.length && !gifs.n) {
       var e = document.createElement('div');
       e.className = 'wp-emote-empty';
       e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -458,7 +473,7 @@
       return;
     }
     secs.forEach(function (sec) {
-      if (sec.head || nGifs) sc.appendChild(mkEmoteHead(sec.head || 'All emotes'));
+      if (sec.head || gifs.n) sc.appendChild(mkEmoteHead(sec.head || 'All emotes'));
       if (sec.all) {
         sc.appendChild(cache.grid);
         return;
@@ -486,12 +501,12 @@
           b.appendChild(sp);
         }
         b.addEventListener('pointerdown', function (ev) {
-          startStickDrag(ev, it.name, b);
+          startStickDrag(ev, { e: it.name }, b);
         });
         b.addEventListener('keydown', function (ev) {
           if (ev.key === 'Enter' || ev.key === ' ') {
             ev.preventDefault();
-            dropSticker(it.name, 0.5, 0.5, 1, null);
+            dropSticker({ e: it.name }, 0.5, 0.5, 1, null);
           }
         });
         grid.appendChild(b);
@@ -525,14 +540,14 @@
     b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
     if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
   }
-  function startStickDrag(e, name, btn) {
+  function startStickDrag(e, what, btn) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
     var x0 = e.clientX,
       y0 = e.clientY,
       ghost = null,
       scale = 1;
-    var drag = (state.stkDrag = { name: name, scale: 1, btn: btn, cancel: cancel });
+    var drag = (state.stkDrag = { scale: 1, btn: btn, cancel: cancel });
     function size() {
       var r = pictureRect();
       return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale);
@@ -566,7 +581,7 @@
         if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
         ghost = document.createElement('div');
         ghost.className = 'wp-stk-ghost';
-        ghost.appendChild(stickerFace(name));
+        ghost.appendChild(stickerFace(what));
         var c = document.createElement('span');
         c.className = 'wp-stk-cost';
         ghost.appendChild(c);
@@ -605,11 +620,11 @@
       state.stkDrag = null;
       if (!ev) return;
       if (!ghost) {
-        dropSticker(name, 0.5, 0.5, 1, null);
+        dropSticker(what, 0.5, 0.5, 1, null);
         return;
       } // a plain click: centre, 1x
       var at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
-      if (at) dropSticker(name, at.x, at.y, scale, { x: ev.clientX, y: ev.clientY });
+      if (at) dropSticker(what, at.x, at.y, scale, { x: ev.clientX, y: ev.clientY });
     }
     function cancel() {
       end(null);
@@ -624,7 +639,8 @@
     document.addEventListener('keydown', key, true);
     e.preventDefault();
   }
-  function dropSticker(name, x, y, s, at) {
+  // what: as stickerFace takes it
+  function dropSticker(what, x, y, s, at) {
     if (!pictureRect()) {
       stickNote('Nothing playing to stick it on', at);
       return;
@@ -633,9 +649,14 @@
       stickNote('Not connected', at);
       return;
     }
-    if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, name)) noteRecent(name);
+    var m = { type: 'sticker', x: x, y: y, s: snapScale(s) };
+    if (what.gif) m.gif = gifAsk(what.gif);
+    else {
+      m.e = what.e;
+      if (Object.prototype.hasOwnProperty.call(state.emoteMap, m.e)) noteRecent(m.e);
+    }
     state.stk.stkLastAt = at;
-    state.ws.send(JSON.stringify({ type: 'sticker', e: name, x: x, y: y, s: snapScale(s) }));
+    state.ws.send(JSON.stringify(m));
   }
   function stickNote(text, at) {
     var n = document.createElement('div');
