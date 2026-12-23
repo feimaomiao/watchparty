@@ -29,6 +29,39 @@ function finish() {
   }
   console.log('all room helper tests passed');
 }
+// ---- the room's GIFs (room-gifs.js) ----
+{
+  const g = require('../../web/room-gifs.js');
+  eq(
+    'gifName: what a name can have, out of the file name',
+    [
+      'party cat!.gif',
+      'Party-Cat_2.WEBP',
+      'a.b.c.gif',
+      '(1) funny.gif',
+      '猫.gif',
+      'x.gif',
+      '',
+      'n'.repeat(40) + '.gif',
+      'm'.repeat(31) + ' end.gif'
+    ].map(g.gifName),
+    ['party_cat', 'Party-Cat_2', 'a_b_c', '1_funny', '', '', '', 'n'.repeat(32), 'm'.repeat(31)]
+  );
+  const gif = { by: 'bob' };
+  eq(
+    'mayRemove: who added it, and who made the room',
+    [
+      g.mayRemove(gif, 'bob', { by: 'alice' }),
+      g.mayRemove(gif, 'alice', { by: 'alice' }),
+      g.mayRemove(gif, 'carol', { by: 'alice' }),
+      g.mayRemove(gif, 'carol', {}),
+      g.mayRemove({ by: '' }, '', {})
+    ],
+    [true, true, false, false, false]
+  );
+  const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/chat/gifs.py'), 'utf8');
+  eq("GIF_MAX is the server's", eval(/^GIF_MAX = ([\d *]+)/m.exec(py)[1]), g.GIF_MAX);
+}
 // ---- the room page's base address: never another host's ----
 {
   const html = require('fs').readFileSync(require('path').join(__dirname, '../../web/room.html'), 'utf8');
